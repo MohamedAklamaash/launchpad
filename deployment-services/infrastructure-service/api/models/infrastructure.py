@@ -111,12 +111,10 @@ class Infrastructure(models.Model):
     # event; a payload missing it is rejected outright, never treated as "always current".
     host_readiness_version = models.PositiveIntegerField(default=0)
 
-    # Personal-org backfill, nullable until a later migration confirms the backfill
-    # is complete and flips this to NOT NULL.
-    # Computed once, at backfill time, as uuid5(ORG_NAMESPACE, user_id) -- see
-    # shared/utils/org_id.py:personal_org_id and plan/F9-teams-and-orgs.md. Nothing
-    # reads this yet; nothing is wired to it.
-    organization_id = models.UUIDField(null=True, blank=True, editable=False)
+    # The owning organization. Flag on: the token's org. Flag off: the creator's personal
+    # org, uuid5(ORG_NAMESPACE, user_id) -- see shared/utils/org_id.py:personal_org_id and
+    # plan/F9-teams-and-orgs.md. Every create path stamps it.
+    organization_id = models.UUIDField(editable=False)
     # Set when an org admin (not the org owner) created this row with ORGS_ENABLED on. With
     # the flag back off, `user` (the creator) is the only owner the legacy checks know, so
     # such a row would hand owner-only powers to the admin. api/services/org_flag_guard.py

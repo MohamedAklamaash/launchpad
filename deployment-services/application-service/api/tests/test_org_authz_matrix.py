@@ -380,15 +380,6 @@ def test_removed_member_is_404(factory, org, site):
     assert site(factory, gone, app, infra).status_code == 404
 
 
-@pytest.mark.parametrize("site", SITES, ids=[s.__name__ for s in SITES])
-def test_null_org_infra_is_inaccessible_and_logged(factory, org, site, caplog):
-    infra, app = make_stack(organization=None)
-    owner = token_user(org=org, account_id=add_member(org, "owner"))
-    with caplog.at_level(logging.WARNING):
-        assert site(factory, owner, app, infra).status_code == 404
-    assert "no organization_id" in caplog.text
-
-
 @pytest.mark.parametrize("site", [s for s in SITES if s not in (_validation, _inventory)],
                          ids=[s.__name__ for s in SITES if s not in (_validation, _inventory)])
 def test_application_whose_org_disagrees_with_its_infra_is_404_and_logged(factory, org, site, caplog):
@@ -397,14 +388,6 @@ def test_application_whose_org_disagrees_with_its_infra_is_404_and_logged(factor
     with caplog.at_level(logging.ERROR):
         assert site(factory, owner, app, infra).status_code == 404
     assert "disagrees" in caplog.text
-
-
-@pytest.mark.parametrize("site", [s for s in SITES if s not in (_validation, _inventory)],
-                         ids=[s.__name__ for s in SITES if s not in (_validation, _inventory)])
-def test_application_with_null_org_under_an_org_infra_is_404(factory, org, site):
-    infra, app = make_stack(organization=org, app_organization=None)
-    owner = token_user(org=org, account_id=add_member(org, "owner"))
-    assert site(factory, owner, app, infra).status_code == 404
 
 
 @pytest.mark.parametrize("site", SITES, ids=[s.__name__ for s in SITES])
@@ -492,14 +475,17 @@ def test_infra_mirror_upsert_stores_organization_id_write_once(org):
     assert str(Infrastructure.objects.get(id=infra_id).organization_id) == str(org.id)
 
 
-def test_infra_mirror_fills_a_null_organization_id_and_rejects_garbage(org):
+def test_infra_mirror_garbage_organization_id_falls_back_to_the_personal_org(org):
+    from shared.utils.org_id import personal_org_id
+
     from api.models.infrastructure import Infrastructure
+    from api.models.user import User
     from api.repositories.infrastructure import InfrastructureRepository
 
-    infra, _ = make_stack(organization=None)
-    base = {"id": infra.id, "user_id": infra.user_id, "name": infra.name, "max_cpu": 64, "max_memory": 128}
+    owner = User.objects.create(id=uuid.uuid4(), email=f"m-{uuid.uuid4()}@e.io", user_name="m")
+    base = {"id": uuid.uuid4(), "user_id": owner.id, "name": "mirror", "max_cpu": 64, "max_memory": 128}
     repo = InfrastructureRepository()
-    repo.upsert_infrastructure({**base, "organization_id": "not-a-uuid"})
-    assert Infrastructure.objects.get(id=infra.id).organization_id is None
-    repo.upsert_infrastructure({**base, "organization_id": str(org.id)})
-    assert str(Infrastructure.objects.get(id=infra.id).organization_id) == str(org.id)
+    for bad in ("not-a-uuid", None):
+        row = {**base, "id": uuid.uuid4(), "name": f"mirror-{bad}", "organization_id": bad}
+        repo.upsert_infrastructure(row)
+        assert Infrastructure.objects.get(id=row["id"]).organization_id == personal_org_id(owner.id)

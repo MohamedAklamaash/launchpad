@@ -4,6 +4,7 @@ import uuid
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from shared.enums.orchestrator import ComputeType
+from shared.utils.org_id import personal_org_id
 
 from api.common.host_url import is_valid_dns_label
 from api.models.infrastructure import Infrastructure
@@ -109,6 +110,13 @@ class InfrastructureRepository:
                     .first()
                 )
                 defaults["is_mock"] = (existing.is_mock if existing else False) or incoming_is_mock
+                if not incoming_organization_id and (
+                    existing is None or existing.organization_id is None
+                ):
+                    # An older producer's event carries no organization_id; the column is
+                    # NOT NULL, so fall back to the owner's personal org (what
+                    # infrastructure-service stamps with the flag off).
+                    defaults["organization_id"] = personal_org_id(user_id)
                 if incoming_organization_id:
                     # Write-once like dns_label: org authorization compares this against the
                     # caller's token org, so a forged or buggy later event must not be able

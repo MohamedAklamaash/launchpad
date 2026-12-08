@@ -604,6 +604,12 @@ cutover ticket).
    creation stays per-user until the owner decision in Open Questions). Flip `organization_id`
    to `NOT NULL` on `Infrastructure`/`Application`/`Database`/`Billing` once tickets 3–8 are
    verified in a real environment (mirrors F7 ticket 10's "flip the default on" gate).
+   **Status:** the `NOT NULL` flip is done for `Infrastructure` (infrastructure-service and
+   application-service mirror), `Database` and `Application` (migrations
+   infrastructure-service `0045`, application-service `0046`). With the flag off, creates stamp
+   the creator's personal org, so `ORGS_ENABLED=false` stays a working rollback; an infra mirror
+   event with no `organization_id` falls back to the owner's personal org. `Billing`, payment-service's
+   `Infrastructure` mirror, the org-aware budget and the `invites` bucket remain deferred with payments.
 10. **Frontend**: org switcher, members page, invite/accept UI, role-gated UI via
     `useOrgRole()`, settings billing tab. Tests: role-gated controls hidden/disabled per role
     (component tests), E2E invite-to-accept-to-member-visible flow.

@@ -166,8 +166,3 @@ def test_membership_rows_and_org_claims_are_ignored(factory, world):
     outsider = token_user(org=org, account_id=account, sub=people["stranger"].id)
     assert _sites()["detail"](factory, outsider, app, infra).status_code == 404
 
-
-def test_null_org_rows_remain_reachable_by_their_legacy_owner(factory, world):
-    infra, app, people = world
-    assert infra.organization_id is None and app.organization_id is None
-    assert _sites()["detail"](factory, people["owner"], app, infra).status_code == 200

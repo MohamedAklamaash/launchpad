@@ -262,14 +262,12 @@ def test_database_row_with_disagreeing_org_is_hidden(factory, org, caplog):
               "allocated_storage": 20, "status": "ACTIVE"}
     good = Database.objects.create(name="good", organization_id=org.id, **common)
     stray = Database.objects.create(name="stray", organization_id=make_org().id, **common)
-    null_org = Database.objects.create(name="nullorg", organization_id=None, **common)
     user = _as(org, "owner")
 
     listed = call(factory, database_list_create, user, infra_id=infra.id)
     assert [d["id"] for d in listed.data] == [str(good.id)]
     with caplog.at_level(logging.ERROR):
         assert call(factory, database_detail, user, infra_id=infra.id, database_id=stray.id).status_code == 404
-        assert call(factory, database_detail, user, infra_id=infra.id, database_id=null_org.id).status_code == 404
     assert "disagrees" in caplog.text
 
 
@@ -431,16 +429,6 @@ def test_removed_member_is_404(factory, org, site):
     infra = make_infra(organization=org)
     gone = token_user(org=org, account_id=add_member(org, "owner", removed=True))
     assert _call_site(factory, site, gone, infra.id).status_code == 404
-
-
-@pytest.mark.parametrize("site", SITES, ids=[s[1] for s in SITES])
-def test_null_org_row_is_inaccessible_and_logged(factory, org, site, caplog):
-    infra = make_infra(organization=None)
-    owner = token_user(org=org, account_id=add_member(org, "owner"))
-    with caplog.at_level(logging.WARNING):
-        resp = _call_site(factory, site, owner, infra.id)
-    assert resp.status_code == 404
-    assert "no organization_id" in caplog.text
 
 
 @pytest.mark.parametrize("site", SITES, ids=[s[1] for s in SITES])

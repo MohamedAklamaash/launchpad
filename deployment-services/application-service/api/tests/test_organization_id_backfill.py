@@ -48,33 +48,6 @@ def fixtures(schema_db):
                                    "make_app": staticmethod(_make_app)})
 
 
-def test_backfill_stamps_infrastructure_with_owner_personal_org_id(fixtures):
-    infra = fixtures.make_infra()
-    assert infra.organization_id is None
-
-    _backfill()
-
-    infra.refresh_from_db()
-    assert infra.organization_id == personal_org_id(infra.user_id)
-
-
-def test_backfill_stamps_application_from_parent_infrastructure_owner_not_creator(fixtures):
-    """The app's creator (an invited admin) is a different user than the infra's owner
-    -- the app must still land in the owner's org, not the creator's."""
-    owner = fixtures.make_user()
-    creator = fixtures.make_user()
-    infra = fixtures.make_infra(user=owner)
-    app = fixtures.make_app(infra=infra, user=creator)
-    assert app.organization_id is None
-    assert app.user_id != infra.user_id
-
-    _backfill()
-
-    app.refresh_from_db()
-    assert app.organization_id == personal_org_id(owner.id)
-    assert app.organization_id != personal_org_id(creator.id)
-
-
 def test_backfill_is_idempotent(fixtures):
     infra = fixtures.make_infra()
     app = fixtures.make_app(infra=infra)

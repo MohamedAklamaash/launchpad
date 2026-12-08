@@ -136,3 +136,25 @@ def platform_builder_mock_mode(monkeypatch):
     # _mock_build_handle's fetch/upload calls no-op in dev mode but still read the bucket
     # name unconditionally first (aws/github_source.py:source_bucket).
     monkeypatch.setenv("PLATFORM_BUILDER_SOURCE_BUCKET", "launchpad-platform-builder-sources")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _default_organization_id():
+    """organization_id is NOT NULL and every production create path stamps it. Tests that
+    build rows directly would each have to repeat that; this stamps the same defaults at
+    save time and leaves an explicit value alone."""
+    from api.models.application import Application
+    from api.models.infrastructure import Infrastructure
+    from django.db.models.signals import pre_save
+    from shared.utils.org_id import personal_org_id
+
+    def stamp_infrastructure(sender, instance, **_):
+        if instance.organization_id is None:
+            instance.organization_id = personal_org_id(instance.user_id)
+
+    def stamp_application(sender, instance, **_):
+        if instance.organization_id is None:
+            instance.organization_id = instance.infrastructure.organization_id
+
+    pre_save.connect(stamp_infrastructure, sender=Infrastructure, dispatch_uid="test-org-infra", weak=False)
+    pre_save.connect(stamp_application, sender=Application, dispatch_uid="test-org-app", weak=False)
