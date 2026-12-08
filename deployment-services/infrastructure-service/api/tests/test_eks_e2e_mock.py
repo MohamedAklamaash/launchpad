@@ -31,7 +31,8 @@ def user(db):
 
 @pytest.mark.django_db
 @override_settings(EKS_ENABLED=True)
-def test_eks_infra_survives_create_onboard_provision_destroy(user):
+def test_eks_infra_survives_create_onboard_provision_destroy(user, monkeypatch):
+    monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
 

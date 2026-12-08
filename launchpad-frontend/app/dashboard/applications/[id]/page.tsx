@@ -43,6 +43,21 @@ const IN_FLIGHT_HINT: Record<string, string> = {
 
 const FOCUS_ICON = 'rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60';
 
+const WEBHOOK_RESULT_LABELS: Record<string, string> = {
+  deployed: 'deploy queued',
+  ignored: 'ignored',
+  duplicate: 'duplicate delivery',
+  ping: 'ping received',
+  error: 'failed to queue a deploy',
+};
+
+function webhookStatusText(app: Application): string {
+  if (!app.webhook_configured) return 'No webhook secret yet. Generate one, then add the webhook in GitHub.';
+  if (!app.last_webhook_at) return 'Secret set. No deliveries received yet.';
+  const result = WEBHOOK_RESULT_LABELS[app.last_webhook_result ?? ''] ?? app.last_webhook_result ?? 'received';
+  return `Last delivery ${new Date(app.last_webhook_at).toLocaleString()}: ${result}.`;
+}
+
 function Panel({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="rounded-lg border border-border bg-card p-4">
@@ -321,8 +336,8 @@ export default function ApplicationDetailPage() {
         )}
         {app.auto_deploy_paused && canRollbackRole && hasRollbackAccess && !app.infrastructure_exited && (
           <Button variant="outline" size="sm"
-            onClick={() => action(() => applicationApi.resumeAutoDeploy(id), 'Auto-deploy resumed')} disabled={actionLoading}>
-            <PlayCircle className="size-3.5" /> Resume auto-deploy
+            onClick={() => action(() => applicationApi.resumeAutoDeploy(id), 'Auto-deploy resumed. The next push will deploy.')} disabled={actionLoading}>
+            <PlayCircle className="size-3.5" /> Resume auto-deploy on push
           </Button>
         )}
         {canDeleteApp && (
@@ -373,6 +388,9 @@ export default function ApplicationDetailPage() {
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Redeploy on every push to{' '}
                 <span className="font-mono text-foreground">{app.branch}</span>.
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="webhook-status">
+                {webhookStatusText(app)}
               </p>
             </div>
           </div>

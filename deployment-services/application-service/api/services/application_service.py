@@ -63,41 +63,6 @@ class ApplicationService:
             base_url="https://api.github.com"
         )
     
-    def _validate_github_repo(self, project_remote_url: str, github_token: str, inviter_name: str):
-        """Validate that project_remote_url belongs to the inviter's GitHub account.
-        Raises ValueError on definitive mismatch, or on transient/API failure.
-        Must be called OUTSIDE any transaction.atomic block.
-        """
-        # Normalise once up front — strip trailing slash and .git suffix
-        url = project_remote_url.lower().rstrip("/")
-        normalized_url = url.removesuffix(".git")
-        # Also build the .git variant for comparison
-        normalized_url_git = normalized_url + ".git"
-
-        MAX_GITHUB_PAGES = int(os.environ.get('GITHUB_VALIDATION_MAX_PAGES', '100'))
-        for page in range(1, MAX_GITHUB_PAGES + 1):
-            response = self.github_client.get(
-                f"/user/repos?per_page=100&page={page}",
-                headers={"Authorization": f"token {github_token}", "Accept": "application/vnd.github.v3+json"}
-            )
-            if response.status_code != 200:
-                raise ValueError("Unable to verify GitHub repository ownership at this time")
-
-            repos = response.json()
-            for r in repos:
-                for raw in (r.get("html_url", ""), r.get("clone_url", "")):
-                    candidate = raw.lower().rstrip("/")
-                    candidate_base = candidate.removesuffix(".git")
-                    if normalized_url == candidate_base or normalized_url_git == candidate_base + ".git":
-                        return  # found — short-circuit immediately
-
-            if len(repos) < 100:
-                # Last page reached without a match — definitive rejection
-                raise ValueError(f"Selected project {project_remote_url} is not in your inviter's ({inviter_name}) GitHub projects")
-
-        # Exhausted MAX_GITHUB_PAGES without finding or definitively rejecting — treat as transient
-        raise ValueError("Unable to verify GitHub repository ownership: too many repositories to scan")
-
     # Only these keys of the request body reach Application.objects.create(**data).
     # Everything else (ownership, status, ARNs, webhook secret, build/log identifiers,
     # metadata, organization_id) is server-managed, so a new model column is never

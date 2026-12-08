@@ -86,6 +86,10 @@ POLL_INTERVAL_SECONDS = 10
 LAUNCHER_SESSION_DURATION_SECONDS = 3600
 
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_DOCKER_HUB_RATE_LIMIT_RE = re.compile(r"toomanyrequests|429 too many requests", re.IGNORECASE)
+
+
+BUILD_UNAVAILABLE_MESSAGE = "Build service is temporarily unavailable"
 
 
 class BuildError(Exception):
@@ -122,7 +126,8 @@ class BuildResult:
 def _env(name: str, *, required: bool = True, default: str = "") -> str:
     value = os.environ.get(name, default).strip()
     if required and not value:
-        raise BuildError(f"{name} is not configured")
+        logger.error("Platform builder misconfigured: %s is not configured", name)
+        raise BuildError(BUILD_UNAVAILABLE_MESSAGE)
     return value
 
 
@@ -142,7 +147,8 @@ def _subnet_ids() -> list[str]:
     raw = os.environ.get("PLATFORM_BUILDER_SUBNET_IDS", "")
     subnets = [s.strip() for s in raw.split(",") if s.strip()]
     if not subnets:
-        raise BuildError("PLATFORM_BUILDER_SUBNET_IDS is not configured")
+        logger.error("Platform builder misconfigured: PLATFORM_BUILDER_SUBNET_IDS is not configured")
+        raise BuildError(BUILD_UNAVAILABLE_MESSAGE)
     return subnets
 
 
@@ -617,7 +623,7 @@ def get_build_error(handle: BuildHandle, *, task: dict | None = None, session=No
 
     log_tail = _tail_build_logs(session, handle, failing_container)
     if log_tail:
-        if "toomanyrequests" in log_tail.lower() or "429" in log_tail:
+        if _DOCKER_HUB_RATE_LIMIT_RE.search(log_tail):
             return (
                 "Docker Hub rate limit exceeded. "
                 "Update your Dockerfile to use ECR Public Gallery images "

@@ -32,6 +32,11 @@ class Application(models.Model):
     # clears it.
     auto_deploy_paused = models.BooleanField(default=False)
 
+    # Last signature-verified GitHub delivery, so the dashboard can show whether pushes
+    # are arriving. Unauthenticated requests never write these.
+    last_webhook_at = models.DateTimeField(null=True, blank=True)
+    last_webhook_result = models.CharField(max_length=32, null=True, blank=True)
+
     # Personal-org backfill, nullable until a later migration confirms the backfill
     # Always the parent Infrastructure's organization_id, never derived from `user`
     # (whoever created the app; an invited admin can). It must agree with

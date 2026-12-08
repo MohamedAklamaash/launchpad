@@ -19,6 +19,10 @@ export interface Application {
   status: ApplicationStatus;
   is_sleeping: boolean;
   auto_deploy_paused: boolean;
+  webhook_configured: boolean;
+  last_webhook_at: string | null;
+  /** deployed | ignored | duplicate | ping | error; only set by signature-verified deliveries. */
+  last_webhook_result: string | null;
   cpu: number;
   memory: number;
   storage: number;
