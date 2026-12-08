@@ -148,8 +148,15 @@ jobs:
         run: pnpm --filter user-service test
 
   test-python:
-    name: Tests (deployment-services)
+    name: Tests (${{ matrix.service }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - deployment-services/application-service
+          - deployment-services/infrastructure-service
+          - payment-service
     steps:
       - uses: actions/checkout@v4
         with:
@@ -168,17 +175,9 @@ jobs:
           pip install -r deployment-services/requirements.txt -r payment-service/requirements.txt
           pytest==9.1.1 pytest-django==4.12.0
 
-      - name: application-service tests
+      - name: Tests
         run: python -m pytest -q
-        working-directory: deployment-services/application-service
-
-      - name: infrastructure-service tests
-        run: python -m pytest -q
-        working-directory: deployment-services/infrastructure-service
-
-      - name: payment-service tests
-        run: python -m pytest -q
-        working-directory: payment-service
+        working-directory: ${{ matrix.service }}
 
   check-frontend:
     name: Lint & Typecheck (frontend)
@@ -229,6 +228,12 @@ jobs:
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: 1.7.0
+
+      - name: Share one provider download across every init
+        run: |
+          mkdir -p "$HOME/.terraform.d/plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
+          echo "TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=true" >> "$GITHUB_ENV"
 
       - name: Terraform fmt
         run: |
