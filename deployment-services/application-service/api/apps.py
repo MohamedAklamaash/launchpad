@@ -105,6 +105,9 @@ class ApiConfig(AppConfig):
         enforce_dev_mode_safety(app_config.mode, "application-service", logger)
         _envs_decryption_canary()
 
+        from shared.org_flag_guard import enforce_flag_off_safety
+        enforce_flag_off_safety("application-service")
+
         if is_non_serving_command(sys.argv):
             return
 
