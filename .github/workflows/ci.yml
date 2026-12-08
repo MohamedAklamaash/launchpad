@@ -179,6 +179,48 @@ jobs:
         run: python -m pytest -q
         working-directory: ${{ matrix.service }}
 
+  check-deploy-config:
+    name: Deploy config (deploy/ec2)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Compose renders with the example env files
+        working-directory: deploy/ec2
+        run: |
+          for f in env/*.env.example; do cp "$f" "env/$(basename "$f" .example)"; done
+          cp .env.example .env
+          docker compose -f docker-compose.prod.yml config -q
+
+      - name: Only caddy publishes ports
+        working-directory: deploy/ec2
+        run: |
+          for f in env/*.env.example; do cp "$f" "env/$(basename "$f" .example)"; done
+          cp .env.example .env
+          published="$(docker compose -f docker-compose.prod.yml config --format json \
+            | jq -r '[.services | to_entries[] | select(.value.ports != null) | .key] | join(",")')"
+          test "$published" = "caddy" || { echo "services publishing ports: $published"; exit 1; }
+
+      - name: Caddyfile validates
+        run: >-
+          docker run --rm -e SITE_ADDRESS=example.test -e ACME_EMAIL=ops@example.test
+          -v "$PWD/deploy/ec2/Caddyfile:/etc/caddy/Caddyfile:ro"
+          caddy:2.8 caddy validate --config /etc/caddy/Caddyfile
+
+      - name: Scripts are valid and executable
+        run: |
+          cd deploy/ec2
+          for f in *.sh init/*.sh; do
+            bash -n "$f"
+            mode="$(git ls-files -s "$f" | cut -d' ' -f1)"
+            test "$mode" = "100755" || { echo "$f must be committed executable (git update-index --chmod=+x)"; exit 1; }
+          done
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -x -S warning \
+            deploy.sh backup.sh smoke.sh check-env.sh init/postgres-roles.sh init/rabbitmq-init.sh \
+            init/redis-entrypoint.sh init/mongo-init.sh
+
   check-frontend:
     name: Lint & Typecheck (frontend)
     runs-on: ubuntu-latest

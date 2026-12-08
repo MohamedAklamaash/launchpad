@@ -92,6 +92,15 @@ cd infra/.docker && docker compose up -d   # DBs/MQs; env vars from .env
 ```
 Each Python service has an `env.example`. Identity services: `pnpm install` at `identity-services/`. Frontend: `pnpm dev` at `launchpad-frontend/`.
 
+## Production deploy (single EC2)
+
+`deploy/ec2/` holds the compose stack, Caddyfile, per-service credential init scripts, deploy/backup/smoke
+scripts and `RUNBOOK.md` (human steps, approval gates, known gaps). Only Caddy publishes ports; the dashboard
+and API share one origin (`launchpad1.aklamaash.me`) and the platform zone `launchpad.aklamaash.me` is only
+for customer app hostnames. Releases are cut with `workflow_dispatch` (`services=all`) so every image shares
+one SHA; the frontend bakes `NEXT_PUBLIC_*` in at build time, so the repo variable `PUBLIC_GATEWAY_URL` must
+exist. Real env files live only on the host (`deploy/ec2/env/*.env` is git-ignored); `check-env.sh` validates them.
+
 ## CI (.github/workflows/ci.yml)
 
 - iam-policy: `iam_policy/generate.py --check` — fails if a generated policy region drifted from `policy.json`.
@@ -100,6 +109,7 @@ Each Python service has an `env.example`. Identity services: `pnpm install` at `
 - terraform: `terraform fmt -check -recursive` over `deployment-services/infrastructure-service/infra/aws`, then `init -backend=false && validate` per module (no plan/apply — CI has no AWS credentials).
 - identity-services: `pnpm install --frozen-lockfile`, `pnpm --filter @launchpad/common build`, `pnpm format` (prettier --check), `pnpm lint`, `pnpm -r --workspace-root=false exec tsc --noEmit`.
 - frontend: lint + typecheck.
+- deploy-config: `deploy/ec2` compose renders with the example env files, only `caddy` publishes ports, Caddyfile validates, scripts are executable and shellcheck-clean.
 
 Run the matching commands locally before pushing; prettier failures are the most common CI break in identity-services.
 

@@ -1,0 +1,60 @@
+# One origin for dashboard and API: / -> frontend, /api/* -> gateway.
+# Caddy sets X-Forwarded-For/-Proto itself; do not add trusted_proxies (the gateway's
+# FORWARDED_ALLOW_IPS pins Caddy's address and would no longer be the only trusted hop).
+{
+	email {$ACME_EMAIL}
+}
+
+{$SITE_ADDRESS} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Report-only until a dashboard click-through shows no violations; then rename the
+		# header to Content-Security-Policy to enforce it.
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# OTP, OAuth code/state and tokens can ride in query strings; keep them out of logs.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace otp REDACTED
+					replace code REDACTED
+					replace state REDACTED
+					replace token REDACTED
+				}
+			}
+		}
+	}
+
+	# External uptime probe: the gateway's /health is not under /api, so map it explicitly.
+	handle /api/health {
+		rewrite * /health
+		reverse_proxy gateway:8000
+	}
+
+	# No `encode` here: SSE log streams must not be buffered or compressed.
+	handle /api/* {
+		request_body {
+			max_size 10MB
+		}
+		reverse_proxy gateway:8000 {
+			flush_interval -1
+			lb_try_duration 5s
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy frontend:3000 {
+			lb_try_duration 5s
+		}
+	}
+}

@@ -26,3 +26,9 @@ infra/platform-dns/*.tfstate*
 
 # pytest scratch
 .cache/
+
+# deploy/ec2 real secrets (only the *.example templates are committed)
+deploy/ec2/.env
+deploy/ec2/env/*.env
+!deploy/ec2/.env.example
+!deploy/ec2/env/*.env.example
