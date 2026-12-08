@@ -1,0 +1,39 @@
+import sys
+from unittest.mock import patch
+
+import pytest
+from django.apps import apps
+
+
+@pytest.fixture
+def ready_with(monkeypatch):
+    def run(argv):
+        monkeypatch.setattr(sys, "argv", argv)
+        with (
+            patch("api.apps._envs_decryption_canary"),
+            patch("api.messaging.consumers.org_events.start_org_event_consumer") as org_consumer,
+            patch("api.apps.threading.Thread") as thread,
+        ):
+            apps.get_app_config("api").ready()
+        return thread, org_consumer
+
+    return run
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["migrate", "makemigrations", "collectstatic", "check", "shell", "test"],
+)
+def test_non_serving_commands_start_no_consumers(ready_with, command):
+    thread, org_consumer = ready_with(["manage.py", command])
+
+    thread.assert_not_called()
+    org_consumer.assert_not_called()
+
+
+@pytest.mark.parametrize("argv", [["manage.py", "run_worker"], ["gunicorn"]])
+def test_serving_processes_still_start_consumers(ready_with, argv):
+    thread, org_consumer = ready_with(argv)
+
+    assert thread.call_count == 8
+    org_consumer.assert_called_once()

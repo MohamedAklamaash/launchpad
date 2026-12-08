@@ -30,7 +30,8 @@ process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 // than exercise for real (no GitHub, no DB).
 const { LoginWithGitHub, GitHubCallback } = await import('@/controllers/user.controller');
 const { UserFacadeService } = await import('@/service/user.facade.service');
-const { OAUTH_STATE_COOKIE, generateOAuthState } = await import('@/utils/oauth-state');
+const { OAUTH_STATE_COOKIE, HOST_OAUTH_STATE_COOKIE, generateOAuthState } =
+    await import('@/utils/oauth-state');
 const { githubHttpClient } = await import('@/utils/http-client');
 
 type Jar = { value?: string };
@@ -256,5 +257,91 @@ test('a valid, matching, unexpired state proceeds to token exchange', async () =
     } finally {
         handleCallbackSpy.mock.restore();
         upsertUserSpy.mock.restore();
+    }
+});
+
+type CookieCall = { name: string; options: Record<string, unknown> };
+
+const cookieRecorder = () => {
+    const calls: CookieCall[] = [];
+    const res = {
+        cookie(name: string, _value: string, options: Record<string, unknown>) {
+            calls.push({ name, options });
+            return res;
+        },
+        redirect() {
+            return res;
+        },
+    } as unknown as Response;
+    return { res, calls };
+};
+
+test('over https the state cookie is __Host- prefixed, Secure, Path=/ with no Domain', async () => {
+    const { res, calls } = cookieRecorder();
+    const req = { query: {}, secure: true, headers: {} } as unknown as Request;
+    await LoginWithGitHub(req, res);
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].name, HOST_OAUTH_STATE_COOKIE);
+    assert.equal(calls[0].name, '__Host-gh_oauth_state');
+    assert.equal(calls[0].options.secure, true);
+    assert.equal(calls[0].options.path, '/');
+    assert.equal('domain' in calls[0].options, false);
+});
+
+test('behind a TLS-terminating proxy the __Host- name is used too', async () => {
+    const { res, calls } = cookieRecorder();
+    const req = {
+        query: {},
+        secure: false,
+        headers: { 'x-forwarded-proto': 'https' },
+    } as unknown as Request;
+    await LoginWithGitHub(req, res);
+
+    assert.equal(calls[0].name, HOST_OAUTH_STATE_COOKIE);
+});
+
+test('over plain http the legacy cookie name is kept so local dev still works', async () => {
+    const { res, calls } = cookieRecorder();
+    const req = { query: {}, secure: false, headers: {} } as unknown as Request;
+    await LoginWithGitHub(req, res);
+
+    assert.equal(calls[0].name, OAUTH_STATE_COOKIE);
+    assert.equal(calls[0].options.secure, false);
+});
+
+test('callback accepts the state from either cookie name during the transition', async () => {
+    for (const name of [HOST_OAUTH_STATE_COOKIE, OAUTH_STATE_COOKIE]) {
+        const handleCallbackSpy = mock.method(
+            UserFacadeService.prototype,
+            'handleCallback',
+            async () => ({
+                token: 'gh-token',
+                username: 'octocat',
+                github_id: '1',
+                avatar_url: 'https://example.com/a.png',
+                email: 'octocat@example.com',
+            }),
+        );
+        const upsertUserSpy = mock.method(UserFacadeService.prototype, 'upsertUser', async () => ({
+            accessToken: 'access-1',
+            refreshToken: 'refresh-1',
+        }));
+        try {
+            const state = generateOAuthState();
+            const req = {
+                query: { code: 'c', state },
+                secure: false,
+                headers: { cookie: `${name}=${encodeURIComponent(state)}` },
+            } as unknown as Request;
+            const { res, getStatus } = fakeResponse({});
+            await GitHubCallback(req, res);
+
+            assert.notEqual(getStatus(), 400, `cookie ${name} should be accepted`);
+            assert.equal(handleCallbackSpy.mock.callCount(), 1);
+        } finally {
+            handleCallbackSpy.mock.restore();
+            upsertUserSpy.mock.restore();
+        }
     }
 });

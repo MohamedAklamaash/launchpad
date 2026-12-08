@@ -27,5 +27,6 @@ COPY --from=build /app/packages/common/dist ./packages/common/dist
 COPY --from=build /app/services/notification-service/dist ./services/notification-service/dist
 
 WORKDIR /app/services/notification-service
+USER node
 EXPOSE 5003
 CMD ["node", "dist/index.js"]
