@@ -1,0 +1,33 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AssumeCustomerDeploymentRole",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": "arn:aws:iam::*:role/LaunchpadDeploymentRole"
+    },
+    {
+      "Sid": "AssumeBuilderLauncher",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": "arn:aws:iam::__PLATFORM_ACCOUNT_ID__:role/launchpad-platform-builder-launcher"
+    },
+    {
+      "Sid": "WriteBuildSources",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::launchpad-platform-builder-sources-__PLATFORM_ACCOUNT_ID__/sources/*"
+    },
+    {
+      "Sid": "DenyOutsideTheHost",
+      "Effect": "Deny",
+      "Action": "*",
+      "Resource": "*",
+      "Condition": {
+        "NotIpAddress": { "aws:SourceIp": ["__ELASTIC_IP__/32"] },
+        "Bool": { "aws:ViaAWSService": "false" }
+      }
+    }
+  ]
+}

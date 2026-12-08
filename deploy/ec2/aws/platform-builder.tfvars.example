@@ -1,0 +1,18 @@
+# infra/platform-builder variables. Copy to ~/.launchpad-secrets/platform-builder.tfvars
+# (never commit a filled copy). Apply with: terraform apply -var-file=<that file>
+aws_region = "us-east-1"
+
+# The dedicated platform user, NOT a human/admin user. Create it first (checklist step 3).
+# This exact ARN also becomes LAUNCHPAD_PLATFORM_PRINCIPAL_ARN and is written into every
+# customer's trust policy, so choose the name once and never rename it.
+launcher_principal_arn = "arn:aws:iam::<PLATFORM_ACCOUNT_ID>:user/launchpad-platform"
+
+# Digests, never tags. Mirror Kaniko into the ECR repo first (checklist step 5), then:
+#   crane digest <mirror-repo-url>:latest
+kaniko_image_digest = "sha256:<64 hex>"
+#   crane digest public.ecr.aws/aws-cli/aws-cli:<tag you chose>
+aws_cli_image_digest = "sha256:<64 hex>"
+
+# Defaults are fine; shown so the match with application.env is obvious.
+# source_prefix must equal PLATFORM_BUILDER_SOURCE_PREFIX ("sources").
+source_prefix = "sources"

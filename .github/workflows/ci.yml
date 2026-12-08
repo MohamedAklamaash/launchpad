@@ -209,17 +209,22 @@ jobs:
           -v "$PWD/deploy/ec2/Caddyfile:/etc/caddy/Caddyfile:ro"
           caddy:2.8 caddy validate --config /etc/caddy/Caddyfile
 
+      - name: Platform IAM policy template renders to valid JSON
+        run: |
+          deploy/ec2/aws/render-platform-policy.sh 123456789012 203.0.113.7 | python3 -m json.tool > /dev/null
+          ! deploy/ec2/aws/render-platform-policy.sh 12345 203.0.113.7 2>/dev/null
+
       - name: Scripts are valid and executable
         run: |
           cd deploy/ec2
-          for f in *.sh init/*.sh; do
+          for f in *.sh init/*.sh aws/*.sh; do
             bash -n "$f"
             mode="$(git ls-files -s "$f" | cut -d' ' -f1)"
             test "$mode" = "100755" || { echo "$f must be committed executable (git update-index --chmod=+x)"; exit 1; }
           done
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -x -S warning \
             deploy.sh backup.sh smoke.sh check-env.sh init/postgres-roles.sh init/rabbitmq-init.sh \
-            init/redis-entrypoint.sh init/mongo-init.sh
+            init/redis-entrypoint.sh init/mongo-init.sh aws/render-platform-policy.sh
 
   check-frontend:
     name: Lint & Typecheck (frontend)
