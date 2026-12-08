@@ -57,10 +57,13 @@ ensure launchpad_infrastructure "$RABBITMQ_INFRASTRUCTURE_PASSWORD" \
     "^($INFRA_OWN|$DNS_Q|$SHARED|$APP_EX|platform_dns\.events)\$" \
     "^($INFRA_OWN|$SHARED|$APP_EX|platform_dns\.events)\$"
 
+# The writer declares its own queue and DLQ at startup (declare_dlq), so it needs configure and
+# write on exactly those two queues as well as the two exchanges. Binding its queue needs read on
+# its own exchange (platform_dns.events), but not on infrastructure.events, which it only publishes to.
 ensure launchpad_dns_writer "$RABBITMQ_DNS_WRITER_PASSWORD" \
-    '^(platform_dns\.events|infrastructure\.events)$' \
-    '^(platform_dns\.events|infrastructure\.events)$' \
-    "^($DNS_Q)\$"
+    "^(platform_dns\.events|infrastructure\.events|$DNS_Q)\$" \
+    "^(platform_dns\.events|infrastructure\.events|$DNS_Q)\$" \
+    "^(platform_dns\.events|$DNS_Q)\$"
 
 # The built-in guest account only works from loopback, but remove it anyway.
 ctl list_users | cut -f1 | grep -qx guest && ctl delete_user guest >/dev/null || true

@@ -36,7 +36,7 @@ services:
       - caddy_config:/config
     networks:
       edge:
-        ipv4_address: 172.30.0.2
+        ipv4_address: ${CADDY_IP:-172.30.0.2}
     depends_on:
       gateway: { condition: service_healthy }
       frontend: { condition: service_healthy }
@@ -63,7 +63,7 @@ services:
       # container that reaches gateway:8000 directly cannot spoof client IP or scheme.
       # Never add trusted_proxies to Caddy or put a CDN in front without revisiting this
       # and RATE_LIMIT_TRUSTED_PROXY_HOPS.
-      FORWARDED_ALLOW_IPS: 172.30.0.2
+      FORWARDED_ALLOW_IPS: ${CADDY_IP:-172.30.0.2}
       RATE_LIMIT_TRUSTED_PROXY_HOPS: "1"
     networks: [edge, internal]
     depends_on:
@@ -264,7 +264,8 @@ services:
       rabbitmq: { condition: service_healthy }
       redis: { condition: service_healthy }
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/api/v1/healthz')\""]
+      # payment-service's health route is behind the internal-token check, so send the token.
+      test: ["CMD-SHELL", "python -c \"import os, urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8004/api/v1/healthz/', headers={'X-INTERNAL-TOKEN': os.environ['INTERNAL_API_TOKEN']}), timeout=5)\""]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -365,7 +366,11 @@ networks:
     driver: bridge
     ipam:
       config:
-        - subnet: 172.30.0.0/24
+        # ip_range is where Docker hands out addresses to containers that do not ask for one.
+        # Caddy's fixed address sits outside it, otherwise whichever service starts first (the
+        # gateway and frontend start before Caddy) can be given that address and Caddy fails to start.
+        - subnet: ${EDGE_SUBNET:-172.30.0.0/24}
+          ip_range: ${EDGE_IP_RANGE:-172.30.0.128/25}
   internal:
     driver: bridge
 
