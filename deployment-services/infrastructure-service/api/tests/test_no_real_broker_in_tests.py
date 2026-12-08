@@ -84,6 +84,7 @@ def test_onboarding_callback_does_not_touch_the_real_broker(monkeypatch, no_real
     fake.InfraQueue = MagicMock()
     sys.modules["api.services.infra_queue"] = fake
     monkeypatch.setattr(pika, "BlockingConnection", _fail_if_dialed)
+    monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
 
     try:
         user = User.objects.create(
