@@ -14,7 +14,8 @@ C="docker compose -f docker-compose.prod.yml"
 command -v age >/dev/null || { echo "install age" >&2; exit 2; }
 
 label="${1:-nightly}"; label="${label#--}"
-out="/var/backups/launchpad/$(date -u +%Y-%m-%dT%H%M%SZ)-$label"
+root="${BACKUP_DIR:-/var/backups/launchpad}"
+out="$root/$(date -u +%Y-%m-%dT%H%M%SZ)-$label"
 install -d -m 700 "$out"
 
 dump() { # name, then the command to run inside the container
@@ -34,5 +35,5 @@ if [ -n "${BACKUP_S3_URI:-}" ]; then
 fi
 
 # Retention: 7 newest nightly dirs (pre-deploy dumps age out with them).
-ls -1dt /var/backups/launchpad/*/ 2>/dev/null | tail -n +15 | xargs -r rm -rf --
+ls -1dt "$root"/*/ 2>/dev/null | tail -n +15 | xargs -r rm -rf --
 echo "backup ok: $out"

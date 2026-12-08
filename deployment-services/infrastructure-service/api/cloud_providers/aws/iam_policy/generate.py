@@ -26,8 +26,20 @@ except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import policy_data
 
-# .../deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy
-REPO_ROOT = Path(__file__).resolve().parents[6]
+def _find_repo_root(module_file: Path) -> Path:
+    """The repo root when running from a checkout:
+    .../<repo>/deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/generate.py
+
+    In a container image the service lives at /app/api/..., which has only five parents, so
+    indexing six deep raised IndexError at import and the whole service failed to start. There
+    is no repo there; only the CLI (--check/--write) and _rel() use this, and the runtime only
+    reads CFN_TEMPLATE_PATHS, which is relative to this file.
+    """
+    parents = module_file.resolve().parents
+    return parents[6] if len(parents) > 6 else parents[len(parents) - 1]
+
+
+REPO_ROOT = _find_repo_root(Path(__file__))
 
 SCRIPT_PATH = REPO_ROOT / "app_scripts" / "create_aws_role.sh"
 DOCS_PATH = REPO_ROOT / "docs" / "IAM_POLICIES.md"

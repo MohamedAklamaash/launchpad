@@ -5,23 +5,24 @@ set -uo pipefail
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 C="docker compose -f docker-compose.prod.yml"
 HOST="${SITE_ADDRESS:-$(grep -E '^SITE_ADDRESS=' .env | cut -d= -f2-)}"
+CURL="curl ${SMOKE_CURL_OPTS:-}"
 fail=0
 check() { # name, command...
     local name="$1"; shift
     if "$@" >/dev/null 2>&1; then echo "ok    $name"; else echo "FAIL  $name"; fail=1; fi
 }
 
-check tls-redirect      bash -c "curl -sI -m 10 http://$HOST/ | grep -qiE '^HTTP/.* (301|302|307|308)'"
-check tls-valid-chain   bash -c "curl -sS -m 10 -o /dev/null https://$HOST/"
-check hsts-header       bash -c "curl -sI -m 10 https://$HOST/ | grep -qi '^strict-transport-security'"
-check gateway-health    bash -c "curl -sS -m 10 https://$HOST/api/health | grep -qiE 'ok|healthy|up'"
-check dashboard-served  bash -c "curl -sS -m 10 https://$HOST/ | grep -qi '<html'"
+check tls-redirect      bash -c "$CURL -sI -m 10 http://$HOST/ | grep -qiE '^HTTP/.* (301|302|307|308)'"
+check tls-valid-chain   bash -c "$CURL -sS -m 10 -o /dev/null https://$HOST/"
+check hsts-header       bash -c "$CURL -sI -m 10 https://$HOST/ | grep -qi '^strict-transport-security'"
+check gateway-health    bash -c "$CURL -sS -m 10 https://$HOST/api/health | grep -qiE 'ok|healthy|up'"
+check dashboard-served  bash -c "$CURL -sS -m 10 https://$HOST/ | grep -qi '<html'"
 check no-unhealthy      bash -c "! $C ps --format '{{.Name}} {{.Health}}' | grep -E ' (unhealthy|starting)\$'"
 check only-caddy-publishes bash -c "[ \"\$($C ps --format '{{.Name}} {{.Publishers}}' | grep -E '[0-9]+->' | grep -vc '^launchpad-caddy-')\" = 0 ]"
 check host-listens-only-expected bash -c "! ss -ltn | awk 'NR>1{print \$4}' | grep -vE ':(22|80|443|53)\$|^(127\\.|\\[::1\\])'"
-check oauth-redirect-https bash -c "curl -sI -m 10 https://$HOST/api/user/login | grep -i '^location:' | grep -qi 'https'"
-check oauth-state-cookie-secure bash -c "curl -sI -m 10 https://$HOST/api/user/login | grep -i '^set-cookie:' | grep -qi 'secure'"
-check onboarding-callback-reachable bash -c "code=\$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST -H 'content-type: application/json' -d '{}' https://$HOST/api/infrastructures/onboarding/callback); [[ \$code == 4* ]]"
+check oauth-redirect-https bash -c "$CURL -sI -m 10 https://$HOST/api/user/login | grep -i '^location:' | grep -qi 'https'"
+check oauth-state-cookie-secure bash -c "$CURL -sI -m 10 https://$HOST/api/user/login | grep -i '^set-cookie:' | grep -qi 'secure'"
+check onboarding-callback-reachable bash -c "code=\$($CURL -s -o /dev/null -w '%{http_code}' -m 10 -X POST -H 'content-type: application/json' -d '{}' https://$HOST/api/infrastructures/onboarding/callback); [[ \$code == 4* ]]"
 check gateway-reaches-django bash -c "$C exec -T gateway python -c \"import urllib.request; urllib.request.urlopen('http://application-service:8002/health', timeout=5)\""
 check imds-unreachable-from-containers bash -c "! $C exec -T gateway python -c \"import urllib.request; urllib.request.urlopen('http://169.254.169.254/latest/meta-data/', timeout=2)\""
 check dns-writer-has-no-shared-secrets bash -c "[ \"\$($C exec -T dns-writer env | grep -cE '^(JWT_SECRET|INTERNAL_API_TOKEN|AWS_ACCESS|AWS_SECRET)')\" = 0 ]"

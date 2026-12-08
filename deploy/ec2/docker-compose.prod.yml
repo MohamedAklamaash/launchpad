@@ -315,7 +315,7 @@ services:
     env_file: ./env/data.env
     command: ["--wiredTigerCacheSizeGB", "0.5"]
     volumes:
-      - ./init/mongo-init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+      - ./init/mongo-user.sh:/opt/launchpad/mongo-user.sh:ro
       - mongo_data:/data/db
     networks: [internal]
     healthcheck:
