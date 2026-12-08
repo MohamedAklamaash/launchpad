@@ -27,7 +27,7 @@ def app_row(schema_db):
     return app, secret
 
 
-def _post(app_id, raw_body, content_type, secret, event="push", good_sig=True):
+def _post(app_id, raw_body, content_type, secret, event="push", good_sig=True, delivery=None):
     from api.views.application import application_github_webhook
 
     body = raw_body.encode() if isinstance(raw_body, str) else raw_body
@@ -37,6 +37,7 @@ def _post(app_id, raw_body, content_type, secret, event="push", good_sig=True):
     req = APIRequestFactory().post(
         f"/api/v1/webhooks/github/{app_id}/", data=body, content_type=content_type,
         HTTP_X_GITHUB_EVENT=event, HTTP_X_HUB_SIGNATURE_256=sig,
+        **({"HTTP_X_GITHUB_DELIVERY": delivery} if delivery else {}),
     )
     return application_github_webhook(req, app_id=str(app_id))
 
@@ -167,3 +168,109 @@ def test_advancing_the_commit_touches_no_other_field(mock_enqueue, app_row):
     app.refresh_from_db()
     assert app.project_commit_hash == "d" * 40
     assert app.status == "ACTIVE"
+
+
+class _FakeRedis:
+    def __init__(self):
+        self.keys = {}
+
+    def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.keys:
+            return None
+        self.keys[key] = value
+        return True
+
+    def delete(self, key):
+        self.keys.pop(key, None)
+
+
+@pytest.fixture
+def fake_redis(monkeypatch):
+    from api.views.application import DeploymentQueue
+
+    redis = _FakeRedis()
+    monkeypatch.setattr(DeploymentQueue, "get_redis", staticmethod(lambda: redis))
+    return redis
+
+
+@pytest.mark.django_db
+def test_failed_enqueue_releases_the_dedup_key_so_redelivery_deploys(app_row, fake_redis):
+    app, secret = app_row
+    body = json.dumps({"ref": "refs/heads/main", "after": "e" * 40})
+
+    with patch("api.views.application.DeploymentQueue.enqueue_deployment", side_effect=RuntimeError("down")):
+        first = _post(app.id, body, "application/json", secret, delivery="d-1")
+    assert first.status_code == 500
+    assert fake_redis.keys == {}
+
+    with patch("api.views.application.DeploymentQueue.enqueue_deployment") as enqueue:
+        second = _post(app.id, body, "application/json", secret, delivery="d-1")
+    assert second.status_code == 202
+    enqueue.assert_called_once()
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_successful_delivery_is_still_deduplicated(mock_enqueue, app_row, fake_redis):
+    app, secret = app_row
+    body = json.dumps({"ref": "refs/heads/main", "after": "e" * 40})
+
+    _post(app.id, body, "application/json", secret, delivery="d-2")
+    again = _post(app.id, body, "application/json", secret, delivery="d-2")
+
+    assert again.data["status"] == "duplicate"
+    mock_enqueue.assert_called_once()
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+@pytest.mark.parametrize("payload", [
+    {"ref": "refs/heads/main", "after": "0" * 40},
+    {"ref": "refs/heads/main", "after": "f" * 40, "deleted": True},
+])
+def test_branch_deletion_push_is_ignored_and_changes_nothing(mock_enqueue, app_row, payload):
+    app, secret = app_row
+    resp = _post(app.id, json.dumps(payload), "application/json", secret)
+
+    assert resp.status_code == 200
+    assert resp.data["status"] == "ignored"
+    mock_enqueue.assert_not_called()
+    app.refresh_from_db()
+    assert app.project_commit_hash == "c"
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_signed_deliveries_record_last_webhook_state(mock_enqueue, app_row):
+    app, secret = app_row
+    _post(app.id, json.dumps({"ref": "refs/heads/main", "after": "b" * 40}), "application/json", secret)
+    app.refresh_from_db()
+    assert app.last_webhook_result == "deployed"
+    assert app.last_webhook_at is not None
+
+    _post(app.id, json.dumps({"ref": "refs/heads/other"}), "application/json", secret)
+    app.refresh_from_db()
+    assert app.last_webhook_result == "ignored"
+
+    _post(app.id, "{}", "application/json", secret, event="ping")
+    app.refresh_from_db()
+    assert app.last_webhook_result == "ping"
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment", side_effect=RuntimeError("down"))
+def test_enqueue_failure_is_recorded_as_error(mock_enqueue, app_row):
+    app, secret = app_row
+    _post(app.id, json.dumps({"ref": "refs/heads/main"}), "application/json", secret)
+    app.refresh_from_db()
+    assert app.last_webhook_result == "error"
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_forged_delivery_does_not_touch_last_webhook_state(mock_enqueue, app_row):
+    app, secret = app_row
+    _post(app.id, json.dumps({"ref": "refs/heads/main"}), "application/json", secret, good_sig=False)
+    app.refresh_from_db()
+    assert app.last_webhook_at is None
+    assert app.last_webhook_result is None

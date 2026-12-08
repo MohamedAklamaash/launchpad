@@ -131,7 +131,7 @@ class ApplicationDeploymentService:
             )
             application.task_definition_arn = task_def_arn
             application.status = 'DEPLOYING'
-            application.save()
+            application.save(update_fields=['task_definition_arn', 'status'])
             created_resources.append(('task_definition', task_def_arn))
 
             # Step 6: Create Target Group — health check path moves in lockstep with the
@@ -142,7 +142,7 @@ class ApplicationDeploymentService:
                 session, application, environment, health_check_path=health_check_path,
             )
             application.target_group_arn = target_group_arn
-            application.save()
+            application.save(update_fields=['target_group_arn'])
             created_resources.append(('target_group', target_group_arn))
 
             # Step 7-8.65: Create the ECS service and wire up ALB routing, in whichever
@@ -162,7 +162,7 @@ class ApplicationDeploymentService:
             application.deployment_url = deployment_url
             application.status = 'ACTIVE'
             application.error_message = None
-            application.save()
+            application.save(update_fields=['deployment_url', 'status', 'error_message'])
 
             self._record_deployment(
                 application, image_tag=self._pinned_image_tag(application, resolved_sha),
@@ -190,7 +190,7 @@ class ApplicationDeploymentService:
             # cannot go in raw: a boto3 AccessDenied names the platform's own IAM user,
             # and a Kubernetes ApiException carries the whole HTTP response.
             application.error_message = sanitize_deploy_error(e)
-            application.save()
+            application.save(update_fields=['status', 'error_message'])
 
             if image_tag:
                 # The build may have already resolved a SHA even though a later step (ECS/EKS
@@ -257,7 +257,7 @@ class ApplicationDeploymentService:
         image_uri = ecr.get_image_ref(environment.ecr_repository_url, image_tag, image_digest)
 
         application.status = 'DEPLOYING'
-        application.save()
+        application.save(update_fields=['status'])
 
         self._abort_if_exited(application)
         EKSDeployer(session, application, environment).deploy(image_uri, created_resources)
@@ -266,7 +266,7 @@ class ApplicationDeploymentService:
         application.deployment_url = deployment_url
         application.status = 'ACTIVE'
         application.error_message = None
-        application.save()
+        application.save(update_fields=['deployment_url', 'status', 'error_message'])
 
         self._record_deployment(
             application, image_tag=image_tag, resolved_sha=resolved_sha,
@@ -496,7 +496,7 @@ class ApplicationDeploymentService:
         application.status = 'BUILDING'
         # A new attempt must not keep showing the previous attempt's failure.
         application.error_message = None
-        application.save()
+        application.save(update_fields=['build_id', 'build_task_id', 'status', 'error_message'])
         return handle
 
     def _wait_for_platform_build(self, application: Application, handle):
@@ -510,7 +510,7 @@ class ApplicationDeploymentService:
         signal."""
         result = platform_builder.wait_for_build(handle)
         application.status = 'PUSHING_IMAGE'
-        application.save()
+        application.save(update_fields=['status'])
         return result
 
     def _database_env_prefix(self, db_name: str) -> str:

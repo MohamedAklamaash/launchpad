@@ -130,7 +130,7 @@ def get_github_token_for_application(application) -> str | None:
 def _auth_headers(token: str | None) -> dict[str, str]:
     headers = {"Accept": "application/vnd.github+json"}
     if token:
-        # Same scheme application_service.py's _validate_github_repo already sends.
+        # GitHub's `token` auth scheme.
         headers["Authorization"] = f"token {token}"
     return headers
 
@@ -299,7 +299,8 @@ def source_bucket() -> str:
     the source tarball — one bucket, read from one place."""
     bucket = os.environ.get("PLATFORM_BUILDER_SOURCE_BUCKET", "").strip()
     if not bucket:
-        raise SourceFetchError("PLATFORM_BUILDER_SOURCE_BUCKET is not configured")
+        logger.error("Platform builder misconfigured: PLATFORM_BUILDER_SOURCE_BUCKET is not configured")
+        raise SourceFetchError("Build service is temporarily unavailable")
     return bucket
 
 

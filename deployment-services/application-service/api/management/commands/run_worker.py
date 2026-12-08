@@ -6,6 +6,8 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from aws.github_source import SourceFetchError
+from aws.platform_builder import BuildError
 from django.core.management.base import BaseCommand
 from django.db import connections
 
@@ -58,6 +60,28 @@ def execute_deploy_job(app_id, job):
     url = ApplicationDeploymentService().deploy_application(app)
     logger.info(f"Deployed {app_id} at {url}")
     DeploymentQueue.ack_job(job)
+
+
+def settle_deploy_job(app_id, job):
+    """Run a deploy job and decide its fate: ack deterministic failures (already recorded
+    on the Application and in deploy history), nack anything else for a retry."""
+    from api.services.deployment_queue import DeploymentQueue
+
+    try:
+        execute_deploy_job(app_id, job)
+    except BuildLimitExceeded as e:
+        # Not retried: the refusal is already recorded on the deployment, and a
+        # retry would charge the build budget again (F7 ticket 7).
+        logger.warning(f"Deploy for {app_id} refused by a build limit: {e}")
+        DeploymentQueue.ack_job(job)
+    except (BuildError, SourceFetchError) as e:
+        # Deterministic: the same commit fails the same way, and the failed
+        # deployment is already recorded. A retry only repeats the build.
+        logger.warning(f"Deploy for {app_id} failed without retry: {e}")
+        DeploymentQueue.ack_job(job)
+    except Exception:
+        logger.exception(f"Deployment failed for {app_id}")
+        DeploymentQueue.nack_job(job)
 
 
 def execute_rollback_job(app_id, job):
@@ -179,15 +203,7 @@ class Command(BaseCommand):
                 _unclaim(app_id)
                 return
             try:
-                execute_deploy_job(app_id, job)
-            except BuildLimitExceeded as e:
-                # Not retried: the refusal is already recorded on the deployment, and a
-                # retry would charge the build budget again (F7 ticket 7).
-                logger.warning(f"Deploy for {app_id} refused by a build limit: {e}")
-                DeploymentQueue.ack_job(job)
-            except Exception:
-                logger.exception(f"Deployment failed for {app_id}")
-                DeploymentQueue.nack_job(job)
+                settle_deploy_job(app_id, job)
             finally:
                 lock.release(app_id, worker_id)
                 _unclaim(app_id)

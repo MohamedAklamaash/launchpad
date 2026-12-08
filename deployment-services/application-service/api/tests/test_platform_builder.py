@@ -455,6 +455,43 @@ def test_docker_hub_rate_limit_message(make_app, harness):
         wait_for_build(handle)
 
 
+def test_429_in_unrelated_log_text_is_not_a_rate_limit(make_app, harness):
+    app, infra = make_app()
+    handle = start_build(app, infra, SHA)
+    harness.ecs.describe_tasks.return_value = {"tasks": [_stopped_task(exit_code=1)], "failures": []}
+    harness.logs.get_log_events.return_value = {
+        "events": [{"message": "npm ERR! tarball size 4290 bytes, port 14290 refused"}]
+    }
+
+    with pytest.raises(BuildError) as exc:
+        wait_for_build(handle)
+    assert "Docker Hub" not in str(exc.value)
+    assert "port 14290 refused" in str(exc.value)
+
+
+def test_429_too_many_requests_is_a_rate_limit(make_app, harness):
+    app, infra = make_app()
+    handle = start_build(app, infra, SHA)
+    harness.ecs.describe_tasks.return_value = {"tasks": [_stopped_task(exit_code=1)], "failures": []}
+    harness.logs.get_log_events.return_value = {
+        "events": [{"message": "error pulling image: 429 Too Many Requests"}]
+    }
+
+    with pytest.raises(BuildError, match="Docker Hub rate limit"):
+        wait_for_build(handle)
+
+
+def test_missing_platform_config_is_not_named_to_the_customer(make_app, harness, monkeypatch, caplog):
+    app, infra = make_app()
+    monkeypatch.delenv("PLATFORM_BUILDER_CLUSTER")
+
+    with pytest.raises(BuildError) as exc:
+        start_build(app, infra, SHA)
+
+    assert str(exc.value) == "Build service is temporarily unavailable"
+    assert "PLATFORM_BUILDER_CLUSTER is not configured" in caplog.text
+
+
 def test_failure_without_logs_falls_back_to_stopped_reason(make_app, harness):
     app, infra = make_app()
     handle = start_build(app, infra, SHA)

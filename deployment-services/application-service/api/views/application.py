@@ -5,6 +5,7 @@ import logging
 import re
 
 from django.conf import settings
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -67,6 +68,9 @@ class AppDetailSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=["CREATED","BUILDING","DEPLOYING","ACTIVE","SLEEPING","FAILED"])
     is_sleeping = serializers.BooleanField()
     auto_deploy_paused = serializers.BooleanField()
+    webhook_configured = serializers.BooleanField()
+    last_webhook_at = serializers.DateTimeField(allow_null=True)
+    last_webhook_result = serializers.CharField(allow_null=True)
     cpu = serializers.FloatField(help_text="CPU in vCPU")
     memory = serializers.FloatField(help_text="Memory in GB")
     storage = serializers.FloatField()
@@ -222,6 +226,9 @@ class ApplicationDetailDeleteView(APIView):
             "infrastructure_id": str(app.infrastructure_id),
             "status": app.status, "is_sleeping": app.is_sleeping,
             "auto_deploy_paused": app.auto_deploy_paused,
+            "webhook_configured": bool(app.github_webhook_secret),
+            "last_webhook_at": app.last_webhook_at.isoformat() if app.last_webhook_at else None,
+            "last_webhook_result": app.last_webhook_result,
             "cpu": app.alloted_cpu, "memory": app.alloted_memory, "storage": app.alloted_storage,
             "port": app.port, "url": app.project_remote_url, "branch": app.project_branch,
             "dockerfile_path": app.dockerfile_path, "build_context": app.build_context or "", "envs": _visible_envs(request, app),
@@ -651,7 +658,7 @@ class ApplicationResumeAutoDeployView(APIView):
 
     @extend_schema(
         summary="Resume auto-deploy on push",
-        description="Owner only. No request body. Clears the pin a rollback set so the GitHub webhook deploys again.",
+        description="Owner only. No request body. Clears the pin a rollback set; the next push deploys. Does not trigger a deploy itself.",
         parameters=[OpenApiParameter("pk", OpenApiTypes.UUID, OpenApiParameter.PATH, description="Application UUID")],
         request=None,
         responses={200: AppDetailSerializer, 403: ErrorSerializer, 404: ErrorSerializer},
@@ -705,6 +712,27 @@ def application_github_webhook(request, app_id: str):
         logger.warning(f"GitHub webhook signature mismatch for app {app_id}")
         return Response({"error": "Invalid signature"}, status=status.HTTP_401_UNAUTHORIZED)
 
+    response = _handle_verified_delivery(request, app, app_id, event_type)
+    _record_webhook_delivery(app_id, response)
+    return response
+
+
+_WEBHOOK_RESULTS = {"accepted": "deployed", "pong": "ping", "ignored": "ignored", "duplicate": "duplicate"}
+_NULL_SHA = '0' * 40
+
+
+def _record_webhook_delivery(app_id, response):
+    result = _WEBHOOK_RESULTS.get((response.data or {}).get("status"), "error")
+    Application.objects.filter(id=app_id).update(
+        last_webhook_at=timezone.now(), last_webhook_result=result,
+    )
+
+
+def _is_branch_deletion(payload: dict) -> bool:
+    return payload.get('deleted') is True or payload.get('after') == _NULL_SHA
+
+
+def _handle_verified_delivery(request, app, app_id: str, event_type: str):
     # GitHub sends a "ping" when the webhook is first configured; ack it without enqueuing.
     if event_type == 'ping':
         return Response({"status": "pong"}, status=status.HTTP_200_OK)
@@ -750,18 +778,25 @@ def application_github_webhook(request, app_id: str):
             status=status.HTTP_200_OK,
         )
 
+    # Deleting a tracked branch sends a push whose `after` is all zeros; there is nothing
+    # to build, and advancing the commit would fail the running app.
+    if _is_branch_deletion(payload):
+        logger.info(f"GitHub webhook for app {app_id}: tracked branch deleted; ignoring push")
+        return Response(
+            {"status": "ignored", "reason": "branch deleted", "application_id": str(app_id)},
+            status=status.HTTP_200_OK,
+        )
+
     # GitHub redelivers the same push (manual replay, or its own retry on a slow
     # response) with a stable X-GitHub-Delivery GUID. Without dedup each redelivery
     # triggers another full deployment. SETNX keeps the first delivery and drops
     # repeats within the TTL window; a Redis hiccup falls through to enqueue (we'd
     # rather double-deploy than silently drop a real push).
     delivery_id = request.headers.get('X-GitHub-Delivery', '')
-    if delivery_id:
+    dedup_key = f"gh:webhook:delivery:{app_id}:{delivery_id}" if delivery_id else None
+    if dedup_key:
         try:
-            first_seen = DeploymentQueue.get_redis().set(
-                f"gh:webhook:delivery:{app_id}:{delivery_id}", "1",
-                nx=True, ex=3600,
-            )
+            first_seen = DeploymentQueue.get_redis().set(dedup_key, "1", nx=True, ex=3600)
             if not first_seen:
                 return Response(
                     {"status": "duplicate", "application_id": str(app_id)},
@@ -785,8 +820,9 @@ def application_github_webhook(request, app_id: str):
         logger.warning(f"GitHub webhook for app {app_id}: no usable 'after' SHA in payload")
 
     # A rollback pins the app to a known-good deploy; the next push must not silently undo
-    # it. The commit pointer above still advances, so resuming (or a manual deploy, which
-    # clears the pin) redeploys the latest push rather than the pre-rollback commit.
+    # it. The commit pointer above still advances, so a manual deploy (which clears the
+    # pin) or the first push after resuming builds the latest commit, not the pre-rollback
+    # one. Resuming alone does not deploy anything.
     if app.auto_deploy_paused:
         logger.info(f"GitHub webhook for app {app_id}: auto-deploy paused by a rollback; acknowledging without deploying")
         return Response(
@@ -798,11 +834,23 @@ def application_github_webhook(request, app_id: str):
         DeploymentQueue.enqueue_deployment(str(app_id), str(app.infrastructure_id), source="webhook")
     except Exception:
         logger.exception(f"GitHub webhook failed to enqueue deployment for app {app_id}")
+        _release_dedup_key(dedup_key, app_id)
         return Response({"error": "Failed to enqueue deployment"},
                         status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     return Response({"status": "accepted", "application_id": str(app_id)},
                     status=status.HTTP_202_ACCEPTED)
+
+
+def _release_dedup_key(dedup_key, app_id):
+    # Without this GitHub's Redeliver is answered `duplicate` for the rest of the TTL and
+    # the push is lost.
+    if not dedup_key:
+        return
+    try:
+        DeploymentQueue.get_redis().delete(dedup_key)
+    except Exception:
+        logger.warning(f"GitHub webhook could not release dedup key for app {app_id}")
 
 
 @extend_schema(

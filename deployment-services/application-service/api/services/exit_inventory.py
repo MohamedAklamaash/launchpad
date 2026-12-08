@@ -37,8 +37,7 @@ def _scrub_url_userinfo(url: str) -> str:
     """`https://user:ghp_xxx@github.com/org/repo` (embedded userinfo) and
     `https://github.com/org/repo?access_token=ghp_xxx` (a token as a query parameter —
     some hosts accept this as an alternative to userinfo or a header) are both forms
-    people paste in for a private repo. `_validate_github_repo` only lowercases/strips
-    `.git`, it never strips either. Drop userinfo, the query string, and any fragment
+    people paste in for a private repo. Stored URLs keep both as pasted. Drop userinfo, the query string, and any fragment
     before the URL crosses into the README, `buildspec/env.example`, or the inventory
     response; the host and path (all a customer needs to find the repo) are untouched."""
     if not url:

@@ -26,6 +26,11 @@ def _stub_infra_queue():
             sys.modules.pop("api.services.infra_queue", None)
 
 
+@pytest.fixture(autouse=True)
+def _no_budget(monkeypatch):
+    monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
+
+
 @pytest.fixture
 def factory():
     return APIRequestFactory()
@@ -85,40 +90,95 @@ def test_returns_400_when_infra_id_is_malformed_uuid(factory, view):
     assert "must be a valid UUID" in response.data["error"]
 
 
-def test_returns_404_when_infra_does_not_exist(factory, view, db):
-    request = factory.post(
-        "/api/v1/infrastructures/onboarding/callback/",
-        {"infra_id": str(uuid.uuid4()), "account_id": "123456789012"},
-        format="json",
-    )
-    response = view(request)
-    assert response.status_code == 404
-
-
-def test_returns_403_when_account_id_does_not_match_infra_code(
-    factory, view, make_infra
-):
+def test_unknown_infra_and_account_mismatch_return_the_same_error(factory, view, make_infra):
     infra = make_infra(code="111111111111")
-    request = factory.post(
+    token = infra.issue_onboarding_token()
+
+    unknown = view(factory.post(
         "/api/v1/infrastructures/onboarding/callback/",
-        {"infra_id": str(infra.id), "account_id": "999999999999"},
+        {"infra_id": str(uuid.uuid4()), "account_id": "111111111111", "onboarding_token": token},
         format="json",
-    )
-    response = view(request)
+    ))
+    mismatch = view(factory.post(
+        "/api/v1/infrastructures/onboarding/callback/",
+        {"infra_id": str(infra.id), "account_id": "999999999999", "onboarding_token": token},
+        format="json",
+    ))
+
+    assert unknown.status_code == mismatch.status_code == 403
+    assert unknown.data == mismatch.data
+
+
+def test_account_mismatch_is_not_revealed_without_a_valid_token(factory, view, make_infra):
+    infra = make_infra(code="111111111111")
+    infra.issue_onboarding_token()
+
+    response = view(factory.post(
+        "/api/v1/infrastructures/onboarding/callback/",
+        {"infra_id": str(infra.id), "account_id": "999999999999", "onboarding_token": "wrong"},
+        format="json",
+    ))
+
     assert response.status_code == 403
-    assert "Account ID mismatch" in response.data["error"]
+    assert response.data["error"] == "Invalid onboarding token"
+
+
+def test_token_state_is_not_revealed_without_the_token(factory, view, make_infra):
+    from django.utils import timezone
+
+    infra = make_infra(code="123456789012")
+    infra.issue_onboarding_token()
+    infra.onboarding_token_used_at = timezone.now()
+    infra.save(update_fields=["onboarding_token_used_at"])
+
+    response = _post_callback(factory, view, infra, "wrong")
+
+    assert response.data["error"] == "Invalid onboarding token"
 
 
 def test_returns_400_when_infra_is_not_aws(factory, view, make_infra):
     infra = make_infra(code="123456789012", cloud_provider="azure")
-    request = factory.post(
-        "/api/v1/infrastructures/onboarding/callback/",
-        {"infra_id": str(infra.id), "account_id": "123456789012"},
-        format="json",
-    )
-    response = view(request)
+    token = infra.issue_onboarding_token()
+    response = _post_callback(factory, view, infra, token)
     assert response.status_code == 400
     assert "Not an AWS infrastructure" in response.data["error"]
+
+
+def test_attempts_are_throttled_per_infra(factory, view, make_infra, monkeypatch):
+    infra = make_infra(code="123456789012")
+    token = infra.issue_onboarding_token()
+    seen = {}
+
+    def _over_budget(key, bucket, limit, window):
+        seen.update(key=key, bucket=bucket, limit=limit, window=window)
+        return 42
+
+    monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", _over_budget)
+    response = _post_callback(factory, view, infra, token)
+
+    assert response.status_code == 429
+    assert response["Retry-After"] == "42"
+    assert seen["key"] == str(infra.id)
+    assert seen["limit"] <= 10
+    infra.refresh_from_db()
+    assert infra.onboarding_token_used_at is None
+
+
+def test_throttle_fails_closed_when_redis_is_down(factory, view, make_infra, monkeypatch):
+    from shared.errors.exception import HttpError
+
+    infra = make_infra(code="123456789012")
+    token = infra.issue_onboarding_token()
+
+    def _down(*a, **k):
+        raise HttpError(message="Rate limiter unavailable", status_code=503)
+
+    monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", _down)
+    response = _post_callback(factory, view, infra, token)
+
+    assert response.status_code == 503
+    infra.refresh_from_db()
+    assert infra.onboarding_token_used_at is None
 
 
 def _post_callback(factory, view, infra, token, **overrides):

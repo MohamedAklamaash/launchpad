@@ -277,6 +277,55 @@ def infrastructure_reissue_token(request: HttpRequest, infra_id):
         return Response({'error': str(e)}, status=status.HTTP_409_CONFLICT)
 
 
+ONBOARDING_CALLBACK_ATTEMPTS = 5
+ONBOARDING_CALLBACK_WINDOW_SECONDS = 60
+
+
+def _unknown_infra_or_account_response():
+    return Response({'error': 'Infrastructure not found or account ID does not match'},
+                    status=status.HTTP_403_FORBIDDEN)
+
+
+def _throttle_onboarding_callback(infra_id):
+    """Per-infra attempt cap on the unauthenticated callback. Fails closed when Redis is
+    down, like every other budget on this service."""
+    from shared.errors.exception import HttpError
+    from shared.ratelimit.budget import customer_call_budget
+
+    try:
+        retry_after = customer_call_budget(
+            infra_id, 'onboarding_callback',
+            ONBOARDING_CALLBACK_ATTEMPTS, ONBOARDING_CALLBACK_WINDOW_SECONDS,
+        )
+    except HttpError as e:
+        return Response({'error': e.message}, status=e.status_code)
+    if retry_after is None:
+        return None
+    return Response({'error': 'Too many attempts, try again later'},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                    headers={'Retry-After': str(retry_after)})
+
+
+def _check_onboarding_token(infra, provided_token):
+    """None when the token is valid and usable, otherwise the 403 to return. The hash is
+    compared first so token state (used, expired) is only revealed to a holder of the token."""
+    from api.models.infrastructure import Infrastructure as InfraModel
+
+    if not infra.onboarding_token_hash:
+        return Response({'error': 'No onboarding token issued for this infrastructure'},
+                        status=status.HTTP_403_FORBIDDEN)
+    expected_hash = InfraModel.hash_token(provided_token)
+    # Constant-time comparison defends against timing oracles on the hash check.
+    if not secrets.compare_digest(expected_hash, infra.onboarding_token_hash):
+        return Response({'error': 'Invalid onboarding token'}, status=status.HTTP_403_FORBIDDEN)
+    if infra.onboarding_token_used_at is not None:
+        return Response({'error': 'Onboarding token already used'}, status=status.HTTP_403_FORBIDDEN)
+    if infra.onboarding_token_expires_at is not None and timezone.now() > infra.onboarding_token_expires_at:
+        return Response({'error': 'Onboarding token expired; recreate the infrastructure to get a new one'},
+                        status=status.HTTP_403_FORBIDDEN)
+    return None
+
+
 @extend_schema(
     summary="Onboarding callback from customer's AWS account",
     description=(
@@ -330,36 +379,30 @@ def infrastructure_onboarding_callback(request: HttpRequest):
         return Response({'error': 'infra_id must be a valid UUID'},
                         status=status.HTTP_400_BAD_REQUEST)
 
+    provided_token = request.data.get('onboarding_token')
+    if not provided_token:
+        return Response({'error': 'onboarding_token is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    throttled = _throttle_onboarding_callback(infra_id)
+    if throttled is not None:
+        return throttled
+
     try:
         infra = InfraModel.objects.get(id=infra_id)
     except InfraModel.DoesNotExist:
-        return Response({'error': 'Infrastructure not found'},
-                        status=status.HTTP_404_NOT_FOUND)
+        return _unknown_infra_or_account_response()
+
+    denied = _check_onboarding_token(infra, provided_token)
+    if denied is not None:
+        return denied
 
     if str(infra.code) != str(account_id):
-        # Mismatch means the script ran in a different AWS account than the one the user registered.
-        return Response({'error': 'Account ID mismatch'},
-                        status=status.HTTP_403_FORBIDDEN)
+        # Only reachable with a valid token, and indistinguishable from "no such infra".
+        return _unknown_infra_or_account_response()
 
     if infra.cloud_provider != CloudProvider.AWS:
         return Response({'error': 'Not an AWS infrastructure'},
                         status=status.HTTP_400_BAD_REQUEST)
-
-    provided_token = request.data.get('onboarding_token')
-    if not provided_token:
-        return Response({'error': 'onboarding_token is required'}, status=status.HTTP_400_BAD_REQUEST)
-    if not infra.onboarding_token_hash:
-        return Response({'error': 'No onboarding token issued for this infrastructure'},
-                        status=status.HTTP_403_FORBIDDEN)
-    if infra.onboarding_token_used_at is not None:
-        return Response({'error': 'Onboarding token already used'}, status=status.HTTP_403_FORBIDDEN)
-    if infra.onboarding_token_expires_at is not None and timezone.now() > infra.onboarding_token_expires_at:
-        return Response({'error': 'Onboarding token expired; recreate the infrastructure to get a new one'},
-                        status=status.HTTP_403_FORBIDDEN)
-    expected_hash = InfraModel.hash_token(provided_token)
-    # Constant-time comparison defends against timing oracles on the hash check.
-    if not secrets.compare_digest(expected_hash, infra.onboarding_token_hash):
-        return Response({'error': 'Invalid onboarding token'}, status=status.HTTP_403_FORBIDDEN)
 
     # Claim the single-use token, then run the bounded-retry AssumeRole — extracted into
     # InfrastructureService (F8 ticket 3) so this path and the CFN cfn-verify endpoint
