@@ -63,7 +63,7 @@ function loginRedirectUrl(reason?: 'reauth'): string {
 // from a verified credential, never from a request body — so this call authenticates
 // with whatever of the access/refresh token pair is still in local storage rather than
 // naming a target user.
-async function revokeCurrentUserSessions(): Promise<void> {
+export async function revokeCurrentUserSessions(): Promise<void> {
   try {
     const accessToken = localStorage.getItem('access_token');
     const refreshToken = localStorage.getItem('refresh_token');
@@ -117,14 +117,8 @@ apiClient.interceptors.response.use(
           throw new Error('No refresh token');
         }
 
-        let data: { access_token?: string; accessToken?: string; refresh_token?: string; refreshToken?: string };
-        try {
-          const res = await axios.post(`${API_GATEWAY}/api/user/refresh`, { refresh_token: refreshToken });
-          data = res.data;
-        } catch {
-          const res = await axios.post(`${API_GATEWAY}/api/auth/refresh`, { token: refreshToken });
-          data = res.data;
-        }
+        const res = await axios.post(`${API_GATEWAY}/api/auth/refresh`, { token: refreshToken });
+        const data: { access_token?: string; accessToken?: string; refresh_token?: string; refreshToken?: string } = res.data;
         const newAccess = data.access_token || data.accessToken;
         const newRefresh = data.refresh_token || data.refreshToken;
         if (!newAccess || !newRefresh) throw new Error('Refresh failed');

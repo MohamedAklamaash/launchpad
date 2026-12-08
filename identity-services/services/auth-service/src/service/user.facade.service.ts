@@ -18,6 +18,7 @@ import { verifySessionToken } from '@/utils/handle-token';
 import { HttpError } from '@launchpad/common';
 import { logger } from '@/utils/logger';
 import { normalizeEmail } from '@/utils/account-id';
+import { toPublicMetadata } from '@/utils/public-metadata';
 import {
     ensurePersonalOrganization,
     type PersonalOrgOwner,
@@ -58,7 +59,7 @@ export class UserFacadeService extends BaseService {
             role: user.role,
             profile_url: user.profile_url,
             infra_id: user.infra_id || [],
-            metadata: user.metadata,
+            metadata: toPublicMetadata(user.metadata),
             created_at: user.created_at,
             updated_at: user.updated_at,
         };

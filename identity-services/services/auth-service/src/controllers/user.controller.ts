@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { env } from '@/config/env';
 import { UserFacadeService } from '@/service/user.facade.service';
 import {
     clearOAuthStateCookie,
@@ -24,7 +25,7 @@ export const GitHubCallback = async (req: Request, res: Response) => {
 
     // The state (and the cookie carrying its counterpart) is single-use: clear it before
     // doing anything else so a replayed callback URL can never validate twice.
-    clearOAuthStateCookie(res);
+    clearOAuthStateCookie(req, res);
 
     if (!isOAuthStateValid(state, cookieState)) {
         return res.status(400).json({ message: 'Invalid or expired OAuth state' });
@@ -36,7 +37,7 @@ export const GitHubCallback = async (req: Request, res: Response) => {
         const githubData = await userService.handleCallback({ code });
         const authResponse = await userService.upsertUser(githubData);
 
-        const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+        const frontendUrl = env.FRONTEND_URL;
         // Tokens go in the fragment, not the query string: a fragment is never sent to
         // any server (this one included, on the next navigation) and never appears in
         // Referer headers or access logs the way a query string does.
@@ -48,7 +49,7 @@ export const GitHubCallback = async (req: Request, res: Response) => {
 
         return res.redirect(redirectUrl);
     } catch (err: unknown) {
-        const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+        const frontendUrl = env.FRONTEND_URL;
         if (err instanceof Error) {
             return res.redirect(
                 `${frontendUrl}/auth/callback?error=${encodeURIComponent(err.message)}`,

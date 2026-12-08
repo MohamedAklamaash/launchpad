@@ -78,9 +78,12 @@ export function setOAuthStateCookie(req: Request, res: Response, state: string):
 
 // Clears the cookie unconditionally so a state (and the cookie carrying it) can only ever
 // be presented to the callback once, regardless of whether that attempt succeeds.
-export function clearOAuthStateCookie(res: Response): void {
-    res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
-    res.clearCookie(HOST_OAUTH_STATE_COOKIE, { path: '/', secure: true });
+export function clearOAuthStateCookie(req: Request, res: Response): void {
+    if (isHttps(req)) {
+        res.clearCookie(HOST_OAUTH_STATE_COOKIE, { path: '/', secure: true });
+    } else {
+        res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
+    }
 }
 
 function readCookie(header: string, name: string): string | undefined {
