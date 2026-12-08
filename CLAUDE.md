@@ -116,7 +116,7 @@ Run the matching commands locally before pushing; prettier failures are the most
 ## Tests
 
 - infrastructure-service: `pytest` from `deployment-services/infrastructure-service/` (uses `test_settings.py`, see `pytest.ini`).
-- gateway-service: `pytest gateway-service/tests/`.
+- gateway-service: `pytest tests` from `gateway-service/` (also a CI job; tests must not depend on a developer's local `.env`, e.g. `DEBUG`).
 
 ## Conventions
 

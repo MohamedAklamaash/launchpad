@@ -232,6 +232,27 @@ jobs:
             deploy.sh backup.sh smoke.sh check-env.sh init/postgres-roles.sh init/rabbitmq-init.sh \
             init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh
 
+  test-gateway:
+    name: Tests (gateway-service)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: gateway-service/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r gateway-service/requirements.txt pytest==9.1.1
+
+      - name: gateway-service tests
+        run: python -m pytest tests -q
+        working-directory: gateway-service
+
   check-frontend:
     name: Lint & Typecheck (frontend)
     runs-on: ubuntu-latest

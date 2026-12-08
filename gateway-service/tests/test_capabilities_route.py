@@ -16,36 +16,31 @@ def _service_urls(monkeypatch):
         monkeypatch.setenv(name, os.environ.get(name, "http://svc:8000"))
 
 
-def _infra_routes():
-    from app.api.endpoints.infrastructure import router
-
-    return [r.path for r in router.routes if "GET" in getattr(r, "methods", set())]
-
-
-def test_capabilities_is_registered_before_the_infra_id_route():
-    paths = _infra_routes()
-    assert "/infrastructures/capabilities" in paths, paths
-    assert "/infrastructures/{infra_id}" in paths, paths
-    assert paths.index("/infrastructures/capabilities") < paths.index("/infrastructures/{infra_id}")
-
-
-def test_capabilities_resolves_to_capabilities_not_an_infra_lookup():
+def _client():
     from app.api.router import api_router
     from fastapi import FastAPI
-    from fastapi.routing import APIRoute
+    from fastapi.testclient import TestClient
 
     app = FastAPI()
     app.include_router(api_router)
+    return TestClient(app)
 
-    matched = None
-    for route in app.routes:
-        if (
-            isinstance(route, APIRoute)
-            and "GET" in route.methods
-            and route.path_regex.match("/infrastructures/capabilities")
-        ):
-            matched = route
-            break
 
-    assert matched is not None
-    assert matched.name == "list_capabilities", f"resolved to {matched.name} instead"
+def test_capabilities_resolves_to_capabilities_not_an_infra_lookup(monkeypatch):
+    """Route order, tested by behavior so it does not depend on FastAPI's internal route
+    objects. If /infrastructures/{infra_id} were registered first it would capture
+    "capabilities", fail UUID validation and answer 422 instead of proxying."""
+    calls = []
+
+    async def _fake_proxy(url, request):
+        calls.append(url)
+        from starlette.responses import JSONResponse
+        return JSONResponse({"ok": True})
+
+    monkeypatch.setattr("app.api.endpoints.infrastructure.proxy_request", _fake_proxy)
+
+    resp = _client().get("/infrastructures/capabilities")
+
+    assert resp.status_code == 200, resp.text
+    assert len(calls) == 1
+    assert calls[0].rstrip("/").endswith("/capabilities"), calls[0]

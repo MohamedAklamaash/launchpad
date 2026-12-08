@@ -31,27 +31,35 @@ def _service_urls(monkeypatch):
 
 
 def _all_path_params():
+    """(path, name, schema) for every path parameter, read from the generated OpenAPI document.
+    The schema is version-independent, unlike FastAPI's internal route objects, which changed
+    shape between releases (included routers are no longer flat lists of APIRoute)."""
     from app.api.router import api_router
+    from fastapi import FastAPI
 
-    for route in api_router.routes:
-        for param in route.dependant.path_params:
-            yield route.path, param
+    app = FastAPI()
+    app.include_router(api_router)
+    for path, operations in app.openapi()["paths"].items():
+        for operation in operations.values():
+            for param in operation.get("parameters", []):
+                if param.get("in") == "path":
+                    yield path, param["name"], param["schema"]
 
 
-def _pattern_constraint(param) -> str | None:
-    metadata = getattr(param.field_info, "metadata", [])
-    for item in metadata:
-        pattern = getattr(item, "pattern", None)
-        if pattern:
-            return pattern
-    return None
+def _is_uuid(schema) -> bool:
+    return schema.get("format") == "uuid"
+
+
+def test_the_route_table_is_not_empty():
+    # Guards the two tests below against passing vacuously if the schema walk ever breaks.
+    assert len(list(_all_path_params())) > 20
 
 
 def test_every_path_param_is_uuid_or_pattern_constrained():
     unconstrained = [
-        f"{path}:{param.name}"
-        for path, param in _all_path_params()
-        if param.type_ is not uuid.UUID and _pattern_constraint(param) is None
+        f"{path}:{name}"
+        for path, name, schema in _all_path_params()
+        if not _is_uuid(schema) and not schema.get("pattern")
     ]
     assert unconstrained == [], (
         "path params must be typed uuid.UUID or carry Path(pattern=...): "
@@ -64,13 +72,13 @@ def test_pattern_constraints_actually_reject_dangerous_characters():
     protection. Every pattern-constrained param's regex must reject each dangerous
     character embedded in an otherwise-plausible id."""
     weak = []
-    for path, param in _all_path_params():
-        pattern = _pattern_constraint(param)
+    for path, name, schema in _all_path_params():
+        pattern = schema.get("pattern")
         if pattern is None:
             continue
         for char in DANGEROUS_CHARS:
             if re.fullmatch(pattern, f"a{char}b"):
-                weak.append(f"{path}:{param.name} pattern {pattern!r} allows {char!r}")
+                weak.append(f"{path}:{name} pattern {pattern!r} allows {char!r}")
     assert weak == []
 
 
