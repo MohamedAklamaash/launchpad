@@ -78,6 +78,36 @@ def test_matrix_cell_matches_plan_table(capability, role):
     assert (role in MATRIX[capability]) is expected
 
 
+@pytest.mark.parametrize("role", ROLES)
+def test_remove_invited_user_matrix(factory, org, role):
+    from api.views.infrastructure import infrastructure_remove_user
+
+    infra = make_infra(organization=org)
+    legacy = make_db_user()
+    infra.invited_users.add(legacy)
+    with patch("api.messaging.producer.producer.infra_producer.publish_infrastructure_user_removed"):
+        resp = call(factory, infrastructure_remove_user, _as(org, role), "delete",
+                    infra_id=infra.id, user_id=str(legacy.id))
+    if _allowed(role, Capability.MANAGE_INFRASTRUCTURE):
+        assert resp.status_code == 204
+        assert not infra.invited_users.filter(id=legacy.id).exists()
+    else:
+        assert resp.status_code == 403
+        assert infra.invited_users.filter(id=legacy.id).exists()
+
+
+def test_remove_invited_user_in_another_orgs_infra_is_404(factory, org):
+    from api.views.infrastructure import infrastructure_remove_user
+
+    infra = make_infra(organization=make_org())
+    legacy = make_db_user()
+    infra.invited_users.add(legacy)
+    resp = call(factory, infrastructure_remove_user, _as(org, "owner"), "delete",
+                infra_id=infra.id, user_id=str(legacy.id))
+    assert resp.status_code == 404
+    assert infra.invited_users.filter(id=legacy.id).exists()
+
+
 def test_carry_forward_capabilities_keep_pre_f9_role_sets():
     assert MATRIX[Capability.DELETE_APPLICATION] == {"owner", "admin"}
     assert MATRIX[Capability.MANAGE_INFRASTRUCTURE] == {"owner"}

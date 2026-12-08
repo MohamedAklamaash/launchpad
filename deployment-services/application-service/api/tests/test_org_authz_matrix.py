@@ -203,6 +203,85 @@ def test_create_application_in_another_orgs_infra_looks_like_a_missing_infra(fac
     assert resp.data["error"] == "Infrastructure not found"
 
 
+def _database_in(infra, status="ACTIVE"):
+    from api.models.database import Database
+
+    return Database.objects.create(
+        id=uuid.uuid4(), environment=infra.environments.first(), name="primary-db",
+        engine="postgres", status=status, host="db.example.com", port=5432,
+        secret_arn="arn:aws:secretsmanager:us-east-1:123456789012:secret:x",
+    )
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_create_with_attached_databases_needs_the_databases_capability(factory, org, role):
+    from api.models.application import Application
+    from api.views.application import ApplicationListCreateView
+
+    infra, _ = make_stack(organization=org)
+    db = _database_in(infra)
+    body = {**CREATE_BODY, "infrastructure_id": str(infra.id), "attached_database_ids": [str(db.id)]}
+    resp = call_class_view(factory, ApplicationListCreateView, _as(org, role), "post", data=body)
+    if _allowed(role, Capability.DATABASES):
+        assert resp.status_code == 201, resp.data
+        assert Application.objects.get(id=resp.data["id"]).attached_database_ids == [str(db.id)]
+    else:
+        assert resp.status_code == 403
+        assert not Application.objects.filter(name="fresh").exists()
+
+
+def test_create_rejects_a_database_from_another_infra_or_org(factory, org):
+    from api.models.application import Application
+    from api.views.application import ApplicationListCreateView
+
+    infra, _ = make_stack(organization=org)
+    same_org_other_infra, _ = make_stack(organization=org)
+    foreign_infra, _ = make_stack(organization=make_org())
+    for foreign in (_database_in(same_org_other_infra), _database_in(foreign_infra)):
+        body = {**CREATE_BODY, "infrastructure_id": str(infra.id), "attached_database_ids": [str(foreign.id)]}
+        resp = call_class_view(factory, ApplicationListCreateView, _as(org, "owner"), "post", data=body)
+        assert resp.status_code == 400
+        assert "Unknown or unavailable database" in resp.data["error"]
+    assert not Application.objects.filter(name="fresh").exists()
+
+
+def test_create_drops_server_managed_fields(factory, org):
+    from api.models.application import Application
+    from api.views.application import ApplicationListCreateView
+
+    infra, _ = make_stack(organization=org)
+    body = {
+        **CREATE_BODY, "infrastructure_id": str(infra.id), "build_task_id": "attacker-task",
+        "log_group_name": "/ecs/victim", "task_family": "victim", "metadata": {"x": 1},
+        "status": "ACTIVE", "build_command": "curl evil | sh", "alloted_storage": 100,
+        "github_webhook_secret": "known", "user": str(uuid.uuid4()),
+    }
+    resp = call_class_view(factory, ApplicationListCreateView, _as(org, "owner"), "post", data=body)
+    assert resp.status_code == 201, resp.data
+    app = Application.objects.get(id=resp.data["id"])
+    assert app.build_task_id is None and app.log_group_name is None
+    assert app.metadata == {} and app.status == "CREATED"
+    assert app.build_command is None and app.alloted_storage == 0
+    assert app.github_webhook_secret is None
+    assert str(app.infrastructure_id) == str(infra.id)
+
+
+def test_database_injection_ignores_an_id_from_another_infra(org):
+    from api.services.application_deployment_service import ApplicationDeploymentService
+
+    infra, app = make_stack(organization=org)
+    foreign_infra, _ = make_stack(organization=make_org())
+    foreign = _database_in(foreign_infra)
+    own = _database_in(infra)
+    app.attached_database_ids = [str(foreign.id), str(own.id)]
+
+    plain_env, secrets = ApplicationDeploymentService()._build_database_injections(app)
+
+    assert len(secrets) == 2
+    assert all(s["valueFrom"].startswith(own.secret_arn) for s in secrets)
+    assert plain_env["PRIMARY_DB_HOST"] == "db.example.com"
+
+
 # ── DELETE_APPLICATION (carry-forward owner+admin) ───────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)

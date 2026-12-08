@@ -24,7 +24,7 @@ export const RegisterInvitedUser = async (req: Request, res: Response) => {
                 `Unauthorized, user:${payload.user_name} is not authorized to invite users to ${infra_id}`,
             );
         }
-        const { user, otp } = await invitedUserFacade.register(
+        const { user, otp, preExisting } = await invitedUserFacade.register(
             {
                 email,
                 password,
@@ -39,17 +39,21 @@ export const RegisterInvitedUser = async (req: Request, res: Response) => {
         // The OTP is delivered by email; only echo it for local/e2e convenience — an
         // allowlist of dev/test, not "anything that isn't production", since that would
         // also echo it in a real deployed 'staging' environment.
-        const body: Record<string, unknown> = {
-            user: {
-                id: user.id,
-                email: user.email,
-                user_name: user.user_name,
-                role: user.role,
-                infra_id: user.infra_id,
-                invited_by: user.invited_by,
-                created_at: user.created_at,
-            },
-        };
+        // A row that already existed belongs to someone else's invitation history: its
+        // id, roles, infras and inviter must not be readable by whoever re-invites it.
+        const body: Record<string, unknown> = preExisting
+            ? { user: { email: user.email } }
+            : {
+                  user: {
+                      id: user.id,
+                      email: user.email,
+                      user_name: user.user_name,
+                      role: user.role,
+                      infra_id: user.infra_id,
+                      invited_by: user.invited_by,
+                      created_at: user.created_at,
+                  },
+              };
         if (['development', 'test'].includes(env.NODE_ENV)) {
             body.otp = otp;
         }

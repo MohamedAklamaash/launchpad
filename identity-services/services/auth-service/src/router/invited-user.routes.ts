@@ -28,6 +28,7 @@ import {
     revokeSchema,
     switchOrgSchema,
 } from '@/schemas/invited-user.schema';
+import { requireOrgsDisabled } from '@/middleware/orgs-enabled.middleware';
 
 export const authRouter: Router = Router();
 
@@ -94,7 +95,7 @@ authRouter.post(
  *         description: Invited users (id, email, user_name, role, infra_id, is_authenticated, created_at)
  *       401: { description: Unauthorized }
  */
-authRouter.get('/invited-users', ListInvitedUsers);
+authRouter.get('/invited-users', requireOrgsDisabled, ListInvitedUsers);
 
 /**
  * @swagger
@@ -120,7 +121,7 @@ authRouter.get('/invited-users', ListInvitedUsers);
  *       403: { description: Not permitted by role hierarchy }
  *       404: { description: Member not found }
  */
-authRouter.delete('/invited-users/:userId', RemoveMemberFromOrg);
+authRouter.delete('/invited-users/:userId', requireOrgsDisabled, RemoveMemberFromOrg);
 
 /**
  * @swagger

@@ -12,3 +12,13 @@ export const requireOrgsEnabled = (_req: Request, res: Response, next: NextFunct
     }
     next();
 };
+
+// Legacy per-infra invite management is superseded by organization membership once
+// ORGS_ENABLED is on; the routes answer with the catch-all 404 body so they look unmounted.
+export const requireOrgsDisabled = (_req: Request, res: Response, next: NextFunction) => {
+    if (env.ORGS_ENABLED) {
+        res.status(404).json({ message: 'Not Found' });
+        return;
+    }
+    next();
+};
