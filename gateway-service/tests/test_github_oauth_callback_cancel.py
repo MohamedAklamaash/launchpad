@@ -37,8 +37,7 @@ def _stub_proxy(monkeypatch):
 
 
 def test_github_error_redirects_to_login_without_calling_auth_service(monkeypatch):
-    from app.core.config import settings
-    monkeypatch.setattr(settings, "FRONTEND_URL", "https://app.example.com/")
+    monkeypatch.setattr("app.api.endpoints.auth.settings.FRONTEND_URL", "https://app.example.com/")
     calls = _stub_proxy(monkeypatch)
 
     resp = _client().get("/user/callback?error=access_denied&state=abc")
@@ -49,8 +48,7 @@ def test_github_error_redirects_to_login_without_calling_auth_service(monkeypatc
 
 
 def test_missing_code_without_error_redirects_to_login(monkeypatch):
-    from app.core.config import settings
-    monkeypatch.setattr(settings, "FRONTEND_URL", "https://app.example.com")
+    monkeypatch.setattr("app.api.endpoints.auth.settings.FRONTEND_URL", "https://app.example.com")
     _stub_proxy(monkeypatch)
 
     resp = _client().get("/user/callback?state=abc")

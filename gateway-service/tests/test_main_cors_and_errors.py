@@ -5,6 +5,9 @@ from fastapi.testclient import TestClient
 
 
 def _load_main(monkeypatch, cors_origins=None):
+    # A developer's local .env may set DEBUG=True, which makes Starlette answer 500s with a
+    # traceback page instead of the generic handler. Production is DEBUG=False (check-env.sh).
+    monkeypatch.setenv("DEBUG", "False")
     if cors_origins is None:
         monkeypatch.delenv("CORS_ALLOW_ORIGINS", raising=False)
     else:
