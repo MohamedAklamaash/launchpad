@@ -139,13 +139,16 @@ class InfrastructureService:
         """(organization_id, created_by_non_owner) for a new infrastructure. Flag on: the
         token's org, and only an owner/admin of it may create; the second value records an
         admin creating, which the flag-off startup guard refuses to boot over. Flag off: the
-        creator's personal org, a value nothing reads yet, so that rows created before a
-        flag flip are not left NULL."""
+        creator's personal org, so a row created while the flag is off is already in the
+        org it will belong to after a flip."""
         if not orgs_enabled():
             try:
                 return personal_org_id(user_id), False
             except (ValueError, TypeError):
-                return None, False
+                raise HttpError(
+                    message="Invalid user", status_code=400,
+                    details="The user id is not a valid UUID.",
+                ) from None
         try:
             org_id, role = require_token_org_capability(actor, Capability.CREATE_INFRASTRUCTURE)
             return org_id, role != "owner"

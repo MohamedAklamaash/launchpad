@@ -47,3 +47,25 @@ def no_real_broker(monkeypatch):
     monkeypatch.setattr(ResilientPikaProducer, "connect", _fake_connect)
     monkeypatch.setattr(ResilientPikaProducer, "publish", _fake_publish)
     return published
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _default_organization_id():
+    """organization_id is NOT NULL and every production create path stamps it. Tests that
+    build rows directly would each have to repeat that; this stamps the same defaults at
+    save time and leaves an explicit value alone."""
+    from api.models.database import Database
+    from api.models.infrastructure import Infrastructure
+    from django.db.models.signals import pre_save
+    from shared.utils.org_id import personal_org_id
+
+    def stamp_infrastructure(sender, instance, **_):
+        if instance.organization_id is None:
+            instance.organization_id = personal_org_id(instance.user_id)
+
+    def stamp_database(sender, instance, **_):
+        if instance.organization_id is None:
+            instance.organization_id = instance.environment.infrastructure.organization_id
+
+    pre_save.connect(stamp_infrastructure, sender=Infrastructure, dispatch_uid="test-org-infra", weak=False)
+    pre_save.connect(stamp_database, sender=Database, dispatch_uid="test-org-db", weak=False)

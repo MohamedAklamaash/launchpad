@@ -48,27 +48,6 @@ def make_database(make_infra):
     return _make
 
 
-def test_backfill_stamps_infrastructure_with_owner_personal_org_id(make_infra):
-    infra = make_infra()
-    assert infra.organization_id is None
-
-    _backfill()
-
-    infra.refresh_from_db()
-    assert infra.organization_id == personal_org_id(infra.user_id)
-
-
-def test_backfill_stamps_database_from_parent_infrastructure_owner(make_database, make_infra):
-    infra = make_infra()
-    database = make_database(infra=infra)
-    assert database.organization_id is None
-
-    _backfill()
-
-    database.refresh_from_db()
-    assert database.organization_id == personal_org_id(infra.user_id)
-
-
 def test_backfill_is_idempotent(make_infra, make_database):
     infra = make_infra()
     database = make_database(infra=infra)
