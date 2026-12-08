@@ -7,6 +7,7 @@ import time
 # import getpass
 # from crontab import CronTab
 from django.apps import AppConfig
+from shared.management_commands import is_non_serving_command
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,9 @@ class ApiConfig(AppConfig):
 
         from api.services.org_flag_guard import enforce_flag_off_safety
         enforce_flag_off_safety()
+
+        if is_non_serving_command(sys.argv):
+            return
 
         if os.environ.get("RUN_MAIN") != "true" and "runserver" in sys.argv:
             return

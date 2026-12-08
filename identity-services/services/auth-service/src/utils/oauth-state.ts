@@ -8,6 +8,9 @@ import { env } from '@/config/env';
 // HttpOnly cookie set on the same response — so the callback can require both copies to
 // match (double-submit) as well as the signature/expiry to hold.
 export const OAUTH_STATE_COOKIE = 'gh_oauth_state';
+// `__Host-` cookies must be Secure, Path=/ and carry no Domain, so this name is only used
+// over https. Plain-http dev keeps the legacy name; the callback reads either one.
+export const HOST_OAUTH_STATE_COOKIE = `__Host-${OAUTH_STATE_COOKIE}`;
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 // Prefixed so this HMAC can never collide with an HS256 JWT signed with the same
@@ -63,9 +66,10 @@ function isHttps(req: Request): boolean {
 }
 
 export function setOAuthStateCookie(req: Request, res: Response, state: string): void {
-    res.cookie(OAUTH_STATE_COOKIE, state, {
+    const secure = isHttps(req);
+    res.cookie(secure ? HOST_OAUTH_STATE_COOKIE : OAUTH_STATE_COOKIE, state, {
         httpOnly: true,
-        secure: isHttps(req),
+        secure,
         sameSite: 'lax',
         maxAge: STATE_TTL_MS,
         path: '/',
@@ -76,16 +80,14 @@ export function setOAuthStateCookie(req: Request, res: Response, state: string):
 // be presented to the callback once, regardless of whether that attempt succeeds.
 export function clearOAuthStateCookie(res: Response): void {
     res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
+    res.clearCookie(HOST_OAUTH_STATE_COOKIE, { path: '/', secure: true });
 }
 
-export function readOAuthStateCookie(req: Request): string | undefined {
-    const header = req.headers.cookie;
-    if (!header) return undefined;
+function readCookie(header: string, name: string): string | undefined {
     for (const part of header.split(';')) {
         const idx = part.indexOf('=');
         if (idx === -1) continue;
-        const key = part.slice(0, idx).trim();
-        if (key !== OAUTH_STATE_COOKIE) continue;
+        if (part.slice(0, idx).trim() !== name) continue;
         try {
             return decodeURIComponent(part.slice(idx + 1).trim());
         } catch {
@@ -93,4 +95,10 @@ export function readOAuthStateCookie(req: Request): string | undefined {
         }
     }
     return undefined;
+}
+
+export function readOAuthStateCookie(req: Request): string | undefined {
+    const header = req.headers.cookie;
+    if (!header) return undefined;
+    return readCookie(header, HOST_OAUTH_STATE_COOKIE) ?? readCookie(header, OAUTH_STATE_COOKIE);
 }

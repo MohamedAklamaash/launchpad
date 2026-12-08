@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     ALLOWED_HOSTS:str = os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1")
     DEBUG:bool = os.getenv("DEBUG", "False").lower() in ("true", "1", "yes")
     PORT: int = int(os.getenv("PORT", "8000"))
+    CORS_ALLOW_ORIGINS: str = os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:3000,http://localhost:3001")
     INTERNAL_API_TOKEN:str = os.getenv("INTERNAL_API_TOKEN", "")
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379")
     MAX_REQUESTS: int = int(os.getenv("MAX_REQUESTS", "100"))
@@ -33,6 +34,10 @@ class Settings(BaseSettings):
     # the rate-limit client IP is read from X-Forwarded-For instead of the immediate peer, so
     # every user behind the LB doesn't collapse into one shared bucket. 0 = use the peer IP.
     RATE_LIMIT_TRUSTED_PROXY_HOPS: int = int(os.getenv("RATE_LIMIT_TRUSTED_PROXY_HOPS", "0"))
+
+    @property
+    def cors_allow_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.CORS_ALLOW_ORIGINS.split(",") if o.strip()]
 
     @field_validator(
         "AUTH_SERVICE_URL",

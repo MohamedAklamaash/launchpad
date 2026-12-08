@@ -31,7 +31,7 @@ SECRET_KEY = app_config.django_secret
 JWT_SECRET = app_config.jwt_secret
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DEBUG', 'False').lower() == 'true'
 
 ALLOWED_HOSTS = get_allowed_hosts()
 

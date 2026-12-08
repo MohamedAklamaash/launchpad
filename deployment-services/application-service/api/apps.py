@@ -5,6 +5,7 @@ import threading
 import time
 
 from django.apps import AppConfig
+from shared.management_commands import is_non_serving_command
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,9 @@ class ApiConfig(AppConfig):
         from api.common.envs.application import app_config
         enforce_dev_mode_safety(app_config.mode, "application-service", logger)
         _envs_decryption_canary()
+
+        if is_non_serving_command(sys.argv):
+            return
 
         if os.environ.get("RUN_MAIN") != "true" and "runserver" in sys.argv:
             return

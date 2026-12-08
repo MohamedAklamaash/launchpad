@@ -28,7 +28,7 @@ jobs:
       has_matches: ${{ steps.compute.outputs.has_matches }}
       publish: ${{ steps.compute.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -151,7 +151,11 @@ jobs:
                   "service": "frontend",
                   "context": "launchpad-frontend",
                   "dockerfile": "launchpad-frontend/Dockerfile",
-                  "paths": ["launchpad-frontend/"],
+                  "paths": [
+                      "launchpad-frontend/",
+                      "app_scripts/",
+                      "deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/",
+                  ],
               },
           ]
 
@@ -232,20 +236,30 @@ jobs:
         include: ${{ fromJson(needs.changes.outputs.matrix) }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Require the public gateway URL for the frontend image
+        if: matrix.service == 'frontend' && needs.changes.outputs.publish == 'true'
+        env:
+          PUBLIC_GATEWAY_URL: ${{ vars.PUBLIC_GATEWAY_URL }}
+        run: |
+          if [ -z "$PUBLIC_GATEWAY_URL" ]; then
+            echo "::error::Repository variable PUBLIC_GATEWAY_URL is not set; the frontend image would bake in http://localhost:8000."
+            exit 1
+          fi
 
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{secrets.DOCKER_USERNAME}}
           password: ${{ secrets.DOCKER_PAT }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{secrets.DOCKER_USERNAME}}/launchpad-${{ matrix.service }}
           tags: |
@@ -255,7 +269,7 @@ jobs:
       - name: Build and push
         id: build
         continue-on-error: true
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
@@ -264,6 +278,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BASE_REGISTRY=docker.io/library
+            ${{ matrix.service == 'frontend' && format('NEXT_PUBLIC_API_GATEWAY_URL={0}', vars.PUBLIC_GATEWAY_URL) || '' }}
+            ${{ matrix.service == 'frontend' && format('NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF={0}', github.sha) || '' }}
+            ${{ matrix.service == 'frontend' && format('NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REPO={0}', github.repository) || '' }}
+            ${{ matrix.service == 'frontend' && format('NEXT_PUBLIC_ORGS_ENABLED={0}', vars.NEXT_PUBLIC_ORGS_ENABLED || 'true') || '' }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
@@ -274,7 +292,7 @@ jobs:
       - name: Build and push (retry)
         id: build_retry
         if: steps.build.outcome == 'failure'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
@@ -283,12 +301,16 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BASE_REGISTRY=docker.io/library
+            ${{ matrix.service == 'frontend' && format('NEXT_PUBLIC_API_GATEWAY_URL={0}', vars.PUBLIC_GATEWAY_URL) || '' }}
+            ${{ matrix.service == 'frontend' && format('NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF={0}', github.sha) || '' }}
+            ${{ matrix.service == 'frontend' && format('NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REPO={0}', github.repository) || '' }}
+            ${{ matrix.service == 'frontend' && format('NEXT_PUBLIC_ORGS_ENABLED={0}', vars.NEXT_PUBLIC_ORGS_ENABLED || 'true') || '' }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
       - name: Generate artifact attestation
         if: needs.changes.outputs.publish == 'true'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: index.docker.io/${{secrets.DOCKER_USERNAME}}/launchpad-${{ matrix.service }}
           subject-digest: ${{ steps.build.outputs.digest || steps.build_retry.outputs.digest }}
