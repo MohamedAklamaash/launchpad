@@ -1,0 +1,138 @@
+# Launchpad on one EC2 host: runbook
+
+Dashboard and API at `https://launchpad1.aklamaash.me`, one origin. Customer apps keep
+using `*.launchpad.aklamaash.me` (the platform Route53 zone, untouched by this runbook).
+
+Steps marked **APPROVAL** create billable or privileged resources. Do them yourself or
+tell the assistant to go ahead; nothing in this repo does them automatically.
+
+## 0. What runs where
+
+| Piece | Where |
+|---|---|
+| Caddy (TLS, routing) | the only container with published ports (80/443) |
+| frontend, gateway | `edge` network (Caddy can reach only these) |
+| everything else | `internal` network, no published ports |
+| platform AWS keys | `application.env` and `infrastructure.env` only |
+| DNS writer keys | `dns-writer.env` only |
+
+The host needs **no AWS permissions** (no instance profile). IMDSv2 is required with hop
+limit 1 so containers cannot reach instance metadata either.
+
+## 1. Before the host exists
+
+1. **APPROVAL, platform AWS account** (`us-east-1`, where both platform stacks default):
+   - create the platform IAM **user** (static keys; the principal ARN must be a user ARN).
+     Give it only `sts:AssumeRole` on `arn:aws:iam::*:role/LaunchpadDeploymentRole` and on
+     the builder launcher role, plus `s3:PutObject` on the builder source bucket's
+     `sources/*`. Add a condition `aws:SourceIp = <the Elastic IP>` once you have it.
+   - re-apply `infra/platform-builder` (tfvars in `~/.launchpad-secrets`); note its outputs
+     for `application.env`.
+   - keep `infra/platform-dns` as is. The DNS writer user already exists there; create an
+     access key for it out of band.
+2. **GitHub OAuth app:** set the callback URL to
+   `https://launchpad1.aklamaash.me/api/user/callback`.
+3. **Repo variable:** `gh variable set PUBLIC_GATEWAY_URL --body https://launchpad1.aklamaash.me`
+   (the frontend image bakes it in at build time; the publish job refuses to push without it).
+4. **Docker Hub:** a pull-only access token for the host; CI keeps its own push token.
+5. **age key pair** for backups (`age-keygen`). Put the private key in your password
+   manager; only the public key goes on the host.
+
+## 2. The instance (APPROVAL, about $65/month)
+
+- Ubuntu 24.04 LTS, amd64, `t3a.large` (2 vCPU, 8 GB), 50 GB gp3 **encrypted**, an Elastic IP.
+- Security Group: 80 and 443 from anywhere; 22 from your IP only (or use SSM Session Manager).
+- Metadata options: IMDSv2 **required**, hop limit **1**. No instance profile.
+- DLM policy: daily EBS snapshots, keep 7.
+- `Cloudflare` DNS (zone `aklamaash.me`): `A launchpad1 -> <Elastic IP>`, **DNS only** (grey cloud).
+
+## 3. Host bootstrap
+
+```bash
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 age chrony awscli
+sudo cp deploy/ec2/daemon.json /etc/docker/daemon.json && sudo systemctl restart docker
+sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+sudo install -d -m 755 /opt/launchpad/env /opt/launchpad/releases /var/backups/launchpad
+sudo rsync -a deploy/ec2/ /opt/launchpad/   # compose, Caddyfile, init/, *.sh, *.example
+```
+
+Create `/opt/launchpad/.env` from `.env.example` (leave `TAG` as a placeholder; `deploy.sh`
+sets it), then for each `env/*.env.example` create `env/<name>.env`, chmod 600, root-owned.
+Generate secrets, never reuse one across purposes:
+
+```bash
+openssl rand -hex 32                                   # JWT_SECRET, INTERNAL_API_TOKEN, cursor secret
+openssl rand -base64 24 | tr -d '/+=\n'                # database / redis / rabbitmq passwords
+python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'   # APP_ENVS_ENCRYPTION_KEYS
+```
+
+Copy these into your password manager **the same day**: `APP_ENVS_ENCRYPTION_KEYS` (losing
+it makes every stored app env var unreadable), `JWT_SECRET`, `INTERNAL_API_TOKEN`, all data
+passwords, the platform keys, the DNS writer keys.
+
+`/opt/launchpad/backup.conf`: `BACKUP_AGE_RECIPIENT=<age public key>` and, optionally,
+`BACKUP_S3_URI=s3://<bucket with Object Lock>/launchpad` with a **write-only** credential.
+Cron (root): `0 3 * * * /opt/launchpad/backup.sh >> /var/log/launchpad-backup.log 2>&1`.
+
+Run `./check-env.sh` until it prints `env OK`.
+
+## 4. First release
+
+1. GitHub, Actions, "Publish Docker Images", **Run workflow** with `services=all`,
+   `push=true`. Note the release SHA (every image gets the same tag).
+2. On the host: `sudo /opt/launchpad/deploy.sh <sha>`. It runs the config checks, a pre-deploy
+   backup, pulls, creates the per-service database/Redis/RabbitMQ credentials, migrates,
+   brings everything up, grants the DNS writer its table access, and runs `smoke.sh`.
+3. If the release changed the IAM policy version, confirm the dashboard's *Refresh policy*
+   snippet shows the new script ref (the frontend image bakes in `SCRIPT_REF = release SHA`).
+
+Caddy's first certificate needs the A record to resolve to the Elastic IP and ports 80/443
+to be open. **Never `docker compose down -v`**: it deletes `caddy_data` (Let's Encrypt allows
+5 duplicate certificates per week) and every database volume.
+
+## 5. Checks `smoke.sh` cannot do (do them once, then after risky changes)
+
+- Log in with GitHub, create an org, invite someone: the email arrives with an
+  `https://launchpad1.aklamaash.me/invitations/accept#token=...` link.
+- Open a build or runtime log stream for two minutes: the first event arrives in under 2 s
+  and it stays connected (no proxy buffering).
+- From two networks (home and a phone hotspot), hit `/api/health` past the rate limit from
+  one: the other still gets 200 (per-client buckets, `RATE_LIMIT_TRUSTED_PROXY_HOPS=1`).
+- Flip the CSP: after clicking through the dashboard with no violations in the browser
+  console, rename `Content-Security-Policy-Report-Only` to `Content-Security-Policy` in the
+  Caddyfile and redeploy.
+- **APPROVAL, real AWS:** create an infra from the dashboard in a throwaway account, run the
+  script, confirm the callback, provisioning, an app hostname CNAME written by the DNS writer,
+  and a deploy through the platform builder. Destroy everything afterwards.
+- Restore drill: decrypt last night's dumps (`age -d -i <key>`) into throwaway containers and
+  compare table counts.
+- Rollback drill: `deploy.sh <previous-sha>`, then `deploy.sh <sha>`; smoke passes both times.
+
+## 6. Updating
+
+`deploy.sh <sha>` again. It is idempotent. Migrations must stay backward-compatible, so a
+rollback is just the previous tag; only a non-compatible migration needs the pre-deploy dump.
+Set `VERIFY_ATTESTATION=1 GITHUB_OWNER=<owner>` (needs the `gh` CLI) to verify the build
+provenance of every image before it runs.
+
+## 7. Rotating
+
+Edit the value in `env/data.env` and the dependent service env, run `check-env.sh`, redeploy:
+`deploy.sh` re-applies Postgres, Redis and RabbitMQ credentials every run. MySQL and Mongo
+users are created on first init only; rotate those with `ALTER USER` / `db.changeUserPassword`.
+
+## 8. Known gaps, accepted for v1
+
+- Django runs on `runserver --noreload`, so each open SSE stream pins a thread.
+- The AMQP consumers start in both web and worker containers; competing consumers are
+  believed safe, so confirm with one test event before relying on it.
+- The DNS writer cannot use its limited Redis user until the service gains a
+  `REDIS_USERNAME` setting (`docs/PLATFORM_DNS_ISOLATION.md`), so it holds the shared Redis password.
+- RabbitMQ permissions are per queue and exchange, not per routing key: a compromised service
+  could still publish a forged event onto a shared exchange.
+- A lost or malformed org removal event is dropped without a dead-letter queue (tracked from
+  the RBAC audit); `JWT_EXPIRES_IN=7d` bounds the exposure.
+- Redis and Postgres/MySQL/Mongo credentials are per service, but all containers share the
+  `internal` network.
+- No log shipping: `docker compose logs`, with rotation on disk.

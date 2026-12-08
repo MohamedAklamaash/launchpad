@@ -1,0 +1,380 @@
+# Production stack for a single EC2 host. See RUNBOOK.md.
+#
+# Only Caddy publishes ports (80/443). Every other service is reachable solely on the
+# Docker networks below; never add `ports:` to anything but caddy. Docker bypasses ufw,
+# so the AWS Security Group is the real perimeter (80/443 open, SSH from the owner only).
+#
+# Interpolated variables (DOCKER_USERNAME, TAG, SITE_ADDRESS, ACME_EMAIL, WORKER_UID)
+# come from /opt/launchpad/.env. Per-service secrets come from ./env/*.env.
+
+name: launchpad
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-django-web: &django-web
+  <<: *restart
+  depends_on:
+    postgres: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  # ───────────────────────── edge ─────────────────────────
+  caddy:
+    <<: *restart
+    image: caddy:2.8
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in /opt/launchpad/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in /opt/launchpad/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.0.2
+    depends_on:
+      gateway: { condition: service_healthy }
+      frontend: { condition: service_healthy }
+    mem_limit: 128m
+
+  frontend:
+    <<: *restart
+    image: ${DOCKER_USERNAME:?}/launchpad-frontend:${TAG:?}
+    networks: [edge]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    mem_limit: 384m
+
+  gateway:
+    <<: *restart
+    image: ${DOCKER_USERNAME}/launchpad-gateway-service:${TAG}
+    env_file: ./env/gateway.env
+    environment:
+      # Caddy's fixed address. uvicorn trusts X-Forwarded-* only from this peer, so a
+      # container that reaches gateway:8000 directly cannot spoof client IP or scheme.
+      # Never add trusted_proxies to Caddy or put a CDN in front without revisiting this
+      # and RATE_LIMIT_TRUSTED_PROXY_HOPS.
+      FORWARDED_ALLOW_IPS: 172.30.0.2
+      RATE_LIMIT_TRUSTED_PROXY_HOPS: "1"
+    networks: [edge, internal]
+    depends_on:
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 256m
+
+  # ───────────────────────── identity ─────────────────────────
+  auth-service:
+    <<: *restart
+    image: ${DOCKER_USERNAME}/launchpad-auth-service:${TAG}
+    env_file: ./env/auth.env
+    networks: [internal]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5001/api/v1/healthz >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 384m
+
+  user-service:
+    <<: *restart
+    image: ${DOCKER_USERNAME}/launchpad-user-service:${TAG}
+    env_file: ./env/user.env
+    networks: [internal]
+    depends_on:
+      mysql: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5002/api/v1/healthz >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 256m
+
+  notification-service:
+    <<: *restart
+    image: ${DOCKER_USERNAME}/launchpad-notification-service:${TAG}
+    env_file: ./env/notification.env
+    networks: [internal]
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5003/api/v1/healthz >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 256m
+
+  # ───────────────────────── migrations (one-shot) ─────────────────────────
+  # Web services below override the image CMD, which would migrate again on every start.
+  application-migrate:
+    image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
+    env_file: ./env/application.env
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    networks: [internal]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  infrastructure-migrate:
+    image: ${DOCKER_USERNAME}/launchpad-infrastructure-service:${TAG}
+    env_file: ./env/infrastructure.env
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    networks: [internal]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  payment-migrate:
+    image: ${DOCKER_USERNAME}/launchpad-payment-service:${TAG}
+    env_file: ./env/payment.env
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    networks: [internal]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # ───────────────────────── deployment services ─────────────────────────
+  # RUN_MAIN=true + --noreload is how the web process hosts its AMQP consumers
+  # (api/apps.py skips them under a bare `runserver --noreload`).
+  application-service:
+    <<: *django-web
+    image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
+    env_file: ./env/application.env
+    environment: { RUN_MAIN: "true" }
+    command: ["python", "manage.py", "runserver", "--noreload", "0.0.0.0:8002"]
+    networks: [internal]
+    depends_on:
+      application-migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')\""]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+    mem_limit: 768m
+
+  application-worker:
+    <<: *restart
+    image: ${DOCKER_USERNAME}/launchpad-application-worker:${TAG}
+    env_file: ./env/application.env
+    networks: [internal]
+    depends_on:
+      application-service: { condition: service_healthy }
+    mem_limit: 768m
+
+  infrastructure-service:
+    <<: *django-web
+    image: ${DOCKER_USERNAME}/launchpad-infrastructure-service:${TAG}
+    env_file: ./env/infrastructure.env
+    environment: { RUN_MAIN: "true" }
+    command: ["python", "manage.py", "runserver", "--noreload", "0.0.0.0:8003"]
+    networks: [internal]
+    depends_on:
+      infrastructure-migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health')\""]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+    mem_limit: 768m
+
+  # Terraform runs here with assumed customer-role credentials. shm_size gives the worker
+  # its own private /dev/shm (terraform workdirs live in /dev/shm/tf-<id>); the host's
+  # /dev/shm is never mounted.
+  infrastructure-worker:
+    <<: *restart
+    image: ${DOCKER_USERNAME}/launchpad-infrastructure-worker:${TAG}
+    env_file: ./env/infrastructure.env
+    environment:
+      LAUNCHPAD_TF_PLUGIN_CACHE_DIR: /var/cache/launchpad/tf-plugin-cache
+    shm_size: 2g
+    volumes:
+      - tf_plugin_cache:/var/cache/launchpad/tf-plugin-cache
+    networks: [internal]
+    depends_on:
+      infrastructure-service: { condition: service_healthy }
+      tf-cache-perms: { condition: service_completed_successfully }
+    mem_limit: 2560m
+
+  # Makes the plugin-cache volume writable by the worker's user (WORKER_UID is 0 until the
+  # worker image runs non-root; set it in /opt/launchpad/.env to the image's UID then).
+  tf-cache-perms:
+    image: busybox:1.36
+    command: ["sh", "-c", "chown -R ${WORKER_UID:-0}:${WORKER_UID:-0} /cache && chmod 700 /cache"]
+    volumes:
+      - tf_plugin_cache:/cache
+    restart: "no"
+    networks: [internal]
+
+  # Platform DNS writer: its own env file only, never the shared infrastructure.env. It
+  # must not hold JWT_SECRET, INTERNAL_API_TOKEN or any AWS_* variable, and no other
+  # process may hold PLATFORM_DNS_*. Destroys on real AWS wait on this process.
+  dns-writer:
+    <<: *restart
+    image: ${DOCKER_USERNAME}/launchpad-infrastructure-worker:${TAG}
+    env_file: ./env/dns-writer.env
+    command: ["python", "manage.py", "run_dns_writer"]
+    networks: [internal]
+    depends_on:
+      infrastructure-migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 256m
+
+  payment-service:
+    <<: *django-web
+    image: ${DOCKER_USERNAME}/launchpad-payment-service:${TAG}
+    env_file: ./env/payment.env
+    command: ["python", "manage.py", "runserver", "--noreload", "0.0.0.0:8004"]
+    networks: [internal]
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/api/v1/healthz')\""]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+    mem_limit: 256m
+
+  # ───────────────────────── data tier ─────────────────────────
+  postgres:
+    <<: *restart
+    image: postgres:17
+    env_file: ./env/data.env
+    command: >
+      postgres -c max_connections=300 -c shared_buffers=256MB -c effective_cache_size=768MB
+      -c work_mem=4MB -c maintenance_work_mem=64MB -c idle_in_transaction_session_timeout=30000
+      -c statement_timeout=60000 -c tcp_keepalives_idle=60 -c tcp_keepalives_interval=10
+      -c tcp_keepalives_count=6
+    volumes:
+      - ./init/postgres-roles.sh:/docker-entrypoint-initdb.d/00-roles.sh:ro
+      - ./init/postgres-roles.sh:/opt/launchpad/postgres-roles.sh:ro
+      - postgres_data:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 1g
+
+  mysql:
+    <<: *restart
+    image: mysql:8
+    env_file: ./env/data.env
+    command: ["--innodb-buffer-pool-size=256M", "--max-connections=100"]
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 640m
+
+  mongo:
+    <<: *restart
+    image: mongo:7
+    env_file: ./env/data.env
+    command: ["--wiredTigerCacheSizeGB", "0.5"]
+    volumes:
+      - ./init/mongo-init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+      - mongo_data:/data/db
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    mem_limit: 768m
+
+  redis:
+    <<: *restart
+    image: redis:7
+    env_file: ./env/data.env
+    entrypoint: ["sh", "/redis-entrypoint.sh"]
+    volumes:
+      - ./init/redis-entrypoint.sh:/redis-entrypoint.sh:ro
+      - redis_data:/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 256m
+
+  # Management plugin is deliberately absent: no HTTP admin surface in prod. Per-service
+  # users are created by deploy.sh running init/rabbitmq-init.sh inside this container.
+  rabbitmq:
+    <<: *restart
+    image: rabbitmq:4
+    env_file: ./env/data.env
+    volumes:
+      - ./init/rabbitmq-init.sh:/opt/launchpad/rabbitmq-init.sh:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    mem_limit: 512m
+
+networks:
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  internal:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_data:
+  mysql_data:
+  mongo_data:
+  redis_data:
+  rabbitmq_data:
+  tf_plugin_cache:
