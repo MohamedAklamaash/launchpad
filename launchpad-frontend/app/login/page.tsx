@@ -40,7 +40,9 @@ function LoginPageInner() {
   useEffect(() => {
     if (isAuthenticated) router.push(ORGS_ENABLED ? postLoginPath(safeNextPath(searchParams.get('next'))) : '/dashboard');
     const error = searchParams.get('error');
-    if (error) toast.error(decodeURIComponent(error));
+    if (error) {
+      toast.error(error === 'access_denied' ? 'GitHub sign-in was cancelled.' : decodeURIComponent(error));
+    }
     if (ORGS_ENABLED && searchParams.get('reason') === 'reauth') {
       toast.info('Sign in again to confirm this change.', { id: 'reauth-notice' });
     }

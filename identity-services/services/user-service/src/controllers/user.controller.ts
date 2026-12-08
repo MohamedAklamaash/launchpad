@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import { userService } from '@/service/user.service';
 import { HttpError } from '@launchpad/common';
 import { resolveCaller } from '@/utils/resolve-caller';
+import { toPublicMetadata } from '@/utils/public-metadata';
 import type { User } from '@/types/user.type';
 
 // Below this, a search term is too broad to be a deliberate lookup (an invite flow
@@ -37,7 +38,7 @@ export const GetUserById = async (req: Request, res: Response, next: NextFunctio
             throw new HttpError(403, 'You may only view your own profile');
         }
         const user = await userService.getUserById(userId);
-        res.status(200).json(user);
+        res.status(200).json({ ...user, metadata: toPublicMetadata(user.metadata) });
     } catch (error) {
         next(error);
     }

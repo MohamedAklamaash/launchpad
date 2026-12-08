@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     ALLOWED_HOSTS:str = os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1")
     DEBUG:bool = os.getenv("DEBUG", "False").lower() in ("true", "1", "yes")
     PORT: int = int(os.getenv("PORT", "8000"))
+    # Browser origin of the dashboard; where the OAuth callback sends users who cancel at GitHub.
+    FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:3000")
     CORS_ALLOW_ORIGINS: str = os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:3000,http://localhost:3001")
     INTERNAL_API_TOKEN:str = os.getenv("INTERNAL_API_TOKEN", "")
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379")

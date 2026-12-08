@@ -10,7 +10,6 @@ export interface User {
     github?: {
       id: string;
       username: string;
-      token: string;
       profile_url: string;
       email: string;
     };

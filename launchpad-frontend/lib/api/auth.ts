@@ -1,4 +1,4 @@
-import { apiClient } from './client';
+import { apiClient, revokeCurrentUserSessions } from './client';
 import { AuthResponse, InvitedUser, User } from '@/types/auth';
 
 // GitHub OAuth login must be started at the same origin the callback lands on (the
@@ -18,7 +18,7 @@ export const authApi = {
   },
 
   logout: async (): Promise<void> => {
-    await apiClient.post('/api/user/logout');
+    await revokeCurrentUserSessions();
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
   },

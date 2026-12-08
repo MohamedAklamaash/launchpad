@@ -51,21 +51,18 @@ async def proxy_request(url: str, request: Request) -> Response:
             )
             
             exclude_headers = ["content-encoding", "content-length", "transfer-encoding", "connection"]
-            response_headers = {}
-            for k, v in response.headers.items():
-                if k.lower() not in exclude_headers:
-                    if k.lower() == "location":                        
-                        for service_url in [settings.AUTH_SERVICE_URL, settings.USER_SERVICE_URL, settings.NOTIFICATION_SERVICE_URL, settings.APPLICATION_SERVICE_URL, settings.INFRASTRUCTURE_SERVICE_URL, settings.PAYMENT_SERVICE_URL]:
-                            if v.startswith(service_url):
-                                v = v.replace(service_url, str(request.base_url).rstrip("/"))
-                                break
-                    response_headers[k] = v
-            
-            return Response(
-                content=response.content,
-                status_code=response.status_code,
-                headers=response_headers
-            )
+            proxied = Response(content=response.content, status_code=response.status_code)
+            for k, v in response.headers.multi_items():
+                if k.lower() in exclude_headers:
+                    continue
+                if k.lower() == "location":
+                    for service_url in [settings.AUTH_SERVICE_URL, settings.USER_SERVICE_URL, settings.NOTIFICATION_SERVICE_URL, settings.APPLICATION_SERVICE_URL, settings.INFRASTRUCTURE_SERVICE_URL, settings.PAYMENT_SERVICE_URL]:
+                        if v.startswith(service_url):
+                            v = v.replace(service_url, str(request.base_url).rstrip("/"))
+                            break
+                proxied.headers.append(k, v)
+
+            return proxied
         except httpx.TimeoutException:
             return Response(content="Gateway Timeout", status_code=504)
         except Exception:

@@ -104,6 +104,29 @@ test("GetUserById: a token for user A cannot fetch user B's profile", async () =
     }
 });
 
+test('GetUserById: never returns the stored GitHub token', async () => {
+    const getSpy = mock.method(userService, 'getUserById', async (id: string) =>
+        makeUser({
+            user_id: id,
+            metadata: { github: { id: '1', username: 'octocat', token: 'gho_secret' } },
+        }),
+    );
+    try {
+        const { res, getBody } = fakeResponse();
+        const { next } = fakeNext();
+        await GetUserById(
+            fakeRequest(`Bearer ${signToken('user-a')}`, { userId: 'user-a' }),
+            res,
+            next,
+        );
+        const body = getBody() as User;
+        assert.equal(JSON.stringify(body).includes('gho_secret'), false);
+        assert.deepEqual(body.metadata, { github: { id: '1', username: 'octocat' } });
+    } finally {
+        getSpy.mock.restore();
+    }
+});
+
 test('GetUserById: a caller can fetch their own profile', async () => {
     const getSpy = mock.method(userService, 'getUserById', async (id: string) =>
         makeUser({ user_id: id }),

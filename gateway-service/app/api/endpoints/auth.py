@@ -1,6 +1,8 @@
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Request
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
@@ -173,9 +175,14 @@ async def user_github_login(request: Request):
 
 
 @user_router.get("/callback", summary="GitHub OAuth callback",
-                 description="GitHub redirects here with `code` query param. Exchanges it for tokens and redirects to frontend with `access_token` and `refresh_token` as query params.",
+                 description="GitHub redirects here with `code` query param. Exchanges it for tokens and redirects to the frontend with `access_token` and `refresh_token` in the URL fragment. When GitHub sends `error` (e.g. the user clicked Cancel) or no `code`, redirects to the frontend login page with `?error=`.",
                  status_code=302)
-async def user_github_callback(code: str, request: Request):
+async def user_github_callback(request: Request, code: str | None = None, error: str | None = None):
+    if error or not code:
+        return RedirectResponse(
+            f"{settings.FRONTEND_URL.rstrip('/')}/login?error={quote(error or 'access_denied')}",
+            status_code=302,
+        )
     return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/callback", request)
 
 

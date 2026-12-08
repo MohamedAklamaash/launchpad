@@ -2,6 +2,8 @@ import 'dotenv/config';
 import { createEnv, z } from '@launchpad/common';
 import { parseFlagDefaultOn } from './flag';
 
+const requiresFrontendUrl = ['production', 'staging'].includes(process.env.NODE_ENV ?? '');
+
 const envSchema = z.object({
     NODE_ENV: z.enum(['development', 'test', 'staging', 'production']),
     AUTH_SERVICE_PORT: z.coerce.number().default(3000),
@@ -49,6 +51,8 @@ const envSchema = z.object({
                 'GATEWAY_URL must be scheme://host[:port] only (no path, query, or fragment). Use just the origin.',
         },
     ),
+
+    FRONTEND_URL: requiresFrontendUrl ? z.url() : z.url().default('http://localhost:3000'),
 
     GITHUB_TOKEN: z.string(),
     GITHUB_CLIENT_ID: z.string(),

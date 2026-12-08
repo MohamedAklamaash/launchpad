@@ -86,6 +86,10 @@ for f in auth.env payment.env application.env; do
         [ -z "$v" ] || [[ "$v" == https://* ]] || bad "$f $k must be https (got $v)"
     done
 done
+for k in GATEWAY_URL FRONTEND_URL; do
+    v="$(val "$dir/auth.env" "$k")"
+    [[ "$v" =~ ^https://[^/?#]+$ ]] || bad "auth.env $k must be a non-empty https origin with no path (got '$v')"
+done
 v="$(val "$dir/notification.env" AUTH_SERVICE_URL)"; [[ "$v" == */api ]] || bad "notification AUTH_SERVICE_URL must end in /api"
 v="$(val "$dir/infrastructure.env" LAUNCHPAD_PLATFORM_PRINCIPAL_ARN)"
 [[ "$v" =~ ^arn:aws:iam::[0-9]{12}:user/[^/]+$ ]] || bad "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN must be an IAM user ARN"
