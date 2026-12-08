@@ -209,6 +209,12 @@ jobs:
           -v "$PWD/deploy/ec2/Caddyfile:/etc/caddy/Caddyfile:ro"
           caddy:2.8 caddy validate --config /etc/caddy/Caddyfile
 
+      - name: Generated env files pass the env checker
+        run: |
+          d="$(mktemp -d)"
+          python3 deploy/ec2/gen-env.py --dummy --out "$d/env"
+          deploy/ec2/check-env.sh "$d/env"
+
       - name: Platform IAM policy template renders to valid JSON
         run: |
           deploy/ec2/aws/render-platform-policy.sh 123456789012 203.0.113.7 | python3 -m json.tool > /dev/null
@@ -224,7 +230,7 @@ jobs:
           done
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -x -S warning \
             deploy.sh backup.sh smoke.sh check-env.sh init/postgres-roles.sh init/rabbitmq-init.sh \
-            init/redis-entrypoint.sh init/mongo-init.sh aws/render-platform-policy.sh
+            init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh
 
   check-frontend:
     name: Lint & Typecheck (frontend)

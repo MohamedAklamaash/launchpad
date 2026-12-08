@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Generate deploy/ec2/env/*.env from the committed *.env.example templates.
+
+Every secret that must be shared or must match between files is generated once and reused:
+  - JWT_SECRET and INTERNAL_API_TOKEN are identical in every service that needs them
+  - each service's database / RabbitMQ / Redis / Mongo password in its connection URL equals the
+    one in data.env that the init scripts create the account with
+
+Values only a human can supply (GitHub OAuth, SMTP, AWS keys, platform-builder outputs, DNS
+writer keys) stay as CHANGE_ME so check-env.sh refuses to deploy until they are filled in.
+
+  gen-env.py [--out DIR] [--force]          real host: generate secrets, leave CHANGE_ME for the rest
+  gen-env.py --dummy [--out DIR] [--force]  TEST HOSTS ONLY: fill the human-supplied values with
+                                            dummies and switch to MODE=dev (AWS mocked)
+
+Writes files mode 600. Refuses to overwrite an existing file without --force. Prints a list of the
+values you still have to supply and which file each is in; never prints a secret.
+"""
+import argparse
+import base64
+import os
+import re
+import secrets
+import stat
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+HEX32 = {"JWT_SECRET", "INTERNAL_API_TOKEN", "JWT_REFRESH_SECRET", "RUNTIME_LOGS_CURSOR_SECRET"}
+LONG = {"DJANGO_SECRET"}
+FERNET = {"APP_ENVS_ENCRYPTION_KEYS"}
+SHARED = {"JWT_SECRET", "INTERNAL_API_TOKEN"}
+
+DUMMY_AWS_ARN = "arn:aws:iam::123456789012:user/launchpad-platform"
+
+
+def pw() -> str:
+    return secrets.token_hex(12)
+
+
+def fernet() -> str:
+    return base64.urlsafe_b64encode(os.urandom(32)).decode()
+
+
+def parse(path: Path):
+    for line in path.read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#") or "=" not in line:
+            yield None, None, line
+        else:
+            k, v = line.split("=", 1)
+            yield k, v, line
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(HERE / "env"))
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--dummy", action="store_true")
+    args = ap.parse_args()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    templates = sorted((HERE / "env").glob("*.env.example"))
+    names = {t.name[: -len(".example")] for t in templates}
+
+    existing = [n for n in names if (out / n).exists()]
+    if existing and not args.force:
+        print(f"refusing to overwrite: {', '.join(sorted(existing))} (use --force)", file=sys.stderr)
+        return 2
+
+    data_keys = {}
+    for k, v, _ in parse(HERE / "env" / "data.env.example"):
+        if k and "CHANGE_ME" in v:
+            data_keys[k] = pw()
+    shared = {k: secrets.token_hex(32) for k in SHARED}
+    fixed = {k: secrets.token_hex(32) for k in HEX32 - SHARED}
+    todo: list[tuple[str, str]] = []
+
+    marker = re.compile(r"CHANGE_ME_([A-Za-z0-9_]+)")
+
+    def resolve(file: str, key: str, value: str) -> str:
+        if "CHANGE_ME" not in value:
+            return value
+        if file == "data.env":
+            return data_keys[key]
+        if key in shared:
+            return shared[key]
+        if key in fixed:
+            return fixed[key]
+        if key in LONG:
+            return secrets.token_urlsafe(48)
+        if key in FERNET:
+            return fernet()
+
+        def sub(m: re.Match) -> str:
+            name = m.group(1)
+            if name == "same_in_every_service":
+                return shared[key]
+            if name in data_keys:
+                return data_keys[name]
+            if name.startswith("RABBITMQ_") and name in data_keys:
+                return data_keys[name]
+            return m.group(0)
+
+        replaced = marker.sub(sub, value)
+        if "CHANGE_ME" not in replaced:
+            return replaced
+        if args.dummy:
+            return dummy_for(key, replaced)
+        todo.append((file, key))
+        return replaced
+
+    def dummy_for(key: str, value: str) -> str:
+        if key == "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN" or value.startswith("arn:aws:iam::CHANGE_ME"):
+            return DUMMY_AWS_ARN
+        if key.endswith("_URL") or key == "GATEWAY_SERVICE_URL":
+            return value
+        return f"test-{key.lower().replace('_', '-')}"
+
+    for t in templates:
+        name = t.name[: -len(".example")]
+        lines = []
+        for k, v, raw in parse(t):
+            if k is None:
+                lines.append(raw)
+                continue
+            new = resolve(name, k, v)
+            if args.dummy and k == "MODE":
+                new = "dev"
+            lines.append(f"{k}={new}")
+        dest = out / name
+        dest.write_text("\n".join(lines) + "\n")
+        dest.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    # Compose interpolation file
+    envfile = HERE / ".env.example"
+    if envfile.exists():
+        dest = out.parent / ".env" if out.name == "env" else out / ".env"
+        if args.force or not dest.exists():
+            body = envfile.read_text()
+            if args.dummy:
+                body = re.sub(r"CHANGE_ME_dockerhub_user", "mohamedaklamaash", body)
+                body = re.sub(r"CHANGE_ME_you@example.com", "ops@example.test", body)
+                body = re.sub(r"CHANGE_ME_release_sha", "latest", body)
+                body = re.sub(r"^SITE_ADDRESS=.*$", "SITE_ADDRESS=localhost", body, flags=re.M)
+            else:
+                body = re.sub(r"CHANGE_ME_[A-Za-z_@.]+", lambda m: m.group(0), body)
+            dest.write_text(body)
+            dest.chmod(stat.S_IRUSR | stat.S_IWUSR)
+            if not args.dummy:
+                todo.append((".env", "DOCKER_USERNAME, ACME_EMAIL"))
+
+    print(f"wrote {len(templates)} env files to {out}")
+    if todo:
+        print("\nstill to supply by hand (file: key):")
+        for f, k in sorted(set(todo)):
+            print(f"  {f}: {k}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

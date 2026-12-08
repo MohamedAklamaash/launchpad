@@ -9,19 +9,33 @@
 set -euo pipefail
 
 TAG_NEW="${1:?usage: deploy.sh <release-sha>}"
-[[ "$TAG_NEW" =~ ^[0-9a-f]{7,40}$ ]] || { echo "tag must be a git sha, not '$TAG_NEW'" >&2; exit 2; }
-[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
+# LAUNCHPAD_TEST_HOST=1 relaxes the production guards (SHA-only tag, root) for a throwaway test
+# host. Never set it on the real host.
+if [ "${LAUNCHPAD_TEST_HOST:-0}" = 1 ]; then
+    echo "WARNING: LAUNCHPAD_TEST_HOST=1, production guards relaxed (mutable tag, non-root). Test hosts only." >&2
+else
+    [[ "$TAG_NEW" =~ ^[0-9a-f]{7,40}$ ]] || { echo "tag must be a git sha, not '$TAG_NEW'" >&2; exit 2; }
+    [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
+fi
 
 cd "$(dirname "$(readlink -f "$0")")"
 C="docker compose -f docker-compose.prod.yml"
 mkdir -p releases
 
 echo "== 1/7 config checks"
+# Containers run as their own users (postgres uid 999, mongod ...) and must be able to read the
+# mounted init scripts and configs regardless of the umask the files were copied with. env/ keeps
+# its own 600 modes and is never touched here.
+chmod -R a+rX init Caddyfile docker-compose.prod.yml
 ./check-env.sh ./env
 $C config -q
 
 echo "== 2/7 pre-deploy backup"
-./backup.sh --predeploy
+if [ -n "$($C ps -q postgres 2>/dev/null)" ]; then
+    ./backup.sh --predeploy
+else
+    echo "no running postgres (first install): nothing to back up"
+fi
 
 echo "== 3/7 pin tag $TAG_NEW and pull"
 prev="$(grep -E '^TAG=' .env | cut -d= -f2- || true)"
@@ -41,6 +55,7 @@ echo "== 4/7 datastores and per-service credentials"
 $C up -d --wait --wait-timeout 180 postgres mysql mongo redis rabbitmq
 $C exec -T postgres bash /opt/launchpad/postgres-roles.sh
 $C exec -T rabbitmq sh /opt/launchpad/rabbitmq-init.sh
+$C exec -T mongo sh /opt/launchpad/mongo-user.sh
 
 echo "== 5/7 bring up the stack (migrations run as one-shots first)"
 if ! $C up -d --remove-orphans --wait --wait-timeout 300; then

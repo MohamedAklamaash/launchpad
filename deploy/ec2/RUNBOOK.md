@@ -120,8 +120,8 @@ provenance of every image before it runs.
 ## 7. Rotating
 
 Edit the value in `env/data.env` and the dependent service env, run `check-env.sh`, redeploy:
-`deploy.sh` re-applies Postgres, Redis and RabbitMQ credentials every run. MySQL and Mongo
-users are created on first init only; rotate those with `ALTER USER` / `db.changeUserPassword`.
+`deploy.sh` re-applies Postgres, Redis and RabbitMQ credentials every run. MySQL's
+user is created on first init only; rotate it with `ALTER USER`. The Mongo user is re-applied every deploy.
 
 ## 8. Known gaps, accepted for v1
 

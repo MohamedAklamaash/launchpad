@@ -69,8 +69,8 @@ done
 for f in gateway auth user notification application infrastructure payment; do
     grep -qE '^PLATFORM_DNS_' "$dir/$f.env" 2>/dev/null && bad "$f.env must not contain PLATFORM_DNS_*"
 done
-grep -qE '^(JWT_SECRET|INTERNAL_API_TOKEN|AWS_)' "$dir/dns-writer.env" 2>/dev/null \
-    && bad "dns-writer.env must not contain JWT_SECRET, INTERNAL_API_TOKEN or AWS_*"
+grep -qE '^(JWT_SECRET|INTERNAL_API_TOKEN|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|AWS_PROFILE)=' "$dir/dns-writer.env" 2>/dev/null \
+    && bad "dns-writer.env must not contain JWT_SECRET, INTERNAL_API_TOKEN or AWS credential variables"
 for f in gateway user notification auth payment; do
     grep -qE '^AWS_(ACCESS|SECRET)' "$dir/$f.env" 2>/dev/null \
         && bad "$f.env must not hold the platform AWS keys (only application and infrastructure do)"
