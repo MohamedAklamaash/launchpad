@@ -1,5 +1,6 @@
 import { BaseService } from '@/service/invited-users/invited-user.base.service';
-import { InvitedUser, UserOTP, RefreshToken } from '@/db';
+import { InvitedUser, UserOTP, RefreshToken, Membership } from '@/db';
+import type { Transaction } from 'sequelize';
 import { sequelize } from '@/db/sequalize';
 import { hashPassword } from '@/utils/handle-password';
 import { HttpError } from '@launchpad/common';
@@ -12,6 +13,7 @@ import {
 import { AUTHENTICATE_INVITED_USER_EVENT } from '@launchpad/common';
 import { OTP_PURPOSE } from '@/types/otp-purpose';
 import { otpAttempts } from '@/utils/otp-attempts';
+import { env } from '@/config/env';
 
 export class InvitedUserService extends BaseService {
     public async listInvitedBy(inviterId: string) {
@@ -48,6 +50,7 @@ export class InvitedUserService extends BaseService {
             const remaining = Object.keys(nextRoles);
 
             if (remaining.length === 0) {
+                await this.assertNoActiveMemberships(target.account_id, transaction);
                 await UserOTP.destroy({ where: { invited_user_id: target.id }, transaction });
                 await RefreshToken.destroy({ where: { user_id: target.id }, transaction });
                 await target.destroy({ transaction });
@@ -60,6 +63,20 @@ export class InvitedUserService extends BaseService {
             await target.save({ transaction });
             return { removed: true, deleted_account: false };
         });
+    }
+
+    private async assertNoActiveMemberships(accountId: string | null, transaction: Transaction) {
+        if (!accountId) return;
+        const active = await Membership.count({
+            where: { account_id: accountId, removed_at: null },
+            transaction,
+        });
+        if (active > 0) {
+            throw new HttpError(
+                409,
+                'Member still belongs to an organization - remove them from the organization instead',
+            );
+        }
     }
 
     private async enforceInviteLimit(email: string): Promise<void> {
@@ -87,9 +104,13 @@ export class InvitedUserService extends BaseService {
                 throw new HttpError(409, 'Username already taken');
             }
             let user: InvitedUser;
+            const preExisting = existingUser !== null;
             let requiresVerification = true;
 
             if (existingUser) {
+                if (env.ORGS_ENABLED && existingUser.account_id) {
+                    throw new HttpError(409, 'User already registered');
+                }
                 const nextRoles = { ...(existingUser.roles ?? {}) };
                 const isNewInfra = !(infra_id in nextRoles);
 
@@ -139,12 +160,12 @@ export class InvitedUserService extends BaseService {
                 otp = otpRecord.otp;
             }
 
-            return { user, otp };
+            return { user, otp, preExisting };
         });
 
         // Emit side effects only after the transaction commits — a rollback must not
         // enqueue an OTP email or publish a user/roles event for state that never persisted.
-        const { user, otp } = committed;
+        const { user, otp, preExisting } = committed;
         if (otp) {
             // The job payload carries the OTP in plaintext — BullMQ keeps completed/failed
             // jobs in Redis by default, which would leave a guessable-if-short-lived
@@ -181,6 +202,6 @@ export class InvitedUserService extends BaseService {
             console.error('Failed to publish user registered event', pubError);
         }
 
-        return { user, otp };
+        return { user, otp, preExisting };
     }
 }

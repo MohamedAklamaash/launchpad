@@ -29,8 +29,7 @@ export class InvitedUserFacade {
     }
 
     public async register(input: InvitedUserRegisterInput, super_user: string) {
-        const { user, otp } = await this.userService.register(input, super_user);
-        return { user, otp };
+        return this.userService.register(input, super_user);
     }
 
     public async login(input: InvitedUserLoginInput) {
