@@ -21,7 +21,8 @@ limit 1 so containers cannot reach instance metadata either.
 
 ## 1. Before the host exists
 
-1. **APPROVAL, platform AWS account** (`us-east-1`, where both platform stacks default):
+1. **APPROVAL, platform AWS account**: follow `aws/PLATFORM-AWS-CHECKLIST.md` (policy template, tfvars example,
+   renderer, verification). Summary (`us-east-1`, where both platform stacks default):
    - create the platform IAM **user** (static keys; the principal ARN must be a user ARN).
      Give it only `sts:AssumeRole` on `arn:aws:iam::*:role/LaunchpadDeploymentRole` and on
      the builder launcher role, plus `s3:PutObject` on the builder source bucket's
