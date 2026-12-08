@@ -23,3 +23,6 @@ logs/
 infra/platform-dns/.terraform/
 infra/platform-dns/.terraform.lock.hcl
 infra/platform-dns/*.tfstate*
+
+# pytest scratch
+.cache/
