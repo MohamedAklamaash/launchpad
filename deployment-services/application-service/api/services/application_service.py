@@ -98,19 +98,48 @@ class ApplicationService:
         # Exhausted MAX_GITHUB_PAGES without finding or definitively rejecting — treat as transient
         raise ValueError("Unable to verify GitHub repository ownership: too many repositories to scan")
 
-    # Server-managed / security-sensitive fields a client must never set at create
-    # time. The serializer is docs-only and the repo splats this dict into
-    # Application.objects.create(**data), so without stripping these a caller could
-    # set their own github_webhook_secret (then forge push webhooks), pre-set ARNs,
-    # or jump the status — i.e. mass assignment.
-    _PROTECTED_CREATE_FIELDS = frozenset({
-        "id", "user", "status", "version", "github_webhook_secret",
-        "task_definition_arn", "service_arn", "target_group_arn", "listener_rule_arn",
-        "host_forward_rule_arn", "host_route_applied",
-        "deployment_url", "build_id", "error_message", "is_sleeping", "desired_count",
-        "runtime_refs", "auto_deploy_paused", "organization_id",
-        "created_at", "updated_at",
+    # Only these keys of the request body reach Application.objects.create(**data).
+    # Everything else (ownership, status, ARNs, webhook secret, build/log identifiers,
+    # metadata, organization_id) is server-managed, so a new model column is never
+    # client-settable by default.
+    _CLIENT_CREATE_FIELDS = frozenset({
+        "name", "description", "infrastructure_id", "project_remote_url", "project_branch",
+        "project_commit_hash", "dockerfile_path", "build_context", "port",
+        "alloted_cpu", "alloted_memory", "envs",
     })
+
+    @staticmethod
+    def _require_database_attach(actor, infra, user_id, app=None):
+        if orgs_enabled():
+            if app is not None:
+                require_app_capability(actor, app, Capability.DATABASES)
+            else:
+                require_org_capability(actor, infra, Capability.DATABASES)
+        elif not InfrastructurePermissions.can_attach_database(infra, user_id):
+            raise PermissionError(
+                "You don't have permission to attach databases. Required role: SUPER_ADMIN or ADMIN"
+            )
+
+    @staticmethod
+    def _validated_database_ids(infrastructure_id, ids):
+        if not isinstance(ids, list):
+            raise ValueError("attached_database_ids must be a list")  # noqa: TRY004
+        from api.models.database import Database
+        # Same infra, and not already torn down — attaching a database from
+        # another tenant's infra or one mid/post-delete must fail loudly here,
+        # not surface as a broken deploy later.
+        valid_ids = set(
+            Database.objects.filter(
+                environment__infrastructure_id=infrastructure_id, id__in=ids,
+            ).exclude(status__in=['DELETING', 'DELETED']).values_list('id', flat=True)
+        )
+        requested_ids = {str(i) for i in ids}
+        found_ids = {str(i) for i in valid_ids}
+        if requested_ids - found_ids:
+            raise ValueError(
+                f"Unknown or unavailable database id(s): {sorted(requested_ids - found_ids)}"
+            )
+        return list(requested_ids)
 
     @staticmethod
     def _reserve_slug(infra, name, exclude_application_id=None):
@@ -165,7 +194,8 @@ class ApplicationService:
     @transaction.atomic
     def create_application(self, user, data: dict):
         """Create a new application after validating user authorization and infra capacity."""
-        data = {k: v for k, v in data.items() if k not in self._PROTECTED_CREATE_FIELDS}
+        attached_ids = data.get("attached_database_ids")
+        data = {k: v for k, v in data.items() if k in self._CLIENT_CREATE_FIELDS}
         infra_id = data.get("infrastructure_id")
         if not infra_id:
             raise ValueError("Infrastructure ID is required")
@@ -207,6 +237,13 @@ class ApplicationService:
 
         self._reserve_slug(infra, data.get("name"))
         self._validate_compute_shape(infra, requested_cpu, requested_mem)
+
+        if attached_ids:
+            try:
+                self._require_database_attach(user, infra, user.id)
+            except LookupError:
+                raise ValueError("Infrastructure not found") from None
+            data["attached_database_ids"] = self._validated_database_ids(infra.id, attached_ids)
 
         data["user"] = user
         data["organization_id"] = infra.organization_id
@@ -466,31 +503,10 @@ class ApplicationService:
             update_fields.append('envs')
 
         if 'attached_database_ids' in update_data:
-            if orgs_enabled():
-                require_app_capability(actor, app, Capability.DATABASES)
-            elif not InfrastructurePermissions.can_attach_database(infra, user_id):
-                raise PermissionError(
-                    "You don't have permission to attach databases. Required role: SUPER_ADMIN or ADMIN"
-                )
-            ids = update_data['attached_database_ids']
-            if not isinstance(ids, list):
-                raise ValueError("attached_database_ids must be a list")
-            from api.models.database import Database
-            # Same infra, and not already torn down — attaching a database from
-            # another tenant's infra or one mid/post-delete must fail loudly here,
-            # not surface as a broken deploy later.
-            valid_ids = set(
-                Database.objects.filter(
-                    environment__infrastructure_id=app.infrastructure_id, id__in=ids,
-                ).exclude(status__in=['DELETING', 'DELETED']).values_list('id', flat=True)
+            self._require_database_attach(actor, infra, user_id, app=app)
+            app.attached_database_ids = self._validated_database_ids(
+                app.infrastructure_id, update_data['attached_database_ids'],
             )
-            requested_ids = {str(i) for i in ids}
-            found_ids = {str(i) for i in valid_ids}
-            if requested_ids - found_ids:
-                raise ValueError(
-                    f"Unknown or unavailable database id(s): {sorted(requested_ids - found_ids)}"
-                )
-            app.attached_database_ids = list(requested_ids)
             update_fields.append('attached_database_ids')
 
         if 'port' in update_data:

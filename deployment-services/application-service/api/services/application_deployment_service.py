@@ -528,7 +528,10 @@ class ApplicationDeploymentService:
 
         plain_env = {}
         secrets = []
-        for db in Database.objects.filter(id__in=attached_ids, status='ACTIVE'):
+        for db in Database.objects.filter(
+            id__in=attached_ids, status='ACTIVE',
+            environment__infrastructure_id=application.infrastructure_id,
+        ):
             prefix = self._database_env_prefix(db.name)
             plain_env[f"{prefix}_HOST"] = db.host or ""
             plain_env[f"{prefix}_PORT"] = str(db.port or "")
