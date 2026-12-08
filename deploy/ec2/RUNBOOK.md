@@ -88,6 +88,9 @@ Run `./check-env.sh` until it prints `env OK`.
 3. If the release changed the IAM policy version, confirm the dashboard's *Refresh policy*
    snippet shows the new script ref (the frontend image bakes in `SCRIPT_REF = release SHA`).
 
+If you ever change the edge subnet settings on a running host, `docker compose down` first (volumes survive):
+Docker does not rewrite an existing network.
+
 Caddy's first certificate needs the A record to resolve to the Elastic IP and ports 80/443
 to be open. **Never `docker compose down -v`**: it deletes `caddy_data` (Let's Encrypt allows
 5 duplicate certificates per week) and every database volume.
