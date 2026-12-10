@@ -14,12 +14,15 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from shared.errors.exception import HttpError
+from shared.ratelimit.quota import QuotaExceeded
 
 from api.fields import EnvsDecryptionError
 from api.models.application import Application
 from api.repositories.application import ApplicationRepository
 from api.services.application_service import ApplicationService
 from api.services.application_sleep_service import ApplicationSleepService
+from api.services.deploy_quota import charge_deploy_quota, quota_exceeded_response
 from api.services.deployment_queue import DeploymentQueue
 from api.services.exit_enforcement import (
     InfrastructureBlockedError,
@@ -128,6 +131,10 @@ class ApplicationListCreateView(APIView):
             return Response({"id": str(app.id), "name": app.name}, status=status.HTTP_201_CREATED)
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
+        except QuotaExceeded as e:
+            return quota_exceeded_response(e)
+        except HttpError as e:
+            return Response({"error": e.message}, status=e.status_code)
         except PermissionError as e:
             return Response({"error": str(e)}, status=status.HTTP_403_FORBIDDEN)
         except ValueError as e:
@@ -266,6 +273,7 @@ class ApplicationDeployView(APIView):
                 if not infra or not InfrastructurePermissions.can_update_application(infra, request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
             require_accepts_changes(infra)
+            charge_deploy_quota(user_id=request.user.id, organization_id=app.organization_id, builds=True)
             if app.auto_deploy_paused:
                 app.auto_deploy_paused = False
                 app.save(update_fields=['auto_deploy_paused'])
@@ -274,6 +282,10 @@ class ApplicationDeployView(APIView):
                              "application_id": str(pk), "status": "QUEUED"}, status=status.HTTP_202_ACCEPTED)
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
+        except QuotaExceeded as e:
+            return quota_exceeded_response(e)
+        except HttpError as e:
+            return Response({"error": e.message}, status=e.status_code)
         except ValueError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -317,6 +329,7 @@ class ApplicationRetryDeployView(APIView):
                     {"error": f"Only a failed deployment can be retried (application status is {app.status})"},
                     status=status.HTTP_409_CONFLICT,
                 )
+            charge_deploy_quota(user_id=request.user.id, organization_id=app.organization_id, builds=True)
 
             if app.auto_deploy_paused:
                 app.auto_deploy_paused = False
@@ -355,6 +368,10 @@ class ApplicationRetryDeployView(APIView):
                              "application_id": str(pk), "status": "QUEUED"}, status=status.HTTP_202_ACCEPTED)
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
+        except QuotaExceeded as e:
+            return quota_exceeded_response(e)
+        except HttpError as e:
+            return Response({"error": e.message}, status=e.status_code)
         except Exception as e:
             logger.exception("Failed to retry deployment")
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -425,11 +442,17 @@ class ApplicationWakeView(APIView):
                 if str(app.user_id) != str(request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
             require_accepts_changes(app.infrastructure)
+            if app.is_sleeping:
+                charge_deploy_quota(user_id=request.user.id, organization_id=app.organization_id, builds=False)
             self.sleep_service.wake_application(app)
             return Response({"message": "Application is starting — this may take a minute",
                              "application_id": str(pk), "status": app.status})
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
+        except QuotaExceeded as e:
+            return quota_exceeded_response(e)
+        except HttpError as e:
+            return Response({"error": e.message}, status=e.status_code)
         except ValueError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -555,6 +578,17 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
             {"status": "ignored", "reason": "auto-deploy paused", "application_id": str(app_id)},
             status=status.HTTP_200_OK,
         )
+
+    try:
+        charge_deploy_quota(user_id=None, organization_id=app.organization_id, builds=True)
+    except QuotaExceeded as e:
+        logger.warning(f"GitHub webhook for app {app_id}: not deployed, {e}")
+        _release_dedup_key(dedup_key, app_id)
+        return quota_exceeded_response(e)
+    except HttpError:
+        logger.warning(f"GitHub webhook for app {app_id}: quota limiter unavailable; not deployed")
+        _release_dedup_key(dedup_key, app_id)
+        return Response({"error": "Rate limiter unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
     try:
         DeploymentQueue.enqueue_deployment(str(app_id), str(app.infrastructure_id), source="webhook")

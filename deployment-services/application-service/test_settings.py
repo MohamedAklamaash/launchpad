@@ -106,6 +106,9 @@ SERVICE_NAME = "application-service"
 # F7 ticket 7
 PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA = int(os.environ.get('PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA', '2'))
 PLATFORM_BUILD_MAX_PER_USER_PER_HOUR = int(os.environ.get('PLATFORM_BUILD_MAX_PER_USER_PER_HOUR', '20'))
+PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR = 40
+DEPLOY_QUOTA_PER_USER_PER_HOUR = 30
+DEPLOY_QUOTA_PER_ORG_PER_HOUR = 60
 
 # H1: test-only key for Application.envs encryption (api/fields.py), generated fresh each
 # test run rather than a fixed literal — a committed key-shaped string gets flagged by

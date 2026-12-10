@@ -63,7 +63,7 @@ const BUILD: Issue[] = [
   { message: 'dockerfile_path must name a file, not the build context directory', fix: 'The Dockerfile path should point at the file, for example services/api/Dockerfile, relative to the repository root.' },
   { message: 'Docker Hub rate limit exceeded.', fix: 'Docker Hub limits anonymous pulls. Use the same base images from the ECR Public Gallery, for example public.ecr.aws/docker/library/python:3.11-slim.' },
   { message: 'Build <id> timed out after N seconds', fix: 'Builds can run for 30 minutes by default. Make the build faster, for example by ordering Dockerfile steps so dependency installs come before copying source.' },
-  { message: 'Build rate limit exceeded (20 builds/hour for this user)', fix: 'Wait for the time shown, then redeploy.' },
+  { message: 'Build quota reached: 20 builds per hour for your account (or 40 for this organization)', fix: 'Wait for the time shown, then redeploy. The organization quota is shared by every member and by pushes.' },
   { message: 'Too many concurrent builds for this infrastructure (max 2)', fix: 'Wait for a running build to finish.' },
   { message: 'Other build failures', fix: 'The error shows the last lines of the build log, and the full log is on the app page. A missing Dockerfile or a failing RUN step shows up there.' },
 ];

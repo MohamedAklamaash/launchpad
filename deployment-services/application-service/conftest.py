@@ -74,6 +74,11 @@ def unlimited_build_budget(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def unlimited_deploy_quota(monkeypatch):
+    monkeypatch.setattr("api.services.deploy_quota.charge", lambda rules, subjects: None)
+
+
 @pytest.fixture(scope="session")
 def django_db_setup(django_db_blocker):
     """Create an empty test database WITHOUT running migrations.

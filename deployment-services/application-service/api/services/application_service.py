@@ -23,6 +23,7 @@ from api.serializers.application import (
 )
 from api.services.application_cleanup_service import ApplicationCleanupService
 from api.services.application_deployment_service import ApplicationDeploymentService
+from api.services.deploy_quota import charge_deploy_quota
 from api.services.deployment_lock import DeploymentLock
 from api.services.deployment_queue import DeploymentQueue
 from api.services.exit_enforcement import require_accepts_changes
@@ -212,6 +213,7 @@ class ApplicationService:
                 raise ValueError("Infrastructure not found") from None
             data["attached_database_ids"] = self._validated_database_ids(infra.id, attached_ids)
 
+        charge_deploy_quota(user_id=user.id, organization_id=infra.organization_id, builds=True)
         data["user"] = user
         data["organization_id"] = infra.organization_id
         app = self.app_repo.create(data)
