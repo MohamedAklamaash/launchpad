@@ -3,10 +3,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, LayoutGrid, Menu, Rocket, Server, Settings, Users } from 'lucide-react';
+import { ArrowUpRight, BookOpen, LayoutGrid, Menu, Rocket, Server, Settings, Users } from 'lucide-react';
 import { LogoMark } from '@/components/logo-mark';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { OrgSwitcher } from '@/components/org-switcher';
+import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { useOrgRole } from '@/lib/use-org-role';
 import { cn } from '@/lib/utils';
 
@@ -20,7 +22,7 @@ function Brand() {
   return (
     <Link
       href="/dashboard"
-      className="flex items-center gap-2.5 rounded-md px-1 py-1 text-sm font-semibold tracking-tight text-foreground"
+      className="flex items-center gap-2.5 rounded-md px-1 py-1 font-display text-[0.9375rem] font-semibold tracking-tight text-foreground [font-stretch:94%]"
     >
       <LogoMark size={22} />
       Launchpad
@@ -33,12 +35,14 @@ function NavLink({
   icon: Icon,
   label,
   active,
+  external,
   onNavigate,
 }: {
   href: string;
   icon: typeof LayoutGrid;
   label: string;
   active: boolean;
+  external?: boolean;
   onNavigate?: () => void;
 }) {
   return (
@@ -47,14 +51,16 @@ function NavLink({
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-(--duration-fast)',
+        'group relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-(--duration-fast)',
+        'before:absolute before:inset-y-1.5 before:-left-2 before:w-0.5 before:rounded-full before:bg-brand before:opacity-0 before:transition-opacity',
         active
-          ? 'bg-sidebar-accent font-medium text-foreground'
-          : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground',
+          ? 'bg-sidebar-accent font-medium text-foreground before:opacity-100'
+          : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
       )}
     >
-      <Icon className={cn('size-4 shrink-0', active ? 'text-foreground' : 'text-muted-foreground')} />
-      {label}
+      <Icon className={cn('size-4 shrink-0', active ? 'text-foreground' : 'text-faint group-hover:text-foreground')} />
+      <span className="truncate">{label}</span>
+      {external && <ArrowUpRight className="ml-auto size-3.5 text-faint" aria-hidden="true" />}
     </Link>
   );
 }
@@ -70,20 +76,15 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
     match === 'exact' ? pathname === href : pathname === href || pathname.startsWith(href + '/');
 
   return (
-    <nav aria-label="Main" className="flex flex-1 flex-col px-2 pt-1">
+    <nav aria-label="Main" className="flex flex-1 flex-col px-2 pt-2">
+      <p className="px-2.5 pb-1.5 text-2xs font-medium text-faint">Platform</p>
       <div className="space-y-0.5">
         {items.map((item) => (
           <NavLink key={item.href} {...item} active={isActive(item.href, item.match)} onNavigate={onNavigate} />
         ))}
       </div>
       <div className="mt-auto space-y-0.5 pb-3">
-        <NavLink
-          href="/docs"
-          icon={BookOpen}
-          label="Docs"
-          active={false}
-          onNavigate={onNavigate}
-        />
+        <NavLink href="/docs" icon={BookOpen} label="Docs" active={false} external onNavigate={onNavigate} />
         <NavLink
           href="/dashboard/settings"
           icon={Settings}
@@ -98,10 +99,15 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
 export function Sidebar() {
   return (
-    <aside className="hidden w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
+    <aside className="hidden w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
       <div className="flex h-12 items-center px-3">
         <Brand />
       </div>
+      {ORGS_ENABLED && (
+        <div className="px-2 pb-2">
+          <OrgSwitcher className="w-full max-w-none border border-sidebar-border bg-background/60 sm:max-w-none" />
+        </div>
+      )}
       <SidebarNav />
     </aside>
   );
@@ -125,7 +131,7 @@ export function MobileSidebar() {
         <Menu className="size-4" />
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="left" showCloseButton={false} className="w-64 gap-0 bg-sidebar p-0">
+        <SheetContent side="left" showCloseButton={false} className="w-72 gap-0 bg-sidebar p-0">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <div className="flex h-12 items-center px-3">
             <Brand />
