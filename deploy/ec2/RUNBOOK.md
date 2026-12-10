@@ -356,6 +356,9 @@ encryption shipped.
   dead-letter queue, `<service>.org-events.dlq`, instead of being dropped. Inspect it with
   `docker compose exec <service> python manage.py inspect_dlq --org-events` (application-,
   infrastructure- and payment-service), then `--replay` once the cause is fixed or `--purge`.
+  Independently, auth-service re-announces every organization and membership through its
+  outbox every `ORG_RECONCILE_INTERVAL_HOURS` (default 6), so a lost or dead-lettered event is
+  corrected on the next pass; `pnpm --filter auth-service reconcile:orgs` runs one now.
 - Redis and Postgres/MySQL/Mongo credentials are per service, but all containers share the
   `internal` network.
 - No log shipping: `docker compose logs`, with rotation on disk (set per service in the compose file).
