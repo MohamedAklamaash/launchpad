@@ -359,9 +359,18 @@ infrastructure cannot re-onboard: its owner would have to create a new one.
 - The AMQP consumers run only in the `*-worker` containers (`AMQP_CONSUMERS_ENABLED=false`
   on the web services). If a worker container is down, its events wait in their durable
   queues until it is back.
-- application-service's Prometheus counters (`/api/v1/metrics/`) are kept separately in each
-  gunicorn worker process, so a scrape sees one worker's counts. Nothing in this stack scrapes
-  them; set up `PROMETHEUS_MULTIPROC_DIR` before relying on them.
+- Operational metrics: application- and infrastructure-service serve `GET /api/v1/metrics/`
+  (Prometheus text, `launchpad_*` gauges: apps, environments and databases by status, infras by
+  provider and compute type,
+  deployments in the last hour, Redis work-queue and DLQ lengths, open log streams, AMQP
+  dead letters). They are computed from Postgres/Redis/RabbitMQ on each scrape, so every
+  gunicorn worker answers the same. The endpoint is off (404) until `METRICS_TOKEN` is set,
+  the same value in `env/application.env` and `env/infrastructure.env` (`check-env.sh`
+  compares them); it takes `Authorization: Bearer <token>` and is not routed by the gateway.
+  `doctor.sh` reads it inside each container and warns on dead letters, DLQ jobs, a queue
+  above `DOCTOR_QUEUE_MAX` (20) or a gauge it could not read. To scrape it, put the token in
+  `prometheus/metrics-token` and add `prometheus/docker-compose.prometheus.yml` to
+  `COMPOSE_FILE` (Prometheus on the `internal` network, no published port).
 - RabbitMQ permissions are per queue and exchange, not per routing key: a compromised service
   could still publish a forged event onto a shared exchange.
 - An org event that a consumer cannot apply (malformed, unknown routing key, an organization
@@ -372,6 +381,9 @@ infrastructure cannot re-onboard: its owner would have to create a new one.
   Independently, auth-service re-announces every organization and membership through its
   outbox every `ORG_RECONCILE_INTERVAL_HOURS` (default 6), so a lost or dead-lettered event is
   corrected on the next pass; `pnpm --filter auth-service reconcile:orgs` runs one now.
+  An org DLQ that refills every few hours usually means an organization in auth-service has
+  no active owner membership (the reconcile pass logs it as inconsistent): its members are
+  re-announced, but a service that never mirrored the org dead-letters them.
 - Redis and Postgres/MySQL/Mongo credentials are per service, but all containers share the
   `internal` network.
 - No log shipping: `docker compose logs`, with rotation on disk (set per service in the compose file).

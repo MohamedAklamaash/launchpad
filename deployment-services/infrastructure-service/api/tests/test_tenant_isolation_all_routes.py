@@ -35,6 +35,7 @@ NOT_TENANT_SCOPED = {
     "infrastructure-cluster-access": "internal S2S, X-INTERNAL-TOKEN only (application-service K8s targets)",
     "infrastructure-runtime-operation": "internal S2S, X-INTERNAL-TOKEN only (application-service serverless runtimes)",
     "health": "health probe",
+    "ops-metrics": "aggregate operational gauges behind METRICS_TOKEN; no per-tenant data",
     "liveness": "health probe",
     "readiness": "health probe",
     "aws-regions": "static region list, no tenant data",

@@ -44,6 +44,7 @@ same INTERNAL_API_TOKEN gateway.env auth.env user.env notification.env applicati
 same PLATFORM_BASE_DOMAIN application.env infrastructure.env dns-writer.env
 same EXIT_EXPORT_REAUTH_MAX_AGE_SECONDS auth.env infrastructure.env
 same GITHUB_TOKEN_ENCRYPTION_KEYS auth.env application.env
+same METRICS_TOKEN application.env infrastructure.env
 
 # GitHub token seal: comma list, each entry standard base64 of exactly 32 bytes. Checked
 # without printing the value.

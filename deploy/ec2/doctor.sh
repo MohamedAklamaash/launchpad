@@ -11,6 +11,7 @@
 #   DOCTOR_FILE_LOG_MB=50     warn when /var/log/launchpad-*.log grows past this
 #   DOCTOR_CERT_DAYS=14       warn when the public certificate expires sooner
 #   DOCTOR_BACKUP_HOURS=26    warn when the newest complete backup is older
+#   DOCTOR_QUEUE_MAX=20       warn when a deploy/provision work queue holds more jobs than this
 set -uo pipefail
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 # shellcheck source=lib.sh
@@ -26,6 +27,7 @@ LOGS_MB="${DOCTOR_LOGS_MB:-600}"
 FILE_LOG_MB="${DOCTOR_FILE_LOG_MB:-50}"
 CERT_DAYS="${DOCTOR_CERT_DAYS:-14}"
 BACKUP_HOURS="${DOCTOR_BACKUP_HOURS:-26}"
+QUEUE_MAX="${DOCTOR_QUEUE_MAX:-20}"
 BACKUP_ROOT="${BACKUP_DIR:-/var/backups/launchpad}"
 HOST="${SITE_ADDRESS:-$(grep -E '^SITE_ADDRESS=' .env 2>/dev/null | cut -d= -f2- || true)}"
 
@@ -119,6 +121,43 @@ if [ "$EDGE_MODE" = tunnel ]; then
     else
         warn "cloudflared connector not ready (or the gateway is down)"
     fi
+fi
+
+# ── operational metrics (GET /api/v1/metrics/, read inside each container with its own token) ──
+# shellcheck disable=SC2016
+read_metrics='import os, re, sys, urllib.request
+token = os.environ.get("METRICS_TOKEN", "").strip()
+if not token:
+    print("OFF"); sys.exit(0)
+req = urllib.request.Request(f"http://localhost:{sys.argv[1]}/api/v1/metrics/", headers={"Authorization": f"Bearer {token}"})
+body = urllib.request.urlopen(req, timeout=15).read().decode()
+for line in body.splitlines():
+    m = re.match(r"launchpad_(amqp_dead_letters|redis_queue_length|metric_collection_errors)\{\w+=\"([^\"]+)\"\} ([0-9.e+]+)$", line)
+    if m:
+        print(m.group(1), m.group(2), int(float(m.group(3))))'
+if [ -n "$ids" ]; then
+    for target in application-service:8002 infrastructure-service:8003; do
+        svc="${target%%:*}"
+        if ! out="$(t $C exec -T "$svc" python -c "$read_metrics" "${target##*:}" 2>/dev/null)"; then
+            warn "metrics: $svc did not answer /api/v1/metrics/"
+            continue
+        fi
+        if [ "$out" = OFF ]; then ok "metrics: $svc endpoint off (METRICS_TOKEN unset)"; continue; fi
+        problems=0
+        while read -r kind name value; do
+            case "$kind" in
+                amqp_dead_letters) [ "$value" -gt 0 ] && { warn "metrics: $value message(s) in $name (manage.py inspect_dlq --org-events)"; problems=1; } ;;
+                metric_collection_errors) [ "$value" -gt 0 ] && { warn "metrics: $svc could not read $name"; problems=1; } ;;
+                redis_queue_length)
+                    case "$name" in
+                        *dlq*) [ "$value" -gt 0 ] && { warn "metrics: $value job(s) in $name (manage.py inspect_dlq)"; problems=1; } ;;
+                        *:processing|*:delayed) ;;
+                        *) [ "$value" -gt "$QUEUE_MAX" ] && { warn "metrics: $value job(s) waiting in $name (> $QUEUE_MAX)"; problems=1; } ;;
+                    esac ;;
+            esac
+        done <<<"$out"
+        [ "$problems" = 1 ] || ok "metrics: $svc queues and dead-letter queues clear"
+    done
 fi
 
 # ── backups ──
