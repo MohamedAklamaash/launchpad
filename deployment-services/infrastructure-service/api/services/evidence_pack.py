@@ -33,10 +33,6 @@ _MODULE_EXCLUSION_REASON = {
     "security": "CloudTrail + KMS logging",
     "secrets": "centralized secrets management",
     "cloud_optimizer": "cost-optimization advisories",
-    "ec2_docker": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
-    "vm_network": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
-    "vm_identity": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
-    "vm_registry": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
 }
 
 _IAM_STAR_LIMITATION_EKS = (
@@ -64,7 +60,16 @@ def _modules_in(fn) -> set[str]:
     return set(_MODULE_SOURCE_RE.findall(inspect.getsource(fn)))
 
 
+def _layout_modules(layout, compute_type: str) -> set[str]:
+    return {*layout.roles.values(), layout.compute[compute_type], *layout.databases.values()}
+
+
 def _compute_type_modules(compute_type: str) -> set[str]:
+    from api.cloud_providers.registry import adapter_for
+
+    layout = adapter_for("aws").layout_for(compute_type)
+    if layout is not None:
+        return _layout_modules(layout, compute_type)
     generator = TerraformWorker._generate_config_eks if compute_type == ComputeType.EKS else TerraformWorker._generate_config_ecs
     return _modules_in(generator)
 
@@ -74,7 +79,14 @@ def _managed_database_modules() -> set[str]:
 
 
 def instantiated_terraform_modules() -> set[str]:
-    return _compute_type_modules(ComputeType.ECS_FARGATE) | _compute_type_modules(ComputeType.EKS) | _managed_database_modules()
+    from api.cloud_providers.registry import adapter_for
+
+    layout = adapter_for("aws").terraform_layout
+    layout_modules = set().union(*(_layout_modules(layout, c) for c in layout.compute)) if layout else set()
+    return (
+        _compute_type_modules(ComputeType.ECS_FARGATE) | _compute_type_modules(ComputeType.EKS)
+        | _managed_database_modules() | layout_modules
+    )
 
 
 def all_terraform_modules() -> set[str]:
