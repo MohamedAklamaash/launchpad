@@ -104,7 +104,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 
   signedIn: [
     async ({ browser, session }, use, workerInfo) => {
-      const context = await browser.newContext({ baseURL: env.baseURL(), viewport: workerInfo.project.use.viewport, reducedMotion: 'reduce' });
+      const context = await browser.newContext({ baseURL: env.baseURL(), viewport: workerInfo.project.use.viewport, reducedMotion: 'reduce', ignoreHTTPSErrors: env.ignoreHttpsErrors() });
       await context.addInitScript(CSP_HOOK);
       await signIn(context, session);
       await use(context);
@@ -131,7 +131,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     await use(async (role) => {
       const file = memberFile(role);
       test.skip(!existsSync(file), `no ${role} session minted (E2E_RAW_MEMBERS_FILE)`);
-      const context = await browser.newContext({ baseURL: env.baseURL(), viewport, reducedMotion: 'reduce' });
+      const context = await browser.newContext({ baseURL: env.baseURL(), viewport, reducedMotion: 'reduce', ignoreHTTPSErrors: env.ignoreHttpsErrors() });
       await context.addInitScript(CSP_HOOK);
       await signIn(context, readJson<TokenPair>(file));
       const page = await context.newPage();
@@ -147,7 +147,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   },
 
   anonPage: async ({ browser, guard, viewport }, use) => {
-    const context = await browser.newContext({ baseURL: env.baseURL(), viewport, reducedMotion: 'reduce' });
+    const context = await browser.newContext({ baseURL: env.baseURL(), viewport, reducedMotion: 'reduce', ignoreHTTPSErrors: env.ignoreHttpsErrors() });
     await context.addInitScript(CSP_HOOK);
     const page = await context.newPage();
     guard.watch(page);
@@ -160,6 +160,10 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 export { expect };
 
 export async function expectAccessible(page: Page, label: string) {
+  // Scroll-driven reveals end in their final state once scrolled past; stay at the bottom so axe
+  // measures the real colours, not a frame of a fade-in.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const summary = results.violations.map(
     (v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`,

@@ -23,6 +23,7 @@ sed -i "s|https://launchpad1.aklamaash.me|$site|g" env/*.env
 set_kv env/gateway.env MAX_USER_REQUESTS 100000
 set_kv env/gateway.env CORS_ALLOW_ORIGINS "$site"
 set_kv env/application.env PLATFORM_BUILD_MAX_PER_USER_PER_HOUR 1000
+./check-env.sh ./env >/dev/null
 
 echo "== frontend image from this checkout"
 docker build -q --label lp-e2e.owner=lp-e2e -t lp-e2e/frontend:local \
@@ -46,9 +47,10 @@ $C exec -T mongo sh /opt/launchpad/mongo-user.sh >/dev/null
 echo "== stack"
 $C up -d --remove-orphans --wait --wait-timeout 300
 $C exec -T infrastructure-service python manage.py apply_dns_writer_grants >/dev/null
+mkdir -p "$state" && chmod 700 "$state"
+$C exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$state/caddy-root.crt"
 
 echo "== demo seed"
-mkdir -p "$state" && chmod 700 "$state"
 DEMO_SIGNIN_FILE="$state/signin.txt" COMPOSE_FILE="$COMPOSE_FILE" "$deploy/demo/seed-demo.sh" || echo "seed exited non-zero (see above); continuing"
 
 echo "stack ready: $site"

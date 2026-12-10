@@ -23,6 +23,7 @@ export const env = {
   apiURL: () => (process.env.E2E_API_URL || required('E2E_BASE_URL')).replace(/\/$/, ''),
   orgName: () => process.env.E2E_ORG_NAME || 'Acme Robotics',
   cdpURL: () => process.env.E2E_CDP_URL,
+  ignoreHttpsErrors: () => process.env.E2E_IGNORE_HTTPS_ERRORS === '1',
 };
 
 export function tokensFromSigninUrl(url: string): TokenPair {

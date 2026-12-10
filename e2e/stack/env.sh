@@ -3,7 +3,7 @@
 repo="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)"
 deploy="$repo/deploy/ec2"
 state="$repo/e2e/.state"
-site="http://launchpad.e2e"
+site="https://launchpad.internal"
 export COMPOSE_PROJECT_NAME=lp-e2e
 export COMPOSE_FILE="docker-compose.prod.yml:$repo/e2e/stack/compose.e2e.yml"
 E2E_UID="$(id -u)"
