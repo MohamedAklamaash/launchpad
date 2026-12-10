@@ -177,6 +177,17 @@ def test_dns_writer_startup_refuses_placeholder_dns_values_in_production():
     assert "dns_writer: placeholder platform AWS values" in result.stderr
 
 
+def test_dns_writer_starts_in_prod_mode_without_the_platform_principal():
+    result = _import_settings({
+        "LAUNCHPAD_PROCESS_ROLE": "dns_writer", "DEPLOY_ENV": "production", "MODE": "prod",
+        "JWT_SECRET": "", "INTERNAL_API_TOKEN": "", "ALLOW_NO_PLATFORM_AWS": "1",
+        "DNS_WRITER_DB_USER": "u", "DNS_WRITER_DB_PASSWORD": "p",
+        "PLATFORM_DNS_ZONE_ID": "test-zone", "PLATFORM_DNS_ACCOUNT_ID": "test-account",
+        "PLATFORM_DNS_ACCESS_KEY_ID": "test-key", "PLATFORM_DNS_SECRET_ACCESS_KEY": "test-secret",
+    })
+    assert result.returncode == 0, result.stderr
+
+
 def test_startup_without_deploy_env_keeps_dev_mode_working():
     result = _import_settings({**PLACEHOLDER_PLATFORM_ENV, "MODE": "dev"})
     assert "ProductionGuardError" not in result.stderr

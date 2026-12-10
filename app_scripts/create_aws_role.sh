@@ -973,7 +973,7 @@ _explain_callback_failure() {
   local code="$1" body="$2" wait_s
   echo "" >&2
   echo "ERROR: Launchpad did not accept the ${CALLBACK_KIND} callback (HTTP ${code})." >&2
-  echo "       Your IAM role and policy are already in place; only the notification failed." >&2
+  [ "$MOCK_MODE" = "1" ] || echo "       Your IAM role and policy are already in place; only the notification failed." >&2
   case "$body" in
     *platform_aws_not_configured*|*demo_infrastructure*|*mock_script_rejected*)
       echo "       $(printf '%s' "$body" | sed -n 's/.*"error"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')" >&2
