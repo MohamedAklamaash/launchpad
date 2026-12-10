@@ -10,7 +10,7 @@
 set -euo pipefail
 root="$(cd "${1:-$(dirname "$0")}" && pwd)"
 env_dir="$root/env"
-backup="${BACKUP_ROOT:-/root}/launchpad-env-backup-$(date -u +%Y%m%dT%H%M%SZ)"
+backup_root="${BACKUP_ROOT:-/root}"
 
 [ -f "$root/.env" ] && [ -d "$env_dir" ] || { echo "no .env and env/ under $root" >&2; exit 2; }
 for f in application.env infrastructure.env dns-writer.env; do
@@ -22,7 +22,8 @@ for f in application.env infrastructure.env dns-writer.env; do
 done
 
 umask 077
-mkdir -p "$backup"
+mkdir -p "$backup_root"
+backup="$(mktemp -d "$backup_root/launchpad-env-backup-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
 cp -p "$root/.env" "$backup/.env"
 cp -Rp "$env_dir" "$backup/env"
 echo "backed up .env and env/ to $backup"

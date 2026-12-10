@@ -34,6 +34,7 @@ fi
 [ "$before_env" = "$(sha256sum "$host/.env" "$host"/env/*.env)" ] && ok "refusal changed nothing" || no "refusal changed files"
 
 kept="$(non_mode_lines)"
+backups_before="$(ls -d "$work/backups"/launchpad-env-backup-* | sort)"
 LAUNCHPAD_TEST_HOST=1 BACKUP_ROOT="$work/backups" "$host/set-demo-mode.sh" "$host" >"$work/flip" 2>&1 \
     && ok "set-demo-mode.sh flips the host" || { no "set-demo-mode.sh failed"; cat "$work/flip"; }
 [ "$(key .env DEPLOY_ENV)" = demo ] && ok ".env DEPLOY_ENV=demo" || no ".env DEPLOY_ENV not demo"
@@ -44,13 +45,14 @@ done
     || no "set-demo-mode.sh changed more than MODE"
 bad_modes="$(find "$host/env" -name '*.env' ! -perm 600)"
 [ -z "$bad_modes" ] && ok "every env file stays mode 600" || no "not 600: $bad_modes"
-grep -q "^MODE=prod" "$(ls -d "$work/backups"/launchpad-env-backup-* | tail -1)/env/application.env" \
+this_backup="$(comm -13 <(echo "$backups_before") <(ls -d "$work/backups"/launchpad-env-backup-* | sort))"
+[ "$(echo "$this_backup" | grep -c .)" = 1 ] && ok "the flip wrote exactly one new backup" || no "expected one new backup, got: $this_backup"
+grep -q "^MODE=prod" "$this_backup/env/application.env" \
     && ok "backup holds the production env" || no "backup is not the production env"
 grep -qE "test-|CHANGE_ME|arn:aws" "$work/flip" && no "set-demo-mode.sh printed a value" || ok "set-demo-mode.sh prints no values"
 check LAUNCHPAD_TEST_HOST=1 && ok "demo host passes check-env.sh as a test host" || { no "demo host fails check-env.sh"; cat "$work/out"; }
 check && no "demo host passed check-env.sh without LAUNCHPAD_TEST_HOST" || ok "demo host refused without LAUNCHPAD_TEST_HOST"
 
-sleep 1   # distinct backup timestamp
 BACKUP_ROOT="$work/backups" "$host/set-real-mode.sh" "$host" >"$work/back" 2>&1 \
     && ok "set-real-mode.sh flips the demo host back" || { no "set-real-mode.sh failed"; cat "$work/back"; }
 [ "$(key .env DEPLOY_ENV)" = production ] && [ "$(key env/infrastructure.env MODE)" = prod ] \
