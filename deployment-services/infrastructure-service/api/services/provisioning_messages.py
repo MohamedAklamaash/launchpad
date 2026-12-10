@@ -58,11 +58,48 @@ def may_remain(label):
     return f"Resources may remain in your {label} account."
 
 
+BYO_NO_TOKEN = "Kubernetes has no sealed ServiceAccount token for this infrastructure: re-run the onboarding script"
+BYO_CREDENTIAL_UNREADABLE = "The sealed ServiceAccount token could not be opened with the configured encryption keys"
+BYO_NO_IDENTITY = "This infrastructure has no Kubernetes API server, CA or namespace: re-run the onboarding script"
+BYO_NO_REGISTRY = (
+    "This cluster has no container registry: re-run the onboarding script with LAUNCHPAD_REGISTRY, "
+    "LAUNCHPAD_REGISTRY_USERNAME and LAUNCHPAD_REGISTRY_PASSWORD"
+)
+BYO_TOKEN_REJECTED = "The cluster rejected the Launchpad ServiceAccount token (HTTP 401): re-run the onboarding script"
+BYO_TLS_FAILED = "The API server's certificate did not verify against the CA the onboarding script reported"
+BYO_UNREACHABLE = "The cluster's API server did not answer over HTTPS within the timeout"
+BYO_FORGOTTEN = (
+    "Launchpad forgot this cluster's ServiceAccount token. Your namespace and anything in it are "
+    "untouched; see docs/ONBOARDING_KUBERNETES.md to remove the access or the namespace."
+)
+BYO_DISABLED = "Bring-your-own Kubernetes is not enabled on this platform (K8S_BYO_ENABLED is off)"
+
+
+def byo_unsafe_server(reason):
+    return f"The cluster's API server address was refused: {reason}"
+
+
+def byo_api_error(status):
+    return f"The cluster's API server answered with an error (HTTP {status:03d})"
+
+
+def byo_missing_grants(namespace, missing):
+    return (
+        f"The Launchpad Role in namespace {namespace} is missing: {', '.join(missing)}. "
+        "Re-run the onboarding script to restore it."
+    )
+
+
+def byo_connected(version, namespace):
+    return f"Connected to Kubernetes {version}; the Launchpad Role in namespace {namespace} covers every deploy call"
+
+
 def real_provisioning_off(label):
     return f"Refusing to run Terraform for {label}: real provisioning is not enabled for this provider"
 
 
-_LABEL = r"(?:AWS|Google Cloud|Azure)"
+_LABEL = r"(?:AWS|Google Cloud|Azure|Your Kubernetes cluster)"
+_K8S_NAME = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 MARKER_PATTERNS = (
     re.escape(GCP_NO_CREDENTIAL),
     re.escape(AZURE_NO_SECRET),
@@ -74,6 +111,20 @@ MARKER_PATTERNS = (
     re.escape(NO_CLUSTER),
     re.escape(NO_REGISTRY),
     re.escape(NO_ENVIRONMENT),
+    re.escape(BYO_NO_TOKEN),
+    re.escape(BYO_CREDENTIAL_UNREADABLE),
+    re.escape(BYO_NO_IDENTITY),
+    re.escape(BYO_NO_REGISTRY),
+    re.escape(BYO_TOKEN_REJECTED),
+    re.escape(BYO_TLS_FAILED),
+    re.escape(BYO_UNREACHABLE),
+    re.escape(BYO_DISABLED),
+    re.escape(BYO_FORGOTTEN),
+    r"The cluster's API server address was refused: [A-Za-z ,'()-]+",
+    r"The cluster's API server answered with an error \(HTTP \d{3}\)",
+    r"The Launchpad Role in namespace " + _K8S_NAME + r" is missing: [a-z/, ]+\. Re-run the onboarding script to restore it\.",
+    r"Connected to Kubernetes v[0-9A-Za-z.+-]+; the Launchpad Role in namespace " + _K8S_NAME
+    + r" covers every deploy call",
     _LABEL + r" has no serverless runtime for this infrastructure",
     _LABEL + r" has no Kubernetes cluster access",
     r"Reading the cluster's user credential failed \(HTTP \d{3}\)",

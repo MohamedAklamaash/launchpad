@@ -1,0 +1,190 @@
+import json
+import re
+import uuid
+
+from api.cloud_providers.adapters.base import (
+    IdentityCallbackAdapter,
+    IdentityError,
+    demo_suffix,
+)
+from api.cloud_providers.byo import cluster
+from django.conf import settings
+from shared.cloud_catalog import KUBERNETES
+from shared.k8s.endpoint import UnsafeEndpoint, parse_server, pin
+
+_DNS_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+_DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
+_REGISTRY = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?(/[a-z0-9._-]+)+")
+_RESERVED_NAMESPACES = ("default", "kube-system", "kube-public", "kube-node-lease")
+
+
+def _dns_label(value, field):
+    if not isinstance(value, str) or not _DNS_LABEL.fullmatch(value):
+        raise IdentityError(f"identity.{field} must be a DNS label")
+    return value
+
+
+class ByoKubernetesAdapter(IdentityCallbackAdapter):
+    """A Kubernetes cluster the customer already runs: no Terraform, no cloud account.
+
+    Onboarding stores the API server, its CA and the namespace in provider_identity, and the
+    ServiceAccount token (plus an optional registry push credential) sealed in
+    provider_credential. "Provisioning" is a connection check; deploys go through the generic
+    Kubernetes target with access brokered from here.
+    """
+
+    provider_id = "byo"
+    policy_module_path = "api.cloud_providers.byo.policy_data"
+
+    def enabled(self) -> bool:
+        return bool(getattr(settings, "K8S_BYO_ENABLED", False))
+
+    def available(self) -> bool:
+        return super().available() or self.enabled()
+
+    def compute_enabled(self, compute_type) -> bool:
+        from api.common.envs.application import app_config
+        from shared.mode import is_dev_mode
+
+        return self.enabled() or bool(getattr(settings, "DEMO_MODE", False)) or is_dev_mode(app_config.mode)
+
+    def compute_disabled_message(self, compute_type) -> str:
+        from api.services.provisioning_messages import BYO_DISABLED
+
+        return BYO_DISABLED
+
+    def normalize_code(self, raw) -> str:
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("A cluster name is required in the 'code' field for your Kubernetes cluster.")
+        value = raw.strip().lower()
+        if not _DNS_LABEL.fullmatch(value):
+            raise ValueError("The cluster name must be a DNS label: lowercase letters, digits and '-', at most 63.")
+        return value
+
+    def resolve_region(self, region, metadata):
+        if region not in (None, ""):
+            raise ValueError("Your Kubernetes cluster has no region: leave region empty.")
+        return None, metadata
+
+    def validate_identity(self, code, identity, credentials, *, is_mock):
+        server = identity.get("server")
+        try:
+            parse_server(server)
+            if not is_mock:
+                pin(server)
+        except UnsafeEndpoint as e:
+            raise IdentityError(f"identity.server: {e}") from None
+        namespace = _dns_label(identity.get("namespace"), "namespace")
+        if namespace in _RESERVED_NAMESPACES or namespace.startswith("kube-"):
+            raise IdentityError("identity.namespace must be a namespace of its own")
+        public = {
+            "server": server.strip().rstrip("/"),
+            "namespace": namespace,
+            "service_account": _dns_label(identity.get("service_account"), "service_account"),
+        }
+        ingress_class = identity.get("ingress_class")
+        if not isinstance(ingress_class, str) or not _DNS_SUBDOMAIN.fullmatch(ingress_class):
+            raise IdentityError("identity.ingress_class must be an IngressClass name")
+        public["ingress_class"] = ingress_class
+        if identity.get("ingress_namespace") not in (None, ""):
+            public["ingress_namespace"] = _dns_label(identity["ingress_namespace"], "ingress_namespace")
+        try:
+            public["cluster_uid"] = str(uuid.UUID(str(identity.get("cluster_uid"))))
+        except (ValueError, TypeError):
+            raise IdentityError("identity.cluster_uid must be the kube-system namespace UID") from None
+        registry = identity.get("registry")
+        if registry not in (None, ""):
+            if not isinstance(registry, str) or len(registry) > 255 or not _REGISTRY.fullmatch(registry):
+                raise IdentityError("identity.registry must look like registry.example.com/org/path")
+            public["registry"] = registry
+
+        credentials = credentials if isinstance(credentials, dict) else {}
+        if is_mock and not credentials.get("token"):
+            if identity.get("ca_data"):
+                public["ca_data"] = cluster.normalize_ca(identity["ca_data"])
+            return public, None
+        public["ca_data"] = cluster.normalize_ca(identity.get("ca_data"))
+        secret = {"token": cluster.validate_token(credentials.get("token"))}
+        if "registry" in public:
+            secret["registry_username"] = cluster.validate_registry_secret(
+                credentials.get("registry_username"), "registry_username")
+            secret["registry_password"] = cluster.validate_registry_secret(
+                credentials.get("registry_password"), "registry_password")
+        return public, json.dumps(secret, sort_keys=True)
+
+    def provisions_for_real(self, compute_type) -> bool:
+        return self.enabled()
+
+    def provisioner_for(self, compute_type):
+        from api.services.cluster_attach_provisioner import ClusterAttachProvisioner
+
+        return ClusterAttachProvisioner(self)
+
+    def brokers_runtime(self, compute_type) -> bool:
+        return True
+
+    def runtime_operation_kinds(self, operation) -> tuple:
+        return (KUBERNETES,) if operation == "registry_login" else ()
+
+    def run_runtime_operation(self, infra, environment, operation, params):
+        from api.cloud_providers.runtime_operations import RuntimeOperationError
+
+        if operation != "registry_login":
+            raise RuntimeOperationError(f"{self.label} has no runtime operation {operation!r}")
+        return cluster.registry_login(infra)
+
+    def cluster_access(self, infra, environment) -> dict:
+        return cluster.access(infra)
+
+    def probe_cluster(self, infra):
+        return cluster.probe(infra, self.policy_module())
+
+    def attached_environment_outputs(self, infra) -> dict:
+        identity = infra.provider_identity or {}
+        return {
+            "vpc_id": None,
+            "cluster_arn": identity.get("server"),
+            "alb_dns": None,
+            "ecr_repository_url": identity.get("registry"),
+        }
+
+    def access_scope(self, infra) -> tuple:
+        identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+        return (identity.get("cluster_uid") or infra.code, identity.get("namespace") or "launchpad")
+
+    def terraform_scope(self, infra) -> str:
+        raise ValueError(f"{self.label} has no Terraform: Launchpad creates nothing outside your namespace")
+
+    def demo_names(self, infra, region, compute_type):
+        name = infra.code or f"cluster-{demo_suffix(infra.id)}"
+        identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+        return {
+            "name": name,
+            "network": None,
+            "cluster": identity.get("server") or f"https://{name}.k8s.mock.invalid",
+            "registry": identity.get("registry") or f"registry.mock.invalid/{name}",
+            "endpoint": f"{name}-{demo_suffix(infra.id, 6)}.ingress.mock.invalid",
+            "namespace": identity.get("namespace") or "launchpad",
+        }
+
+    def demo_provision_stages(self, infra, region, outputs, databases) -> list:
+        names = self.demo_names(infra, region, infra.compute_type)
+        return [
+            f"[MOCK] demo mode: simulating {self.label} {names['name']}; nothing is created in your cluster",
+            *self.demo_stage_lines(infra, region, names),
+            f"[MOCK] endpoint {names['endpoint']}",
+            "[MOCK] environment ACTIVE",
+        ]
+
+    def demo_database_host(self, db, region, account_id, suffix):
+        raise ValueError(f"{self.label} offers no managed databases")
+
+    def demo_secret_ref(self, db, region, account_id, suffix):
+        raise ValueError(f"{self.label} offers no managed databases")
+
+    def demo_stage_lines(self, infra, region, names):
+        return [
+            f"[MOCK] connecting to {names['cluster']} with the launchpad-deployer ServiceAccount token",
+            f"[MOCK] checking the launchpad-deployer Role in namespace {names['namespace']}",
+            "[MOCK] nothing to create: your cluster, ingress controller and registry already exist",
+        ]

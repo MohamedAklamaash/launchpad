@@ -6,7 +6,8 @@
     "NetworkPolicy admits, and how host mode is verified. The deployer itself is cloud-neutral.",
     "Placeholders: {slug} = app slug, {health_path} = sidecar health path for the current routing mode.",
     "admitted_namespaces / static_admitted_cidrs: where the cluster's ingress traffic comes from, so the app's NetworkPolicy admits it on CNIs that enforce policy.",
-    "public_address_wait_seconds: how long deploy waits for the ingress controller to publish Ingress.status (non-fatal if it never does)."
+    "public_address_wait_seconds: how long deploy waits for the ingress controller to publish Ingress.status (non-fatal if it never does).",
+    "Values \"identity:<key>\" come from the infrastructure's provider_identity (what the onboarding script reported). A target with \"namespace\" deploys every app into that one namespace and never creates or deletes it (least-privilege Role); without it each app gets its own app-<slug> namespace."
   ],
   "eks": {
     "access": "eks",
@@ -126,6 +127,41 @@
     "admitted_namespaces": [
       "ingress-nginx"
     ],
+    "public_address_wait_seconds": 60
+  },
+  "byo_k8s": {
+    "access": "brokered",
+    "runtime_ref": "kubernetes",
+    "status": "preview",
+    "namespace": "identity:namespace",
+    "ingress": {
+      "class_name": "identity:ingress_class",
+      "paths": [
+        {
+          "path": "/{slug}",
+          "path_type": "Prefix"
+        }
+      ],
+      "path_annotations": {},
+      "host_annotations": {}
+    },
+    "image_pull_secrets": [
+      "launchpad-registry"
+    ],
+    "public_address": "ingress_status",
+    "admitted_cidrs": "none",
+    "host_mode_check": "none",
+    "admitted_namespaces": [
+      "identity:ingress_namespace"
+    ],
+    "real_access": {
+      "cluster": "environment.cluster_arn = the API server URL the onboarding script reported (app_scripts/create_k8s_service_account.sh)",
+      "endpoint_and_ca": "provider_identity.server pinned to a vetted public address (shared/k8s/endpoint.py; TLS server name = the original host), provider_identity.ca_data",
+      "token": "the launchpad-deployer ServiceAccount token, sealed in Infrastructure.provider_credential (AES-256-GCM, PROVIDER_CREDENTIAL_ENCRYPTION_KEYS)",
+      "authorization": "a Role in one namespace (infrastructure-service api/cloud_providers/byo/policy.json); no ClusterRole",
+      "where": "infrastructure-service opens the token in its adapter's cluster_access port (GET /api/v1/internal/infrastructures/cluster-access/, X-INTERNAL-TOKEN); application-service receives endpoint, tls_server_name, ca_data and the bearer for one hour.",
+      "status": "implemented; proven on kind by deploy/k8s-kind/run-kind-lane.sh"
+    },
     "public_address_wait_seconds": 60
   }
 }

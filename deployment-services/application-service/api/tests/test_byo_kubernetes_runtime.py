@@ -1,0 +1,263 @@
+"""Bring-your-own Kubernetes on the application side: the byo_k8s target reads its ingress class,
+namespace and ingress-controller namespace from the onboarding identity, deploys every app into
+that one namespace without creating, quota-limiting or deleting it, pulls with the registry
+secret, and is reached only through the broker (endpoint pinned, TLS server name kept)."""
+import uuid
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import kubernetes.client as k8s_client
+import pytest
+
+from api.k8s.targets import ClusterTarget, K8sTargetUnavailable
+from api.tests.test_k8s_deployer_golden import FakeK8sApi
+
+pytestmark = pytest.mark.django_db
+
+IDENTITY = {
+    "server": "https://k8s.acme.example:6443", "namespace": "launchpad", "service_account": "launchpad-deployer",
+    "ingress_class": "traefik", "ingress_namespace": "kube-ingress", "cluster_uid": str(uuid.uuid4()),
+    "registry": "ghcr.io/acme/launchpad", "ca_data": "Q0E=",
+}
+
+
+def _infra(**identity):
+    return SimpleNamespace(id=uuid.uuid4(), compute_type="byo_k8s", cloud_provider="byo", is_mock=False,
+                           provider_identity={**IDENTITY, **identity})
+
+
+def test_target_reads_class_namespace_and_admitted_namespaces_from_the_identity():
+    target = ClusterTarget("byo_k8s", None, _infra(), None)
+    assert target.ingress_class_name == "traefik"
+    assert target.owns_namespace is False
+    assert target.namespace_for("orders") == "launchpad"
+    assert target.admitted_namespaces() == ["kube-ingress"]
+    assert target.image_pull_secrets == ["launchpad-registry"]
+    assert target.admitted_cidrs() == []
+    assert target.access.needs_platform_session is False
+
+
+def test_missing_identity_fields_refuse_readably():
+    target = ClusterTarget("byo_k8s", None, _infra(ingress_class=None, namespace=""), None)
+    with pytest.raises(K8sTargetUnavailable, match="ingress class"):
+        _ = target.ingress_class_name
+    with pytest.raises(K8sTargetUnavailable, match="namespace"):
+        target.namespace_for("orders")
+    assert ClusterTarget("byo_k8s", None, _infra(ingress_namespace=None), None).admitted_namespaces() == []
+
+
+def test_per_app_targets_are_unchanged():
+    eks = ClusterTarget("kubeconfig", None, _infra(), None)
+    assert eks.owns_namespace is True and eks.namespace_for("orders") == "app-orders"
+    assert eks.ingress_class_name == "nginx" and eks.image_pull_secrets == []
+
+
+@pytest.fixture
+def byo_app(schema_db):
+    from api.models.application import Application
+    from api.models.environment import Environment
+    from api.models.infrastructure import Infrastructure
+    from api.models.user import User
+
+    user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.io", user_name="k")
+    infra = Infrastructure.objects.create(
+        user=user, name="byo", cloud_provider="byo", compute_type="byo_k8s", max_cpu=4.0, max_memory=8.0,
+        is_mock=False, code="prod-eu", is_cloud_authenticated=True, provider_identity=IDENTITY,
+    )
+    environment = Environment.objects.create(
+        infrastructure=infra, status="ACTIVE", cluster_arn=IDENTITY["server"], ecr_repository_url=IDENTITY["registry"],
+    )
+    app = Application.objects.create(
+        user=user, infrastructure=infra, name="orders", project_remote_url="https://github.com/o/r",
+        project_branch="main", project_commit_hash="a" * 16, port=8080, alloted_cpu=0.25, alloted_memory=0.5,
+    )
+    return app, environment
+
+
+@pytest.fixture
+def cluster(monkeypatch):
+    log, configs = [], []
+
+    class FakeApiClient:
+        def __init__(self, configuration):
+            configs.append(configuration)
+
+        def close(self):
+            log.append(["closed"])
+
+    class Networking(FakeK8sApi):
+        def read_namespaced_ingress(self, name, namespace):
+            return k8s_client.V1Ingress(status=k8s_client.V1IngressStatus(
+                load_balancer=k8s_client.V1IngressLoadBalancerStatus(
+                    ingress=[k8s_client.V1IngressLoadBalancerIngress(ip="203.0.113.50")])))
+
+    monkeypatch.setattr("kubernetes.client.ApiClient", FakeApiClient)
+    monkeypatch.setattr(k8s_client, "CoreV1Api", lambda _c: FakeK8sApi("CoreV1Api", log))
+    monkeypatch.setattr(k8s_client, "AppsV1Api", lambda _c: FakeK8sApi("AppsV1Api", log))
+    monkeypatch.setattr(k8s_client, "NetworkingV1Api", lambda _c: Networking("NetworkingV1Api", log))
+    monkeypatch.setattr("time.sleep", lambda *_a: None)
+    monkeypatch.setattr("api.k8s.cluster_access_client.fetch_cluster_access", lambda infra_id: {
+        "endpoint": "https://203.0.113.10:6443", "tls_server_name": "k8s.acme.example", "ca_data": "Q0E=",
+        "token": "sa-token", "expires_at": 4102444800,
+    })
+    return log, configs
+
+
+def _calls(log, method):
+    return [call[3] for call in log if len(call) > 2 and call[2] == method]
+
+
+def test_deploy_into_the_fixed_namespace_without_cluster_scope(byo_app, cluster):
+    from api.k8s.deployer import K8sDeployer
+
+    app, environment = byo_app
+    log, configs = cluster
+    refs = K8sDeployer(None, app, environment).deploy("ghcr.io/acme/launchpad:orders-abc", [])
+
+    assert configs[0].host == "https://203.0.113.10:6443"
+    assert configs[0].tls_server_name == "k8s.acme.example" and configs[0].verify_ssl is True
+    assert not _calls(log, "create_namespace") and not _calls(log, "create_namespaced_resource_quota")
+    assert not _calls(log, "create_namespaced_limit_range")
+    namespaces = {args[0] for method in ("create_namespaced_deployment", "create_namespaced_service",
+                                         "create_namespaced_ingress", "create_namespaced_config_map",
+                                         "create_namespaced_network_policy") for args in _calls(log, method)}
+    assert namespaces == {"launchpad"}
+    policies = {args[1]["metadata"]["name"]: args[1] for args in _calls(log, "create_namespaced_network_policy")}
+    assert set(policies) == {"default-deny-ingress", "orders-allow-serving", "allow-egress"}
+    peers = policies["orders-allow-serving"]["spec"]["ingress"][0]["from"]
+    assert {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-ingress"}}} in peers
+    deployment = _calls(log, "create_namespaced_deployment")[0][1]
+    assert deployment["spec"]["template"]["spec"]["imagePullSecrets"] == [{"name": "launchpad-registry"}]
+    ingress = _calls(log, "create_namespaced_ingress")[0][1]
+    assert ingress["spec"]["ingressClassName"] == "traefik"
+    assert refs == {
+        "runtime": "kubernetes", "namespace": "launchpad", "configmap": "orders-nginx", "deployment": "orders",
+        "service": "orders", "ingress": "orders", "host_ingress": "orders-host", "namespace_owned": False,
+        "networkpolicy": "orders-allow-serving", "public_address": "203.0.113.50",
+    }
+
+
+def test_delete_removes_the_app_but_never_the_namespace(byo_app, cluster):
+    from api.k8s.deployer import delete_runtime_resources
+
+    app, environment = byo_app
+    log, _ = cluster
+    refs = {"runtime": "kubernetes", "namespace": "launchpad", "configmap": "orders-nginx", "deployment": "orders",
+            "service": "orders", "ingress": "orders", "host_ingress": "orders-host", "namespace_owned": False,
+            "networkpolicy": "orders-allow-serving"}
+    delete_runtime_resources(None, app.infrastructure, environment, refs)
+    deleted = [(call[2], call[3][0]) for call in log if len(call) > 2 and call[2].startswith("delete_")]
+    assert ("delete_namespace", "launchpad") not in deleted and not _calls(log, "delete_namespace")
+    assert ("delete_namespaced_network_policy", "orders-allow-serving") in deleted
+    assert ("delete_namespaced_deployment", "orders") in deleted
+
+
+def test_cleanup_service_needs_no_aws_session(byo_app, cluster, monkeypatch):
+    from api.services.application_cleanup_service import ApplicationCleanupService
+
+    app, _ = byo_app
+    app.runtime_refs = {"runtime": "kubernetes", "namespace": "launchpad", "deployment": "orders",
+                        "namespace_owned": False}
+    session = MagicMock(side_effect=AssertionError("no AWS session for a brokered cluster"))
+    monkeypatch.setattr("api.services.application_cleanup_service.create_boto3_session", session)
+    ApplicationCleanupService().cleanup_application(app)
+    session.assert_not_called()
+
+
+def test_real_byo_infrastructures_get_the_brokered_runtime(byo_app, monkeypatch):
+    from api.runtimes import registry
+    from api.runtimes.byo import ByoKubernetesDemoRuntime
+    from api.runtimes.kubernetes import BrokeredKubernetesRuntime
+
+    app, _ = byo_app
+    monkeypatch.setattr(registry, "is_dev_mode", lambda mode: False)
+    assert isinstance(registry.select_runtime(app), BrokeredKubernetesRuntime)
+    app.infrastructure.is_mock = True
+    monkeypatch.setattr(registry, "is_dev_mode", lambda mode: True)
+    assert isinstance(registry.select_runtime(app), ByoKubernetesDemoRuntime)
+
+
+def test_brokered_runtime_deploys_the_built_image_and_records_it(byo_app, monkeypatch):
+    from api.runtimes.kubernetes import BrokeredKubernetesRuntime
+
+    app, _ = byo_app
+    deployed = {}
+
+    class Deployer:
+        def __init__(self, session, application, environment):
+            assert session is None
+            deployed["app"] = application.name
+
+        def deploy(self, image, created):
+            deployed["image"] = image
+            return {"public_address": "203.0.113.50"}
+
+    monkeypatch.setattr("api.runtimes.kubernetes.K8sDeployer", Deployer)
+    service = MagicMock()
+    service._start_platform_build.return_value = SimpleNamespace(build_id="b1", sha="c" * 40)
+    service._wait_for_platform_build.return_value = SimpleNamespace(resolved_sha="c" * 40,
+                                                                    image_digest="sha256:" + "d" * 64)
+    service._pinned_image_tag.return_value = "orders-" + "c" * 40
+    url = BrokeredKubernetesRuntime().deploy(service, app)
+    assert url == "http://203.0.113.50/orders"
+    assert deployed["image"] == "ghcr.io/acme/launchpad@sha256:" + "d" * 64
+    app.refresh_from_db()
+    assert app.status == "ACTIVE" and app.deployment_url == url
+    assert service._record_deployment.call_args.kwargs["status"] == "SUCCEEDED"
+
+
+def test_brokered_runtime_without_a_registry_fails_readably(byo_app):
+    from api.models.environment import Environment
+    from api.runtimes.kubernetes import BrokeredKubernetesRuntime
+
+    app, environment = byo_app
+    Environment.objects.filter(id=environment.id).update(ecr_repository_url=None)
+    with pytest.raises(ValueError, match="LAUNCHPAD_REGISTRY"):
+        BrokeredKubernetesRuntime().deploy(MagicMock(), app)
+    app.refresh_from_db()
+    assert app.status == "FAILED"
+
+
+@pytest.mark.parametrize("endpoint", ["https://169.254.169.254", "https://10.0.0.1:6443", "https://127.0.0.1"])
+def test_access_client_refuses_an_internal_endpoint(monkeypatch, endpoint):
+    from api.k8s import cluster_access_client
+
+    response = MagicMock(status_code=200)
+    response.json.return_value = {"endpoint": endpoint, "ca_data": "Q0E=", "token": "t", "expires_at": 1}
+    monkeypatch.setattr("shared.resilience.http_client.ResilientHttpClient.get", lambda self, *a, **k: response)
+    monkeypatch.delenv("LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS", raising=False)
+    with pytest.raises(cluster_access_client.ClusterAccessError, match="will not dial"):
+        cluster_access_client.fetch_cluster_access(uuid.uuid4())
+
+
+def test_access_client_keeps_the_tls_server_name(monkeypatch):
+    from api.k8s import cluster_access_client
+
+    response = MagicMock(status_code=200)
+    response.json.return_value = {"endpoint": "https://203.0.113.10:6443", "ca_data": "Q0E=", "token": "t",
+                                  "expires_at": 1, "tls_server_name": "k8s.acme.example", "extra": "dropped"}
+    monkeypatch.setattr("shared.resilience.http_client.ResilientHttpClient.get", lambda self, *a, **k: response)
+    access = cluster_access_client.fetch_cluster_access(uuid.uuid4())
+    assert access == {"endpoint": "https://203.0.113.10:6443", "ca_data": "Q0E=", "token": "t", "expires_at": 1,
+                      "tls_server_name": "k8s.acme.example"}
+
+
+def test_real_kubernetes_client_gets_socket_timeouts():
+    from shared.k8s import client
+
+    api_client = k8s_client.ApiClient(k8s_client.Configuration())
+    client._bound_timeouts(api_client)
+    timeout = api_client.rest_client.pool_manager.connection_pool_kw["timeout"]
+    assert timeout.connect_timeout == client.CONNECT_TIMEOUT_SECONDS
+    assert timeout.read_timeout == client.READ_TIMEOUT_SECONDS
+
+
+def test_service_account_tokens_are_redacted_from_logs():
+    import logging
+
+    from shared.k8s.client import TokenRedactionFilter
+
+    record = logging.LogRecord("x", logging.INFO, "f", 1, "Authorization: Bearer %s", (
+        "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzeXN0ZW0ifQ.c2lnbmF0dXJl",), None)
+    TokenRedactionFilter().filter(record)
+    assert "eyJ" not in record.getMessage() and "[REDACTED]" in record.getMessage()

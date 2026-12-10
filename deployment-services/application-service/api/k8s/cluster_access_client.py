@@ -38,4 +38,24 @@ def fetch_cluster_access(infrastructure_id) -> dict:
         raise ClusterAccessError("cluster access response was incomplete")
     if not str(body["endpoint"]).startswith("https://"):
         raise ClusterAccessError("cluster access returned a non-HTTPS endpoint")
-    return {key: body[key] for key in REQUIRED}
+    _check_endpoint(body["endpoint"])
+    access = {key: body[key] for key in REQUIRED}
+    if body.get("tls_server_name"):
+        access["tls_server_name"] = str(body["tls_server_name"])
+    return access
+
+
+def _check_endpoint(endpoint) -> None:
+    """Defence in depth: the broker already pinned a vetted address; refuse anything internal here too."""
+    from shared.k8s.endpoint import (
+        UnsafeEndpoint,
+        allow_private_endpoints,
+        parse_server,
+        resolve,
+    )
+
+    try:
+        host, port = parse_server(endpoint)
+        resolve(host, port, allow_private=allow_private_endpoints())
+    except UnsafeEndpoint as e:
+        raise ClusterAccessError(f"cluster access returned an endpoint Launchpad will not dial: {e}") from None

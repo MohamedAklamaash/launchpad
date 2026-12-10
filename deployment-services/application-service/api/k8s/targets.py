@@ -82,6 +82,8 @@ def _find_group_alb_arn(elbv2_client, dns_name: str) -> str | None:
 
 
 class EksAccess:
+    needs_platform_session = True
+
     def __init__(self, target):
         self.target = target
 
@@ -112,6 +114,8 @@ class EksAccess:
 
 
 class KubeconfigAccess:
+    needs_platform_session = False
+
     def __init__(self, target):
         self.target = target
 
@@ -137,6 +141,8 @@ TOKEN_REFRESH_MARGIN_SECONDS = 300
 class BrokeredAccess:
     """GKE/AKS: infrastructure-service mints short-lived API access from the provider credential
     it holds (its adapter's cluster_access port); this side never sees that credential."""
+
+    needs_platform_session = False
 
     def __init__(self, target):
         self.target = target
@@ -171,11 +177,55 @@ class BrokeredAccess:
         with k8s_api_client(
             self.target.infrastructure, app_config.mode,
             endpoint=access["endpoint"], ca_data=access["ca_data"], token=access["token"], token_provider=token,
+            tls_server_name=access.get("tls_server_name"),
         ) as api:
             yield api
 
 
 ACCESS = {"eks": EksAccess, "kubeconfig": KubeconfigAccess, "brokered": BrokeredAccess}
+IDENTITY_PREFIX = "identity:"
+
+
+def platform_session(infrastructure, config=None):
+    """Launchpad's AWS session for this infrastructure, or None when its runtime is reached
+    without one (brokered or kubeconfig Kubernetes targets)."""
+    if not needs_platform_session(infrastructure):
+        return None
+    from aws.session import create_boto3_session
+
+    return create_boto3_session(infrastructure, config=config)
+
+
+def runs_on_kubernetes_objects(application) -> bool:
+    """Apps the K8sDeployer deployed (it records runtime_refs), and any real app on Kubernetes
+    compute. Simulated demo apps on Kubernetes compute have no objects and keep the demo log path."""
+    from shared.cloud_catalog import is_kubernetes
+
+    infrastructure = application.infrastructure
+    if getattr(application, "runtime_refs", None):
+        return True
+    return is_kubernetes(infrastructure.compute_type) and not getattr(infrastructure, "is_mock", False)
+
+
+def app_namespace(application, slug: str) -> str:
+    """Where a deployed app lives: recorded at deploy time in runtime_refs, else the per-app default."""
+    refs = getattr(application, "runtime_refs", None)
+    recorded = refs.get("namespace") if isinstance(refs, dict) else None
+    return recorded or f"app-{slug}"
+
+
+def needs_platform_session(infrastructure) -> bool:
+    """Whether reaching this infrastructure's runtime needs Launchpad's own AWS session: always
+    for non-Kubernetes compute (ECS), and for Kubernetes targets whose access says so (EKS)."""
+    from shared.cloud_catalog import is_kubernetes
+
+    if not is_kubernetes(getattr(infrastructure, "compute_type", None)):
+        return True
+    try:
+        target_id = target_id_for(infrastructure)
+    except K8sTargetUnavailable:
+        return True
+    return ACCESS[TARGETS[target_id]["access"]].needs_platform_session
 
 
 def _aws_public_subnet_cidrs(target) -> list:
@@ -271,9 +321,37 @@ class ClusterTarget:
     def runtime_ref(self) -> str:
         return self.spec["runtime_ref"]
 
+    def _resolve(self, value):
+        """Spec strings "identity:<key>" are read from the infrastructure's provider_identity
+        (what the onboarding script reported, validated by infrastructure-service)."""
+        if not isinstance(value, str) or not value.startswith(IDENTITY_PREFIX):
+            return value
+        identity = getattr(self.infrastructure, "provider_identity", None)
+        resolved = identity.get(value[len(IDENTITY_PREFIX):]) if isinstance(identity, dict) else None
+        return resolved if isinstance(resolved, str) and resolved else None
+
     @property
     def ingress_class_name(self) -> str:
-        return self.spec["ingress"]["class_name"]
+        name = self._resolve(self.spec["ingress"]["class_name"])
+        if not name:
+            raise K8sTargetUnavailable("This cluster has no ingress class: re-run the onboarding script.")
+        return name
+
+    @property
+    def owns_namespace(self) -> bool:
+        return "namespace" not in self.spec
+
+    def namespace_for(self, slug: str) -> str:
+        if self.owns_namespace:
+            return f"app-{slug}"
+        namespace = self._resolve(self.spec["namespace"])
+        if not namespace:
+            raise K8sTargetUnavailable("This cluster has no namespace for Launchpad apps: re-run the onboarding script.")
+        return namespace
+
+    @property
+    def image_pull_secrets(self) -> list:
+        return list(self.spec.get("image_pull_secrets", []))
 
     def ingress_paths(self, slug: str) -> list[tuple[str, str]]:
         return [(p["path"].replace("{slug}", slug), p["path_type"]) for p in self.spec["ingress"]["paths"]]
@@ -291,7 +369,7 @@ class ClusterTarget:
         return CIDR_SOURCES[self.spec["admitted_cidrs"]](self)
 
     def admitted_namespaces(self) -> list:
-        return list(self.spec.get("admitted_namespaces", []))
+        return [ns for ns in (self._resolve(v) for v in self.spec.get("admitted_namespaces", [])) if ns]
 
     def verify_host_listener(self) -> tuple:
         return HOST_MODE_CHECKS[self.spec["host_mode_check"]](self)

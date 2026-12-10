@@ -54,6 +54,9 @@ class CloudProviderAdapter:
             return bool(getattr(settings, "VM_ENABLED", False)) and self.provisions_for_real(compute_type)
         return True
 
+    def compute_disabled_message(self, compute_type) -> str:
+        return f"{compute_type} is not enabled on this platform."
+
     def normalize_code(self, raw) -> str:
         raise NotImplementedError
 
@@ -131,6 +134,29 @@ class CloudProviderAdapter:
 
     def provisions_for_real(self, compute_type) -> bool:
         return self.layout_for(compute_type) is not None and self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
+
+    def provisioner_for(self, compute_type):
+        """The real provisioner for this compute type, or None for the native AWS path."""
+        if self.layout_for(compute_type) is None:
+            return None
+        from api.services.layout_provisioner import LayoutProvisioner
+
+        return LayoutProvisioner(self)
+
+    def brokers_runtime(self, compute_type) -> bool:
+        """Whether application-service reaches this compute type through the internal broker
+        (cluster-access, runtime operations) rather than with its own platform credentials."""
+        return self.layout_for(compute_type) is not None
+
+    def runtime_operation_kinds(self, operation) -> tuple:
+        from api.cloud_providers.runtime_operations import operation_kinds
+
+        return operation_kinds(self.provider_id, operation)
+
+    def run_runtime_operation(self, infra, environment, operation, params):
+        from api.cloud_providers.runtime_operations import execute
+
+        return execute(self, infra, environment, operation, params)
 
     def uses_platform_edge_for(self, compute_type) -> bool:
         return self.uses_platform_edge and self.layout_for(compute_type) is None

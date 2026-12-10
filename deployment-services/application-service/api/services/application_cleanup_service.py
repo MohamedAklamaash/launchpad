@@ -5,6 +5,7 @@ from aws.session import create_boto3_session
 
 from api.common.naming import ecs_log_group_for
 from api.k8s.deployer import delete_runtime_resources
+from api.k8s.targets import needs_platform_session
 from api.models import Application, Environment
 
 logger = logging.getLogger(__name__)
@@ -22,13 +23,17 @@ class ApplicationCleanupService:
                 logger.warning(f"No environment found for application {application.name}")
                 return
             
-            session = create_boto3_session(application.infrastructure)
+            infrastructure = application.infrastructure
+            session = create_boto3_session(infrastructure) if needs_platform_session(infrastructure) else None
 
             if application.runtime_refs:
                 delete_runtime_resources(
                     session, application.infrastructure, environment, application.runtime_refs
                 )
                 logger.info(f"Successfully cleaned up Kubernetes resources for {application.name}")
+                return
+            if session is None:
+                logger.info(f"{application.name} was never deployed to its cluster; nothing to clean up")
                 return
 
             if application.service_arn:

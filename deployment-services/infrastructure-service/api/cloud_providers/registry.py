@@ -1,9 +1,10 @@
 from api.cloud_providers.adapters.aws import AwsAdapter
 from api.cloud_providers.adapters.azure import AzureAdapter
+from api.cloud_providers.adapters.byo import ByoKubernetesAdapter
 from api.cloud_providers.adapters.gcp import GcpAdapter
 from shared.cloud_catalog import PROVIDER_IDS, capabilities
 
-ADAPTERS = {adapter.provider_id: adapter for adapter in (AwsAdapter(), GcpAdapter(), AzureAdapter())}
+ADAPTERS = {adapter.provider_id: adapter for adapter in (AwsAdapter(), GcpAdapter(), AzureAdapter(), ByoKubernetesAdapter())}
 
 
 def adapter_for(provider_id):

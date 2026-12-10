@@ -1,0 +1,501 @@
+"""Bring-your-own Kubernetes (provider "byo", compute "byo_k8s"): create, onboarding callback,
+sealing, the SSRF guard on the API server address, the connection-check provisioner, brokered
+cluster access and registry_login. The token must never come back out of any API."""
+import base64
+import datetime
+import json
+import os
+import socket
+import sys
+import types
+import uuid
+from unittest.mock import MagicMock, patch
+
+import pytest
+from rest_framework.test import APIRequestFactory
+
+pytestmark = pytest.mark.django_db
+
+TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzeXN0ZW06c2VydmljZWFjY291bnQifQ.c2lnbmF0dXJlLW5ldmVyLWxvZ2dlZA"
+REGISTRY_PASSWORD = "ghp_registry-password-never-logged"
+CLUSTER_UID = "5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a"
+PUBLIC_IP = "203.0.113.10"
+
+
+def _ca_b64():
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "kubernetes")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+            .sign(key, hashes.SHA256()))
+    return base64.b64encode(cert.public_bytes(serialization.Encoding.PEM)).decode()
+
+
+CA = _ca_b64()
+
+
+def _resolver(*addresses):
+    def resolve(host, port, proto=0):
+        return [(socket.AF_INET6 if ":" in a else socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, port))
+                for a in addresses]
+    return resolve
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch, settings):
+    previous = sys.modules.get("api.services.infra_queue")
+    fake = types.ModuleType("api.services.infra_queue")
+    fake.InfraQueue = MagicMock()
+    fake.InfraQueue.enqueue_provision.return_value = True
+    sys.modules["api.services.infra_queue"] = fake
+    monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
+    monkeypatch.setenv("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.delenv("LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS", raising=False)
+    monkeypatch.setattr("socket.getaddrinfo", _resolver(PUBLIC_IP))
+    monkeypatch.setattr("api.messaging.producer.producer.infra_producer", MagicMock())
+    settings.K8S_BYO_ENABLED = True
+    yield fake.InfraQueue
+    if previous is not None:
+        sys.modules["api.services.infra_queue"] = previous
+    else:
+        sys.modules.pop("api.services.infra_queue", None)
+
+
+def _infra(*, code="prod-eu", is_mock=False):
+    from api.models.infrastructure import Infrastructure
+    from api.models.user import User
+
+    user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
+    infra = Infrastructure.objects.create(
+        user=user, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider="byo", compute_type="byo_k8s",
+        max_cpu=4, max_memory=8, code=code, organization_id=uuid.uuid4(),
+    )
+    if is_mock:
+        Infrastructure.objects.filter(id=infra.id).update(is_mock=True)
+        infra.refresh_from_db()
+    from api.models.environment import Environment
+
+    Environment.objects.create(infrastructure=infra, status="PENDING")
+    return infra, infra.issue_onboarding_token()
+
+
+def _identity(**overrides):
+    identity = {
+        "server": "https://k8s.acme.example:6443", "ca_data": CA, "namespace": "launchpad",
+        "service_account": "launchpad-deployer", "cluster_uid": CLUSTER_UID, "ingress_class": "nginx",
+        "ingress_namespace": None, "registry": "ghcr.io/acme/launchpad",
+    }
+    identity.update(overrides)
+    return identity
+
+
+def _credentials(**overrides):
+    credentials = {"token": TOKEN, "registry_username": "acme-bot", "registry_password": REGISTRY_PASSWORD}
+    credentials.update(overrides)
+    return credentials
+
+
+def _post(infra, token, identity=None, credentials=None, **extra):
+    from api.views.infrastructure import infrastructure_onboarding_callback
+
+    payload = {
+        "infra_id": str(infra.id), "onboarding_token": token, "account_id": infra.code, "provider": "byo",
+        "identity": identity if identity is not None else _identity(),
+        "credentials": credentials if credentials is not None else _credentials(),
+        "policy_version": 1, **extra,
+    }
+    request = APIRequestFactory().post("/api/v1/infrastructures/onboarding/callback/", payload, format="json")
+    return infrastructure_onboarding_callback(request)
+
+
+# ── endpoint guard ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("server", [
+    "http://k8s.acme.example", "https://user:pw@k8s.acme.example", "https://k8s.acme.example/api",
+    "https://k8s.acme.example?x=1", "ftp://k8s.acme.example", "", None, "https://",
+])
+def test_server_shape_is_refused(server):
+    from shared.k8s.endpoint import UnsafeEndpoint, parse_server
+
+    with pytest.raises(UnsafeEndpoint):
+        parse_server(server)
+
+
+@pytest.mark.parametrize("address", [
+    "169.254.169.254", "169.254.10.1", "100.100.100.200", "0.0.0.0", "224.0.0.1", "::", "fe80::1",
+    "fd00:ec2::254", "::ffff:169.254.169.254", "127.0.0.1", "10.0.0.5", "172.16.3.4", "192.168.1.1",
+    "100.64.0.1", "::1", "fd12:3456::1", "::ffff:10.0.0.1",
+])
+def test_internal_addresses_are_refused(address):
+    from shared.k8s.endpoint import UnsafeEndpoint, pin
+
+    with pytest.raises(UnsafeEndpoint):
+        pin("https://k8s.acme.example", resolver=_resolver(address))
+
+
+def test_any_internal_record_refuses_the_whole_name():
+    from shared.k8s.endpoint import UnsafeEndpoint, pin
+
+    with pytest.raises(UnsafeEndpoint):
+        pin("https://k8s.acme.example", resolver=_resolver(PUBLIC_IP, "169.254.169.254"))
+
+
+def test_public_name_is_pinned_to_the_vetted_address_with_sni():
+    from shared.k8s.endpoint import pin
+
+    pinned = pin("https://K8S.acme.example.:6443/", resolver=_resolver(PUBLIC_IP))
+    assert pinned.url == f"https://{PUBLIC_IP}:6443"
+    assert pinned.tls_server_name == "k8s.acme.example"
+    literal = pin(f"https://{PUBLIC_IP}", resolver=_resolver("10.0.0.1"))
+    assert literal.url == f"https://{PUBLIC_IP}:443" and literal.tls_server_name is None
+
+
+def test_private_switch_admits_loopback_but_never_metadata(monkeypatch):
+    from shared.k8s.endpoint import UnsafeEndpoint, pin
+
+    monkeypatch.setenv("LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS", "true")
+    assert pin("https://127.0.0.1:41000").url == "https://127.0.0.1:41000"
+    with pytest.raises(UnsafeEndpoint):
+        pin("https://169.254.169.254")
+
+
+def test_private_switch_is_refused_in_production(monkeypatch):
+    from shared.k8s.endpoint import UnsafeEndpoint, allow_private_endpoints
+
+    monkeypatch.setenv("LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS", "true")
+    monkeypatch.setenv("DEPLOY_ENV", "production")
+    with pytest.raises(UnsafeEndpoint):
+        allow_private_endpoints()
+
+
+# ── catalog and create ────────────────────────────────────────────────────────────
+
+def test_catalog_entry_is_kubernetes_with_no_region_or_databases():
+    from shared.cloud_catalog import (
+        KUBERNETES,
+        compute_kind,
+        get_provider,
+        provider_of_compute,
+    )
+
+    byo = get_provider("byo")
+    assert byo.compute_ids() == ["byo_k8s"] and byo.regions == [] and byo.databases == ()
+    assert compute_kind("byo_k8s") == KUBERNETES and provider_of_compute("byo_k8s") is byo
+    assert byo.onboarding_script == "create_k8s_service_account.sh"
+
+
+def test_capabilities_gate_on_the_flag(settings):
+    from api.cloud_providers.registry import provider_capabilities
+
+    settings.DEMO_MODE = False
+    settings.K8S_BYO_ENABLED = False
+    with patch("api.cloud_providers.adapters.byo.ByoKubernetesAdapter.compute_enabled", return_value=False):
+        byo = next(p for p in provider_capabilities() if p["id"] == "byo")
+    assert byo["available"] is False and byo["compute"][0]["enabled"] is False
+    settings.K8S_BYO_ENABLED = True
+    byo = next(p for p in provider_capabilities() if p["id"] == "byo")
+    assert byo["available"] is True and byo["compute"][0] == {
+        "id": "byo_k8s", "label": "Kubernetes (your cluster)", "kind": "kubernetes", "enabled": True}
+    assert byo["regions"] == [] and byo["databases"] == []
+
+
+def test_adapter_validates_the_cluster_name_and_refuses_a_region():
+    from api.cloud_providers.registry import adapter_for
+
+    adapter = adapter_for("byo")
+    assert adapter.normalize_code(" Prod-EU ") == "prod-eu"
+    for bad in ("", None, "prod_eu", "-x", "a" * 64):
+        with pytest.raises(ValueError):
+            adapter.normalize_code(bad)
+    assert adapter.resolve_region(None, {"k": 1}) == (None, {"k": 1})
+    with pytest.raises(ValueError):
+        adapter.resolve_region("us-east-1", None)
+
+
+# ── onboarding callback ───────────────────────────────────────────────────────────
+
+def test_callback_seals_the_token_and_never_echoes_it(_env):
+    from api.models.infrastructure import Infrastructure
+    from api.serializers.infrastructure import InfrastructureSerializer
+
+    infra, token = _infra()
+    response = _post(infra, token)
+    assert response.status_code == 202, response.data
+    infra.refresh_from_db()
+    assert infra.is_cloud_authenticated and infra.onboarding_token_used_at is not None
+    assert infra.provider_credential.startswith("enc:v1:")
+    assert TOKEN not in infra.provider_credential and REGISTRY_PASSWORD not in infra.provider_credential
+    assert infra.provider_identity == {
+        "server": "https://k8s.acme.example:6443", "namespace": "launchpad", "service_account": "launchpad-deployer",
+        "ingress_class": "nginx", "cluster_uid": CLUSTER_UID, "registry": "ghcr.io/acme/launchpad", "ca_data": CA,
+    }
+    served = json.dumps(InfrastructureSerializer.serialize_instance(Infrastructure.objects.get(id=infra.id)),
+                        default=str)
+    assert TOKEN not in served and REGISTRY_PASSWORD not in served and "enc:v1:" not in served
+    assert TOKEN not in json.dumps(response.data, default=str)
+    _env.enqueue_provision.assert_called_once_with(str(infra.id))
+
+
+@pytest.mark.parametrize("identity,credentials,error", [
+    (_identity(server="https://k8s.acme.example/path"), None, "identity.server"),
+    (_identity(server="http://k8s.acme.example"), None, "identity.server"),
+    (_identity(ca_data="bm90IGEgY2VydA=="), None, "identity.ca_data"),
+    (_identity(ca_data="%%%"), None, "identity.ca_data"),
+    (_identity(namespace="kube-system"), None, "identity.namespace"),
+    (_identity(namespace="Bad_NS"), None, "identity.namespace"),
+    (_identity(cluster_uid="nope"), None, "identity.cluster_uid"),
+    (_identity(ingress_class="Bad Class"), None, "identity.ingress_class"),
+    (_identity(registry="not a registry"), None, "identity.registry"),
+    (_identity(), _credentials(token="short"), "credentials.token"),
+    (_identity(), _credentials(token=None), "credentials.token"),
+    (_identity(), _credentials(registry_password=""), "credentials.registry_password"),
+])
+def test_callback_rejects_a_bad_identity_without_burning_the_token(identity, credentials, error):
+    infra, token = _infra()
+    response = _post(infra, token, identity=identity, credentials=credentials)
+    assert response.status_code == 400 and error in response.data["error"]
+    infra.refresh_from_db()
+    assert infra.onboarding_token_used_at is None and infra.provider_credential is None
+
+
+@pytest.mark.parametrize("address", ["169.254.169.254", "10.1.2.3", "127.0.0.1"])
+def test_callback_refuses_an_api_server_that_resolves_inside(monkeypatch, address):
+    monkeypatch.setattr("socket.getaddrinfo", _resolver(address))
+    infra, token = _infra()
+    response = _post(infra, token)
+    assert response.status_code == 400 and response.data["error"].startswith("identity.server")
+    infra.refresh_from_db()
+    assert infra.provider_credential is None
+
+
+def test_callback_without_a_registry_seals_only_the_token():
+    from api.services.provider_onboarding import open_provider_credential
+
+    infra, token = _infra()
+    identity = _identity(registry=None)
+    assert _post(infra, token, identity=identity, credentials={"token": TOKEN}).status_code == 202
+    infra.refresh_from_db()
+    assert "registry" not in infra.provider_identity
+    assert json.loads(open_provider_credential(infra.provider_credential)) == {"token": TOKEN}
+
+
+def test_wrong_cluster_name_is_the_uniform_mismatch():
+    infra, token = _infra()
+    from api.views.infrastructure import infrastructure_onboarding_callback
+
+    payload = {"infra_id": str(infra.id), "onboarding_token": token, "account_id": "other-cluster",
+               "provider": "byo", "identity": _identity(), "credentials": _credentials()}
+    request = APIRequestFactory().post("/x", payload, format="json")
+    assert infrastructure_onboarding_callback(request).status_code in (403, 404)
+
+
+def test_mock_callback_needs_no_token_or_cluster(settings, monkeypatch):
+    settings.DEMO_MODE = True
+    monkeypatch.setattr("api.views.aws_availability.is_dev_mode", lambda mode: True)
+    infra, token = _infra(is_mock=True)
+    identity = _identity(server="https://prod-eu.k8s.mock.invalid", ca_data="", registry=None)
+    response = _post(infra, token, identity=identity, credentials={}, mock=True)
+    assert response.status_code == 202, response.data
+    infra.refresh_from_db()
+    assert infra.provider_credential is None and infra.provider_identity["server"].endswith(".mock.invalid")
+
+
+# ── connection check (provision / destroy) ───────────────────────────────────────
+
+def _onboarded():
+    infra, token = _infra()
+    assert _post(infra, token).status_code == 202
+    infra.refresh_from_db()
+    return infra
+
+
+def test_provision_checks_the_cluster_and_goes_active(monkeypatch):
+    from api.cloud_providers.registry import adapter_for
+    from api.models.environment import Environment
+    from api.services.terraform_worker import TerraformWorker
+
+    infra = _onboarded()
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
+    with patch("api.cloud_providers.byo.cluster.probe", return_value=("v1.31.2", [])) as probe:
+        TerraformWorker.provision(str(infra.id))
+    probe.assert_called_once()
+    assert probe.call_args.args[1] is adapter_for("byo").policy_module()
+    env = Environment.objects.get(infrastructure=infra)
+    assert env.status == "ACTIVE", env.error_message
+    assert env.cluster_arn == "https://k8s.acme.example:6443"
+    assert env.ecr_repository_url == "ghcr.io/acme/launchpad" and env.alb_dns is None
+    assert "Connected to Kubernetes v1.31.2" in env.logs and TOKEN not in env.logs
+
+
+def test_provision_names_the_missing_grants(monkeypatch):
+    from api.models.environment import Environment
+    from api.services.log_redaction import redact_provisioning_text
+    from api.services.terraform_worker import TerraformWorker
+
+    infra = _onboarded()
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
+    with patch("api.cloud_providers.byo.cluster.probe",
+               return_value=("v1.31.2", ["create deployments", "get pods/log"])):
+        TerraformWorker.provision(str(infra.id))
+    env = Environment.objects.get(infrastructure=infra)
+    assert env.status == "ERROR"
+    assert env.error_message == (
+        "The Launchpad Role in namespace launchpad is missing: create deployments, get pods/log. "
+        "Re-run the onboarding script to restore it.")
+    assert redact_provisioning_text(env.error_message).text == env.error_message
+
+
+def test_provision_is_refused_when_the_flag_is_off(monkeypatch, settings):
+    from api.models.environment import Environment
+    from api.services.terraform_worker import TerraformWorker
+
+    infra = _onboarded()
+    settings.K8S_BYO_ENABLED = False
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
+    with patch("api.cloud_providers.byo.cluster.probe") as probe:
+        TerraformWorker.provision(str(infra.id))
+    probe.assert_not_called()
+    assert Environment.objects.get(infrastructure=infra).status != "ACTIVE"
+
+
+def test_destroy_forgets_the_token(monkeypatch):
+    from api.models.environment import Environment
+    from api.models.infrastructure import Infrastructure
+    from api.services.terraform_worker import TerraformWorker
+
+    infra = _onboarded()
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
+    TerraformWorker.destroy(str(infra.id))
+    assert Infrastructure.objects.get(id=infra.id).provider_credential is None
+    assert Environment.objects.get(infrastructure=infra).status == "DESTROYED"
+
+
+@pytest.mark.parametrize("error,message", [
+    ("status_401", "rejected the Launchpad ServiceAccount token"),
+    ("ssl", "did not verify against the CA"),
+    ("retried_ssl", "did not verify against the CA"),
+    ("timeout", "did not answer over HTTPS"),
+])
+def test_probe_maps_failures_to_fixed_messages(monkeypatch, error, message):
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.byo import cluster, policy_data
+    from kubernetes.client.rest import ApiException
+    from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, SSLError
+
+    infra = _onboarded()
+    raised = {"status_401": ApiException(status=401, reason=TOKEN), "ssl": SSLError(TOKEN),
+              "retried_ssl": MaxRetryError(None, "/version/", reason=SSLError(TOKEN)),
+              "timeout": ConnectTimeoutError(TOKEN)}[error]
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
+    monkeypatch.setattr("shared.k8s.client._enforce_mock_real_gate", lambda *a: None)
+    with patch("kubernetes.client.VersionApi.get_code", side_effect=raised), \
+            pytest.raises(ProvisioningUnavailable) as caught:
+        cluster.probe(infra, policy_data)
+    assert message in str(caught.value) and TOKEN not in str(caught.value)
+
+
+def test_required_checks_cover_every_rule():
+    from api.cloud_providers.byo import cluster, policy_data
+
+    checks = cluster.required_checks(policy_data)
+    assert ("apps", "deployments", "patch", None) in checks
+    assert ("", "pods", "get", "log") in checks
+    assert all(resource != "secrets" for _, resource, _, _ in checks)
+
+
+# ── brokered access and registry_login ───────────────────────────────────────────
+
+def _active(infra):
+    from api.models.environment import Environment
+
+    Environment.objects.filter(infrastructure=infra).update(
+        status="ACTIVE", cluster_arn="https://k8s.acme.example:6443", ecr_repository_url="ghcr.io/acme/launchpad")
+
+
+def _internal_get(path_view, **params):
+    request = APIRequestFactory().get("/internal", params)
+    return path_view(request)
+
+
+def test_cluster_access_is_pinned_and_carries_the_token():
+    from api.views.infrastructure_internal import infrastructure_cluster_access
+
+    infra = _onboarded()
+    _active(infra)
+    response = _internal_get(infrastructure_cluster_access, infrastructure_id=str(infra.id))
+    assert response.status_code == 200, response.data
+    assert response.data["endpoint"] == f"https://{PUBLIC_IP}:6443"
+    assert response.data["tls_server_name"] == "k8s.acme.example"
+    assert response.data["token"] == TOKEN and response.data["ca_data"] == CA
+    assert response["Cache-Control"] == "no-store"
+
+
+def test_cluster_access_rechecks_the_address_on_every_mint(monkeypatch):
+    from api.views.infrastructure_internal import infrastructure_cluster_access
+
+    infra = _onboarded()
+    _active(infra)
+    monkeypatch.setattr("socket.getaddrinfo", _resolver("169.254.169.254"))
+    response = _internal_get(infrastructure_cluster_access, infrastructure_id=str(infra.id))
+    assert response.status_code == 409 and "refused" in response.data["error"]
+    assert TOKEN not in json.dumps(response.data)
+
+
+def test_registry_login_returns_the_sealed_push_credential():
+    from api.views.infrastructure_internal import infrastructure_runtime_operation
+
+    infra = _onboarded()
+    _active(infra)
+    request = APIRequestFactory().post(
+        "/internal", {"infrastructure_id": str(infra.id), "operation": "registry_login", "params": {}}, format="json")
+    response = infrastructure_runtime_operation(request)
+    assert response.status_code == 200, response.data
+    assert response.data["registry"] == "ghcr.io" and response.data["username"] == "acme-bot"
+    assert response.data["password"] == REGISTRY_PASSWORD
+
+
+def test_other_runtime_operations_are_not_found():
+    from api.views.infrastructure_internal import infrastructure_runtime_operation
+
+    infra = _onboarded()
+    _active(infra)
+    request = APIRequestFactory().post(
+        "/internal", {"infrastructure_id": str(infra.id), "operation": "deploy", "params": {}}, format="json")
+    assert infrastructure_runtime_operation(request).status_code == 404
+
+
+def test_registry_login_without_a_registry_says_how_to_add_one():
+    from api.views.infrastructure_internal import infrastructure_runtime_operation
+
+    infra, token = _infra()
+    assert _post(infra, token, identity=_identity(registry=None), credentials={"token": TOKEN}).status_code == 202
+    _active(infra)
+    request = APIRequestFactory().post(
+        "/internal", {"infrastructure_id": str(infra.id), "operation": "registry_login", "params": {}}, format="json")
+    response = infrastructure_runtime_operation(request)
+    assert response.status_code == 409 and "LAUNCHPAD_REGISTRY" in response.data["error"]
+
+
+def test_demo_simulation_goes_active_with_cluster_outputs(settings, monkeypatch):
+    from api.models.environment import Environment
+    from api.services.terraform_worker import TerraformWorker
+
+    settings.DEMO_MODE = True
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: True)
+    monkeypatch.setattr("api.views.aws_availability.is_dev_mode", lambda mode: True)
+    monkeypatch.setattr("api.services.terraform_worker.MOCK_PROVISION_DELAY_SECONDS", 0, raising=False)
+    infra, token = _infra(is_mock=True)
+    assert _post(infra, token, identity=_identity(server="https://prod-eu.k8s.mock.invalid", ca_data="",
+                                                  registry=None), credentials={}, mock=True).status_code == 202
+    TerraformWorker.provision(str(infra.id))
+    env = Environment.objects.get(infrastructure=infra)
+    assert env.status == "ACTIVE"
+    assert env.cluster_arn == "https://prod-eu.k8s.mock.invalid"
+    assert env.alb_dns.endswith(".ingress.mock.invalid")
+    assert "nothing is created in your cluster" in env.logs

@@ -126,6 +126,9 @@ class AwsAdapter(CloudProviderAdapter):
             return bool(settings.EKS_ENABLED)
         return super().compute_enabled(compute_type)
 
+    def compute_disabled_message(self, compute_type) -> str:
+        return "EKS support is not enabled on this platform."
+
     def normalize_code(self, raw) -> str:
         from api.services.infrastructure import normalize_account_id
 

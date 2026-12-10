@@ -1,0 +1,219 @@
+#!/bin/bash
+# Exercises create_k8s_service_account.sh against a stubbed `kubectl` (fake_kubectl.sh) and
+# `curl` (fake_curl.sh): the Role is exactly the policy data and namespace-scoped, reruns apply
+# the same manifests, preflight failures change nothing, mock and dry-run make no cluster
+# changes, the callback payload is the contract shape, and the token and registry password reach
+# only the callback body (never stdout, kubectl argv or curl argv).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+K8S_SH="$REPO_ROOT/app_scripts/create_k8s_service_account.sh"
+POLICY="$REPO_ROOT/deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json"
+CALLBACK_URL="https://launchpad.example/api/infrastructures/onboarding/callback"
+INFRA_ID="0193a5b2-7c41-7d3e-9f00-112233445566"
+SA_TOKEN="eyJhbGciOiJSUzI1NiJ9.fake-sa-token.sig-never-printed"
+REGISTRY_PASSWORD="registry-password-never-printed"
+BASH_BIN="$(command -v bash)"
+FAILURES=0
+
+pass() { echo "ok - $1"; }
+fail() { echo "FAIL - $1"; FAILURES=$((FAILURES + 1)); }
+assert_contains() {
+  case "$1" in *"$2"*) pass "$3" ;; *) fail "$3 (expected: $2)"; echo "--- actual ---"; echo "$1"; echo "---" ;; esac
+}
+assert_not_contains() {
+  case "$1" in *"$2"*) fail "$3 (did not expect: $2)" ;; *) pass "$3" ;; esac
+}
+assert_eq() { if [ "$1" = "$2" ]; then pass "$3"; else fail "$3 (expected '$2', got '$1')"; fi; }
+assert_exit_zero() { if [ "$LAST_EXIT" = 0 ]; then pass "$1"; else fail "$1 (exit $LAST_EXIT)"; echo "$LAST_LOG"; fi; }
+assert_exit_nonzero() { if [ "$LAST_EXIT" != 0 ]; then pass "$1"; else fail "$1 (exit 0)"; fi; }
+
+setup() {
+  STATE_DIR="$(mktemp -d)"
+  TMP_BIN="$STATE_DIR/bin"
+  mkdir -p "$TMP_BIN" "$STATE_DIR/kubectl" "$STATE_DIR/tmp"
+  cp "$SCRIPT_DIR/fake_kubectl.sh" "$TMP_BIN/kubectl"
+  cp "$SCRIPT_DIR/fake_curl.sh" "$TMP_BIN/curl"
+  chmod +x "$TMP_BIN/kubectl" "$TMP_BIN/curl"
+}
+teardown() { rm -rf "$STATE_DIR"; }
+
+run_script() {
+  set +e
+  env PATH="$TMP_BIN:$PATH" TMPDIR="$STATE_DIR/tmp" FAKE_KUBECTL_STATE="$STATE_DIR/kubectl" \
+    FAKE_CURL_LOG="$STATE_DIR/curl.log" FAKE_CURL_ARGV_LOG="$STATE_DIR/curl-argv.log" \
+    FAKE_CURL_HEADERS_LOG="$STATE_DIR/curl-headers.log" LAUNCHPAD_RETRY_SLEEP=0 \
+    "$@" "$BASH_BIN" "$K8S_SH" ${SCRIPT_ARGS:-} >"$STATE_DIR/last-run.log" 2>&1
+  LAST_EXIT=$?
+  set -e
+  LAST_LOG="$(cat "$STATE_DIR/last-run.log")"
+}
+run_onboard() {
+  run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_CLUSTER_ID=prod-eu LAUNCHPAD_COMPUTE_TYPE=byo_k8s \
+    LAUNCHPAD_REGISTRY=ghcr.io/acme/launchpad LAUNCHPAD_REGISTRY_USERNAME=acme-bot \
+    LAUNCHPAD_REGISTRY_PASSWORD="$REGISTRY_PASSWORD" "$@"
+}
+kubectl_calls() { cat "$STATE_DIR/kubectl/calls.log" 2>/dev/null || true; }
+applied() { cat "$STATE_DIR/kubectl/applied.yaml" 2>/dev/null || true; }
+payload() { cat "$STATE_DIR/curl.log" 2>/dev/null || true; }
+json() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read().splitlines()[-1]); print(eval(sys.argv[1], {"d": d}))' "$1"; }
+
+expected_rules() {
+  python3 - "$POLICY" <<'PY'
+import json, sys
+for rule in json.load(open(sys.argv[1]))["rules"]:
+    print(f'- apiGroups: {json.dumps([rule["api_group"]])}')
+    print(f'  resources: {json.dumps(sorted(rule["resources"]))}')
+    print(f'  verbs: {json.dumps(sorted(rule["verbs"]))}')
+PY
+}
+
+echo "# onboarding: manifests, payload, secrets stay out of argv and stdout"
+setup
+run_onboard
+assert_exit_zero "onboarding run succeeds"
+role_rules="$(applied | awk '/^kind: Role$/{r=1} r&&/^rules:$/{p=1;next} p&&/^---$/{exit} p')"
+assert_eq "$role_rules" "$(expected_rules)" "Role rules are exactly the policy data"
+assert_not_contains "$(applied)" "ClusterRole" "no ClusterRole or ClusterRoleBinding"
+assert_contains "$(applied)" "kind: Namespace
+metadata:
+  name: launchpad" "default namespace is launchpad"
+assert_contains "$(applied)" "type: kubernetes.io/service-account-token" "token Secret bound to the ServiceAccount"
+assert_contains "$(applied)" "automountServiceAccountToken: false" "ServiceAccount does not automount into pods"
+dockercfg="$(applied | awk '/\.dockerconfigjson:/{print $2}' | base64 -d)"
+assert_contains "$dockercfg" '"ghcr.io"' "pull secret is keyed by the registry host"
+auth="$(printf '%s' "$dockercfg" | python3 -c 'import json,sys,base64; print(base64.b64decode(json.load(sys.stdin)["auths"]["ghcr.io"]["auth"]).decode())')"
+assert_eq "$auth" "acme-bot:$REGISTRY_PASSWORD" "pull secret carries the registry credential"
+assert_eq "$(payload | json 'd["provider"]')" "byo" "payload provider is byo"
+assert_eq "$(payload | json 'd["account_id"]')" "prod-eu" "payload account_id is the cluster name"
+assert_eq "$(payload | json 'd["identity"]["server"]')" "https://k8s.acme.example:6443" "server from the kubeconfig"
+assert_eq "$(payload | json 'd["identity"]["namespace"]')" "launchpad" "namespace reported"
+assert_eq "$(payload | json 'd["identity"]["ingress_class"]')" "nginx" "default IngressClass detected"
+assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "ingress-nginx" "controller namespace detected from the class"
+assert_eq "$(payload | json 'd["identity"]["cluster_uid"]')" "5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a" "kube-system UID reported"
+assert_eq "$(payload | json 'd["identity"]["registry"]')" "ghcr.io/acme/launchpad" "registry reported"
+assert_eq "$(payload | json 'd["credentials"]["token"]')" "$SA_TOKEN" "token decoded into the callback body"
+assert_eq "$(payload | json 'd["credentials"]["registry_password"]')" "$REGISTRY_PASSWORD" "registry password in the body"
+assert_eq "$(payload | json 'd["policy_version"]')" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$POLICY")" "policy version reported"
+assert_eq "$(payload | json 'd["mock"]')" "False" "real run is not mock"
+assert_not_contains "$LAST_LOG" "$SA_TOKEN" "token never printed"
+assert_not_contains "$LAST_LOG" "$REGISTRY_PASSWORD" "registry password never printed"
+assert_not_contains "$(kubectl_calls)" "$REGISTRY_PASSWORD" "registry password never in kubectl argv"
+assert_not_contains "$(cat "$STATE_DIR/curl-argv.log")" "$SA_TOKEN" "token never in curl argv"
+assert_eq "$(find "$STATE_DIR/tmp" -mindepth 1 | wc -l | tr -d ' ')" "0" "temporary files removed"
+first_apply="$(applied)"
+run_onboard
+assert_exit_zero "second run succeeds"
+second_apply="$(applied | tail -n +"$(( $(printf '%s\n' "$first_apply" | wc -l) + 1 ))")"
+assert_eq "$second_apply" "$first_apply" "rerun applies the same manifests (idempotent)"
+teardown
+
+echo "# options"
+setup
+run_onboard LAUNCHPAD_NAMESPACE=apps-prod LAUNCHPAD_INGRESS_CLASS=webapprouting.kubernetes.azure.com \
+  LAUNCHPAD_INGRESS_NAMESPACE=app-routing-system LAUNCHPAD_API_SERVER=https://api.acme.example LAUNCHPAD_K8S_CONTEXT=prod
+assert_exit_zero "custom namespace, class, ingress namespace, server and context"
+assert_eq "$(payload | json 'd["identity"]["namespace"]')" "apps-prod" "custom namespace"
+assert_eq "$(payload | json 'd["identity"]["ingress_class"]')" "webapprouting.kubernetes.azure.com" "dotted IngressClass accepted"
+assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "app-routing-system" "ingress namespace reported"
+assert_eq "$(payload | json 'd["identity"]["server"]')" "https://api.acme.example" "API server override"
+assert_contains "$(kubectl_calls)" "--context prod apply" "context passed to every cluster call"
+teardown
+
+setup
+run_onboard LAUNCHPAD_REGISTRY= LAUNCHPAD_REGISTRY_USERNAME= LAUNCHPAD_REGISTRY_PASSWORD=
+assert_exit_zero "no registry yet is allowed"
+assert_eq "$(payload | json 'd["identity"]["registry"]')" "None" "registry null"
+assert_not_contains "$(applied)" "dockerconfigjson" "no pull secret without a registry"
+teardown
+
+echo "# preflight refusals change nothing"
+for case_ in "FAKE_KUBECTL_DENY=create roles|cannot 'create roles" \
+             "FAKE_KUBECTL_UNREACHABLE=1|Cannot reach the cluster" \
+             "FAKE_KUBECTL_INGRESS_CLASSES=a false
+b false|No default IngressClass" \
+             "FAKE_KUBECTL_INGRESS_CLASSES=|No default IngressClass" \
+             "LAUNCHPAD_NAMESPACE=kube-system|namespace of its own" \
+             "LAUNCHPAD_NAMESPACE=Bad_NS|must be a DNS label" \
+             "FAKE_KUBECTL_SERVER=http://k8s.acme.example|must be https" \
+             "LAUNCHPAD_REGISTRY_PASSWORD=|needs LAUNCHPAD_REGISTRY_USERNAME" \
+             "LAUNCHPAD_CLUSTER_ID=|LAUNCHPAD_CLUSTER_ID is missing" \
+             "LAUNCHPAD_CALLBACK_URL=http://evil.example/cb|must be https" \
+             "LAUNCHPAD_COMPUTE_TYPE=eks|must be byo_k8s"; do
+  setup
+  run_onboard "${case_%%|*}"
+  assert_exit_nonzero "refused: ${case_%%|*}"
+  assert_contains "$LAST_LOG" "${case_#*|}" "explains: ${case_#*|}"
+  assert_eq "$(applied)" "" "nothing applied: ${case_%%|*}"
+  assert_eq "$(payload)" "" "no callback: ${case_%%|*}"
+  teardown
+done
+
+setup
+run_onboard FAKE_KUBECTL_INGRESS_CONTROLLER=example.com/custom
+assert_exit_zero "an unknown controller is not fatal"
+assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "None" "unknown controller: no ingress namespace"
+assert_contains "$LAST_LOG" "set LAUNCHPAD_INGRESS_NAMESPACE if your CNI enforces NetworkPolicy" "says what to set"
+teardown
+
+setup
+run_onboard FAKE_KUBECTL_INGRESS_CLASSES="traefik false"
+assert_exit_zero "the only IngressClass is used when none is default"
+assert_eq "$(payload | json 'd["identity"]["ingress_class"]')" "traefik" "single class picked"
+teardown
+
+setup
+run_onboard FAKE_KUBECTL_NO_TOKEN=1
+assert_exit_nonzero "no token issued fails"
+assert_contains "$LAST_LOG" "did not issue a token" "explains the missing token"
+assert_eq "$(payload)" "" "no callback without a token"
+teardown
+
+echo "# callback failure"
+setup
+run_onboard FAKE_CURL_CODE=403 FAKE_CURL_BODY='{"error":"Onboarding token already used"}'
+assert_exit_nonzero "rejected callback fails"
+assert_contains "$LAST_LOG" "Onboarding token already used" "server error shown"
+assert_not_contains "$LAST_LOG" "$SA_TOKEN" "token not printed on failure"
+teardown
+
+echo "# dry run and mock"
+setup
+SCRIPT_ARGS=--dry-run run_onboard
+assert_exit_zero "dry run succeeds"
+assert_not_contains "$(kubectl_calls)" "apply" "dry run applies nothing"
+assert_contains "$LAST_LOG" "kind: Role" "dry run shows the Role"
+assert_contains "$LAST_LOG" "contents hidden" "dry run hides the pull secret"
+assert_not_contains "$LAST_LOG" "$REGISTRY_PASSWORD" "dry run never prints the password"
+assert_eq "$(payload)" "" "dry run makes no callback"
+teardown
+
+setup
+SCRIPT_ARGS=--mock run_onboard LAUNCHPAD_REGISTRY= LAUNCHPAD_REGISTRY_USERNAME= LAUNCHPAD_REGISTRY_PASSWORD=
+assert_exit_zero "mock run succeeds"
+assert_eq "$(kubectl_calls)" "" "mock makes no kubectl calls"
+assert_eq "$(payload | json 'd["mock"]')" "True" "mock flagged"
+assert_eq "$(payload | json 'd["credentials"]["token"]')" "None" "mock sends no token"
+assert_eq "$(payload | json 'd["identity"]["server"]')" "https://prod-eu.k8s.mock.invalid" "mock server"
+teardown
+
+echo "# policy refresh with a script API key"
+setup
+run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" LAUNCHPAD_API_KEY=lp_key_secret \
+  LAUNCHPAD_CLUSTER_ID=prod-eu
+assert_exit_zero "refresh succeeds"
+assert_contains "$(applied)" "kind: Role" "refresh re-applies the Role"
+assert_eq "$(payload | json 'd["script"]')" "create_k8s_service_account.sh" "refresh names the script"
+assert_eq "$(payload | json '"credentials" in d')" "False" "refresh sends no credentials"
+assert_not_contains "$(payload)" "$SA_TOKEN" "refresh never sends the token"
+assert_contains "$(cat "$STATE_DIR/curl-headers.log")" "X-API-Key: lp_key_secret" "API key sent as a header"
+assert_not_contains "$(cat "$STATE_DIR/curl-argv.log")" "lp_key_secret" "API key never in curl argv"
+teardown
+
+if [ "$FAILURES" -gt 0 ]; then
+  echo "$FAILURES failure(s)"
+  exit 1
+fi
+echo "all passed"

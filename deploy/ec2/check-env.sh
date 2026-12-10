@@ -56,6 +56,24 @@ except (binascii.Error, ValueError):
     ok = False
 sys.exit(0 if ok else 1)' || bad "auth.env GITHUB_TOKEN_ENCRYPTION_KEYS must be base64 32-byte keys (comma list)"
 
+# Customer credential seal (Azure client secret, bring-your-own Kubernetes token): required once
+# anything can store one, and always well-formed when present. Checked without printing it.
+provider_keys="$(val "$dir/infrastructure.env" PROVIDER_CREDENTIAL_ENCRYPTION_KEYS)"
+byo_on="$(val "$dir/infrastructure.env" K8S_BYO_ENABLED | tr '[:upper:]' '[:lower:]')"
+real_providers="$(val "$dir/infrastructure.env" REAL_PROVISIONING_PROVIDERS)"
+if [ -n "$provider_keys" ] || [ "$byo_on" = "true" ] || [ -n "$real_providers" ]; then
+    printf '%s' "$provider_keys" | python3 -c '
+import base64, binascii, sys
+raw = sys.stdin.read().strip()
+try:
+    ok = bool(raw) and all(len(base64.b64decode(k.strip(), validate=True)) == 32 for k in raw.split(","))
+except (binascii.Error, ValueError):
+    ok = False
+sys.exit(0 if ok else 1)' || bad "infrastructure.env PROVIDER_CREDENTIAL_ENCRYPTION_KEYS must be base64 32-byte keys (comma list); it is required with K8S_BYO_ENABLED=true or REAL_PROVISIONING_PROVIDERS"
+fi
+[ -z "$(val "$dir/infrastructure.env" LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS)" ] \
+    || bad "infrastructure.env sets LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS: a test-only switch that lets Launchpad dial private cluster addresses"
+
 # Token lifetimes (jsonwebtoken/ms syntax): the access token must be short (sign-out only
 # revokes refresh tokens) and shorter than the refresh token.
 python3 - "$(val "$dir/auth.env" JWT_EXPIRES_IN)" "$(val "$dir/auth.env" JWT_REFRESH_EXPIRES_IN)" <<'PY' || bad "auth.env JWT_EXPIRES_IN must be at most 1h and shorter than JWT_REFRESH_EXPIRES_IN (e.g. 15m and 30d)"

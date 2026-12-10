@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Proves the generic Kubernetes deploy path on a real kind cluster: creates the cluster with
 # ingress-nginx, builds and loads two sample image versions, runs
-# application-service/api/tests/test_k8s_kind_lane.py against it, then deletes everything it made.
+# application-service/api/tests/test_k8s_kind_lane.py against it, then proves bring-your-own
+# Kubernetes end to end: app_scripts/create_k8s_service_account.sh onboards the cluster, and
+# deploys run with only the namespace-scoped token it issued. Deletes everything it made.
 #   usage: deploy/k8s-kind/run-kind-lane.sh            (from the repo root; needs docker, kind, kubectl)
 #   KEEP=1 keeps the cluster for debugging. PYTHON picks the interpreter (default python3).
 set -euo pipefail
@@ -66,8 +68,56 @@ LAUNCHPAD_KIND_SERVER="$(kubectl config view --raw -o jsonpath='{.clusters[0].cl
 LAUNCHPAD_KIND_CA="$(kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
 export LAUNCHPAD_KIND_BEARER LAUNCHPAD_KIND_SERVER LAUNCHPAD_KIND_CA
 
+echo "==> bring-your-own cluster: app_scripts/create_k8s_service_account.sh against kind"
+# A localhost stand-in for Launchpad's onboarding callback captures the body the script sends
+# (the token travels only there); the infrastructure-service half feeds it to the real view.
+(umask 077; : > "$work/byo-callback.json")
+"${PYTHON:-python3}" - "$work/byo-callback.json" "$work/callback-port" <<'PY' &
+import http.server, sys
+out, port_file = sys.argv[1], sys.argv[2]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        open(out, "wb").write(body)
+        self.send_response(202); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(b'{"status":"accepted"}')
+    def log_message(self, *a): pass
+server = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(port_file, "w").write(str(server.server_port))
+server.serve_forever()
+PY
+callback_pid=$!
+for _ in $(seq 1 50); do [ -s "$work/callback-port" ] && break; sleep 0.1; done
+byo_env=(LAUNCHPAD_INFRA_ID=00000000-0000-4000-8000-000000000000 LAUNCHPAD_ONBOARDING_TOKEN=kind-lane
+         LAUNCHPAD_CLUSTER_ID=kind-lane LAUNCHPAD_NAMESPACE=lp-byo
+         "LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:$(cat "$work/callback-port")/api/infrastructures/onboarding/callback")
+env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script.log"
+env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script-rerun.log"
+kill "$callback_pid"
+sa="system:serviceaccount:lp-byo:launchpad-deployer"
+token="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["credentials"]["token"])' "$work/byo-callback.json")"
+if grep -qF "$token" "$work/byo-script.log" "$work/byo-script-rerun.log"; then
+    echo "FAIL: the script printed the ServiceAccount token" >&2; exit 1
+fi
+for allowed in "create deployments -n lp-byo" "patch deployments -n lp-byo" "get pods --subresource=log -n lp-byo" \
+               "create ingresses.networking.k8s.io -n lp-byo" "delete networkpolicies.networking.k8s.io -n lp-byo"; do
+    # shellcheck disable=SC2086
+    [ "$(kubectl auth can-i $allowed --as="$sa")" = yes ] || { echo "FAIL: Role lacks: $allowed" >&2; exit 1; }
+done
+for denied in "create namespaces" "delete namespaces" "get secrets -n lp-byo" "create deployments -n default" \
+              "create roles -n lp-byo" "create rolebindings -n lp-byo" "list nodes" "create pods/exec -n lp-byo"; do
+    # shellcheck disable=SC2086
+    [ "$(kubectl auth can-i $denied --as="$sa" || true)" = no ] || { echo "FAIL: Role allows: $denied" >&2; exit 1; }
+done
+echo "    least privilege confirmed with kubectl auth can-i"
+
 echo "==> kind lane"
+export LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS=true
+(cd "$repo/deployment-services/infrastructure-service" && \
+    LAUNCHPAD_BYO_CALLBACK="$work/byo-callback.json" LAUNCHPAD_BYO_ACCESS_OUT="$work/byo-access.json" \
+    "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_byo_kind_lane.py -rA)
 cd "$repo/deployment-services/application-service"
 LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_KIND_INGRESS_URL="http://127.0.0.1:$HOST_PORT" \
-    LAUNCHPAD_KIND_IMAGE="$IMAGE" "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider \
-    api/tests/test_k8s_kind_lane.py api/tests/test_k8s_kind_brokered_access.py -rA
+    LAUNCHPAD_KIND_IMAGE="$IMAGE" LAUNCHPAD_BYO_ACCESS="$work/byo-access.json" "${PYTHON:-python3}" -m pytest -q \
+    -p no:cacheprovider api/tests/test_k8s_kind_lane.py api/tests/test_k8s_kind_brokered_access.py \
+    api/tests/test_byo_kind_lane.py -rA

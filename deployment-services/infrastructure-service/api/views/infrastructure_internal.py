@@ -60,7 +60,7 @@ def infrastructure_cluster_access(request):
     adapter = adapter_for(infra.cloud_provider) if infra is not None else None
     if (
         infra is None or adapter is None or infra.is_mock or infra.exited_at is not None
-        or adapter.layout_for(infra.compute_type) is None or compute_kind(infra.compute_type) != KUBERNETES
+        or not adapter.brokers_runtime(infra.compute_type) or compute_kind(infra.compute_type) != KUBERNETES
     ):
         return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
     environment = Environment.objects.filter(infrastructure_id=infra.id).first()
@@ -72,7 +72,10 @@ def infrastructure_cluster_access(request):
         access = adapter.cluster_access(infra, environment)
     except (ProvisioningUnavailable, ValueError) as e:
         return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
-    return Response({key: access[key] for key in ("endpoint", "ca_data", "token", "expires_at")},
+    body = {key: access[key] for key in ("endpoint", "ca_data", "token", "expires_at")}
+    if access.get("tls_server_name"):
+        body["tls_server_name"] = access["tls_server_name"]
+    return Response(body,
                     status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
 
 
@@ -93,11 +96,7 @@ def infrastructure_runtime_operation(request):
     """
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.registry import adapter_for
-    from api.cloud_providers.runtime_operations import (
-        RuntimeOperationError,
-        execute,
-        operation_kinds,
-    )
+    from api.cloud_providers.runtime_operations import RuntimeOperationError
     from api.models.environment import Environment
     from api.services import provisioning_messages as msg
     from shared.cloud_catalog import compute_kind
@@ -109,8 +108,8 @@ def infrastructure_runtime_operation(request):
     adapter = adapter_for(infra.cloud_provider) if infra is not None else None
     if (
         infra is None or adapter is None or infra.is_mock or infra.exited_at is not None
-        or adapter.layout_for(infra.compute_type) is None
-        or compute_kind(infra.compute_type) not in operation_kinds(adapter.provider_id, body.validated_data["operation"])
+        or not adapter.brokers_runtime(infra.compute_type)
+        or compute_kind(infra.compute_type) not in adapter.runtime_operation_kinds(body.validated_data["operation"])
     ):
         return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
     if not adapter.provisions_for_real(infra.compute_type):
@@ -119,7 +118,9 @@ def infrastructure_runtime_operation(request):
     if environment is None:
         return Response({"error": msg.NO_ENVIRONMENT}, status=status.HTTP_409_CONFLICT)
     try:
-        result = execute(adapter, infra, environment, body.validated_data["operation"], body.validated_data["params"])
+        result = adapter.run_runtime_operation(
+            infra, environment, body.validated_data["operation"], body.validated_data["params"],
+        )
     except (ProvisioningUnavailable, RuntimeOperationError, ValueError) as e:
         return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
     return Response(result, status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})

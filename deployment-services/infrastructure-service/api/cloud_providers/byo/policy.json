@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "version_hashes": {
+    "1": "1f92a79411574eea433ca087e28ec2d0db9218d009ff6c34c8d8a6a82b7d4f97"
+  },
+  "document_hashes": {
+    "byo_k8s": {
+      "1": "e82f3da571cb7066d35e0f2b530ae4606dfc2bfce994286fd7098dec72f8cbff"
+    }
+  },
+  "notes": [
+    "RBAC that create_k8s_service_account.sh grants the launchpad-deployer ServiceAccount in your cluster.",
+    "One namespace only: a Role and RoleBinding inside the namespace the script creates. No ClusterRole, no cluster-scoped grant, no access to Secrets.",
+    "The verbs are exactly the calls application-service makes (api/k8s/deployer.py, runtime logs); the kind lane in CI deploys, rolls back, reads logs and deletes with only these grants.",
+    "Changing any rule requires bumping version; cloud_policy_generate.py binds each released version to a content hash."
+  ],
+  "cannot": [
+    "Cannot touch any namespace except the one the script created, or create, list or delete namespaces.",
+    "Cannot read, create or change Secrets, including the registry pull secret and its own token.",
+    "Cannot create Roles, RoleBindings, ClusterRoles or anything else that grants access.",
+    "Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources."
+  ],
+  "names": {
+    "default_namespace": "launchpad",
+    "service_account": "launchpad-deployer",
+    "role": "launchpad-deployer",
+    "token_secret": "launchpad-deployer-token",
+    "pull_secret": "launchpad-registry"
+  },
+  "rules": [
+    {
+      "api_group": "apps",
+      "resources": [
+        "deployments"
+      ],
+      "verbs": [
+        "create",
+        "delete",
+        "get",
+        "patch"
+      ],
+      "why": "Run each app as a Deployment, roll it out, roll it back and delete it."
+    },
+    {
+      "api_group": "",
+      "resources": [
+        "configmaps",
+        "services"
+      ],
+      "verbs": [
+        "create",
+        "delete",
+        "get",
+        "patch"
+      ],
+      "why": "The routing sidecar's config and the Service in front of each app."
+    },
+    {
+      "api_group": "networking.k8s.io",
+      "resources": [
+        "ingresses"
+      ],
+      "verbs": [
+        "create",
+        "delete",
+        "get",
+        "patch"
+      ],
+      "why": "Route traffic from your ingress controller to each app and read its public address."
+    },
+    {
+      "api_group": "networking.k8s.io",
+      "resources": [
+        "networkpolicies"
+      ],
+      "verbs": [
+        "create",
+        "delete",
+        "get"
+      ],
+      "why": "Deny ingress by default and admit only each app's serving port; remove an app's policy when it is deleted."
+    },
+    {
+      "api_group": "",
+      "resources": [
+        "pods",
+        "events"
+      ],
+      "verbs": [
+        "get",
+        "list"
+      ],
+      "why": "Explain a failed rollout (pod state and events) and find pods for logs."
+    },
+    {
+      "api_group": "",
+      "resources": [
+        "pods/log"
+      ],
+      "verbs": [
+        "get"
+      ],
+      "why": "Show runtime logs in the dashboard."
+    }
+  ]
+}
