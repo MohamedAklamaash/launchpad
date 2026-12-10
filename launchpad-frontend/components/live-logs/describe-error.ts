@@ -11,10 +11,10 @@ export function describeError(e: unknown): LogError {
   const code = err.response?.data?.code;
 
   if (status === 422 && code === 'policy_refresh_required') {
-    return { status, message: 'Launchpad’s IAM role needs the logs permissions from a policy refresh.', policyRefresh: true };
+    return { status, message: 'Launchpad needs the logs permissions in your cloud account. Refresh its permissions.', policyRefresh: true };
   }
   if (status === 502 && code && ACCESS_DENIED_CODES.has(code)) {
-    return { status, message: 'Launchpad’s IAM role is missing a permission needed to read logs.', policyRefresh: true };
+    return { status, message: 'Launchpad is missing a permission it needs to read logs in your cloud account.', policyRefresh: true };
   }
 
   switch (status) {

@@ -24,7 +24,7 @@ export function describeError(e: unknown): { error: MetricsError; deniedActions?
     return {
       error: {
         kind: 'policy',
-        message: 'Launchpad’s IAM role needs the metrics permissions from a policy refresh.',
+        message: 'Launchpad needs the metrics permissions in your cloud account. Refresh its permissions.',
         pauseAutoRefresh: true,
       },
       deniedActions: err.response?.data?.denied_actions,
