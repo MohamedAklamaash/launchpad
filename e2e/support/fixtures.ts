@@ -160,13 +160,17 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 export { expect };
 
 export async function expectAccessible(page: Page, label: string) {
-  // Scroll-driven reveals end in their final state once scrolled past; stay at the bottom so axe
-  // measures the real colours, not a frame of a fade-in.
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // The site's rule is that every animated element is fully visible without its animation, so turn
+  // animations off before measuring: axe must never sample a frame of a scroll-driven fade-in.
+  await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const summary = results.violations.map(
-    (v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`,
+    (v) =>
+      `${v.id} (${v.impact}): ` +
+      v.nodes
+        .slice(0, 3)
+        .map((n) => `${n.target.join(' ')} [${(n.any[0]?.message ?? n.failureSummary ?? '').split('\n')[0]}]`)
+        .join(' | '),
   );
   expect(summary, `axe violations on ${label}`).toEqual([]);
 }
