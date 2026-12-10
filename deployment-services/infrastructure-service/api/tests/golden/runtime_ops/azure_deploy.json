@@ -69,6 +69,7 @@
           "managed-by": "launchpad"
         }
       },
+      "form": null,
       "method": "PUT",
       "query": {
         "api-version": "2024-03-01"
@@ -78,6 +79,7 @@
     {
       "authorization": "Bearer token:arm",
       "body": null,
+      "form": null,
       "method": "GET",
       "query": {
         "api-version": "2024-03-01"
@@ -87,6 +89,7 @@
     {
       "authorization": "Bearer token:arm",
       "body": null,
+      "form": null,
       "method": "GET",
       "query": {
         "api-version": "2024-03-01"

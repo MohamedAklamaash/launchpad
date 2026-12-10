@@ -3,6 +3,7 @@
     {
       "authorization": "Bearer token:arm",
       "body": null,
+      "form": null,
       "method": "GET",
       "query": {
         "aggregation": "Total",

@@ -3,6 +3,7 @@
     {
       "authorization": "Bearer token:arm",
       "body": null,
+      "form": null,
       "method": "POST",
       "query": {
         "api-version": "2024-03-01"

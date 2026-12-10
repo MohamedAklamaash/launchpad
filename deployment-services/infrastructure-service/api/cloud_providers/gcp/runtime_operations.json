@@ -4,7 +4,8 @@
     "Mock-verified only: GCP onboarding stores no credential yet, so execution refuses; rendering is pinned by golden tests.",
     "Context from GcpAdapter.runtime_context: project, region, runtime_sa, network, subnetwork, run_base, logging_base, monitoring_base.",
     "U (unverified against a live project): sleep/wake via scaling.scalingMode MANUAL with manualInstanceCount 0; domain mappings are a Cloud Run preview feature (F10).",
-    "Secrets: secret_env values are Secret Manager secret names (projects/<p>/secrets/<s>, what cloud_sql/memorystore output as secret_ref); the value is the whole credential JSON. Composing a connection URL from it is a runtime follow-up."
+    "Secrets: secret_env values are Secret Manager secret names (projects/<p>/secrets/<s>, what cloud_sql/memorystore output as secret_ref); the value is the whole credential JSON. Composing a connection URL from it is a runtime follow-up.",
+    "No registry_login: the only GCP token is the deployer service account's cloud-platform token, and handing it to application-service for a docker push would hand over the deployer's whole power. Needs a registry-only identity (e.g. a push-only service account, impersonated) first."
   ],
   "deploy": {
     "params": [

@@ -3,6 +3,7 @@
     {
       "authorization": "Bearer token:cloud-platform",
       "body": null,
+      "form": null,
       "method": "GET",
       "query": {
         "aggregation.alignmentPeriod": "300s",

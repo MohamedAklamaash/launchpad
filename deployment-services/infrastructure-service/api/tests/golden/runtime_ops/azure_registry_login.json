@@ -1,0 +1,23 @@
+{
+  "requests": [
+    {
+      "authorization": null,
+      "body": null,
+      "form": {
+        "access_token": "token:arm",
+        "grant_type": "access_token",
+        "service": "lpb02f4af344f8.azurecr.io",
+        "tenant": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "POST",
+      "query": null,
+      "url": "https://lpb02f4af344f8.azurecr.io/oauth2/exchange"
+    }
+  ],
+  "result": {
+    "expires_in": 10800,
+    "password": "fake",
+    "registry": "lpb02f4af344f8.azurecr.io",
+    "username": "00000000-0000-0000-0000-000000000000"
+  }
+}

@@ -93,10 +93,14 @@ def infrastructure_runtime_operation(request):
     """
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.registry import adapter_for
-    from api.cloud_providers.runtime_operations import RuntimeOperationError, execute
+    from api.cloud_providers.runtime_operations import (
+        RuntimeOperationError,
+        execute,
+        operation_kinds,
+    )
     from api.models.environment import Environment
     from api.services import provisioning_messages as msg
-    from shared.cloud_catalog import CONTAINERS, compute_kind
+    from shared.cloud_catalog import compute_kind
 
     body = RuntimeOperationSerializer(data=request.data)
     if not body.is_valid():
@@ -105,7 +109,8 @@ def infrastructure_runtime_operation(request):
     adapter = adapter_for(infra.cloud_provider) if infra is not None else None
     if (
         infra is None or adapter is None or infra.is_mock or infra.exited_at is not None
-        or adapter.layout_for(infra.compute_type) is None or compute_kind(infra.compute_type) != CONTAINERS
+        or adapter.layout_for(infra.compute_type) is None
+        or compute_kind(infra.compute_type) not in operation_kinds(adapter.provider_id, body.validated_data["operation"])
     ):
         return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
     if not adapter.provisions_for_real(infra.compute_type):

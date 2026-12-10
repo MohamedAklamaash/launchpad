@@ -10,6 +10,7 @@
           "projects/acme-prod-123"
         ]
       },
+      "form": null,
       "method": "POST",
       "query": null,
       "url": "https://logging.googleapis.com/v2/entries:list"
