@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { History, RotateCcw, GitCommitHorizontal, Hammer } from 'lucide-react';
+import { Check, History, RotateCcw, GitCommitHorizontal, Hammer, X } from 'lucide-react';
+import { RelativeTime } from '@/components/ui/relative-time';
+import { cn } from '@/lib/utils';
 import { applicationApi } from '@/lib/api/applications';
 import { Deployment } from '@/types/application';
 import { RollbackDialog } from '@/components/rollback-dialog';
@@ -48,54 +50,70 @@ export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, c
 
   if (!canList || !deployments || deployments.length === 0) return null;
 
+  const latestOk = deployments.find((d) => d.status === 'SUCCEEDED')?.id;
+  const ACTION = 'flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60';
+
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
-      <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-foreground">
-        <History className="size-3" /> Deployment history
-      </p>
-      <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-        {deployments.map((d) => (
-          <div key={d.id} className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 hover:bg-surface-2 transition-colors">
-            <div className="min-w-0 flex items-center gap-2">
-              <GitCommitHorizontal className="size-3.5 text-muted-foreground shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-mono text-foreground truncate">{d.image_tag}</p>
-                <p className="text-xs text-muted-foreground">
-                  {d.triggered_by === 'ROLLBACK' ? 'Rollback' : 'Deploy'} · {new Date(d.created_at).toLocaleString()}
+    <section aria-labelledby="deploy-history-title" className="rounded-lg border border-border bg-card">
+      <h2 id="deploy-history-title" className="flex items-center gap-1.5 border-b border-border px-4 py-2.5 text-sm font-medium text-foreground">
+        <History className="size-3.5" aria-hidden="true" /> Deployment history
+        <span className="font-normal tabular-nums text-muted-foreground">{deployments.length}</span>
+      </h2>
+      <ol className="max-h-80 overflow-y-auto px-4 py-2">
+        {deployments.map((d, i) => {
+          const ok = d.status === 'SUCCEEDED';
+          return (
+            <li key={d.id} className="relative flex items-start gap-3 py-2">
+              {i < deployments.length - 1 && (
+                <span aria-hidden="true" className="absolute top-7 bottom-[-0.5rem] left-[9px] w-px bg-border" />
+              )}
+              <span
+                className={cn(
+                  'relative mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full',
+                  ok ? 'bg-success/15 text-success' : 'bg-destructive/15 text-destructive',
+                )}
+              >
+                {ok ? <Check className="size-3" strokeWidth={3} aria-label="Succeeded" /> : <X className="size-3" strokeWidth={3} aria-label="Failed" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-foreground">
+                  <span className="font-medium">{d.triggered_by === 'ROLLBACK' ? 'Rollback' : 'Deploy'}</span>
+                  {d.id === latestOk && (
+                    <span className="rounded-sm border border-success/40 px-1.5 py-px text-[0.6875rem] leading-4 text-success">Current</span>
+                  )}
+                  <RelativeTime value={d.created_at} className="text-xs text-muted-foreground" />
+                </p>
+                <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  <GitCommitHorizontal className="size-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate font-mono">{d.commit_sha ? d.commit_sha.slice(0, 7) : d.image_tag}</span>
                 </p>
               </div>
-            </div>
-            {d.has_build_logs && (
-              <button
-                onClick={() => setLogsTarget(d)}
-                className="shrink-0 flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded px-1.5 py-1"
-                title="View this build's logs"
-              >
-                <Hammer className="size-3" /> Build logs
-              </button>
-            )}
-            {canRollback && (
-              d.rollback_addressable ? (
-                <button
-                  onClick={() => setTarget(d)}
-                  className="shrink-0 flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded px-1.5 py-1"
-                  title="Roll back to this deployment"
-                >
-                  <RotateCcw className="size-3" /> Roll back
-                </button>
-              ) : (
-                <button
-                  disabled
-                  className="shrink-0 flex items-center gap-1 text-xs font-medium text-muted-foreground/30 cursor-not-allowed rounded px-1.5 py-1"
-                  title="This deploy predates per-commit image tagging and can't be rolled back to"
-                >
-                  <RotateCcw className="size-3" /> Roll back
-                </button>
-              )
-            )}
-          </div>
-        ))}
-      </div>
+              <div className="flex shrink-0 items-center">
+                {d.has_build_logs && (
+                  <button onClick={() => setLogsTarget(d)} className={ACTION} title="View this build's logs">
+                    <Hammer className="size-3" /> <span className="max-sm:sr-only">Build logs</span>
+                  </button>
+                )}
+                {canRollback && (
+                  d.rollback_addressable ? (
+                    <button onClick={() => setTarget(d)} className={ACTION} title="Roll back to this deployment">
+                      <RotateCcw className="size-3" /> <span className="max-sm:sr-only">Roll back</span>
+                    </button>
+                  ) : (
+                    <button
+                      disabled
+                      className="flex shrink-0 cursor-not-allowed items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-muted-foreground/40"
+                      title="This deploy predates per-commit image tagging and can't be rolled back to"
+                    >
+                      <RotateCcw className="size-3" /> <span className="max-sm:sr-only">Roll back</span>
+                    </button>
+                  )
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
 
       <RollbackDialog
         open={target !== null}
@@ -116,6 +134,6 @@ export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, c
           {logsTarget && <BuildLogs appId={appId} deploymentId={logsTarget.id} />}
         </DialogContent>
       </Dialog>
-    </div>
+    </section>
   );
 }

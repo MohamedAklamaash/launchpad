@@ -1,6 +1,5 @@
 import { AlertTriangle, Moon } from 'lucide-react';
 import { Application } from '@/types/application';
-import { IN_FLIGHT_HINT } from '../_lib/constants';
 
 export function ExitedBanner() {
   return (
@@ -13,15 +12,6 @@ export function ExitedBanner() {
           config changes and auto-deploy on push are disabled. Runtime logs still work.
         </p>
       </div>
-    </div>
-  );
-}
-
-export function InFlightBanner({ status }: { status: string }) {
-  return (
-    <div role="status" className="flex items-center gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
-      <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-brand" />
-      <p className="text-sm text-foreground">{IN_FLIGHT_HINT[status]}</p>
     </div>
   );
 }
