@@ -11,7 +11,7 @@ Last verified 2026-12-10 with Floci `2.6.0`, the AWS CLI `2.42.3`, Terraform `1.
 
 ## How the app reaches the emulator
 
-- **boto3** reads `AWS_ENDPOINT_URL` from the environment on its own (botocore >= 1.28), so
+- **boto3** reads `AWS_ENDPOINT_URL` from the environment on its own (boto3 >= 1.28; the repo pins 1.42), so
   every client in both Django services follows it with no code change, and picks path-style
   S3 for `http://floci:4566` by itself.
 - **Terraform** runs with a scrubbed environment (`TerraformWorker._exec_tf`), so the worker

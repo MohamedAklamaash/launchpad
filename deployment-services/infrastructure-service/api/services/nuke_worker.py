@@ -577,9 +577,8 @@ def _delete_codebuild_role(iam, role_name: str) -> bool:
 
 
 def _delete_app_security_group(ctx: _NukeContext, infra_id: str) -> dict:
-    """Deleted from the leftovers step, after terraform_teardown, so the VPC it lives
-    in either already carried this away as part of its own destroy, or is gone and this
-    is a clean no-op (a security group cannot outlive its VPC)."""
+    """Fallback for the leftovers step: terraform_teardown's pre-destroy cleanup normally
+    deletes this group already, since AWS will not delete a VPC that still holds it."""
     sg_name = app_security_group_name(infra_id)
     ec2 = ctx.boto_client("ec2")
     try:

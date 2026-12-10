@@ -38,6 +38,8 @@ def _ec2(app_sg_found=True):
 
     def describe_security_groups(Filters):
         names = {f["Name"]: f["Values"] for f in Filters}
+        if "tag:InfraID" in names:
+            return {"SecurityGroups": [{"GroupId": DB_SG}]}
         if "group-name" in names:
             return {"SecurityGroups": [{"GroupId": APP_SG}] if app_sg_found else []}
         if names.get("ip-permission.group-id") == [APP_SG]:
@@ -58,11 +60,14 @@ def _run(infra, ec2):
 
 @pytest.mark.django_db
 def test_app_security_group_is_unreferenced_then_deleted(make_infra):
+    """DB_SG is terraform-tagged as ours, as on AWS; a nuke destroys it after this step,
+    so its rule naming the app SG must still be revoked first."""
     infra = make_infra()
     ec2 = _ec2()
     _run(infra, ec2)
 
-    lookup = ec2.describe_security_groups.call_args_list[0].kwargs["Filters"]
+    lookup = next(c.kwargs["Filters"] for c in ec2.describe_security_groups.call_args_list
+                  if any(f["Name"] == "group-name" for f in c.kwargs["Filters"]))
     assert {"Name": "vpc-id", "Values": [VPC]} in lookup
     assert {"Name": "group-name", "Values": [app_security_group_name(str(infra.id))]} in lookup
     ec2.revoke_security_group_ingress.assert_called_once()

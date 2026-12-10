@@ -1378,21 +1378,13 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
         except Exception as e:
             logger.warning(f"ENI pre-clean failed (non-fatal): {e}")
 
-        ec2 = boto3.client("ec2", **boto_kwargs)
-        try:
-            app_sg_id = TerraformWorker._find_app_security_group(ec2, infra)
-        except Exception as e:
-            app_sg_id = None
-            logger.warning(f"App security group lookup failed (non-fatal): {e}")
-
         # 3. Remove inbound rules in OTHER security groups that reference our SGs as source.
         try:
+            ec2 = boto3.client("ec2", **boto_kwargs)
             our_sgs = ec2.describe_security_groups(
                 Filters=[{"Name": "tag:InfraID", "Values": [str(infra_id)]}]
             )["SecurityGroups"]
             our_sg_ids = {sg["GroupId"] for sg in our_sgs}
-            if app_sg_id:
-                our_sg_ids.add(app_sg_id)
 
             for sg_id in our_sg_ids:
                 referencing = ec2.describe_security_groups(
@@ -1417,14 +1409,35 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
         # 4. Delete the app security group. Both services create it with boto3, outside
         # terraform state, and AWS refuses to delete a VPC that still holds it, so without
         # this the VPC destroy retries on DependencyViolation until terraform times out.
-        if app_sg_id:
-            try:
-                ec2.delete_security_group(GroupId=app_sg_id)
-                logger.info(f"Deleted app security group {app_sg_id}")
-            except Exception as e:
-                logger.warning(f"App security group delete failed (non-fatal): {e}")
+        try:
+            TerraformWorker._delete_app_security_group(boto3.client("ec2", **boto_kwargs), infra)
+        except Exception as e:
+            logger.warning(f"App security group delete failed (non-fatal): {e}")
 
         return eks_reap_logs
+
+    @staticmethod
+    def _delete_app_security_group(ec2, infra) -> None:
+        """Every rule naming it as source goes first, our own database SGs' included: a
+        nuke destroys those databases in this same terraform run, after this step."""
+        app_sg_id = TerraformWorker._find_app_security_group(ec2, infra)
+        if not app_sg_id:
+            return
+        referencing = ec2.describe_security_groups(
+            Filters=[{"Name": "ip-permission.group-id", "Values": [app_sg_id]}]
+        )["SecurityGroups"]
+        for ref_sg in referencing:
+            if ref_sg["GroupId"] == app_sg_id:
+                continue
+            rules = [
+                perm for perm in ref_sg.get("IpPermissions", [])
+                if any(pair.get("GroupId") == app_sg_id for pair in perm.get("UserIdGroupPairs", []))
+            ]
+            if rules:
+                ec2.revoke_security_group_ingress(GroupId=ref_sg["GroupId"], IpPermissions=rules)
+                logger.info(f"Revoked {len(rules)} inbound rule(s) in {ref_sg['GroupId']} referencing {app_sg_id}")
+        ec2.delete_security_group(GroupId=app_sg_id)
+        logger.info(f"Deleted app security group {app_sg_id}")
 
     @staticmethod
     def _find_app_security_group(ec2, infra) -> str | None:
