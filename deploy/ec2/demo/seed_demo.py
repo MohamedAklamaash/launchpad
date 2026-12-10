@@ -269,14 +269,19 @@ def ensure_infra(c, plan, org_id, compute):
 
 
 def database_spec(caps, provider, spec):
-    """Prefer the instance class the deployment publishes for this provider/engine."""
+    """Keep the seed's preferred version and instance class when the deployment publishes them
+    for this provider/engine; otherwise fall back to the first one it publishes."""
     for p in caps.get("providers") or []:
         if p.get("id") != provider:
             continue
         for db in p.get("databases", []):
-            classes = db.get("instance_classes") if db.get("engine") == spec["engine"] else None
-            if classes:
-                return {**spec, "instance_class": classes[0]}
+            if db.get("engine") != spec["engine"]:
+                continue
+            out = dict(spec)
+            for key, published in (("engine_version", db.get("versions")), ("instance_class", db.get("instance_classes"))):
+                if published and spec.get(key) not in published:
+                    out[key] = published[0]
+            return out
     return spec
 
 

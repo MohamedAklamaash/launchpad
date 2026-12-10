@@ -21,8 +21,9 @@ SEED = Path(__file__).resolve().parent.parent / "demo" / "seed_demo.py"
 MULTI = {"demo_mode": True, "providers": [
     {"id": "aws", "compute": [{"id": "ecs_fargate"}, {"id": "eks"}]},
     {"id": "gcp", "compute": [{"id": "gke_autopilot"}, {"id": "cloud_run"}],
-     "databases": [{"engine": "postgres", "instance_classes": ["db-g1-small", "db-custom-2-7680"]}]},
-    {"id": "azure", "compute": [{"id": "aks"}, {"id": "container_apps"}]},
+     "databases": [{"engine": "postgres", "versions": ["16", "15"], "instance_classes": ["db-g1-small", "db-custom-2-7680"]}]},
+    {"id": "azure", "compute": [{"id": "aks"}, {"id": "container_apps"}],
+     "databases": [{"engine": "redis", "versions": ["6"], "instance_classes": ["C0", "C1"]}]},
 ]}
 LEGACY = {"demo_mode": True, "compute_types": [{"value": "ecs_fargate", "enabled": True},
                                                {"value": "eks", "enabled": False}]}
@@ -205,8 +206,12 @@ check("Azure callback identity (tenant_id, subscription_id, client_id)",
       set(az_cb["identity"]) == {"tenant_id", "subscription_id", "client_id", "resource_group"})
 check("policy version reported from the create response", all(cb["policy_version"] == 9 for cb in multi.callbacks))
 check("three databases", len(multi.dbs) == 3)
-check("a published instance class wins over the seed default",
-      next(d for d in multi.dbs.values() if d["name"] == "features-db")["instance_class"] == "db-g1-small")
+features = next(d for d in multi.dbs.values() if d["name"] == "features-db")
+cache = next(d for d in multi.dbs.values() if d["name"] == "session-cache")
+check("an unpublished instance class falls back to the first published one",
+      features["instance_class"] == "db-g1-small" and features["engine_version"] == "16")
+check("a published preference is kept; an unpublished version falls back (redis 7.1 -> 6, C1 kept)",
+      cache["engine_version"] == "6" and cache["instance_class"] == "C1", cache)
 deploys_by_name = {multi.apps[k]["name"]: len(v) for k, v in multi.deploys.items()}
 check("four apps; storefront deployed twice (rollback target), the rest once (build budget)",
       deploys_by_name == {"storefront": 2, "orders-api": 1, "recommendations": 1, "fleet-telemetry": 1}, deploys_by_name)
