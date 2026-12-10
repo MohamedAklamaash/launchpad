@@ -2,16 +2,13 @@ import fcntl
 import json
 import logging
 import os
-import re
 import subprocess
 import threading
 import time
-import uuid
 from pathlib import Path
 
 import boto3
 from api.cloud_providers.aws.authenticate import authenticate_infrastructure
-from api.common import naming
 from api.common.envs.application import app_config
 from api.mock.aws_fixtures import (
     resolve_region,
@@ -38,26 +35,42 @@ from api.services.platform_dns.teardown import (
     delete_acm_certificate_after_listener_removed,
     request_and_await_dns_teardown,
 )
-from api.validators import validate_database_name, validate_eks_public_access_cidrs
+from api.services.terraform_config import (
+    _LIVE_DB_STATUSES_FOR_CONFIG,
+    DEFAULT_EKS_CLUSTER_VERSION,
+    EKS_SUPPORTED_CLUSTER_VERSIONS,
+    TerraformConfigMixin,
+)
+from api.services.terraform_support import _CREDENTIAL_KEYS, TerraformSupportMixin
 from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from shared.aws.app_security_group import (
     app_security_group_name,
-    get_or_create_app_security_group,
 )
-from shared.aws.cost_tags import TAG_INFRA_KEY
 from shared.enums.orchestrator import ComputeType
 from shared.mode import is_dev_mode
 
 logger = logging.getLogger(__name__)
 
+__all__ = (
+    "DEFAULT_EKS_CLUSTER_VERSION",
+    "EKS_SUPPORTED_CLUSTER_VERSIONS",
+    "MAX_ERROR_CHARS",
+    "MAX_LOG_CHARS",
+    "MAX_RETRIES",
+    "OUTPUT_FETCH_EXHAUSTED_MESSAGE",
+    "TF_MODULES_DIR",
+    "TRANSIENT_RETRIES_EXHAUSTED_MESSAGE",
+    "TerraformWorker",
+    "_capped_error",
+    "_capped_logs",
+)
+
 TF_MODULES_DIR = Path(__file__).resolve().parent.parent.parent / "infra" / "aws"
 MAX_RETRIES = 3
 MOCK_PROVISION_DELAY_SECONDS = 4
-EKS_SUPPORTED_CLUSTER_VERSIONS = {"1.29", "1.30", "1.31"}
-DEFAULT_EKS_CLUSTER_VERSION = "1.31"
 MAX_LOG_CHARS = 256_000
 MAX_ERROR_CHARS = 8_000
 
@@ -77,9 +90,6 @@ EKS_TLS_TEARDOWN_FIELDS = {
     "eks_ingress_tls_cert_arn": None,
     "eks_ingress_tls_patch_attempted_at": None,
 }
-_CREDENTIAL_KEYS = ("aws_access_key_id", "aws_secret_access_key", "aws_session_token")
-
-_LIVE_DB_STATUSES_FOR_CONFIG = ['PENDING', 'PROVISIONING', 'ACTIVE', 'ERROR']
 
 
 def _capped_logs(*parts) -> str:
@@ -91,10 +101,10 @@ def _capped_error(*parts) -> str:
     return "\n".join(piece for piece in pieces if piece)
 
 
-class TerraformWorker:
-    @staticmethod
-    def _generate_unique_suffix(infra_id: str) -> str:
-        return naming.unique_suffix(infra_id)
+class TerraformWorker(
+    TerraformSupportMixin,
+    TerraformConfigMixin,
+):
     
     IAM_PROPAGATION_RETRY_DELAYS = (5, 10, 15, 20, 30)
 
@@ -181,15 +191,6 @@ class TerraformWorker:
         
         return bucket, table
     
-    @staticmethod
-    def _plugin_cache_dir() -> Path:
-        cache = Path(os.environ.get(
-            "LAUNCHPAD_TF_PLUGIN_CACHE_DIR",
-            Path.home() / ".cache" / "launchpad" / "tf-plugin-cache",
-        ))
-        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
-        cache.chmod(0o700)
-        return cache
 
     @staticmethod
     def _exec_tf(cmd: list, env_vars: dict, credentials: dict, infra_id: str, region: str, account_id: str,
@@ -287,342 +288,9 @@ class TerraformWorker:
             import shutil
             shutil.rmtree(work_dir, ignore_errors=True)
 
-    @staticmethod
-    def _tf_result(success: bool, logs: list, credentials: dict, *,
-                   error: str | None = None, output: str | None = None) -> dict:
-        secrets = [credentials.get(k, "") for k in _CREDENTIAL_KEYS]
-        result = {
-            "success": success,
-            "transient": TerraformWorker._is_transient_error(error or ""),
-            "logs": redact_provisioning_text("\n".join(logs), secrets=secrets).text,
-        }
-        if error is not None:
-            result["error"] = redact_provisioning_text(error, secrets=secrets).text
-        if output is not None:
-            result["output"] = output
-        return result
     
-    @staticmethod
-    def _ensure_app_security_group(credentials: dict, region: str, vpc_id: str, infra_id: str) -> str:
-        ec2 = boto3.client(
-            "ec2", region_name=region,
-            aws_access_key_id=credentials.get("aws_access_key_id"),
-            aws_secret_access_key=credentials.get("aws_secret_access_key"),
-            aws_session_token=credentials.get("aws_session_token"),
-        )
-        return get_or_create_app_security_group(ec2, infra_id, vpc_id)
 
-    @staticmethod
-    def _db_module_blocks(infra_id: str, env_name: str, app_sg_id: str, skip_final_snapshot: bool = False) -> str:
-        live_dbs = TerraformWorker._live_dbs_for_infra(infra_id)
-        skip_final_snapshot_hcl = "true" if skip_final_snapshot else "false"
 
-        blocks = []
-        for db in live_dbs:
-            validate_database_name(db.name)
-            mod = db.module_name()
-
-            if db.engine in ("postgres", "mysql"):
-                blocks.append(f"""
-module "{mod}" {{
-  source                    = "./modules/rds"
-  environment                = "{env_name}"
-  engine                     = "{db.engine}"
-  engine_version              = "{db.engine_version}"
-  instance_class              = "{db.instance_class}"
-  allocated_storage           = {db.allocated_storage}
-  db_name                     = "{db.name}"
-  vpc_id                      = module.vpc.vpc_id
-  private_subnet_ids          = module.vpc.private_subnet_ids
-  app_security_group_id       = "{app_sg_id}"
-  final_snapshot_identifier   = "{db.final_snapshot_id}"
-  skip_final_snapshot         = {skip_final_snapshot_hcl}
-
-  depends_on = [module.vpc]
-}}
-
-output "{mod}_endpoint" {{ value = module.{mod}.endpoint }}
-output "{mod}_port" {{ value = module.{mod}.port }}
-output "{mod}_secret_arn" {{ value = module.{mod}.secret_arn }}
-""")
-            elif db.engine == "redis":
-                blocks.append(f"""
-module "{mod}" {{
-  source                    = "./modules/elasticache"
-  environment                = "{env_name}"
-  engine_version              = "{db.engine_version}"
-  node_type                   = "{db.instance_class}"
-  db_name                     = "{db.name}"
-  vpc_id                      = module.vpc.vpc_id
-  private_subnet_ids          = module.vpc.private_subnet_ids
-  app_security_group_id       = "{app_sg_id}"
-
-  depends_on = [module.vpc]
-}}
-
-output "{mod}_endpoint" {{ value = module.{mod}.endpoint }}
-output "{mod}_port" {{ value = module.{mod}.port }}
-output "{mod}_secret_arn" {{ value = module.{mod}.secret_arn }}
-""")
-            elif db.engine == "docdb":
-                blocks.append(f"""
-module "{mod}" {{
-  source                    = "./modules/docdb"
-  environment                = "{env_name}"
-  engine_version              = "{db.engine_version}"
-  instance_class              = "{db.instance_class}"
-  allocated_storage           = {db.allocated_storage}
-  db_name                     = "{db.name}"
-  vpc_id                      = module.vpc.vpc_id
-  private_subnet_ids          = module.vpc.private_subnet_ids
-  app_security_group_id       = "{app_sg_id}"
-  final_snapshot_identifier   = "{db.final_snapshot_id}"
-  skip_final_snapshot         = {skip_final_snapshot_hcl}
-
-  depends_on = [module.vpc]
-}}
-
-output "{mod}_endpoint" {{ value = module.{mod}.endpoint }}
-output "{mod}_port" {{ value = module.{mod}.port }}
-output "{mod}_secret_arn" {{ value = module.{mod}.secret_arn }}
-""")
-        return "\n".join(blocks)
-
-    @staticmethod
-    def _live_dbs_for_infra(infra_id: str):
-        try:
-            uuid.UUID(str(infra_id))
-        except (ValueError, AttributeError, TypeError):
-            return Database.objects.none()
-        return Database.objects.filter(
-            environment__infrastructure_id=infra_id,
-            status__in=_LIVE_DB_STATUSES_FOR_CONFIG,
-        )
-
-    @staticmethod
-    def _db_secret_arn_refs(infra_id: str) -> str:
-        refs = [f"module.{db.module_name()}.secret_arn" for db in TerraformWorker._live_dbs_for_infra(infra_id)]
-        return "[" + ", ".join(refs) + "]"
-
-    @staticmethod
-    def _generate_config(vars: dict, infra_id: str, bucket: str, table: str, region: str,
-                         compute_type: str, account_id: str) -> str:
-        if compute_type == ComputeType.EKS:
-            return TerraformWorker._generate_config_eks(vars, infra_id, bucket, table, region, account_id)
-        return TerraformWorker._generate_config_ecs(vars, infra_id, bucket, table, region, account_id)
-
-    @staticmethod
-    def _validate_certificate_arn(cert_arn: str, region: str, account_id: str | None) -> None:
-        if not account_id or not re.fullmatch(r"\d{12}", str(account_id)):
-            raise ValueError(f"certificate_arn requires a 12-digit account_id, got {account_id!r}")
-        pattern = rf"arn:aws:acm:{re.escape(region)}:{re.escape(str(account_id))}:certificate/[0-9a-fA-F-]{{36}}"
-        if not re.fullmatch(pattern, str(cert_arn)):
-            raise ValueError(
-                f"certificate_arn {cert_arn!r} is not a valid ACM certificate ARN for "
-                f"region {region!r} account {account_id!r}"
-            )
-
-    @staticmethod
-    def _generate_config_ecs(vars: dict, infra_id: str, bucket: str, table: str, region: str,
-                             account_id: str | None = None) -> str:
-        env_name = naming.environment_name(infra_id)
-        db_blocks = TerraformWorker._db_module_blocks(
-            infra_id, env_name, vars.get("db_app_sg_id", ""), skip_final_snapshot=bool(vars.get("skip_final_snapshot", False)),
-        )
-        db_secret_arns = TerraformWorker._db_secret_arn_refs(infra_id)
-
-        alb_extra_vars = ""
-        https_output = ""
-        certificate_arn = vars.get("certificate_arn")
-        if vars.get("enable_https") and certificate_arn:
-            TerraformWorker._validate_certificate_arn(certificate_arn, region, account_id)
-            alb_extra_vars = f'\n  enable_https           = true\n  certificate_arn        = "{certificate_arn}"'
-            https_output = '\noutput "https_listener_arn" { value = module.alb.https_listener_arn }'
-
-        return f"""
-terraform {{
-  backend "s3" {{
-    bucket         = "{bucket}"
-    key            = "infra/{infra_id}/terraform.tfstate"
-    region         = "{region}"
-    dynamodb_table = "{table}"
-    encrypt        = true
-  }}
-  required_providers {{
-    aws = {{
-      source  = "hashicorp/aws"
-      version = ">=5.13,<6.0"
-    }}
-    random = {{
-      source  = "hashicorp/random"
-      version = ">=3.6,<4.0"
-    }}
-  }}
-}}
-
-provider "aws" {{
-  region = {json.dumps(str(vars.get('aws_region', 'us-west-2')))}
-  
-  default_tags {{
-    tags = {{
-      Environment        = "{env_name}"
-      InfraID            = "{infra_id}"
-      "{TAG_INFRA_KEY}"  = "{infra_id}"
-      ManagedBy          = "launchpad"
-      Owner              = "{vars.get('owner', 'unknown')}"
-    }}
-  }}
-}}
-
-module "vpc" {{
-  source      = "./modules/vpc"
-  environment = "{env_name}"
-  vpc_cidr    = "{vars.get('vpc_cidr', '10.0.0.0/16')}"
-}}
-
-module "iam" {{
-  source          = "./modules/iam"
-  environment     = "{env_name}"
-  db_secret_arns  = {db_secret_arns}
-}}
-
-module "ecs" {{
-  source             = "./modules/ecs"
-  environment        = "{env_name}"
-  vpc_id             = module.vpc.vpc_id
-  private_subnet_ids = module.vpc.private_subnet_ids
-  
-  depends_on = [module.vpc]
-}}
-
-module "alb" {{
-  source                 = "./modules/alb"
-  environment            = "{env_name}"
-  vpc_id                 = module.vpc.vpc_id
-  public_subnet_ids      = module.vpc.public_subnet_ids
-  alb_security_group_id  = module.vpc.alb_security_group_id{alb_extra_vars}
-  
-  depends_on = [module.vpc]
-}}
-
-module "ecr" {{
-  source      = "./modules/ecr"
-  environment = "{env_name}"
-}}
-
-output "vpc_id" {{ value = module.vpc.vpc_id }}
-output "cluster_arn" {{ value = module.ecs.cluster_arn }}
-output "alb_arn" {{ value = module.alb.alb_arn }}
-output "alb_dns" {{ value = module.alb.alb_dns }}
-output "target_group_arn" {{ value = module.alb.target_group_arn }}
-output "ecr_repository_url" {{ value = module.ecr.repository_url }}
-output "ecs_task_execution_role_arn" {{ value = module.iam.ecs_task_execution_role_arn }}
-output "alb_security_group_id" {{ value = module.vpc.alb_security_group_id }}{https_output}
-{db_blocks}"""
-
-    @staticmethod
-    def _generate_config_eks(vars: dict, infra_id: str, bucket: str, table: str, region: str,
-                             account_id: str) -> str:
-        env_name = naming.environment_name(infra_id)
-
-        if not re.fullmatch(r"\d{12}", str(account_id)):
-            raise ValueError(f"account_id must be a 12-digit AWS account id, got {account_id!r}")
-
-        cluster_version = str(vars.get("cluster_version", DEFAULT_EKS_CLUSTER_VERSION))
-        if cluster_version not in EKS_SUPPORTED_CLUSTER_VERSIONS:
-            raise ValueError(
-                f"Unsupported EKS cluster_version {cluster_version!r}; "
-                f"allowed: {sorted(EKS_SUPPORTED_CLUSTER_VERSIONS)}"
-            )
-        validate_eks_public_access_cidrs(settings.EKS_PUBLIC_ACCESS_CIDRS)
-        public_access_cidrs = list(settings.EKS_PUBLIC_ACCESS_CIDRS)
-        provisioner_role_arn = f"arn:aws:iam::{account_id}:role/LaunchpadDeploymentRole"
-
-        return f"""
-terraform {{
-  backend "s3" {{
-    bucket         = "{bucket}"
-    key            = "infra/{infra_id}/terraform.tfstate"
-    region         = "{region}"
-    dynamodb_table = "{table}"
-    encrypt        = true
-  }}
-  required_providers {{
-    aws = {{
-      source  = "hashicorp/aws"
-      version = ">= 5.79"
-    }}
-  }}
-}}
-
-provider "aws" {{
-  region = {json.dumps(str(vars.get('aws_region', 'us-west-2')))}
-
-  default_tags {{
-    tags = {{
-      Environment        = "{env_name}"
-      InfraID            = "{infra_id}"
-      "{TAG_INFRA_KEY}"  = "{infra_id}"
-      ManagedBy          = "launchpad"
-      Owner              = "{vars.get('owner', 'unknown')}"
-    }}
-  }}
-}}
-
-module "vpc" {{
-  source                 = "./modules/vpc"
-  environment            = "{env_name}"
-  vpc_cidr               = {json.dumps(str(vars.get('vpc_cidr', '10.0.0.0/16')))}
-  enable_elb_subnet_tags = true
-}}
-
-module "iam" {{
-  source      = "./modules/iam"
-  environment = "{env_name}"
-}}
-
-module "eks" {{
-  source               = "./modules/eks"
-  environment          = "{env_name}"
-  cluster_name         = "{env_name}"
-  cluster_version      = "{cluster_version}"
-  subnet_ids           = module.vpc.private_subnet_ids
-  public_access_cidrs  = {json.dumps(public_access_cidrs)}
-  provisioner_role_arn = "{provisioner_role_arn}"
-
-  depends_on = [module.vpc]
-}}
-
-module "ecr" {{
-  source      = "./modules/ecr"
-  environment = "{env_name}"
-}}
-
-output "vpc_id" {{ value = module.vpc.vpc_id }}
-output "cluster_arn" {{ value = module.eks.cluster_arn }}
-output "cluster_name" {{ value = module.eks.cluster_name }}
-output "cluster_endpoint" {{ value = module.eks.cluster_endpoint }}
-output "ecr_repository_url" {{ value = module.ecr.repository_url }}
-"""
-
-    @staticmethod
-    def _is_transient_error(error: str) -> bool:
-        transient_patterns = [
-            "RequestLimitExceeded",
-            "Throttling",
-            "ServiceUnavailable",
-            "InternalError",
-            "connection",
-            "timeout",
-            "timed out",
-            "TooManyRequests",
-            "ResourceInUseException",
-            "state lock",
-            "conditionalcheckfailedexception",
-            "provisionedthroughputexceededexception",
-            "requesterror: send request failed",
-        ]
-        return any(pattern.lower() in error.lower() for pattern in transient_patterns)
     
     @staticmethod
     def _mock_provision(infra_id: str, infra: Infrastructure):
@@ -869,38 +537,6 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
                 status="ERROR", logs=combined_logs, error_message=error_message,
             )
     
-    @staticmethod
-    def _reconcile_databases(env: Environment, outputs: dict) -> list:
-        payload = []
-        for db in Database.objects.select_for_update().filter(environment=env).exclude(status='DELETED'):
-            if db.status == 'DELETING':
-                db.status = 'DELETED'
-                db.host = None
-                db.port = None
-                db.save(update_fields=['status', 'host', 'port', 'updated_at'])
-                continue
-
-            mod = db.module_name()
-            endpoint = outputs.get(f"{mod}_endpoint", {}).get("value")
-            if endpoint:
-                db.host = endpoint
-                port = outputs.get(f"{mod}_port", {}).get("value")
-                db.port = int(port) if port is not None else db.port
-                db.secret_arn = outputs.get(f"{mod}_secret_arn", {}).get("value")
-                db.status = 'ACTIVE'
-                db.error_message = None
-                db.save(update_fields=['host', 'port', 'secret_arn', 'status', 'error_message', 'updated_at'])
-            elif db.status not in ('ACTIVE',):
-                db.status = 'ERROR'
-                db.error_message = 'Apply succeeded but produced no output for this database'
-                db.save(update_fields=['status', 'error_message', 'updated_at'])
-
-            payload.append({
-                'id': str(db.id), 'name': db.name, 'engine': db.engine,
-                'host': db.host, 'port': db.port, 'secret_arn': db.secret_arn,
-                'status': db.status,
-            })
-        return payload
 
     @staticmethod
     def _fetch_outputs_with_retry(tf_vars, credentials, infra_id, region, account_id, compute_type):

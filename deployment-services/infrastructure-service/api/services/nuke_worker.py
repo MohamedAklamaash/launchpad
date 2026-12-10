@@ -1,9 +1,6 @@
-import json
 import logging
-import re
-import time
+import time  # noqa: F401
 from typing import ClassVar
-from urllib.parse import quote
 
 import boto3
 from api.cloud_providers.aws.authenticate import authenticate_infrastructure
@@ -14,6 +11,29 @@ from api.models.infrastructure import Infrastructure
 from api.models.nuke_run import NukeRun
 from api.services.cfn_onboarding import CFN_STACK_REGION
 from api.services.notification import NotificationService
+from api.services.nuke_deployment_role import (
+    _cfn_console_url,
+    _cfn_last_infra_detail,
+    _manage_deployment_role,
+)
+from api.services.nuke_errors import (
+    PolicyRefreshRequiredForNuke,
+    _raise_if_access_denied,
+)
+from api.services.nuke_leftovers import (
+    _cluster_log_group_names,
+    _codebuild_project_name,
+    _codebuild_role_name,
+    _delete_app_log_groups,
+    _delete_cluster_log_groups,
+    _delete_codebuild_resources,
+    _delete_tagged_task_definitions,
+)
+from api.services.nuke_state_backend import (
+    _manage_state_backend,
+    _own_lock_ids,
+    _state_names,
+)
 from api.services.terraform_worker import TerraformWorker, _capped_error
 from botocore.exceptions import ClientError
 from django.conf import settings
@@ -21,35 +41,32 @@ from django.db import transaction
 from django.utils import timezone
 from shared.aws.app_security_group import app_security_group_name
 from shared.aws.cost_tags import TAG_INFRA_KEY
-from shared.enums.orchestrator import OnboardingMethod
 from shared.mode import is_dev_mode
 from shared.resilience.http_client import ResilientHttpClient
 
 logger = logging.getLogger(__name__)
+
+__all__ = (
+    "NukeWorker",
+    "PolicyRefreshRequiredForNuke",
+    "_NukeContext",
+    "_cfn_console_url",
+    "_cfn_last_infra_detail",
+    "_cleanup_database_snapshots",
+    "_delete_cluster_log_groups",
+    "_delete_tagged_task_definitions",
+    "_is_deleted_tombstone",
+    "_manage_deployment_role",
+    "_manage_state_backend",
+    "_own_state_leftovers",
+    "_run_terraform_teardown",
+    "_tagged_leftovers",
+    "_untagged_leftovers",
+    "_verify_nothing_left",
+)
 audit_logger = logging.getLogger("audit.nuke")
 
-_ACCESS_DENIED_CODES = {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation"}
-_ROLE_NAME = "LaunchpadDeploymentRole"
-_POLICY_NAME = "LaunchpadDeploymentPolicy"
 _SNAPSHOT_NOT_FOUND_CODES = {"DBSnapshotNotFound", "DBSnapshotNotFoundFault", "DBClusterSnapshotNotFoundFault"}
-
-_CFN_NO_UPDATES_MESSAGE = "No updates are to be performed"
-_CFN_UPDATE_TERMINAL_STATUSES = {"UPDATE_COMPLETE", "UPDATE_FAILED", "UPDATE_ROLLBACK_COMPLETE", "UPDATE_ROLLBACK_FAILED"}
-_CFN_POLL_INTERVAL_SECONDS = 5
-_CFN_POLL_MAX_ATTEMPTS = 60
-
-
-class PolicyRefreshRequiredForNuke(RuntimeError):
-    pass
-
-
-def _raise_if_access_denied(error: ClientError):
-    code = error.response.get("Error", {}).get("Code", "")
-    if code in _ACCESS_DENIED_CODES:
-        raise PolicyRefreshRequiredForNuke(
-            f"AWS denied {error.response.get('Error', {}).get('Message', code)} — "
-            "re-run the Refresh policy script for this infrastructure and retry."
-        ) from error
 
 
 def _park_environment_error(infra_id: str, message: str) -> None:
@@ -328,14 +345,6 @@ def _run_terraform_teardown(ctx: _NukeContext) -> dict:
     return {"status": "DESTROYED"}
 
 
-def _codebuild_project_name(infra_id: str) -> str:
-    return re.sub(r'[^a-zA-Z0-9\-_]', '', f"launchpad-build-{infra_id}")
-
-
-def _codebuild_role_name(infra_id: str) -> str:
-    return f"launchpad-codebuild-role-{infra_id}"
-
-
 def _cleanup_out_of_terraform_leftovers(ctx: _NukeContext) -> dict:
     if ctx.mock:
         return {"mock": True}
@@ -348,118 +357,6 @@ def _cleanup_out_of_terraform_leftovers(ctx: _NukeContext) -> dict:
     detail["database_snapshots"] = _cleanup_database_snapshots(ctx)
     detail["task_definitions"] = _delete_tagged_task_definitions(ctx)
     return detail
-
-
-def _delete_tagged_task_definitions(ctx: _NukeContext) -> list:
-    tagging = ctx.boto_client("resourcegroupstaggingapi")
-    arns = []
-    paginator = tagging.get_paginator("get_resources")
-    for page in paginator.paginate(
-        TagFilters=[{"Key": TAG_INFRA_KEY, "Values": [str(ctx.infra.id)]}],
-        ResourceTypeFilters=["ecs:task-definition"],
-    ):
-        arns.extend(r["ResourceARN"] for r in page.get("ResourceTagMappingList", []))
-    if not arns:
-        return []
-
-    ecs = ctx.boto_client("ecs")
-    for arn in arns:
-        try:
-            ecs.deregister_task_definition(taskDefinition=arn)
-        except ClientError as e:
-            _raise_if_access_denied(e)
-            if e.response.get("Error", {}).get("Code") not in ("ClientException", "InvalidParameterException"):
-                raise
-    for start in range(0, len(arns), 10):
-        ecs.delete_task_definitions(taskDefinitions=arns[start:start + 10])
-    return arns
-
-
-_EKS_CONTAINER_INSIGHTS_GROUPS = ("application", "dataplane", "host", "performance")
-
-
-def _cluster_log_group_names(ctx: _NukeContext) -> list:
-    env = ctx.infra.environments.first()
-    cluster_arn = getattr(env, "cluster_arn", None) or ""
-    name = cluster_arn.rsplit("/", 1)[-1]
-    if not name:
-        return []
-    return [
-        f"/aws/eks/{name}/cluster",
-        f"/aws/ecs/containerinsights/{name}/performance",
-        *(f"/aws/containerinsights/{name}/{kind}" for kind in _EKS_CONTAINER_INSIGHTS_GROUPS),
-    ]
-
-
-def _delete_cluster_log_groups(ctx: _NukeContext) -> list:
-    logs = ctx.boto_client("logs")
-    deleted = []
-    for name in _cluster_log_group_names(ctx):
-        try:
-            logs.delete_log_group(logGroupName=name)
-            deleted.append(name)
-        except ClientError as e:
-            _raise_if_access_denied(e)
-            if e.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
-                raise
-    return deleted
-
-
-def _delete_codebuild_resources(ctx: _NukeContext, infra_id: str) -> dict:
-    project_name = _codebuild_project_name(infra_id)
-    role_name = _codebuild_role_name(infra_id)
-    result = {"project": project_name, "role": role_name}
-
-    codebuild = ctx.boto_client("codebuild")
-    try:
-        codebuild.delete_project(name=project_name)
-        result["project_deleted"] = True
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        code = e.response.get("Error", {}).get("Code", "")
-        result["project_deleted"] = code in ("ResourceNotFoundException",)
-        if not result["project_deleted"]:
-            raise
-
-    logs = ctx.boto_client("logs")
-    log_group = f"/aws/codebuild/{project_name}"
-    try:
-        logs.delete_log_group(logGroupName=log_group)
-        result["log_group_deleted"] = True
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        code = e.response.get("Error", {}).get("Code", "")
-        result["log_group_deleted"] = code in ("ResourceNotFoundException",)
-        if not result["log_group_deleted"]:
-            raise
-
-    iam = ctx.boto_client("iam")
-    result["role_deleted"] = _delete_codebuild_role(iam, role_name)
-    return result
-
-
-def _delete_codebuild_role(iam, role_name: str) -> bool:
-    try:
-        attached = iam.list_attached_role_policies(RoleName=role_name)["AttachedPolicies"]
-        inline = iam.list_role_policies(RoleName=role_name)["PolicyNames"]
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        if e.response.get("Error", {}).get("Code") == "NoSuchEntity":
-            return True
-        raise
-
-    expected = {
-        "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser",
-        "arn:aws:iam::aws:policy/CloudWatchLogsFullAccess",
-    }
-    actual = {p["PolicyArn"] for p in attached}
-    if inline or not actual.issubset(expected):
-        return False
-
-    for policy in attached:
-        iam.detach_role_policy(RoleName=role_name, PolicyArn=policy["PolicyArn"])
-    iam.delete_role(RoleName=role_name)
-    return True
 
 
 def _delete_app_security_group(ctx: _NukeContext, infra_id: str) -> dict:
@@ -484,288 +381,6 @@ def _delete_app_security_group(ctx: _NukeContext, infra_id: str) -> dict:
         if code == "InvalidGroup.NotFound":
             return {"name": sg_name, "deleted": False, "reason": "not found"}
         raise
-
-
-def _delete_app_log_groups(ctx: _NukeContext) -> list:
-    apps_detail = (ctx.run.step("apps") or {}).get("detail") or {}
-    names = apps_detail.get("log_groups") or []
-    if not names:
-        return []
-    logs = ctx.boto_client("logs")
-    deleted = []
-    for name in names:
-        try:
-            logs.delete_log_group(logGroupName=name)
-            deleted.append(name)
-        except ClientError as e:
-            _raise_if_access_denied(e)
-            if e.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
-                raise
-    return deleted
-
-
-def _other_infras_same_account(infra: Infrastructure):
-    return list(Infrastructure.objects.filter(code=infra.code).exclude(id=infra.id))
-
-
-def _manage_state_backend(ctx: _NukeContext) -> dict:
-    if ctx.mock:
-        return {"mock": True}
-
-    others = _other_infras_same_account(ctx.infra)
-    if others:
-        return {
-            "action": "kept",
-            "reason": f"shared with {len(others)} other infrastructure(s) in this AWS account",
-            "own_state": _delete_own_state(ctx),
-        }
-    return _delete_state_backend(ctx)
-
-
-def _state_names(ctx: _NukeContext) -> tuple[str, str, str]:
-    bucket = f"launchpad-tf-state-{ctx.account_id}-{ctx.region}"
-    table = f"launchpad-tf-locks-{ctx.account_id}-{ctx.region}"
-    return bucket, table, f"infra/{ctx.infra.id}/"
-
-
-def _own_lock_ids(bucket: str, prefix: str) -> list:
-    state_path = f"{bucket}/{prefix}terraform.tfstate"
-    return [state_path, f"{state_path}-md5"]
-
-
-def _delete_own_state(ctx: _NukeContext) -> dict:
-    bucket, table, prefix = _state_names(ctx)
-    s3 = ctx.boto_client("s3")
-    try:
-        versions_deleted = _empty_bucket(s3, bucket, prefix=prefix)
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        raise
-
-    dynamodb = ctx.boto_client("dynamodb")
-    for lock_id in _own_lock_ids(bucket, prefix):
-        try:
-            dynamodb.delete_item(TableName=table, Key={"LockID": {"S": lock_id}})
-        except ClientError as e:
-            _raise_if_access_denied(e)
-            if e.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
-                raise
-    return {"state_versions_deleted": versions_deleted, "lock_rows_deleted": True}
-
-
-def _manage_deployment_role(ctx: _NukeContext) -> dict:
-    if ctx.mock:
-        return {"mock": True}
-
-    others = _other_infras_same_account(ctx.infra)
-    if ctx.infra.onboarding_method == OnboardingMethod.CLOUDFORMATION:
-        if others:
-            result = {"action": "kept", "reason": f"shared with {len(others)} other infrastructure(s)"}
-            result.update(_update_cfn_stack_external_ids(ctx))
-            return result
-        return _cfn_last_infra_detail(ctx.infra)
-
-    if others:
-        result = {"action": "kept", "reason": f"shared with {len(others)} other infrastructure(s)"}
-        result.update(_remove_external_id_from_trust(ctx, ctx.infra, str(ctx.infra.id)))
-        return result
-    return _delete_deployment_role_and_policy(ctx)
-
-
-def _cfn_console_url(infra: Infrastructure) -> str:
-    if infra.cfn_stack_name:
-        return (
-            f"https://{CFN_STACK_REGION}.console.aws.amazon.com/cloudformation/home"
-            f"?region={CFN_STACK_REGION}#/stacks/stackinfo?stackId={quote(infra.cfn_stack_name, safe='')}"
-        )
-    return f"https://console.aws.amazon.com/iamv2/home#/roles/details/{_ROLE_NAME}"
-
-
-def _cfn_last_infra_detail(infra: Infrastructure) -> dict:
-    return {"action": "customer_delete_required", "console_url": _cfn_console_url(infra)}
-
-
-def _current_cfn_stack_parameters(cfn, stack_name: str) -> list:
-    stacks = cfn.describe_stacks(StackName=stack_name)["Stacks"]
-    if not stacks:
-        raise RuntimeError(f"CFN stack {stack_name} not found")
-    return stacks[0].get("Parameters", [])
-
-
-def _poll_cfn_stack_to_terminal(cfn, stack_name: str) -> str:
-    for _ in range(_CFN_POLL_MAX_ATTEMPTS):
-        stacks = cfn.describe_stacks(StackName=stack_name)["Stacks"]
-        if not stacks:
-            raise RuntimeError(f"CFN stack {stack_name} disappeared while polling")
-        status = stacks[0]["StackStatus"]
-        if status in _CFN_UPDATE_TERMINAL_STATUSES:
-            return status
-        time.sleep(_CFN_POLL_INTERVAL_SECONDS)
-    raise RuntimeError(f"CFN stack {stack_name} did not reach a terminal status after {_CFN_POLL_MAX_ATTEMPTS} polls")
-
-
-def _update_cfn_stack_external_ids(ctx: _NukeContext) -> dict:
-    infra = ctx.infra
-    stack_name = infra.cfn_stack_name
-    if not stack_name:
-        raise RuntimeError(f"infrastructure {infra.id} has no cfn_stack_name; cannot update the shared stack")
-
-    cfn = ctx.cfn_client()
-    current_params = _current_cfn_stack_parameters(cfn, stack_name)
-
-    external_ids = []
-    other_params = []
-    for param in current_params:
-        key = param.get("ParameterKey")
-        if key == "ExternalIds":
-            raw = param.get("ParameterValue", "")
-            external_ids = [v for v in raw.split(",") if v]
-        else:
-            other_params.append({"ParameterKey": key, "UsePreviousValue": True})
-
-    remaining = [eid for eid in external_ids if eid != str(infra.id)]
-    if not remaining:
-        raise RuntimeError(
-            f"removing {infra.id} from stack {stack_name} would leave ExternalIds empty"
-        )
-
-    try:
-        cfn.update_stack(
-            StackName=stack_name,
-            UsePreviousTemplate=True,
-            Parameters=[
-                {"ParameterKey": "ExternalIds", "ParameterValue": ",".join(remaining)},
-                *other_params,
-            ],
-            Capabilities=["CAPABILITY_NAMED_IAM"],
-        )
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        message = e.response.get("Error", {}).get("Message", "")
-        if _CFN_NO_UPDATES_MESSAGE in message:
-            return {"stack_updated": False, "reason": "no updates to be performed"}
-        raise
-
-    status = _poll_cfn_stack_to_terminal(cfn, stack_name)
-    if status != "UPDATE_COMPLETE":
-        raise RuntimeError(f"CFN stack {stack_name} update ended in {status}")
-    return {"stack_updated": True}
-
-
-def _remove_external_id_from_trust(ctx: _NukeContext, infra: Infrastructure, external_id: str) -> dict:
-    iam = ctx.boto_client("iam")
-    try:
-        role = iam.get_role(RoleName=_ROLE_NAME)["Role"]
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        if e.response.get("Error", {}).get("Code") == "NoSuchEntity":
-            return {"trust_updated": False, "reason": "role not found"}
-        raise
-
-    doc = role["AssumeRolePolicyDocument"]
-    changed = False
-    for statement in doc.get("Statement", []):
-        condition = statement.get("Condition", {}).get("StringEquals", {})
-        external_ids = condition.get("sts:ExternalId")
-        if isinstance(external_ids, list) and external_id in external_ids:
-            external_ids.remove(external_id)
-            changed = True
-        elif external_ids == external_id:
-            condition["sts:ExternalId"] = []
-            changed = True
-
-    if not changed:
-        return {"trust_updated": False, "reason": "external id not present"}
-    iam.update_assume_role_policy(RoleName=_ROLE_NAME, PolicyDocument=json.dumps(doc))
-    return {"trust_updated": True}
-
-
-def _delete_deployment_role_and_policy(ctx: _NukeContext) -> dict:
-    iam = ctx.boto_client("iam")
-    try:
-        attached = iam.list_attached_role_policies(RoleName=_ROLE_NAME)["AttachedPolicies"]
-        inline = iam.list_role_policies(RoleName=_ROLE_NAME)["PolicyNames"]
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        if e.response.get("Error", {}).get("Code") == "NoSuchEntity":
-            return {"action": "deleted", "reason": "role already absent"}
-        raise
-
-    unexpected = inline or any(_POLICY_NAME not in p["PolicyArn"] for p in attached)
-    if unexpected:
-        return {
-            "action": "kept",
-            "reason": "role has unexpected attached/inline policies beyond LaunchpadDeploymentPolicy — not removed",
-        }
-
-    for policy in attached:
-        policy_arn = policy["PolicyArn"]
-        iam.detach_role_policy(RoleName=_ROLE_NAME, PolicyArn=policy_arn)
-        _delete_managed_policy(iam, policy_arn)
-
-    iam.delete_role(RoleName=_ROLE_NAME)
-    return {"action": "deleted"}
-
-
-def _delete_managed_policy(iam, policy_arn: str) -> None:
-    versions = iam.list_policy_versions(PolicyArn=policy_arn)["Versions"]
-    for version in versions:
-        if not version["IsDefaultVersion"]:
-            iam.delete_policy_version(PolicyArn=policy_arn, VersionId=version["VersionId"])
-    iam.delete_policy(PolicyArn=policy_arn)
-
-
-def _delete_state_backend(ctx: _NukeContext) -> dict:
-    bucket = f"launchpad-tf-state-{ctx.account_id}-{ctx.region}"
-    table = f"launchpad-tf-locks-{ctx.account_id}-{ctx.region}"
-    result = {"bucket": bucket, "table": table}
-
-    s3 = ctx.boto_client("s3")
-    try:
-        _empty_bucket(s3, bucket)
-        s3.delete_bucket(Bucket=bucket)
-        result["bucket_deleted"] = True
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        code = e.response.get("Error", {}).get("Code", "")
-        result["bucket_deleted"] = code in ("NoSuchBucket", "404")
-        if not result["bucket_deleted"]:
-            raise
-
-    dynamodb = ctx.boto_client("dynamodb")
-    try:
-        dynamodb.delete_table(TableName=table)
-        result["table_deleted"] = True
-    except ClientError as e:
-        _raise_if_access_denied(e)
-        code = e.response.get("Error", {}).get("Code", "")
-        result["table_deleted"] = code == "ResourceNotFoundException"
-        if not result["table_deleted"]:
-            raise
-
-    return result
-
-
-def _empty_bucket(s3, bucket: str, prefix: str = "") -> int:
-    try:
-        s3.head_bucket(Bucket=bucket)
-    except ClientError as e:
-        code = e.response.get("Error", {}).get("Code", "")
-        if code in ("404", "NoSuchBucket"):
-            return 0
-        raise
-
-    deleted = 0
-    paginator = s3.get_paginator("list_object_versions")
-    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
-        to_delete = [
-            {"Key": v["Key"], "VersionId": v["VersionId"]}
-            for v in page.get("Versions", []) + page.get("DeleteMarkers", [])
-        ]
-        if to_delete:
-            s3.delete_objects(Bucket=bucket, Delete={"Objects": to_delete})
-            deleted += len(to_delete)
-    return deleted
 
 
 def _verify_nothing_left(ctx: _NukeContext) -> dict:
