@@ -62,11 +62,13 @@ def test_azure_compute_actions_stay_with_their_compute_type():
 ])
 def test_changing_a_released_grant_without_a_bump_fails(tmp_path, monkeypatch, provider, old, new):
     fake_root = tmp_path / "cloud_providers"
-    shutil.copytree(cloud_policy_generate.HERE / provider, fake_root / provider)
+    for name in cloud_policy_generate.PROVIDERS:
+        shutil.copytree(cloud_policy_generate.HERE / name, fake_root / name)
     policy = fake_root / provider / "policy.json"
     policy.write_text(policy.read_text().replace(old, new))
     monkeypatch.setattr(cloud_policy_generate, "HERE", fake_root)
     monkeypatch.setattr(cloud_policy_generate, "PROVIDERS", (provider,))
+    monkeypatch.setattr(cloud_policy_generate, "targets", list)
 
     assert cloud_policy_generate.run(write=False) == 1
     assert cloud_policy_generate.run(write=True) == 1
