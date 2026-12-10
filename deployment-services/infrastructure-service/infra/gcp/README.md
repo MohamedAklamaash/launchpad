@@ -30,10 +30,30 @@ never a UUID prefix (see the UUIDv7 rule in `CLAUDE.md`).
 and the deployer cannot create accounts or set project IAM. No module creates firewall rules
 (`compute.networkAdmin` cannot).
 
+## How the worker runs it
+
+`TerraformWorker.provision` / `destroy` hand any provider with a `terraform_layout` to
+`api/services/layout_provisioner.py`, which only talks to the adapter ports:
+`provisioning_credentials` (Terraform provider env vars), `ensure_state_backend`, and
+`render_terraform` (`api/cloud_providers/terraform_layout.py` + `{gcp,azure}/terraform.py`).
+The rendered roots for every compute type are committed under `examples/` and pinned by
+`api/tests/test_terraform_layout.py`; regenerate with
+`python -m api.cloud_providers.terraform_examples --write` from `infrastructure-service/`.
+
+It is **off** unless `REAL_PROVISIONING_PROVIDERS` lists the provider, and unreachable today
+anyway: Preview providers refuse onboarding outside demo deployments, and demo
+infrastructures take the simulation path. Differences from AWS, on purpose:
+- a failed apply is **not** auto-destroyed (the message says resources stay in the account);
+- no nuke parity (F10 defers it); Cloud SQL keeps `deletion_protection = true`, so destroying
+  an infrastructure that still has a Cloud SQL database fails until that is lifted.
+
 ## What real validation needs
 
 1. A GCP project with billing, and a credential. GCP onboarding today returns identity only
-   (no key; WIF is the roadmap), so the worker has nothing to run Terraform as.
+   (no key; WIF is the roadmap), so `GcpAdapter.provisioning_credentials` refuses with that
+   message and the worker never runs Terraform. `ensure_state_backend` is not implemented for
+   GCP either (base-class refusal); the GCS bucket name is fixed (`lp-tfstate-<hash of the
+   project id>`) and its bootstrap must check the bucket belongs to the customer's project.
 2. Grants missing from `api/cloud_providers/gcp/policy.json` v1:
    - Secret Manager (`roles/secretmanager.admin`): `cloud_sql` and `memorystore` write their
      connection secret there. v1 deliberately grants no Secret Manager.

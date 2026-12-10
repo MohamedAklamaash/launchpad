@@ -25,6 +25,23 @@ Same vocabulary as `../gcp/README.md`:
 principal to. Every module reads it with a data source and never creates a resource group:
 the principal cannot. Nothing is created at subscription level.
 
+## How the worker runs it
+
+`TerraformWorker.provision` / `destroy` hand any provider with a `terraform_layout` to
+`api/services/layout_provisioner.py`, which only talks to the adapter ports:
+`provisioning_credentials` (Terraform provider env vars), `ensure_state_backend`, and
+`render_terraform` (`api/cloud_providers/terraform_layout.py` + `{gcp,azure}/terraform.py`).
+The rendered roots for every compute type are committed under `examples/` and pinned by
+`api/tests/test_terraform_layout.py`; regenerate with
+`python -m api.cloud_providers.terraform_examples --write` from `infrastructure-service/`.
+
+It is **off** unless `REAL_PROVISIONING_PROVIDERS` lists the provider, and unreachable today
+anyway: Preview providers refuse onboarding outside demo deployments, and demo
+infrastructures take the simulation path. Differences from AWS, on purpose:
+- a failed apply is **not** auto-destroyed (the message says resources stay in the account);
+- no nuke parity (F10 defers it); Cloud SQL keeps `deletion_protection = true`, so destroying
+  an infrastructure that still has a Cloud SQL database fails until that is lifted.
+
 ## What real validation needs
 
 1. An Azure subscription and a run of the onboarding script (it creates the resource group,
@@ -36,7 +53,11 @@ the principal cannot. Nothing is created at subscription level.
      workload identity, and the AKS cluster identity needs Network Contributor on the
      resource group to bind the `aks` ingress static IP. v1 has no Authorization action, by
      design; the alternative is the script making those two assignments itself.
-   - A Terraform state backend (storage account + blob container in the resource group).
+   - A Terraform state backend. `api/cloud_providers/azure/state_backend.py` creates it with
+     idempotent ARM PUTs (storage account `lptf<hash>` with shared keys and public blob access
+     off, then container `tfstate`), which needs `Microsoft.Storage/storageAccounts/*`; the
+     azurerm backend then authenticates with Entra ID (`use_azuread_auth`), which needs
+     *Storage Blob Data Contributor* on that account.
    Each is a `version` bump and a `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` bump.
 3. Unconfirmed (needs a real run): whether AKS creates its node resource group with an
    RG-scoped principal, and the Container Apps subnet size (the module uses a /23).
