@@ -4,24 +4,24 @@ import { cn } from '@/lib/utils';
 
 export function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={id} className="mt-12 first:mt-0 scroll-mt-20">
-      <h2 id={id} className="group text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+    <section aria-labelledby={id} className="mt-14 first:mt-0 scroll-mt-20">
+      <h2 id={id} className="group text-2xl font-semibold text-foreground">
         <a href={`#${id}`} className="no-underline">
           {title}
           <span aria-hidden="true" className="ml-2 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">#</span>
         </a>
       </h2>
-      <div className="mt-4 space-y-4 text-[0.9375rem] leading-relaxed text-muted-foreground">{children}</div>
+      <div className="mt-4 space-y-4 text-base leading-7 text-muted-foreground [&>ol]:max-w-[70ch] [&>p]:max-w-[70ch] [&>ul]:max-w-[70ch]">{children}</div>
     </section>
   );
 }
 
 export function H3({ id, children }: { id?: string; children: React.ReactNode }) {
-  return <h3 id={id} className="scroll-mt-20 pt-2 text-base font-semibold text-foreground">{children}</h3>;
+  return <h3 id={id} className="scroll-mt-20 pt-3 text-lg font-semibold text-foreground">{children}</h3>;
 }
 
 export function C({ children }: { children: React.ReactNode }) {
-  return <code className="rounded-sm bg-surface-2 px-1 py-0.5 font-mono text-[0.8125rem] text-foreground">{children}</code>;
+  return <code className="rounded-sm border border-border bg-surface-1 px-1 py-px font-mono text-[0.875em] text-foreground">{children}</code>;
 }
 
 export function A({ href, children }: { href: string; children: React.ReactNode }) {
@@ -50,7 +50,7 @@ export function Note({ tone = 'info', title, children }: { tone?: 'info' | 'warn
       role="note"
       aria-label={title}
       className={cn(
-        'flex gap-3 rounded-lg border px-4 py-3 text-sm',
+        'flex max-w-[70ch] gap-3 rounded-lg border px-4 py-3 text-sm leading-6',
         tone === 'warn' ? 'border-warning/40 bg-warning/5' : 'border-border bg-surface-1',
       )}
     >

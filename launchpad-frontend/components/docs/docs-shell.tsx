@@ -7,22 +7,27 @@ import { cn } from '@/lib/utils';
 function NavList({ current }: { current: string }) {
   return (
     <ul className="space-y-0.5 text-sm">
-      {DOCS.map((d) => (
-        <li key={d.href}>
-          <Link
-            href={d.href}
-            aria-current={d.href === current ? 'page' : undefined}
-            className={cn(
-              'block rounded-md px-2.5 py-1.5 transition-colors',
-              d.href === current ? 'bg-surface-2 font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {d.title}
-          </Link>
-        </li>
-      ))}
+      {DOCS.map((d) => {
+        const active = d.href === current;
+        return (
+          <li key={d.href}>
+            <Link
+              href={d.href}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'relative block rounded-md px-3 py-1.5 transition-colors',
+                active
+                  ? "bg-surface-3 font-medium text-foreground before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-brand before:content-['']"
+                  : 'text-muted-foreground hover:bg-surface-3 hover:text-foreground',
+              )}
+            >
+              {d.title}
+            </Link>
+          </li>
+        );
+      })}
       <li className="mt-2 border-t border-border pt-2">
-        <Link href={SECURITY_LINK.href} className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:text-foreground">
+        <Link href={SECURITY_LINK.href} className="flex items-center gap-1 rounded-md px-3 py-1.5 text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground">
           {SECURITY_LINK.title}
           <ArrowUpRight className="size-3.5" aria-hidden="true" />
         </Link>
@@ -70,7 +75,7 @@ export function DocsShell({
   return (
     <div className="landing min-h-dvh bg-background text-foreground">
       <SiteHeader />
-      <div className={cn(container, 'grid gap-8 py-10 sm:py-14 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12')}>
+      <div className={cn(container, 'grid gap-8 py-10 sm:py-14 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-14')}>
         <aside className="lg:sticky lg:top-20 lg:self-start">
           <details className="group rounded-lg border border-border lg:hidden">
             <summary className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-sm font-medium marker:content-none">
@@ -82,18 +87,18 @@ export function DocsShell({
             </nav>
           </details>
           <nav aria-label="Documentation" className="hidden lg:block">
-            <p className="mb-2 px-2.5 font-mono text-xs text-brand">Documentation</p>
+            <p className="eyebrow mb-2 px-3">Documentation</p>
             <NavList current={current} />
           </nav>
         </aside>
         <main id="main" className="min-w-0">
-          <article className="max-w-3xl">
+          <article className="reveal max-w-[46rem]">
             <header>
-              <p className="font-mono text-xs text-brand">{eyebrow}</p>
-              <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-              <div className="mt-4 text-base text-muted-foreground">{lead}</div>
+              <p className="eyebrow">{eyebrow}</p>
+              <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">{title}</h1>
+              <div className="mt-4 max-w-[70ch] text-lg text-muted-foreground">{lead}</div>
             </header>
-            <div className="mt-10">{children}</div>
+            <div className="mt-10 border-t border-border pt-10">{children}</div>
             <Pager current={current} />
           </article>
         </main>

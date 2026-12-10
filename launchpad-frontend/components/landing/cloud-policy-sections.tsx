@@ -1,5 +1,6 @@
 import { PreviewChip, ProviderMark } from '@/components/provider-mark';
 import { computeLabel } from '@/lib/cloud-providers';
+import { adapterFor, PROVIDER_ADAPTERS } from '@/lib/providers';
 import { AZURE_POLICY, GCP_POLICY } from '@/lib/cloud-policy-summary';
 import { LINKS } from '@/lib/landing-content';
 
@@ -39,13 +40,16 @@ function Cannot({ items }: { items: readonly string[] }) {
   );
 }
 
-const h3 = 'flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground';
+const h3 = 'flex items-center gap-2 text-lg font-semibold text-foreground';
+const gcp = adapterFor('gcp');
+const azure = adapterFor('azure');
+const PREVIEW_LABELS = PROVIDER_ADAPTERS.filter((a) => a.previewByDefault).map((a) => a.label).join(' and ');
 const doc = (file: string) => `${LINKS.repo}/blob/main/docs/${file}`;
 
 export function CloudPolicySections() {
   return (
     <section aria-labelledby="other-clouds">
-      <h2 id="other-clouds" className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">Google Cloud and Azure</h2>
+      <h2 id="other-clouds" className="text-xl font-semibold text-foreground sm:text-2xl">{PREVIEW_LABELS}</h2>
       <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
         Both are in Preview: the onboarding scripts are tested with stubbed gcloud and az command-line tools and provisioning is
         simulated; neither has run against a real project or subscription yet, and outside demo deployments neither can be connected. Launchpad stores no credential for Google Cloud and one sealed, one-year client secret for Azure. The lists below are generated from the same policy
@@ -54,7 +58,7 @@ export function CloudPolicySections() {
       <div className="mt-8 grid gap-10 lg:grid-cols-2">
         <article aria-labelledby="gcp-grants" className="min-w-0 space-y-5">
           <h3 id="gcp-grants" className={h3}>
-            <ProviderMark provider="gcp" size={22} /> Google Cloud <PreviewChip />
+            <ProviderMark provider={gcp.id} size={22} /> {gcp.label} {gcp.previewByDefault && <PreviewChip />}
           </h3>
           <p className="text-sm text-muted-foreground">
             The script creates a Launchpad service account in your project and grants it these roles there (policy v{GCP_POLICY.version}). They are project-wide predefined roles, not limited to resources Launchpad creates.
@@ -66,12 +70,12 @@ export function CloudPolicySections() {
           <GrantList label="APIs the script enables" grants={GCP_POLICY.apis.map((a) => ({ name: a.api, why: a.why, computeTypes: [] }))} />
           <Cannot items={GCP_POLICY.cannot} />
           <a href={doc('ONBOARDING_GCP.md')} target="_blank" rel="noopener noreferrer" className="inline-block text-sm font-medium text-brand underline-offset-4 hover:underline">
-            Connecting Google Cloud
+            Connecting {gcp.label}
           </a>
         </article>
         <article aria-labelledby="azure-grants" className="min-w-0 space-y-5">
           <h3 id="azure-grants" className={h3}>
-            <ProviderMark provider="azure" size={22} /> Azure <PreviewChip />
+            <ProviderMark provider={azure.id} size={22} /> {azure.label} {azure.previewByDefault && <PreviewChip />}
           </h3>
           <p className="text-sm text-muted-foreground">
             The script creates a Launchpad service principal with a custom role scoped to {AZURE_POLICY.scope} in your subscription
@@ -80,7 +84,7 @@ export function CloudPolicySections() {
           <GrantList label="Custom role actions" grants={AZURE_POLICY.actions.map((a) => ({ name: a.action, why: a.why, computeTypes: a.computeTypes }))} />
           <Cannot items={AZURE_POLICY.cannot} />
           <a href={doc('ONBOARDING_AZURE.md')} target="_blank" rel="noopener noreferrer" className="inline-block text-sm font-medium text-brand underline-offset-4 hover:underline">
-            Connecting Azure
+            Connecting {azure.label}
           </a>
         </article>
       </div>
