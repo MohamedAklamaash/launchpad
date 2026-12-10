@@ -23,7 +23,6 @@ from shared.sse.framing import event as sse_event
 from shared.sse.process_slots import STREAM_SLOTS, SlotReleasingStream
 from shared.sse.renderers import EventStreamErrorRenderer
 
-from api.services.owner_only import get_owner_authorized_app
 from api.services.build_logs_audit import record_access
 from api.services.build_logs_cursor import InvalidCursor, decode_cursor, encode_cursor
 from api.services.build_logs_service import (
@@ -33,6 +32,7 @@ from api.services.build_logs_service import (
     NoBuildError,
     UpstreamError,
 )
+from api.services.owner_only import get_owner_authorized_app
 
 logger = logging.getLogger(__name__)
 
