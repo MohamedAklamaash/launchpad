@@ -44,7 +44,12 @@ class RateLimiter:
                 await self.redis.expire(key, settings.RATE_LIMIT_WINDOW_SECONDS)
 
             if count > settings.MAX_USER_REQUESTS:
-                raise HTTPException(status_code=429, detail="Too Many Requests")
+                retry_after = ttl if ttl > 0 else settings.RATE_LIMIT_WINDOW_SECONDS
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too Many Requests",
+                    headers={"Retry-After": str(retry_after)},
+                )
 
         except HTTPException:
             raise

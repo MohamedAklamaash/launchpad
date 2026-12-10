@@ -274,3 +274,19 @@ def test_forged_delivery_does_not_touch_last_webhook_state(mock_enqueue, app_row
     app.refresh_from_db()
     assert app.last_webhook_at is None
     assert app.last_webhook_result is None
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_unknown_app_and_unconfigured_app_look_like_a_bad_signature(mock_enqueue, app_row):
+    app, secret = app_row
+    body = json.dumps({"ref": "refs/heads/main"})
+    forged = _post(app.id, body, "application/json", secret, good_sig=False)
+    unknown = _post(uuid.uuid4(), body, "application/json", secret)
+    app.github_webhook_secret = None
+    app.save(update_fields=["github_webhook_secret"])
+    unconfigured = _post(app.id, body, "application/json", secret)
+    assert (forged.status_code, forged.data) == (401, {"error": "Invalid signature"})
+    assert (unknown.status_code, unknown.data) == (forged.status_code, forged.data)
+    assert (unconfigured.status_code, unconfigured.data) == (forged.status_code, forged.data)
+    mock_enqueue.assert_not_called()
