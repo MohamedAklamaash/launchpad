@@ -78,6 +78,7 @@ const envSchema = z.object({
     ORGS_ENABLED: z.preprocess(parseFlagDefaultOn, z.boolean()),
 
     ORG_EVENT_OUTBOX_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
+    ORG_RECONCILE_INTERVAL_HOURS: z.coerce.number().min(0).default(6),
 
     EXIT_EXPORT_REAUTH_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(600),
 });
