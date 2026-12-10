@@ -71,6 +71,25 @@ class BuildStreamContext:
     log_group: str | None = None
 
 
+def _mock_build_lines(app, build_id) -> list[str]:
+    """What a finished demo-mode build shows: the shape of a real build, built only from the
+    app's own settings, and labelled as a simulation. Nothing here is provider-specific."""
+    commit = (getattr(app, "project_commit_hash", None) or "")[:7] or "HEAD"
+    branch = getattr(app, "project_branch", None) or "main"
+    dockerfile = getattr(app, "dockerfile_path", None) or "Dockerfile"
+    context = getattr(app, "build_context", None) or "."
+    tag = f"{app.name}:{str(build_id)[:12]}"
+    return [
+        "Mock build (dev mode): nothing was built or pushed. A real build streams the builder's output here.",
+        f"Fetching {getattr(app, 'project_remote_url', '') or 'the repository'} at {branch} ({commit})",
+        f"Building {dockerfile} (context {context}) on Launchpad's builders",
+        "Resolving base image layers",
+        "Running the Dockerfile's build steps",
+        f"Pushing image {tag} to the registry in your account",
+        "Build finished",
+    ]
+
+
 class BuildLogsService:
     def get_logs(self, *, user_id, app_id, deployment_id, cursor, limit, actor=None) -> BuildLogsResult:
         app = get_owner_authorized_app(user_id, app_id, actor)
@@ -161,13 +180,14 @@ class BuildLogsService:
 
     def _mock_result(self, app, build_id) -> BuildLogsResult:
         timestamp = datetime.now(timezone.utc).isoformat()
+        events = [
+            {"timestamp": timestamp, "container": platform_builder.KANIKO_CONTAINER_NAME, "message": line}
+            for line in _mock_build_lines(app, build_id)
+        ]
         return BuildLogsResult(
-            events=[{
-                "timestamp": timestamp, "container": platform_builder.KANIKO_CONTAINER_NAME,
-                "message": "Mock build (dev mode) — no platform build logs are produced.",
-            }],
-            next_cursor=None, complete=True, build_id=build_id,
-            infra_id=app.infrastructure_id, event_count=1, total_bytes=0,
+            events=events, next_cursor=None, complete=True, build_id=build_id,
+            infra_id=app.infrastructure_id, event_count=len(events),
+            total_bytes=sum(len(e["message"].encode("utf-8")) for e in events),
         )
 
     def mock_stream_event(self) -> dict:
