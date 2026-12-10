@@ -2,6 +2,8 @@ data "azurerm_resource_group" "scope" {
   name = var.scope
 }
 
+data "azurerm_client_config" "current" {}
+
 resource "azurerm_kubernetes_cluster" "this" {
   name                      = var.name
   location                  = var.region
@@ -10,7 +12,15 @@ resource "azurerm_kubernetes_cluster" "this" {
   sku_tier                  = "Standard"
   oidc_issuer_enabled       = true
   workload_identity_enabled = true
+  local_account_disabled    = true
   tags                      = var.labels
+
+  # Entra ID only: no static client-certificate kubeconfig, and the API server accepts the
+  # short-lived AAD bearer infrastructure-service brokers (azure/cluster_access.py).
+  azure_active_directory_role_based_access_control {
+    azure_rbac_enabled = true
+    tenant_id          = data.azurerm_client_config.current.tenant_id
+  }
 
   default_node_pool {
     name                 = "system"
