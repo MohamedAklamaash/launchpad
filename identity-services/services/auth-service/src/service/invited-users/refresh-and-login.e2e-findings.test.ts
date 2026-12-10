@@ -32,6 +32,7 @@ const { signRefreshToken, verifyAccessToken, verifyRefreshToken } =
 const { personalOrgId } = await import('@/utils/org-id');
 const { hashPassword } = await import('@/utils/handle-password');
 const { HttpError } = await import('@launchpad/common');
+const { loginFailures } = await import('@/utils/otp-attempts');
 
 const service = new InvitedUserAuthService();
 const GITHUB_USER_ID = '019f2c2b-9b19-71a9-8f3e-cd81d13e0001';
@@ -129,7 +130,12 @@ test('B1: a refresh token whose user exists in neither table is a 401, not a 404
 });
 
 const loginFailure = async (row: unknown, password: string) => {
-    const spies = [withTx(), mock.method(InvitedUser, 'findOne', async () => row)];
+    const spies = [
+        withTx(),
+        mock.method(InvitedUser, 'findOne', async () => row),
+        mock.method(loginFailures, 'blockedForSeconds', async () => 0),
+        mock.method(loginFailures, 'record', async () => undefined),
+    ];
     try {
         await service.login({ email: 'someone@example.com', password });
         assert.fail('login should have failed');

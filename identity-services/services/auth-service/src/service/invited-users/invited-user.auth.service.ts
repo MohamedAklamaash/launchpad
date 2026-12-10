@@ -6,7 +6,12 @@ import { comparePassword, hashPassword } from '@/utils/handle-password';
 import { verifyRefreshToken } from '@/utils/handle-token';
 import { personalOrgId } from '@/utils/org-id';
 import { env } from '@/config/env';
-import { MAX_OTP_ATTEMPTS, NIL_INVITED_USER_ID, otpAttempts } from '@/utils/otp-attempts';
+import {
+    loginFailures,
+    MAX_OTP_ATTEMPTS,
+    NIL_INVITED_USER_ID,
+    otpAttempts,
+} from '@/utils/otp-attempts';
 import { Op, QueryTypes, type Transaction } from 'sequelize';
 import { HttpError } from '@launchpad/common';
 import { InvitedUserLoginInput, AuthenticateUserInput } from '@/types/auth.invited_user.types';
@@ -15,6 +20,36 @@ import { linkAccountForVerifiedIdentity } from '@/service/account-link.service';
 import { findCredentialRow } from '@/service/organizations/switch-org.service';
 
 const INVALID_CREDENTIALS = 'Wrong email or password';
+
+const tooManyLoginFailures = (seconds: number) => {
+    const minutes = Math.max(1, Math.ceil(seconds / 60));
+    return `Too many failed sign-ins for this email. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+};
+
+const loginBlockedForSeconds = async (email: string): Promise<number> => {
+    try {
+        return await loginFailures.blockedForSeconds(email);
+    } catch (error) {
+        console.error('login failure limiter unavailable, allowing the attempt', error);
+        return 0;
+    }
+};
+
+const recordLoginFailure = async (email: string): Promise<void> => {
+    try {
+        await loginFailures.record(email);
+    } catch (error) {
+        console.error('could not record a failed login', error);
+    }
+};
+
+const clearLoginFailures = async (email: string): Promise<void> => {
+    try {
+        await loginFailures.clear(email);
+    } catch (error) {
+        console.error('could not clear failed logins', error);
+    }
+};
 
 let unknownUserHashPromise: Promise<string> | undefined;
 const unknownUserHash = (): Promise<string> =>
@@ -32,10 +67,17 @@ const credentialForRefresh = async (userId: string, transaction: Transaction) =>
 export class InvitedUserAuthService extends BaseService {
     public async login(input: Omit<InvitedUserLoginInput, 'infra_id'>) {
         const { email, password } = input;
+        const blockedFor = await loginBlockedForSeconds(email);
+        if (blockedFor > 0) {
+            throw new HttpError(429, tooManyLoginFailures(blockedFor), {
+                retry_after_seconds: blockedFor,
+            });
+        }
         return sequelize.transaction(async (transaction) => {
             const user = await InvitedUser.findOne({ where: { email }, transaction });
             if (!user) {
                 await comparePassword(password, await unknownUserHash());
+                await recordLoginFailure(email);
                 throw new HttpError(401, INVALID_CREDENTIALS);
             }
 
@@ -47,7 +89,11 @@ export class InvitedUserAuthService extends BaseService {
             }
 
             const isValid = await comparePassword(password, user.password_hash);
-            if (!isValid) throw new HttpError(401, INVALID_CREDENTIALS);
+            if (!isValid) {
+                await recordLoginFailure(email);
+                throw new HttpError(401, INVALID_CREDENTIALS);
+            }
+            await clearLoginFailures(email);
 
             if (!user.email_verified_at) {
                 throw new HttpError(

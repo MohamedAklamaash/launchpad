@@ -25,6 +25,8 @@ export const MAX_GLOBAL_EMAIL_INVITES_PER_WINDOW = 10;
 export const MAX_ORG_CREATES_PER_WINDOW = 5;
 export const MAX_ORG_ACTIONS_PER_WINDOW = 60;
 export const MAX_AUDIT_READS_PER_WINDOW = 60;
+export const MAX_LOGIN_FAILURES_PER_WINDOW = 10;
+export const LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60;
 const AUDIT_READ_WINDOW_SECONDS = 60;
 const INVITE_WINDOW_SECONDS = 60 * 60;
 const ATTEMPT_WINDOW_MINUTES = 10;
@@ -161,5 +163,24 @@ export const otpAttempts = {
             INVITE_WINDOW_SECONDS,
         );
         return count <= MAX_GLOBAL_EMAIL_INVITES_PER_WINDOW;
+    },
+};
+
+const loginFailureKey = (email: string) => `login-failures:${normalizeEmail(email)}`;
+
+export const loginFailures = {
+    async blockedForSeconds(email: string): Promise<number> {
+        const key = loginFailureKey(email);
+        const [count, ttl] = await Promise.all([redis.get(key), redis.ttl(key)]);
+        if (Number(count ?? 0) < MAX_LOGIN_FAILURES_PER_WINDOW) return 0;
+        return ttl > 0 ? ttl : LOGIN_FAILURE_WINDOW_SECONDS;
+    },
+
+    async record(email: string): Promise<void> {
+        await incrementWithWindow(loginFailureKey(email), LOGIN_FAILURE_WINDOW_SECONDS);
+    },
+
+    async clear(email: string): Promise<void> {
+        await redis.del(loginFailureKey(email));
     },
 };
