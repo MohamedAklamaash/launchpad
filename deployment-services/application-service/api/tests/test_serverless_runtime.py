@@ -1,0 +1,193 @@
+"""Real serverless-container runtime (Cloud Run, Container Apps), mock-verified: the broker in
+infrastructure-service is faked. URLs come from the provider's response, and they have the same
+shape as the demo simulation's (parity), so demo and real look alike in the dashboard."""
+import re
+import uuid
+
+import pytest
+
+from api.runtimes import broker
+from api.runtimes.azure import AzureDemoRuntime
+from api.runtimes.gcp import GcpDemoRuntime
+from api.runtimes.serverless import (
+    RuntimeImageUnavailable,
+    ServerlessRuntime,
+    image_ref,
+)
+
+pytestmark = pytest.mark.django_db
+
+SUBSCRIPTION = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
+REAL = {
+    "gcp": {
+        "url": "https://shop-api-x7k2p9q4ma-uc.a.run.app",
+        "service_ref": "projects/acme-prod-123/locations/us-central1/services/shop-api",
+        "registry": "us-central1-docker.pkg.dev/acme-prod-123/lp-b02f4af344f8",
+        "region": "us-central1", "compute": "cloud_run", "code": "acme-prod-123",
+        "endpoint": "", "cluster": "projects/acme-prod-123/locations/us-central1",
+    },
+    "azure": {
+        "url": "https://shop-api.happyhill-1a2b3c4d.westeurope.azurecontainerapps.io",
+        "service_ref": f"/subscriptions/{SUBSCRIPTION}/resourceGroups/launchpad-acme/providers/Microsoft.App/containerApps/shop-api",
+        "registry": "lpb02f4af344f8.azurecr.io",
+        "region": "westeurope", "compute": "container_apps", "code": SUBSCRIPTION,
+        "endpoint": "happyhill-1a2b3c4d.westeurope.azurecontainerapps.io",
+        "cluster": f"/subscriptions/{SUBSCRIPTION}/resourceGroups/launchpad-acme/providers/Microsoft.App/managedEnvironments/lp-env",
+    },
+}
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    log = []
+
+    def fake(infrastructure_id, operation, params):
+        log.append((operation, params))
+        provider = "azure" if params["image"].startswith("lp") else "gcp"
+        return {"url": REAL[provider]["url"], "service_ref": REAL[provider]["service_ref"], "revision": "rev-1"}
+
+    monkeypatch.setattr(broker, "run_operation", fake)
+    return log
+
+
+def _app(provider):
+    from api.models.application import Application
+    from api.models.environment import Environment
+    from api.models.infrastructure import Infrastructure
+    from api.models.user import User
+
+    spec = REAL[provider]
+    owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
+    infra = Infrastructure.objects.create(
+        user=owner, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider=provider, compute_type=spec["compute"],
+        max_cpu=4, max_memory=8, code=spec["code"], region=spec["region"], is_cloud_authenticated=True,
+        organization_id=uuid.uuid4(),
+    )
+    Environment.objects.create(infrastructure=infra, status="ACTIVE", alb_dns=spec["endpoint"], vpc_id="net",
+                               cluster_arn=spec["cluster"], ecr_repository_url=spec["registry"])
+    return Application.objects.create(
+        user=owner, infrastructure=infra, name="Shop API", project_remote_url="https://github.com/o/r",
+        project_branch="main", project_commit_hash="b" * 40, port=8080, alloted_cpu=0.5, alloted_memory=1.0,
+        status="CREATED", organization_id=infra.organization_id, envs={"NODE_ENV": "production"},
+    )
+
+
+def _service():
+    from api.services.application_deployment_service import ApplicationDeploymentService
+
+    return ApplicationDeploymentService()
+
+
+def _built(runtime, monkeypatch, tag="shop-api-" + "b" * 40):
+    def build(service, application, environment):
+        record = {"image_tag": tag, "resolved_sha": "b" * 40, "image_digest": "sha256:" + "c" * 64,
+                  "build_id": "build-1", "build_task_id": "task-1"}
+        return image_ref(environment.ecr_repository_url, application, tag), record
+
+    monkeypatch.setattr(runtime, "build_image", build)
+
+
+@pytest.mark.parametrize("provider", ["gcp", "azure"])
+def test_deploy_uses_the_providers_url_and_records_the_deployment(schema_db, monkeypatch, calls, provider):
+    from api.models.deployment import Deployment
+
+    runtime = ServerlessRuntime("X")
+    _built(runtime, monkeypatch)
+    app = _app(provider)
+    url = runtime.deploy(_service(), app)
+
+    assert url == REAL[provider]["url"]
+    app.refresh_from_db()
+    assert (app.status, app.deployment_url, app.service_arn) == ("ACTIVE", url, REAL[provider]["service_ref"])
+    [(operation, params)] = calls
+    assert operation == "deploy"
+    assert params == {
+        "service": "shop-api", "image": image_ref(REAL[provider]["registry"], app, "shop-api-" + "b" * 40),
+        "port": 8080, "cpu": "0.5", "memory_mib": 1024, "max_instances": 3,
+        "env": {"NODE_ENV": "production"}, "secret_env": {},
+    }
+    record = Deployment.objects.get(application=app)
+    assert (record.status, record.triggered_by, record.build_id) == ("SUCCEEDED", "DEPLOY", "build-1")
+
+
+def test_image_refs_follow_the_registry_url_shape():
+    app = type("App", (), {"name": "Shop API"})()
+    assert image_ref("us-central1-docker.pkg.dev/p/repo", app, "t") == "us-central1-docker.pkg.dev/p/repo:t"
+    assert image_ref("lpabc.azurecr.io", app, "t") == "lpabc.azurecr.io/shop-api:t"
+
+
+def test_deploy_refuses_readably_until_the_builder_can_push(schema_db, calls):
+    from api.models.deployment import Deployment
+
+    app = _app("azure")
+    with pytest.raises(RuntimeImageUnavailable, match="no X push credential"):
+        ServerlessRuntime("X").deploy(_service(), app)
+    app.refresh_from_db()
+    assert app.status == "FAILED" and "push credential" in app.error_message
+    assert calls == [] and not Deployment.objects.filter(application=app).exists()
+
+
+def test_broker_refusal_fails_the_deploy_and_records_it(schema_db, monkeypatch):
+    from api.models.deployment import Deployment
+
+    def refuse(*_a):
+        raise broker.RuntimeBrokerError("Google Cloud onboarding stores no credential yet")
+
+    monkeypatch.setattr(broker, "run_operation", refuse)
+    runtime = ServerlessRuntime("Google Cloud")
+    _built(runtime, monkeypatch)
+    app = _app("gcp")
+    with pytest.raises(broker.RuntimeBrokerError):
+        runtime.deploy(_service(), app)
+    app.refresh_from_db()
+    assert app.status == "FAILED" and "stores no credential" in app.error_message
+    assert Deployment.objects.get(application=app).status == "FAILED"
+
+
+def test_rollback_redeploys_the_target_image_with_its_resources(schema_db, calls):
+    app = _app("azure")
+    target = type("Target", (), {"image_tag": "shop-api-" + "a" * 40, "cpu": 1.0, "memory": 2.0, "port": 3000})()
+    url = ServerlessRuntime("Azure").rollback(_service(), app, target)
+    assert url == REAL["azure"]["url"]
+    [(operation, params)] = calls
+    assert operation == "deploy"
+    assert params["image"] == "lpb02f4af344f8.azurecr.io/shop-api:shop-api-" + "a" * 40
+    assert (params["cpu"], params["memory_mib"], params["port"]) == ("1", 2048, 3000)
+    app.refresh_from_db()
+    assert (app.alloted_cpu, app.alloted_memory, app.port, app.status) == (1.0, 2.0, 3000, "ACTIVE")
+
+
+def test_a_missing_url_is_an_error_not_a_fabrication(schema_db, monkeypatch):
+    monkeypatch.setattr(broker, "run_operation", lambda *_a: {"service_ref": "x"})
+    runtime = ServerlessRuntime("Azure")
+    _built(runtime, monkeypatch)
+    app = _app("azure")
+    with pytest.raises(ValueError, match="reported no URL"):
+        runtime.deploy(_service(), app)
+
+
+@pytest.mark.parametrize("provider,demo", [("gcp", GcpDemoRuntime()), ("azure", AzureDemoRuntime())])
+def test_real_urls_have_the_demo_simulations_shape(schema_db, provider, demo):
+    app = _app(provider)
+    app.name = "shop-api"
+    environment = app.infrastructure.environments.first()
+    simulated = demo.app_url(app, environment)
+    slug_prefix = re.escape("https://shop-api")
+    assert re.match(slug_prefix, simulated) and re.match(slug_prefix, REAL[provider]["url"])
+    suffix = {"gcp": r"-[a-z0-9]+-[a-z]{2}\.a\.run\.app", "azure": r"\.[a-z0-9-]+\.westeurope\.azurecontainerapps\.io"}
+    for url in (simulated, REAL[provider]["url"]):
+        assert re.fullmatch(slug_prefix + suffix[provider], url), url
+
+
+def test_broker_client_reports_refusals(monkeypatch):
+    from shared.resilience import http_client
+
+    class Response:
+        status_code = 409
+
+        def json(self):
+            return {"error": "Azure has no serverless runtime for this infrastructure"}
+
+    monkeypatch.setattr(http_client.ResilientHttpClient, "post", lambda self, *a, **k: Response())
+    with pytest.raises(broker.RuntimeBrokerError, match="no serverless runtime"):
+        broker.run_operation(uuid.uuid4(), "deploy", {})
