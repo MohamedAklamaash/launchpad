@@ -59,8 +59,8 @@ export function InviteSection({
 
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-medium text-foreground">Invitations</h2>
-      <form onSubmit={send} className="rounded-lg border border-border bg-card p-5 grid gap-4 sm:grid-cols-[1fr_200px_auto] sm:items-end">
+      <h2 className="font-display text-lg font-semibold text-foreground">Invitations</h2>
+      <form onSubmit={send} className="panel grid gap-4 rounded-lg p-5 sm:grid-cols-[1fr_200px_auto] sm:items-end">
         <div className="space-y-1.5">
           <Label htmlFor="invite-email">Email</Label>
           <Input id="invite-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
@@ -80,24 +80,24 @@ export function InviteSection({
           </Select>
         </div>
         <Button type="submit" disabled={sending || !email.trim()} className="gap-1.5">
-          <UserPlus className="size-3.5" /> {sending ? 'Sending…' : 'Invite'}
+          <UserPlus className="size-3.5" aria-hidden="true" /> {sending ? 'Sending…' : 'Invite'}
         </Button>
-        <p className="text-xs text-muted-foreground sm:col-span-3 -mt-2">{ROLE_HINT[role]}</p>
+        <p className="-mt-2 text-xs text-muted-foreground sm:col-span-3">{ROLE_HINT[role]}</p>
       </form>
 
       {invitations.length > 0 && (
-        <div className="rounded-lg border border-border bg-card divide-y divide-border">
+        <div className="panel divide-y divide-border overflow-hidden rounded-lg">
           {invitations.map((inv) => (
-            <div key={inv.id} className="flex items-center gap-4 px-5 py-3">
+            <div key={inv.id} className="flex items-center gap-4 px-4 py-3 sm:px-5">
               <div className="min-w-0 flex-1">
-                <p className="text-sm text-foreground truncate">{inv.email}</p>
+                <p className="data truncate text-sm">{inv.email}</p>
                 <p className="text-xs text-muted-foreground">
                   {ROLE_LABEL[inv.role]} · expires {format(new Date(inv.expires_at), 'MMM d, yyyy')}
                 </p>
               </div>
               <Button variant="ghost" size="sm" onClick={() => revoke(inv)} disabled={revoking === inv.id}
                 aria-label={`Revoke invitation for ${inv.email}`} className="gap-1.5 text-muted-foreground hover:text-destructive">
-                <X className="size-3.5" /> Revoke
+                <X className="size-3.5" aria-hidden="true" /> Revoke
               </Button>
             </div>
           ))}

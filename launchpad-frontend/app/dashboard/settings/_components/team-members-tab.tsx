@@ -29,7 +29,7 @@ export function TeamMembersTab({
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5 min-w-0">
-          <h2 className="text-sm font-medium text-foreground">Organization</h2>
+          <h2 className="font-display text-lg font-semibold text-foreground">Organization</h2>
           <span className="truncate text-xs text-muted-foreground">
             {members.length + 1}{" "}
             {members.length === 0 ? "member" : "members"}
@@ -43,11 +43,11 @@ export function TeamMembersTab({
             disabled={infraCount === 0}
             className="gap-1.5 shrink-0"
           >
-            <UserPlus className="size-3.5" /> Invite member
+            <UserPlus className="size-3.5" aria-hidden="true" /> Invite member
           </Button>
         )}
       </div>
-      <div className="rounded-lg border border-border bg-card divide-y divide-border">
+      <div className="panel divide-y divide-border overflow-hidden rounded-lg">
         <MemberRow
           name={user.user_name}
           email={user.email}
@@ -71,8 +71,8 @@ export function TeamMembersTab({
           />
         ))}
         {members.length === 0 && (
-          <div className="px-5 py-8 text-center">
-            <p className="text-sm font-medium text-foreground">
+          <div className="px-5 py-10 text-center">
+            <p className="font-display text-base font-semibold text-foreground">
               No teammates yet
             </p>
             <p className="text-xs text-muted-foreground mt-1 mb-4 max-w-xs mx-auto">
@@ -88,14 +88,14 @@ export function TeamMembersTab({
                 disabled={infraCount === 0}
                 className="gap-1.5"
               >
-                <UserPlus className="size-3.5" /> Invite member
+                <UserPlus className="size-3.5" aria-hidden="true" /> Invite member
               </Button>
             )}
           </div>
         )}
       </div>
       <p className="px-1 text-xs text-muted-foreground">
-        <span className="inline-block w-1.5 h-1.5 rounded-full bg-warning align-middle mr-1.5" />
+        <span className="mr-1.5 inline-block size-1.5 rounded-full bg-warning align-middle" aria-hidden="true" />
         Pending means the invite hasn&apos;t been accepted (email
         not verified) yet.
       </p>

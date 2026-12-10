@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 export function BillingTab() {
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-medium text-foreground">Billing</h2>
+      <h2 className="font-display text-lg font-semibold text-foreground">Billing</h2>
       <EmptyState
         icon={CreditCard}
         title="Launchpad is free during this period."

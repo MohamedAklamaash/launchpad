@@ -48,7 +48,7 @@ export function RenameDialog({
       <DialogContent>
         <form onSubmit={save} className="grid gap-4">
           <DialogHeader>
-            <DialogTitle className="text-base font-semibold">Rename organization</DialogTitle>
+            <DialogTitle className="font-display text-xl font-semibold">Rename organization</DialogTitle>
           </DialogHeader>
           <div className="space-y-1.5">
             <Label htmlFor="rename-org">Name</Label>

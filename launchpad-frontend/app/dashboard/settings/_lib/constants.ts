@@ -13,10 +13,10 @@ export const emptyInvite = {
 };
 
 export const ROLE_STYLES: Record<string, string> = {
-  super_admin: "border-brand/30 bg-brand-soft text-brand",
-  admin: "border-border bg-muted text-foreground",
-  user: "border-success/30 bg-success/10 text-success",
-  guest: "border-border bg-surface-1 text-muted-foreground",
+  super_admin: "border-foreground bg-foreground text-background",
+  admin: "border-hairline-strong bg-surface-3 text-foreground",
+  user: "border-border bg-surface-1 text-foreground",
+  guest: "border-border bg-transparent text-muted-foreground",
 };
 export const RANK: Record<string, number> = {
   super_admin: 3,
@@ -25,6 +25,7 @@ export const RANK: Record<string, number> = {
   guest: 0,
 };
 export const roleLabel = (r: string) => r.replace("_", " ");
+export const CHIP = "inline-flex items-center rounded-sm border px-1.5 py-0.5 text-2xs font-medium capitalize";
 
 export type TabKey = "profile" | "organization" | "billing";
 

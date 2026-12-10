@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Infrastructure } from "@/types/infrastructure";
-import { InviteRole, ROLE_HINTS, ROLE_STYLES } from "../_lib/constants";
+import { InviteRole, ROLE_HINTS } from "../_lib/constants";
 import { InviteMember } from "../_lib/use-invite-member";
 
 export function InviteDialog({
@@ -41,13 +41,13 @@ export function InviteDialog({
     <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold">
+          <DialogTitle className="font-display text-xl font-semibold">
             {inviteUrl ? "Invitation ready" : "Invite member"}
           </DialogTitle>
         </DialogHeader>
         {inviteUrl ? (
           <div className="space-y-4">
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               <span className="text-foreground font-medium">
                 {inviteForm.user_name}
               </span>{" "}
@@ -56,15 +56,13 @@ export function InviteDialog({
                 {inviteInfra?.name}
               </span>{" "}
               as{" "}
-              <span
-                className={`font-medium ${ROLE_STYLES[inviteForm.role]?.split(" ").pop()}`}
-              >
+              <span className="font-medium text-foreground">
                 {inviteForm.role}
               </span>
               . Share this sign-in link and the temporary password you set.
             </p>
-            <div className="rounded-lg border border-border bg-surface-1 p-3 flex items-center gap-3">
-              <p className="flex-1 text-xs font-mono text-muted-foreground break-all">
+            <div className="panel-inset flex items-center gap-3 rounded-lg p-3">
+              <p className="data flex-1 break-all text-muted-foreground">
                 {inviteUrl}
               </p>
               <button
@@ -86,7 +84,7 @@ export function InviteDialog({
                   onClick={inviteElsewhere}
                   className="flex-1 gap-1.5"
                 >
-                  <UserPlus className="size-3.5" /> Add to another
+                  <UserPlus className="size-3.5" aria-hidden="true" /> Add to another
                 </Button>
               )}
               <Button onClick={() => setInviteOpen(false)} className="flex-1">
