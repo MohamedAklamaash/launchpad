@@ -1,9 +1,8 @@
 import { HttpError } from '@launchpad/common';
-import { Op, type Transaction } from 'sequelize';
-import { InvitedUser, Membership, RefreshToken, User } from '@/db';
+import { type Transaction } from 'sequelize';
+import { Membership } from '@/db';
 import { sequelize } from '@/db/sequalize';
 import { ORG_ROLE, type OrgRole } from '@/types/org-role';
-import { normalizeEmail } from '@/utils/account-id';
 import {
     bumpMembershipVersion,
     bumpMembershipVersionForRemoval,
@@ -13,53 +12,8 @@ import { actorStandingFor, assertOwnerForAdminChange, lockManagerActor } from '.
 import { assertOrgsEnabled } from './org-guard';
 import { recordAuditEvent, type AuditAction } from './audit-log.service';
 import { reportOwnerRoleAttempt } from './owner-attempt-signal';
-import { revokePendingInvitations } from './pending-invitation-revocation';
+import { revokeAccessForRemovedAccount } from './member-access-revocation';
 import { enqueueMembershipChanged, enqueueMembershipRemoved } from './org-event-outbox.service';
-
-export const revokeRefreshTokens = async (
-    accountId: string,
-    transaction: Transaction,
-): Promise<{ id: string; email: string }[]> => {
-    const [users, invitedUsers] = await Promise.all([
-        User.findAll({
-            where: { account_id: accountId },
-            attributes: ['id', 'email'],
-            transaction,
-        }),
-        InvitedUser.findAll({
-            where: { account_id: accountId },
-            attributes: ['id', 'email'],
-            transaction,
-        }),
-    ]);
-    const credentials = [...users, ...invitedUsers];
-    if (credentials.length === 0) return [];
-
-    await RefreshToken.destroy({
-        where: { user_id: { [Op.in]: credentials.map((c) => c.id) } },
-        transaction,
-    });
-    return credentials;
-};
-
-const revokeAccessForRemovedAccount = async (
-    organizationId: string,
-    accountId: string,
-    actorAccountId: string | null,
-    transaction: Transaction,
-): Promise<void> => {
-    const credentials = await revokeRefreshTokens(accountId, transaction);
-    if (credentials.length === 0) return;
-
-    await revokePendingInvitations(
-        {
-            organizationId,
-            emails: credentials.map((c) => normalizeEmail(c.email)),
-            actorAccountId,
-        },
-        transaction,
-    );
-};
 
 export interface AddMemberInput {
     organizationId: string;

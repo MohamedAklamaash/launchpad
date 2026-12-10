@@ -7,7 +7,7 @@ import type { AccessTokenPayload } from '@/utils/handle-token';
 import { bumpMembershipVersion } from '@/utils/membership-version';
 import { assertRecentAuth } from '@/utils/reauth';
 import { recordAuditEvent } from './audit-log.service';
-import { revokeRefreshTokens } from './membership.service';
+import { revokeRefreshTokens } from './member-access-revocation';
 import { enqueueMembershipChanged } from './org-event-outbox.service';
 import { requireOrgOwner } from './org-access.service';
 import { assertOrgsEnabled } from './org-guard';
