@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
   title: 'Pricing',
+  alternates: { canonical: '/pricing' },
   description: 'Launchpad is free during this period. You pay AWS directly for the resources in your account. We will give notice before any charge is introduced.',
 };
 

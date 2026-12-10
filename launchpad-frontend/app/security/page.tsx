@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
   title: 'Security & permissions',
+  alternates: { canonical: '/security' },
   description:
     'Every permission Launchpad’s IAM role has in your AWS account, what lives where, what Launchpad stores, how to leave, and how to report a security issue.',
 };

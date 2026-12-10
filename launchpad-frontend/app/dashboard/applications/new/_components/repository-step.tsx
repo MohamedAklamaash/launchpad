@@ -21,7 +21,7 @@ export function RepositoryStep({ form, set, urlInvalid }: { form: NewApplication
       </Field>
       <Field id="app-build-context" label="Build context" hint="optional">
         <Input id="app-build-context" value={form.build_context} onChange={(e) => set('build_context', e.target.value)}
-          placeholder="e.g. services/api/ (blank uses the Dockerfile’s folder)" className="font-mono" />
+          placeholder="e.g. services/api/ (blank uses the repository root)" className="font-mono" />
       </Field>
     </div>
   );

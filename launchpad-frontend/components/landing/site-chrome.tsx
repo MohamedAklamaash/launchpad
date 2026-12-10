@@ -10,7 +10,7 @@ export const container = 'mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8';
 const NAV = [
   { href: '/security', label: 'Security' },
   { href: '/pricing', label: 'Pricing' },
-  { href: LINKS.onboardingDoc, label: 'Docs', external: true },
+  { href: '/docs', label: 'Docs' },
   { href: LINKS.repo, label: 'GitHub', external: true },
 ];
 
@@ -73,7 +73,8 @@ export function SiteFooter() {
         <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
           <Link href="/security" className="transition-colors hover:text-foreground">Security</Link>
           <Link href="/pricing" className="transition-colors hover:text-foreground">Pricing</Link>
-          <a href={LINKS.onboardingDoc} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-foreground">Onboarding guide</a>
+          <Link href="/docs" className="transition-colors hover:text-foreground">Docs</Link>
+          <Link href="/docs/troubleshooting" className="transition-colors hover:text-foreground">Troubleshooting</Link>
           <a href={LINKS.iamDoc} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-foreground">IAM policy</a>
           <a href={LINKS.repo} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-foreground">GitHub</a>
           <Link href="/login" className="transition-colors hover:text-foreground">Sign in</Link>

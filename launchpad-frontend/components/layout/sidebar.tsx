@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutGrid, Menu, Rocket, Server, Settings, Users } from 'lucide-react';
+import { BookOpen, LayoutGrid, Menu, Rocket, Server, Settings, Users } from 'lucide-react';
 import { LogoMark } from '@/components/logo-mark';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -76,7 +76,14 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           <NavLink key={item.href} {...item} active={isActive(item.href, item.match)} onNavigate={onNavigate} />
         ))}
       </div>
-      <div className="mt-auto pb-3">
+      <div className="mt-auto space-y-0.5 pb-3">
+        <NavLink
+          href="/docs"
+          icon={BookOpen}
+          label="Docs"
+          active={false}
+          onNavigate={onNavigate}
+        />
         <NavLink
           href="/dashboard/settings"
           icon={Settings}
