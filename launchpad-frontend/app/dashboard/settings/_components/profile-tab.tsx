@@ -6,7 +6,7 @@ import { ORGS_ENABLED } from "@/lib/orgs-enabled";
 import { ROLE_LABEL } from "@/lib/org-matrix";
 import { useOrgRole } from "@/lib/use-org-role";
 import { User } from "@/types/auth";
-import { ROLE_STYLES, roleLabel } from "../_lib/constants";
+import { CHIP, ROLE_STYLES, roleLabel } from "../_lib/constants";
 import { Row } from "./row";
 import { Stat } from "./stat";
 
@@ -27,8 +27,8 @@ export function ProfileTab({
 }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-medium text-foreground">Profile</h2>
-      <div className="rounded-lg border border-border bg-card p-5">
+      <h2 className="font-display text-lg font-semibold text-foreground">Profile</h2>
+      <div className="panel rounded-lg p-5">
         <div className="flex items-center gap-4">
           <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface-2">
             {user.profile_url ? (
@@ -40,26 +40,26 @@ export function ProfileTab({
                 className="w-14 h-14 object-cover"
               />
             ) : (
-              <UserIcon className="w-6 h-6 text-muted-foreground" />
+              <UserIcon className="size-6 text-muted-foreground" aria-hidden="true" />
             )}
           </span>
           <div className="min-w-0">
             <p className="text-base font-medium text-foreground truncate">
               {user.user_name}
             </p>
-            <p className="text-sm text-muted-foreground truncate">
+            <p className="data truncate text-muted-foreground">
               {user.email}
             </p>
           </div>
           {ORGS_ENABLED ? (
             orgRole.org && (
-              <span className="ml-auto shrink-0 text-xs px-2 py-0.5 rounded-md border border-border bg-surface-1 text-muted-foreground">
+              <span className={`ml-auto ${CHIP} shrink-0 border-border bg-surface-1 text-foreground`}>
                 {ROLE_LABEL[orgRole.org.role]}
               </span>
             )
           ) : (
             <span
-              className={`ml-auto shrink-0 text-xs px-2 py-0.5 rounded-md border ${ROLE_STYLES[user.role] ?? ROLE_STYLES.guest}`}
+              className={`ml-auto shrink-0 ${CHIP} ${ROLE_STYLES[user.role] ?? ROLE_STYLES.guest}`}
             >
               {roleLabel(user.role)}
             </span>
@@ -89,17 +89,17 @@ export function ProfileTab({
           )}
         </div>
 
-        <div className="mt-4 rounded-lg border border-border bg-surface-1 divide-y divide-border">
+        <div className="panel-inset mt-4 divide-y divide-border rounded-lg">
           {user.metadata?.github?.username && (
             <Row label="GitHub">
-              <span className="flex items-center gap-1.5 text-foreground/80">
+              <span className="data flex items-center gap-1.5">
                 <Github className="size-3.5" />
                 {user.metadata.github.username}
               </span>
             </Row>
           )}
           <Row label="Member since">
-            <span className="text-foreground/80">
+            <span>
               {new Date(user.created_at).toLocaleDateString(
                 undefined,
                 { year: "numeric", month: "long", day: "numeric" },

@@ -101,11 +101,11 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader title="Settings" description="Your profile, organization and account." />
 
       <div className="flex flex-col gap-6 md:flex-row md:gap-10">
-        <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto md:w-48 md:flex-col">
+        <nav aria-label="Settings sections" className="-mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 pb-1 md:mx-0 md:w-48 md:flex-col md:overflow-visible md:p-0">
           {tabs
             .filter((t) => t.show)
             .map(({ key, label, icon: Icon }) => (
@@ -114,16 +114,16 @@ export default function SettingsPage() {
                 onClick={() => setTab(key)}
                 aria-current={tab === key ? "page" : undefined}
                 className={cn(
-                  "flex h-8 items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-left text-sm transition-colors",
+                  "relative flex h-8 items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                   tab === key
-                    ? "bg-muted font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                    ? "bg-surface-3 font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
                 )}
               >
-                <Icon className="size-4" />
+                <Icon className="size-4" aria-hidden="true" />
                 {label}
                 {key === "organization" && pendingCount > 0 && (
-                  <span className="ml-auto rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-xs text-foreground">
+                  <span className="ml-auto rounded-sm border border-warning/30 bg-warning-soft px-1.5 py-0.5 text-2xs font-medium tabular-nums text-foreground">
                     {pendingCount}
                   </span>
                 )}
@@ -131,7 +131,7 @@ export default function SettingsPage() {
             ))}
         </nav>
 
-        <div className="flex-1 min-w-0 max-w-2xl">
+        <div className="min-w-0 max-w-2xl flex-1">
           <div key={tab} className="reveal">
             {tab === "profile" && (
               <ProfileTab
@@ -161,11 +161,9 @@ export default function SettingsPage() {
             )}
 
             {tab === "billing" && <BillingTab />}
-
           </div>
         </div>
       </div>
-
 
       <RemoveMemberDialog
         removeTarget={remove.removeTarget}

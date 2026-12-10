@@ -25,7 +25,7 @@ export function RemoveMemberDialog({
     >
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold">
+          <DialogTitle className="font-display text-xl font-semibold">
             Remove member
           </DialogTitle>
         </DialogHeader>
@@ -37,7 +37,7 @@ export function RemoveMemberDialog({
           from the organization? They lose access to your infrastructures.
           Their account is deleted only if this was their last organization.
         </p>
-        <div className="flex gap-2 justify-end mt-2">
+        <div className="mt-2 flex justify-end gap-2">
           <Button variant="outline" onClick={() => setRemoveTarget(null)}>
             Cancel
           </Button>
@@ -47,7 +47,7 @@ export function RemoveMemberDialog({
             disabled={removing}
             className="gap-1.5"
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 className="size-3.5" aria-hidden="true" />
             {removing ? "Removing…" : "Remove"}
           </Button>
         </div>

@@ -14,13 +14,13 @@ export function OrganizationTab({
 }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-medium text-foreground">Organization</h2>
-      <div className="space-y-4 rounded-lg border border-border bg-card p-5">
+      <h2 className="font-display text-lg font-semibold text-foreground">Organization</h2>
+      <div className="panel space-y-4 rounded-lg p-5">
         {orgRole.org ? (
           <>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground truncate">
+                <p className="truncate text-base font-medium text-foreground">
                   {orgRole.org.name}
                 </p>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -28,7 +28,7 @@ export function OrganizationTab({
                   organization
                 </p>
               </div>
-              <span className="text-xs px-1.5 py-0.5 rounded-md border border-border bg-surface-1 text-muted-foreground">
+              <span className="inline-flex shrink-0 items-center rounded-sm border border-border bg-surface-1 px-1.5 py-0.5 text-2xs font-medium text-foreground">
                 {ROLE_LABEL[orgRole.org.role]}
               </span>
             </div>
@@ -37,7 +37,7 @@ export function OrganizationTab({
               className="inline-flex"
             >
               <Button variant="outline" size="sm" className="gap-1.5">
-                <Users className="size-3.5" /> Manage members and name
+                <Users className="size-3.5" aria-hidden="true" /> Manage members and name
               </Button>
             </Link>
             <OrgSecurityContact

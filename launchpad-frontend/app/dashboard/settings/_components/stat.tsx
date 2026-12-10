@@ -15,7 +15,7 @@ export function Stat({
 }) {
   return (
     <div className="bg-card p-4">
-      <Icon className={`mb-2 size-4 ${tint}`} />
+      <Icon className={`mb-2 size-4 ${tint}`} aria-hidden="true" />
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-0.5 text-lg font-semibold tabular-nums text-foreground">
         {value ?? "Not available"}

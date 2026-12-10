@@ -57,7 +57,7 @@ export function TransferDialog({
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold">Transfer ownership</DialogTitle>
+          <DialogTitle className="font-display text-xl font-semibold">Transfer ownership</DialogTitle>
           <DialogDescription>
             {confirming
               ? `Transfer ${orgName} to ${target?.display_name}?`
@@ -95,7 +95,7 @@ export function TransferDialog({
           </>
         ) : (
           <>
-            <ul className="list-disc pl-5 text-sm text-muted-foreground space-y-1">
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground marker:text-faint">
               <li>{target?.display_name} becomes the owner, with sole control of nuke, exit and billing.</li>
               <li>You become an admin and are signed out everywhere.</li>
               <li>You will be asked to sign in again to confirm if your login is not recent.</li>

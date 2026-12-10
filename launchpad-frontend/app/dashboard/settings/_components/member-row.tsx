@@ -2,7 +2,7 @@
 
 import { Trash2, Users } from "lucide-react";
 import Image from "next/image";
-import { ROLE_STYLES, roleLabel } from "../_lib/constants";
+import { CHIP, ROLE_STYLES, roleLabel } from "../_lib/constants";
 
 export function MemberRow({
   name,
@@ -24,7 +24,7 @@ export function MemberRow({
   onRemove?: () => void;
 }) {
   return (
-    <div className="flex items-center gap-3 px-5 py-3.5">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:px-5">
       <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface-2">
         {profileUrl ? (
           <Image
@@ -35,24 +35,25 @@ export function MemberRow({
             className="w-9 h-9 object-cover"
           />
         ) : (
-          <Users className="size-4 text-muted-foreground" />
+          <Users className="size-4 text-muted-foreground" aria-hidden="true" />
         )}
       </span>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-40">
         <p className="text-sm font-medium text-foreground truncate">{name}</p>
-        <p className="text-xs text-muted-foreground truncate">{email}</p>
+        <p className="data truncate text-muted-foreground">{email}</p>
       </div>
-      <div className="ml-auto flex items-center gap-3 shrink-0">
+      <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3">
         {tag && (
           <span className="hidden max-w-[140px] truncate text-xs text-muted-foreground sm:inline">
             {tag}
           </span>
         )}
         <span
-          className={`flex items-center gap-1.5 text-xs font-medium ${pending ? "text-warning" : "text-success"}`}
+          className="flex items-center gap-1.5 text-xs text-muted-foreground"
         >
           <span
-            className={`w-1.5 h-1.5 rounded-full ${pending ? "bg-warning" : "bg-success"}`}
+            className={`size-1.5 rounded-full ${pending ? "bg-warning" : "bg-success"}`}
+            aria-hidden="true"
           />
           {pending ? "Pending" : "Active"}
         </span>
@@ -61,13 +62,13 @@ export function MemberRow({
             {infraRoles.map((ir) => (
               <span
                 key={ir.id}
-                className={`flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${ROLE_STYLES[ir.role] ?? ROLE_STYLES.guest}`}
+                className={`${CHIP} gap-1.5 ${ROLE_STYLES[ir.role] ?? ROLE_STYLES.guest}`}
               >
-                <span className="max-w-[90px] truncate text-muted-foreground">
+                <span className="max-w-[90px] truncate opacity-70">
                   {ir.name}
                 </span>
                 <span className="opacity-40">·</span>
-                <span className="capitalize">
+                <span>
                   {roleLabel(ir.role)}
                 </span>
               </span>
@@ -75,7 +76,7 @@ export function MemberRow({
           </div>
         ) : (
           <span
-            className={`text-xs px-2 py-0.5 rounded-md border ${ROLE_STYLES[role] ?? ROLE_STYLES.guest}`}
+            className={`${CHIP} ${ROLE_STYLES[role] ?? ROLE_STYLES.guest}`}
           >
             {roleLabel(role)}
           </span>
@@ -84,9 +85,9 @@ export function MemberRow({
           <button
             onClick={onRemove}
             aria-label={`Remove ${name} from organization`}
-            className="rounded-sm text-muted-foreground transition-colors hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="rounded-sm p-1 text-muted-foreground transition-colors hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 className="size-3.5" aria-hidden="true" />
           </button>
         )}
       </div>

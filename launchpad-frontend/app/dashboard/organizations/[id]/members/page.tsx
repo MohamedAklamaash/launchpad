@@ -20,6 +20,7 @@ import type { OrgInvitation, OrgMember } from '@/types/organization';
 import { ConfirmDialog } from './_components/confirm-dialog';
 import { InviteSection } from './_components/invite-section';
 import { MemberRow } from './_components/member-row';
+import { RoleReference } from './_components/role-reference';
 import { RenameDialog } from './_components/rename-dialog';
 import { TransferDialog } from './_components/transfer-dialog';
 
@@ -90,7 +91,7 @@ function Members() {
   const isSelf = (m: OrgMember) => !!myAccountId && m.account_id === myAccountId;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title={org?.name ?? 'Members'}
         description={org ? `${org.is_personal ? 'Personal' : 'Team'} organization. You are ${ROLE_LABEL[org.role].toLowerCase()}.` : undefined}
@@ -98,12 +99,12 @@ function Members() {
           <>
             {canManage && (
               <Button variant="outline" size="sm" onClick={() => setRenameOpen(true)}>
-                <Pencil className="size-3.5" /> Rename
+                <Pencil className="size-3.5" aria-hidden="true" /> Rename
               </Button>
             )}
             {role && role !== 'owner' && (
               <Button variant="outline" size="sm" onClick={() => setLeaveOpen(true)} className="text-destructive hover:text-destructive">
-                <LogOut className="size-3.5" /> Leave
+                <LogOut className="size-3.5" aria-hidden="true" /> Leave
               </Button>
             )}
           </>
@@ -111,20 +112,23 @@ function Members() {
       />
 
       <section className="space-y-3">
-        <h2 className="text-sm font-medium text-foreground">Members</h2>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-lg font-semibold text-foreground">Members</h2>
+          {members && <span className="text-xs tabular-nums text-muted-foreground">{members.length}</span>}
+        </div>
         {members === null && !membersError ? (
           <div className="space-y-2">
             {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-14 w-full rounded-lg" />
+              <Skeleton key={i} className="h-[62px] w-full rounded-lg" />
             ))}
           </div>
         ) : membersError ? (
-          <div role="alert" className="rounded-lg border border-border bg-surface-1 px-6 py-8 text-center">
+          <div role="alert" className="flex flex-col items-center rounded-lg border border-destructive/30 bg-destructive-soft px-6 py-8 text-center">
             <p className="text-sm text-foreground">{membersError}</p>
             <Button variant="outline" size="sm" onClick={loadMembers} className="mt-4">Try again</Button>
           </div>
         ) : (
-          <div className="rounded-lg border border-border bg-card divide-y divide-border">
+          <div className="panel divide-y divide-border overflow-hidden rounded-lg">
             {members!.map((m) => (
               <MemberRow
                 key={m.id}
@@ -146,7 +150,7 @@ function Members() {
               />
             ))}
             {members!.length === 0 && (
-              <p className="px-5 py-8 text-center text-sm text-muted-foreground">No members.</p>
+              <p className="px-5 py-10 text-center text-sm text-muted-foreground">No members.</p>
             )}
           </div>
         )}
@@ -162,17 +166,19 @@ function Members() {
         <InviteSection orgId={id} roles={assignableRolesFor(role!)} invitations={invitations} onChanged={loadInvitations} />
       )}
 
+      <RoleReference />
+
       {canTransfer && members && (
         <section className="space-y-3">
-          <h2 className="text-sm font-medium text-foreground">Ownership</h2>
-          <div className="rounded-lg border border-border bg-card p-5 flex items-center justify-between gap-4">
+          <h2 className="font-display text-lg font-semibold text-foreground">Ownership</h2>
+          <div className="flex flex-col gap-4 rounded-lg border border-destructive/30 bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-medium text-foreground">Transfer ownership</p>
               <p className="text-xs text-muted-foreground mt-0.5 max-w-md">
                 Make another member the owner. You become an admin and must sign in again.
               </p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => setTransferOpen(true)} className="shrink-0">
+            <Button variant="outline" size="sm" onClick={() => setTransferOpen(true)} className="shrink-0 self-start text-destructive hover:text-destructive sm:self-auto">
               Transfer…
             </Button>
           </div>
