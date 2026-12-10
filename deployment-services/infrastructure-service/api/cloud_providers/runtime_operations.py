@@ -51,7 +51,19 @@ def load_operations(provider_id) -> dict:
     path = PROVIDERS_DIR / provider_id / "runtime_operations.json"
     if not path.is_file():
         return {}
-    return {k: v for k, v in json.loads(path.read_text()).items() if not k.startswith("_")}
+    return {k: v for k, v in json.loads(path.read_text()).items() if not k.startswith(("_", "$"))}
+
+
+def load_context_templates(provider_id) -> dict:
+    path = PROVIDERS_DIR / provider_id / "runtime_operations.json"
+    return json.loads(path.read_text()).get("$context", {}) if path.is_file() else {}
+
+
+def operation_context(provider_id, base, params) -> dict:
+    ctx = {**base, **params}
+    for key, template in load_context_templates(provider_id).items():
+        ctx[key] = _render_url(template, ctx)
+    return ctx
 
 
 def _check_value(name, value):
@@ -104,7 +116,7 @@ def render(node, ctx):
             return [render(node["as"], {**ctx, "key": k, "value": v}) for k, v in source.items()]
         if "$concat" in node:
             return [item for part in node["$concat"] for item in render(part, ctx)]
-        return {k: render(v, ctx) for k, v in node.items()}
+        return {(k.format(**ctx) if "{" in k else k): render(v, ctx) for k, v in node.items()}
     return node
 
 
@@ -147,6 +159,9 @@ def normalize(spec, response) -> dict:
     for key, rule in spec.items():
         if isinstance(rule, str):
             out[key] = _dig(response, rule)
+            continue
+        if "const" in rule:
+            out[key] = rule["const"]
             continue
         value = _dig(response, rule["path"])
         if "fields" in rule:
