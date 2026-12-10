@@ -22,5 +22,9 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
         payload = { message: responseMessage, details: err.details };
     }
 
+    const retryAfter = err instanceof HttpError ? err.details?.retry_after_seconds : undefined;
+    if (typeof retryAfter === 'number' && retryAfter > 0)
+        res.set('Retry-After', String(retryAfter));
+
     res.status(statusCode).json(payload);
 };
