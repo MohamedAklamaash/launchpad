@@ -94,7 +94,7 @@ export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, c
                     <Hammer className="size-3" /> <span className="max-sm:sr-only">Build logs</span>
                   </button>
                 )}
-                {canRollback && (
+                {canRollback && d.id !== latestOk && (
                   d.rollback_addressable ? (
                     <button onClick={() => setTarget(d)} className={ACTION} title="Roll back to this deployment">
                       <RotateCcw className="size-3" /> <span className="max-sm:sr-only">Roll back</span>
