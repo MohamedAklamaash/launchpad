@@ -9,6 +9,10 @@
 #      document and never downgrades a later ecs_fargate-only run back off it
 #   4. cross-path exclusivity (F8): the script refuses outright against a role tagged
 #      launchpad:managed-by=cloudformation, without touching the trust policy
+#   5. onboarding UX: wrong-account abort before any IAM write, callback outcome
+#      (banner only on success, specific guidance, non-zero exit), pre-flight checks,
+#      loud AccessDenied, foreign-trust warning, truncated download, and
+#      delete_aws_role.sh (ordering, idempotence, refusals)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,7 +68,8 @@ setup() {
   STATE_DIR="$TMP_ROOT/state"
   mkdir -p "$TMP_BIN" "$STATE_DIR"
   cp "$SCRIPT_DIR/fake_aws.sh" "$TMP_BIN/aws"
-  chmod +x "$TMP_BIN/aws"
+  cp "$SCRIPT_DIR/fake_curl.sh" "$TMP_BIN/curl"
+  chmod +x "$TMP_BIN/aws" "$TMP_BIN/curl"
 }
 
 teardown() {
@@ -363,6 +368,387 @@ test_mock_mode_falls_back_to_dev_placeholder_principal() {
   teardown
 }
 
+# ── Onboarding UX scenarios ────────────────────────────────────────────────────────
+# What the customer sees: fail before mutating, say what is wrong, never claim success
+# after a failed callback, and undo cleanly.
+
+BASH_BIN=$(command -v bash)
+DELETE_ROLE_SH="$REPO_ROOT/app_scripts/delete_aws_role.sh"
+CALLBACK_URL="https://launchpad.example/api/infrastructures/onboarding/callback"
+
+# Runs a script (arg 1) with the stub aws/curl first on PATH. Remaining args are
+# KEY=VALUE env assignments. Sets LAST_EXIT and LAST_LOG.
+run_script() {
+  local script="$1"
+  shift
+  set +e
+  env PATH="$TMP_BIN:$PATH" FAKE_AWS_STATE="$STATE_DIR" FAKE_CURL_LOG="$STATE_DIR/curl.log" \
+    "$@" "$BASH_BIN" "$script" >"$STATE_DIR/last-run.log" 2>&1
+  LAST_EXIT=$?
+  set -e
+  LAST_LOG=$(cat "$STATE_DIR/last-run.log")
+}
+
+run_dashboard_command() {
+  run_script "$CREATE_ROLE_SH" \
+    LAUNCHPAD_INFRA_ID=infra-aaaa LAUNCHPAD_EXTERNAL_ID=infra-aaaa \
+    LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" LAUNCHPAD_ONBOARDING_TOKEN=tok123 \
+    LAUNCHPAD_COMPUTE_TYPE=ecs_fargate \
+    LAUNCHPAD_PLATFORM_ACCOUNT_ID="$PLATFORM_ACCOUNT_ID" LAUNCHPAD_PLATFORM_USER="$PLATFORM_USER" \
+    "$@"
+}
+
+assert_exit_nonzero() {
+  [ "$LAST_EXIT" -ne 0 ] && pass "$1" || { fail "$1 (exited 0)"; echo "$LAST_LOG"; }
+}
+
+assert_exit_zero() {
+  [ "$LAST_EXIT" -eq 0 ] && pass "$1" || { fail "$1 (exit $LAST_EXIT)"; echo "$LAST_LOG"; }
+}
+
+assert_no_iam_calls() {
+  if [ ! -f "$STATE_DIR/calls.log" ] || ! grep -q '^iam\.' "$STATE_DIR/calls.log"; then
+    pass "$1"
+  else
+    fail "$1"; cat "$STATE_DIR/calls.log"
+  fi
+}
+
+assert_no_call() {
+  if [ ! -f "$STATE_DIR/calls.log" ] || ! grep -qx "$1" "$STATE_DIR/calls.log"; then
+    pass "never called $1"
+  else
+    fail "should never have called $1"; cat "$STATE_DIR/calls.log"
+  fi
+}
+
+# ── wrong account: abort before any IAM write ──
+
+test_wrong_account_aborts_before_any_iam_call() {
+  setup
+  run_dashboard_command FAKE_AWS_ACCOUNT_ID=111111111111 LAUNCHPAD_EXPECTED_ACCOUNT_ID=222222222222
+
+  assert_exit_nonzero "signed in to the wrong account exits non-zero"
+  assert_contains "$LAST_LOG" "signed in to AWS account 111111111111" "names the account you are signed in to"
+  assert_contains "$LAST_LOG" "created for account 222222222222" "names the account the infrastructure was created for"
+  assert_no_iam_calls "no IAM call is made before the account check"
+  [ ! -f "$STATE_DIR/curl.log" ] && pass "no callback is sent" || fail "callback must not be sent"
+  teardown
+}
+
+test_matching_expected_account_proceeds_and_banner_shows_it() {
+  setup
+  run_dashboard_command FAKE_AWS_ACCOUNT_ID=111111111111 LAUNCHPAD_EXPECTED_ACCOUNT_ID=111111111111
+
+  assert_exit_zero "matching expected account succeeds"
+  assert_contains "$LAST_LOG" "AWS account:      111111111111" "banner prints the account id"
+  assert_contains "$LAST_LOG" "IAM is global" "banner explains the region instead of showing a misleading one"
+  assert_not_contains "$LAST_LOG" "us-east-1" "banner no longer prints a region the wizard choice does not control"
+  teardown
+}
+
+# ── callback outcome: banner only on success, specific guidance, non-zero exit ──
+
+test_callback_success_prints_banner_and_next_steps() {
+  setup
+  run_dashboard_command FAKE_CURL_CODE=202
+  assert_exit_zero "202 callback exits 0"
+  assert_contains "$LAST_LOG" "Launchpad Role Setup Complete" "success banner after a successful callback"
+  assert_contains "$LAST_LOG" "about 5-10 minutes" "Fargate next steps give the 5-10 minute estimate"
+  assert_contains "$(cat "$STATE_DIR/curl.log")" '"account_id":"111111111111"' "callback carries the caller account id"
+  teardown
+
+  setup
+  run_dashboard_command FAKE_CURL_CODE=202 LAUNCHPAD_COMPUTE_TYPE=eks
+  assert_contains "$LAST_LOG" "about 15-20 minutes" "EKS next steps give the 15-20 minute estimate"
+  teardown
+}
+
+test_callback_token_expired_guidance_and_exit() {
+  setup
+  run_dashboard_command FAKE_CURL_CODE=403 \
+    FAKE_CURL_BODY='{"error":"Onboarding token expired; open the infrastructure page and click Show setup command for a fresh token"}'
+
+  assert_exit_nonzero "an expired token exits non-zero"
+  assert_not_contains "$LAST_LOG" "Setup Complete" "no success banner after a failed callback"
+  assert_contains "$LAST_LOG" "click Show setup command" "tells the customer to get a new command from the infrastructure page"
+  [ -f "$STATE_DIR/role.json" ] && pass "IAM work stays in place so a re-run only retries the callback" \
+    || fail "role should exist after the callback failed"
+
+  run_dashboard_command FAKE_CURL_CODE=202
+  assert_exit_zero "re-running the same command after a failed callback succeeds"
+  assert_contains "$LAST_LOG" "Role exists; refreshing trust policy" "re-run goes through the idempotent update path"
+  teardown
+}
+
+test_callback_assume_role_failed_says_how_long_to_wait() {
+  setup
+  run_dashboard_command FAKE_CURL_CODE=403 \
+    FAKE_CURL_BODY='{"error":"AssumeRole failed","details":"ClientError","retry_after_seconds":45}'
+  assert_exit_nonzero "AssumeRole failure exits non-zero"
+  assert_contains "$LAST_LOG" "Wait 45 seconds, then re-run the same command" "uses retry_after_seconds from the response"
+  teardown
+}
+
+test_callback_account_mismatch_names_account() {
+  setup
+  run_dashboard_command FAKE_CURL_CODE=403 LAUNCHPAD_EXPECTED_ACCOUNT_ID=111111111111 \
+    FAKE_CURL_BODY='{"error":"Infrastructure not found or account ID does not match"}'
+  assert_exit_nonzero "account mismatch from the server exits non-zero"
+  assert_contains "$LAST_LOG" "AWS account 111111111111" "names the account the script ran in"
+  teardown
+}
+
+test_callback_server_error_shows_body() {
+  setup
+  run_dashboard_command FAKE_CURL_CODE=500 FAKE_CURL_BODY='{"error":"Internal error"}'
+  assert_exit_nonzero "5xx exits non-zero"
+  assert_contains "$LAST_LOG" '{"error":"Internal error"}' "shows the response body"
+  teardown
+}
+
+test_callback_connect_failure_reports_000_once() {
+  setup
+  run_dashboard_command FAKE_CURL_EXIT=7
+  assert_exit_nonzero "unreachable Launchpad exits non-zero"
+  assert_contains "$LAST_LOG" "Callback HTTP status: 000" "status is 000"
+  assert_not_contains "$LAST_LOG" "000000" "status is not the doubled 000000"
+  assert_contains "$LAST_LOG" "Could not reach" "explains the network failure"
+  teardown
+}
+
+test_policy_refresh_callback_failure_is_not_silent() {
+  setup
+  run_script "$CREATE_ROLE_SH" \
+    LAUNCHPAD_INFRA_ID=infra-aaaa LAUNCHPAD_EXTERNAL_ID=infra-aaaa \
+    LAUNCHPAD_CALLBACK_URL="https://launchpad.example/api/infrastructures/policy-refresh/callback" \
+    LAUNCHPAD_API_KEY=key123 LAUNCHPAD_PLATFORM_ACCOUNT_ID="$PLATFORM_ACCOUNT_ID" \
+    LAUNCHPAD_PLATFORM_USER="$PLATFORM_USER" FAKE_CURL_CODE=200
+  assert_exit_zero "refresh callback 200 exits 0"
+  assert_contains "$LAST_LOG" "Refresh recorded with Launchpad" "refresh success is reported"
+
+  run_script "$CREATE_ROLE_SH" \
+    LAUNCHPAD_INFRA_ID=infra-aaaa LAUNCHPAD_EXTERNAL_ID=infra-aaaa \
+    LAUNCHPAD_CALLBACK_URL="https://launchpad.example/api/infrastructures/policy-refresh/callback" \
+    LAUNCHPAD_API_KEY=key123 LAUNCHPAD_PLATFORM_ACCOUNT_ID="$PLATFORM_ACCOUNT_ID" \
+    LAUNCHPAD_PLATFORM_USER="$PLATFORM_USER" FAKE_CURL_CODE=401 FAKE_CURL_BODY='{"error":"Invalid API key"}'
+  assert_exit_nonzero "refresh callback rejection exits non-zero"
+  assert_contains "$LAST_LOG" "script API key was rejected" "says the key was rejected"
+  assert_not_contains "$LAST_LOG" "Setup Complete" "no success banner"
+  teardown
+}
+
+# ── pre-flight: everything checkable runs before any AWS call ──
+
+test_cut_off_command_is_caught_before_aws() {
+  setup
+  run_script "$CREATE_ROLE_SH" LAUNCHPAD_INFRA_ID=infra-aaaa LAUNCHPAD_EXTERNAL_ID=infra-aaaa \
+    LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_PLATFORM_ACCOUNT_ID="$PLATFORM_ACCOUNT_ID" LAUNCHPAD_PLATFORM_USER="$PLATFORM_USER"
+  assert_exit_nonzero "missing token and API key exits non-zero"
+  assert_contains "$LAST_LOG" "looks cut off" "tells the customer to copy the command again"
+  [ ! -f "$STATE_DIR/calls.log" ] && pass "no AWS call before the cut-off check" || fail "aws was called"
+
+  run_dashboard_command LAUNCHPAD_CALLBACK_URL=http://example.com/cb
+  assert_exit_nonzero "plaintext callback URL exits non-zero"
+  assert_contains "$LAST_LOG" "must be HTTPS" "explains the HTTPS requirement"
+  [ ! -f "$STATE_DIR/calls.log" ] && pass "no AWS call before the HTTPS check" || fail "aws was called"
+  teardown
+}
+
+test_missing_aws_cli_points_to_cloudshell() {
+  setup
+  run_dashboard_command PATH=/nonexistent
+  assert_exit_nonzero "missing aws exits non-zero"
+  assert_contains "$LAST_LOG" "CloudShell" "points to CloudShell"
+  assert_contains "$LAST_LOG" "AWS CLI v2" "points to installing AWS CLI v2"
+  teardown
+}
+
+test_not_logged_in_explains_how_to_log_in_and_changes_nothing() {
+  setup
+  run_dashboard_command FAKE_AWS_STS_FAIL=1
+  assert_exit_nonzero "failed get-caller-identity exits non-zero"
+  assert_contains "$LAST_LOG" "aws sso login" "tells a laptop user how to log in"
+  assert_contains "$LAST_LOG" "CloudShell is always" "explains CloudShell cannot hit this"
+  assert_no_iam_calls "no IAM call when identity cannot be read"
+  teardown
+}
+
+test_required_permissions_are_listed() {
+  setup
+  run_dashboard_command
+  assert_contains "$LAST_LOG" "iam:UpdateAssumeRolePolicy" "success run lists the permissions the caller needs"
+  assert_contains "$LAST_LOG" "iam:CreatePolicyVersion" "list covers policy versioning"
+  teardown
+}
+
+# ── swallowed errors are loud ──
+
+test_attach_access_denied_fails_loudly() {
+  setup
+  run_dashboard_command FAKE_AWS_DENY=iam.attach-role-policy
+  assert_exit_nonzero "AccessDenied on attach-role-policy exits non-zero"
+  assert_contains "$LAST_LOG" "AccessDenied" "shows the AWS error"
+  assert_contains "$LAST_LOG" "SCP" "mentions SCP / MFA as possible causes"
+  assert_not_contains "$LAST_LOG" "Setup Complete" "no success banner with a permissionless role"
+  [ ! -f "$STATE_DIR/curl.log" ] && pass "no callback after a failed attach" || fail "callback must not run"
+  teardown
+}
+
+test_get_role_access_denied_is_not_treated_as_missing() {
+  setup
+  run_dashboard_command FAKE_AWS_DENY=iam.get-role
+  assert_exit_nonzero "AccessDenied on get-role exits non-zero"
+  assert_no_call "iam.create-role"
+  teardown
+}
+
+test_get_policy_access_denied_is_not_treated_as_missing() {
+  setup
+  run_dashboard_command FAKE_AWS_DENY=iam.get-policy
+  assert_exit_nonzero "AccessDenied on get-policy exits non-zero"
+  assert_no_call "iam.create-policy"
+  teardown
+}
+
+test_foreign_trust_statements_are_counted_in_a_warning() {
+  setup
+  cat > "$STATE_DIR/role.json" <<JSON
+{
+  "Role": {
+    "AssumeRolePolicyDocument": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::${PLATFORM_ACCOUNT_ID}:user/${PLATFORM_USER}"},
+         "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"sts:ExternalId": "infra-aaaa"}}},
+        {"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::999999999999:root"}, "Action": "sts:AssumeRole"},
+        {"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::888888888888:root"}, "Action": "sts:AssumeRole"}
+      ]
+    },
+    "MaxSessionDuration": 3600,
+    "Tags": []
+  }
+}
+JSON
+  run_dashboard_command
+  assert_exit_zero "run against a role with foreign trust statements still completes"
+  assert_contains "$LAST_LOG" "has 2 statement(s) that do not name the Launchpad platform" "warning counts the replaced statements"
+  teardown
+
+  setup
+  run_dashboard_command
+  run_dashboard_command
+  assert_not_contains "$LAST_LOG" "WARNING: the existing trust policy" "no warning when only Launchpad's own statement exists"
+  teardown
+}
+
+# ── truncated download executes nothing ──
+
+test_truncated_download_executes_nothing() {
+  setup
+  head -n 700 "$CREATE_ROLE_SH" > "$STATE_DIR/truncated.sh"
+  set +e
+  env PATH="$TMP_BIN:$PATH" FAKE_AWS_STATE="$STATE_DIR" LAUNCHPAD_PLATFORM_ACCOUNT_ID="$PLATFORM_ACCOUNT_ID" \
+    LAUNCHPAD_PLATFORM_USER="$PLATFORM_USER" LAUNCHPAD_EXTERNAL_ID=infra-aaaa \
+    "$BASH_BIN" < "$STATE_DIR/truncated.sh" >"$STATE_DIR/last-run.log" 2>&1
+  LAST_EXIT=$?
+  set -e
+  LAST_LOG=$(cat "$STATE_DIR/last-run.log")
+  assert_exit_nonzero "a truncated script fails to parse"
+  [ ! -f "$STATE_DIR/calls.log" ] && pass "a truncated script makes no AWS call" || fail "truncated script reached aws"
+
+  set +e
+  env PATH="$TMP_BIN:$PATH" FAKE_AWS_STATE="$STATE_DIR" LAUNCHPAD_PLATFORM_ACCOUNT_ID="$PLATFORM_ACCOUNT_ID" \
+    LAUNCHPAD_PLATFORM_USER="$PLATFORM_USER" LAUNCHPAD_EXTERNAL_ID=infra-aaaa \
+    "$BASH_BIN" < "$CREATE_ROLE_SH" >"$STATE_DIR/last-run.log" 2>&1
+  LAST_EXIT=$?
+  set -e
+  LAST_LOG=$(cat "$STATE_DIR/last-run.log")
+  assert_exit_zero "the full script piped into bash (curl | bash) runs"
+  teardown
+}
+
+# ── delete_aws_role.sh ──
+
+_install_launchpad_role() {
+  run_dashboard_command
+  [ "$LAST_EXIT" -eq 0 ] || { fail "setup for delete test failed"; echo "$LAST_LOG"; }
+  echo '["v1","v2","v3"]' > "$STATE_DIR/policy-versions.json"
+  echo '{"DefaultVersionId": "v2"}' > "$STATE_DIR/policy.json"
+}
+
+test_delete_removes_role_and_policy_in_the_right_order() {
+  setup
+  _install_launchpad_role
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_EXPECTED_ACCOUNT_ID=111111111111
+
+  assert_exit_zero "delete succeeds (the stub rejects delete-role/delete-policy in the wrong order)"
+  [ ! -f "$STATE_DIR/role.json" ] && pass "role is gone" || fail "role should be deleted"
+  [ ! -f "$STATE_DIR/policy.json" ] && pass "policy is gone, including its non-default versions" || fail "policy should be deleted"
+  assert_contains "$LAST_LOG" "deleted policy version v1" "deletes non-default versions first"
+
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1
+  assert_exit_zero "a second delete is a no-op"
+  assert_contains "$LAST_LOG" "Nothing to remove" "second run says there is nothing left"
+  teardown
+}
+
+test_delete_finishes_a_partial_removal() {
+  setup
+  _install_launchpad_role
+  rm "$STATE_DIR/role.json"
+  : > "$STATE_DIR/attached"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1
+  assert_exit_zero "role already gone, policy still there: delete removes the policy"
+  [ ! -f "$STATE_DIR/policy.json" ] && pass "leftover policy is removed" || fail "policy should be deleted"
+  teardown
+}
+
+test_delete_refuses_cloudformation_managed_role() {
+  setup
+  _seed_cfn_managed_role
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1
+  assert_exit_nonzero "refuses a CloudFormation-managed role"
+  assert_contains "$LAST_LOG" "delete-stack" "points at deleting the stack"
+  assert_no_call "iam.delete-role"
+  teardown
+}
+
+test_delete_refuses_untagged_role_unless_forced() {
+  setup
+  _seed_legacy_role 3600 ecs_only
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1
+  assert_exit_nonzero "refuses a role with no Launchpad tag"
+  assert_contains "$LAST_LOG" "LAUNCHPAD_DELETE_UNTAGGED=1" "says how to override"
+  assert_no_call "iam.delete-role"
+
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_DELETE_UNTAGGED=1
+  assert_exit_zero "override removes the untagged role"
+  [ ! -f "$STATE_DIR/role.json" ] && pass "untagged role removed with the override" || fail "role should be deleted"
+  teardown
+}
+
+test_delete_confirms_account_id() {
+  setup
+  _install_launchpad_role
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_EXPECTED_ACCOUNT_ID=222222222222
+  assert_exit_nonzero "wrong account exits non-zero"
+  assert_contains "$LAST_LOG" "created for account 222222222222" "names both accounts"
+  assert_no_call "iam.delete-role"
+
+  set +e
+  setsid -w env PATH="$TMP_BIN:$PATH" FAKE_AWS_STATE="$STATE_DIR" "$BASH_BIN" "$DELETE_ROLE_SH" \
+    </dev/null >"$STATE_DIR/last-run.log" 2>&1
+  LAST_EXIT=$?
+  set -e
+  LAST_LOG=$(cat "$STATE_DIR/last-run.log")
+  assert_exit_nonzero "without a terminal and without LAUNCHPAD_ASSUME_YES it refuses"
+  assert_contains "$LAST_LOG" "LAUNCHPAD_ASSUME_YES=1" "says how to skip the prompt"
+  assert_no_call "iam.delete-role"
+  teardown
+}
+
 test_single_to_list_merge
 test_dedupe_same_infra
 test_compute_type_union_never_downgrades
@@ -372,6 +758,30 @@ test_refuses_cloudformation_managed_role
 test_missing_platform_account_id_fails_outside_mock
 test_missing_platform_user_fails_outside_mock
 test_mock_mode_falls_back_to_dev_placeholder_principal
+
+test_wrong_account_aborts_before_any_iam_call
+test_matching_expected_account_proceeds_and_banner_shows_it
+test_callback_success_prints_banner_and_next_steps
+test_callback_token_expired_guidance_and_exit
+test_callback_assume_role_failed_says_how_long_to_wait
+test_callback_account_mismatch_names_account
+test_callback_server_error_shows_body
+test_callback_connect_failure_reports_000_once
+test_policy_refresh_callback_failure_is_not_silent
+test_cut_off_command_is_caught_before_aws
+test_missing_aws_cli_points_to_cloudshell
+test_not_logged_in_explains_how_to_log_in_and_changes_nothing
+test_required_permissions_are_listed
+test_attach_access_denied_fails_loudly
+test_get_role_access_denied_is_not_treated_as_missing
+test_get_policy_access_denied_is_not_treated_as_missing
+test_foreign_trust_statements_are_counted_in_a_warning
+test_truncated_download_executes_nothing
+test_delete_removes_role_and_policy_in_the_right_order
+test_delete_finishes_a_partial_removal
+test_delete_refuses_cloudformation_managed_role
+test_delete_refuses_untagged_role_unless_forced
+test_delete_confirms_account_id
 
 echo ""
 if [ "$FAILURES" -gt 0 ]; then

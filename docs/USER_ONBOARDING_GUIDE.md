@@ -71,9 +71,12 @@ The infrastructure is created in `PENDING` state and the dashboard shows a
 provisioned in AWS yet — that starts after Step 3.
 
 > ⚠️ **The onboarding token is shown only once and expires in 24 hours.** Copy the
-> command now. If you lose it or it expires, delete the infrastructure and recreate
-> it to get a fresh token. The token is single-use and stored only as a hash on our
-> side — we cannot show it again.
+> command now. If you lose it or it expires, open the infrastructure's page in the
+> dashboard and click **Show setup command** for a fresh token (the old one stops
+> working). The token is single-use and stored only as a hash on our side — we cannot
+> show it again. On a laptop, start the command with a space or run `history -d`
+> afterwards so the token stays out of your shell history; CloudShell sessions are
+> ephemeral.
 
 ---
 
@@ -85,13 +88,32 @@ are pre-filled for your infrastructure):
 ```bash
 export LAUNCHPAD_INFRA_ID=<your-infra-uuid>
 export LAUNCHPAD_EXTERNAL_ID=<your-infra-uuid>
+export LAUNCHPAD_EXPECTED_ACCOUNT_ID=<the-aws-account-id-you-entered>
 export LAUNCHPAD_CALLBACK_URL=https://<gateway>/api/infrastructures/onboarding/callback
 export LAUNCHPAD_ONBOARDING_TOKEN=<one-time-token>
 export LAUNCHPAD_COMPUTE_TYPE=<ecs_fargate|eks>
 export LAUNCHPAD_PLATFORM_ACCOUNT_ID=<launchpad-platform-account-id>
 export LAUNCHPAD_PLATFORM_USER=<launchpad-platform-iam-user>
-curl -sSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash
 ```
+
+Prefer to read it first? Replace the last line with `curl -fsSLO <the same URL>`, then
+`less create_aws_role.sh`, then `bash create_aws_role.sh`.
+
+**What your AWS identity needs.** The script checks everything it can before it changes
+anything, and prints this list. An administrator has all of it:
+
+`sts:GetCallerIdentity`, `iam:GetRole`, `iam:CreateRole`, `iam:UpdateAssumeRolePolicy`,
+`iam:UpdateRole`, `iam:TagRole`, `iam:GetPolicy`, `iam:GetPolicyVersion`,
+`iam:ListPolicyVersions`, `iam:CreatePolicy`, `iam:CreatePolicyVersion`,
+`iam:DeletePolicyVersion`, `iam:AttachRolePolicy`
+
+An AWS Organizations **service control policy (SCP)**, a permissions boundary, or a
+session that **requires MFA** can block these calls even for an administrator; the script
+then stops with the AWS `AccessDenied` message instead of carrying on. On your own machine
+make sure you are logged in (`aws sso login` or `aws configure`); CloudShell always is.
+The script also stops, before changing anything, if you are signed in to a different AWS
+account than the one you entered in Step 2.
 
 Run it in a shell that has admin (or sufficient IAM) access to the AWS account you
 named in Step 2 — **AWS CloudShell** in that account is the simplest option.
@@ -114,8 +136,14 @@ What the script does:
    then **automatically queues provisioning.**
 
 > The script is idempotent and safe to re-run — if the role already exists it refreshes
-> the trust policy in place. It requires the onboarding token to be valid (single-use,
-> 24-hour TTL); a re-run after the token is consumed will skip the callback.
+> the trust policy in place. The callback needs a valid onboarding token (single-use,
+> 24-hour TTL): a re-run after the token is consumed still calls back, is rejected with
+> a 403, and exits with an error telling you to click **Show setup command** for a new
+> one. The "Setup Complete" banner and next steps appear only after Launchpad accepts
+> the callback.
+>
+> To undo it, run [`delete_aws_role.sh`](../app_scripts/delete_aws_role.sh); see
+> [Revoking access](./IAM_POLICIES.md#revoking-access).
 
 ### What gets provisioned (in *your* account)
 
@@ -210,10 +238,11 @@ export LAUNCHPAD_INFRA_ID=<your-infra-uuid>
 export LAUNCHPAD_EXTERNAL_ID=<your-infra-uuid>
 export LAUNCHPAD_CALLBACK_URL=https://<gateway>/api/infrastructures/policy-refresh/callback
 export LAUNCHPAD_API_KEY=<generated-key>
+export LAUNCHPAD_EXPECTED_ACCOUNT_ID=<the-aws-account-id-you-entered>
 export LAUNCHPAD_COMPUTE_TYPE=<ecs_fargate|eks>
 export LAUNCHPAD_PLATFORM_ACCOUNT_ID=<launchpad-platform-account-id>
 export LAUNCHPAD_PLATFORM_USER=<launchpad-platform-iam-user>
-curl -sSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash
 ```
 
 Click **Generate API key** next to the snippet to fill in `LAUNCHPAD_API_KEY`. The key
@@ -301,8 +330,8 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
 
 ### Onboarding didn't start provisioning
 - Confirm the setup command ran in the AWS account whose ID you entered (it must match).
-- Confirm the onboarding token hadn't expired (24h) — if so, recreate the infrastructure.
-- Re-run the bootstrap command; it's safe to re-run.
+- Confirm the onboarding token hadn't expired (24h) — if so, click **Show setup command** on the infrastructure page and run the new command.
+- Re-run the bootstrap command; it's safe to re-run, and a failed callback prints what to do.
 
 ### Provisioning failed (`ERROR`)
 - The dashboard shows the reason. Common causes: the IAM role/policy wasn't created

@@ -5,7 +5,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button';
 import { Check, Copy, KeyRound, ShieldAlert, Terminal } from 'lucide-react';
 import { infrastructureApi } from '@/lib/api/infrastructures';
-import { getOnboardingMisconfiguration, resolveOnboardingScript } from '@/lib/onboarding-scripts';
+import { buildRefreshEnvExports, getOnboardingMisconfiguration, resolveOnboardingScript } from '@/lib/onboarding-scripts';
+import { ScriptSourceLinks } from '@/components/script-source-links';
+import type { Infrastructure } from '@/types/infrastructure';
 import { toast } from 'sonner';
 
 const API_GATEWAY_URL = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'http://localhost:8000';
@@ -20,7 +22,7 @@ interface Props {
 
 export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions }: Props) {
   const [apiKey, setApiKey] = useState<string | null>(null);
-  const [platformPrincipal, setPlatformPrincipal] = useState<{ accountId: string; user: string } | null>(null);
+  const [platformPrincipal, setPlatformPrincipal] = useState<Infrastructure | null>(null);
   const [issuing, setIssuing] = useState(false);
   const [copied, setCopied] = useState(false);
   const copyResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -32,7 +34,7 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
       // failure here must not burn one.
       const infra = await infrastructureApi.get(infraId);
       const { api_key } = await infrastructureApi.issueScriptApiKey();
-      setPlatformPrincipal({ accountId: infra.platform_account_id, user: infra.platform_user });
+      setPlatformPrincipal(infra);
       setApiKey(api_key);
     } catch (error: unknown) {
       const err = error as { response?: { data?: { error?: string } } };
@@ -62,13 +64,14 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
   let refreshScript: ReturnType<typeof resolveOnboardingScript> | null = null;
   if (apiKey && platformPrincipal && !onboardingMisconfig) {
     try {
-      refreshScript = resolveOnboardingScript('refresh', [
-        `export LAUNCHPAD_INFRA_ID=${infraId}`,
-        `export LAUNCHPAD_CALLBACK_URL=${API_GATEWAY_URL}/api/infrastructures/policy-refresh/callback`,
-        `export LAUNCHPAD_API_KEY=${apiKey}`,
-        `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${platformPrincipal.accountId}`,
-        `export LAUNCHPAD_PLATFORM_USER=${platformPrincipal.user}`,
-      ]);
+      refreshScript = resolveOnboardingScript(
+        'refresh',
+        buildRefreshEnvExports(
+          platformPrincipal,
+          apiKey,
+          `${API_GATEWAY_URL}/api/infrastructures/policy-refresh/callback`,
+        ),
+      );
     } catch {
       refreshScript = null;
     }
@@ -133,6 +136,7 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
                   </button>
                 </div>
                 <pre className="rounded-md border border-border bg-surface-1 px-3 py-2.5 font-mono text-xs text-foreground overflow-x-auto whitespace-pre">{refreshScript.invocation}</pre>
+                <ScriptSourceLinks script={refreshScript} />
               </div>
             ) : null}
             <Button variant="outline" onClick={() => close(false)} className="w-full">Done</Button>

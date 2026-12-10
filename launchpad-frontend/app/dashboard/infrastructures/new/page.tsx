@@ -12,6 +12,7 @@ import { ArrowLeft, ArrowRight, Copy, Check, Terminal, Search, ChevronDown, Shie
 import { LaunchSequence } from '@/components/launch';
 import { infrastructureApi, AwsRegion } from '@/lib/api/infrastructures';
 import { ComputeType, Infrastructure, InfrastructureCreateResponse } from '@/types/infrastructure';
+import { ScriptSourceLinks } from '@/components/script-source-links';
 import { resolveOnboardingScript, getOnboardingMisconfiguration, buildBootstrapEnvExports } from '@/lib/onboarding-scripts';
 import {
   isCfnOnboardingEnabled,
@@ -51,6 +52,7 @@ export default function NewInfrastructurePage() {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [createdInfra, setCreatedInfra] = useState<InfrastructureCreateResponse | null>(null);
   const [step, setStep] = useState(0);
+  const [connected, setConnected] = useState(false);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -81,6 +83,18 @@ export default function NewInfrastructurePage() {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  const createdId = createdInfra?.id;
+  useEffect(() => {
+    if (!createdId || connected) return;
+    const timer = setInterval(() => {
+      infrastructureApi
+        .get(createdId)
+        .then((i) => { if (i.is_cloud_authenticated || i.status !== 'PENDING') setConnected(true); })
+        .catch(() => { });
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [createdId, connected]);
 
   const set = (k: string, v: string | number) => setFormData((p) => ({ ...p, [k]: v }));
 
@@ -257,6 +271,17 @@ export default function NewInfrastructurePage() {
             )
           }
         />
+
+        {connected && (
+          <div className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/10 p-4">
+            <Check className="mt-0.5 size-4 shrink-0 text-success" />
+            <div className="flex-1 space-y-1">
+              <p className="text-sm font-medium text-foreground">AWS account connected</p>
+              <p className="text-xs text-muted-foreground">Provisioning has started. It takes about 5-10 minutes on Fargate and 15-20 on EKS.</p>
+            </div>
+            <Button size="sm" onClick={() => router.push(`/dashboard/infrastructures/${createdInfra?.id}`)}>View infrastructure</Button>
+          </div>
+        )}
 
           {cfnUiEnabled ? (
             <Tabs defaultValue="script" className="w-full">
@@ -545,7 +570,10 @@ function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, bootstrapScr
         <div className="space-y-0.5">
           <p className="text-sm font-medium text-foreground">This token is shown once</p>
           <p className="text-xs text-muted-foreground">
-            Copy the command now. If you leave this page, you will have to delete this account and add it again to get a new token.
+            Valid for 24 hours, single-use, and used up once setup succeeds. If you leave this page or it expires, open the
+            infrastructure page and click Show setup command for a fresh token. On a laptop, start the command with a space
+            or run <code className="font-mono">history -d</code> afterwards so the token stays out of your shell history;
+            CloudShell sessions are ephemeral.
           </p>
         </div>
       </div>
@@ -593,13 +621,7 @@ function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, bootstrapScr
             </button>
           </div>
           <pre className="overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-1 px-3 py-2.5 font-mono text-xs text-foreground">{bootstrapScript.invocation}</pre>
-          {bootstrapScript.locationIsUrl ? (
-            <a href={bootstrapScript.location} target="_blank" rel="noopener noreferrer" className="inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">
-              View script source
-            </a>
-          ) : (
-            <p className="font-mono text-xs text-muted-foreground">Local path: {bootstrapScript.location}</p>
-          )}
+          <ScriptSourceLinks script={bootstrapScript} />
         </div>
       )}
     </>

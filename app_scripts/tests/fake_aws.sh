@@ -19,6 +19,17 @@ POLICY_VERSIONS_FILE="$STATE/policy-versions.json"
 SERVICE="$1"; shift
 ACTION="$1"; shift
 
+echo "$SERVICE.$ACTION" >> "$STATE/calls.log"
+
+# FAKE_AWS_DENY="iam.attach-role-policy,iam.get-role" makes those calls fail like IAM does
+# when the caller lacks the permission (or an SCP denies it).
+case ",${FAKE_AWS_DENY:-}," in
+  *",$SERVICE.$ACTION,"*)
+    echo "An error occurred (AccessDenied) when calling the $ACTION operation: User is not authorized to perform: $SERVICE:$ACTION" >&2
+    exit 254
+    ;;
+esac
+
 # Pulls the value following a --flag from the remaining args.
 _flag() {
   local flag="$1"; shift
@@ -44,7 +55,14 @@ _file_arg_path() {
 
 case "$SERVICE.$ACTION" in
   sts.get-caller-identity)
-    echo "111111111111"
+    if [ -n "${FAKE_AWS_STS_FAIL:-}" ]; then
+      echo "Unable to locate credentials. You can configure credentials by running \"aws configure\"." >&2
+      exit 255
+    fi
+    case "$(_flag --query "$@" || true)" in
+      Arn) echo "arn:aws:iam::${FAKE_AWS_ACCOUNT_ID:-111111111111}:user/tester" ;;
+      *) echo "${FAKE_AWS_ACCOUNT_ID:-111111111111}" ;;
+    esac
     ;;
 
   iam.get-role)
@@ -58,6 +76,19 @@ case "$SERVICE.$ACTION" in
       exit 0
     fi
     case "$QUERY" in
+      length\(Role.AssumeRolePolicyDocument*)
+        python3 - "$ROLE_FILE" "$QUERY" <<'PYEOF2'
+import json, re, sys
+
+with open(sys.argv[1]) as f:
+    role = json.load(f)
+ours = re.search(r"!='([^']+)'", sys.argv[2]).group(1)
+statements = role["Role"]["AssumeRolePolicyDocument"].get("Statement", [])
+if isinstance(statements, dict):
+    statements = [statements]
+print(len([s for s in statements if (s.get("Principal") or {}).get("AWS") != ours]))
+PYEOF2
+        ;;
       *ExternalId*)
         # Real create_aws_role.sh only ever issues this one shape of query for
         # ExternalIds; match on that instead of implementing general JMESPath.
@@ -235,6 +266,13 @@ PYEOF
       "length(Versions)")
         python3 -c "import json;print(len(json.load(open('$POLICY_VERSIONS_FILE'))))"
         ;;
+      *IsDefaultVersion*)
+        python3 - "$POLICY_FILE" "$POLICY_VERSIONS_FILE" <<'PYEOF2'
+import json, sys
+default = json.load(open(sys.argv[1]))["DefaultVersionId"]
+print(" ".join(v for v in json.load(open(sys.argv[2])) if v != default))
+PYEOF2
+        ;;
       *)
         echo ""
         ;;
@@ -249,7 +287,12 @@ PYEOF
     ;;
 
   iam.delete-policy-version)
-    : # no-op for the test double
+    VERSION_ID=$(_flag --version-id "$@")
+    [ -f "$POLICY_VERSIONS_FILE" ] && python3 - "$POLICY_VERSIONS_FILE" "$VERSION_ID" <<'PYEOF2'
+import json, sys
+versions = [v for v in json.load(open(sys.argv[1])) if v != sys.argv[2]]
+json.dump(versions, open(sys.argv[1], "w"))
+PYEOF2
     ;;
 
   iam.create-policy)
@@ -260,7 +303,50 @@ PYEOF
     ;;
 
   iam.attach-role-policy)
-    : # no-op
+    _flag --policy-arn "$@" > "$STATE/attached"
+    ;;
+
+  iam.detach-role-policy)
+    if [ ! -f "$ROLE_FILE" ] || [ ! -s "$STATE/attached" ]; then
+      echo '{"Error":{"Code":"NoSuchEntity"}}' >&2
+      exit 254
+    fi
+    : > "$STATE/attached"
+    ;;
+
+  iam.delete-role)
+    if [ ! -f "$ROLE_FILE" ]; then
+      echo '{"Error":{"Code":"NoSuchEntity"}}' >&2
+      exit 254
+    fi
+    if [ -s "$STATE/attached" ]; then
+      echo "An error occurred (DeleteConflict) when calling the DeleteRole operation: Cannot delete entity, must detach all policies first." >&2
+      exit 254
+    fi
+    rm -f "$ROLE_FILE"
+    ;;
+
+  iam.delete-policy)
+    if [ ! -f "$POLICY_FILE" ]; then
+      echo '{"Error":{"Code":"NoSuchEntity"}}' >&2
+      exit 254
+    fi
+    if [ -s "$STATE/attached" ]; then
+      echo "An error occurred (DeleteConflict) when calling the DeletePolicy operation: Cannot delete a policy attached to entities." >&2
+      exit 254
+    fi
+    EXTRA_VERSIONS=$(python3 - "$POLICY_FILE" "$POLICY_VERSIONS_FILE" <<'PYEOF2'
+import json, os, sys
+default = json.load(open(sys.argv[1]))["DefaultVersionId"]
+versions = json.load(open(sys.argv[2])) if os.path.exists(sys.argv[2]) else []
+print(len([v for v in versions if v != default]))
+PYEOF2
+)
+    if [ "$EXTRA_VERSIONS" -gt 0 ]; then
+      echo "An error occurred (DeleteConflict) when calling the DeletePolicy operation: Cannot delete a managed policy that has non-default versions." >&2
+      exit 254
+    fi
+    rm -f "$POLICY_FILE" "$POLICY_DOC_FILE" "$POLICY_VERSIONS_FILE"
     ;;
 
   *)

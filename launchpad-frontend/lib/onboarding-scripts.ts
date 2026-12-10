@@ -52,7 +52,7 @@ const SCRIPT_FILE = "create_aws_role.sh";
 
 export type OnboardingVariant = "bootstrap" | "refresh";
 
-interface ResolvedScript {
+export interface ResolvedScript {
   /** Human-readable label shown in the UI ("Bootstrap script" etc.). */
   label: string;
   /** One-line description shown under the label. */
@@ -63,6 +63,11 @@ interface ResolvedScript {
    * place.
    */
   invocation: string;
+  /**
+   * Download, read, then run: the same command split so the customer can inspect the
+   * script before it executes. Null in local mode, where the script is already on disk.
+   */
+  inspectFirstInvocation: string | null;
   /**
    * The raw location (URL or filesystem path) of the script, for a "View
    * source" link. In local mode this is a path string, not a URL, so it is
@@ -189,9 +194,19 @@ function buildScriptInvocation(envExports: string[]): string {
   if (isLocalEnvironment()) {
     lines.push(`bash ${DEFAULT_LOCAL_PATH}/${SCRIPT_FILE}`);
   } else {
-    lines.push(`curl -sSL ${resolveRemoteBaseUrl()}/${SCRIPT_FILE} | bash`);
+    lines.push(`curl -fsSL ${resolveRemoteBaseUrl()}/${SCRIPT_FILE} | bash`);
   }
   return lines.join("\n");
+}
+
+function buildInspectFirstInvocation(envExports: string[]): string | null {
+  if (isLocalEnvironment()) return null;
+  return [
+    ...envExports,
+    `curl -fsSLO ${resolveRemoteBaseUrl()}/${SCRIPT_FILE}`,
+    `less ${SCRIPT_FILE}`,
+    `bash ${SCRIPT_FILE}`,
+  ].join("\n");
 }
 
 export interface BootstrapEnvSource {
@@ -219,6 +234,7 @@ export function buildBootstrapEnvExports(
     `export LAUNCHPAD_CALLBACK_URL=${callbackUrl}`,
     `export LAUNCHPAD_ONBOARDING_TOKEN=${onboardingToken}`,
     `export LAUNCHPAD_EXTERNAL_ID=${infra.id}`,
+    `export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`,
     `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
     `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`,
     `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`,
@@ -227,6 +243,30 @@ export function buildBootstrapEnvExports(
     exports.push(`export LAUNCHPAD_MOCK=1`, `export LAUNCHPAD_ACCOUNT_ID=${infra.code}`);
   }
   return exports;
+}
+
+export interface RefreshEnvSource {
+  id: string;
+  code: string;
+  compute_type: string;
+  platform_account_id: string;
+  platform_user: string;
+}
+
+export function buildRefreshEnvExports(
+  infra: RefreshEnvSource,
+  apiKey: string,
+  callbackUrl: string,
+): string[] {
+  return [
+    `export LAUNCHPAD_INFRA_ID=${infra.id}`,
+    `export LAUNCHPAD_CALLBACK_URL=${callbackUrl}`,
+    `export LAUNCHPAD_API_KEY=${apiKey}`,
+    `export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`,
+    `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
+    `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`,
+    `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`,
+  ];
 }
 
 export function resolveOnboardingScript(
@@ -253,6 +293,7 @@ export function resolveOnboardingScript(
     label: meta[variant].label,
     description: meta[variant].description,
     invocation: buildScriptInvocation(envExports),
+    inspectFirstInvocation: buildInspectFirstInvocation(envExports),
     location: `${base}/${SCRIPT_FILE}`,
     locationIsUrl: !local,
   };
