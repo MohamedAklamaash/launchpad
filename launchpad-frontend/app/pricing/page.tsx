@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { ViewTransition } from 'react';
 import Link from 'next/link';
 import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
-import { STATUS_AS_OF } from '@/lib/landing-content';
 import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
@@ -17,7 +16,7 @@ export default function PricingPage() {
       <ViewTransition>
       <main className={cn(container, 'py-14 sm:py-20')}>
         <div className="max-w-2xl">
-          <p className="font-mono text-xs text-brand">Pricing · as of <time dateTime={STATUS_AS_OF}>{STATUS_AS_OF}</time></p>
+          <p className="font-mono text-xs text-brand">Pricing</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Launchpad is free during this period.</h1>
           <p className="mt-4 text-base text-muted-foreground">
             There are no plans, tiers or payment details to enter. This is not a promise that it stays free: if we ever introduce a charge, we

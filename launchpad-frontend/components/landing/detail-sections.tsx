@@ -1,9 +1,9 @@
 import { ArrowUpRight } from 'lucide-react';
 import { ArchitectureDiagram } from '@/components/landing/architecture-diagram';
-import { PolicyGroups, ProofChips, RolesTable, TrustPolicy } from '@/components/landing/blocks';
+import { BetaBadge, PolicyGroups, RolesTable, TrustPolicy } from '@/components/landing/blocks';
 import { SectionHead, container } from '@/components/landing/site-chrome';
 import { IAM_POLICY_SUMMARY } from '@/lib/iam-policy-summary';
-import { COMPARISON, FAQ, FEATURES, FIT, LINKS, PROOF_TAGS } from '@/lib/landing-content';
+import { COMPARISON, FAQ, FEATURES, FIT, LINKS } from '@/lib/landing-content';
 import { cn } from '@/lib/utils';
 
 const section = 'border-t border-border py-20 sm:py-24';
@@ -101,10 +101,7 @@ export function Leaving() {
 
           <div className="grid gap-4">
             <div className="rounded-lg border border-border bg-card p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-medium text-foreground">Exit export</h3>
-                <ProofChips tags={['real']} />
-              </div>
+              <h3 className="text-base font-medium text-foreground">Exit export</h3>
               <p className="mt-2 text-sm text-muted-foreground">
                 A zip for the owner, built from Launchpad’s records without touching your account. It asks you to sign in again first.
               </p>
@@ -118,10 +115,7 @@ export function Leaving() {
               </ul>
             </div>
             <div className="rounded-lg border border-border bg-card p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-medium text-foreground">Delete infrastructure</h3>
-                <ProofChips tags={['simulated']} />
-              </div>
+              <h3 className="text-base font-medium text-foreground">Delete infrastructure</h3>
               <p className="mt-2 text-sm text-muted-foreground">
                 The owner can tear down everything Launchpad created. Afterwards it lists anything still tagged with the infrastructure’s
                 launchpad:infra tag to confirm nothing is left. Databases are deleted without a final snapshot in this flow.
@@ -138,22 +132,19 @@ export function Features() {
   return (
     <section id="features" aria-labelledby="features-title" className={section}>
       <div className={container}>
-        <SectionHead id="features-title" label="Features" title="What works today, and how we know">
+        <SectionHead id="features-title" label="Features" title="Everything in the box">
           <p>
-            Each feature says how it was proven. <span className="text-success">{PROOF_TAGS.real}</span> means it ran against a real AWS
-            account. <span className="text-brand">{PROOF_TAGS.simulated}</span> means it ran end to end against mocked AWS.{' '}
-            <span className="text-warning">{PROOF_TAGS.beta}</span> means it works but has known limits.
+            Features marked <span className="text-warning">Beta</span> work today and have known limits we are still closing.
           </p>
         </SectionHead>
         <ul className="sd-stagger mt-12 grid gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((f, i) => (
             <li key={f.title} className="flex flex-col bg-background p-5" style={{ '--i': i % 3 } as React.CSSProperties}>
-              <h3 className="text-sm font-medium text-foreground">{f.title}</h3>
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                {f.title}
+                {f.beta && <BetaBadge />}
+              </h3>
               <p className="mt-1.5 flex-1 text-sm text-muted-foreground">{f.body}</p>
-              <div className="mt-4 space-y-1.5">
-                <ProofChips tags={f.proof} />
-                {f.proofNote && <p className="text-xs text-muted-foreground">{f.proofNote}</p>}
-              </div>
             </li>
           ))}
         </ul>
