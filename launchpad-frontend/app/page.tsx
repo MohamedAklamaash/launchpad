@@ -5,6 +5,7 @@ import { ArrowRight, ArrowUpRight, ChevronDown } from 'lucide-react';
 import { AuthRedirect } from '@/components/landing/auth-redirect';
 import { CodeBlock } from '@/components/landing/blocks';
 import { ByocStrip } from '@/components/landing/byoc-strip';
+import { CloudsStrip } from '@/components/landing/clouds-strip';
 import { DeployIllustration } from '@/components/landing/deploy-illustration';
 import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
 import { buttonVariants } from '@/components/ui/button-variants';
@@ -30,10 +31,10 @@ function Hero() {
       <div className="min-w-0">
         <p className="reveal font-mono text-xs text-brand">BYOC · bring your own cloud</p>
         <h1 id="hero-title" className="rise mt-4 text-5xl font-semibold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl">
-          Deploy to your own AWS account.
+          Deploy to your own cloud account.
         </h1>
         <p className="reveal reveal-2 mt-6 max-w-xl text-lg text-muted-foreground sm:text-xl">
-          Push to GitHub and Launchpad ships it into your AWS. We never host your apps.
+          Push to GitHub and Launchpad ships it into your AWS account, Google Cloud project or Azure subscription. We never host your apps.
         </p>
         <div className="reveal reveal-3 mt-10 flex flex-wrap items-center gap-3">
           <Link href="/login" className={cn(buttonVariants({ size: 'lg' }), 'lift-sm')}>
@@ -44,11 +45,12 @@ function Hero() {
             See how it works
           </a>
         </div>
+        <CloudsStrip className="reveal reveal-3 mt-8" />
 
       <details className="smooth group reveal reveal-3 mt-12">
         <summary className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground marker:content-none">
           <ChevronDown className="size-4 transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
-          The one command that connects your account
+          The one command that connects an AWS account
         </summary>
         <div className="mt-4">
           <CodeBlock title="Run in your AWS account (the dashboard fills in the values)" code={ONBOARDING_COMMAND} />
@@ -109,7 +111,7 @@ function FinePrint() {
         <div className="max-w-xl">
           <h2 id="free-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">Free for now.</h2>
           <p className="mt-3 text-base text-muted-foreground">
-            You pay AWS directly for what runs in your account. We will give notice before any charge is introduced.{' '}
+            You pay your cloud provider directly for what runs in your account. We will give notice before any charge is introduced.{' '}
             <Link href="/pricing" className={link}>Pricing</Link>
           </p>
           <p className="mt-3 text-sm text-muted-foreground">Every permission Launchpad asks for is published in full.</p>

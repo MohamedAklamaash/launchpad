@@ -26,7 +26,7 @@ export function Stepper({ current, gate, onSelect }: { current: number; gate: nu
               >
                 {state === 'done' ? <Check className="size-3" /> : i + 1}
               </span>
-              <span className={cn('text-xs', state === 'todo' ? 'text-muted-foreground' : 'text-foreground')}>{title}</span>
+              <span className={cn('text-xs', state === 'todo' ? 'text-muted-foreground' : 'text-foreground', state !== 'active' && 'max-sm:sr-only')}>{title}</span>
             </button>
             {i < STEP_TITLES.length - 1 && <span className={cn('mx-3 h-px flex-1', i < current ? 'bg-brand' : 'bg-border')} />}
           </li>

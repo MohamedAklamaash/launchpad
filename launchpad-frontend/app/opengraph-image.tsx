@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 
-export const alt = 'Launchpad: deploy from GitHub to your own AWS account';
+export const alt = 'Launchpad: deploy from GitHub to your own cloud account';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -29,10 +29,10 @@ export default function OpengraphImage() {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           <div style={{ fontSize: 76, fontWeight: 700, letterSpacing: -2.5, lineHeight: 1.05, maxWidth: 980 }}>
-            Deploy from GitHub to your own AWS account.
+            Deploy from GitHub to your own cloud account.
           </div>
           <div style={{ fontSize: 32, color: '#a1a4ae', maxWidth: 960 }}>
-            Launchpad builds and ships from GitHub. The infrastructure and the AWS bill stay yours.
+            AWS, with Google Cloud and Azure in Preview. The infrastructure and the cloud bill stay yours.
           </div>
         </div>
         <div style={{ display: 'flex', gap: 16, fontSize: 26, color: '#a9b4ff' }}>

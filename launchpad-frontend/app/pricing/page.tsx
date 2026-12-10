@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 export const metadata: Metadata = {
   title: 'Pricing',
   alternates: { canonical: '/pricing' },
-  description: 'Launchpad is free during this period. You pay AWS directly for the resources in your account. We will give notice before any charge is introduced.',
+  description: 'Launchpad is free during this period. You pay your cloud provider directly for the resources in your account. We will give notice before any charge is introduced.',
 };
 
 export default function PricingPage() {
@@ -26,13 +26,13 @@ export default function PricingPage() {
         </div>
 
         <section aria-labelledby="aws-bill" className="mt-14 max-w-2xl rounded-lg border border-border bg-card p-6">
-          <h2 id="aws-bill" className="text-lg font-semibold tracking-tight text-foreground">What you do pay: your own AWS bill</h2>
+          <h2 id="aws-bill" className="text-lg font-semibold tracking-tight text-foreground">What you do pay: your own cloud bill</h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            Everything Launchpad builds runs in your AWS account, so AWS bills you directly, at AWS prices. Launchpad does not resell AWS.
+            Everything Launchpad builds runs in your own cloud account, so AWS, Google Cloud or Azure bills you directly, at their prices. Launchpad does not resell cloud capacity.
           </p>
           <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
-            <li>A NAT gateway and an Application Load Balancer are billed from the moment an infrastructure is provisioned, even with nothing deployed.</li>
-            <li>Containers, databases, logs and storage are billed by AWS as you use them.</li>
+            <li>On AWS, a NAT gateway and an Application Load Balancer are billed from the moment an infrastructure is provisioned, even with nothing deployed.</li>
+            <li>Containers, databases, logs and storage are billed by your cloud provider as you use them.</li>
             <li>An EKS infrastructure adds the EKS control plane, about $72 a month.</li>
           </ul>
           <p className="mt-4 text-sm text-muted-foreground">

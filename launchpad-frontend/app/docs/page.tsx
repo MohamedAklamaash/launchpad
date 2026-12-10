@@ -8,7 +8,7 @@ import { LINKS } from '@/lib/landing-content';
 
 export const metadata: Metadata = {
   title: 'Docs',
-  description: 'How to connect your AWS account to Launchpad, deploy from GitHub, manage who can do what, and fix the errors you can run into.',
+  description: 'How to connect your AWS account, Google Cloud project or Azure subscription to Launchpad, deploy from GitHub, manage who can do what, and fix the errors you can run into.',
   alternates: { canonical: '/docs' },
 };
 
@@ -20,8 +20,8 @@ export default function DocsHome() {
       title="Launchpad docs"
       lead={
         <p>
-          Launchpad deploys apps from GitHub into your own AWS account. You connect the account once by running a script that creates one
-          IAM role. Launchpad then builds the network, load balancer and cluster there, and every push builds and deploys your app.
+          Launchpad deploys apps from GitHub into your own cloud account: AWS, with Google Cloud and Azure in Preview. You connect the account once by running a script that creates one
+          narrowly scoped identity there (an IAM role on AWS). Launchpad then builds the network, load balancer and cluster there, and every push builds and deploys your app.
         </p>
       }
     >
@@ -49,8 +49,8 @@ export default function DocsHome() {
           <li>About 15 minutes. Most of it is Launchpad provisioning your account while you wait.</li>
         </Bullets>
         <p>
-          Launchpad itself is free right now. AWS bills you directly for what runs in your account, starting with a NAT gateway and a load
-          balancer as soon as an account is provisioned. See <A href="/pricing">Pricing</A>.
+          Launchpad itself is free right now. Your cloud provider bills you directly for what runs in your account. On AWS that starts with a NAT gateway and a load balancer as
+          soon as an account is provisioned. See <A href="/pricing">Pricing</A>.
         </p>
       </Section>
 

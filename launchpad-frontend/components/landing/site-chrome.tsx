@@ -68,7 +68,7 @@ export function SiteFooter() {
             <LogoMark size={18} />
             Launchpad
           </span>
-          <p className="mt-2 text-xs">Deploy to your own AWS account. Source on GitHub.</p>
+          <p className="mt-2 text-xs">Deploy to your own cloud account. Source on GitHub.</p>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
           <Link href="/security" className="transition-colors hover:text-foreground">Security</Link>

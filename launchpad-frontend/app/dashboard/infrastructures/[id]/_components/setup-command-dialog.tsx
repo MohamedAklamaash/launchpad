@@ -35,7 +35,7 @@ export function SetupCommandDialog({ setupCommand, copied, infraCode, onClose, o
               </p>
             </Banner>
             <div className="relative">
-              <pre className="overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-1 px-3 py-2.5 pr-9 font-mono text-xs text-foreground">{setupCommand?.invocation}</pre>
+              <pre tabIndex={0} aria-label="Setup command" className="overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-1 px-3 py-2.5 pr-9 font-mono text-xs text-foreground">{setupCommand?.invocation}</pre>
               <button
                 onClick={onCopy}
                 aria-label="Copy command"

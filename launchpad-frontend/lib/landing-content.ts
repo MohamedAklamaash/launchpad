@@ -35,7 +35,7 @@ export const ONBOARDING_COMMAND = [
 ].join('\n');
 
 export const STEPS = [
-  { title: 'Connect', body: 'Run one script in your AWS account. It creates one IAM role and its policy.' },
+  { title: 'Connect', body: 'Run one script in your cloud account. On AWS it creates one IAM role; on Google Cloud a service account; on Azure a service principal scoped to one resource group.' },
   { title: 'Provision', body: 'Launchpad builds the network, load balancer and cluster in your account with Terraform.' },
   { title: 'Push', body: 'Push to GitHub. Launchpad builds the image and deploys it into your account.' },
 ] as const;
@@ -44,8 +44,8 @@ export type Benefit = { title: string; body: string; orgsOnly?: boolean };
 
 export const BENEFITS: readonly Benefit[] = [
   {
-    title: 'Your AWS, your data',
-    body: 'Apps, databases, database credentials and app logs run in your account, on your AWS bill. We never host your apps.',
+    title: 'Your cloud, your data',
+    body: 'Apps, databases, database credentials and app logs run in your account, on your own cloud bill. We never host your apps.',
   },
   {
     title: 'Git push to deploy',
@@ -140,14 +140,14 @@ export const ROLE_ROWS: readonly RoleRow[] = [
 
 export const FIT = {
   for: [
-    'Teams that want their apps in their own AWS account with a push-to-deploy flow.',
+    'Teams that want their apps in their own cloud account with a push-to-deploy flow.',
     'Apps with a Dockerfile.',
     'Code on GitHub.',
   ],
   notYet: [
     'You need a SOC 2 or ISO attestation.',
     'You need SSO, SAML or SCIM.',
-    'You deploy to more than one cloud.',
+    'You need Google Cloud or Azure in production today: both are in Preview.',
     'Your app has no Dockerfile and you rely on buildpacks.',
     'You need highly available managed databases.',
     'You need a status page or an SLA.',
@@ -159,10 +159,10 @@ export const COMPARISON = {
   rows: [
     {
       label: 'Where your app runs',
-      cells: ['The vendor’s infrastructure', 'Your AWS account', 'Your AWS account'],
+      cells: ['The vendor’s infrastructure', 'Your cloud account', 'Your cloud account'],
     },
     {
-      label: 'Who pays AWS',
+      label: 'Who pays the cloud bill',
       cells: ['The vendor; you pay the vendor', 'You, directly', 'You, directly'],
     },
     {
@@ -194,8 +194,8 @@ export const FAQ = [
     a: 'Your apps keep running; they are ordinary ECS services in your account. Deploys, rollbacks and the dashboard stop until Launchpad is back.',
   },
   {
-    q: 'Who pays AWS?',
-    a: 'You do, directly. A NAT gateway and a load balancer are billed from the moment an infrastructure is provisioned, whether or not anything is deployed. An EKS control plane adds about $72 a month.',
+    q: 'Who pays the cloud bill?',
+    a: 'You do, directly. On AWS, a NAT gateway and a load balancer are billed from the moment an infrastructure is provisioned, whether or not anything is deployed. An EKS control plane adds about $72 a month.',
   },
   {
     q: 'What do builds use?',
@@ -203,7 +203,7 @@ export const FAQ = [
   },
   {
     q: 'Which regions?',
-    a: 'Pick one of the AWS regions listed in the dashboard when you connect an account.',
+    a: 'Pick one of the regions the dashboard lists for your cloud when you connect an account.',
   },
   {
     q: 'How do I remove Launchpad?',
@@ -211,6 +211,6 @@ export const FAQ = [
   },
   {
     q: 'Is it free?',
-    a: 'Launchpad is free during this period, with no tiers and no payment details. You still pay AWS directly for what runs in your account. If we ever introduce a charge, we will give notice before it begins.',
+    a: 'Launchpad is free during this period, with no tiers and no payment details. You still pay your cloud provider directly for what runs in your account. If we ever introduce a charge, we will give notice before it begins.',
   },
 ] as const;

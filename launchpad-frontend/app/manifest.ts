@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Launchpad',
     short_name: 'Launchpad',
-    description: 'Deploy apps from GitHub to your own AWS account.',
+    description: 'Deploy apps from GitHub to your own cloud account.',
     start_url: `${base}/dashboard`,
     display: 'standalone',
     background_color: '#0f1013',

@@ -22,7 +22,7 @@ export function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, boots
             Valid for 24 hours, single-use, and used up once setup succeeds. If you leave this page or it expires, open the
             infrastructure page and click Show setup command for a fresh token. On a laptop, start the command with a space
             or run <code className="font-mono">history -d</code> afterwards so the token stays out of your shell history;
-            {meta.cloudShell} sessions are ephemeral.
+            {' '}{meta.cloudShell} sessions are ephemeral.
           </p>
         </div>
       </div>
@@ -69,7 +69,7 @@ export function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, boots
               {copiedKey === 'bootstrap' ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
             </button>
           </div>
-          <pre className="overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-1 px-3 py-2.5 font-mono text-xs text-foreground">{bootstrapScript.invocation}</pre>
+          <pre tabIndex={0} aria-label="Onboarding command" className="overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-1 px-3 py-2.5 font-mono text-xs text-foreground">{bootstrapScript.invocation}</pre>
           <ScriptSourceLinks script={bootstrapScript} />
         </div>
       )}
