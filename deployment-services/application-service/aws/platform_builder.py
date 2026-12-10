@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 
 import boto3
-from api.common.envs.application import app_config
+from api.common.envs.application import app_config, require_platform_aws_configured
 from api.common.naming import app_slug
 from botocore.config import Config
 from botocore.exceptions import ClientError
@@ -120,6 +120,7 @@ def _build_timeout() -> int:
 
 def _launcher_session(*, duration_seconds: int = LAUNCHER_SESSION_DURATION_SECONDS,
                        sts_config: Config | None = None, policy: str | None = None):
+    require_platform_aws_configured()
     sts_client = boto3.client(
         "sts",
         aws_access_key_id=app_config.aws_access_key_id,
@@ -312,7 +313,7 @@ def start_build(application, infrastructure, sha: str) -> BuildHandle:
     image_tag = f"{app_slug(application.name)}-{sha}"
     destination = f"{_environment.ecr_repository_url}:{image_tag}"
 
-    if is_dev_mode(app_config.mode) or bool(getattr(infrastructure, "is_mock", False)):
+    if is_dev_mode(app_config.mode):
         return _mock_build_handle(application, infrastructure, sha, repository_name, image_tag, destination)
 
     build_id = uuid.uuid4().hex

@@ -12,7 +12,8 @@ writer keys) stay as CHANGE_ME so check-env.sh refuses to deploy until they are 
 
   gen-env.py [--out DIR] [--force]          real host: generate secrets, leave CHANGE_ME for the rest
   gen-env.py --dummy [--out DIR] [--force]  TEST HOSTS ONLY: fill the human-supplied values with
-                                            dummies and switch to MODE=dev (AWS mocked)
+                                            dummies, switch to MODE=dev (AWS mocked) and write
+                                            DEPLOY_ENV=demo (deploy with LAUNCHPAD_TEST_HOST=1)
 
 Writes files mode 600. Refuses to overwrite an existing file without --force. Prints a list of the
 values you still have to supply and which file each is in; never prints a secret.
@@ -150,6 +151,7 @@ def main() -> int:
                 body = re.sub(r"CHANGE_ME_you@example.com", "ops@example.test", body)
                 body = re.sub(r"CHANGE_ME_release_sha", "latest", body)
                 body = re.sub(r"^SITE_ADDRESS=.*$", "SITE_ADDRESS=localhost", body, flags=re.M)
+                body = re.sub(r"^DEPLOY_ENV=.*$", "DEPLOY_ENV=demo", body, flags=re.M)
             else:
                 body = re.sub(r"CHANGE_ME_[A-Za-z_@.]+", lambda m: m.group(0), body)
             dest.write_text(body)

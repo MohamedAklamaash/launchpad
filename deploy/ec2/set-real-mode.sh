@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Flips an existing host from demo mode (MODE=dev, mocked AWS) to the production guard:
+#   .env                          DEPLOY_ENV=production
+#   application/infrastructure/dns-writer/payment.env   MODE=prod
+#   any of those with placeholder platform AWS values    ALLOW_NO_PLATFORM_AWS=1
+# Backs up .env and env/ first (root-only), keeps every file mode 600, then runs check-env.sh and
+# restores the backup if it fails. Prints no values. Redeploy afterwards: ./deploy.sh <sha>.
+#   usage: set-real-mode.sh [launchpad dir]   (default: the directory holding this script)
+#   BACKUP_ROOT (default /root) is where launchpad-env-backup-<timestamp>/ is written.
+set -euo pipefail
+root="$(cd "${1:-$(dirname "$0")}" && pwd)"
+env_dir="$root/env"
+backup="${BACKUP_ROOT:-/root}/launchpad-env-backup-$(date -u +%Y%m%dT%H%M%SZ)"
+
+[ -f "$root/.env" ] && [ -d "$env_dir" ] || { echo "no .env and env/ under $root" >&2; exit 2; }
+for f in application.env infrastructure.env dns-writer.env; do
+    [ -f "$env_dir/$f" ] || { echo "$env_dir/$f missing" >&2; exit 2; }
+    if grep -qE '^AWS_ENDPOINT_URL=.+' "$env_dir/$f"; then
+        echo "$f points at an AWS emulator (AWS_ENDPOINT_URL); remove it by hand first" >&2
+        exit 2
+    fi
+done
+
+umask 077
+mkdir -p "$backup"
+cp -p "$root/.env" "$backup/.env"
+cp -Rp "$env_dir" "$backup/env"
+echo "backed up .env and env/ to $backup"
+
+restore() {
+    cp -p "$backup/.env" "$root/.env"
+    cp -p "$backup/env/"*.env "$env_dir/"
+    echo "restored the previous env from $backup" >&2
+}
+
+set_key() { # file key value
+    if grep -qE "^$2=" "$1"; then
+        sed -i "s|^$2=.*|$2=$3|" "$1"
+    else
+        printf '%s=%s\n' "$2" "$3" >> "$1"
+    fi
+    chmod 600 "$1"
+}
+
+has_placeholder() { # file keys...
+    local file="$1" k v; shift
+    for k in "$@"; do
+        v="$(grep -E "^$k=" "$file" | head -1 | cut -d= -f2-)"
+        v="${v,,}"
+        if [ -z "$v" ] || [[ "$v" == *change_me* || "$v" == test-* || "$v" == *123456789012* || "$v" == *000000000000* ]] \
+            || [[ "$v" =~ ^(test|dev|mock|none|placeholder|changeme)$ ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+set_key "$root/.env" DEPLOY_ENV production
+for f in application.env infrastructure.env dns-writer.env payment.env; do
+    [ -f "$env_dir/$f" ] && set_key "$env_dir/$f" MODE prod
+done
+has_placeholder "$env_dir/application.env" AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PLATFORM_BUILDER_SOURCE_BUCKET \
+    PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER PLATFORM_BUILDER_TASK_DEFINITION \
+    PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID PLATFORM_BUILDER_LOG_GROUP \
+    && set_key "$env_dir/application.env" ALLOW_NO_PLATFORM_AWS 1
+has_placeholder "$env_dir/infrastructure.env" AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN \
+    && set_key "$env_dir/infrastructure.env" ALLOW_NO_PLATFORM_AWS 1
+has_placeholder "$env_dir/dns-writer.env" PLATFORM_DNS_ZONE_ID PLATFORM_DNS_ACCOUNT_ID PLATFORM_DNS_ACCESS_KEY_ID \
+    PLATFORM_DNS_SECRET_ACCESS_KEY \
+    && set_key "$env_dir/dns-writer.env" ALLOW_NO_PLATFORM_AWS 1
+
+if ! env -u LAUNCHPAD_TEST_HOST -u DEPLOY_ENV "$root/check-env.sh" "$env_dir"; then
+    restore
+    echo "check-env.sh failed; nothing changed. Fix the reported values and run again." >&2
+    exit 1
+fi
+echo "real mode set. Redeploy to apply it: cd $root && ./deploy.sh <release sha>"

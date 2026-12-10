@@ -4,7 +4,7 @@ import os
 import re
 import uuid
 
-from api.common.envs.application import app_config
+from api.common.envs.application import app_config, require_platform_aws_configured
 from api.models.environment import Environment
 from api.repositories.infrastructure import InfrastructureRepository
 from api.serializers.infrastructure import InfrastructureSerializer
@@ -23,7 +23,7 @@ from django.db import transaction
 from shared.enums.cloud_provider import CloudProvider
 from shared.enums.orchestrator import ComputeType
 from shared.errors.exception import HttpError
-from shared.mode import is_dev_mode
+from shared.mode import PlatformAwsNotConfigured, is_dev_mode
 from shared.resilience.circuit_breaker import CircuitBreaker
 from shared.utils.org_id import personal_org_id
 
@@ -157,6 +157,11 @@ class InfrastructureService:
         if not infra_data.get("code"):
             raise ValueError("AWS Account ID is required in the 'code' field for AWS infrastructure.")
         infra_data["code"] = normalize_account_id(infra_data["code"])
+
+        try:
+            require_platform_aws_configured()
+        except PlatformAwsNotConfigured as e:
+            raise HttpError(str(e), status_code=503) from None
 
         dev_mode = is_dev_mode(app_config.mode)
         infra_data.pop("is_mock", None)

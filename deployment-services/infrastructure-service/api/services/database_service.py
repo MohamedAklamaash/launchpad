@@ -5,6 +5,7 @@ from api.cloud_providers.aws.iam_precheck import (
     PolicyRefreshRequired,
     precheck_database_create,
 )
+from api.common.envs.application import app_config
 from api.models.database import Database
 from api.models.environment import Environment
 from api.repositories.infrastructure import InfrastructureRepository
@@ -15,6 +16,7 @@ from api.validators import validate_database_name
 from django.conf import settings
 from django.db import transaction
 from shared.enums.orchestrator import ComputeType
+from shared.mode import is_dev_mode
 
 logger = logging.getLogger(__name__)
 
@@ -162,12 +164,19 @@ class DatabaseService:
             raise LookupError("Database not found")
         self._require_database_in_infra_org(db, infra)
 
+        demo_outside_dev = bool(infra.is_mock) and not is_dev_mode(app_config.mode)
         if db.status == 'DELETED':
             raise ValueError("Database is already deleted")
-        if db.status == 'DELETING':
+        if db.status == 'DELETING' and not demo_outside_dev:
             raise ValueError("Database delete is already in progress")
         if confirm_name != db.name:
             raise ValueError("confirm_name does not match the database name")
+
+        if demo_outside_dev:
+            db.status = 'DELETED'
+            db.save(update_fields=['status', 'updated_at'])
+            logger.warning(f"Database {db.id} on demo infra {infra_id} removed: it never existed in AWS")
+            return db
 
         with transaction.atomic():
             db.status = 'DELETING'

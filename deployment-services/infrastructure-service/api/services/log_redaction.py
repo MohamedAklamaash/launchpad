@@ -3,6 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from api.validators import EKS_PUBLIC_ACCESS_CIDRS_GUIDANCE
+from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE, PLATFORM_AWS_NOT_CONFIGURED_MESSAGE
 
 REDACTED = "<redacted>"
 WITHHELD_DIAGNOSTIC = "Error: <diagnostic withheld: contained a credential>"
@@ -36,6 +37,8 @@ _MARKER = re.compile(
     r"|AWS Account ID is required in the infrastructure code field"
     r"|" + re.escape(WITHHELD_DIAGNOSTIC) + r"(?: \(\w+\))?"
     r"|" + re.escape(EKS_PUBLIC_ACCESS_CIDRS_GUIDANCE) +
+    r"|" + re.escape(DEMO_INFRASTRUCTURE_MESSAGE) +
+    r"|" + re.escape(PLATFORM_AWS_NOT_CONFIGURED_MESSAGE) +
     r")"
 )
 

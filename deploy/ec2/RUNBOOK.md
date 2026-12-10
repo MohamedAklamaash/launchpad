@@ -163,6 +163,54 @@ and `FORWARDED_ALLOW_IPS=<CADDY_IP>`.
 Cloudflare closes a proxied response that sends nothing for 100 s (error 524), so log streams
 need a heartbeat more often than that.
 
+## 4c. Production guard: mock AWS is impossible on this stack
+
+`docker-compose.prod.yml` sets `DEPLOY_ENV=production` (from `/opt/launchpad/.env`, default
+`production` when unset) in every process that reads `MODE`: application-service and its worker,
+infrastructure-service and its worker, the dns-writer and both migrate one-shots. With it:
+
+| Guard | Where | Effect |
+|---|---|---|
+| `MODE=dev` is a startup error | `shared/mode.py` (`normalize_mode`), at settings import | the container exits; nothing mocks AWS |
+| Placeholder platform values (`CHANGE_ME`, `test-*`, `123456789012`, `000000000000`) are a startup error | `enforce_production_guards`, both services and the dns-writer | unless that env file sets `ALLOW_NO_PLATFORM_AWS=1` |
+| `AWS_ENDPOINT_URL` (an emulator) is a startup error | same | Floci stays on test hosts |
+| Mock-mode script runs (`LAUNCHPAD_MOCK=1`) are refused by both callbacks | `api/views/aws_availability.py` | 400 `mock_script_rejected`, token not burned |
+| Demo (`is_mock`) infras cannot be onboarded, provisioned, deployed to, or show costs/metrics | callbacks, worker, `require_accepts_changes`, cost service | 409 `demo_infrastructure`; deleting one removes its rows only (it never existed in AWS) |
+| `check-env.sh` | deploy time | refuses `MODE` other than `prod`, placeholders (unless `ALLOW_NO_PLATFORM_AWS=1`) and `AWS_ENDPOINT_URL`; any `DEPLOY_ENV` other than `production` needs `LAUNCHPAD_TEST_HOST=1` |
+
+**Running without platform AWS (`ALLOW_NO_PLATFORM_AWS=1`).** Until the platform AWS checklist
+(`aws/PLATFORM-AWS-CHECKLIST.md`) is done, the stack runs in real mode with every AWS action
+refused up front, with this message in the dashboard and API (`code: platform_aws_not_configured`):
+*"Platform AWS is not configured on this Launchpad deployment yet, so AWS accounts cannot be
+connected and apps cannot be deployed. Nothing was created in your account."*
+
+| Action | Response |
+|---|---|
+| Create an infrastructure | 503, no row, no onboarding token |
+| Onboarding callback | 503 before the token is claimed; no STS call |
+| Reprovision | 503 |
+| Create, update, deploy, retry, roll back, sleep or wake an app | 409 |
+| Leftover demo infras from `MODE=dev` | 409 `demo_infrastructure` on every AWS action; costs say the same; **delete works** and removes only database rows |
+| Login, orgs, invites, dashboard browsing | unaffected |
+
+Once the platform AWS values are real, delete `ALLOW_NO_PLATFORM_AWS` from each env file and
+redeploy: `check-env.sh` then insists every value is real.
+
+**Flip an existing demo host** (one that ran `gen-env.py --dummy`, `MODE=dev`):
+
+```bash
+cd /opt/launchpad
+sudo ./set-real-mode.sh          # backs up .env + env/ to /root/launchpad-env-backup-<ts>, sets
+                                 # DEPLOY_ENV=production, MODE=prod, ALLOW_NO_PLATFORM_AWS=1 where
+                                 # values are placeholders, mode 600, runs check-env.sh (restores on failure)
+sudo ./deploy.sh <release sha>   # without LAUNCHPAD_TEST_HOST
+```
+
+A host that pulls this release's `deploy/ec2` but keeps `MODE=dev` fails `check-env.sh` before
+anything restarts. Either flip it as above, or keep it a declared demo host: `DEPLOY_ENV=demo`
+in `.env` and `LAUNCHPAD_TEST_HOST=1 ./deploy.sh <sha>`. Rollback to demo mode: copy the backup's
+`.env` and `env/` back and deploy with `LAUNCHPAD_TEST_HOST=1` after setting `DEPLOY_ENV=demo`.
+
 ## 5. Checks `smoke.sh` cannot do (do them once, then after risky changes)
 
 - Log in with GitHub, create an org, invite someone: the email arrives with an

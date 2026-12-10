@@ -50,7 +50,7 @@ from shared.aws.app_security_group import (
     app_security_group_name,
 )
 from shared.enums.orchestrator import ComputeType
-from shared.mode import is_dev_mode
+from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE, is_dev_mode
 
 logger = logging.getLogger(__name__)
 
@@ -337,12 +337,29 @@ class TerraformWorker(
         logger.info(f"MOCK infrastructure {infra_id} provisioned successfully")
 
     @staticmethod
+    def _forget_demo_infrastructure(infra_id: str) -> None:
+        from api.models.platform_dns_record import PlatformDnsRecord
+
+        logger.warning(
+            "Removing demo infrastructure %s outside dev mode: it never existed in AWS, so "
+            "only its database rows (and its in-memory DNS ledger) are deleted",
+            infra_id,
+        )
+        with transaction.atomic():
+            PlatformDnsRecord.objects.filter(infrastructure_id=infra_id).delete()
+            Environment.objects.filter(infrastructure_id=infra_id).update(
+                status="DESTROYED",
+                logs="Demo infrastructure removed. It never existed in AWS, so nothing was destroyed there.",
+                **EKS_TLS_TEARDOWN_FIELDS,
+            )
+
+    @staticmethod
     def provision(infra_id: str, retry_count: int = 0):
         dev_mode = is_dev_mode(app_config.mode)
         try:
             infra = Infrastructure.objects.get(id=infra_id)
             if infra.is_mock and not dev_mode:
-                raise ValueError("Refusing to provision a mock infrastructure outside dev mode")
+                raise ValueError(DEMO_INFRASTRUCTURE_MESSAGE)
             if dev_mode and not infra.is_mock:
                 raise ValueError("Refusing mock provisioning against a real infrastructure")
 
@@ -868,7 +885,8 @@ class TerraformWorker(
 
             dev_mode = is_dev_mode(app_config.mode)
             if infra.is_mock and not dev_mode:
-                raise ValueError("Refusing to destroy a mock infrastructure outside dev mode")
+                TerraformWorker._forget_demo_infrastructure(infra_id)
+                return
             if dev_mode and not infra.is_mock:
                 raise ValueError("Refusing mock destroy against a real infrastructure")
 

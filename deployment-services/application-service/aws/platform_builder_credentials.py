@@ -205,7 +205,7 @@ def mint_push_credential(infrastructure, repository_name: str) -> PushCredential
 
     region = (infrastructure.metadata or {}).get("aws_region", "us-west-2")
 
-    if is_dev_mode(app_config.mode) or bool(getattr(infrastructure, "is_mock", False)):
+    if is_dev_mode(app_config.mode):
         return _mock_push_credential(infrastructure, repository_name, region)
 
     return _mint_real_push_credential(infrastructure, repository_name, region)

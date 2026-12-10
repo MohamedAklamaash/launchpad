@@ -507,6 +507,23 @@ test_callback_server_error_shows_body() {
   teardown
 }
 
+test_callback_explains_platform_aws_not_configured() {
+  setup
+  run_dashboard_command FAKE_CURL_CODE=503 \
+    FAKE_CURL_BODY='{"error":"Platform AWS is not configured on this Launchpad deployment yet, so AWS accounts cannot be connected and apps cannot be deployed. Nothing was created in your account.","code":"platform_aws_not_configured"}'
+  assert_exit_nonzero "platform not configured exits non-zero"
+  assert_contains "$LAST_LOG" "Platform AWS is not configured on this Launchpad deployment yet" "shows the server's explanation"
+  assert_not_contains "$LAST_LOG" "Wait a minute" "does not tell the customer to retry"
+  teardown
+}
+
+test_mock_runs_report_mock_on_the_callback() {
+  setup
+  run_dashboard_command FAKE_CURL_CODE=202
+  assert_contains "$(cat "$STATE_DIR/curl.log")" '"mock":false' "a real run reports mock:false"
+  teardown
+}
+
 test_callback_connect_failure_reports_000_once() {
   setup
   run_dashboard_command FAKE_CURL_EXIT=7
@@ -766,6 +783,8 @@ test_callback_token_expired_guidance_and_exit
 test_callback_assume_role_failed_says_how_long_to_wait
 test_callback_account_mismatch_names_account
 test_callback_server_error_shows_body
+test_callback_explains_platform_aws_not_configured
+test_mock_runs_report_mock_on_the_callback
 test_callback_connect_failure_reports_000_once
 test_policy_refresh_callback_failure_is_not_silent
 test_cut_off_command_is_caught_before_aws

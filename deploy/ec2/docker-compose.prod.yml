@@ -21,6 +21,12 @@ x-restart: &restart
   <<: *logging
   restart: unless-stopped
 
+# Every process that reads MODE. DEPLOY_ENV=production makes MODE=dev (mocked AWS) a startup
+# error; only a test host may override it, via DEPLOY_ENV in /opt/launchpad/.env (check-env.sh
+# refuses that without LAUNCHPAD_TEST_HOST=1).
+x-deploy-env: &deploy-env
+  DEPLOY_ENV: ${DEPLOY_ENV:-production}
+
 x-django-web: &django-web
   <<: *restart
   depends_on:
@@ -143,6 +149,7 @@ services:
     <<: *logging
     image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
     env_file: ./env/application.env
+    environment: *deploy-env
     command: ["python", "manage.py", "migrate", "--noinput"]
     networks: [internal]
     restart: "no"
@@ -153,6 +160,7 @@ services:
     <<: *logging
     image: ${DOCKER_USERNAME}/launchpad-infrastructure-service:${TAG}
     env_file: ./env/infrastructure.env
+    environment: *deploy-env
     command: ["python", "manage.py", "migrate", "--noinput"]
     networks: [internal]
     restart: "no"
@@ -181,6 +189,7 @@ services:
     image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
     env_file: ./env/application.env
     environment:
+      <<: *deploy-env
       AMQP_CONSUMERS_ENABLED: "false"
       GUNICORN_WORKERS: ${APPLICATION_GUNICORN_WORKERS:-2}
       GUNICORN_THREADS: ${APPLICATION_GUNICORN_THREADS:-32}
@@ -204,6 +213,7 @@ services:
     <<: *restart
     image: ${DOCKER_USERNAME}/launchpad-application-worker:${TAG}
     env_file: ./env/application.env
+    environment: *deploy-env
     networks: [internal]
     depends_on:
       application-service: { condition: service_healthy }
@@ -214,6 +224,7 @@ services:
     image: ${DOCKER_USERNAME}/launchpad-infrastructure-service:${TAG}
     env_file: ./env/infrastructure.env
     environment:
+      <<: *deploy-env
       AMQP_CONSUMERS_ENABLED: "false"
       GUNICORN_WORKERS: ${INFRASTRUCTURE_GUNICORN_WORKERS:-2}
       GUNICORN_THREADS: ${INFRASTRUCTURE_GUNICORN_THREADS:-8}
@@ -241,6 +252,7 @@ services:
     image: ${DOCKER_USERNAME}/launchpad-infrastructure-worker:${TAG}
     env_file: ./env/infrastructure.env
     environment:
+      <<: *deploy-env
       LAUNCHPAD_TF_PLUGIN_CACHE_DIR: /var/cache/launchpad/tf-plugin-cache
     shm_size: 2g
     volumes:
@@ -269,6 +281,7 @@ services:
     <<: *restart
     image: ${DOCKER_USERNAME}/launchpad-infrastructure-worker:${TAG}
     env_file: ./env/dns-writer.env
+    environment: *deploy-env
     command: ["python", "manage.py", "run_dns_writer"]
     networks: [internal]
     depends_on:

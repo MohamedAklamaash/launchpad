@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# check-env.sh refuses mock AWS on the production stack, and set-real-mode.sh flips a demo host
+# to the production guard safely. Runs against gen-env.py --dummy output in a temp dir.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+fails=0
+ok() { echo "ok - $*"; }
+no() { echo "not ok - $*"; fails=$((fails + 1)); }
+
+fresh() {
+    rm -rf "$work/host" "$work/backups"
+    mkdir -p "$work/host" "$work/backups"
+    cp "$here/check-env.sh" "$here/set-real-mode.sh" "$work/host/"
+    python3 "$here/gen-env.py" --dummy --out "$work/host/env" >/dev/null
+    cp "$here"/env/*.env.example "$work/host/env/"
+}
+check() { env -u DEPLOY_ENV -u LAUNCHPAD_TEST_HOST "$@" "$work/host/check-env.sh" "$work/host/env" >"$work/out" 2>&1; }
+setkey() { sed -i "s|^$2=.*|$2=$3|" "$work/host/$1"; grep -qE "^$2=" "$work/host/$1" || echo "$2=$3" >> "$work/host/$1"; }
+key() { grep -E "^$2=" "$work/host/$1" | tail -1 | cut -d= -f2-; }
+
+fresh
+if check; then no "a demo env (DEPLOY_ENV=demo) passed without LAUNCHPAD_TEST_HOST=1"; else ok "demo env refused without LAUNCHPAD_TEST_HOST=1"; fi
+grep -q "DEPLOY_ENV=demo is for disposable test hosts" "$work/out" && ok "refusal names DEPLOY_ENV" || no "refusal does not name DEPLOY_ENV"
+if check LAUNCHPAD_TEST_HOST=1; then ok "demo env passes on a declared test host"; else no "demo env refused on a test host"; cat "$work/out"; fi
+
+setkey .env DEPLOY_ENV production
+if check LAUNCHPAD_TEST_HOST=1; then no "MODE=dev passed with DEPLOY_ENV=production"; else ok "MODE=dev refused in production even on a test host"; fi
+grep -q "MODE must be prod" "$work/out" && ok "refusal names MODE" || no "refusal does not name MODE"
+
+sed -i '/^DEPLOY_ENV=/d' "$work/host/.env"
+if check LAUNCHPAD_TEST_HOST=1; then no "missing DEPLOY_ENV did not default to production"; else ok "missing DEPLOY_ENV defaults to production"; fi
+
+fresh
+for f in application.env infrastructure.env dns-writer.env; do setkey "env/$f" MODE prod; done
+setkey .env DEPLOY_ENV production
+if check; then no "placeholder platform values passed in production"; else ok "placeholder platform values refused in production"; fi
+grep -q "infrastructure.env has placeholder platform AWS values: AWS_ACCESS_KEY_ID" "$work/out" \
+    && ok "refusal lists the placeholder keys" || { no "refusal does not list the keys"; cat "$work/out"; }
+grep -q "test-aws" "$work/out" && no "refusal printed a value" || ok "refusal prints no values"
+
+fresh
+BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 \
+    && ok "set-real-mode.sh flips a dummy demo host" || { no "set-real-mode.sh failed"; cat "$work/flip"; }
+[ "$(key .env DEPLOY_ENV)" = production ] && ok ".env DEPLOY_ENV=production" || no ".env DEPLOY_ENV not production"
+for f in application.env infrastructure.env dns-writer.env; do
+    [ "$(key "env/$f" MODE)" = prod ] && [ "$(key "env/$f" ALLOW_NO_PLATFORM_AWS)" = 1 ] \
+        && ok "$f MODE=prod ALLOW_NO_PLATFORM_AWS=1" || no "$f not flipped"
+done
+bad_modes="$(find "$work/host/env" -name '*.env' ! -perm 600)"
+[ -z "$bad_modes" ] && ok "every env file stays mode 600" || no "not 600: $bad_modes"
+ls "$work/backups"/launchpad-env-backup-*/env/application.env >/dev/null 2>&1 \
+    && ok "backup written" || no "no backup"
+grep -q "MODE=dev" "$work/backups"/launchpad-env-backup-*/env/application.env \
+    && ok "backup holds the old MODE=dev" || no "backup is not the old env"
+grep -qE "test-|CHANGE_ME" "$work/flip" && no "set-real-mode printed a value" || ok "set-real-mode prints no values"
+check && ok "flipped env passes check-env.sh" || { no "flipped env fails check-env.sh"; cat "$work/out"; }
+
+setkey env/infrastructure.env ALLOW_NO_PLATFORM_AWS 0
+check && no "placeholders passed after ALLOW_NO_PLATFORM_AWS was turned off" || ok "ALLOW_NO_PLATFORM_AWS=0 restores the hard error"
+setkey env/infrastructure.env ALLOW_NO_PLATFORM_AWS 1
+
+setkey env/application.env AWS_ENDPOINT_URL http://floci:4566
+check && no "AWS_ENDPOINT_URL passed in production" || ok "AWS_ENDPOINT_URL refused in production"
+sed -i '/^AWS_ENDPOINT_URL=/d' "$work/host/env/application.env"
+
+setkey env/infrastructure.env AWS_ACCESS_KEY_ID AKIAREALPLATFORMKEY1
+setkey env/infrastructure.env AWS_SECRET_ACCESS_KEY real-looking-secret-value
+setkey env/infrastructure.env LAUNCHPAD_PLATFORM_PRINCIPAL_ARN arn:aws:iam::403260035234:user/launchpad-platform
+sed -i '/^ALLOW_NO_PLATFORM_AWS=/d' "$work/host/env/infrastructure.env"
+check && ok "real platform values pass without ALLOW_NO_PLATFORM_AWS" || { no "real values refused"; cat "$work/out"; }
+
+fresh
+setkey env/gateway.env DEBUG True
+before="$(sha256sum "$work/host/env/application.env" "$work/host/.env")"
+if BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1; then
+    no "set-real-mode.sh succeeded although check-env.sh fails"
+else
+    ok "set-real-mode.sh fails when check-env.sh fails"
+fi
+[ "$(sha256sum "$work/host/env/application.env" "$work/host/.env")" = "$before" ] \
+    && ok "a failed flip restores the previous env" || no "a failed flip left the env changed"
+
+[ "$fails" = 0 ] && echo "All assertions passed." || { echo "$fails assertion(s) failed"; exit 1; }

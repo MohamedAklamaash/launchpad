@@ -1,13 +1,18 @@
+import logging
 import os
 import re
 from pathlib import Path
 
-from api.common.envs.application import app_config
+from api.common.envs.application import (
+    PLATFORM_AWS_ENV_VARS,
+    PLATFORM_DNS_ENV_VARS,
+    app_config,
+)
 from api.common.envs.database import DatabaseConfig
 from api.validators import validate_eks_public_access_cidrs
 from core.allowed_hosts_config import get_allowed_hosts
 from shared.flags import flag_default_on
-from shared.mode import is_dev_mode
+from shared.mode import enforce_production_guards, is_dev_mode
 
 
 def validate_config():
@@ -20,6 +25,11 @@ def validate_config():
             raise ValueError("INTERNAL_API_TOKEN must be set and at least 32 characters")
 
 validate_config()
+enforce_production_guards(
+    "infrastructure-service dns_writer" if app_config.is_dns_writer else "infrastructure-service",
+    PLATFORM_DNS_ENV_VARS if app_config.is_dns_writer else PLATFORM_AWS_ENV_VARS,
+    logging.getLogger("core.settings"),
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -74,7 +84,9 @@ APPLICATION_SERVICE_URL = os.environ.get('APPLICATION_SERVICE_URL', 'http://loca
 AWS_ENDPOINT_URL = os.environ.get('AWS_ENDPOINT_URL', '')
 
 _platform_principal_arn = os.environ.get('LAUNCHPAD_PLATFORM_PRINCIPAL_ARN')
-if _platform_principal_arn:
+if app_config.is_dns_writer:
+    LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = None
+elif _platform_principal_arn:
     LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = _platform_principal_arn
 elif is_dev_mode(app_config.mode):
     LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = "arn:aws:iam::000000000000:user/dev-placeholder"
@@ -84,7 +96,9 @@ else:
         "principal the evidence-pack live drift check trusts, and has no safe default."
     )
 
-if not re.match(r'^arn:aws:iam::\d{12}:user/[^/]+$', LAUNCHPAD_PLATFORM_PRINCIPAL_ARN):
+if LAUNCHPAD_PLATFORM_PRINCIPAL_ARN is not None and not re.match(
+    r'^arn:aws:iam::\d{12}:user/[^/]+$', LAUNCHPAD_PLATFORM_PRINCIPAL_ARN,
+):
     raise ValueError(
         "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN must be a user ARN of the form "
         f"arn:aws:iam::<12-digit account>:user/<name>, got {LAUNCHPAD_PLATFORM_PRINCIPAL_ARN!r}."

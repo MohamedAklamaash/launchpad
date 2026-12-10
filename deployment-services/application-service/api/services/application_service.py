@@ -24,7 +24,7 @@ from api.services.application_cleanup_service import ApplicationCleanupService
 from api.services.application_deployment_service import ApplicationDeploymentService
 from api.services.deployment_lock import DeploymentLock
 from api.services.deployment_queue import DeploymentQueue
-from api.services.exit_enforcement import require_not_exited
+from api.services.exit_enforcement import require_accepts_changes
 from api.services.infrastructure_permissions import InfrastructurePermissions
 from api.services.org_authz import (
     Capability,
@@ -174,7 +174,7 @@ class ApplicationService:
                 raise ValueError("Infrastructure not found") from None
         elif not InfrastructurePermissions.can_create_application(infra, user.id):
             raise PermissionError("You don't have permission to create applications. Required role: SUPER_ADMIN or ADMIN")
-        require_not_exited(infra)
+        require_accepts_changes(infra)
         validated = self._validate_payload(
             ApplicationCreateSerializer, data, skip_fields=("name",), compute_type=infra.compute_type,
         )
@@ -382,7 +382,7 @@ class ApplicationService:
 
             if not InfrastructurePermissions.can_update_application(infra, user_id):
                 raise PermissionError("You don't have permission to update applications. Required role: SUPER_ADMIN or ADMIN")
-        require_not_exited(infra)
+        require_accepts_changes(infra)
         self._validate_payload(
             ApplicationUpdateSerializer,
             {k: update_data[k] for k in ("description", "envs") if k in update_data},

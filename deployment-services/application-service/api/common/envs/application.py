@@ -2,10 +2,26 @@ import os
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
-from shared.mode import normalize_mode
+from shared.mode import normalize_mode, require_platform_aws
 from shared.process_role import assert_no_platform_dns_credentials
 
 load_dotenv()
+
+PLATFORM_AWS_ENV_VARS = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "PLATFORM_BUILDER_SOURCE_BUCKET",
+    "PLATFORM_BUILDER_LAUNCHER_ROLE_ARN",
+    "PLATFORM_BUILDER_CLUSTER",
+    "PLATFORM_BUILDER_TASK_DEFINITION",
+    "PLATFORM_BUILDER_SUBNET_IDS",
+    "PLATFORM_BUILDER_SECURITY_GROUP_ID",
+    "PLATFORM_BUILDER_LOG_GROUP",
+)
+
+
+def require_platform_aws_configured() -> None:
+    require_platform_aws(PLATFORM_AWS_ENV_VARS)
 
 @dataclass(frozen=True, slots=True)
 class ApplicationConfig:

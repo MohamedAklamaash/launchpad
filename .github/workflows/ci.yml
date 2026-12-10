@@ -224,9 +224,14 @@ jobs:
         run: |
           d="$(mktemp -d)"
           python3 deploy/ec2/gen-env.py --dummy --out "$d/env"
-          deploy/ec2/check-env.sh "$d/env"
+          LAUNCHPAD_TEST_HOST=1 deploy/ec2/check-env.sh "$d/env"
+          # Dummy (MODE=dev, DEPLOY_ENV=demo) values are refused on anything but a declared test host.
+          ! deploy/ec2/check-env.sh "$d/env"
           # Tunnel mode refuses a placeholder or dummy connector token.
-          ! EDGE_MODE=tunnel deploy/ec2/check-env.sh "$d/env"
+          ! LAUNCHPAD_TEST_HOST=1 EDGE_MODE=tunnel deploy/ec2/check-env.sh "$d/env"
+
+      - name: Production stack refuses mock AWS; set-real-mode.sh flips a demo host safely
+        run: bash deploy/ec2/tests/test_production_guard.sh
 
       - name: Platform IAM policy template renders to valid JSON
         run: |
@@ -247,7 +252,7 @@ jobs:
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -x -S warning \
             lib.sh deploy.sh backup.sh smoke.sh check-env.sh init/postgres-roles.sh init/rabbitmq-init.sh \
             init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh \
-            tests/rabbitmq-permissions.sh
+            set-real-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh
 
   test-gateway:
     name: Tests (gateway-service)

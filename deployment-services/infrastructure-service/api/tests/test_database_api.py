@@ -515,3 +515,26 @@ def test_delete_charges_both_the_general_and_write_budgets(factory, make_infra_e
 
     assert resp.status_code == 202
     assert calls == ["databases", "databases_write"]
+
+
+@pytest.mark.parametrize("start_status", ["ACTIVE", "ERROR", "DELETING"])
+def test_demo_infra_database_is_removed_outside_dev_without_provisioning(
+    factory, make_infra_env, _stub_infra_queue, start_status,
+):
+    from api.models.database import Database
+    from api.models.infrastructure import Infrastructure
+    from api.views.database import database_detail
+
+    owner, infra, env = make_infra_env()
+    Infrastructure.objects.filter(id=infra.id).update(is_mock=True)
+    db = Database.objects.create(
+        environment=env, name="demo-db", engine="postgres", engine_version="16",
+        instance_class="db.t3.micro", status=start_status,
+    )
+
+    resp = _delete(factory, database_detail, owner, str(infra.id), str(db.id), confirm_name="demo-db")
+
+    assert resp.status_code == 202
+    db.refresh_from_db()
+    assert db.status == "DELETED"
+    _stub_infra_queue.enqueue_provision.assert_not_called()

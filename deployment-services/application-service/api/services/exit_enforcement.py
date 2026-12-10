@@ -1,10 +1,43 @@
-class InfrastructureExitedError(Exception):
+from shared.mode import (
+    DEMO_INFRASTRUCTURE_MESSAGE,
+    PLATFORM_AWS_NOT_CONFIGURED_MESSAGE,
+    is_production_deploy,
+)
+
+
+class InfrastructureBlockedError(Exception):
+    code = "infrastructure_blocked"
+    default_message = "This infrastructure does not accept deploys or changes."
+
+    def __init__(self, message: str | None = None):
+        super().__init__(message or self.default_message)
+
+
+class InfrastructureExitedError(InfrastructureBlockedError):
     code = "infrastructure_exited"
-
-    def __init__(self, message: str = "This infrastructure has exited and no longer accepts deploys or changes."):
-        super().__init__(message)
+    default_message = "This infrastructure has exited and no longer accepts deploys or changes."
 
 
-def require_not_exited(infra) -> None:
-    if infra is not None and getattr(infra, "exited_at", None) is not None:
+class DemoInfrastructureError(InfrastructureBlockedError):
+    code = "demo_infrastructure"
+    default_message = DEMO_INFRASTRUCTURE_MESSAGE
+
+
+class PlatformAwsNotConfiguredError(InfrastructureBlockedError):
+    code = "platform_aws_not_configured"
+    default_message = PLATFORM_AWS_NOT_CONFIGURED_MESSAGE
+
+
+def require_accepts_changes(infra) -> None:
+    from shared.mode import platform_aws_configured
+
+    from api.common.envs.application import PLATFORM_AWS_ENV_VARS
+
+    if infra is None:
+        return
+    if getattr(infra, "exited_at", None) is not None:
         raise InfrastructureExitedError()
+    if is_production_deploy() and getattr(infra, "is_mock", False):
+        raise DemoInfrastructureError()
+    if not platform_aws_configured(PLATFORM_AWS_ENV_VARS):
+        raise PlatformAwsNotConfiguredError()

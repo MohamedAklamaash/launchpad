@@ -1,10 +1,11 @@
+import logging
 import os
 from pathlib import Path
 
-from api.common.envs.application import app_config
+from api.common.envs.application import PLATFORM_AWS_ENV_VARS, app_config
 from api.common.envs.database import db_config
 from shared.flags import flag_default_on
-from shared.mode import is_dev_mode
+from shared.mode import enforce_production_guards, is_dev_mode
 
 from core.allowed_hosts_config import get_allowed_hosts
 
@@ -22,6 +23,7 @@ def validate_config():
             raise ValueError("RUNTIME_LOGS_CURSOR_SECRET must be set and at least 32 characters outside dev mode")
 
 validate_config()
+enforce_production_guards("application-service", PLATFORM_AWS_ENV_VARS, logging.getLogger("core.settings"))
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
