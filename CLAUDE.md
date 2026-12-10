@@ -57,6 +57,12 @@ python deployment-services/infrastructure-service/api/cloud_providers/aws/iam_po
 
 CI runs the same script with `--check` (job `check-iam-policy`) and fails on any drift.
 
+The public pages (`/` and `/security`) render a hand-written summary of the policy from
+`launchpad-frontend/lib/iam-policy-summary.ts`, which records `policyVersion`.
+`api/tests/test_landing_policy_summary.py` (infrastructure-service) fails when that number
+differs from `policy.json`'s `version`: rewrite the summary's groups for the new policy, then
+set `policyVersion` to match.
+
 EKS-only grants live under `compute_type_statements` in the same file. The script selects a
 policy by `LAUNCHPAD_COMPUTE_TYPE` and substitutes `__LAUNCHPAD_ACCOUNT_ID__` at run time —
 the heredocs stay quoted, so the account id cannot be a shell variable, and it must not be
