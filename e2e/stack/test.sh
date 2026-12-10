@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the suite inside the lp-e2e stack (after up.sh). Extra args go to `playwright test`.
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=env.sh
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 cd "$deploy"
 workers="$E2E_WORKERS"

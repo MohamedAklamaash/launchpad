@@ -4,6 +4,7 @@
 #   E2E_WORKERS (default 2)  sessions to mint, one per Playwright worker
 #   E2E_MIN_FREE_GB (default 6)  refuse to pull/build below this much free disk
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=env.sh
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 
 free_gb="$(df -BG --output=avail / | tail -1 | tr -dc 0-9)"
