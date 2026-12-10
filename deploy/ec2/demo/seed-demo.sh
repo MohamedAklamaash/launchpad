@@ -66,7 +66,8 @@ if [ "$purge" = 0 ]; then
 import json, sys, urllib.parse
 s = json.loads(sys.argv[1])
 q = urllib.parse.urlencode({"access_token": s["access_token"], "refresh_token": s["refresh_token"]})
-print(f"https://{sys.argv[2]}/auth/callback#{q}")' "$session" "$site" > "$signin_file"
+site = sys.argv[2] if "://" in sys.argv[2] else f"https://{sys.argv[2]}"
+print(f"{site.rstrip(chr(47))}/auth/callback#{q}")' "$session" "$site" > "$signin_file"
         echo "sign-in link for the demo owner written to $signin_file (mode 600; one browser session, re-run for another)"
     fi
 fi
