@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { StatusRail } from '@/components/ui/data-table';
 import { Plus, AppWindow } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
 import { ApplicationSummary } from '@/types/application';
@@ -21,7 +22,7 @@ export function ApplicationsSection({ infra, infraId: id, apps, canDeploy }: App
   return (
     <section className="space-y-3" aria-labelledby="apps-title">
       <div className="flex items-center justify-between">
-        <h2 id="apps-title" className="text-sm font-medium text-foreground">
+        <h2 id="apps-title" className="text-base font-semibold text-foreground">
           Applications <span className="font-normal text-muted-foreground">{apps.length}</span>
         </h2>
         {infra.status === 'ACTIVE' && canDeploy && apps.length > 0 && (
@@ -32,6 +33,7 @@ export function ApplicationsSection({ infra, infraId: id, apps, canDeploy }: App
       </div>
       {apps.length === 0 ? (
         <EmptyState
+          className={infra.status === 'ACTIVE' ? undefined : 'py-8'}
           icon={AppWindow}
           title="No applications yet"
           description={
@@ -52,10 +54,11 @@ export function ApplicationsSection({ infra, infraId: id, apps, canDeploy }: App
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
           {apps.map((app) => (
-            <li key={app.id}>
+            <li key={app.id} className="relative">
+              <StatusRail status={app.status} />
               <Link
                 href={`/dashboard/applications/${app.id}`}
-                className="flex items-center gap-4 px-4 py-3 outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+                className="flex items-center gap-4 px-4 py-3 outline-none transition-colors hover:bg-surface-1 focus-visible:bg-surface-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-foreground">{app.name}</p>
