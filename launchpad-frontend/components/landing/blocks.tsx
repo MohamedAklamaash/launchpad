@@ -4,25 +4,15 @@ import { IAM_POLICY_SUMMARY } from '@/lib/iam-policy-summary';
 import { PROOF_TAGS, ROLE_NAMES, ROLE_ROWS, type ProofTag } from '@/lib/landing-content';
 import { cn } from '@/lib/utils';
 
-export function CodeBlock({ title, code, typed, className }: { title: string; code: string; typed?: boolean; className?: string }) {
-  const lines = code.split('\n');
+export function CodeBlock({ title, code, className }: { title: string; code: string; className?: string }) {
   return (
-    <figure className={cn('min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-popover', typed && 'type-skip', className)}>
+    <figure className={cn('min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-popover', className)}>
       <figcaption className="flex items-center justify-between gap-3 border-b border-border bg-surface-1 px-3 py-2">
         <span className="truncate font-mono text-xs text-muted-foreground">{title}</span>
         <CopyButton text={code} />
       </figcaption>
       <pre tabIndex={0} aria-label={title} className="whitespace-pre-wrap break-all px-4 py-3.5 font-mono text-xs leading-relaxed text-foreground">
-        <code>
-          {typed
-            ? lines.map((line, i) => (
-                <span key={i}>
-                  <span className="type-line" style={{ '--i': i } as React.CSSProperties}>{line}</span>
-                  {i < lines.length - 1 && '\n'}
-                </span>
-              ))
-            : code}
-        </code>
+        <code>{code}</code>
       </pre>
     </figure>
   );

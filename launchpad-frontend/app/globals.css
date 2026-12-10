@@ -262,38 +262,6 @@
   to { transform: none; }
 }
 
-/* Typed reveal of the onboarding command: the text is in the DOM from the start; each
-   line is uncovered once. Hovering or focusing the block skips it. */
-.type-line {
-  display: inline-block;
-  max-width: 100%;
-  width: max-content;
-  animation: type-line 480ms steps(24, end) backwards;
-  animation-delay: calc(250ms + var(--i, 0) * 120ms);
-}
-.type-skip:hover .type-line,
-.type-skip:focus-within .type-line { animation: none; }
-@keyframes type-line {
-  from { clip-path: inset(0 100% 0 0); }
-  to { clip-path: inset(0 0 0 0); }
-}
-
-.hero-glow {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 40rem;
-  height: 40rem;
-  margin: -20rem 0 0 -20rem;
-  border-radius: 9999px;
-  background: radial-gradient(closest-side, var(--brand-soft), transparent);
-  transform: translate3d(var(--gx, 70vw), var(--gy, 12rem), 0);
-  opacity: 0;
-  transition: opacity 700ms var(--ease-out-expo), transform 450ms var(--ease-out-expo);
-  pointer-events: none;
-}
-.hero-glow[data-active] { opacity: 1; }
-
 .chip { transition: transform var(--duration-base) var(--ease-out-expo); }
 .chip:hover { transform: translateY(-1px); }
 
@@ -374,9 +342,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise, .type-line, .reveal { animation: none; }
-  .hero-glow { display: none; }
-  .arch-overlay.arch-boundary { opacity: 0.45; }
+  .rise, .reveal { animation: none; }
+    .arch-overlay.arch-boundary { opacity: 0.45; }
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) { animation: none !important; }

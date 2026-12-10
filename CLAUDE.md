@@ -57,7 +57,7 @@ python deployment-services/infrastructure-service/api/cloud_providers/aws/iam_po
 
 CI runs the same script with `--check` (job `check-iam-policy`) and fails on any drift.
 
-The public pages (`/` and `/security`) render a hand-written summary of the policy from
+The public `/security` page renders a hand-written summary of the policy from
 `launchpad-frontend/lib/iam-policy-summary.ts`, which records `policyVersion`.
 `api/tests/test_landing_policy_summary.py` (infrastructure-service) fails when that number
 differs from `policy.json`'s `version`: rewrite the summary's groups for the new policy, then

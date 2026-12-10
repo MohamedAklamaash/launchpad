@@ -51,21 +51,33 @@ export const ONBOARDING_COMMAND = [
 ].join('\n');
 
 export const STEPS = [
+  { title: 'Connect', body: 'Run one script in your AWS account. It creates one IAM role and its policy.' },
+  { title: 'Provision', body: 'Launchpad builds the network, load balancer and cluster in your account with Terraform.' },
+  { title: 'Push', body: 'Push to GitHub. Launchpad builds the image and deploys it into your account.' },
+] as const;
+
+export type Benefit = { title: string; body: string; proof?: readonly ProofTag[]; orgsOnly?: boolean };
+
+export const BENEFITS: readonly Benefit[] = [
   {
-    title: 'Run one script in your AWS account',
-    body: 'It creates one IAM role and one IAM policy, then calls Launchpad back. It is safe to run again; re-running it is also how you pick up a newer policy.',
+    title: 'Your AWS, your data',
+    body: 'Apps, databases, secrets and logs run in your account, on your AWS bill. We never host them.',
   },
   {
-    title: 'Launchpad checks the role',
-    body: 'It assumes the role with an ExternalId equal to your infrastructure id, confirms the account number matches, and burns the one-time token.',
+    title: 'Git push to deploy',
+    body: 'Push a branch. Launchpad builds your Dockerfile and rolls it out.',
+    proof: ['simulated'],
   },
   {
-    title: 'Terraform builds in your account',
-    body: 'A VPC with NAT, a load balancer, a container registry and an ECS Fargate cluster. Terraform state goes to an S3 bucket and DynamoDB table in your account too.',
+    title: 'Logs, rollback, databases built in',
+    body: 'Live build and app logs, rollback with a preview, managed Postgres, MySQL, Redis and DocumentDB.',
+    proof: ['simulated', 'beta'],
   },
   {
-    title: 'Push to GitHub, Launchpad deploys',
-    body: 'Launchpad builds the image from your Dockerfile on its own builders, pushes it to the registry in your account and rolls out the new version.',
+    title: 'Team roles',
+    body: 'Owner, admin, developer and viewer, enforced on the server. Invite by email.',
+    proof: ['simulated'],
+    orgsOnly: true,
   },
 ] as const;
 
@@ -188,6 +200,10 @@ export const COMPARISON = {
       cells: ['The vendor; you pay the vendor', 'You, directly', 'You, directly'],
     },
     {
+      label: 'What the platform costs',
+      cells: ['Set by the vendor', 'Your own time', 'Free during this period'],
+    },
+    {
       label: 'Who builds the pipeline',
       cells: ['The vendor', 'You', 'Launchpad'],
     },
@@ -229,6 +245,6 @@ export const FAQ = [
   },
   {
     q: 'Is it free?',
-    a: 'Pricing is not decided. We will announce it and give notice before any charge begins.',
+    a: 'Launchpad is free during this period, with no tiers and no payment details. You still pay AWS directly for what runs in your account. If we ever introduce a charge, we will give notice before it begins.',
   },
 ] as const;
