@@ -38,11 +38,25 @@ AWS_REGIONS = [
     {"value": "sa-east-1",      "label": "South America (São Paulo)"},
 ]
 
+# How the exit export describes one app on this compute type: an ECS task definition, the
+# Kubernetes manifest the cluster target renders, or a provider-neutral container spec.
+ECS_TASK_DEFINITION = "ecs_task_definition"
+K8S_MANIFEST = "k8s_manifest"
+CONTAINER_SPEC = "container_spec"
+
+
 @dataclass(frozen=True)
 class Compute:
     id: str
     label: str
     kind: str
+    export_format: str = ""
+
+    @property
+    def app_export_format(self):
+        if self.export_format:
+            return self.export_format
+        return K8S_MANIFEST if self.kind == KUBERNETES else CONTAINER_SPEC
 
 
 @dataclass(frozen=True)
@@ -73,7 +87,7 @@ PROVIDERS = {
     "aws": Provider(
         id="aws", label="AWS", status=GA, regions=AWS_REGIONS,
         compute=(
-            Compute("ecs_fargate", "ECS Fargate", CONTAINERS),
+            Compute("ecs_fargate", "ECS Fargate", CONTAINERS, export_format=ECS_TASK_DEFINITION),
             Compute("eks", "EKS (Kubernetes)", KUBERNETES),
         ),
         databases=(
@@ -148,6 +162,12 @@ def provider_of_compute(compute_type):
 def compute_kind(compute_type):
     provider = provider_of_compute(compute_type)
     return provider.kind_of(compute_type) if provider else None
+
+
+def app_export_format(compute_type):
+    provider = provider_of_compute(compute_type)
+    compute = next((c for c in provider.compute if c.id == compute_type), None) if provider else None
+    return compute.app_export_format if compute else CONTAINER_SPEC
 
 
 def is_kubernetes(compute_type):
