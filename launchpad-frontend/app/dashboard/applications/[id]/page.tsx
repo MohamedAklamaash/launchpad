@@ -63,12 +63,16 @@ export default function ApplicationDetailPage() {
   const canSeeLogs = orgRole.allow('logs_metrics', legacyIsOwner);
   const canManageDomains = orgRole.allow('custom_domains', legacyIsOwner);
 
+  const deletedRef = useRef(false);
+
   const loadApp = useCallback(async () => {
+    if (deletedRef.current) return;
     try {
       const data = await applicationApi.get(id);
       setApp(data);
       return data;
     } catch (e: unknown) {
+      if (deletedRef.current) return;
       const error = e as { response?: { data?: { error?: string } } };
       toast.error(error.response?.data?.error || 'Failed to load application', { id: 'app-load' });
     } finally {
@@ -269,7 +273,13 @@ export default function ApplicationDetailPage() {
         actionLoading={actionLoading}
         pendingAction={pendingAction}
         onConfirm={() => action(async () => {
-          await applicationApi.delete(id);
+          deletedRef.current = true;
+          try {
+            await applicationApi.delete(id);
+          } catch (err) {
+            deletedRef.current = false;
+            throw err;
+          }
           router.push('/dashboard');
         }, 'Application deleted', 'delete')}
       />
