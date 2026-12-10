@@ -32,7 +32,7 @@ from api.common.naming import target_group_name as _target_group_name
 from api.k8s.deployer import EKSDeployer
 from api.models import Application, Environment
 from api.repositories.infrastructure import InfrastructureRepository
-from api.runtimes.registry import select_runtime
+from api.runtimes.registry import select_runtime_or_fail
 from api.services.deployment_build_budget import (
     BuildLimitExceeded,
     DeploymentBuildBudgetMixin,
@@ -62,7 +62,7 @@ class ApplicationDeploymentService(
         self.infra_repo = InfrastructureRepository()
     
     def deploy_application(self, application: Application):
-        runtime = select_runtime(application)
+        runtime = select_runtime_or_fail(application)
         if runtime is not None:
             return runtime.deploy(self, application)
         created_resources = []
@@ -617,7 +617,7 @@ class ApplicationDeploymentService(
                     raise
 
     def rollback_application(self, application: Application, target) -> str:
-        runtime = select_runtime(application)
+        runtime = select_runtime_or_fail(application)
         if runtime is not None:
             return self._rollback_with_runtime(runtime, application, target)
         created_resources = []

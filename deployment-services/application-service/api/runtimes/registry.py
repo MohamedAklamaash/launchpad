@@ -27,5 +27,15 @@ def select_runtime(application):
     return runtime
 
 
+def select_runtime_or_fail(application):
+    try:
+        return select_runtime(application)
+    except PreviewRuntimeUnavailable as e:
+        application.status = "FAILED"
+        application.error_message = str(e)
+        application.save(update_fields=["status", "error_message"])
+        raise
+
+
 def missing_runtimes():
     return sorted(set(PROVIDER_IDS) - set(PROVIDER_RUNTIMES))
