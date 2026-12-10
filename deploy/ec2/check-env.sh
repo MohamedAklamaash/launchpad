@@ -82,6 +82,7 @@ pwmatch dns-writer.env INFRASTRUCTURE_DB_URL DNS_WRITER_DB_PASSWORD
 pwmatch user.env USER_DB_URL MYSQL_PASSWORD
 pwmatch notification.env MONGODB_URL NOTIFICATIONS_MONGO_PASSWORD
 pwmatch gateway.env REDIS_URL GATEWAY_REDIS_PASSWORD
+pwmatch dns-writer.env REDIS_PASSWORD DNS_WRITER_REDIS_PASSWORD
 pwmatch auth.env RABBITMQ_URL RABBITMQ_AUTH_PASSWORD
 pwmatch user.env RABBITMQ_URL RABBITMQ_USER_PASSWORD
 pwmatch notification.env RABBITMQ_URL RABBITMQ_NOTIFICATION_PASSWORD
@@ -89,12 +90,14 @@ pwmatch application.env RABBITMQ_URL RABBITMQ_APPLICATION_PASSWORD
 pwmatch infrastructure.env RABBITMQ_URL RABBITMQ_INFRASTRUCTURE_PASSWORD
 pwmatch payment.env RABBITMQ_URL RABBITMQ_PAYMENT_PASSWORD
 pwmatch dns-writer.env RABBITMQ_URL RABBITMQ_DNS_WRITER_PASSWORD
-for f in auth notification application infrastructure payment dns-writer; do
+for f in auth notification application infrastructure payment; do
     a="$(val "$dir/$f.env" REDIS_PASSWORD)"; b="$(val "$dir/data.env" REDIS_PASSWORD)"
     [ -z "$a" ] || [ "$a" = "$b" ] || bad "$f.env REDIS_PASSWORD != data.env REDIS_PASSWORD"
 done
 
 # Isolation rules.
+[ "$(val "$dir/dns-writer.env" REDIS_USERNAME)" = "launchpad_dns_writer" ] \
+    || bad "dns-writer.env REDIS_USERNAME must be launchpad_dns_writer (its limited Redis ACL user)"
 for f in gateway auth user notification application infrastructure payment; do
     grep -qE '^PLATFORM_DNS_' "$dir/$f.env" 2>/dev/null && bad "$f.env must not contain PLATFORM_DNS_*"
 done

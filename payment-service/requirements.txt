@@ -17,3 +17,4 @@ psycopg2-binary==2.9.11
 redis==5.0.1
 uuid6==2024.7.10
 drf-spectacular==0.28.0
+gunicorn==27.0.1

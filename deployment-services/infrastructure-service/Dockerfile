@@ -33,4 +33,4 @@ COPY deployment-services/infrastructure-service/manage.py \
 ENV PYTHONPATH=/app
 USER app
 EXPOSE 8003
-CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8003"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn -c shared/gunicorn_conf.py --bind 0.0.0.0:8003 core.wsgi:application"]

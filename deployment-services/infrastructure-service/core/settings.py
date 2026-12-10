@@ -207,6 +207,7 @@ INTERNAL_AUTH_TOKEN = app_config.internal_api_token
 REDIS_HOST = app_config.redis_host
 REDIS_PORT = app_config.redis_port
 REDIS_PASSWORD = app_config.redis_password
+REDIS_USERNAME = app_config.redis_username or None
 REDIS_DB = app_config.redis_db
 
 EKS_ENABLED = os.environ.get('EKS_ENABLED', 'False').lower() == 'true'

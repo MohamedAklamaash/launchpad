@@ -203,11 +203,19 @@ encryption shipped.
 
 ## 8. Known gaps, accepted for v1
 
-- Django runs on `runserver --noreload`, so each open SSE stream pins a thread.
-- The AMQP consumers start in both web and worker containers; competing consumers are
-  believed safe, so confirm with one test event before relying on it.
-- The DNS writer cannot use its limited Redis user until the service gains a
-  `REDIS_USERNAME` setting (`docs/PLATFORM_DNS_ISOLATION.md`), so it holds the shared Redis password.
+- The Django web services run gunicorn with gthread workers. An open SSE log stream still
+  holds one thread for up to 10 minutes. application-service has 2 workers × 32 threads, and
+  a user may hold 3 streams. When every thread is held by a stream, new requests, including
+  the healthcheck, wait for a thread. In a local test, 54 streams left the pool responsive,
+  and 34 streams in a 32-thread pool stalled `/health`. Raise `APPLICATION_GUNICORN_THREADS`
+  in `/opt/launchpad/.env` if many users tail logs at once. A permanent fix is a global cap
+  on streams or an async worker.
+- The AMQP consumers run only in the `*-worker` containers (`AMQP_CONSUMERS_ENABLED=false`
+  on the web services). If a worker container is down, its events wait in their durable
+  queues until it is back.
+- application-service's Prometheus counters (`/api/v1/metrics/`) are kept separately in each
+  gunicorn worker process, so a scrape sees one worker's counts. Nothing in this stack scrapes
+  them; set up `PROMETHEUS_MULTIPROC_DIR` before relying on them.
 - RabbitMQ permissions are per queue and exchange, not per routing key: a compromised service
   could still publish a forged event onto a shared exchange.
 - A lost or malformed org removal event is dropped without a dead-letter queue (tracked from

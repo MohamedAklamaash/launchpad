@@ -34,3 +34,4 @@ python-json-logger==3.2.1
 prometheus-client==0.21.1
 drf-spectacular==0.28.0
 kubernetes==31.0.0
+gunicorn==27.0.1
