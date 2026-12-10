@@ -59,6 +59,7 @@ async def rate_limit_middleware(request: Request, call_next):
             return JSONResponse(
                 status_code=exc.status_code,
                 content={"message": exc.detail},
+                headers=exc.headers,
             )
     response = await call_next(request)
     return response

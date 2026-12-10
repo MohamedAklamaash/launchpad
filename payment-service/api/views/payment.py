@@ -1,5 +1,7 @@
 import logging
+from urllib.parse import urlencode
 
+from django.http import HttpResponseRedirect
 from django.shortcuts import redirect
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -114,9 +116,10 @@ def payment_success(request):
         try:
             payment_service.verify_session(session_id)
         except Exception as e:
-            logger.error(f"Failed to verify session {session_id}: {e}")
+            logger.error(f"Failed to verify checkout session: {type(e).__name__}")
     from api.common.env.application import app_config
-    return redirect(f"{app_config.frontend_url}/payment/success?session_id={session_id}")
+    query = urlencode({"session_id": session_id}) if session_id else ""
+    return HttpResponseRedirect(f"{app_config.frontend_url}/payment/success" + (f"?{query}" if query else ""))
 
 
 @extend_schema(

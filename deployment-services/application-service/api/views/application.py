@@ -445,14 +445,10 @@ def application_github_webhook(request, app_id: str):
         return Response({"error": "Missing or malformed X-Hub-Signature-256"},
                         status=status.HTTP_401_UNAUTHORIZED)
 
-    try:
-        app = Application.objects.get(id=app_id)
-    except Application.DoesNotExist:
-        return Response({"error": "Application not found"}, status=status.HTTP_404_NOT_FOUND)
-
-    if not app.github_webhook_secret:
-        return Response({"error": "Webhook not configured for this application"},
-                        status=status.HTTP_403_FORBIDDEN)
+    app = Application.objects.filter(id=app_id).first()
+    if app is None or not app.github_webhook_secret:
+        logger.warning(f"GitHub webhook for app {app_id}: no such app or no webhook secret")
+        return _invalid_webhook_signature()
 
     expected_signature = 'sha256=' + hmac.new(
         app.github_webhook_secret.encode('utf-8'),
@@ -462,11 +458,15 @@ def application_github_webhook(request, app_id: str):
 
     if not hmac.compare_digest(signature_header, expected_signature):
         logger.warning(f"GitHub webhook signature mismatch for app {app_id}")
-        return Response({"error": "Invalid signature"}, status=status.HTTP_401_UNAUTHORIZED)
+        return _invalid_webhook_signature()
 
     response = _handle_verified_delivery(request, app, app_id, event_type)
     _record_webhook_delivery(app_id, response)
     return response
+
+
+def _invalid_webhook_signature():
+    return Response({"error": "Invalid signature"}, status=status.HTTP_401_UNAUTHORIZED)
 
 
 _WEBHOOK_RESULTS = {"accepted": "deployed", "pong": "ping", "ignored": "ignored", "duplicate": "duplicate"}
