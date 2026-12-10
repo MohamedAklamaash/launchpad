@@ -1216,6 +1216,39 @@ def test_verify_ignores_inactive_ecs_services_and_stopped_tasks(make_nuke_run):
     ecs.describe_services.assert_any_call(cluster="c", services=[f"{base}:service/c/gone"])
 
 
+def test_verify_ignores_ecs_services_and_tasks_whose_cluster_is_gone(make_nuke_run):
+    """Terraform deleted the cluster, but the tagging API still listed its service; describing
+    it raises ClusterNotFoundException, and verify failed the nuke. Found by the Floci run."""
+    from api.services.nuke_worker import _is_deleted_tombstone, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    ctx = _NukeContext(infra=infra, run=run)
+    ecs = MagicMock()
+    ecs.describe_services.side_effect = ClientError(
+        {"Error": {"Code": "ClusterNotFoundException", "Message": "Cluster not found."}}, "DescribeServices",
+    )
+    ecs.describe_tasks.side_effect = ClientError(
+        {"Error": {"Code": "ClusterNotFoundException", "Message": "Cluster not found."}}, "DescribeTasks",
+    )
+    base = "arn:aws:ecs:us-east-1:123456789012"
+    with patch.object(_NukeContext, "boto_client", lambda self, service: ecs):
+        assert _is_deleted_tombstone(ctx, f"{base}:service/c/web")
+        assert _is_deleted_tombstone(ctx, f"{base}:task/c/t-1")
+
+
+def test_verify_still_reports_ecs_service_on_other_errors(make_nuke_run):
+    from api.services.nuke_worker import _is_deleted_tombstone, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    ctx = _NukeContext(infra=infra, run=run)
+    ecs = MagicMock()
+    ecs.describe_services.side_effect = ClientError(
+        {"Error": {"Code": "ServerException", "Message": "boom"}}, "DescribeServices",
+    )
+    with patch.object(_NukeContext, "boto_client", lambda self, service: ecs):
+        assert not _is_deleted_tombstone(ctx, "arn:aws:ecs:us-east-1:123456789012:service/c/web")
+
+
 def test_verify_ignores_inactive_ecs_cluster_and_deleting_task_definitions(make_nuke_run):
     from api.services.nuke_worker import _is_deleted_tombstone, _NukeContext
 

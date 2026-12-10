@@ -451,6 +451,9 @@ _EC2_DESCRIBE_BY_ID = {
 }
 
 
+_ECS_GONE_CODES = ("ClusterNotFoundException", "ServiceNotFoundException")
+
+
 def _is_deleted_tombstone(ctx: _NukeContext, arn: str) -> bool:
     resource = arn.split(":", 5)[-1]
     kind, _, resource_id = resource.partition("/")
@@ -486,7 +489,8 @@ def _is_deleted_tombstone(ctx: _NukeContext, arn: str) -> bool:
             return not getattr(ec2, method)(**{id_param: [resource_id]})[result_key]
     except ClientError as e:
         _raise_if_access_denied(e)
-        return e.response.get("Error", {}).get("Code", "").endswith(".NotFound")
+        code = e.response.get("Error", {}).get("Code", "")
+        return code.endswith(".NotFound") or code in _ECS_GONE_CODES
     return False
 
 
