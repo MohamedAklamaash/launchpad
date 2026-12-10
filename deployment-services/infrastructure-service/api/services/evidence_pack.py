@@ -35,6 +35,10 @@ _MODULE_EXCLUSION_REASON = {
     "security": "CloudTrail + KMS logging",
     "secrets": "centralized secrets management",
     "cloud_optimizer": "cost-optimization advisories",
+    "ec2_docker": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
+    "vm_network": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
+    "vm_identity": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
+    "vm_registry": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
 }
 
 _IAM_STAR_LIMITATION_EKS = (
