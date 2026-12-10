@@ -56,17 +56,17 @@ function NewApplicationPageInner() {
   const set = (k: string, v: string | number) => setForm((p) => ({ ...p, [k]: v }));
 
   const selectedInfra = infrastructures.find((i) => i.id === form.infrastructure_id);
-  const isEks = !!selectedInfra && computeSizing(selectedInfra.compute_type) === 'range';
+  const rangeSizing = !!selectedInfra && computeSizing(selectedInfra.compute_type) === 'range';
 
   const checks = {
     infra: form.infrastructure_id.trim().length > 0,
     name: /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(form.name),
     url: GITHUB_REPO_URL.test(form.project_remote_url.trim()),
     port: form.port >= 1024 && form.port <= 65535,
-    cpu: isEks
+    cpu: rangeSizing
       ? form.alloted_cpu >= EKS_CPU_MIN && form.alloted_cpu <= EKS_CPU_MAX
       : form.alloted_cpu in CPU_MEMORY_MAP,
-    memory: isEks
+    memory: rangeSizing
       ? form.alloted_memory >= EKS_MEMORY_MIN && form.alloted_memory <= EKS_MEMORY_MAX
       : (CPU_MEMORY_MAP[form.alloted_cpu] ?? []).includes(form.alloted_memory),
   };
@@ -176,7 +176,7 @@ function NewApplicationPageInner() {
 
                   {step === 1 && <RepositoryStep form={form} set={set} urlInvalid={form.project_remote_url.trim() !== '' && !checks.url} />}
 
-                  {step === 2 && <ResourcesStep form={form} set={set} isEks={isEks} portInvalid={!checks.port} />}
+                  {step === 2 && <ResourcesStep form={form} set={set} rangeSizing={rangeSizing} portInvalid={!checks.port} />}
 
                   {step === 3 && (
                     <EnvironmentStep form={form} infraName={infraName} envVars={envVars} onEnvVarsChange={setEnvVars} />

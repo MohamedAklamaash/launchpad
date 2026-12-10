@@ -8,7 +8,7 @@ export function wizardSteps(provider: CloudProvider) {
   return [
     { title: 'Provider', blurb: 'Pick the cloud your apps will run in. Everything Launchpad builds lives in your own account there.' },
     { title: 'Account', blurb: `Name this infrastructure and enter the ${m.idLabel.toLowerCase()} of the ${m.accountNoun} it will live in.` },
-    { title: 'Compute', blurb: 'Choose serverless containers or a Kubernetes cluster, then set CPU and memory ceilings. This can’t be changed later.' },
+    { title: 'Compute', blurb: 'Choose serverless containers, a Kubernetes cluster or one Docker host VM, then set CPU and memory ceilings. This can’t be changed later.' },
     { title: 'Region', blurb: 'Pick the region Launchpad deploys into.' },
   ] as const;
 }

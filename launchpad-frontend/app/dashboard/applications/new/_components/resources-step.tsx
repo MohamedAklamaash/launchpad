@@ -9,11 +9,11 @@ import { Field, fieldErrorId } from './field';
 interface Props {
   form: NewApplicationForm;
   set: SetFormField;
-  isEks: boolean;
+  rangeSizing: boolean;
   portInvalid: boolean;
 }
 
-export function ResourcesStep({ form, set, isEks, portInvalid }: Props) {
+export function ResourcesStep({ form, set, rangeSizing, portInvalid }: Props) {
   return (
     <div className="space-y-4">
       <Field id="app-port" label="Port" error={portInvalid ? 'Use a port from 1024 to 65535.' : undefined}>
@@ -22,7 +22,7 @@ export function ResourcesStep({ form, set, isEks, portInvalid }: Props) {
           min={1024} max={65535} className="font-mono"
           aria-invalid={portInvalid || undefined} aria-describedby={portInvalid ? fieldErrorId('app-port') : undefined} />
       </Field>
-      {isEks ? (
+      {rangeSizing ? (
         <>
           <Field id="app-cpu" label="CPU" hint={`${EKS_CPU_MIN} - ${EKS_CPU_MAX} vCPU`}>
             <Input id="app-cpu" type="number" step="0.25" min={EKS_CPU_MIN} max={EKS_CPU_MAX}

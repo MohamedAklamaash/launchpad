@@ -6,7 +6,7 @@ const ID_VAR = 'LAUNCHPAD_GCP_PROJECT_ID';
 export const gcp: ProviderAdapter = {
   id: 'gcp',
   label: 'Google Cloud',
-  blurb: 'A service account with project-wide roles in your project. Cloud Run or GKE Autopilot.',
+  blurb: 'A service account with project-wide roles in your project. Cloud Run, GKE Autopilot or a Compute Engine VM.',
   accountNoun: 'GCP project',
   idLabel: 'Project ID',
   idHint: '6 to 30 characters',
@@ -52,6 +52,7 @@ export const gcp: ProviderAdapter = {
   compute: {
     cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
+    gce: { label: 'Compute Engine (Docker host)', kind: 'vm', blurb: 'One Compute Engine VM running Docker behind Caddy', endpointLabel: 'VM external IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {
     postgres: { label: 'Cloud SQL for PostgreSQL', versions: ['16', '15'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },

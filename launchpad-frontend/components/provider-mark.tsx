@@ -27,7 +27,7 @@ export function ProviderMark({ provider, size = 24, className }: { provider: Clo
 export function PreviewChip({ className }: { className?: string }) {
   return (
     <span
-      className={cn('rounded-sm border border-warning/45 px-1.5 py-px font-mono text-[0.6875rem] leading-4 text-warning', className)}
+      className={cn('rounded-sm border border-warning/45 bg-background px-1.5 py-px font-mono text-[0.6875rem] leading-4 text-warning', className)}
       title="Preview: tested with stubbed cloud tools and simulated provisioning, not yet on a real account"
     >
       Preview

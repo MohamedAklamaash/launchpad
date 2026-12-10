@@ -6,7 +6,7 @@ const ID_VAR = 'LAUNCHPAD_AZURE_SUBSCRIPTION_ID';
 export const azure: ProviderAdapter = {
   id: 'azure',
   label: 'Azure',
-  blurb: 'A service principal scoped to one resource group. Container Apps or AKS.',
+  blurb: 'A service principal scoped to one resource group. Container Apps, AKS or an Azure VM.',
   accountNoun: 'Azure subscription',
   idLabel: 'Subscription ID',
   idHint: 'a GUID',
@@ -58,6 +58,7 @@ export const azure: ProviderAdapter = {
   compute: {
     container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
+    azure_vm: { label: 'Azure VM (Docker host)', kind: 'vm', blurb: 'One Azure VM running Docker behind Caddy', endpointLabel: 'VM host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {
     postgres: { label: 'Azure Database for PostgreSQL', versions: ['16', '15'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },

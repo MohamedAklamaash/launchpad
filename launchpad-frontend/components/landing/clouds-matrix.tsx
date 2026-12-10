@@ -2,9 +2,8 @@ import { PreviewChip, ProviderMark } from '@/components/provider-mark';
 import { container } from '@/components/landing/site-chrome';
 import { PROVIDER_ADAPTERS } from '@/lib/providers';
 import { cn } from '@/lib/utils';
-import type { ComputeKind } from '@/types/infrastructure';
+import { COMPUTE_KINDS } from '@/lib/cloud-providers';
 
-const KIND_LABEL: Record<ComputeKind, string> = { containers: 'Containers', kubernetes: 'Kubernetes' };
 
 export function CloudsMatrix() {
   const preview = PROVIDER_ADAPTERS.filter((a) => a.previewByDefault).map((a) => a.label);
@@ -48,7 +47,8 @@ export function CloudsMatrix() {
                     {Object.entries(a.compute).map(([id, c]) => (
                       <li key={id} className="text-sm">
                         <span className="font-medium text-foreground">{c.label}</span>
-                        <span className="text-muted-foreground"> · {KIND_LABEL[c.kind]}</span>
+                        <span className="text-muted-foreground"> · {COMPUTE_KINDS[c.kind].label}</span>
+                        {c.preview && !a.previewByDefault && <PreviewChip className="ml-2" />}
                         {c.provisionMinutes && (
                           <span className={cn('data block text-muted-foreground')}>{c.provisionMinutes} min to provision</span>
                         )}

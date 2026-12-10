@@ -40,7 +40,7 @@ Then, in the browser you will present from:
 | 0:00 | `/` (private window) | Scroll the hero and the three steps | "Launchpad deploys your apps into **your own** cloud account. We never host them; you keep the account, the resources and the bill." |
 | 1:00 | `/security` (private window) | Show the permissions summary and the trust policy | "This is everything the role in your account can do, and the one principal that can assume it. No surprises." |
 | 1:30 | Dashboard | Overview: three infrastructures (AWS, GCP, Azure), apps, recent deploys | "Acme's demo org has one infrastructure per cloud; AWS is the real one. One dashboard, one deploy flow." |
-| 2:00 | Infrastructure → **New infrastructure** | Pick **GCP** (note the *Preview* chip), then **Kubernetes** (GKE Autopilot) vs **Containers** (Cloud Run), region `europe-west1`, Create | "Pick your cloud, pick Kubernetes or serverless containers, pick a region." |
+| 2:00 | Infrastructure → **New infrastructure** | Pick **GCP** (note the *Preview* chip). The compute step has three kinds: **Containers** (Cloud Run), **Kubernetes** (GKE Autopilot) and **Docker host (VM)** (Compute Engine, also marked *Preview*). Pick one, region `europe-west1`, Create | "Pick your cloud, then serverless containers, Kubernetes, or one plain VM running Docker. Then pick a region." |
 | 3:00 | The new infrastructure's page | Show the onboarding command, copy it, paste it in the terminal and run it | "You run one script in your own cloud shell. It creates a service account in your project and calls us back. We hold no key for your project; in Preview that also means we cannot act in it yet." |
 | 4:00 | Same page, then **View infrastructure** | The page says "project connected"; the infrastructure page is Active within seconds. Open *Provisioning logs* (network, cluster, load balancer IP, registry) | "Launchpad now builds the network, the cluster and the registry in your project." |
 | 5:00 | Seeded `acme-prod-us` (AWS) → **New database** | Name it, keep the defaults (PostgreSQL, smallest class), Create. It is Active in a few seconds on demo; reload if the card still says Pending. The same dialog on a GCP or Azure infrastructure offers that cloud's services (Cloud SQL, Azure Database, ...) | "Managed databases in your account, private subnets, credentials in your own secrets manager." |
@@ -54,6 +54,22 @@ Then, in the browser you will present from:
 If an app on GCP or Azure is part of the story, use the seeded `recommendations` (GCP) or
 `fleet-telemetry` (Azure) apps the same way as `storefront`.
 
+**Docker host (VM) variant.** On any cloud, pick **Docker host (VM)**: EC2 on AWS, Compute
+Engine on GCP, Azure VM on Azure. All three carry the *Preview* chip, including on AWS.
+- **Provisioning logs:** they show the VM, its public address, and cloud-init installing Docker
+  and the Caddy reverse proxy.
+- **Deploying an app:** the build log ends with the simulated `docker pull`, `docker run`, the
+  Caddy route and a health check.
+- **URL:** `http://<VM host>/<app>`.
+- **Rollback, live logs, metrics and costs:** they work as on the other compute types.
+- **Databases:** an AWS EC2 infrastructure offers none (AWS databases are ECS Fargate only).
+  Compute Engine and Azure VM offer their cloud's engines.
+
+Say: "Sometimes you just want one VM with Docker on it. Same flow, same dashboard."
+On a non-demo deployment the VM option shows *Not enabled on this deployment* unless
+`VM_ENABLED=true`. Even then, real VM provisioning and deploys are refused until the VM
+provisioner ships.
+
 ## What is real, what is simulated
 
 Say this plainly when asked, and at the end:
@@ -65,6 +81,7 @@ Say this plainly when asked, and at the end:
 | Provisioning, builds, deploys, logs, metrics, costs, rollback | Simulated with provider-specific names and URLs | Real cloud calls on AWS; GCP and Azure are refused |
 | AWS | Verified on a real AWS account (one recorded run) | GA |
 | GCP and Azure | **Preview: mock-verified only, no real-cloud run yet** | Preview |
+| Docker host (VM) on every cloud | **Preview: simulated only**. The Terraform modules are validated, but none has been applied | Not available yet |
 
 One sentence: *"What you saw is the real product with the cloud calls simulated. AWS has run
 end to end on a real account. GCP and Azure are in preview and have not run against a real

@@ -133,7 +133,7 @@ export default function NewInfrastructurePage() {
 
         <PageHeader
           title="New infrastructure"
-          description="Connect a cloud account. Launchpad provisions the network, registry and cluster inside it."
+          description="Connect a cloud account. Launchpad provisions the network, registry and compute inside it."
         />
 
         <Stepper current={step} gate={gate} onSelect={go} />

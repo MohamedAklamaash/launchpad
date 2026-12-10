@@ -4,9 +4,9 @@ export type CloudProvider = 'aws' | 'gcp' | 'azure';
 
 export type AwsComputeType = 'ecs_fargate' | 'eks';
 
-export type ComputeType = AwsComputeType | 'gke_autopilot' | 'cloud_run' | 'aks' | 'container_apps';
+export type ComputeType = AwsComputeType | 'ec2' | 'gke_autopilot' | 'cloud_run' | 'gce' | 'aks' | 'container_apps' | 'azure_vm';
 
-export type ComputeKind = 'containers' | 'kubernetes';
+export type ComputeKind = 'containers' | 'kubernetes' | 'vm';
 
 export type ProviderIdentity = {
   account_id?: string;
