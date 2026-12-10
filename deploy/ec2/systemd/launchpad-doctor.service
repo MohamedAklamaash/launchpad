@@ -1,0 +1,13 @@
+# Hourly doctor.sh run; WARN lines land in the journal: journalctl -u launchpad-doctor -n 50
+# Install like launchpad-backup (both files), then: systemctl enable --now launchpad-doctor.timer
+[Unit]
+Description=Launchpad host health check (doctor.sh)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/launchpad/doctor.sh
+# doctor.sh exits 1 when it warns; that is a finding, not a unit failure.
+SuccessExitStatus=1
+TimeoutStartSec=5min

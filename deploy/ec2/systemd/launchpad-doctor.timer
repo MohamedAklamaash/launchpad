@@ -1,0 +1,9 @@
+[Unit]
+Description=Launchpad host health check, hourly
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target
