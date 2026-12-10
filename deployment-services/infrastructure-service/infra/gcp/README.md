@@ -24,6 +24,18 @@ outputs, so one renderer can wire either provider from registry data:
 `scope` is the customer's project id. `name` is `lp-<hash of the full infrastructure id>`,
 never a UUID prefix (see the UUIDv7 rule in `CLAUDE.md`).
 
+## VM (Docker host): `gce_docker`
+
+`gce` compute (F10 *VM compute kind*): a Compute Engine instance from the Ubuntu 24.04 LTS family.
+- Networking: a static external IP and a firewall rule for 80/443 only, targeted by a network tag.
+- Access: OS Login and the serial console, with project SSH keys blocked; no SSH rule.
+- Cloud-init installs Docker and a Caddy proxy (the same template as `ec2_docker` and `vm_docker`).
+- It runs as `launchpad-runtime`.
+
+Needs grants that policy.json v1 lacks:
+- `roles/compute.instanceAdmin.v1`;
+- `roles/compute.securityAdmin` (firewall rules; `networkAdmin` cannot create them).
+
 ## Fits within policy.json v1
 
 `iam` only *reads* `launchpad-runtime`; the onboarding script creates both service accounts,

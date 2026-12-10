@@ -1,0 +1,27 @@
+#cloud-config
+# Launchpad Docker host. Identical in ec2_docker, gce_docker and vm_docker (a test pins that).
+# No SSH: operator access is the provider's agent (SSM / serial console + OS Login / Entra ID + Run Command).
+package_update: true
+packages:
+  - docker.io
+write_files:
+  - path: /etc/launchpad/Caddyfile
+    permissions: "0644"
+    content: |
+      :80 {
+        handle /healthz {
+          respond "ok" 200
+        }
+        import /etc/launchpad/routes/*.caddy
+      }
+  - path: /etc/launchpad/routes/README
+    permissions: "0644"
+    content: |
+      One <app>.caddy file per app, written by the Launchpad deploy runtime.
+runcmd:
+  - systemctl enable --now docker
+  - docker network inspect launchpad >/dev/null 2>&1 || docker network create launchpad
+  - >-
+    docker run -d --name launchpad-proxy --restart unless-stopped --network launchpad
+    -p 80:80 -p 443:443 -v /etc/launchpad:/etc/launchpad:ro -v launchpad-caddy:/data
+    ${proxy_image} caddy run --config /etc/launchpad/Caddyfile --adapter caddyfile

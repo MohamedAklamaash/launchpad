@@ -23,7 +23,9 @@ from api.services.evidence_pack import (
 from api.services.terraform_worker import TerraformWorker
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-EXPECTED_NEVER_INSTANTIATED = {"security", "secrets", "cloud_optimizer"}
+EXPECTED_NEVER_INSTANTIATED = {
+    "security", "secrets", "cloud_optimizer", "ec2_docker", "vm_network", "vm_identity", "vm_registry",
+}
 
 _RENDERED_MODULE_RE = re.compile(r'module\s+"(\w+)"\s*\{')
 

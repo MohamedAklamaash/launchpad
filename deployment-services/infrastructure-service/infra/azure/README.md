@@ -25,6 +25,19 @@ Same vocabulary as `../gcp/README.md`:
 principal to. Every module reads it with a data source and never creates a resource group:
 the principal cannot. Nothing is created at subscription level.
 
+## VM (Docker host): `vm_docker`
+
+`azure_vm` compute (F10 *VM compute kind*): an Ubuntu 24.04 LTS Linux VM.
+- Networking: a static public IP with DNS label `<name>-host`, and an NSG allowing only 80/443.
+- Access: no SSH rule; password login off. Operators sign in through Entra ID (`AADSSHLoginForLinux`, which needs the system-assigned identity) or Run Command.
+- Azure insists on an admin key, so the module generates one that is never used.
+- Cloud-init is the same template as `ec2_docker` and `gce_docker`.
+
+Needs actions that policy.json v1 lacks:
+- `Microsoft.Compute/virtualMachines/*` (including extensions);
+- `Microsoft.Compute/disks/*`;
+- `Microsoft.Network/networkInterfaces/*`.
+
 ## How the worker runs it
 
 `TerraformWorker.provision` / `destroy` hand any provider with a `terraform_layout` to
