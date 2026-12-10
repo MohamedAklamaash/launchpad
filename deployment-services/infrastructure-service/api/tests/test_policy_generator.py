@@ -302,7 +302,9 @@ def test_editing_eks_statements_without_a_version_bump_fails(sandbox):
 def test_script_selects_the_policy_by_compute_type():
     script = generate.SCRIPT_PATH.read_text()
     assert 'case "$COMPUTE_TYPE" in' in script
-    assert f"  {policy_data.DEFAULT_COMPUTE_TYPE})" in script
+    base_types = generate._base_document_compute_types()
+    assert base_types[0] == policy_data.DEFAULT_COMPUTE_TYPE
+    assert f"  {'|'.join(base_types)})" in script
     assert "  eks)" in script
     assert 'cat > "$WORK_DIR/launchpad-policy.eks.json" <<\'EOF\'' in script
     assert (

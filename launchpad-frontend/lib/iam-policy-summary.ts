@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 9,
+  policyVersion: 10,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -29,7 +29,7 @@ export const IAM_POLICY_SUMMARY = {
         'secretsmanager:*',
       ],
       resource: '*',
-      note: 'Every action in these services, on every resource in the account, not only the ones Launchpad created.',
+      note: 'Every action in these services, on every resource in the account, not only the ones Launchpad created. An EC2 (Docker host) infrastructure needs nothing beyond these: its instance, Elastic IP and security group fall under ec2:*.',
     },
     {
       id: 'iam-kms',

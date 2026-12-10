@@ -2,7 +2,7 @@
 // Generated from the policy data by cloud_policy_generate.py --write; CI fails if it drifts.
 // BEGIN GENERATED: cloud-policy-summary — source: deployment-services/infrastructure-service/api/cloud_providers/{azure,gcp}/policy.json
 export const AZURE_POLICY = {
-  "version": 1,
+  "version": 2,
   "scope": "one resource group",
   "actions": [
     {
@@ -110,6 +110,27 @@ export const AZURE_POLICY = {
       "computeTypes": [
         "container_apps"
       ]
+    },
+    {
+      "action": "Microsoft.Compute/virtualMachines/*",
+      "why": "Create the Docker host VM, its Entra ID login extension and Run Command for deploys.",
+      "computeTypes": [
+        "azure_vm"
+      ]
+    },
+    {
+      "action": "Microsoft.Compute/disks/*",
+      "why": "The VM's OS disk.",
+      "computeTypes": [
+        "azure_vm"
+      ]
+    },
+    {
+      "action": "Microsoft.Network/networkInterfaces/*",
+      "why": "The VM's network interface.",
+      "computeTypes": [
+        "azure_vm"
+      ]
     }
   ],
   "cannot": [
@@ -122,7 +143,7 @@ export const AZURE_POLICY = {
 } as const;
 
 export const GCP_POLICY = {
-  "version": 1,
+  "version": 2,
   "apis": [
     {
       "api": "artifactregistry.googleapis.com",
@@ -209,6 +230,20 @@ export const GCP_POLICY = {
       "why": "Create and update the Cloud Run services that run your apps.",
       "computeTypes": [
         "cloud_run"
+      ]
+    },
+    {
+      "role": "roles/compute.instanceAdmin.v1",
+      "why": "Create the Docker host VM, its boot disk and its static external IP.",
+      "computeTypes": [
+        "gce"
+      ]
+    },
+    {
+      "role": "roles/compute.securityAdmin",
+      "why": "Create the one firewall rule that opens ports 80 and 443 to the VM.",
+      "computeTypes": [
+        "gce"
       ]
     }
   ],

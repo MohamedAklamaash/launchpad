@@ -5,7 +5,7 @@ from pathlib import Path
 
 POLICY_PATH = Path(__file__).resolve().parent / "policy.json"
 
-COMPUTE_TYPES = ("aks", "container_apps")
+COMPUTE_TYPES = tuple(json.loads(POLICY_PATH.read_text())["compute_type_actions"])
 DEFAULT_COMPUTE_TYPE = "container_apps"
 
 ROLE_NAME_PLACEHOLDER = "__LAUNCHPAD_ROLE_NAME__"

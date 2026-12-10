@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.core.validators import RegexValidator, URLValidator
 from rest_framework import serializers
+from shared.cloud_catalog import is_vm
 from shared.enums.orchestrator import ComputeType
 
 FARGATE_CPU_MEMORY = {
@@ -117,7 +118,8 @@ class ApplicationCreateSerializer(serializers.Serializer):
         cpu = data.get('alloted_cpu', 0.25)
         memory = data.get('alloted_memory', 0.5)
 
-        if self.context.get('compute_type') == ComputeType.EKS:
+        compute_type = self.context.get('compute_type')
+        if compute_type == ComputeType.EKS or is_vm(compute_type):
             if cpu <= 0 or memory <= 0:
                 raise serializers.ValidationError("CPU and memory must be greater than zero")
             return data

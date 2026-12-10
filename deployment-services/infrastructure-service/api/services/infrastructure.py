@@ -151,7 +151,7 @@ class InfrastructureService:
             if compute_type not in allowed:
                 raise ValueError(f"Invalid compute_type. Must be one of: {', '.join(allowed)}.")
             if adapter is not None and not adapter.compute_enabled(compute_type):
-                raise ValueError("EKS support is not enabled on this platform.")
+                raise ValueError(f"{adapter.catalog.compute_label(compute_type)} is not enabled on this platform.")
             infra_data["compute_type"] = compute_type
         if adapter is None:
             raise ValueError(f"cloud_provider must be one of: {', '.join(PROVIDER_IDS)}.")

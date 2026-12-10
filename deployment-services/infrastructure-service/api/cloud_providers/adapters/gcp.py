@@ -7,8 +7,10 @@ from api.cloud_providers.adapters.base import (
     IdentityError,
     ProvisioningUnavailable,
     demo_suffix,
+    demo_vm_host_lines,
 )
 from api.cloud_providers.gcp.terraform import LAYOUT
+from shared.cloud_catalog import is_vm
 
 _PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 _RUN_REGION_CODES = {"us-central1": "uc", "europe-west1": "ew", "asia-south1": "el"}
@@ -110,6 +112,10 @@ class GcpAdapter(IdentityCallbackAdapter):
         if compute_type == "cloud_run":
             cluster = f"projects/{project}/locations/{region}"
             endpoint = f"{name}-{demo_suffix(name, 10)}-{_RUN_REGION_CODES.get(region, 'uc')}.a.run.app"
+        elif is_vm(compute_type):
+            cluster = f"projects/{project}/zones/{region}-b/instances/{name}-vm"
+            octets = bytes.fromhex(demo_suffix(f"ip:{infra.id}", 6))
+            endpoint = f"34.{octets[0]}.{octets[1]}.{max(octets[2], 1)}"
         else:
             cluster = f"projects/{project}/locations/{region}/clusters/{name}"
             octets = bytes.fromhex(demo_suffix(f"ip:{infra.id}", 6))
@@ -136,6 +142,10 @@ class GcpAdapter(IdentityCallbackAdapter):
         ]
         if infra.compute_type == "cloud_run":
             lines.append(f"[MOCK] creating Serverless VPC Access connector {names['name']}-conn in {region}")
+        elif is_vm(infra.compute_type):
+            lines.append(f"[MOCK] creating Compute Engine VM {names['name']}-vm (e2-small) in {region}-b")
+            lines.append(f"[MOCK] reserving static external IP {names['endpoint']}")
+            lines += demo_vm_host_lines(names["endpoint"])
         else:
             lines.append(f"[MOCK] creating GKE Autopilot cluster {names['name']} in {region}")
             lines.append(f"[MOCK] reserving load balancer IP {names['endpoint']}")

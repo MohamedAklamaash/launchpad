@@ -3,7 +3,7 @@ import importlib
 from typing import ClassVar
 
 from django.conf import settings
-from shared.cloud_catalog import GA, get_provider
+from shared.cloud_catalog import GA, get_provider, is_vm
 
 
 class OnboardingRejected(Exception):
@@ -48,6 +48,10 @@ class CloudProviderAdapter:
         return self.catalog.status == GA or bool(getattr(settings, "DEMO_MODE", False))
 
     def compute_enabled(self, compute_type) -> bool:
+        if is_vm(compute_type):
+            if getattr(settings, "DEMO_MODE", False):
+                return True
+            return bool(getattr(settings, "VM_ENABLED", False)) and self.provisions_for_real(compute_type)
         return True
 
     def normalize_code(self, raw) -> str:
@@ -222,6 +226,14 @@ class CloudProviderAdapter:
         from api.cloud_providers.terraform_layout import output_log_names
 
         return output_log_names(key for key, value in outputs.items() if value is not None)
+
+
+def demo_vm_host_lines(endpoint) -> list:
+    return [
+        "[MOCK] cloud-init: installing the Docker engine and the Caddy reverse proxy on :80 and :443",
+        "[MOCK] the VM pulls images with its instance identity; no static credentials on the host",
+        f"[MOCK] Docker host ready at {endpoint}",
+    ]
 
 
 def demo_suffix(value, length=8) -> str:

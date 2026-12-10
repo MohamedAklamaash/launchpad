@@ -8,9 +8,13 @@ from api.cloud_providers.gcp import policy_data as gcp
 
 
 @pytest.mark.parametrize("data", [gcp, azure])
-def test_every_compute_type_requires_the_current_version(data):
+def test_every_compute_type_requires_the_version_its_document_last_changed_in(data):
+    hashes = data.document_hashes()
     for compute_type in data.COMPUTE_TYPES:
-        assert data.required_version_for(compute_type) == data.current_version()
+        versions = sorted(hashes[compute_type], key=int)
+        changed = [v for i, v in enumerate(versions) if i == 0 or hashes[compute_type][v] != hashes[compute_type][versions[i - 1]]]
+        assert data.required_version_for(compute_type) == int(changed[-1]) <= data.current_version()
+        assert versions[-1] == str(data.current_version())
 
 
 @pytest.mark.parametrize("data,bad", [(gcp, "eks"), (azure, "ecs_fargate")])

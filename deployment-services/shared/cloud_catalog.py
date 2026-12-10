@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 
 KUBERNETES = "kubernetes"
 CONTAINERS = "containers"
+VM = "vm"
 
 GA = "ga"
 PREVIEW = "preview"
@@ -51,6 +52,7 @@ class Compute:
     label: str
     kind: str
     export_format: str = ""
+    status: str = GA
 
     @property
     def app_export_format(self):
@@ -79,6 +81,9 @@ class Provider:
     def region_ids(self):
         return [r["value"] for r in self.regions]
 
+    def compute_label(self, compute_type):
+        return next((c.label for c in self.compute if c.id == compute_type), compute_type)
+
     def kind_of(self, compute_type):
         return next((c.kind for c in self.compute if c.id == compute_type), None)
 
@@ -89,6 +94,7 @@ PROVIDERS = {
         compute=(
             Compute("ecs_fargate", "ECS Fargate", CONTAINERS, export_format=ECS_TASK_DEFINITION),
             Compute("eks", "EKS (Kubernetes)", KUBERNETES),
+            Compute("ec2", "EC2 (Docker host)", VM, status=PREVIEW),
         ),
         databases=(
             ("postgres", "PostgreSQL (Amazon RDS)"),
@@ -109,6 +115,7 @@ PROVIDERS = {
         compute=(
             Compute("gke_autopilot", "GKE Autopilot (Kubernetes)", KUBERNETES),
             Compute("cloud_run", "Cloud Run", CONTAINERS),
+            Compute("gce", "Compute Engine (Docker host)", VM, status=PREVIEW),
         ),
         databases=(
             ("postgres", "Cloud SQL for PostgreSQL"),
@@ -132,6 +139,7 @@ PROVIDERS = {
         compute=(
             Compute("aks", "AKS (Kubernetes)", KUBERNETES),
             Compute("container_apps", "Azure Container Apps", CONTAINERS),
+            Compute("azure_vm", "Azure VM (Docker host)", VM, status=PREVIEW),
         ),
         databases=(
             ("postgres", "Azure Database for PostgreSQL"),
@@ -174,6 +182,10 @@ def is_kubernetes(compute_type):
     return compute_kind(compute_type) == KUBERNETES
 
 
+def is_vm(compute_type):
+    return compute_kind(compute_type) == VM
+
+
 def database_engines(provider_id):
     provider = get_provider(provider_id)
     return [engine for engine, _ in provider.databases] if provider else []
@@ -188,7 +200,7 @@ def capabilities(*, available, compute_enabled, database_options=None):
             "available": bool(available(p.id)),
             "regions": [dict(r) for r in p.regions],
             "compute": [
-                {"id": c.id, "label": c.label, "kind": c.kind, "enabled": bool(compute_enabled(c.id))}
+                {"id": c.id, "label": c.label, "kind": c.kind, "status": c.status, "enabled": bool(compute_enabled(c.id))}
                 for c in p.compute
             ],
             "databases": [

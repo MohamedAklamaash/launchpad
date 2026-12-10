@@ -59,7 +59,7 @@ first-connection path, replaces the client secret (the old one is revoked).
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: azure-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/azure/policy.json -->
-Policy version **1**. Custom role `Launchpad Deployer <resource group> <subscription prefix>`, assignable only to the resource group you connect.
+Policy version **2**. Custom role `Launchpad Deployer <resource group> <subscription prefix>`, assignable only to the resource group you connect.
 
 | Action | Only for | Why |
 |---|---|---|
@@ -83,6 +83,9 @@ Policy version **1**. Custom role `Launchpad Deployer <resource group> <subscrip
 | `Microsoft.ContainerService/managedClusters/*` | AKS (Kubernetes) | Create the AKS cluster and deploy your apps into it. |
 | `Microsoft.App/managedEnvironments/*` | Azure Container Apps | The Container Apps environment. |
 | `Microsoft.App/containerApps/*` | Azure Container Apps | Create and update the container apps that run your apps. |
+| `Microsoft.Compute/virtualMachines/*` | Azure VM (Docker host) | Create the Docker host VM, its Entra ID login extension and Run Command for deploys. |
+| `Microsoft.Compute/disks/*` | Azure VM (Docker host) | The VM's OS disk. |
+| `Microsoft.Network/networkInterfaces/*` | Azure VM (Docker host) | The VM's network interface. |
 
 **What Launchpad cannot do**
 

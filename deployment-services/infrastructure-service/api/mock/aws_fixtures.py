@@ -1,7 +1,8 @@
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from api.common import naming
+from shared.cloud_catalog import is_vm
 from shared.enums.orchestrator import ComputeType
 
 DEFAULT_REGION = "us-west-2"
@@ -25,7 +26,7 @@ def resolve_region(infra) -> str:
 
 def synthesize_assumed_role_metadata(infra) -> dict:
     suffix = _suffix(infra.id)
-    expiration = datetime.now(timezone.utc) + MOCK_CREDENTIAL_TTL
+    expiration = datetime.now(UTC) + MOCK_CREDENTIAL_TTL
     account_id = infra.code or MOCK_ACCOUNT_ID
     return {
         "aws_access_key_id": f"ASIAMOCK{suffix.upper()}",
@@ -59,6 +60,20 @@ def synthesize_environment_outputs(infra, region: str, compute_type) -> dict:
     suffix = _suffix(infra.id)
     account_id = infra.code or MOCK_ACCOUNT_ID
     env_name = naming.environment_name(infra.id)
+    if is_vm(compute_type):
+        octets = hashlib.sha256(f"ip:{infra.id}".encode()).digest()[:3]
+        ip = f"3.{octets[0]}.{octets[1]}.{max(octets[2], 1)}"
+        zone = "compute-1" if region == "us-east-1" else f"{region}.compute"
+        return {
+            "vpc_id": _hex_id("vpc", infra.id, "vpc"),
+            "cluster_arn": f"arn:aws:ec2:{region}:{account_id}:instance/{_hex_id('i', infra.id, 'vm')}",
+            "alb_dns": f"ec2-{ip.replace('.', '-')}.{zone}.amazonaws.com",
+            "ecr_repository_url": f"{account_id}.dkr.ecr.{region}.amazonaws.com/{env_name}",
+            "alb_arn": None,
+            "alb_security_group_id": None,
+            "target_group_arn": None,
+            "ecs_task_execution_role_arn": None,
+        }
     if compute_type == ComputeType.EKS:
         return {
             "vpc_id": _hex_id("vpc", infra.id, "vpc"),

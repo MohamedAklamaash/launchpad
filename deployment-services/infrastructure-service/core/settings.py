@@ -225,6 +225,9 @@ REDIS_USERNAME = app_config.redis_username or None
 REDIS_DB = app_config.redis_db
 
 EKS_ENABLED = os.environ.get('EKS_ENABLED', 'False').lower() == 'true'
+# VM (plain Docker host) compute: ec2 / gce / azure_vm. Always on in demo mode; real
+# provisioning additionally needs the provider's VM provisioner (real_vm_provisioning).
+VM_ENABLED = os.environ.get('VM_ENABLED', 'False').lower() == 'true'
 
 # GCP/Azure (Preview) Terraform provisioning has never run against a real account.
 # Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.

@@ -376,7 +376,9 @@ class TerraformWorker(
             if dev_mode and not infra.is_mock:
                 raise ValueError("Refusing mock provisioning against a real infrastructure")
             if not infra.is_mock and not adapter_for(infra.cloud_provider).provisions_for_real(infra.compute_type):
-                raise ValueError(f"Refusing to provision {infra.cloud_provider} infrastructure: no real provisioner")
+                raise ValueError(
+                    f"Refusing to provision {infra.cloud_provider} {infra.compute_type} infrastructure: no real provisioner"
+                )
 
             env_status = Environment.objects.filter(
                 infrastructure_id=infra_id,
