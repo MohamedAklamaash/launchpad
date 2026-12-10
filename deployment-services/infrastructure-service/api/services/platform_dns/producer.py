@@ -41,7 +41,7 @@ def clear_reconcile_dedup(infrastructure_id) -> None:
         import redis
         client = redis.Redis(
             host=settings.REDIS_HOST, port=settings.REDIS_PORT,
-            password=settings.REDIS_PASSWORD, db=settings.REDIS_DB,
+            username=settings.REDIS_USERNAME, password=settings.REDIS_PASSWORD, db=settings.REDIS_DB,
             decode_responses=True, socket_timeout=2, socket_connect_timeout=2,
         )
         client.delete(_dedup_key(str(infrastructure_id)))
@@ -59,7 +59,7 @@ def request_dns_reconcile(infrastructure_id, *, coalesce: bool = True) -> None:
             import redis
             client = redis.Redis(
                 host=settings.REDIS_HOST, port=settings.REDIS_PORT,
-                password=settings.REDIS_PASSWORD, db=settings.REDIS_DB,
+                username=settings.REDIS_USERNAME, password=settings.REDIS_PASSWORD, db=settings.REDIS_DB,
                 decode_responses=True, socket_timeout=2, socket_connect_timeout=2,
             )
             if not client.set(_dedup_key(infra_id), "1", nx=True, ex=_COALESCE_WINDOW_SECONDS):

@@ -33,6 +33,7 @@ class ApplicationConfig:
     redis_host: str
     redis_port: int
     redis_password: str
+    redis_username: str
     redis_db: int
     infra_max_provision_workers: int
     infra_max_destroy_workers: int
@@ -82,6 +83,7 @@ class ApplicationConfig:
             redis_host=os.environ.get("REDIS_HOST", "localhost"),
             redis_port=int(os.environ.get("REDIS_PORT", "6379")),
             redis_password=os.environ.get("REDIS_PASSWORD", ""),
+            redis_username=os.environ.get("REDIS_USERNAME", ""),
             redis_db=int(os.environ.get("REDIS_DB", "0")),
             infra_max_provision_workers=int(os.environ.get("INFRA_MAX_PROVISION_WORKERS", "5")),
             infra_max_destroy_workers=int(os.environ.get("INFRA_MAX_DESTROY_WORKERS", "3")),

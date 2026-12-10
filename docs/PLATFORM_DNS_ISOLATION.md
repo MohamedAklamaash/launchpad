@@ -60,17 +60,18 @@ namespace. Scope it with a Redis ACL user:
 ACL SETUSER launchpad_dns_writer on >CHANGE_ME_PASSWORD \
     ~platform_dns:* \
     +@read +@write +@keyspace -@dangerous \
-    +get +set +setnx +setex +del +exists
+    +get +set +setnx +setex +del +exists +select +ping
 ```
 
 `~platform_dns:*` restricts every command this user runs to keys under that prefix —
-an attempt to touch `infra:provision` or `lock:infra:*` fails with `NOPERM`. Wire the
-resulting credential into `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD` for the dns_writer
-process's environment (Redis's `AUTH` takes a single password for a non-default ACL user
-as `AUTH <username> <password>`; `redis-py`'s `Redis(..., username=..., password=...)`
-supports this — `ApplicationConfig` does not currently expose a separate Redis username
-for the writer, since no other process in this service uses one either. Wiring it through
-is a small follow-up once an ACL-aware Redis deployment exists to test against).
+an attempt to touch `infra:provision` or `lock:infra:*` fails with `NOPERM`. `+select` is
+required because the writer uses a non-zero `REDIS_DB` and redis-py sends `SELECT` on every
+new connection (`SELECT` is in `@connection`, not `@keyspace`). Give the dns_writer process
+`REDIS_USERNAME=launchpad_dns_writer` and that user's password as `REDIS_PASSWORD`; the
+platform DNS producer passes both to `redis.Redis(username=..., password=...)`. With
+`REDIS_USERNAME` unset, the client authenticates as the `default` user, as before.
+`deploy/ec2` does this out of the box (`env/dns-writer.env.example`, and `check-env.sh`
+refuses any other username).
 
 **Wired into `infra/.docker` (H7), opt-in.** Set `DNS_WRITER_REDIS_PASSWORD` in
 `infra/.docker/.env` and `infra/.docker/init/redis-entrypoint.sh` (the redis service's
@@ -157,15 +158,16 @@ same as Redis above, and per-user permissions require a dedicated vhost/user tha
 have to be threaded through every service's `RABBITMQ_URL`, not just the writer's. Cheap to
 add later (`rabbitmqctl` runs fine against the compose container), but changing one
 service's broker identity without breaking the other eight consumers/producers sharing this
-same instance is more than a "for local dev if cheap" change — tracked as a follow-up
-alongside the Redis ACL gap above.
+same instance is more than a "for local dev if cheap" change — tracked as a follow-up.
 
 ## What's actually enforced today vs documented
 
 The Postgres role and grants are real: `dns_writer_grants.sql`,
 `apply_dns_writer_grants`, and `DatabaseConfig.from_env()`'s credential switch all exist
 and are exercised by the test suite (mocked at the Django `connection` layer, since tests
-run against sqlite). The Redis ACL and RabbitMQ user commands above are documented but not
+run against sqlite). The Redis ACL is applied by `deploy/ec2/init/redis-entrypoint.sh` and
+the writer authenticates as its ACL user (verified against `redis:7`: `OK` on `platform_dns:*`,
+`NOPERM` on `infra:*`, `lock:*` and `FLUSHDB`). The RabbitMQ user commands above are documented but not
 wired into any automated setup or CI check — they need a Redis/RabbitMQ deployment with
 ACLs actually enabled to apply and verify against, which `infra/.docker`'s shared
 single-user instances don't provide without changing how every other service
