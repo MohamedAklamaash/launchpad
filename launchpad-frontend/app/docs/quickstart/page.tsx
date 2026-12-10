@@ -6,9 +6,12 @@ import { LINKS, ONBOARDING_COMMAND } from '@/lib/landing-content';
 
 export const metadata: Metadata = {
   title: 'Quickstart',
-  description: 'Sign in with GitHub, connect your AWS account with the onboarding command, deploy an app from GitHub and turn on auto-deploy.',
+  description: 'Sign in with GitHub, connect your AWS account, Google Cloud project or Azure subscription with the onboarding command, deploy an app from GitHub and turn on auto-deploy.',
   alternates: { canonical: '/docs/quickstart' },
 };
+
+const GCP_GUIDE = `${LINKS.repo}/blob/main/docs/ONBOARDING_GCP.md`;
+const AZURE_GUIDE = `${LINKS.repo}/blob/main/docs/ONBOARDING_AZURE.md`;
 
 const SCRIPT_PERMISSIONS =
   'sts:GetCallerIdentity, iam:GetRole, iam:CreateRole, iam:UpdateAssumeRolePolicy, iam:UpdateRole, iam:TagRole, iam:GetPolicy, iam:GetPolicyVersion, iam:ListPolicyVersions, iam:CreatePolicy, iam:CreatePolicyVersion, iam:DeletePolicyVersion, iam:AttachRolePolicy';
@@ -27,7 +30,7 @@ export default function Quickstart() {
       current="/docs/quickstart"
       eyebrow="Quickstart"
       title="From sign-in to your first deploy"
-      lead={<p>Five steps: sign in, add your AWS account, run one command in it, deploy an app, and turn on deploys on push.</p>}
+      lead={<p>Five steps: sign in, add your cloud account, run one command in it, deploy an app, and turn on deploys on push.</p>}
     >
       <Section id="sign-in" title="1. Sign in with GitHub">
         <p>
@@ -40,22 +43,32 @@ export default function Quickstart() {
         </p>
       </Section>
 
-      <Section id="add-account" title="2. Add your AWS account">
-        <p>In the dashboard, open <strong className="text-foreground">Infrastructure</strong> and choose <strong className="text-foreground">Add AWS account</strong>. The form has three steps:</p>
+      <Section id="add-account" title="2. Add your cloud account">
+        <p>In the dashboard, open <strong className="text-foreground">Infrastructure</strong> and choose <strong className="text-foreground">New infrastructure</strong>. The form has four steps:</p>
         <Steps>
-          <li><strong className="text-foreground">Account</strong>: a name, such as production or staging, and the 12-digit AWS account ID.</li>
-          <li><strong className="text-foreground">Region</strong>: where Launchpad builds the network and cluster. The default is us-east-1.</li>
           <li>
-            <strong className="text-foreground">Compute</strong>: ECS Fargate, or Kubernetes (an EKS Auto Mode cluster) if your Launchpad deployment has
-            it enabled. This can’t be changed later. You also set CPU and memory ceilings that all apps in this account share.
+            <strong className="text-foreground">Provider</strong>: AWS, Google Cloud or Azure. Google Cloud and Azure are in Preview: their scripts are
+            tested with stubbed cloud tools and provisioning is simulated, so use AWS for anything real.
           </li>
+          <li><strong className="text-foreground">Account</strong>: a name, such as production or staging, and the 12-digit AWS account ID, GCP project ID or Azure subscription ID.</li>
+          <li>
+            <strong className="text-foreground">Compute</strong>: serverless containers or a Kubernetes cluster. On AWS that is ECS Fargate or EKS (if your
+            Launchpad deployment has EKS enabled); on Google Cloud, Cloud Run or GKE Autopilot; on Azure, Container Apps or AKS. This can’t be
+            changed later. You also set CPU and memory ceilings that all apps in this infrastructure share.
+          </li>
+          <li><strong className="text-foreground">Region</strong>: where Launchpad builds the network and cluster.</li>
         </Steps>
       </Section>
 
       <Section id="onboarding-command" title="3. Run the onboarding command in your account">
         <p>
-          After you create the account, the dashboard shows a command. Run it in a shell signed in to that AWS account. AWS CloudShell is the
-          easiest place, because it already has the AWS CLI and curl, which are the only two tools the script needs.
+          After you create the infrastructure, the dashboard shows a command and waits for it to connect. The rest of this step describes
+          AWS. For Google Cloud and Azure, run the command in Google Cloud Shell or Azure Cloud Shell; the steps and exactly what each script
+          grants are in <A href={GCP_GUIDE}>Connecting Google Cloud</A> and <A href={AZURE_GUIDE}>Connecting Azure</A>.
+        </p>
+        <p>
+          On AWS, run it in a shell signed in to that AWS account. AWS CloudShell is the easiest place, because it already has the AWS CLI and
+          curl, which are the only two tools the script needs.
         </p>
         <CodeBlock title="Shape of the onboarding command (copy the real one from the dashboard)" code={ONBOARDING_COMMAND} />
         <Bullets>

@@ -12,6 +12,7 @@ import {
   WhatLivesWhere,
 } from '@/components/landing/detail-sections';
 import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
+import { CloudPolicySections } from '@/components/landing/cloud-policy-sections';
 import { LINKS } from '@/lib/landing-content';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { cn } from '@/lib/utils';
@@ -20,20 +21,21 @@ export const metadata: Metadata = {
   title: 'Security & permissions',
   alternates: { canonical: '/security' },
   description:
-    'Every permission Launchpad’s IAM role has in your AWS account, what lives where, what Launchpad stores, how to leave, and how to report a security issue.',
+    'Every permission Launchpad has in your AWS account, Google Cloud project or Azure subscription, what lives where, what Launchpad stores, how to leave, and how to report a security issue.',
 };
 
 const STORED = [
-  ['Your AWS account id and region', 'To address the role and the resources.'],
+  ['Your AWS account ID, GCP project ID or Azure subscription ID, and the region', 'To address the role, service account or service principal, and the resources.'],
   ['App configuration', 'Repository, branch, Dockerfile path, build context, CPU and memory.'],
   ['Member names and emails', 'For sign-in, organizations and invitations.'],
   ['Environment variables', 'Encrypted at rest with Fernet in Launchpad’s database.'],
+  ['Azure client secret (Preview)', 'Created by the Azure script for the Launchpad service principal. Encrypted at rest with AES-256-GCM and replaced every time you re-run the script.'],
   ['Your GitHub token', 'From GitHub sign-in, with repo scope. Encrypted at rest with AES-256-GCM in Launchpad’s database and decrypted only to fetch your repository.'],
   ['Deploy history and build logs', 'So you can roll back and read past builds.'],
 ];
 
 const NOT_STORED = [
-  'Long-lived keys to your account. Launchpad only ever holds temporary STS sessions for it.',
+  'Long-lived keys to your AWS account. Launchpad only ever holds temporary STS sessions for it. On Google Cloud the script creates no service account key; on Azure (Preview) the one exception is the sealed client secret listed above.',
   'Database passwords. Terraform generates them into Secrets Manager in your account (they are also in the Terraform state there), and ECS tasks reference them by ARN. Launchpad has no code path that reads them back.',
   'Your source code after a build. The tarball is deleted from Launchpad’s bucket when the build ends.',
 ];
@@ -99,13 +101,18 @@ export default function SecurityPage() {
           <p className="font-mono text-xs text-brand">Security &amp; permissions</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">What Launchpad can do in your account</h1>
           <p className="mt-4 text-base text-muted-foreground">
-            Launchpad works through one IAM role in your account. That role has administrator-level access, because its policy grants
+            On AWS, Launchpad works through one IAM role in your account. That role has administrator-level access, because its policy grants
             iam:*. Only Launchpad’s platform IAM user can assume it, and only with your infrastructure’s ExternalId. We recommend a
             dedicated AWS account for Launchpad.
           </p>
           </div>
         </header>
         <Permissions />
+        <section aria-label="Google Cloud and Azure permissions" className="border-t border-border py-16 sm:py-20">
+          <div className={container}>
+            <CloudPolicySections />
+          </div>
+        </section>
         <WhatLivesWhere />
         <section aria-label="Data and credentials" className="border-t border-border py-20 sm:py-24">
           <div className={container}>

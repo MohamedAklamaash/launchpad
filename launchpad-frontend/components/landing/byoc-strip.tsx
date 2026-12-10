@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 const NODES = [
   { icon: Github, title: 'Your GitHub', detail: 'your code' },
   { icon: Rocket, title: 'Launchpad', detail: 'builds and deploys' },
-  { icon: Cloud, title: 'Your AWS account', detail: 'where your apps run', yours: true },
+  { icon: Cloud, title: 'Your cloud account', detail: 'where your apps run', yours: true },
 ];
 
 const half = 'left-12 sm:left-20';
@@ -16,7 +16,7 @@ export function ByocStrip() {
     <section aria-labelledby="byoc-title" className="border-t border-border py-14 sm:py-20">
       <div className={cn(container, 'byoc')}>
         <h2 id="byoc-title" className="sr-only">
-          From your GitHub, through Launchpad, to your AWS account
+          From your GitHub, through Launchpad, to your cloud account
         </h2>
         <div className="relative mx-auto max-w-3xl">
           <span aria-hidden="true" className={cn('absolute top-6 h-px bg-border', half, 'right-1/2')}>

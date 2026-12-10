@@ -1,0 +1,89 @@
+import { PreviewChip, ProviderMark } from '@/components/provider-mark';
+import { computeLabel } from '@/lib/cloud-providers';
+import { AZURE_POLICY, GCP_POLICY } from '@/lib/cloud-policy-summary';
+import { LINKS } from '@/lib/landing-content';
+
+type Grant = { name: string; why: string; computeTypes: readonly string[] };
+
+function GrantList({ label, grants }: { label: string; grants: Grant[] }) {
+  return (
+    <div>
+      <h4 className="text-xs font-medium text-muted-foreground">{label}</h4>
+      <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+        {grants.map((g) => (
+          <li key={g.name} className="px-4 py-2.5">
+            <p className="flex flex-wrap items-center gap-2">
+              <code className="break-all font-mono text-xs text-foreground">{g.name}</code>
+              {g.computeTypes.map((c) => (
+                <span key={c} className="rounded-sm bg-surface-3 px-1.5 py-px text-[0.6875rem] text-muted-foreground">
+                  {computeLabel(c)} only
+                </span>
+              ))}
+            </p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{g.why}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Cannot({ items }: { items: readonly string[] }) {
+  return (
+    <div>
+      <h4 className="text-xs font-medium text-muted-foreground">What it cannot do</h4>
+      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
+        {items.map((t) => <li key={t}>{t}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+const h3 = 'flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground';
+const doc = (file: string) => `${LINKS.repo}/blob/main/docs/${file}`;
+
+export function CloudPolicySections() {
+  return (
+    <section aria-labelledby="other-clouds">
+      <h2 id="other-clouds" className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">Google Cloud and Azure</h2>
+      <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
+        Both are in Preview: the onboarding scripts are tested with stubbed gcloud and az command-line tools and provisioning is
+        simulated; neither has run against a real project or subscription yet. Launchpad holds no platform keys for either cloud. The lists below are generated from the same policy
+        data the scripts apply.
+      </p>
+      <div className="mt-8 grid gap-10 lg:grid-cols-2">
+        <article aria-labelledby="gcp-grants" className="min-w-0 space-y-5">
+          <h3 id="gcp-grants" className={h3}>
+            <ProviderMark provider="gcp" size={22} /> Google Cloud <PreviewChip />
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            The script creates a Launchpad service account in your project and grants it these roles there (policy v{GCP_POLICY.version}).
+            Your apps run as a separate service account, <code className="font-mono text-xs">{GCP_POLICY.actAsOnlyOn}</code>, and that is
+            the only one Launchpad can act as.
+          </p>
+          <GrantList label="Roles on your project" grants={GCP_POLICY.deployerRoles.map((r) => ({ name: r.role, why: r.why, computeTypes: r.computeTypes }))} />
+          <GrantList label="Roles your apps run with" grants={GCP_POLICY.runtimeRoles.map((r) => ({ name: r.role, why: r.why, computeTypes: r.computeTypes }))} />
+          <GrantList label="APIs the script enables" grants={GCP_POLICY.apis.map((a) => ({ name: a.api, why: a.why, computeTypes: [] }))} />
+          <Cannot items={GCP_POLICY.cannot} />
+          <a href={doc('ONBOARDING_GCP.md')} target="_blank" rel="noopener noreferrer" className="inline-block text-sm font-medium text-brand underline-offset-4 hover:underline">
+            Connecting Google Cloud
+          </a>
+        </article>
+        <article aria-labelledby="azure-grants" className="min-w-0 space-y-5">
+          <h3 id="azure-grants" className={h3}>
+            <ProviderMark provider="azure" size={22} /> Azure <PreviewChip />
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            The script creates a Launchpad service principal with a custom role scoped to {AZURE_POLICY.scope} in your subscription
+            (policy v{AZURE_POLICY.version}). These are every action that role allows.
+          </p>
+          <GrantList label="Custom role actions" grants={AZURE_POLICY.actions.map((a) => ({ name: a.action, why: a.why, computeTypes: a.computeTypes }))} />
+          <Cannot items={AZURE_POLICY.cannot} />
+          <a href={doc('ONBOARDING_AZURE.md')} target="_blank" rel="noopener noreferrer" className="inline-block text-sm font-medium text-brand underline-offset-4 hover:underline">
+            Connecting Azure
+          </a>
+        </article>
+      </div>
+    </section>
+  );
+}

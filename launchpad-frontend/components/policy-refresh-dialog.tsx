@@ -132,7 +132,7 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
                     {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
                   </button>
                 </div>
-                <pre className="rounded-md border border-border bg-surface-1 px-3 py-2.5 font-mono text-xs text-foreground overflow-x-auto whitespace-pre">{refreshScript.invocation}</pre>
+                <pre tabIndex={0} aria-label="Refresh command" className="rounded-md border border-border bg-surface-1 px-3 py-2.5 font-mono text-xs text-foreground overflow-x-auto whitespace-pre">{refreshScript.invocation}</pre>
                 <ScriptSourceLinks script={refreshScript} />
               </div>
             ) : null}

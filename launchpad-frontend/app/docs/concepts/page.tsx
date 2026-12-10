@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 const WHERE: [string, string][] = [
-  ['Your AWS account', 'Network (VPC, subnets, NAT gateway), load balancer, ECS or EKS cluster, ECR images, your running apps, databases you add, CloudTrail, Terraform state.'],
+  ['Your cloud account', 'On AWS: network (VPC, subnets, NAT gateway), load balancer, ECS or EKS cluster, ECR images, your running apps, databases you add, CloudTrail, Terraform state.'],
   ['Launchpad’s platform', 'The dashboard and API, image builds (Kaniko on Launchpad’s own Fargate), the platform DNS zone for app hostnames, deploy history and build logs.'],
 ];
 
@@ -23,13 +23,14 @@ export default function Concepts() {
     >
       <Section id="byoc" title="Bring your own cloud">
         <p>
-          Your apps run in your AWS account, not in Launchpad’s. AWS bills you directly, and the resources stay yours if you stop using
-          Launchpad. Launchpad reaches into your account through one IAM role, <C>LaunchpadDeploymentRole</C>, that you create with the
-          onboarding script.
+          Your apps run in your own cloud account, not in Launchpad’s. Your cloud provider bills you directly, and the resources stay yours if you stop using
+          Launchpad. Launchpad reaches into your account through one identity that you create with the onboarding script: on AWS the IAM
+          role <C>LaunchpadDeploymentRole</C>, on Google Cloud a service account, on Azure a service principal scoped to one resource group.
+          Google Cloud and Azure are in Preview.
         </p>
         <Table caption="What runs where" head={['Where', 'What']} rows={WHERE} />
         <p>
-          Only Launchpad’s platform IAM user can assume the role, and only with your infrastructure’s ExternalId. Each session lasts at most
+          On AWS, only Launchpad’s platform IAM user can assume the role, and only with your infrastructure’s ExternalId. Each session lasts at most
           2 hours and is kept in memory, never stored. The role has administrator-level access because its policy grants <C>iam:*</C>, which
           is why we recommend a dedicated AWS account. <A href="/security">Security &amp; permissions</A> lists every permission.
         </p>
@@ -37,9 +38,9 @@ export default function Concepts() {
 
       <Section id="infrastructure" title="Infrastructures and environments">
         <p>
-          An <strong className="text-foreground">infrastructure</strong> is one AWS account in one region, with a compute target (ECS Fargate or
-          EKS) and CPU and memory ceilings. The <strong className="text-foreground">environment</strong> is what Launchpad provisions for it:
-          the VPC, load balancer, cluster and registry. Each infrastructure has exactly one environment, and Launchpad’s emails use the word
+          An <strong className="text-foreground">infrastructure</strong> is one cloud account (an AWS account, GCP project or Azure subscription) in one region, with a compute target (serverless containers
+          or a Kubernetes cluster) and CPU and memory ceilings. The <strong className="text-foreground">environment</strong> is what Launchpad provisions for it:
+          the network, load balancer or ingress, cluster and registry. Each infrastructure has exactly one environment, and Launchpad’s emails use the word
           environment for it, as in “Your environment is live”.
         </p>
         <p>
