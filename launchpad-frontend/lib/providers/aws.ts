@@ -42,6 +42,7 @@ export const aws: ProviderAdapter = {
   compute: {
     ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '5 to 10', sizing: 'ladder', costs: 'actual', databases: true },
     eks: { label: 'EKS', kind: 'kubernetes', blurb: 'EKS Auto Mode cluster', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '15 to 20', sizing: 'range', costs: 'estimate', databases: false },
+    ec2: { label: 'EC2 (Docker host)', kind: 'vm', blurb: 'One EC2 instance running Docker behind Caddy', endpointLabel: 'Instance host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: false, preview: true },
   },
   databases: {
     postgres: { label: 'PostgreSQL', versions: ['17', '16', '15'], instanceClasses: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'], storage: true },

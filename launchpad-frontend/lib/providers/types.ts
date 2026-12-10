@@ -22,6 +22,7 @@ export interface ComputeDescriptor {
   sizing: 'ladder' | 'range';
   costs: 'actual' | 'estimate';
   databases: boolean;
+  preview?: boolean;
 }
 
 export interface DatabaseEngineSpec {

@@ -10,7 +10,18 @@ export interface ProviderCompute {
   id: ComputeType;
   label: string;
   kind: ComputeKind;
+  status: ProviderStatus;
   enabled: boolean;
+}
+
+export const COMPUTE_KINDS: Record<ComputeKind, { label: string; order: number }> = {
+  containers: { label: 'Containers', order: 0 },
+  kubernetes: { label: 'Kubernetes', order: 1 },
+  vm: { label: 'Docker host (VM)', order: 2 },
+};
+
+function isComputeKind(value: unknown): value is ComputeKind {
+  return typeof value === 'string' && value in COMPUTE_KINDS;
 }
 
 export interface ProviderDatabase {
@@ -37,8 +48,9 @@ export function providerOf(infra: { cloud_provider?: string | null }): CloudProv
   return adapterFor(infra.cloud_provider).id;
 }
 
-export function isPreview(infra: { cloud_provider?: string | null; provider_status?: ProviderStatus | null }): boolean {
-  return infra.provider_status ? infra.provider_status === 'preview' : adapterFor(infra.cloud_provider).previewByDefault;
+export function isPreview(infra: { cloud_provider?: string | null; provider_status?: ProviderStatus | null; compute_type?: string | null }): boolean {
+  const providerPreview = infra.provider_status ? infra.provider_status === 'preview' : adapterFor(infra.cloud_provider).previewByDefault;
+  return providerPreview || COMPUTE_REGISTRY[infra.compute_type as ComputeType]?.preview === true;
 }
 
 export function regionOf(infra: { region?: string | null; metadata?: { aws_region?: string } | null }): string | undefined {
@@ -85,7 +97,7 @@ type RawProvider = {
   status?: string;
   available?: boolean;
   regions?: RawRegion[];
-  compute?: { id?: string; label?: string; kind?: string; enabled?: boolean }[];
+  compute?: { id?: string; label?: string; kind?: string; status?: string; enabled?: boolean }[];
   databases?: { engine?: string; label?: string; versions?: unknown; instance_classes?: unknown }[];
   default_compute?: string;
   onboarding?: { script?: string; shell?: string };
@@ -108,8 +120,9 @@ function normalizeProvider(raw: RawProvider): ProviderCapability | null {
     .filter((c) => typeof c.id === 'string' && c.id in COMPUTE_REGISTRY)
     .map((c) => {
       const d = COMPUTE_REGISTRY[c.id as ComputeType]!;
-      const kind: ComputeKind = c.kind === 'kubernetes' || c.kind === 'containers' ? c.kind : d.kind;
-      return { id: c.id as ComputeType, label: c.label || d.label, kind, enabled: c.enabled !== false };
+      const kind: ComputeKind = isComputeKind(c.kind) ? c.kind : d.kind;
+      const status: ProviderStatus = c.status === 'preview' || c.status === 'ga' ? c.status : d.preview ? 'preview' : 'ga';
+      return { id: c.id as ComputeType, label: c.label || d.label, kind, status, enabled: c.enabled !== false };
     });
   const databases = (raw.databases ?? [])
     .filter((d): d is { engine: string; label?: string; versions?: unknown; instance_classes?: unknown } => typeof d.engine === 'string')

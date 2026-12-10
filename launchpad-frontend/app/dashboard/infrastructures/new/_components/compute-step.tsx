@@ -1,5 +1,6 @@
 import { Input } from '@/components/ui/input';
-import { computeBlurb, type ProviderCompute } from '@/lib/cloud-providers';
+import { COMPUTE_KINDS, computeBlurb, type ProviderCompute } from '@/lib/cloud-providers';
+import { PreviewChip } from '@/components/provider-mark';
 import { cn } from '@/lib/utils';
 import type { ComputeType } from '@/types/infrastructure';
 import { Field } from './field';
@@ -12,10 +13,8 @@ type ComputeStepProps = {
   set: (k: string, v: string | number) => void;
 };
 
-const KIND_LABEL = { containers: 'Containers', kubernetes: 'Kubernetes' } as const;
-
 export function ComputeStep({ computeType, options, maxCpu, maxMemory, set }: ComputeStepProps) {
-  const ordered = [...options].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'containers' ? -1 : 1));
+  const ordered = [...options].sort((a, b) => COMPUTE_KINDS[a.kind].order - COMPUTE_KINDS[b.kind].order);
   return (
     <div className="space-y-4">
       <div role="group" aria-labelledby="compute-label" className="space-y-1.5">
@@ -39,8 +38,11 @@ export function ComputeStep({ computeType, options, maxCpu, maxMemory, set }: Co
                   !o.enabled && 'cursor-not-allowed opacity-50 hover:bg-transparent',
                 )}
               >
-                <p className="text-xs text-muted-foreground">{KIND_LABEL[o.kind]}</p>
-                <p className={cn('text-sm font-medium', selected ? 'text-brand' : 'text-foreground')}>{o.label.replace(` (${KIND_LABEL[o.kind]})`, '')}</p>
+                <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  {COMPUTE_KINDS[o.kind].label}
+                  {o.status === 'preview' && <PreviewChip />}
+                </p>
+                <p className={cn('text-sm font-medium', selected ? 'text-brand' : 'text-foreground')}>{o.label.replace(` (${COMPUTE_KINDS[o.kind].label})`, '')}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {o.enabled ? computeBlurb(o.id) : 'Not enabled on this deployment'}
                 </p>
