@@ -18,4 +18,4 @@ export const STEPS = [
   { title: 'Environment', blurb: 'Add environment variables, review, and deploy.' },
 ] as const;
 
-export const GITHUB_REPO_URL = /^(https:\/\/github\.com\/|git@github\.com:)[^/\s]+\/[^/\s]+/i;
+export const GITHUB_REPO_URL = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/i;

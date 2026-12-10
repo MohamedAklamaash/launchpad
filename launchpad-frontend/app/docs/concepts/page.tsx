@@ -55,7 +55,7 @@ export default function Concepts() {
       <Section id="applications" title="Applications and deploys">
         <p>
           An <strong className="text-foreground">application</strong> is one GitHub repository and branch, built from a Dockerfile and run in one
-          infrastructure. Every deploy builds a new image, pushes it to ECR in your account and rolls it out. Builds are limited to 20 an hour
+          infrastructure. Every deploy builds a new image, pushes it to ECR in your account and rolls it out. By default, builds are limited to 20 an hour
           per user and 2 at a time per infrastructure, and each build can run for up to 30 minutes.
         </p>
         <p>
