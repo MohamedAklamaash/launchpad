@@ -381,6 +381,9 @@ infrastructure cannot re-onboard: its owner would have to create a new one.
   Independently, auth-service re-announces every organization and membership through its
   outbox every `ORG_RECONCILE_INTERVAL_HOURS` (default 6), so a lost or dead-lettered event is
   corrected on the next pass; `pnpm --filter auth-service reconcile:orgs` runs one now.
+  An org DLQ that refills every few hours usually means an organization in auth-service has
+  no active owner membership (the reconcile pass logs it as inconsistent): its members are
+  re-announced, but a service that never mirrored the org dead-letters them.
 - Redis and Postgres/MySQL/Mongo credentials are per service, but all containers share the
   `internal` network.
 - No log shipping: `docker compose logs`, with rotation on disk (set per service in the compose file).
