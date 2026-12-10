@@ -4,7 +4,7 @@ Runs the real `MODE=prod` code paths (onboarding script, STS AssumeRole with Ext
 Terraform provisioning, ECS deploys, managed databases, destroy) against
 [Floci](https://github.com/floci-io/floci) (MIT, free, no account or token) instead of AWS.
 Use it on a throwaway test host. Keep `DEPLOY_ENV=demo` there (`gen-env.py --dummy` writes it):
-with `DEPLOY_ENV=production` the services refuse to start with `AWS_ENDPOINT_URL` set. It sits between `MODE=dev` (every AWS call mocked) and
+with `DEPLOY_ENV=production` the services refuse to start with `AWS_ENDPOINT_URL` set, and `floci/bootstrap-platform.sh` stops early. It sits between `MODE=dev` (every AWS call mocked) and
 real AWS.
 
 Last verified 2026-12-10 with Floci `2.6.0`, the AWS CLI `2.42.3`, Terraform `1.7.0` and the
