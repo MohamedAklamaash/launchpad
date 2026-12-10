@@ -4,21 +4,23 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CPU_MEMORY_MAP, EKS_CPU_MAX, EKS_CPU_MIN, EKS_MEMORY_MAX, EKS_MEMORY_MIN } from '../_lib/constants';
 import { NewApplicationForm, SetFormField } from '../_lib/types';
-import { Field } from './field';
+import { Field, fieldErrorId } from './field';
 
 interface Props {
   form: NewApplicationForm;
   set: SetFormField;
   isEks: boolean;
+  portInvalid: boolean;
 }
 
-export function ResourcesStep({ form, set, isEks }: Props) {
+export function ResourcesStep({ form, set, isEks, portInvalid }: Props) {
   return (
     <div className="space-y-4">
-      <Field id="app-port" label="Port">
+      <Field id="app-port" label="Port" error={portInvalid ? 'Use a port from 1024 to 65535.' : undefined}>
         <Input id="app-port" type="number" value={Number.isNaN(form.port) ? '' : form.port}
           onChange={(e) => set('port', e.target.value === '' ? NaN : parseInt(e.target.value, 10))}
-          min={1024} max={65535} className="font-mono" />
+          min={1024} max={65535} className="font-mono"
+          aria-invalid={portInvalid || undefined} aria-describedby={portInvalid ? fieldErrorId('app-port') : undefined} />
       </Field>
       {isEks ? (
         <>

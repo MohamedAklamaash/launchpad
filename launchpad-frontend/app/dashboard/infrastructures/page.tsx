@@ -24,7 +24,7 @@ export default function InfrastructuresPage() {
       .then(setInfrastructures)
       .catch((e) => {
         setLoadFailed(true);
-        toast.error(e.response?.data?.error || 'Failed to load', { id: 'infra-list-load' });
+        toast.error(e.response?.data?.error || 'Could not load your AWS accounts', { id: 'infra-list-load' });
       })
       .finally(() => setLoading(false));
   }, []);

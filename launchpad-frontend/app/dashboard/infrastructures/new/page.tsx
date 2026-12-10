@@ -113,7 +113,7 @@ export default function NewInfrastructurePage() {
             <p className="mt-0.5 text-xs text-muted-foreground">{STEPS[step].blurb}</p>
           </div>
 
-          {step === 0 && <AccountStep name={formData.name} code={formData.code} set={set} />}
+          {step === 0 && <AccountStep name={formData.name} code={formData.code} codeInvalid={formData.code.trim() !== '' && !checks.code} set={set} />}
 
           {step === 1 && (
             <RegionStep

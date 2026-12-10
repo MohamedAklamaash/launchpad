@@ -5,7 +5,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Infrastructure } from '@/types/infrastructure';
 import { NewApplicationForm, SetFormField } from '../_lib/types';
-import { Field } from './field';
+import { Field, fieldErrorId } from './field';
 
 interface Props {
   form: NewApplicationForm;
@@ -13,9 +13,10 @@ interface Props {
   infrastructures: Infrastructure[];
   infraName?: string;
   onSelectInfra: (id: string) => void;
+  nameInvalid: boolean;
 }
 
-export function GeneralStep({ form, set, infrastructures, infraName, onSelectInfra }: Props) {
+export function GeneralStep({ form, set, infrastructures, infraName, onSelectInfra, nameInvalid }: Props) {
   return (
     <div className="space-y-4">
       <Field id="app-infrastructure" label="Infrastructure">
@@ -28,9 +29,11 @@ export function GeneralStep({ form, set, infrastructures, infraName, onSelectInf
           </SelectContent>
         </Select>
       </Field>
-      <Field id="app-app-name" label="App Name" hint="lowercase, hyphens only">
+      <Field id="app-app-name" label="App name" hint="lowercase, hyphens only"
+        error={nameInvalid ? 'Use lowercase letters, numbers and hyphens, starting and ending with a letter or number.' : undefined}>
         <Input id="app-app-name" value={form.name} onChange={(e) => set('name', e.target.value.toLowerCase())}
-          placeholder="my-app" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" required className="font-mono" />
+          placeholder="my-app" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" required className="font-mono"
+          aria-invalid={nameInvalid || undefined} aria-describedby={nameInvalid ? fieldErrorId('app-app-name') : undefined} />
       </Field>
       <Field id="app-description" label="Description">
         <Textarea id="app-description" value={form.description} onChange={(e) => set('description', e.target.value)}

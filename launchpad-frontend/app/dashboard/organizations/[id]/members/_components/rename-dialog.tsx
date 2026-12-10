@@ -52,7 +52,7 @@ export function RenameDialog({
           </DialogHeader>
           <div className="space-y-1.5">
             <Label htmlFor="rename-org">Name</Label>
-            <Input id="rename-org" value={name} onChange={(e) => setName(e.target.value)} required maxLength={64} autoFocus />
+            <Input id="rename-org" value={name} onChange={(e) => setName(e.target.value)} required maxLength={64} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>

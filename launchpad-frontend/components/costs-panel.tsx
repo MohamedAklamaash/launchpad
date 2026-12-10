@@ -38,7 +38,7 @@ function ActivationNote({ tagActivation, computeType }: { tagActivation: Infrast
       <p className="text-xs text-warning">
         Cost allocation tags could not be activated automatically
         {tagActivation.reason === 'payer_account_required' ? ', this AWS account is an Organizations member; the payer account must activate them' : ''}.
-        Figures reflect infra-level totals only until then.
+        Until then, figures show account-wide totals only.
       </p>
     );
   }

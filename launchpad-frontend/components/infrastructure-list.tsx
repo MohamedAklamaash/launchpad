@@ -25,6 +25,9 @@ export function InfrastructureList({ items }: { items: Infrastructure[] }) {
               <p className="mt-0.5 break-words font-mono text-xs text-muted-foreground">
                 {infra.code} · {COMPUTE_LABEL[infra.compute_type] ?? infra.compute_type} · {infra.max_cpu} vCPU · {infra.max_memory} GB
               </p>
+              {infra.status === 'PENDING' && !infra.is_cloud_authenticated && (
+                <p className="mt-1 text-xs text-warning">Waiting for the onboarding script. Open to copy it and finish setup.</p>
+              )}
             </div>
             <StatusBadge status={infra.status} />
             <ChevronRight className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
@@ -37,7 +40,7 @@ export function InfrastructureList({ items }: { items: Infrastructure[] }) {
 
 export function InfrastructureListSkeleton() {
   return (
-    <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card" aria-busy="true" aria-label="Loading infrastructure">
+    <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card" role="status" aria-busy="true" aria-label="Loading infrastructure">
       {Array.from({ length: 4 }).map((_, i) => (
         <div key={i} className="flex items-center gap-4 px-4 py-3">
           <div className="flex-1 space-y-2">

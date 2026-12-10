@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Server } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -50,24 +51,33 @@ export default function DashboardPage() {
   const orgRole = useOrgRole();
   const isSuperAdmin = orgRole.allow('create_infrastructure', user?.role === 'super_admin');
 
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     const load = async () => {
       try {
         setNewAccount(isNewAccount(useAuthStore.getState().user?.created_at, Date.now()));
         const data = await infrastructureApi.list();
         setInfrastructures(data);
+        setLoadFailed(false);
         setLoading(false);
         const appLists = await Promise.all(data.map((i) => applicationApi.list(i.id).catch(() => [] as Application[])));
         setApps(appLists.flat());
       } catch (error: unknown) {
         const err = error as { response?: { data?: { error?: string } } };
-        toast.error(err.response?.data?.error || 'Failed to load infrastructures');
+        toast.error(err.response?.data?.error || 'Could not load your AWS accounts', { id: 'overview-load' });
         setLoadFailed(true);
         setLoading(false);
       }
     };
     load();
-  }, []);
+  }, [attempt]);
+
+  const retry = () => {
+    setLoading(true);
+    setLoadFailed(false);
+    setAttempt((n) => n + 1);
+  };
 
   const activeEnv = infrastructures.filter((i) => i.status === 'ACTIVE').length;
   const liveApps = apps?.filter((a) => a.status === 'ACTIVE').length ?? null;
@@ -100,7 +110,8 @@ export default function DashboardPage() {
         <EmptyState
           icon={Server}
           title="Could not load your AWS accounts"
-          description="Check your connection, then reload the page."
+          description="Check your connection and try again."
+          action={<Button variant="outline" onClick={retry}>Try again</Button>}
         />
       ) : loading ? (
         <InfrastructureListSkeleton />
