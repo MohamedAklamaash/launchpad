@@ -1,0 +1,44 @@
+# Applied on top of deploy/ec2/docker-compose.prod.yml by e2e/stack/up.sh (project lp-e2e).
+# The real edge (Caddy + CSP headers) fronts a frontend built from this checkout; nothing publishes
+# host ports. The browser and the Playwright runner sit on the same edge network, so every party
+# resolves the site as https://launchpad.home.arpa (Caddy issues .home.arpa certificates from its own CA).
+services:
+  caddy:
+    ports: !reset []
+    networks:
+      edge:
+        ipv4_address: ${CADDY_IP:?}
+        aliases: [launchpad.home.arpa]
+
+  frontend:
+    image: lp-e2e/frontend:local
+    pull_policy: never
+
+  browser:
+    image: chromedp/headless-shell:latest
+    command: ["--no-sandbox", "--disable-gpu"]
+    networks:
+      edge:
+        ipv4_address: ${E2E_BROWSER_IP:?}
+    mem_limit: 2g
+
+  runner:
+    profiles: [runner]
+    image: lp-e2e/runner:local
+    pull_policy: never
+    user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
+    working_dir: /repo/e2e
+    volumes:
+      - ${E2E_REPO:?}:/repo
+    environment:
+      HOME: /tmp
+      CI: "1"
+      E2E_BASE_URL: https://launchpad.home.arpa
+      E2E_IGNORE_HTTPS_ERRORS: "1"
+      NODE_EXTRA_CA_CERTS: /repo/e2e/.state/caddy-root.crt
+      E2E_CDP_URL: http://${E2E_BROWSER_IP}:9222
+      E2E_RAW_SESSIONS_FILE: /repo/e2e/.state/raw-sessions.json
+      E2E_RAW_MEMBERS_FILE: /repo/e2e/.state/raw-members.json
+      E2E_WORKERS: ${E2E_WORKERS:-2}
+    networks: [edge]
+    entrypoint: ["sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /repo/e2e/.state/caddy-root.crt > /tmp/ca.pem && export CURL_CA_BUNDLE=/tmp/ca.pem && corepack pnpm install --frozen-lockfile >/dev/null && exec corepack pnpm test \"$$@\"", "--"]
