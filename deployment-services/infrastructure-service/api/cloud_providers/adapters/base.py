@@ -115,7 +115,7 @@ class CloudProviderAdapter:
         options = self.catalog.database_options.get(engine)
         if options is None:
             return None
-        return set(options["versions"]), set(options["instance_classes"])
+        return tuple(options["versions"]), tuple(options["instance_classes"])
 
     def demo_authenticate(self, infra) -> None:
         return None

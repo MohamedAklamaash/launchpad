@@ -185,6 +185,6 @@ def _database_entry(provider_id, engine, label, database_options):
     options = database_options(provider_id, engine) if database_options else None
     if options is not None:
         versions, classes = options
-        entry["versions"] = sorted(versions, reverse=True)
-        entry["instance_classes"] = sorted(classes)
+        entry["versions"] = list(versions)
+        entry["instance_classes"] = list(classes)
     return entry
