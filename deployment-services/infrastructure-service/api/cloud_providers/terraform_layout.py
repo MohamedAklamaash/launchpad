@@ -24,6 +24,27 @@ ENVIRONMENT_OUTPUTS = {
     "ecr_repository_url": "module.registry.registry_url",
 }
 
+OUTPUT_LOG_NAMES = {
+    "vpc_id": "network",
+    "cluster_arn": "cluster",
+    "alb_dns": "endpoint",
+    "ecr_repository_url": "registry",
+}
+
+DATABASE_OUTPUT_LOG_NAMES = {"_endpoint": "endpoint", "_port": "port", "_secret_arn": "secret"}
+
+
+def output_log_names(keys) -> list:
+    names = []
+    for key in keys:
+        if key in OUTPUT_LOG_NAMES:
+            names.append(OUTPUT_LOG_NAMES[key])
+            continue
+        suffix = next((s for s in DATABASE_OUTPUT_LOG_NAMES if key.startswith("db_") and key.endswith(s)), None)
+        if suffix is not None:
+            names.append(f"{key[: -len(suffix)]}.{DATABASE_OUTPUT_LOG_NAMES[suffix]}")
+    return names
+
 
 class Block(dict):
     pass

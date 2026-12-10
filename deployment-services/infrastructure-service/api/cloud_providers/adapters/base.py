@@ -181,6 +181,11 @@ class CloudProviderAdapter:
     def demo_provision_stages(self, infra, region, outputs, databases) -> list:
         return []
 
+    def output_log_names(self, outputs) -> list:
+        from api.cloud_providers.terraform_layout import output_log_names
+
+        return output_log_names(key for key, value in outputs.items() if value is not None)
+
 
 def demo_suffix(value, length=8) -> str:
     return hashlib.sha256(str(value).encode()).hexdigest()[:length]

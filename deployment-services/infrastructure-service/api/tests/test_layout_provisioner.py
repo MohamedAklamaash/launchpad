@@ -122,6 +122,7 @@ def test_azure_provisions_through_the_layout_and_saves_environment_outputs():
     assert env.alb_dns == "lp-1.westeurope.azurecontainerapps.io"
     assert env.ecr_repository_url == "lpabc.azurecr.io"
     assert SECRET not in env.logs
+    assert f"[OUTPUT] parsed keys: network, cluster, endpoint, registry, {mod}.endpoint, {mod}.port, {mod}.secret" in env.logs
     db.refresh_from_db()
     assert (db.status, db.host, db.port) == ("ACTIVE", "lp-db.postgres.database.azure.com", 5432)
     assert [c for c, _ in fake.calls] == ["init", "apply", "output"]

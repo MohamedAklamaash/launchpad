@@ -97,6 +97,12 @@ def _capped_error(*parts) -> str:
     return "\n".join(piece for piece in pieces if piece)
 
 
+def _output_log_names(infra_id, outputs) -> list:
+    provider = Infrastructure.objects.filter(id=infra_id).values_list("cloud_provider", flat=True).first()
+    adapter = adapter_for(provider) or adapter_for("aws")
+    return adapter.output_log_names({key: (entry or {}).get("value") for key, entry in outputs.items()})
+
+
 class TerraformWorker(
     TerraformSupportMixin,
     TerraformConfigMixin,
@@ -612,7 +618,7 @@ class TerraformWorker(
         if output_result["success"]:
             outputs = json.loads(output_result["output"])
             combined_logs = _capped_logs(apply_result.get("logs", ""), "\n[OUTPUT] parsed keys: ",
-                                         ", ".join(sorted(outputs.keys())))
+                                         ", ".join(_output_log_names(infra_id, outputs)))
 
             alb_dns = outputs.get("alb_dns", {}).get("value")
             if compute_type == ComputeType.EKS and mock_outputs is None:
