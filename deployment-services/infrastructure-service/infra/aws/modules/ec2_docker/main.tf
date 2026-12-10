@@ -1,5 +1,23 @@
-data "aws_ssm_parameter" "ubuntu" {
-  name = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
+# Canonical's own account; resolved with ec2:DescribeImages (already in the base policy), so the
+# ec2 compute type needs no extra grant on the account's shared LaunchpadDeploymentRole.
+data "aws_ami" "ubuntu" {
+  most_recent = true
+  owners      = ["099720109477"]
+
+  filter {
+    name   = "name"
+    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
+  }
+
+  filter {
+    name   = "architecture"
+    values = ["x86_64"]
+  }
+
+  filter {
+    name   = "virtualization-type"
+    values = ["hvm"]
+  }
 }
 
 resource "aws_security_group" "host" {
@@ -33,7 +51,7 @@ resource "aws_security_group" "host" {
 }
 
 resource "aws_instance" "host" {
-  ami                         = data.aws_ssm_parameter.ubuntu.value
+  ami                         = data.aws_ami.ubuntu.id
   instance_type               = var.instance_size
   subnet_id                   = var.subnet_id
   vpc_security_group_ids      = [aws_security_group.host.id]
