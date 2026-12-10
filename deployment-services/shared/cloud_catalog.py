@@ -57,6 +57,7 @@ class Provider:
     onboarding_shell: str
     default_compute: str
     metadata: dict = field(default_factory=dict)
+    database_options: dict = field(default_factory=dict)
 
     def compute_ids(self):
         return [c.id for c in self.compute]
@@ -101,6 +102,11 @@ PROVIDERS = {
             ("redis", "Memorystore for Redis"),
         ),
         onboarding_script="create_gcp_service_account.sh", onboarding_shell="cloud-shell", default_compute="cloud_run",
+        database_options={
+            "postgres": {"versions": ("16", "15"), "instance_classes": ("db-f1-micro", "db-g1-small", "db-custom-1-3840")},
+            "mysql": {"versions": ("8.0",), "instance_classes": ("db-f1-micro", "db-g1-small", "db-custom-1-3840")},
+            "redis": {"versions": ("7.2",), "instance_classes": ("BASIC_M1", "STANDARD_M1")},
+        },
     ),
     "azure": Provider(
         id="azure", label="Azure", status=PREVIEW,
@@ -119,6 +125,11 @@ PROVIDERS = {
             ("redis", "Azure Cache for Redis"),
         ),
         onboarding_script="create_azure_service_principal.sh", onboarding_shell="cloud-shell", default_compute="container_apps",
+        database_options={
+            "postgres": {"versions": ("16", "15"), "instance_classes": ("B_Standard_B1ms", "GP_Standard_D2s_v3")},
+            "mysql": {"versions": ("8.0.21",), "instance_classes": ("B_Standard_B1ms", "GP_Standard_D2s_v3")},
+            "redis": {"versions": ("6",), "instance_classes": ("C0", "C1")},
+        },
     ),
 }
 
@@ -148,7 +159,7 @@ def database_engines(provider_id):
     return [engine for engine, _ in provider.databases] if provider else []
 
 
-def capabilities(*, available, compute_enabled):
+def capabilities(*, available, compute_enabled, database_options=None):
     return [
         {
             "id": p.id,
@@ -160,8 +171,20 @@ def capabilities(*, available, compute_enabled):
                 {"id": c.id, "label": c.label, "kind": c.kind, "enabled": bool(compute_enabled(c.id))}
                 for c in p.compute
             ],
-            "databases": [{"engine": engine, "label": label} for engine, label in p.databases],
+            "databases": [
+                _database_entry(p.id, engine, label, database_options) for engine, label in p.databases
+            ],
             "onboarding": {"script": p.onboarding_script, "shell": p.onboarding_shell},
         }
         for p in PROVIDERS.values()
     ]
+
+
+def _database_entry(provider_id, engine, label, database_options):
+    entry = {"engine": engine, "label": label}
+    options = database_options(provider_id, engine) if database_options else None
+    if options is not None:
+        versions, classes = options
+        entry["versions"] = sorted(versions, reverse=True)
+        entry["instance_classes"] = sorted(classes)
+    return entry

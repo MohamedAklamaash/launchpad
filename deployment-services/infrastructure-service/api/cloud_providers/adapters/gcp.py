@@ -4,9 +4,11 @@ from api.cloud_providers.adapters.base import (
     BindingMismatch,
     IdentityCallbackAdapter,
     IdentityError,
+    demo_suffix,
 )
 
 _PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
+_RUN_REGION_CODES = {"us-central1": "uc", "europe-west1": "ew", "asia-south1": "el"}
 _SERVICE_ACCOUNT = re.compile(
     r"[a-z][a-z0-9-]{4,28}[a-z0-9]@(?P<project>[a-z][a-z0-9-]{4,28}[a-z0-9])\.iam\.gserviceaccount\.com"
 )
@@ -44,3 +46,42 @@ class GcpAdapter(IdentityCallbackAdapter):
                 raise IdentityError("identity.project_number must be numeric")
             public["project_number"] = str(number)
         return public, None
+
+
+    def demo_names(self, infra, region, compute_type):
+        project = infra.code
+        name = f"lp-{demo_suffix(infra.id)}"
+        if compute_type == "cloud_run":
+            cluster = f"projects/{project}/locations/{region}"
+            endpoint = f"{name}-{demo_suffix(name, 10)}-{_RUN_REGION_CODES.get(region, 'uc')}.a.run.app"
+        else:
+            cluster = f"projects/{project}/locations/{region}/clusters/{name}"
+            octets = bytes.fromhex(demo_suffix(f"ip:{infra.id}", 6))
+            endpoint = f"34.{octets[0]}.{octets[1]}.{max(octets[2], 1)}"
+        return {
+            "name": name,
+            "network": f"projects/{project}/global/networks/{name}-vpc",
+            "cluster": cluster,
+            "registry": f"{region}-docker.pkg.dev/{project}/{name}",
+            "endpoint": endpoint,
+        }
+
+    def demo_database_host(self, db, region, account_id, suffix):
+        octets = bytes.fromhex(demo_suffix(f"db:{db.id}", 6))
+        return f"10.{octets[0] % 64 + 64}.{octets[1]}.{max(octets[2], 2)}"
+
+    def demo_secret_ref(self, db, region, account_id, suffix):
+        return f"projects/{account_id}/secrets/launchpad-{db.name}-{suffix}/versions/latest"
+
+    def demo_stage_lines(self, infra, region, names):
+        lines = [
+            f"[MOCK] project {infra.code}: enabling container, artifactregistry, compute and sqladmin APIs",
+            f"[MOCK] creating VPC network {names['name']}-vpc",
+        ]
+        if infra.compute_type == "cloud_run":
+            lines.append(f"[MOCK] creating Serverless VPC Access connector {names['name']}-conn in {region}")
+        else:
+            lines.append(f"[MOCK] creating GKE Autopilot cluster {names['name']} in {region}")
+            lines.append(f"[MOCK] reserving load balancer IP {names['endpoint']}")
+        lines.append(f"[MOCK] creating Artifact Registry repository {names['registry']}")
+        return lines

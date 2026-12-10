@@ -1,4 +1,6 @@
+import hashlib
 import importlib
+from typing import ClassVar
 
 from django.conf import settings
 from shared.cloud_catalog import GA, get_provider
@@ -27,6 +29,7 @@ class CloudProviderAdapter:
     provider_id = None
     policy_module_path = None
     provisions_environment = False
+    uses_platform_edge = False
 
     @property
     def catalog(self):
@@ -97,8 +100,89 @@ class CloudProviderAdapter:
     def complete_onboarding(self, data, infra) -> dict:
         raise NotImplementedError
 
+    def database_refusal(self, infra, engine):
+        if engine not in [e for e, _ in self.catalog.databases]:
+            return f"{self.label} does not offer the {engine} engine."
+        return None
 
-class IdentityCallbackAdapter(CloudProviderAdapter):
+    def database_options(self, engine):
+        options = self.catalog.database_options.get(engine)
+        if options is None:
+            return None
+        return set(options["versions"]), set(options["instance_classes"])
+
+    def demo_authenticate(self, infra) -> None:
+        return None
+
+    def demo_region(self, infra):
+        return infra.region
+
+    def demo_environment_outputs(self, infra, region, compute_type) -> dict:
+        raise NotImplementedError
+
+    def demo_database_outputs(self, db, region, account_id) -> dict:
+        raise NotImplementedError
+
+    def demo_provision_stages(self, infra, region, outputs, databases) -> list:
+        return []
+
+
+def demo_suffix(value, length=8) -> str:
+    return hashlib.sha256(str(value).encode()).hexdigest()[:length]
+
+
+class SimulatedCloudAdapter(CloudProviderAdapter):
+    provisions_environment = True
+    engine_ports: ClassVar[dict] = {"postgres": 5432, "mysql": 3306, "redis": 6379}
+
+    def demo_names(self, infra, region, compute_type) -> dict:
+        raise NotImplementedError
+
+    def demo_database_host(self, db, region, account_id, suffix) -> str:
+        raise NotImplementedError
+
+    def demo_secret_ref(self, db, region, account_id, suffix) -> str:
+        raise NotImplementedError
+
+    def demo_stage_lines(self, infra, region, names) -> list:
+        raise NotImplementedError
+
+    def demo_environment_outputs(self, infra, region, compute_type) -> dict:
+        names = self.demo_names(infra, region, compute_type)
+        return {
+            "vpc_id": names["network"],
+            "cluster_arn": names["cluster"],
+            "alb_arn": None,
+            "alb_dns": names["endpoint"],
+            "alb_security_group_id": None,
+            "target_group_arn": None,
+            "ecr_repository_url": names["registry"],
+            "ecs_task_execution_role_arn": None,
+        }
+
+    def demo_database_outputs(self, db, region, account_id) -> dict:
+        mod = db.module_name()
+        suffix = demo_suffix(db.environment_id)
+        return {
+            f"{mod}_endpoint": self.demo_database_host(db, region, account_id, suffix),
+            f"{mod}_port": self.engine_ports[db.engine],
+            f"{mod}_secret_arn": self.demo_secret_ref(db, region, account_id, suffix),
+        }
+
+    def demo_provision_stages(self, infra, region, outputs, databases) -> list:
+        names = self.demo_names(infra, region, infra.compute_type)
+        lines = [f"[MOCK] demo mode: simulating {self.label} in {region}; nothing is created in your account"]
+        lines += self.demo_stage_lines(infra, region, names)
+        mods = {db.module_name(): db for db in databases}
+        for mod, db in mods.items():
+            host = outputs.get(f"{mod}_endpoint")
+            lines.append(f"[MOCK] database {db.name} ({db.engine}) ready at {host}")
+        lines.append(f"[MOCK] endpoint {names['endpoint']}")
+        lines.append("[MOCK] environment ACTIVE")
+        return lines
+
+
+class IdentityCallbackAdapter(SimulatedCloudAdapter):
     def binding_matches(self, infra, account_id) -> bool:
         try:
             return self.normalize_code(str(account_id)) == str(infra.code)
