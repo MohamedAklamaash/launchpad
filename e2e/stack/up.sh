@@ -48,7 +48,9 @@ echo "== stack"
 $C up -d --remove-orphans --wait --wait-timeout 300
 $C exec -T infrastructure-service python manage.py apply_dns_writer_grants >/dev/null
 mkdir -p "$state" && chmod 700 "$state"
-$C exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$state/caddy-root.crt"
+root=/data/caddy/pki/authorities/local/root.crt
+for _ in $(seq 1 60); do $C exec -T caddy test -s "$root" && break; sleep 1; done
+$C exec -T caddy cat "$root" > "$state/caddy-root.crt"
 
 echo "== demo seed"
 DEMO_SIGNIN_FILE="$state/signin.txt" COMPOSE_FILE="$COMPOSE_FILE" "$deploy/demo/seed-demo.sh" || echo "seed exited non-zero (see above); continuing"
