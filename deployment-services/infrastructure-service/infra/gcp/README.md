@@ -59,6 +59,20 @@ infrastructures take the simulation path. Differences from AWS, on purpose:
 - no nuke parity (F10 defers it); Cloud SQL keeps `deletion_protection = true`, so destroying
   an infrastructure that still has a Cloud SQL database fails until that is lifted.
 
+## Serverless runtime: Cloud Run operations
+
+application-service runs Cloud Run deploy, rollback, sleep, wake, logs, metrics and domain mapping through the internal
+`runtime-operation` broker in this service. The broker renders `api/cloud_providers/gcp/runtime_operations.json`,
+an allowlist of request templates pinned by `api/tests/golden/runtime_ops/gcp_*.json`. Grants it relies on:
+- `roles/run.admin`: services, traffic, and `setIamPolicy` for public `run.invoker`;
+- `logging.viewer` and `monitoring.viewer`.
+
+All three are in v1. Execution refuses today, because there is no credential.
+
+Unverified until a real run:
+- `scaling.scalingMode: MANUAL` with `manualInstanceCount: 0` as sleep;
+- domain mappings, which are a Cloud Run preview feature.
+
 ## What real validation needs
 
 1. A GCP project with billing, and a credential. GCP onboarding today returns identity only
