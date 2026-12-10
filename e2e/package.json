@@ -1,0 +1,16 @@
+{
+  "name": "launchpad-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "list": "playwright test --list",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^22.19.0",
+    "typescript": "5.9.3"
+  }
+}
