@@ -34,7 +34,7 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_CALLBACK_URL              Launchpad callback URL. Required for the callback.
   LAUNCHPAD_ONBOARDING_TOKEN          Single-use token for the first connection.
   LAUNCHPAD_API_KEY                   Script API key, for a policy refresh (no new secret).
-  LAUNCHPAD_COMPUTE_TYPE              "aks" (default) or "container_apps".
+  LAUNCHPAD_COMPUTE_TYPE              "container_apps" (default) or "aks".
   LAUNCHPAD_REGION                    Azure region for the resource group (default: eastus).
   LAUNCHPAD_RESOURCE_GROUP            Resource group (default: launchpad).
   LAUNCHPAD_SUBSCRIPTION_ID           Subscription. Default: the active az subscription.
@@ -67,7 +67,7 @@ for arg in "$@"; do
     *) _fail "Unknown option: $arg (try --help)" ;;
   esac
 done
-COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-aks}"
+COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-container_apps}"
 LOCATION="${LAUNCHPAD_REGION:-eastus}"
 RESOURCE_GROUP="${LAUNCHPAD_RESOURCE_GROUP:-launchpad}"
 [[ "$RESOURCE_GROUP" =~ ^[-A-Za-z0-9_.()]{1,90}$ ]] && [[ "$RESOURCE_GROUP" != *. ]] \

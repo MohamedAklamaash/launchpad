@@ -36,7 +36,7 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_CALLBACK_URL           Launchpad callback URL. Required for the callback.
   LAUNCHPAD_ONBOARDING_TOKEN       Single-use token for the first connection.
   LAUNCHPAD_API_KEY                Script API key, for a policy refresh after the first connection.
-  LAUNCHPAD_COMPUTE_TYPE           "gke_autopilot" (default) or "cloud_run".
+  LAUNCHPAD_COMPUTE_TYPE           "cloud_run" (default) or "gke_autopilot".
   LAUNCHPAD_REGION                 Region your infrastructure lives in (informational).
   LAUNCHPAD_PROJECT_ID             Project to connect. Default: the active gcloud project.
   LAUNCHPAD_EXPECTED_PROJECT_ID    Abort before changing anything if the project differs.
@@ -65,7 +65,7 @@ for arg in "$@"; do
     *) _fail "Unknown option: $arg (try --help)" ;;
   esac
 done
-COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-gke_autopilot}"
+COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-cloud_run}"
 
 # BEGIN GENERATED: gcp-policy — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json
 POLICY_VERSION=1
@@ -222,7 +222,7 @@ _converge_project_roles() {
   current="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten='bindings[].members' \
     --filter="bindings.members:serviceAccount:$email" --format='value(bindings.role)' 2>/dev/null || true)"
   for role in $wanted; do
-    if printf '%s\n' "$current" | grep -qxF "$role"; then
+    if grep -qxF "$role" <<<"$current"; then
       echo "    $role already granted"
     else
       _run gcloud projects add-iam-policy-binding "$PROJECT_ID" \
@@ -230,7 +230,7 @@ _converge_project_roles() {
     fi
   done
   for role in $current; do
-    if ! printf '%s\n' $wanted | grep -qxF "$role"; then
+    if ! grep -qxF "$role" <<<"${wanted// /$'\n'}"; then
       echo "    removing $role (no longer in the Launchpad policy)"
       _run gcloud projects remove-iam-policy-binding "$PROJECT_ID" \
         --member "serviceAccount:$email" --role "$role" --all --quiet
@@ -250,12 +250,12 @@ _json_escape() {
 }
 
 _post_callback() {
-  local work resp payload code body mock_json=false kind
+  local resp payload code body mock_json=false kind
   [ "$MOCK_MODE" = "1" ] && mock_json=true
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
-  payload="$work/payload.json"
-  resp="$work/response"
+  WORK_DIR="$(umask 077; mktemp -d)"
+  trap 'rm -rf "$WORK_DIR"' EXIT
+  payload="$WORK_DIR/payload.json"
+  resp="$WORK_DIR/response"
   if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     kind="onboarding"
     printf '{"infra_id":"%s","onboarding_token":"%s","provider":"gcp","account_id":"%s","identity":{"project_id":"%s","project_number":"%s","service_account_email":"%s"},"policy_version":%s,"mock":%s}' \

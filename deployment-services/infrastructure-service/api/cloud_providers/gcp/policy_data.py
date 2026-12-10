@@ -6,7 +6,7 @@ from pathlib import Path
 POLICY_PATH = Path(__file__).resolve().parent / "policy.json"
 
 COMPUTE_TYPES = ("gke_autopilot", "cloud_run")
-DEFAULT_COMPUTE_TYPE = "gke_autopilot"
+DEFAULT_COMPUTE_TYPE = "cloud_run"
 
 
 @functools.lru_cache(maxsize=1)

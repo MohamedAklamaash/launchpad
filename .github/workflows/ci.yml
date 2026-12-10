@@ -44,7 +44,7 @@ jobs:
           --check
 
   test-onboarding-script:
-    name: Onboarding script tests (create_aws_role.sh)
+    name: Onboarding script tests (AWS, GCP, Azure)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +54,18 @@ jobs:
       # CloudFormation-managed role. No AWS credentials needed.
       - name: Trust-policy and exclusivity tests
         run: bash app_scripts/tests/test_multi_infra_trust_policy.sh
+
+      # create_gcp_service_account.sh and create_azure_service_principal.sh against stubbed
+      # `gcloud` / `az` / `curl` (app_scripts/tests/fake_*.sh): exact grants, idempotent reruns,
+      # mock and dry-run, and the Azure client secret reaching only the callback body.
+      - name: GCP and Azure onboarding script tests
+        run: bash app_scripts/tests/test_gcp_azure_scripts.sh
+
+      - name: GCP and Azure scripts are shellcheck-clean
+        run: >-
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
+          app_scripts/create_gcp_service_account.sh app_scripts/create_azure_service_principal.sh
+          app_scripts/tests/test_gcp_azure_scripts.sh app_scripts/tests/fake_gcloud.sh app_scripts/tests/fake_az.sh
 
   check-cfn-template:
     name: CFN template lint

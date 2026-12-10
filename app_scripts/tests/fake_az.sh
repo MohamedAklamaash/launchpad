@@ -1,0 +1,77 @@
+#!/bin/bash
+# Stand-in `az` for test_gcp_azure_scripts.sh. Not shipped to customers.
+# State lives in $FAKE_AZ_STATE; every call's arguments are appended to calls.log.
+#   FAKE_AZ_LOGGED_OUT=1          `az account show` fails
+#   FAKE_AZ_SUBSCRIPTION          active subscription (default 11111111-2222-3333-4444-555555555555)
+#   FAKE_AZ_PROPAGATION_FAILS=N   first N role assignment creates fail with RoleDefinitionDoesNotExist
+#   FAKE_AZ_DENY=<text>           fail calls whose args contain <text> with AuthorizationFailed
+set -u
+S="$FAKE_AZ_STATE"
+mkdir -p "$S/creds"
+printf '%s\n' "$*" >> "$S/calls.log"
+args="$*"
+SUB="$(cat "$S/current-sub" 2>/dev/null || echo "${FAKE_AZ_SUBSCRIPTION:-11111111-2222-3333-4444-555555555555}")"
+APP_ID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+SP_ID="99999999-8888-7777-6666-555555555555"
+if [ -n "${FAKE_AZ_DENY:-}" ] && [[ "$args" == *"$FAKE_AZ_DENY"* ]]; then
+  echo "(AuthorizationFailed) The client does not have authorization to perform action" >&2
+  exit 1
+fi
+opt() {
+  local name="$1"; shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      "$name") echo "$2"; return ;;
+      "$name="*) echo "${1#"$name="}"; return ;;
+    esac
+    shift
+  done
+}
+case "$1 $2" in
+  "account show")
+    [ "${FAKE_AZ_LOGGED_OUT:-0}" = 1 ] && { echo "Please run 'az login'" >&2; exit 1; }
+    case "$(opt --query "$@")" in
+      id) echo "$SUB" ;;
+      tenantId) echo "22222222-3333-4444-5555-666666666666" ;;
+      user.name) echo "owner@example.com" ;;
+      *) echo "{}" ;;
+    esac ;;
+  "account set")
+    s="$(opt --subscription "$@")"
+    [ "$s" = "${FAKE_AZ_SUBSCRIPTION:-11111111-2222-3333-4444-555555555555}" ] || [ "$s" = "${FAKE_AZ_OTHER_SUBSCRIPTION:-}" ] || exit 1
+    echo "$s" > "$S/current-sub" ;;
+  "group exists") [ -f "$S/group" ] && echo true || echo false ;;
+  "group create") touch "$S/group" ;;
+  "provider register") : ;;
+  "role definition")
+    case "$3" in
+      list) [ -f "$S/role.json" ] && echo "/roles/launchpad-deployer" ;;
+      create|update) f="$(opt --role-definition "$@")"; cp "${f#@}" "$S/role.json"; echo "$3" >> "$S/role-ops" ;;
+    esac ;;
+  "ad app")
+    case "$3" in
+      list) [ -f "$S/app" ] && echo "$APP_ID" ;;
+      create) touch "$S/app"; echo "$APP_ID" ;;
+      credential)
+        case "$4" in
+          list) cat "$S/creds/keys" 2>/dev/null || true ;;
+          delete) k="$(opt --key-id "$@")"; grep -vxF "$k" "$S/creds/keys" > "$S/creds/tmp" || true; mv "$S/creds/tmp" "$S/creds/keys"; echo "$k" >> "$S/creds/deleted" ;;
+          reset) n=$(( $(cat "$S/creds/count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$S/creds/count"
+                 echo "key-$n" >> "$S/creds/keys"; echo "S3cr3t+Value/$n=" ;;
+        esac ;;
+    esac ;;
+  "ad sp")
+    case "$3" in
+      show) [ -f "$S/sp" ] && echo "$SP_ID" || exit 1 ;;
+      create) touch "$S/sp"; echo "$SP_ID" ;;
+    esac ;;
+  "role assignment")
+    case "$3" in
+      list) [ -f "$S/assignment" ] && echo "/assignments/1" ;;
+      create)
+        n=$(( $(cat "$S/assign-attempts" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$S/assign-attempts"
+        if [ "$n" -le "${FAKE_AZ_PROPAGATION_FAILS:-0}" ]; then echo "(RoleDefinitionDoesNotExist) not yet" >&2; exit 1; fi
+        echo "$(opt --scope "$@")" > "$S/assignment" ;;
+    esac ;;
+  *) echo "fake_az: unhandled: $*" >&2; exit 2 ;;
+esac
