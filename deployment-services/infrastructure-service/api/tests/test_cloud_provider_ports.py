@@ -184,3 +184,26 @@ def test_gcp_policy_refresh_rejects_a_mismatched_binding_or_provider(refresh, se
     assert response.data["error"] == message
     infra.refresh_from_db()
     assert infra.policy_version is None
+
+
+def test_azure_policy_refresh_audit_row_keeps_the_whole_subscription_id(db, settings):
+    from api.models.infrastructure import Infrastructure
+    from api.models.policy_refresh_event import PolicyRefreshEvent
+    from api.models.script_api_key import ScriptApiKey
+    from api.models.user import User
+    from api.views.script_api_key import infrastructure_policy_refresh_callback
+    from rest_framework.test import APIRequestFactory
+
+    settings.ORGS_ENABLED = False
+    subscription = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
+    user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
+    infra = Infrastructure.objects.create(
+        user=user, name="az", cloud_provider="azure", compute_type="aks", max_cpu=4, max_memory=8,
+        code=subscription, organization_id=uuid.uuid4(),
+    )
+    plaintext = ScriptApiKey.issue(user)
+    request = APIRequestFactory().post("/x/", {
+        "infra_id": str(infra.id), "account_id": subscription, "provider": "azure", "policy_version": 1,
+    }, format="json", HTTP_X_API_KEY=plaintext)
+    assert infrastructure_policy_refresh_callback(request).status_code == 201
+    assert PolicyRefreshEvent.objects.get(infrastructure=infra).account_id == subscription

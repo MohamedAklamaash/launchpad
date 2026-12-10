@@ -18,7 +18,7 @@ class PolicyRefreshEvent(models.Model):
         related_name='policy_refresh_events',
     )
     refused_infrastructure_id = models.UUIDField(null=True, blank=True)
-    account_id = models.CharField(max_length=32)
+    account_id = models.CharField(max_length=64)
     caller_arn = models.TextField(blank=True, default="")
     script = models.CharField(max_length=64, default="create_aws_role.sh")
     role_name = models.CharField(max_length=128, blank=True, default="")
