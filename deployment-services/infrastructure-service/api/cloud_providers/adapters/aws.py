@@ -16,6 +16,9 @@ class AwsAdapter(CloudProviderAdapter):
             )
         return None
 
+    def output_log_names(self, outputs) -> list:
+        return sorted(outputs)
+
     def database_options(self, engine):
         from django.conf import settings
 

@@ -76,6 +76,7 @@ def test_gcp_demo_provisioning(compute, cluster, endpoint):
     assert ("GKE Autopilot cluster" in env.logs) is (compute == "gke_autopilot")
     assert "Artifact Registry repository" in env.logs and "[MOCK] environment ACTIVE" in env.logs
     assert "amazonaws" not in env.logs + env.alb_dns + env.ecr_repository_url
+    assert env.logs.endswith("\n[OUTPUT] parsed keys: network, cluster, endpoint, registry")
     dns.assert_not_called()
     cert.assert_not_called()
 
@@ -96,6 +97,7 @@ def test_azure_demo_provisioning_uses_the_customer_resource_group(compute, endpo
     assert cluster_part in env.cluster_arn
     assert re.fullmatch(r"lp[0-9a-f]{12}\.azurecr\.io", env.ecr_repository_url)
     assert "creating resource group launchpad-rg in centralindia" in env.logs
+    assert env.logs.endswith("\n[OUTPUT] parsed keys: network, cluster, endpoint, registry")
 
 
 def test_names_are_deterministic_per_infrastructure_and_never_a_uuid_prefix():
@@ -143,6 +145,10 @@ def test_demo_database_outputs_are_provider_shaped():
     assert db.secret_arn.startswith("https://lp") and ".vault.azure.net/secrets/launchpad-orders" in db.secret_arn
     env.refresh_from_db()
     assert "database orders (postgres) ready at" in env.logs
+    mod = db.module_name()
+    assert env.logs.endswith(f"{mod}.endpoint, {mod}.port, {mod}.secret")
+    for aws_name in ("alb_", "ecr_", "ecs_", "cluster_arn", "vpc_id", "target_group", "secret_arn"):
+        assert aws_name not in env.logs
 
 
 def test_aws_demo_provisioning_is_unchanged():
@@ -167,6 +173,7 @@ def test_aws_demo_provisioning_is_unchanged():
     assert env.status == "ACTIVE"
     assert env.logs.startswith("[MOCK] synthesized environment outputs")
     assert env.alb_dns.endswith(".us-east-1.elb.amazonaws.com")
+    assert "\n[OUTPUT] parsed keys: alb_arn, alb_dns, alb_security_group_id, cluster_arn, ecr_repository_url," in env.logs
     dns.assert_called_once()
     cert.assert_called_once()
 
