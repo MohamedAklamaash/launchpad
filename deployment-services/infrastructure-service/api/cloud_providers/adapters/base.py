@@ -25,11 +25,14 @@ class IdentityError(ValueError):
     pass
 
 
+class ProvisioningUnavailable(Exception):
+    pass
+
+
 class CloudProviderAdapter:
     provider_id = None
     policy_module_path = None
     provisions_environment = False
-    real_provisioning = False
     uses_platform_edge = False
     terraform_layout = None
 
@@ -117,6 +120,20 @@ class CloudProviderAdapter:
         if options is None:
             return None
         return set(options["versions"]), set(options["instance_classes"])
+
+    @property
+    def real_provisioning(self) -> bool:
+        return self.terraform_layout is not None and self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
+
+    def provisioning_credentials(self, infra) -> dict:
+        from api.services import provisioning_messages as msg
+
+        raise ProvisioningUnavailable(msg.no_credential(self.label))
+
+    def ensure_state_backend(self, infra, credentials) -> None:
+        from api.services import provisioning_messages as msg
+
+        raise ProvisioningUnavailable(msg.no_state_backend(self.label))
 
     def terraform_scope(self, infra) -> str:
         raise NotImplementedError

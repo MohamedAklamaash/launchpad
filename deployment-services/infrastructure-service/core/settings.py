@@ -225,6 +225,12 @@ REDIS_USERNAME = app_config.redis_username or None
 REDIS_DB = app_config.redis_db
 
 EKS_ENABLED = os.environ.get('EKS_ENABLED', 'False').lower() == 'true'
+
+# GCP/Azure (Preview) Terraform provisioning has never run against a real account.
+# Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.
+REAL_PROVISIONING_PROVIDERS = frozenset(
+    p.strip().lower() for p in os.environ.get("REAL_PROVISIONING_PROVIDERS", "").split(",") if p.strip()
+)
 DEMO_MODE = is_dev_mode(app_config.mode)
 EKS_PUBLIC_ACCESS_CIDRS = [
     c.strip() for c in os.environ.get('EKS_PUBLIC_ACCESS_CIDRS', '').split(',') if c.strip()

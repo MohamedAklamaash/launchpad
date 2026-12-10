@@ -1,0 +1,102 @@
+"""Idempotent bootstrap of the azurerm Terraform backend inside the scripted resource group.
+
+Every call is an ARM PUT, so re-running converges. Addressing the storage account through
+the customer's own resource group means a squatted global name fails with
+StorageAccountAlreadyTaken instead of state landing in someone else's account.
+Never run against a real subscription: see infra/azure/README.md.
+"""
+import time
+
+import requests
+from api.services import provisioning_messages as msg
+
+ARM = "https://management.azure.com"
+STORAGE_API_VERSION = "2023-05-01"
+STATE_CONTAINER = "tfstate"
+READY_POLL_SECONDS = 5
+READY_TIMEOUT_SECONDS = 180
+HTTP_TIMEOUT_SECONDS = 30
+
+
+class StateBackendError(Exception):
+    pass
+
+
+def arm_token(tenant_id, client_id, client_secret, *, session=requests):
+    response = session.post(
+        f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
+        data={
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "scope": f"{ARM}/.default",
+        },
+        timeout=HTTP_TIMEOUT_SECONDS,
+    )
+    if response.status_code != 200:
+        raise StateBackendError(msg.sign_in_failed(response.status_code))
+    return response.json()["access_token"]
+
+
+def _account_url(subscription_id, resource_group, account):
+    return (
+        f"{ARM}/subscriptions/{subscription_id}/resourceGroups/{resource_group}"
+        f"/providers/Microsoft.Storage/storageAccounts/{account}"
+    )
+
+
+def _put(session, url, token, body):
+    response = session.put(
+        url, params={"api-version": STORAGE_API_VERSION}, json=body,
+        headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS,
+    )
+    if response.status_code not in (200, 201, 202):
+        code = _error_code(response)
+        raise StateBackendError(msg.state_backend_failed(code, response.status_code))
+    return response
+
+
+def _error_code(response):
+    try:
+        return response.json().get("error", {}).get("code") or "unknown error"
+    except ValueError:
+        return "unknown error"
+
+
+def _wait_until_ready(session, url, token, *, sleep=time.sleep, clock=time.monotonic):
+    deadline = clock() + READY_TIMEOUT_SECONDS
+    while True:
+        response = session.get(
+            url, params={"api-version": STORAGE_API_VERSION},
+            headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS,
+        )
+        if response.status_code == 200:
+            state = response.json().get("properties", {}).get("provisioningState")
+            if state == "Succeeded":
+                return
+            if state == "Failed":
+                raise StateBackendError(msg.STATE_ACCOUNT_FAILED)
+        if clock() >= deadline:
+            raise StateBackendError(msg.STATE_ACCOUNT_TIMEOUT)
+        sleep(READY_POLL_SECONDS)
+
+
+def ensure_state_backend(*, tenant_id, subscription_id, client_id, client_secret, resource_group, region,
+                         account, session=requests, sleep=time.sleep, clock=time.monotonic):
+    token = arm_token(tenant_id, client_id, client_secret, session=session)
+    url = _account_url(subscription_id, resource_group, account)
+    _put(session, url, token, {
+        "location": region,
+        "kind": "StorageV2",
+        "sku": {"name": "Standard_LRS"},
+        "properties": {
+            "allowBlobPublicAccess": False,
+            "allowSharedKeyAccess": False,
+            "minimumTlsVersion": "TLS1_2",
+            "supportsHttpsTrafficOnly": True,
+        },
+    })
+    _wait_until_ready(session, url, token, sleep=sleep, clock=clock)
+    _put(session, f"{url}/blobServices/default/containers/{STATE_CONTAINER}", token, {
+        "properties": {"publicAccess": "None"},
+    })

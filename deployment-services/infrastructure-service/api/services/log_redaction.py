@@ -2,6 +2,9 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from api.services.provisioning_messages import (
+    MARKER_PATTERNS as LAYOUT_MESSAGE_PATTERNS,
+)
 from api.validators import EKS_PUBLIC_ACCESS_CIDRS_GUIDANCE
 from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE, PLATFORM_AWS_NOT_CONFIGURED_MESSAGE
 
@@ -39,6 +42,7 @@ _MARKER = re.compile(
     r"|" + re.escape(EKS_PUBLIC_ACCESS_CIDRS_GUIDANCE) +
     r"|" + re.escape(DEMO_INFRASTRUCTURE_MESSAGE) +
     r"|" + re.escape(PLATFORM_AWS_NOT_CONFIGURED_MESSAGE) +
+    "".join("|" + pattern for pattern in LAYOUT_MESSAGE_PATTERNS) +
     r")"
 )
 
