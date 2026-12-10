@@ -6,14 +6,11 @@ import uuid
 
 import pytest
 
+from api.common.naming import image_ref
 from api.runtimes import broker
 from api.runtimes.azure import AzureDemoRuntime
 from api.runtimes.gcp import GcpDemoRuntime
-from api.runtimes.serverless import (
-    RuntimeImageUnavailable,
-    ServerlessRuntime,
-    image_ref,
-)
+from api.runtimes.serverless import ServerlessRuntime
 
 pytestmark = pytest.mark.django_db
 
@@ -82,7 +79,7 @@ def _built(runtime, monkeypatch, tag="shop-api-" + "b" * 40):
     def build(service, application, environment):
         record = {"image_tag": tag, "resolved_sha": "b" * 40, "image_digest": "sha256:" + "c" * 64,
                   "build_id": "build-1", "build_task_id": "task-1"}
-        return image_ref(environment.ecr_repository_url, application, tag), record
+        return image_ref(environment.ecr_repository_url, application.name, tag), record
 
     monkeypatch.setattr(runtime, "build_image", build)
 
@@ -102,7 +99,7 @@ def test_deploy_uses_the_providers_url_and_records_the_deployment(schema_db, mon
     [(operation, params)] = calls
     assert operation == "deploy"
     assert params == {
-        "service": "shop-api", "image": image_ref(REAL[provider]["registry"], app, "shop-api-" + "b" * 40),
+        "service": "shop-api", "image": image_ref(REAL[provider]["registry"], app.name, "shop-api-" + "b" * 40),
         "port": 8080, "cpu": "0.5", "memory_mib": 1024, "max_instances": 3,
         "env": {"NODE_ENV": "production"}, "secret_env": {},
     }
@@ -110,21 +107,54 @@ def test_deploy_uses_the_providers_url_and_records_the_deployment(schema_db, mon
     assert (record.status, record.triggered_by, record.build_id) == ("SUCCEEDED", "DEPLOY", "build-1")
 
 
-def test_image_refs_follow_the_registry_url_shape():
-    app = type("App", (), {"name": "Shop API"})()
-    assert image_ref("us-central1-docker.pkg.dev/p/repo", app, "t") == "us-central1-docker.pkg.dev/p/repo:t"
-    assert image_ref("lpabc.azurecr.io", app, "t") == "lpabc.azurecr.io/shop-api:t"
+def test_deploy_builds_through_the_platform_builder_like_ecs(schema_db, calls, monkeypatch):
+    from types import SimpleNamespace
 
-
-def test_deploy_refuses_readably_until_the_builder_can_push(schema_db, calls):
     from api.models.deployment import Deployment
 
+    service, steps = _service(), []
     app = _app("azure")
-    with pytest.raises(RuntimeImageUnavailable, match="no X push credential"):
-        ServerlessRuntime("X").deploy(_service(), app)
+    destination = image_ref(REAL["azure"]["registry"], app.name, "shop-api-" + "b" * 40)
+    monkeypatch.setattr(service, "_enforce_build_budgets", lambda a: steps.append("budget"))
+    monkeypatch.setattr(service, "_build_concurrency_key", lambda a: "slot-1")
+    monkeypatch.setattr(service, "_release_build_concurrency_slot", lambda k: steps.append(f"release:{k}"))
+
+    def start(application):
+        steps.append("start")
+        application.build_task_id = "task-9"
+        return SimpleNamespace(build_id="build-9", destination=destination)
+
+    monkeypatch.setattr(service, "_start_platform_build", start)
+    monkeypatch.setattr(service, "_wait_for_platform_build", lambda a, h: steps.append("wait") or SimpleNamespace(
+        resolved_sha="b" * 40, image_digest="sha256:" + "d" * 64))
+    ServerlessRuntime("Azure").deploy(service, app)
+
+    assert steps == ["budget", "start", "wait", "release:slot-1"]
+    assert calls[0][1]["image"] == destination == f"{REAL['azure']['registry']}/shop-api:shop-api-" + "b" * 40
+    record = Deployment.objects.get(application=app)
+    assert (record.build_id, record.build_task_id, record.image_tag) == ("build-9", "task-9", "shop-api-" + "b" * 40)
+    assert record.image_digest == "sha256:" + "d" * 64
+
+
+def test_a_failed_build_never_reaches_the_provider(schema_db, calls, monkeypatch):
+    from api.models.deployment import Deployment
+
+    service, released = _service(), []
+    monkeypatch.setattr(service, "_enforce_build_budgets", lambda a: None)
+    monkeypatch.setattr(service, "_build_concurrency_key", lambda a: "slot-1")
+    monkeypatch.setattr(service, "_release_build_concurrency_slot", released.append)
+
+    def fail(_application):
+        raise ValueError("registry_login returned a credential for a different registry")
+
+    monkeypatch.setattr(service, "_start_platform_build", fail)
+    app = _app("azure")
+    with pytest.raises(ValueError):
+        ServerlessRuntime("Azure").deploy(service, app)
     app.refresh_from_db()
-    assert app.status == "FAILED" and "push credential" in app.error_message
-    assert calls == [] and not Deployment.objects.filter(application=app).exists()
+    assert app.status == "FAILED" and "different registry" in app.error_message
+    assert calls == [] and released == ["slot-1"]
+    assert not Deployment.objects.filter(application=app).exists()
 
 
 def test_broker_refusal_fails_the_deploy_and_records_it(schema_db, monkeypatch):

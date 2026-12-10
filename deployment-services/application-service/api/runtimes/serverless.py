@@ -12,7 +12,7 @@ from django.conf import settings
 from django.db import transaction
 from shared.errors.deploy_errors import sanitize_deploy_error
 
-from api.common.naming import app_slug
+from api.common.naming import app_slug, image_ref
 from api.models.environment import Environment
 from api.runtimes import broker
 
@@ -23,16 +23,6 @@ CPU_CHOICES = (0.25, 0.5, 1, 2, 4)
 LOG_LINES = 200
 REQUEST_SERIES = "request_count"
 
-
-class RuntimeImageUnavailable(Exception):
-    pass
-
-
-def image_ref(registry_url: str, application, tag: str) -> str:
-    registry = registry_url.rstrip("/")
-    if "/" in registry:
-        return f"{registry}:{tag}"
-    return f"{registry}/{app_slug(application.name)}:{tag}"
 
 
 def _cpu(value) -> str:
@@ -54,10 +44,19 @@ class ServerlessRuntime:
         return environment
 
     def build_image(self, service, application, environment) -> tuple:
-        raise RuntimeImageUnavailable(
-            f"Building images into {self.label} registries is not available yet: the platform builder has no "
-            f"{self.label} push credential (F10, registry push credential)."
-        )
+        service._enforce_build_budgets(application)
+        concurrency_key = service._build_concurrency_key(application)
+        try:
+            handle = service._start_platform_build(application)
+            result = service._wait_for_platform_build(application, handle)
+        finally:
+            service._release_build_concurrency_slot(concurrency_key)
+        record = {
+            "image_tag": service._pinned_image_tag(application, result.resolved_sha),
+            "resolved_sha": result.resolved_sha, "image_digest": result.image_digest,
+            "build_id": handle.build_id, "build_task_id": application.build_task_id,
+        }
+        return handle.destination, record
 
     def _deploy_params(self, application, image, *, cpu, memory, port) -> dict:
         envs = application.envs if isinstance(application.envs, dict) else {}
@@ -113,7 +112,7 @@ class ServerlessRuntime:
 
     def rollback(self, service, application, target) -> str:
         environment = self._environment(application)
-        image = image_ref(environment.ecr_repository_url, application, target.image_tag)
+        image = image_ref(environment.ecr_repository_url, application.name, target.image_tag)
         result = self._apply(application, image, cpu=target.cpu, memory=target.memory, port=target.port)
         application.alloted_cpu, application.alloted_memory, application.port = target.cpu, target.memory, target.port
         application.save(update_fields=["alloted_cpu", "alloted_memory", "port"])
