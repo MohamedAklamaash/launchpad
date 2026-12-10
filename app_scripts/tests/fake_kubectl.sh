@@ -8,6 +8,7 @@
 # FAKE_KUBECTL_SERVER           kubeconfig server (default https://k8s.acme.example:6443)
 # FAKE_KUBECTL_UNREACHABLE=1    every cluster call fails
 # FAKE_KUBECTL_NO_TOKEN=1       the token Secret never gets a token
+# FAKE_KUBECTL_FOREIGN_NAMESPACE  a namespace that exists without the launchpad managed-by label
 set -e
 state="${FAKE_KUBECTL_STATE:?}"
 printf '%s\n' "$*" >> "$state/calls.log"
@@ -33,7 +34,16 @@ case "$1" in
     ;;
   get)
     case "$2" in
-      namespace) printf '5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a' ;;
+      namespace)
+        name="$3"
+        owned=""
+        if [ "$name" = kube-system ]; then printf '5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a'; exit 0; fi
+        if grep -qx "  name: $name" "$state/applied.yaml" 2>/dev/null; then owned=launchpad
+        elif [ "$name" != "${FAKE_KUBECTL_FOREIGN_NAMESPACE:-}" ] && [ "$name" != ingress-nginx ] && [ "$name" != traefik ]; then
+          echo "Error from server (NotFound): namespaces \"$name\" not found" >&2; exit 1
+        fi
+        case "$*" in *managed-by*) printf '%s' "$owned" ;; *) printf 'namespace/%s' "$name" ;; esac
+        ;;
       ingressclass)
         if [ "${3:-}" = "-o" ]; then
           printf '%s\n' "${FAKE_KUBECTL_INGRESS_CLASSES-nginx true}"

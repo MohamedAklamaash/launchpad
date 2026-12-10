@@ -31,6 +31,10 @@ _ALWAYS_BLOCKED = tuple(ipaddress.ip_network(n) for n in (
     "fe80::/10",
     "fd00:ec2::254/128",
     "ff00::/8",
+    "::/96",
+    "64:ff9b::/96",
+    "64:ff9b:1::/48",
+    "2001::/32",
 ))
 _PRIVATE = tuple(ipaddress.ip_network(n) for n in (
     "10.0.0.0/8",

@@ -77,7 +77,7 @@ Policy version **1**.
 **What Launchpad cannot do**
 
 - Cannot touch any namespace except the one the script created, or create, list or delete namespaces.
-- Cannot read, create or change Secrets, including the registry pull secret and its own token.
+- Cannot read, create or change Secrets through the Kubernetes API. A Deployment it creates could mount a Secret of that namespace, which is why the script insists on a new namespace that holds only Launchpad's objects.
 - Cannot create Roles, RoleBindings, ClusterRoles or anything else that grants access.
 - Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources.
 <!-- END GENERATED -->
@@ -117,5 +117,9 @@ well, delete the namespace: `kubectl delete namespace launchpad`.
 - Launchpad verifies the API server's certificate against the CA the script reported, connects to
   the address it vetted (a later DNS change cannot re-point it), and gives every call a connect
   and read timeout.
-- The token can do only what the table above lists, in one namespace. It cannot read Secrets,
-  grant itself more access, or see the rest of your cluster.
+- The token can do only what the table above lists, in one namespace. It cannot read Secrets
+  through the API, grant itself more access, or see the rest of your cluster. Because it can
+  create Deployments, and a Deployment can mount any Secret and run as any ServiceAccount in its
+  own namespace, the script refuses a namespace it did not create: keep nothing else in it.
+- Launchpad never follows an HTTP redirect from your API server, and refuses a registry or API
+  server address that resolves to a private, loopback, link-local or cloud-metadata address.

@@ -74,7 +74,10 @@ def test_scripted_access_connects_and_covers_every_deploy_call(lane):
     from api.cloud_providers.byo import policy_data
     from api.models.environment import Environment
     from api.services.terraform_worker import TerraformWorker
-    from api.views.infrastructure_internal import infrastructure_cluster_access
+    from api.views.infrastructure_internal import (
+        infrastructure_cluster_access,
+        infrastructure_runtime_operation,
+    )
 
     infra, payload = _onboarded()
     token = payload["credentials"]["token"]
@@ -86,6 +89,13 @@ def test_scripted_access_connects_and_covers_every_deploy_call(lane):
     assert environment.status == "ACTIVE", environment.error_message
     assert "Connected to Kubernetes v1." in environment.logs and token not in environment.logs
     assert environment.cluster_arn == payload["identity"]["server"]
+
+    login = infrastructure_runtime_operation(APIRequestFactory().post(
+        "/internal", {"infrastructure_id": str(infra.id), "operation": "registry_login", "params": {}}, format="json"))
+    assert login.status_code == 200, login.data
+    assert login.data["registry"] == payload["identity"]["registry"].split("/", 1)[0]
+    assert login.data["username"] == payload["credentials"]["registry_username"]
+    assert login.data["password"] == payload["credentials"]["registry_password"]
 
     response = infrastructure_cluster_access(
         APIRequestFactory().get("/internal", {"infrastructure_id": str(infra.id)}))
