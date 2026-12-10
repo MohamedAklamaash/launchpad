@@ -10,6 +10,12 @@ AWS_CLI_IMAGE="${AWS_CLI_IMAGE:-amazon/aws-cli:2.42.3}"
 arn="$(grep -E '^LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=' "$ENV_DIR/infrastructure.env" | cut -d= -f2-)"
 [[ "$arn" =~ ^arn:aws:iam::([0-9]{12}):user/([A-Za-z0-9+=,.@_-]+)$ ]] || { echo "bad LAUNCHPAD_PLATFORM_PRINCIPAL_ARN" >&2; exit 2; }
 account="${BASH_REMATCH[1]}" user="${BASH_REMATCH[2]}"
+deploy_env="$(grep -E '^DEPLOY_ENV=' "$ENV_DIR/../.env" 2>/dev/null | cut -d= -f2- || true)"
+if [ "${deploy_env:-production}" = production ]; then
+    echo "DEPLOY_ENV is production in $ENV_DIR/../.env: services refuse AWS_ENDPOINT_URL there." >&2
+    echo "Use gen-env.py --dummy (DEPLOY_ENV=demo) on a test host." >&2
+    exit 2
+fi
 
 aws_floci() {
     docker run --rm -i --network lpfloci-net -e AWS_ENDPOINT_URL=http://floci:4566 -e AWS_DEFAULT_REGION=us-east-1 \
