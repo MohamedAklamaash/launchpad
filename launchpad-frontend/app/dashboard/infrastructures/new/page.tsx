@@ -100,7 +100,7 @@ export default function NewInfrastructurePage() {
 
   const checks = {
     name: formData.name.trim().length > 0,
-    code: formData.code.trim().length === 12,
+    code: /^\d{12}$/.test(formData.code.trim()),
     compute: enabledComputeTypes.includes(formData.compute_type),
     cpu: formData.max_cpu > 0,
     memory: formData.max_memory > 0,

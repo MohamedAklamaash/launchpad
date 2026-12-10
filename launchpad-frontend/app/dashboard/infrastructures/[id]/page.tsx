@@ -961,6 +961,10 @@ export default function InfrastructureDetailPage() {
             revocation instructions, a Terraform bundle, redacted task definitions or Kubernetes manifests, the CI buildspec,
             and a list of GitHub webhooks to remove. Every environment value is redacted, and nothing is changed in your AWS account.
           </p>
+          <p className="text-xs text-muted-foreground">
+            This needs a sign-in from the last 10 minutes. If yours is older, you are signed out on every device and asked to
+            sign in again before the download starts.
+          </p>
           <div className="flex gap-2 justify-end mt-2">
             <Button variant="outline" onClick={() => setExitExportOpen(false)}>
               Cancel

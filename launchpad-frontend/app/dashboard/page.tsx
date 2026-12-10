@@ -37,6 +37,8 @@ export default function DashboardPage() {
   const [infrastructures, setInfrastructures] = useState<Infrastructure[]>([]);
   const [apps, setApps] = useState<Application[] | null>(null);
   const [loading, setLoading] = useState(true);
+  // Kept apart from "no accounts": an offline or failed load must not read as an empty org.
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const orgRole = useOrgRole();
   const isSuperAdmin = orgRole.allow('create_infrastructure', user?.role === 'super_admin');
@@ -52,6 +54,7 @@ export default function DashboardPage() {
       } catch (error: unknown) {
         const err = error as { response?: { data?: { error?: string } } };
         toast.error(err.response?.data?.error || 'Failed to load infrastructures');
+        setLoadFailed(true);
         setLoading(false);
       }
     };
@@ -85,7 +88,13 @@ export default function DashboardPage() {
         actions={isSuperAdmin && !loading && count > 0 ? addAccount : undefined}
       />
 
-      {loading ? (
+      {loadFailed ? (
+        <EmptyState
+          icon={Server}
+          title="Could not load your AWS accounts"
+          description="Check your connection, then reload the page."
+        />
+      ) : loading ? (
         <InfrastructureListSkeleton />
       ) : count === 0 ? (
         isSuperAdmin ? (

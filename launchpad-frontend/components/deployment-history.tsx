@@ -11,6 +11,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 interface Props {
   appId: string;
   appStatus: string;
+  /** Changes whenever the app row changes, so a deploy that started and finished between
+   * two polls (status ACTIVE both times) still refreshes the list. */
+  refreshKey?: string;
   canRollback: boolean;
   onRolledBack: () => void;
   /** Fires once the list call settles, so the parent can gate other owner-only affordances
@@ -18,7 +21,7 @@ interface Props {
   onAccessChange?: (hasAccess: boolean) => void;
 }
 
-export function DeploymentHistory({ appId, appStatus, canRollback, onRolledBack, onAccessChange }: Props) {
+export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, onRolledBack, onAccessChange }: Props) {
   const [deployments, setDeployments] = useState<Deployment[] | null>(null);
   const [target, setTarget] = useState<Deployment | null>(null);
   const [logsTarget, setLogsTarget] = useState<Deployment | null>(null);
@@ -47,7 +50,7 @@ export function DeploymentHistory({ appId, appStatus, canRollback, onRolledBack,
   // cycling through DEPLOYING (or BUILDING for a normal deploy) back to ACTIVE/FAILED.
   useEffect(() => {
     refresh();
-  }, [refresh, appStatus]);
+  }, [refresh, appStatus, refreshKey]);
 
   if (!deployments || deployments.length === 0) return null;
 

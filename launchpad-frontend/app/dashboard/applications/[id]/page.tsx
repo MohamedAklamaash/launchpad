@@ -29,6 +29,10 @@ import { BuildLogs } from '@/components/build-logs';
 import { CustomDomainsPanel } from '@/components/custom-domains-panel';
 
 const POLLING_STATUSES = ['CREATED', 'BUILDING', 'PUSHING_IMAGE', 'DEPLOYING'];
+const ACTIVE_POLL_MS = 3000;
+// A push webhook can start a deploy while this page sits on an idle status, so it keeps
+// a slow refresh going to pick up the new status, history row and webhook delivery.
+const IDLE_POLL_MS = 15000;
 // Narrower than POLLING_STATUSES: CREATED has no build yet (queued on a budget slot) and
 // DEPLOYING means the build already finished — only these two states have a build worth
 // tailing live (F7 ticket 8).
@@ -151,11 +155,10 @@ export default function ApplicationDetailPage() {
 
   useEffect(() => {
     if (!app) return;
-    if (POLLING_STATUSES.includes(app.status) && !app.is_sleeping) {
-      intervalRef.current = setInterval(loadApp, 3000);
-    } else {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    }
+    const busy = POLLING_STATUSES.includes(app.status) && !app.is_sleeping;
+    intervalRef.current = setInterval(() => {
+      if (!document.hidden) loadApp();
+    }, busy ? ACTIVE_POLL_MS : IDLE_POLL_MS);
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
   }, [app, app?.status, app?.is_sleeping, loadApp]);
 
@@ -164,6 +167,7 @@ export default function ApplicationDetailPage() {
     try {
       const creds = await applicationApi.rotateWebhookSecret(id);
       setWebhookCreds(creds);
+      loadApp();
       toast.success('Webhook secret generated. Save it now, it will not be shown again.');
     } catch (e: unknown) {
       const error = e as { response?: { data?: { error?: string } } };
@@ -380,10 +384,10 @@ export default function ApplicationDetailPage() {
       </div>
 
       <section className="rounded-lg border border-border bg-card p-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+          <div className="flex min-w-0 items-start gap-3">
             <Github className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div>
+            <div className="min-w-0">
               <h2 className="text-sm font-medium text-foreground">Auto-deploy on push</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Redeploy on every push to{' '}
@@ -395,9 +399,9 @@ export default function ApplicationDetailPage() {
             </div>
           </div>
           {canEdit && (
-            <Button onClick={generateWebhook} disabled={webhookLoading} variant="outline" size="sm" className="shrink-0">
+            <Button onClick={generateWebhook} disabled={webhookLoading} variant="outline" size="sm" className="shrink-0 self-start">
               <RefreshCw className={cn('size-3', webhookLoading && 'animate-spin')} />
-              {webhookCreds ? 'Rotate secret' : 'Generate webhook secret'}
+              {webhookCreds || app.webhook_configured ? 'Rotate secret' : 'Generate webhook secret'}
             </Button>
           )}
         </div>
@@ -516,6 +520,7 @@ export default function ApplicationDetailPage() {
       <DeploymentHistory
         appId={id}
         appStatus={app.status}
+        refreshKey={`${app.updated_at}|${app.last_webhook_at ?? ''}`}
         canRollback={!!canRollbackRole && !app.infrastructure_exited}
         onRolledBack={() => loadApp()}
         onAccessChange={setHasRollbackAccess}

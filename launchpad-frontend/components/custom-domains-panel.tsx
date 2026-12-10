@@ -25,6 +25,10 @@ const STATUS_BADGE: Record<CustomDomain['status'], { variant: 'default' | 'secon
   DISABLED: { variant: 'destructive', label: 'Disabled' },
 };
 
+// A plain ASCII hostname with at least one dot. The server is the real check (it also
+// accepts IDNs); this only keeps an obvious typo from coming back as an IDNA codec error.
+const HOSTNAME_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/i;
+
 function CopyField({ record, warn }: { record: DnsRecord; warn?: string }) {
   const [copied, setCopied] = useState(false);
 
@@ -41,7 +45,12 @@ function CopyField({ record, warn }: { record: DnsRecord; warn?: string }) {
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">{record.type} · {record.name}</span>
         {record.value && (
-          <button onClick={copy} className="shrink-0 text-muted-foreground hover:text-foreground transition-colors">
+          <button
+            type="button"
+            onClick={copy}
+            aria-label={copied ? `Copied ${record.type} value` : `Copy ${record.type} value for ${record.name}`}
+            className="shrink-0 rounded-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
             {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
           </button>
         )}
@@ -80,6 +89,11 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
   const handleClaim = async () => {
     const trimmed = hostname.trim();
     if (!trimmed) return;
+    const ascii = [...trimmed].every((c) => c.charCodeAt(0) < 128);
+    if (ascii && !HOSTNAME_RE.test(trimmed)) {
+      toast.error('Enter a hostname like app.example.com, without https:// or a path.');
+      return;
+    }
     setClaiming(true);
     try {
       const domain = await customDomainApi.claim(infraId, appId, trimmed);
@@ -130,6 +144,8 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
           value={hostname}
           onChange={(e) => setHostname(e.target.value)}
           placeholder="app.example.com"
+          aria-label="Hostname to claim"
+          autoComplete="off"
           className="text-sm"
           onKeyDown={(e) => { if (e.key === 'Enter') handleClaim(); }}
         />

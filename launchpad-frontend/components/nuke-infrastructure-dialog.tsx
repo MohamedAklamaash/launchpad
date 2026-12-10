@@ -67,7 +67,9 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
 
   useEffect(() => {
     if (!open) return;
-    if (!status || status.status === 'PENDING' || status.status === 'RUNNING') {
+    // No run yet means the confirm form is showing: there is nothing to poll, and a
+    // GET here would only answer 404 every few seconds until the owner types the name.
+    if (status?.status === 'PENDING' || status?.status === 'RUNNING') {
       const interval = setInterval(poll, POLL_MS);
       return () => clearInterval(interval);
     }
