@@ -108,7 +108,7 @@ class ApplicationService:
         for field in skip_fields:
             del serializer.fields[field]
         if serializer.is_valid():
-            return
+            return serializer.validated_data
         field, errors = next(iter(serializer.errors.items()))
         message = errors[0] if isinstance(errors, list) else errors
         label = "" if field == "non_field_errors" else f"{field}: "
@@ -175,12 +175,13 @@ class ApplicationService:
         elif not InfrastructurePermissions.can_create_application(infra, user.id):
             raise PermissionError("You don't have permission to create applications. Required role: SUPER_ADMIN or ADMIN")
         require_not_exited(infra)
-        self._validate_payload(
+        validated = self._validate_payload(
             ApplicationCreateSerializer, data, skip_fields=("name",), compute_type=infra.compute_type,
         )
 
-        requested_cpu = float(data.get("alloted_cpu", 0))
-        requested_mem = float(data.get("alloted_memory", 0))
+        requested_cpu = validated["alloted_cpu"]
+        requested_mem = validated["alloted_memory"]
+        data["alloted_cpu"], data["alloted_memory"] = requested_cpu, requested_mem
 
         if requested_cpu > infra.max_cpu or requested_mem > infra.max_memory:
             raise ValueError("Requested resources exceed infrastructure absolute limits")
