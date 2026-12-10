@@ -243,6 +243,11 @@ jobs:
       - name: set-demo-mode.sh flips to the demo profile and back; check-env.sh demo rules
         run: bash deploy/ec2/tests/test_demo_mode.sh
 
+      - name: Demo seed drives the API correctly (fake gateway; multi-cloud, single-cloud, purge, non-demo refusal)
+        run: |
+          node --check deploy/ec2/demo/seed-user.mjs
+          python3 deploy/ec2/tests/test_seed_demo.py
+
       - name: Platform IAM policy template renders to valid JSON
         run: |
           deploy/ec2/aws/render-platform-policy.sh 123456789012 203.0.113.7 | python3 -m json.tool > /dev/null
@@ -273,7 +278,7 @@ jobs:
       - name: Scripts are valid and executable
         run: |
           cd deploy/ec2
-          for f in *.sh init/*.sh aws/*.sh tests/*.sh; do
+          for f in *.sh init/*.sh aws/*.sh tests/*.sh demo/*.sh; do
             bash -n "$f"
             mode="$(git ls-files -s "$f" | cut -d' ' -f1)"
             test "$mode" = "100755" || { echo "$f must be committed executable (git update-index --chmod=+x)"; exit 1; }
@@ -282,7 +287,8 @@ jobs:
             lib.sh deploy.sh backup.sh smoke.sh check-env.sh counts.sh restore.sh doctor.sh \
             init/postgres-roles.sh init/rabbitmq-init.sh \
             init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh \
-            set-real-mode.sh set-demo-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh tests/test_demo_mode.sh tests/deploy-rollback.sh
+            set-real-mode.sh set-demo-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh tests/test_demo_mode.sh \
+            demo/seed-demo.sh tests/deploy-rollback.sh
 
   test-gateway:
     name: Tests (gateway-service)
