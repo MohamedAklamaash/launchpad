@@ -15,9 +15,12 @@ on:
         required: false
         default: false
 
+# Pushes to main supersede each other (each run diffs from the last successful publish, so a
+# cancelled one loses nothing). A manual release (workflow_dispatch, usually services=all) gets
+# its own group and is never cancelled: a merge landing mid-release used to cancel it.
 concurrency:
-  group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  group: docker-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   changes:
