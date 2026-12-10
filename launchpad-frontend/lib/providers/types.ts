@@ -79,7 +79,8 @@ export interface ProviderAdapter {
   connectedHint: string;
   guideUrl: string;
   revokeUrl: string;
-  mark: { fill: string; ink: string; text: string; size: number };
+  shortLabel: string;
+  mark: { fill: string; ink: string };
   compute: Partial<Record<ComputeType, ComputeDescriptor>>;
   databases: Record<string, DatabaseEngineSpec>;
   createExtras: (region: string) => { metadata?: Record<string, string> };

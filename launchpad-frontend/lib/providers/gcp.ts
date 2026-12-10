@@ -41,7 +41,8 @@ export const gcp: ProviderAdapter = {
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md#disconnect',
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
-  mark: { fill: '#1a73e8', ink: '#ffffff', text: 'GCP', size: 8.5 },
+  shortLabel: 'GCP',
+  mark: { fill: '#1a73e8', ink: '#ffffff' },
   compute: {
     cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },

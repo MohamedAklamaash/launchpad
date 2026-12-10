@@ -26,10 +26,17 @@ const IN_FLIGHT_HINT: Record<string, string> = {
   DELETING: 'Deleting. A final snapshot is taken first, which usually takes 5 to 10 minutes.',
 };
 
+const SIMULATED_HINT: Record<string, string> = {
+  PENDING: 'Simulated: ready in a few seconds.',
+  PROVISIONING: 'Simulated: ready in a few seconds.',
+  DELETING: 'Simulated: deleted in a few seconds.',
+};
+
 interface Props {
   infraId: string;
   cloudProvider: string;
   computeType: string;
+  simulated?: boolean;
   environmentActive: boolean;
   canManage: boolean;
 }
@@ -44,7 +51,7 @@ function blankForm(engine: string, spec: DatabaseEngineSpec | undefined): Databa
   };
 }
 
-export function DatabasesSection({ infraId, cloudProvider, computeType, environmentActive, canManage }: Props) {
+export function DatabasesSection({ infraId, cloudProvider, computeType, simulated = false, environmentActive, canManage }: Props) {
   const adapter = adapterFor(cloudProvider);
   const { providers } = useProviders();
   const offered = providers.find((p) => p.id === adapter.id)?.databases ?? [];
@@ -91,10 +98,10 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, environm
     load();
     const interval = setInterval(() => {
       if (hasInFlight.current) load();
-    }, 5000);
+    }, simulated ? 2000 : 5000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [infraId]);
+  }, [infraId, simulated]);
 
   const handleEngineChange = (engine: DatabaseEngine) => {
     setForm({ ...blankForm(engine, specOf(engine)), name: form.name });
@@ -206,7 +213,7 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, environm
                 </p>
               )}
               {IN_FLIGHT.includes(db.status) && (
-                <p className="text-xs text-muted-foreground">{IN_FLIGHT_HINT[db.status]}</p>
+                <p className="text-xs text-muted-foreground">{(simulated ? SIMULATED_HINT : IN_FLIGHT_HINT)[db.status]}</p>
               )}
               {db.error_message && db.status === 'ERROR' && (
                 <p className="text-xs text-destructive">{db.error_message}</p>

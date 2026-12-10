@@ -40,7 +40,7 @@ export function ComputeStep({ computeType, options, maxCpu, maxMemory, set }: Co
                 )}
               >
                 <p className="text-xs text-muted-foreground">{KIND_LABEL[o.kind]}</p>
-                <p className={cn('text-sm font-medium', selected ? 'text-brand' : 'text-foreground')}>{o.label}</p>
+                <p className={cn('text-sm font-medium', selected ? 'text-brand' : 'text-foreground')}>{o.label.replace(` (${KIND_LABEL[o.kind]})`, '')}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {o.enabled ? computeBlurb(o.id) : 'Not enabled on this deployment'}
                 </p>

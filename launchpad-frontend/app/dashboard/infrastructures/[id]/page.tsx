@@ -122,7 +122,7 @@ export default function InfrastructureDetailPage() {
 
       <ApplicationsSection infra={infra} infraId={id} apps={apps} canDeploy={canDeploy} />
 
-      <DatabasesSection infraId={id} cloudProvider={infra.cloud_provider} computeType={infra.compute_type} environmentActive={infra.status === 'ACTIVE'} canManage={canManageDatabases} />
+      <DatabasesSection infraId={id} cloudProvider={infra.cloud_provider} computeType={infra.compute_type} simulated={infra.is_mock} environmentActive={infra.status === 'ACTIVE'} canManage={canManageDatabases} />
 
       {canSeeCosts && <CostsPanel infraId={id} connected={infra.is_cloud_authenticated} cloudProvider={infra.cloud_provider} />}
 

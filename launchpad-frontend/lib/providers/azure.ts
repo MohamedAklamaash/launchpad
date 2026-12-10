@@ -47,7 +47,8 @@ export const azure: ProviderAdapter = {
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md#disconnect',
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
-  mark: { fill: '#0067b8', ink: '#ffffff', text: 'Az', size: 10 },
+  shortLabel: 'AZ',
+  mark: { fill: '#0067b8', ink: '#ffffff' },
   compute: {
     container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },

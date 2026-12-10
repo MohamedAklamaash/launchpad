@@ -3,7 +3,7 @@ import { adapterFor } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 
 export function ProviderMark({ provider, size = 24, className }: { provider: CloudProvider; size?: number; className?: string }) {
-  const m = adapterFor(provider).mark;
+  const { mark: m, shortLabel } = adapterFor(provider);
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className={cn('shrink-0', className)}>
       <rect width="24" height="24" rx="5" fill={m.fill} />
@@ -14,11 +14,11 @@ export function ProviderMark({ provider, size = 24, className }: { provider: Clo
         textAnchor="middle"
         dominantBaseline="middle"
         fontFamily="ui-sans-serif, system-ui, sans-serif"
-        fontSize={m.size}
+        fontSize={shortLabel.length > 2 ? 8.5 : 10}
         fontWeight={700}
         fill={m.ink}
       >
-        {m.text}
+        {shortLabel}
       </text>
     </svg>
   );
