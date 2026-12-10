@@ -1,6 +1,7 @@
 import json
 import logging
 import socket
+import time
 
 import redis
 
@@ -52,7 +53,33 @@ class DeploymentQueue:
     QUEUE_NAME = "deployment_queue"
     PROCESSING_QUEUE = "deployment_queue:processing"
     DLQ_NAME = "deployment_queue:dlq"
+    DELAYED_QUEUE = "deployment_queue:delayed"
     MAX_RETRIES = 3
+    RETRY_DELAYS_SECONDS = (5, 20, 60)
+    PROMOTE_BATCH = 100
+
+    @staticmethod
+    def retry_delay(retry_count: int) -> int:
+        delays = DeploymentQueue.RETRY_DELAYS_SECONDS
+        return delays[min(max(retry_count, 1), len(delays)) - 1]
+
+    @staticmethod
+    def promote_due_jobs(now: float | None = None) -> int:
+        r = DeploymentQueue.get_redis()
+        due = r.zrangebyscore(
+            DeploymentQueue.DELAYED_QUEUE, "-inf", time.time() if now is None else now,
+            start=0, num=DeploymentQueue.PROMOTE_BATCH,
+        )
+        promoted = 0
+        for raw in due:
+            r.rpush(DeploymentQueue.QUEUE_NAME, raw)
+            if r.zrem(DeploymentQueue.DELAYED_QUEUE, raw):
+                promoted += 1
+            else:
+                r.lrem(DeploymentQueue.QUEUE_NAME, -1, raw)
+        if promoted:
+            logger.info(f"Promoted {promoted} delayed retry job(s)")
+        return promoted
 
     @staticmethod
     def get_redis() -> redis.Redis:
@@ -161,6 +188,7 @@ class DeploymentQueue:
     @staticmethod
     def dequeue_deployment():
         try:
+            DeploymentQueue.promote_due_jobs()
             r = redis.Redis(connection_pool=_blocking_pool)
             job_data = r.blmove(
                 DeploymentQueue.QUEUE_NAME,
@@ -193,13 +221,19 @@ class DeploymentQueue:
 
         retry_count = job.get("retry_count", 0) + 1
         job["retry_count"] = retry_count
-        dest_queue = DeploymentQueue.QUEUE_NAME if retry_count <= DeploymentQueue.MAX_RETRIES else DeploymentQueue.DLQ_NAME
+        retrying = retry_count <= DeploymentQueue.MAX_RETRIES
 
         try:
-            r.rpush(dest_queue, json.dumps(job))
+            if retrying:
+                delay = DeploymentQueue.retry_delay(retry_count)
+                r.zadd(DeploymentQueue.DELAYED_QUEUE, {json.dumps(job): time.time() + delay})
+            else:
+                r.rpush(DeploymentQueue.DLQ_NAME, json.dumps(job))
             r.lrem(DeploymentQueue.PROCESSING_QUEUE, 1, raw)
-            if dest_queue == DeploymentQueue.QUEUE_NAME:
-                logger.warning(f"Re-enqueued job {job.get('app_id')} (retry {retry_count}/{DeploymentQueue.MAX_RETRIES})")
+            if retrying:
+                logger.warning(
+                    f"Retrying job {job.get('app_id')} in {delay}s (retry {retry_count}/{DeploymentQueue.MAX_RETRIES})"
+                )
             else:
                 logger.error(f"Job {job.get('app_id')} moved to DLQ after {DeploymentQueue.MAX_RETRIES} retries")
         except redis.RedisError as e:
