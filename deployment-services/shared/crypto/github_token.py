@@ -1,16 +1,3 @@
-"""At-rest encryption for the GitHub OAuth token carried in User.metadata['github']['token'].
-
-auth-service seals the token (identity-services/services/auth-service/src/utils/
-github-token-crypto.ts) and the `auth.user.registered` event carries the sealed value into
-every user mirror. Only application-service decrypts, to call GitHub for builds. Wire
-format, byte for byte the same as the TypeScript side:
-
-    enc:v1:<kid>:<base64url(nonce[12] | ciphertext | tag[16])>
-
-AES-256-GCM, random 96-bit nonce, fixed AAD; kid = first 8 hex chars of sha256(key).
-GITHUB_TOKEN_ENCRYPTION_KEYS is a comma list of base64 32-byte keys: the first encrypts,
-all decrypt. A value without the `enc:` prefix is a legacy plaintext row.
-"""
 import base64
 import binascii
 import hashlib
@@ -29,8 +16,6 @@ _NONCE_BYTES = 12
 _TAG_BYTES = 16
 _KEY_BYTES = 32
 
-# Derived from a public constant, so no key-shaped literal is committed. Anyone can
-# recompute it: used only in MODE=dev and refused everywhere else.
 DEV_FALLBACK_KEY = hashlib.sha256(b"launchpad-dev-only-github-token-key").digest()
 
 
@@ -60,7 +45,6 @@ def _decode_key(entry: str) -> bytes:
 
 
 def load_keys(raw: str, is_dev: bool) -> tuple[GithubTokenKey, ...]:
-    """Required outside MODE=dev; the dev fallback is refused there even if configured."""
     entries = [e.strip() for e in (raw or "").split(",") if e.strip()]
     if not entries:
         if is_dev:
@@ -88,8 +72,6 @@ def seal(plaintext: str, keys, nonce: bytes | None = None) -> str:
 
 
 def open_token(value: str, keys) -> tuple[str, bool]:
-    """(token, needs_reseal). needs_reseal is True for legacy plaintext and for a value
-    sealed under a key other than the primary one."""
     if not is_sealed(value):
         return value, True
     if not value.startswith(SEALED_PREFIX):

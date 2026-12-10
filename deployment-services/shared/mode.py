@@ -71,4 +71,3 @@ def enforce_dev_mode_safety(mode, service_name: str, logger) -> None:
         )
     else:
         logger.warning("%s booting in MODE=dev — AWS calls are MOCKED.", service_name)
-

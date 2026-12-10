@@ -1,15 +1,3 @@
-"""Server-Sent Events framing shared by every log-stream view (runtime logs, build logs).
-
-An SSE stream is plain text over a normal HTTP response: each frame is one or more
-`field: value` lines terminated by a blank line. `event()` builds a `data:`/`event:`/`id:`
-frame from a JSON-serializable payload; `heartbeat()` builds a comment line (starts with
-`:`, which every SSE client ignores as a value but still treats as proof the connection is
-alive) sent on an interval so an idle connection isn't mistaken for a dead one by any proxy
-in between.
-
-`data:` carries exactly one line: `json.dumps` never emits a literal newline, so the
-payload can't accidentally start a second `data:` line or get truncated by one.
-"""
 import json
 
 SSE_HEADERS = {

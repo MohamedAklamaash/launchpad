@@ -11,7 +11,6 @@ logger = logging.getLogger("resilience")
 
 
 class ResilientPikaProducer:
-
     def __init__(self, url: str, exchange: str, exchange_type: str = "topic", name: str = "producer"):
         self.url = url
         self.exchange = exchange
@@ -23,20 +22,6 @@ class ResilientPikaProducer:
         self._max_buffer_size = 100
 
     def connect(self):
-        """Open connection and declare the exchange. Idempotent if already connected.
-
-        Backstop against the exact leak this class caused once already: a Django test
-        suite (no live broker mocked) calling a view/service that publishes for real,
-        landing junk messages — for infra ids that exist in no database — on the
-        developer's local RabbitMQ. Each service's root conftest.py patches connect/publish
-        to an in-memory recorder for every test (see the `no_real_broker` fixture) and is
-        the primary defense; this guard only matters if that patch is somehow bypassed, in
-        which case it refuses to reach pika.BlockingConnection at all. Note this raises
-        from inside connect() itself — publish()'s own `except Exception` around its
-        auto-connect swallows it and just leaves the message buffered, which is still the
-        safe outcome (no socket opened) but not a loud test failure; call connect()
-        directly, as the tests here do, to observe the raise.
-        """
         if "PYTEST_CURRENT_TEST" in os.environ:
             raise RuntimeError(
                 f"ResilientPikaProducer[{self.name}].connect() was called while running "
@@ -66,17 +51,6 @@ class ResilientPikaProducer:
         self._flush_buffer()
 
     def declare_queue(self, queue: str, routing_key: str):
-        """Idempotently declare and bind a consumer's queue from the producer side too,
-        so a message published before that consumer's process has ever started still has
-        somewhere to land instead of being silently dropped by the broker (a topic
-        exchange drops anything with no matching binding). Must be called after
-        `connect()`.
-
-        The declare args here MUST match `ResilientPikaConsumer._connect_and_consume`'s
-        exactly (durable=True, exclusive=False, auto_delete=False, no extra `arguments`) —
-        RabbitMQ raises PRECONDITION_FAILED and closes the channel if two declares for the
-        same queue name disagree on any property, so drifting from the consumer's own
-        declare would break the consumer's very next (re)connect, not just this call."""
         if not self.channel:
             raise RuntimeError(f"AMQP Producer [{self.name}] declare_queue called before connect()")
 
@@ -103,7 +77,7 @@ class ResilientPikaProducer:
     def publish(self, routing_key: str, body: Any, properties: pika.BasicProperties | None = None):
         if not properties:
             properties = pika.BasicProperties(
-                delivery_mode=2,            # persistent — survives broker restart
+                delivery_mode=2,
                 content_type="application/json",
             )
 
@@ -187,15 +161,11 @@ class ResilientPikaConsumer:
         self._should_stop = False
 
     def start(self, callback: Callable):
-        """
-        Messages are re-queued by the broker if the consumer disconnects
-        without ACKing (at-least-once delivery).
-        """
         backoff = 5
         while not self._should_stop:
             try:
                 self._connect_and_consume(callback)
-                backoff = 5  # reset after clean reconnect
+                backoff = 5
             except Exception:
                 if self._should_stop:
                     break
@@ -203,7 +173,7 @@ class ResilientPikaConsumer:
                     f"AMQP Consumer [{self.name}] error, reconnecting in {backoff}s...",
                 )
                 time.sleep(backoff)
-                backoff = min(backoff * 2, 60)  # exponential back-off, cap at 60s
+                backoff = min(backoff * 2, 60)
 
     def _connect_and_consume(self, callback: Callable):
         parameters = pika.URLParameters(self.url)
