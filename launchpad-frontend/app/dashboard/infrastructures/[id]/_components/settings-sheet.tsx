@@ -47,7 +47,7 @@ export function SettingsSheet({
   onRefreshCfn, onRefreshPolicy, downloadingEvidence, onDownloadEvidence, onExportExit,
   removingUserId, onRemoveUser, onCompleteExit, onDelete, onNuke,
 }: SettingsSheetProps) {
-  const features = adapterFor(infra.cloud_provider).features;
+  const { features, exports } = adapterFor(infra.cloud_provider);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full overflow-y-auto sm:w-[480px] sm:max-w-[640px]">
@@ -80,7 +80,7 @@ export function SettingsSheet({
             <SettingsGroup title="Evidence">
               <SettingsRow
                 title="Evidence pack"
-                description="What Launchpad can do in your account, what it actually has, and where they differ."
+                description={exports.evidence}
                 action={
                   <Button variant="outline" size="sm" onClick={onDownloadEvidence} disabled={downloadingEvidence}>
                     <Download className="size-3.5" /> {downloadingEvidence ? 'Preparing…' : 'Download'}
@@ -94,7 +94,7 @@ export function SettingsSheet({
             <SettingsGroup title="Continuity">
               <SettingsRow
                 title="Exit export"
-                description="A read-only handover archive: inventory, revocation steps, Terraform and CI seed."
+                description={exports.exit}
                 action={
                   <Button variant="outline" size="sm" onClick={onExportExit}>
                     <Download className="size-3.5" /> Export

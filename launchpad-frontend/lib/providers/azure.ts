@@ -19,7 +19,13 @@ export const azure: ProviderAdapter = {
   credentialsHint: 'Azure Cloud Shell, signed in to subscription',
   defaultRegion: 'eastus',
   previewByDefault: true,
-  features: { cloudFormation: false, evidencePack: false, exitExport: false, policyRefresh: true },
+  features: { cloudFormation: false, evidencePack: true, exitExport: true, policyRefresh: true },
+  exports: {
+    evidence: 'What Launchpad’s custom role allows in your resource group and what it cannot do. Live drift is not checked yet.',
+    exit: 'A read-only handover archive: what Launchpad created, how to delete its app registration and role, and Terraform.',
+    exitContents:
+      'what Launchpad created in your subscription, the commands that delete its app registration and custom role, a Terraform bundle, redacted container specs or Kubernetes manifests, and a list of GitHub webhooks to remove',
+  },
   policy: {
     noun: 'custom role',
     resource: 'the Launchpad Deployer custom role',

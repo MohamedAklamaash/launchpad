@@ -10,11 +10,12 @@ type ExitExportDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   infraName: string;
+  contents: string;
   downloading: boolean;
   onDownload: () => void;
 };
 
-export function ExitExportDialog({ open, onOpenChange, infraName, downloading, onDownload }: ExitExportDialogProps) {
+export function ExitExportDialog({ open, onOpenChange, infraName, contents, downloading, onDownload }: ExitExportDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-sm">
@@ -22,9 +23,8 @@ export function ExitExportDialog({ open, onOpenChange, infraName, downloading, o
           <DialogTitle className="text-base font-semibold">Download exit export</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          Downloads a handover archive for <span className="font-mono text-foreground">{infraName}</span>: inventory and ARNs,
-          revocation instructions, a Terraform bundle, redacted task definitions or Kubernetes manifests, the CI buildspec,
-          and a list of GitHub webhooks to remove. Every environment value is redacted, and nothing is changed in your cloud account.
+          Downloads a handover archive for <span className="font-mono text-foreground">{infraName}</span>: {contents}. Every
+          environment value is redacted, and nothing is changed in your cloud account.
         </p>
         <p className="text-xs text-muted-foreground">
           This needs a sign-in from the last 10 minutes. If yours is older, you are signed out on every device and asked to

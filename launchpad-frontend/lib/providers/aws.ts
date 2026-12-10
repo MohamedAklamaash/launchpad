@@ -17,6 +17,12 @@ export const aws: ProviderAdapter = {
   defaultRegion: 'us-east-1',
   previewByDefault: false,
   features: { cloudFormation: true, evidencePack: true, exitExport: true, policyRefresh: true },
+  exports: {
+    evidence: 'What Launchpad can do in your account, what it actually has, and where they differ.',
+    exit: 'A read-only handover archive: inventory, revocation steps, Terraform and CI seed.',
+    exitContents:
+      'inventory and ARNs, revocation instructions, a Terraform bundle, redacted task definitions or Kubernetes manifests, the CI buildspec, and a list of GitHub webhooks to remove',
+  },
   policy: {
     noun: 'IAM policy',
     resource: 'LaunchpadDeploymentPolicy',
