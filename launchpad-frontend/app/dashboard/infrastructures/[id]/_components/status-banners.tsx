@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import { Terminal, CloudCog } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
+import { COMPUTE_META, PROVIDER_META, accountNounOf, providerOf } from '@/lib/cloud-providers';
 import { Banner, Dot } from './banner';
 
 type StatusBannersProps = {
@@ -15,11 +16,13 @@ type StatusBannersProps = {
 };
 
 export function StatusBanners({ infra, isOwner, provisioningError, reissuingToken, onShowSetupCommand, verifyingCfn, onCfnVerify }: StatusBannersProps) {
+  const cloud = PROVIDER_META[providerOf(infra)].label;
+  const minutes = COMPUTE_META[infra.compute_type]?.provisionMinutes;
   return (
     <>
       {infra.is_mock && (
         <Banner>
-          This is a mock infrastructure for development. No real AWS resources exist, and the load balancer link goes nowhere.
+          This is a mock infrastructure for development. No real {cloud} resources exist, and its endpoints go nowhere.
         </Banner>
       )}
 
@@ -29,7 +32,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
             <Dot tone="brand" pulse />
             <div className="space-y-2.5">
               <p>
-                Waiting for the setup script to run in AWS account <span className="font-mono">{infra.code}</span>.
+                Waiting for the setup script to run in {accountNounOf(infra)} <span className="font-mono">{infra.code}</span>.
                 Provisioning starts on its own once it finishes.
               </p>
               {isOwner && (
@@ -61,8 +64,8 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
           <div className="flex items-start gap-3">
             <Dot tone="brand" pulse />
             <p>
-              Terraform is building your AWS infrastructure.
-              {!infra.is_mock && ` This usually takes ${infra.compute_type === 'eks' ? '15 to 20' : '5 to 10'} minutes. The provisioning logs below show live progress.`}
+              Launchpad is building your {cloud} infrastructure.
+              {!infra.is_mock && `${minutes ? ` This usually takes ${minutes} minutes.` : ''} The provisioning logs below show live progress.`}
             </p>
           </div>
         </Banner>
@@ -79,7 +82,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
         <Banner tone="warning">
           <div className="flex items-start gap-3">
             <Dot tone="warning" pulse />
-            <p>Terraform is destroying the AWS resources for this infrastructure.</p>
+            <p>Launchpad is destroying the {cloud} resources for this infrastructure.</p>
           </div>
         </Banner>
       )}

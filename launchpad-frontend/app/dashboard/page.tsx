@@ -65,7 +65,7 @@ export default function DashboardPage() {
         setApps(appLists.flat());
       } catch (error: unknown) {
         const err = error as { response?: { data?: { error?: string } } };
-        toast.error(err.response?.data?.error || 'Could not load your AWS accounts', { id: 'overview-load' });
+        toast.error(err.response?.data?.error || 'Could not load your cloud accounts', { id: 'overview-load' });
         setLoadFailed(true);
         setLoading(false);
       }
@@ -88,7 +88,7 @@ export default function DashboardPage() {
   const addAccount = (
     <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>
       <Plus className="size-4" />
-      Add AWS account
+      Add infrastructure
     </Link>
   );
 
@@ -98,9 +98,9 @@ export default function DashboardPage() {
         title={firstName ? `${newAccount ? 'Welcome' : 'Welcome back'}, ${firstName}` : 'Overview'}
         description={
           isSuperAdmin
-            ? 'Your AWS accounts and what is running in them.'
+            ? 'Your clouds and what is running in them.'
             : count > 0
-              ? `You can work in ${count} AWS account${count === 1 ? '' : 's'}.`
+              ? `You can work in ${count} infrastructure${count === 1 ? '' : 's'}.`
               : undefined
         }
         actions={isSuperAdmin && !loading && count > 0 ? addAccount : undefined}
@@ -109,7 +109,7 @@ export default function DashboardPage() {
       {loadFailed ? (
         <EmptyState
           icon={Server}
-          title="Could not load your AWS accounts"
+          title="Could not load your cloud accounts"
           description="Check your connection and try again."
           action={<Button variant="outline" onClick={retry}>Try again</Button>}
         />
@@ -119,21 +119,21 @@ export default function DashboardPage() {
         isSuperAdmin ? (
           <EmptyState
             icon={Server}
-            title="Connect your first AWS account"
+            title="Connect your first cloud account"
             description="Launchpad builds the network, load balancer and cluster inside your account. You run one script there to grant access, and provisioning starts on its own."
             action={addAccount}
           />
         ) : (
           <EmptyState
             icon={Server}
-            title="No AWS accounts shared with you yet"
+            title="No infrastructure shared with you yet"
             description="An owner or admin needs to give you access. Once they do, the account shows up here."
           />
         )
       ) : (
         <div className="space-y-8">
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
-            <Stat label="AWS accounts" value={count} />
+            <Stat label="Infrastructures" value={count} />
             <Stat label="Active" value={activeEnv} />
             <Stat label="Running apps" value={liveApps} />
             <Stat label="Compute limit" value={totalCpu} unit="vCPU" />

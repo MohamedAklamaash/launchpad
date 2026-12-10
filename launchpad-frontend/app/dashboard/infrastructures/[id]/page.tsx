@@ -16,6 +16,8 @@ import { PolicyRefreshDialog } from '@/components/policy-refresh-dialog';
 import { CfnRefreshDialog } from '@/components/cfn-refresh-dialog';
 import { NukeInfrastructureDialog } from '@/components/nuke-infrastructure-dialog';
 import { getPolicyState } from './_lib/policy-state';
+import { accountNounOf, providerOf } from '@/lib/cloud-providers';
+import { useProviders } from '@/lib/use-providers';
 import { useInfrastructureData } from './_lib/use-infrastructure-data';
 import { useProvisioningError } from './_lib/use-provisioning-error';
 import { useSetupCommand } from './_lib/use-setup-command';
@@ -42,6 +44,7 @@ export default function InfrastructureDetailPage() {
   const user = useAuthStore((s) => s.user);
 
   const { infra, apps, loading, loadData } = useInfrastructureData(id);
+  const { providers } = useProviders();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [nukeOpen, setNukeOpen] = useState(false);
   const [refreshPolicyOpen, setRefreshPolicyOpen] = useState(false);
@@ -111,7 +114,13 @@ export default function InfrastructureDetailPage() {
 
       <ApplicationsSection infra={infra} infraId={id} apps={apps} canDeploy={canDeploy} />
 
-      <DatabasesSection infraId={id} environmentActive={infra.status === 'ACTIVE'} canManage={canManageDatabases} />
+      <DatabasesSection
+        infraId={id}
+        environmentActive={infra.status === 'ACTIVE'}
+        canManage={canManageDatabases}
+        engines={providers.find((p) => p.id === providerOf(infra))?.databases.map((d) => d.label)}
+        accountNoun={accountNounOf(infra)}
+      />
 
       {canSeeCosts && <CostsPanel infraId={id} connected={infra.is_cloud_authenticated} />}
 

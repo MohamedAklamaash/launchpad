@@ -17,7 +17,7 @@ export function DangerZoneGroup({ infra, onCompleteExit, onDelete, onNuke }: Dan
         <SettingsRow
           tone="danger"
           title="Complete exit"
-          description="Removes the platform DNS records for this infrastructure. Your AWS resources are untouched."
+          description="Removes the platform DNS records for this infrastructure. Your cloud resources are untouched."
           action={
             <Button variant="outline" size="sm" onClick={onCompleteExit}
               className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive">
@@ -29,7 +29,7 @@ export function DangerZoneGroup({ infra, onCompleteExit, onDelete, onNuke }: Dan
       <SettingsRow
         tone="danger"
         title="Delete infrastructure"
-        description="Tears down all AWS resources Launchpad created. This can’t be undone."
+        description="Tears down all cloud resources Launchpad created. This can’t be undone."
         action={
           <Button variant="outline" size="sm" onClick={onDelete}
             className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive">
@@ -40,7 +40,7 @@ export function DangerZoneGroup({ infra, onCompleteExit, onDelete, onNuke }: Dan
       <SettingsRow
         tone="danger"
         title="Nuke infrastructure"
-        description="Destroys everything: apps, databases (no snapshot), logs and all AWS resources. It does not refuse when apps or databases exist."
+        description="Destroys everything: apps, databases (no snapshot), logs and all cloud resources. It does not refuse when apps or databases exist."
         action={
           <Button variant="outline" size="sm" onClick={onNuke}
             className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive">

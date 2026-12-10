@@ -2,9 +2,9 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InfraMeta } from '@/components/infra-meta';
+import { MockChip } from '@/components/ui/mock-chip';
 import { Infrastructure } from '@/types/infrastructure';
-
-const COMPUTE_LABEL: Record<string, string> = { ecs_fargate: 'ECS Fargate', eks: 'EKS' };
 
 export function InfrastructureList({ items }: { items: Infrastructure[] }) {
   return (
@@ -18,13 +18,12 @@ export function InfrastructureList({ items }: { items: Infrastructure[] }) {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="truncate text-sm font-medium text-foreground">{infra.name}</span>
-                {infra.is_mock && (
-                  <span className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">Mock</span>
-                )}
+                {infra.is_mock && <MockChip />}
               </div>
-              <p className="mt-0.5 break-words font-mono text-xs text-muted-foreground">
-                {infra.code} · {COMPUTE_LABEL[infra.compute_type] ?? infra.compute_type} · {infra.max_cpu} vCPU · {infra.max_memory} GB
-              </p>
+              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <InfraMeta infra={infra} />
+                <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{infra.code}</span>
+              </div>
               {infra.status === 'PENDING' && !infra.is_cloud_authenticated && (
                 <p className="mt-1 text-xs text-warning">Waiting for the onboarding script. Open to copy it and finish setup.</p>
               )}

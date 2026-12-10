@@ -56,7 +56,7 @@ function ApplicationsPageInner() {
       })
       .catch((e) => {
         setInfraState('failed');
-        toast.error(e.response?.data?.error || 'Could not load your AWS accounts', { id: 'apps-infra-load' });
+        toast.error(e.response?.data?.error || 'Could not load your cloud accounts', { id: 'apps-infra-load' });
       });
   }, [router, searchParams]);
 
@@ -129,7 +129,7 @@ function ApplicationsPageInner() {
     <div className="space-y-6">
       <PageHeader
         title="Applications"
-        description="Services running on your AWS accounts."
+        description="Services running on your cloud accounts."
         actions={canDeploy && infrastructures.length > 0 ? deployButton : undefined}
       />
 
@@ -170,7 +170,7 @@ function ApplicationsPageInner() {
       {infraState === 'failed' || (appsFailed && !loading) ? (
         <EmptyState
           icon={Rocket}
-          title={infraState === 'failed' ? 'Could not load your AWS accounts' : 'Could not load applications'}
+          title={infraState === 'failed' ? 'Could not load your cloud accounts' : 'Could not load applications'}
           description="Check your connection and try again."
           action={<Button variant="outline" onClick={retry}>Try again</Button>}
         />
@@ -189,17 +189,17 @@ function ApplicationsPageInner() {
       ) : infrastructures.length === 0 ? (
         <EmptyState
           icon={Server}
-          title="No AWS accounts yet"
+          title="No infrastructure yet"
           description={
             canCreateInfra
-              ? 'Applications deploy into an AWS account. Add one first, then come back here to deploy.'
-              : 'Applications deploy into an AWS account. An owner or admin needs to add one or give you access.'
+              ? 'Applications deploy into a connected cloud account. Add one first, then come back here to deploy.'
+              : 'Applications deploy into a connected cloud account. An owner or admin needs to add one or give you access.'
           }
           action={
             canCreateInfra ? (
               <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>
                 <Plus className="size-4" />
-                Add AWS account
+                Add infrastructure
               </Link>
             ) : undefined
           }

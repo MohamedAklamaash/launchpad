@@ -44,13 +44,19 @@ const IN_FLIGHT_HINT: Record<string, string> = {
   DELETING: 'Deleting. A final snapshot is taken first, which usually takes 5 to 10 minutes.',
 };
 
+function listOf(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
 interface Props {
   infraId: string;
+  engines?: string[];
+  accountNoun?: string;
   environmentActive: boolean;
   canManage: boolean;
 }
 
-export function DatabasesSection({ infraId, environmentActive, canManage }: Props) {
+export function DatabasesSection({ infraId, environmentActive, canManage, engines, accountNoun = 'cloud account' }: Props) {
   const [databases, setDatabases] = useState<ManagedDatabase[]>([]);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
@@ -157,7 +163,7 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
           title="No databases yet"
           description={
             environmentActive
-              ? 'Launchpad can create PostgreSQL, MySQL, Redis or DocumentDB inside this AWS account.'
+              ? `Launchpad can create ${engines?.length ? listOf(engines) : 'managed databases'} inside this ${accountNoun}.`
               : 'You can create databases once the environment is active.'
           }
           action={

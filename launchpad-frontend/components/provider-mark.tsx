@@ -57,7 +57,3 @@ export function ProviderBadge({
     </span>
   );
 }
-
-export function isPreviewProvider(provider: CloudProvider, status?: 'ga' | 'preview'): boolean {
-  return status ? status === 'preview' : provider !== 'aws';
-}

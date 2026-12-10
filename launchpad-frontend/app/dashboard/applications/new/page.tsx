@@ -89,7 +89,7 @@ function NewApplicationPageInner() {
           set('infrastructure_id', '');
         }
       })
-      .catch(() => toast.error('Could not load your AWS accounts', { id: 'app-new-infra-load' }));
+      .catch(() => toast.error('Could not load your cloud accounts', { id: 'app-new-infra-load' }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount only, matching every other effect in this file; infraId is read from the initial URL and does not need to re-trigger this fetch.
   }, []);
 
@@ -142,15 +142,15 @@ function NewApplicationPageInner() {
         {infraTotal !== null && infrastructures.length === 0 ? (
           <EmptyState
             icon={Server}
-            title={infraTotal === 0 ? 'Add an AWS account first' : 'No AWS account is ready yet'}
+            title={infraTotal === 0 ? 'Add infrastructure first' : 'No infrastructure is ready yet'}
             description={
               infraTotal === 0
-                ? 'Applications deploy into one of your AWS accounts. Connect one, then come back to deploy.'
-                : 'Applications can deploy once an AWS account finishes setup. Check its progress on the Infrastructure page.'
+                ? 'Applications deploy into one of your cloud accounts. Connect one, then come back to deploy.'
+                : 'Applications can deploy once an infrastructure finishes setup. Check its progress on the Infrastructure page.'
             }
             action={
               infraTotal === 0 ? (
-                <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>Add AWS account</Link>
+                <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>Add infrastructure</Link>
               ) : (
                 <Link href="/dashboard/infrastructures" className={buttonVariants({ variant: 'outline' })}>View infrastructure</Link>
               )

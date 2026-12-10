@@ -78,9 +78,9 @@ export const PROVIDER_META: Record<CloudProvider, ProviderMeta> = {
   },
 };
 
-export const COMPUTE_META: Record<ComputeType, { label: string; kind: ComputeKind; blurb: string }> = {
-  ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS' },
-  eks: { label: 'EKS', kind: 'kubernetes', blurb: 'EKS Auto Mode cluster' },
+export const COMPUTE_META: Record<ComputeType, { label: string; kind: ComputeKind; blurb: string; provisionMinutes?: string }> = {
+  ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS', provisionMinutes: '5 to 10' },
+  eks: { label: 'EKS', kind: 'kubernetes', blurb: 'EKS Auto Mode cluster', provisionMinutes: '15 to 20' },
   cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run' },
   gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster' },
   container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps' },
@@ -111,6 +111,27 @@ export function regionOf(infra: { region?: string | null; metadata?: { aws_regio
 
 export function computeLabel(computeType: string): string {
   return COMPUTE_META[computeType as ComputeType]?.label ?? computeType;
+}
+
+export const COMPUTE_KIND_LABEL: Record<ComputeKind, string> = {
+  containers: 'Serverless containers',
+  kubernetes: 'Kubernetes',
+};
+
+export function computeKindLabel(computeType: string): string | undefined {
+  const kind = COMPUTE_META[computeType as ComputeType]?.kind;
+  return kind ? COMPUTE_KIND_LABEL[kind] : undefined;
+}
+
+export function accountNounOf(infra: { cloud_provider?: string | null }): string {
+  return PROVIDER_META[providerOf(infra)].accountNoun;
+}
+
+export function providerStatusOf(
+  infra: { cloud_provider?: string | null; provider_status?: ProviderStatus },
+  providers: ProviderCapability[],
+): ProviderStatus {
+  return infra.provider_status ?? providers.find((p) => p.id === providerOf(infra))?.status ?? 'ga';
 }
 
 type RawRegion = string | { value?: string; id?: string; label?: string };

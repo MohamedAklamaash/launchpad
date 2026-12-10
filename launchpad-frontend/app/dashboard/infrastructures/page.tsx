@@ -24,7 +24,7 @@ export default function InfrastructuresPage() {
       .then(setInfrastructures)
       .catch((e) => {
         setLoadFailed(true);
-        toast.error(e.response?.data?.error || 'Could not load your AWS accounts', { id: 'infra-list-load' });
+        toast.error(e.response?.data?.error || 'Could not load your cloud accounts', { id: 'infra-list-load' });
       })
       .finally(() => setLoading(false));
   }, []);
@@ -42,7 +42,7 @@ export default function InfrastructuresPage() {
   const addAccount = (
     <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>
       <Plus className="size-4" />
-      Add AWS account
+      Add infrastructure
     </Link>
   );
 
@@ -50,7 +50,7 @@ export default function InfrastructuresPage() {
     <div>
       <PageHeader
         title="Infrastructure"
-        description="The AWS accounts Launchpad deploys into."
+        description="The cloud accounts Launchpad deploys into, on AWS, Google Cloud and Azure."
         actions={canCreate && !loading && infrastructures.length > 0 ? addAccount : undefined}
       />
 
@@ -59,7 +59,7 @@ export default function InfrastructuresPage() {
       ) : loadFailed ? (
         <EmptyState
           icon={Server}
-          title="Could not load your AWS accounts"
+          title="Could not load your cloud accounts"
           description="Check your connection and try again."
           action={<Button variant="outline" onClick={retry}>Try again</Button>}
         />
@@ -67,14 +67,14 @@ export default function InfrastructuresPage() {
         canCreate ? (
           <EmptyState
             icon={Server}
-            title="No AWS accounts yet"
-            description="Add one, run the onboarding script in it, and Launchpad takes it from there."
+            title="No infrastructure yet"
+            description="Connect a cloud account, run the onboarding script in it, and Launchpad takes it from there."
             action={addAccount}
           />
         ) : (
           <EmptyState
             icon={Server}
-            title="No AWS accounts shared with you yet"
+            title="No infrastructure shared with you yet"
             description="An owner or admin needs to give you access. Once they do, the account shows up here."
           />
         )
