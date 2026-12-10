@@ -5,6 +5,7 @@ from shared.enums.orchestrator import ComputeType
 class AwsAdapter(CloudProviderAdapter):
     provider_id = "aws"
     provisions_environment = True
+    real_provisioning = True
     uses_platform_edge = True
 
     def database_refusal(self, infra, engine):

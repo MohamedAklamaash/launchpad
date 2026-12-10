@@ -394,7 +394,7 @@ class InfrastructureService:
         if 'code' in update_data:
             if infra.is_cloud_authenticated:
                 raise ValueError("Account ID cannot be changed after onboarding.")
-            infra.code = normalize_account_id(update_data['code'])
+            infra.code = adapter_for(infra.cloud_provider).normalize_code(update_data['code'])
             update_fields.append('code')
         
         if update_fields:
