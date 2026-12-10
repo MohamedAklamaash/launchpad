@@ -88,7 +88,18 @@ def test_public_address_comes_from_the_ingress_status(entry, expected):
     networking = type("Net", (), {"read_namespaced_ingress": lambda self, name, ns: _ingress_with(**entry)})()
     apis = type("Apis", (), {"networking": networking})()
     target = ClusterTarget("kubeconfig", None, object(), None)
+    target.spec = {**target.spec, "public_address_wait_seconds": 0}
     assert target.public_address(apis, "app-x", "x") == expected
+
+
+def test_public_address_waits_for_the_ingress_controller_to_publish_it(monkeypatch):
+    answers = iter([_ingress_with(), _ingress_with(), _ingress_with(ip="10.0.0.9")])
+    networking = type("Net", (), {"read_namespaced_ingress": lambda self, name, ns: next(answers)})()
+    apis = type("Apis", (), {"networking": networking})()
+    sleeps = []
+    monkeypatch.setattr(targets_mod.time, "sleep", sleeps.append)
+    assert ClusterTarget("kubeconfig", None, object(), None).public_address(apis, "app-x", "x") == "10.0.0.9"
+    assert len(sleeps) == 2
 
 
 @pytest.fixture

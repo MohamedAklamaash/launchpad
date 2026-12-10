@@ -5,7 +5,8 @@
     "ingress class, annotations, path patterns, where the public address comes from, which CIDRs the app's",
     "NetworkPolicy admits, and how host mode is verified. The deployer itself is cloud-neutral.",
     "Placeholders: {slug} = app slug, {health_path} = sidecar health path for the current routing mode.",
-    "admitted_namespaces / static_admitted_cidrs: where the cluster's ingress traffic comes from, so the app's NetworkPolicy admits it on CNIs that enforce policy."
+    "admitted_namespaces / static_admitted_cidrs: where the cluster's ingress traffic comes from, so the app's NetworkPolicy admits it on CNIs that enforce policy.",
+    "public_address_wait_seconds: how long deploy waits for the ingress controller to publish Ingress.status (non-fatal if it never does)."
   ],
   "eks": {
     "access": "eks",
@@ -69,7 +70,8 @@
       "35.191.0.0/16",
       "130.211.0.0/22"
     ],
-    "static_admitted_cidrs_doc": "Google Cloud load balancer proxies and health checks (GFE ranges)."
+    "static_admitted_cidrs_doc": "Google Cloud load balancer proxies and health checks (GFE ranges).",
+    "public_address_wait_seconds": 60
   },
   "aks": {
     "access": "aks",
@@ -97,7 +99,8 @@
     },
     "admitted_namespaces": [
       "app-routing-system"
-    ]
+    ],
+    "public_address_wait_seconds": 60
   },
   "kubeconfig": {
     "access": "kubeconfig",
@@ -118,6 +121,7 @@
     "host_mode_check": "none",
     "admitted_namespaces": [
       "ingress-nginx"
-    ]
+    ],
+    "public_address_wait_seconds": 60
   }
 }

@@ -8,6 +8,7 @@ admits, whether host mode is live, and where the public address comes from.
 import json
 import logging
 import os
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -203,13 +204,22 @@ def _aws_alb_https_listener(target) -> tuple:
     return True, None
 
 
+ADDRESS_POLL_INTERVAL_SECONDS = 2
+
+
 def _address_from_ingress_status(target, apis, namespace: str, ingress_name: str) -> str | None:
-    ingress = apis.networking.read_namespaced_ingress(ingress_name, namespace)
-    entries = (ingress.status and ingress.status.load_balancer and ingress.status.load_balancer.ingress) or []
-    for entry in entries:
-        if entry.hostname or entry.ip:
-            return entry.hostname or entry.ip
-    return None
+    deadline = time.monotonic() + target.spec.get("public_address_wait_seconds", 0)
+    while True:
+        ingress = apis.networking.read_namespaced_ingress(ingress_name, namespace)
+        entries = (ingress.status and ingress.status.load_balancer and ingress.status.load_balancer.ingress) or []
+        for entry in entries:
+            if entry.hostname or entry.ip:
+                return entry.hostname or entry.ip
+        if time.monotonic() >= deadline:
+            logger.warning("Ingress %s/%s has no public address yet; deploy continues without one",
+                           namespace, ingress_name)
+            return None
+        time.sleep(ADDRESS_POLL_INTERVAL_SECONDS)
 
 
 CIDR_SOURCES = {
