@@ -18,9 +18,6 @@ EXEMPT_PATHS = [
 ]
 
 class JWTAuthentication(BaseAuthentication):
-    """
-    Supports both standard JWT Bearer tokens and X-INTERNAL-TOKEN for gateway access.
-    """
     def authenticate(self, request):
         path = request.path
         if not path.endswith('/'):
@@ -49,6 +46,6 @@ class JWTAuthentication(BaseAuthentication):
         try:
             user = decode_jwt(token, app_config.jwt_secret)
             return (user, token)
-        except Exception as e:  # any malformed/expired token must fail closed to unauthenticated
+        except Exception as e:
             logger.error(f"JWT Verification Error (DRF): {e}")
             return None

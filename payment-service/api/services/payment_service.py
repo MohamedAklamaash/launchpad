@@ -60,9 +60,6 @@ class PaymentService:
             raise
 
     def process_direct_payment(self, user, amount, payment_method_id, infrastructure_id=None):
-        """
-        Process a direct payment using Stripe PaymentIntent.
-        """
         try:
             infra = self.infra_repo.get_infrastructure(infrastructure_id)
             if not infra:
@@ -75,12 +72,12 @@ class PaymentService:
                 amount=int(amount),
                 currency='usd',
                 payment_method=payment_method_id,
-                customer=None, # Could link to Stripe customer if we had one
+                customer=None,
                 confirm=True,
-                off_session=True, # Allow processing without user being on-session
+                off_session=True,
                 description=f'Direct Payment for Infrastructure Usage - {timezone.now().strftime("%B %Y")}',
                 metadata={"billing_id": str(billing.id)},
-                return_url=f'{app_config.public_backend_url}/api/v1/payments/success' # Redirect back to backend first
+                return_url=f'{app_config.public_backend_url}/api/v1/payments/success'
             )
 
             if intent.status == 'succeeded':
@@ -124,9 +121,6 @@ class PaymentService:
         return True
 
     def verify_session(self, session_id):
-        """
-        Verify a Stripe checkout session and update billing status.
-        """
         try:
             session = stripe_cb.execute(stripe.checkout.Session.retrieve, session_id)
             billing_id = session.get('client_reference_id')
@@ -145,9 +139,6 @@ class PaymentService:
             raise
 
     def _create_pending_billing(self, user, amount, infrastructure_id, organization_id=None):
-        """
-        Helper to create a pending billing record.
-        """
         now = timezone.now()
         billing_data = {
             "user_id": user.id,
