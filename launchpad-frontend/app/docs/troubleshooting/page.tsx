@@ -43,6 +43,7 @@ const CALLBACK: Issue[] = [
 ];
 
 const PROVISION: Issue[] = [
+  { message: 'This infrastructure was created in demo mode and never existed in AWS.', fix: 'It was added while the deployment ran without real AWS. Delete it and add the account again.' },
   { message: 'Provisioning failed. Use Reprovision to retry.', fix: <>The infrastructure page and the failure email show the reason. Fix it in your account if needed, then choose <B>Reprovision</B>. Launchpad picks up resources from the previous run.</> },
   { message: 'Launchpad could not access your AWS account. Re-run the onboarding script to refresh the deployment role, then retry.', fix: 'The role or its policy was changed or removed. Run the Refresh policy command from the infrastructure page, then retry.' },
   { message: 'An AWS service limit was reached in your account.', fix: 'New accounts often hit the default quotas for VPCs, Elastic IPs or NAT gateways. Request a limit increase in the AWS Service Quotas console, then retry.' },
@@ -88,6 +89,7 @@ const SIGN_IN: Issue[] = [
 ];
 
 const OPERATOR: Issue[] = [
+  { message: 'Platform AWS is not configured on this Launchpad deployment yet, so AWS accounts cannot be connected and apps cannot be deployed. Nothing was created in your account.', fix: 'The deployment has no AWS credentials of its own yet. Nothing is wrong in your account, and nothing was created there.' },
   { message: 'Onboarding is misconfigured', fix: 'The dashboard was built without a pinned version of the onboarding script, so it won’t show a command.' },
   { message: 'Build service is temporarily unavailable', fix: 'Launchpad’s build service is unreachable or not set up on this deployment.' },
   { message: 'Webhook URL is not configured on the server', fix: 'This deployment has no public URL set, so it can’t give GitHub a webhook address.' },
