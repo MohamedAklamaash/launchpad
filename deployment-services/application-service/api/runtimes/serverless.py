@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 REQUIRED_ENVIRONMENT_FIELDS = ("cluster_arn", "ecr_repository_url")
 CPU_CHOICES = (0.25, 0.5, 1, 2, 4)
+LOG_LINES = 200
+REQUEST_SERIES = "request_count"
 
 
 class RuntimeImageUnavailable(Exception):
@@ -116,3 +118,50 @@ class ServerlessRuntime:
         application.alloted_cpu, application.alloted_memory, application.port = target.cpu, target.memory, target.port
         application.save(update_fields=["alloted_cpu", "alloted_memory", "port"])
         return self._activate(application, result)
+
+    def sleep(self, application) -> None:
+        broker.run_operation(application.infrastructure_id, "sleep", {"service": app_slug(application.name)})
+        application.is_sleeping = True
+        application.status = "SLEEPING"
+        application.save(update_fields=["is_sleeping", "status"])
+
+    def wake(self, application) -> None:
+        broker.run_operation(application.infrastructure_id, "wake", {"service": app_slug(application.name)})
+        application.is_sleeping = False
+        application.status = "ACTIVE"
+        application.save(update_fields=["is_sleeping", "status"])
+
+    def logs(self, application, *, container, minutes):
+        from api.services.runtime_logs_service import LogsResult
+
+        result = broker.run_operation(
+            application.infrastructure_id, "logs",
+            {"service": app_slug(application.name), "lines": LOG_LINES},
+        )
+        events = [
+            {"timestamp": entry.get("timestamp"), "message": str(entry.get("message") or "")}
+            for entry in (result.get("entries") or [])
+        ]
+        events.reverse()
+        infra = application.infrastructure
+        return LogsResult(
+            events=events, next_cursor=None, container=container, compute_type=infra.compute_type,
+            infra_id=infra.id, window_start_ms=None, window_end_ms=None, event_count=len(events),
+            total_bytes=sum(len(e["message"]) for e in events), truncated=len(events) >= LOG_LINES,
+        )
+
+    def metrics(self, application, *, time_range, start, end, period):
+        from api.services.app_metrics_service import SERIES_KEYS, _build_result
+
+        result = broker.run_operation(application.infrastructure_id, "metrics", {
+            "service": app_slug(application.name),
+            "since": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "until": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        })
+        points = [
+            {"t": p.get("timestamp"), "v": round(float(p.get("value") or 0), 2)}
+            for p in (result.get("points") or []) if p.get("timestamp")
+        ]
+        unavailable = {key: "not_reported_by_provider" for key in SERIES_KEYS if key != REQUEST_SERIES}
+        return _build_result(time_range, period, application.infrastructure.compute_type,
+                             {REQUEST_SERIES: points}, unavailable)

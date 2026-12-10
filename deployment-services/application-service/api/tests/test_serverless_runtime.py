@@ -191,3 +191,45 @@ def test_broker_client_reports_refusals(monkeypatch):
     monkeypatch.setattr(http_client.ResilientHttpClient, "post", lambda self, *a, **k: Response())
     with pytest.raises(broker.RuntimeBrokerError, match="no serverless runtime"):
         broker.run_operation(uuid.uuid4(), "deploy", {})
+
+
+def test_sleep_and_wake_go_through_the_broker(schema_db, calls, monkeypatch):
+    log = []
+    monkeypatch.setattr(broker, "run_operation", lambda infra_id, op, params: log.append((op, params)) or {})
+    app = _app("gcp")
+    runtime = ServerlessRuntime("Google Cloud")
+    runtime.sleep(app)
+    app.refresh_from_db()
+    assert (app.status, app.is_sleeping) == ("SLEEPING", True)
+    runtime.wake(app)
+    app.refresh_from_db()
+    assert (app.status, app.is_sleeping) == ("ACTIVE", False)
+    assert log == [("sleep", {"service": "shop-api"}), ("wake", {"service": "shop-api"})]
+
+
+def test_logs_come_back_oldest_first_in_the_services_result_type(schema_db, monkeypatch):
+    monkeypatch.setattr(broker, "run_operation", lambda *_a: {"entries": [
+        {"timestamp": "2026-12-10T00:00:02Z", "message": "listening"},
+        {"timestamp": "2026-12-10T00:00:01Z", "message": "starting"},
+    ]})
+    result = ServerlessRuntime("Azure").logs(_app("azure"), container="app", minutes=15)
+    assert [e["message"] for e in result.events] == ["starting", "listening"]
+    assert (result.event_count, result.compute_type, result.truncated) == (2, "container_apps", False)
+
+
+def test_metrics_report_requests_and_mark_the_rest_unavailable(schema_db, monkeypatch):
+    from datetime import datetime, timezone
+
+    seen = {}
+
+    def fake(_infra_id, op, params):
+        seen.update(params)
+        return {"points": [{"timestamp": "2026-12-10T00:05:00Z", "value": "42"}]}
+
+    monkeypatch.setattr(broker, "run_operation", fake)
+    start = datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc)
+    end = datetime(2026, 12, 10, 1, 0, tzinfo=timezone.utc)
+    result = ServerlessRuntime("Google Cloud").metrics(_app("gcp"), time_range="1h", start=start, end=end, period=60)
+    assert seen == {"service": "shop-api", "since": "2026-12-10T00:00:00Z", "until": "2026-12-10T01:00:00Z"}
+    assert result.series["request_count"] == [{"t": "2026-12-10T00:05:00Z", "v": 42.0}]
+    assert "request_count" not in result.unavailable and result.unavailable["cpu_percent"] == "not_reported_by_provider"
