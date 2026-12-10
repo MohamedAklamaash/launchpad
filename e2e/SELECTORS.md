@@ -21,8 +21,8 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 | Step navigation | `button` **Next**; the last step's submit `button` **Create infrastructure** |
 | Name | the textbox labelled **Name** |
 | Account / project / subscription id | the second textbox in the form. Its `placeholder` must be a **valid example id**: the suite randomises its digits to make a unique id |
-| Compute choice | `group` named **Compute target**, one `button` whose name contains the compute label from capabilities |
-| Region | a `button` whose name contains **Region**, which opens a `textbox` **Search regions** and region `button`s named with the region id |
+| Compute choice | `group` named **Compute target**, one `button` whose name contains the compute label from capabilities, minus any trailing `(…)` (the card shows the kind separately) |
+| Region | a `button` named **Region** with `aria-expanded`, which opens a `textbox` **Search regions** and a `listbox` of `option`s whose names contain the region id |
 | Onboarding command | the element labelled **Onboarding command** contains the full command text (`LAUNCHPAD_INFRA_ID=…`, `LAUNCHPAD_ONBOARDING_TOKEN=…`) |
 | Connected | visible text ending in **connected** (for example "GCP project connected"), then a `button` **View infrastructure** |
 
