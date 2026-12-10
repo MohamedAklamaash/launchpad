@@ -230,6 +230,7 @@
   .grain::before { content: none; }
 
   .reveal { animation: reveal 480ms var(--ease-out-expo) both; }
+  .stagger > * { animation: reveal 420ms var(--ease-out-expo) both; animation-delay: calc(var(--i, 0) * 45ms); }
   .reveal-2 { animation-delay: 70ms; }
   .reveal-3 { animation-delay: 140ms; }
 }
@@ -342,7 +343,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise, .reveal { animation: none; }
+  .rise, .reveal, .stagger > * { animation: none; }
     .arch-overlay.arch-boundary { opacity: 0.45; }
   ::view-transition-group(*),
   ::view-transition-old(*),
