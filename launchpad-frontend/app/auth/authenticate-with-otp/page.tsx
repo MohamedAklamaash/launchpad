@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { LogoMark } from '@/components/logo-mark';
+import { AuthShell, AuthSpinner } from '@/app/login/_components/auth-shell';
 import { useAuthStore } from '@/lib/store/auth';
 import { authApi } from '@/lib/api/auth';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
@@ -54,40 +54,37 @@ function AuthenticateWithOtpInner() {
   }, []);
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
-      <div className="reveal flex w-full max-w-[22rem] flex-col items-center gap-6 text-center">
-        <LogoMark size={28} />
-        {ORGS_ENABLED && email && otp && !submitting ? (
-          <form
-            onSubmit={(e) => { e.preventDefault(); submit(password || undefined); }}
-            className="w-full space-y-5 text-left"
-          >
-            <div className="space-y-1.5 text-center">
-              <h1 className="text-xl font-semibold tracking-tight text-foreground">Confirm your email</h1>
-              <p className="text-sm text-muted-foreground">
-                Choose a password for <span className="font-mono text-foreground">{email}</span>, or leave it blank to continue without one.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="new-password">Password (optional)</Label>
-              <Input id="new-password" type="password" value={password} minLength={6} maxLength={72}
-                autoComplete="new-password"
-                onChange={(e) => setPassword(e.target.value)} />
-              <p className="text-xs text-muted-foreground">6 to 72 characters.</p>
-            </div>
-            <Button type="submit" size="lg" className="w-full">Continue</Button>
-          </form>
-        ) : (
-          <div role="status" className="flex flex-col items-center gap-4">
-            <div className="size-5 animate-spin rounded-full border-2 border-border border-t-brand" />
-            <div className="space-y-1">
-              <h1 className="text-sm font-medium text-foreground">Checking your link</h1>
-              <p className="text-sm text-muted-foreground">This takes a moment.</p>
-            </div>
+    <AuthShell>
+      {ORGS_ENABLED && email && otp && !submitting ? (
+        <form
+          onSubmit={(e) => { e.preventDefault(); submit(password || undefined); }}
+          className="space-y-6"
+        >
+          <div className="space-y-2">
+            <h1 className="text-2xl font-semibold text-foreground">Confirm your email</h1>
+            <p className="text-sm text-muted-foreground">
+              Choose a password for <span className="font-mono text-foreground">{email}</span>, or leave it blank to continue without one.
+            </p>
           </div>
-        )}
-      </div>
-    </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="new-password">Password (optional)</Label>
+            <Input id="new-password" type="password" value={password} minLength={6} maxLength={72}
+              autoComplete="new-password"
+              onChange={(e) => setPassword(e.target.value)} />
+            <p className="text-xs text-muted-foreground">6 to 72 characters.</p>
+          </div>
+          <Button type="submit" size="lg" className="w-full">Continue</Button>
+        </form>
+      ) : (
+        <div role="status" className="space-y-4">
+          <AuthSpinner />
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-semibold text-foreground">Checking your link</h1>
+            <p className="text-sm text-muted-foreground">This takes a moment.</p>
+          </div>
+        </div>
+      )}
+    </AuthShell>
   );
 }
 

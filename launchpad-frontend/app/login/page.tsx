@@ -1,13 +1,10 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Github } from 'lucide-react';
-import { LogoMark } from '@/components/logo-mark';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { useAuthStore } from '@/lib/store/auth';
 import { authApi } from '@/lib/api/auth';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
@@ -17,6 +14,7 @@ import { ACCEPT_PATH } from '@/lib/invite-token';
 import { toast } from 'sonner';
 import { BackToLogin } from './_components/back-to-login';
 import { Field } from './_components/field';
+import { AuthShell } from './_components/auth-shell';
 import { StepShell } from './_components/step-shell';
 
 type CredsStep = 'login' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
@@ -244,7 +242,7 @@ function LoginPageInner() {
                 onChange={(e) => setPassword(e.target.value)} required />
             </Field>
             {resetRequired && (
-              <div role="alert" className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
+              <div role="alert" className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2.5 text-xs text-foreground">
                 <p>Your password needs resetting. The old one no longer works.</p>
                 <button type="button" onClick={() => setStep('forgot')}
                   className="mt-1 font-medium text-brand underline-offset-2 hover:underline">
@@ -265,25 +263,7 @@ function LoginPageInner() {
     );
   };
 
-  return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      <header className="flex h-14 items-center justify-between px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2.5 rounded-md text-sm font-semibold tracking-tight text-foreground">
-          <LogoMark size={22} />
-          Launchpad
-        </Link>
-        <ThemeToggle />
-      </header>
-
-      <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-10 sm:items-center sm:pt-0">
-        <div className="reveal w-full max-w-[22rem]">{renderStep()}</div>
-      </main>
-
-      <footer className="px-4 pb-6 text-center text-xs text-muted-foreground">
-        Your apps run in your own AWS account.
-      </footer>
-    </div>
-  );
+  return <AuthShell>{renderStep()}</AuthShell>;
 }
 
 export default function LoginPage() {
