@@ -1,0 +1,40 @@
+# Applied on top of deploy/ec2/docker-compose.prod.yml by e2e/stack/up.sh (project lp-e2e).
+# The real edge (Caddy + CSP headers) fronts a frontend built from this checkout; nothing publishes
+# host ports. The browser and the Playwright runner sit on the same edge network, so every party
+# resolves the site as http://launchpad.e2e.
+services:
+  caddy:
+    ports: !reset []
+    networks:
+      edge:
+        ipv4_address: ${CADDY_IP:?}
+        aliases: [launchpad.e2e]
+
+  frontend:
+    image: lp-e2e/frontend:local
+    pull_policy: never
+
+  browser:
+    image: chromedp/headless-shell:latest
+    command: ["--no-sandbox", "--disable-gpu", "--remote-debugging-address=0.0.0.0", "--remote-debugging-port=9222"]
+    networks:
+      edge:
+        ipv4_address: ${E2E_BROWSER_IP:?}
+    mem_limit: 2g
+
+  runner:
+    profiles: [runner]
+    image: ${E2E_NODE_IMAGE:-node:22-alpine}
+    user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
+    working_dir: /e2e
+    volumes:
+      - ${E2E_DIR:?}:/e2e
+    environment:
+      HOME: /tmp
+      CI: "1"
+      E2E_BASE_URL: http://launchpad.e2e
+      E2E_CDP_URL: http://${E2E_BROWSER_IP}:9222
+      E2E_RAW_SESSIONS_FILE: /e2e/.state/raw-sessions.json
+      E2E_WORKERS: ${E2E_WORKERS:-2}
+    networks: [edge]
+    entrypoint: ["sh", "-c", "corepack pnpm install --frozen-lockfile >/dev/null && exec corepack pnpm exec playwright test \"$$@\"", "--"]
