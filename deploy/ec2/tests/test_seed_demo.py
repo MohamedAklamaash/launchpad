@@ -20,7 +20,8 @@ SEED = Path(__file__).resolve().parent.parent / "demo" / "seed_demo.py"
 
 MULTI = {"demo_mode": True, "providers": [
     {"id": "aws", "compute": [{"id": "ecs_fargate"}, {"id": "eks"}]},
-    {"id": "gcp", "compute": [{"id": "gke_autopilot"}, {"id": "cloud_run"}]},
+    {"id": "gcp", "compute": [{"id": "gke_autopilot"}, {"id": "cloud_run"}],
+     "databases": [{"engine": "postgres", "instance_classes": ["db-g1-small", "db-custom-2-7680"]}]},
     {"id": "azure", "compute": [{"id": "aks"}, {"id": "container_apps"}]},
 ]}
 LEGACY = {"demo_mode": True, "compute_types": [{"value": "ecs_fargate", "enabled": True},
@@ -167,8 +168,9 @@ check("three infrastructures, one per cloud",
       sorted(i["cloud_provider"] for i in multi.infras.values()) == ["aws", "azure", "gcp"])
 check("compute preference honoured (ecs_fargate, gke_autopilot, container_apps)",
       sorted(i["compute_type"] for i in multi.infras.values()) == ["container_apps", "ecs_fargate", "gke_autopilot"])
-aws_cb = next(cb for cb in multi.callbacks if "account_id" in cb)
-check("AWS callback keeps the legacy shape", set(aws_cb) == {"infra_id", "onboarding_token", "policy_version", "mock", "account_id"})
+aws_cb = next(cb for cb in multi.callbacks if cb.get("provider") == "aws")
+check("AWS callback carries account_id at the top level (unchanged AWS path) and the contract fields",
+      aws_cb["account_id"] == aws_cb["identity"]["account_id"] and aws_cb["provider"] == "aws")
 gcp_cb = next(cb for cb in multi.callbacks if cb.get("provider") == "gcp")
 check("GCP callback has provider + identity (project_id, service_account_email)",
       set(gcp_cb["identity"]) == {"project_id", "service_account_email"})
@@ -177,6 +179,8 @@ check("Azure callback identity (tenant_id, subscription_id, client_id)",
       set(az_cb["identity"]) == {"tenant_id", "subscription_id", "client_id"})
 check("policy version reported from the create response", all(cb["policy_version"] == 9 for cb in multi.callbacks))
 check("three databases", len(multi.dbs) == 3)
+check("a published instance class wins over the seed default",
+      next(d for d in multi.dbs.values() if d["name"] == "features-db")["instance_class"] == "db-g1-small")
 check("four apps, two deploys each", len(multi.apps) == 4 and all(len(d) == 2 for d in multi.deploys.values()))
 check("session printed for the sign-in link", 'DEMO_SESSION {"access_token": "org-access"' in r.stdout)
 
@@ -194,6 +198,17 @@ r4 = run(legacy)
 check("single-cloud build seeds AWS and exits 0", r4.returncode == 0, r4.stdout + r4.stderr)
 check("single-cloud build skips GCP and Azure",
       "skip  gcp" in r4.stdout and "skip  azure" in r4.stdout and len(legacy.infras) == 1)
+
+gated = Fake({"demo_mode": True, "providers": [
+    {"id": "aws", "available": True, "compute": [{"id": "ecs_fargate", "enabled": False}, {"id": "eks", "enabled": True}]},
+    {"id": "gcp", "available": False, "compute": [{"id": "gke_autopilot", "enabled": True}]},
+    {"id": "azure", "available": True, "compute": [{"id": "container_apps", "enabled": True}]},
+]})
+r6 = run(gated)
+check("unavailable providers are skipped, disabled compute is not chosen",
+      r6.returncode == 0 and "skip  gcp" in r6.stdout
+      and sorted((i["cloud_provider"], i["compute_type"]) for i in gated.infras.values())
+      == [("aws", "eks"), ("azure", "container_apps")], r6.stdout)
 
 prod = Fake({**LEGACY, "demo_mode": False})
 r5 = run(prod)

@@ -158,23 +158,39 @@ def offered(c):
     """{provider: [compute ids]} this deployment accepts, from /infrastructures/capabilities."""
     caps = c.call("GET", "/infrastructures/capabilities") or {}
     if isinstance(caps.get("providers"), list):
-        return {p["id"]: [x["id"] for x in p.get("compute", [])] for p in caps["providers"]}, caps
+        return {
+            p["id"]: [x["id"] for x in p.get("compute", []) if x.get("enabled", True)]
+            for p in caps["providers"] if p.get("available", True)
+        }, caps
     legacy = [x["value"] for x in caps.get("compute_types", []) if x.get("enabled", True)]
     return {"aws": legacy}, caps
 
 
-def identity_for(provider, org_id):
-    seed = hashlib.sha256(f"{org_id}:{provider}".encode()).hexdigest()
-    if provider == "aws":
-        account = "4" + str(int(seed[:15], 16))[:11].zfill(11)
-        return account, {"account_id": account}
-    if provider == "gcp":
-        project = f"acme-ml-prod-{seed[:6]}"
-        return project, {"project_id": project,
-                         "service_account_email": f"launchpad-deployer@{project}.iam.gserviceaccount.com"}
+def _aws_identity(seed):
+    account = "4" + str(int(seed[:15], 16))[:11].zfill(11)
+    return account, {"account_id": account}
+
+
+def _gcp_identity(seed):
+    project = f"acme-ml-prod-{seed[:6]}"
+    return project, {"project_id": project,
+                     "service_account_email": f"launchpad-deployer@{project}.iam.gserviceaccount.com"}
+
+
+def _azure_identity(seed):
     subscription = str(uuid.UUID(seed[:32]))
     return subscription, {"tenant_id": str(uuid.UUID(seed[32:64])), "subscription_id": subscription,
                           "client_id": str(uuid.UUID(hashlib.md5(seed.encode()).hexdigest()))}
+
+
+# Demo fixtures only: what each provider's onboarding script would report. Returns
+# (code, identity): code is the infrastructure's unique account/project/subscription id.
+IDENTITY_FIXTURES = {"aws": _aws_identity, "gcp": _gcp_identity, "azure": _azure_identity}
+
+
+def identity_for(provider, org_id):
+    seed = hashlib.sha256(f"{org_id}:{provider}".encode()).hexdigest()
+    return IDENTITY_FIXTURES[provider](seed)
 
 
 def find_infra(c, name):
@@ -182,12 +198,11 @@ def find_infra(c, name):
 
 
 def connect(c, infra, plan, code, identity):
-    body = {"infra_id": infra["id"], "onboarding_token": infra["onboarding_token"],
+    # One callback shape for every provider (the contract's provider + identity); the identity
+    # fields are also sent at the top level, which is where the AWS callback reads account_id.
+    body = {**identity, "infra_id": infra["id"], "onboarding_token": infra["onboarding_token"],
+            "provider": plan["provider"], "identity": identity,
             "policy_version": infra.get("current_policy_version"), "mock": True}
-    if plan["provider"] == "aws":
-        body["account_id"] = code
-    else:
-        body.update({"provider": plan["provider"], "identity": identity})
     c.call("POST", "/infrastructures/onboarding/callback", body, auth=False)
 
 
@@ -218,13 +233,23 @@ def ensure_infra(c, plan, org_id, compute):
     code, identity = identity_for(plan["provider"], org_id)
     body = {"name": plan["name"], "cloud_provider": plan["provider"], "compute_type": compute,
             "region": plan["region"], "max_cpu": 8, "max_memory": 16, "code": code}
-    if plan["provider"] == "aws":
-        body["metadata"] = {"aws_region": plan["region"]}
     created = c.call("POST", "/infrastructures/", body)
     log(f"ok    {plan['name']}: created ({plan['provider']}, {compute}, {plan['region']})")
     connect(c, created, plan, code, identity)
     log(f"ok    {plan['name']}: connected (simulated {plan['provider']} onboarding script)")
     return created
+
+
+def database_spec(caps, provider, spec):
+    """Prefer the instance class the deployment publishes for this provider/engine."""
+    for p in caps.get("providers") or []:
+        if p.get("id") != provider:
+            continue
+        for db in p.get("databases", []):
+            classes = db.get("instance_classes") if db.get("engine") == spec["engine"] else None
+            if classes:
+                return {**spec, "instance_class": classes[0]}
+    return spec
 
 
 def ensure_database(c, infra_id, infra_name, spec):
@@ -310,6 +335,7 @@ def main():
         if step(f"{plan['name']} provisioning", lambda i=infra, p=plan: wait_active(c, i["id"], p["name"])) is None:
             continue
         for spec in plan["databases"]:
+            spec = database_spec(caps, plan["provider"], spec)
             step(f"{plan['name']}/{spec['name']}", lambda i=infra, p=plan, s=spec: ensure_database(c, i["id"], p["name"], s))
         for spec in plan["apps"]:
             step(f"{plan['name']}/{spec['name']}", lambda i=infra, p=plan, s=spec: ensure_app(c, i["id"], p["name"], s))
