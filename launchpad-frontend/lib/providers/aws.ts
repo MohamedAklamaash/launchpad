@@ -3,7 +3,7 @@ import type { ProviderAdapter } from './types';
 export const aws: ProviderAdapter = {
   id: 'aws',
   label: 'AWS',
-  blurb: 'One IAM role in your account. ECS Fargate or EKS.',
+  blurb: 'One IAM role in your account. ECS Fargate, EKS or an EC2 Docker host.',
   accountNoun: 'AWS account',
   idLabel: 'AWS account ID',
   idHint: '12 digits',

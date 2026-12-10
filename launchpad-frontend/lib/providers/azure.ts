@@ -6,7 +6,7 @@ const ID_VAR = 'LAUNCHPAD_AZURE_SUBSCRIPTION_ID';
 export const azure: ProviderAdapter = {
   id: 'azure',
   label: 'Azure',
-  blurb: 'A service principal scoped to one resource group. Container Apps or AKS.',
+  blurb: 'A service principal scoped to one resource group. Container Apps, AKS or an Azure VM.',
   accountNoun: 'Azure subscription',
   idLabel: 'Subscription ID',
   idHint: 'a GUID',

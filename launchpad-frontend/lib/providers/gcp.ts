@@ -6,7 +6,7 @@ const ID_VAR = 'LAUNCHPAD_GCP_PROJECT_ID';
 export const gcp: ProviderAdapter = {
   id: 'gcp',
   label: 'Google Cloud',
-  blurb: 'A service account with project-wide roles in your project. Cloud Run or GKE Autopilot.',
+  blurb: 'A service account with project-wide roles in your project. Cloud Run, GKE Autopilot or a Compute Engine VM.',
   accountNoun: 'GCP project',
   idLabel: 'Project ID',
   idHint: '6 to 30 characters',
