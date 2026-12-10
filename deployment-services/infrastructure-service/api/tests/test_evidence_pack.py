@@ -23,9 +23,7 @@ from api.services.evidence_pack import (
 from api.services.terraform_worker import TerraformWorker
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-EXPECTED_NEVER_INSTANTIATED = {
-    "security", "secrets", "cloud_optimizer", "ec2_docker", "vm_network", "vm_identity", "vm_registry",
-}
+EXPECTED_NEVER_INSTANTIATED = {"security", "secrets", "cloud_optimizer"}
 
 _RENDERED_MODULE_RE = re.compile(r'module\s+"(\w+)"\s*\{')
 
@@ -437,3 +435,11 @@ def test_budget_returns_429_once_exhausted(factory, make_infra, monkeypatch):
 
     assert resp.status_code == 429
     assert resp["Retry-After"] == "42"
+
+
+def test_ec2_compute_reports_the_vm_layout_modules():
+    from api.services.evidence_pack import _compute_type_modules, instantiated_terraform_modules
+
+    assert _compute_type_modules("ec2") == {"vm_network", "vm_identity", "vm_registry", "ec2_docker"}
+    assert {"vm_network", "vm_identity", "vm_registry", "ec2_docker"} <= instantiated_terraform_modules()
+    assert "ec2_docker" not in _compute_type_modules("ecs_fargate")
