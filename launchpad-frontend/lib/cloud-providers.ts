@@ -14,10 +14,10 @@ export interface ProviderCompute {
   enabled: boolean;
 }
 
-export const COMPUTE_KINDS: Record<ComputeKind, { label: string; order: number }> = {
-  containers: { label: 'Containers', order: 0 },
-  kubernetes: { label: 'Kubernetes', order: 1 },
-  vm: { label: 'Docker host (VM)', order: 2 },
+export const COMPUTE_KINDS: Record<ComputeKind, { label: string; noun: string; order: number }> = {
+  containers: { label: 'Containers', noun: 'Serverless containers', order: 0 },
+  kubernetes: { label: 'Kubernetes', noun: 'Kubernetes cluster', order: 1 },
+  vm: { label: 'Docker host (VM)', noun: 'One VM running Docker', order: 2 },
 };
 
 function isComputeKind(value: unknown): value is ComputeKind {

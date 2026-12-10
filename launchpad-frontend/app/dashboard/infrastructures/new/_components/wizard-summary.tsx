@@ -1,8 +1,8 @@
 import { PreviewChip, ProviderMark } from '@/components/provider-mark';
 import { adapterFor, COMPUTE_REGISTRY } from '@/lib/providers';
+import { COMPUTE_KINDS } from '@/lib/cloud-providers';
 import type { CloudProvider, ComputeType } from '@/types/infrastructure';
 
-const KIND_LABEL = { containers: 'Serverless containers', kubernetes: 'Kubernetes cluster' } as const;
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -56,7 +56,7 @@ export function WizardSummary({
             {compute ? (
               <>
                 {compute.label}
-                <span className="block text-xs text-muted-foreground">{KIND_LABEL[compute.kind]}</span>
+                <span className="block text-xs text-muted-foreground">{COMPUTE_KINDS[compute.kind].noun}</span>
               </>
             ) : (
               <Unset />
