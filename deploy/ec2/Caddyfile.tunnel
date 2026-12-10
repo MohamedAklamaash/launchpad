@@ -21,8 +21,9 @@
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
+		-X-Powered-By
 	}
 
 	log {
@@ -60,6 +61,11 @@
 	# cloudflared as the last hop and every user would share one rate-limit bucket. Replace the
 	# header with the resolved client IP; RATE_LIMIT_TRUSTED_PROXY_HOPS stays 1.
 	handle /api/* {
+		# Django rejects bodies over 2.5 MiB (DATA_UPLOAD_MAX_MEMORY_SIZE), and webhook requests skip
+		# the gateway rate limit, so do not buffer more than that for them.
+		request_body /api/webhooks/* {
+			max_size 3MB
+		}
 		request_body {
 			max_size 10MB
 		}
