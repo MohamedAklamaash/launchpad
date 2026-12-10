@@ -26,7 +26,7 @@ export default function Concepts() {
           Your apps run in your own cloud account, not in Launchpad’s. Your cloud provider bills you directly, and the resources stay yours if you stop using
           Launchpad. Launchpad reaches into your account through one identity that you create with the onboarding script: on AWS the IAM
           role <C>LaunchpadDeploymentRole</C>, on Google Cloud a service account, on Azure a service principal scoped to one resource group.
-          Google Cloud and Azure are in Preview.
+          Google Cloud and Azure are in Preview, and on Google Cloud Launchpad holds no credential yet.
         </p>
         <Table caption="What runs where" head={['Where', 'What']} rows={WHERE} />
         <p>
@@ -40,7 +40,7 @@ export default function Concepts() {
         <p>
           An <strong className="text-foreground">infrastructure</strong> is one cloud account (an AWS account, GCP project or Azure subscription) in one region, with a compute target (serverless containers
           or a Kubernetes cluster) and CPU and memory ceilings. The <strong className="text-foreground">environment</strong> is what Launchpad provisions for it:
-          the network, load balancer or ingress, cluster and registry. Each infrastructure has exactly one environment, and Launchpad’s emails use the word
+          the network, load balancer or ingress, cluster and registry (simulated on Google Cloud and Azure). Each infrastructure has exactly one environment, and Launchpad’s emails use the word
           environment for it, as in “Your environment is live”.
         </p>
         <p>

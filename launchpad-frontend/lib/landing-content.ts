@@ -36,7 +36,7 @@ export const ONBOARDING_COMMAND = [
 
 export const STEPS = [
   { title: 'Connect', body: 'Run one script in your cloud account. On AWS it creates one IAM role; on Google Cloud a service account; on Azure a service principal scoped to one resource group.' },
-  { title: 'Provision', body: 'Launchpad builds the network, load balancer and cluster in your account with Terraform.' },
+  { title: 'Provision', body: 'Launchpad builds the network, load balancer and cluster in your account with Terraform. On Google Cloud and Azure (Preview) this is simulated for now.' },
   { title: 'Push', body: 'Push to GitHub. Launchpad builds the image and deploys it into your account.' },
 ] as const;
 
@@ -147,7 +147,7 @@ export const FIT = {
   notYet: [
     'You need a SOC 2 or ISO attestation.',
     'You need SSO, SAML or SCIM.',
-    'You need Google Cloud or Azure in production today: both are in Preview.',
+    'You need Google Cloud or Azure today: both are in Preview, simulated on demo deployments only, and cannot be connected anywhere else yet.',
     'Your app has no Dockerfile and you rely on buildpacks.',
     'You need highly available managed databases.',
     'You need a status page or an SLA.',
@@ -191,7 +191,7 @@ export const FAQ = [
   },
   {
     q: 'What happens if Launchpad goes down?',
-    a: 'Your apps keep running; they are ordinary ECS services in your account. Deploys, rollbacks and the dashboard stop until Launchpad is back.',
+    a: 'Your apps keep running; on AWS they are ordinary ECS services in your account. Deploys, rollbacks and the dashboard stop until Launchpad is back.',
   },
   {
     q: 'Who pays the cloud bill?',

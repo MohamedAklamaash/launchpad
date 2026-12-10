@@ -6,7 +6,7 @@ const ID_VAR = 'LAUNCHPAD_GCP_PROJECT_ID';
 export const gcp: ProviderAdapter = {
   id: 'gcp',
   label: 'Google Cloud',
-  blurb: 'A scoped service account in your project. Cloud Run or GKE Autopilot.',
+  blurb: 'A service account with project-wide roles in your project. Cloud Run or GKE Autopilot.',
   accountNoun: 'GCP project',
   idLabel: 'Project ID',
   idHint: '6 to 30 characters',
@@ -46,7 +46,7 @@ export const gcp: ProviderAdapter = {
   },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md#disconnect',
-  connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
+  connectedHint: 'Simulated provisioning has started (Preview). The infrastructure page shows live progress.',
   shortLabel: 'GCP',
   mark: { fill: '#1a73e8', ink: '#ffffff' },
   compute: {
@@ -70,7 +70,7 @@ export const gcp: ProviderAdapter = {
       refresh: {
         label: 'Refresh roles script',
         description:
-          'Re-applies the latest role grants to the Launchpad service account in your GCP project. Re-run this if deployments fail with a permission error.',
+          'Re-applies the latest role grants to the Launchpad service account in your GCP project.',
       },
     },
     bootstrapEnv: (infra, token, cb) =>

@@ -48,7 +48,7 @@ export default function Quickstart() {
         <Steps>
           <li>
             <strong className="text-foreground">Provider</strong>: AWS, Google Cloud or Azure. Google Cloud and Azure are in Preview: their scripts are
-            tested with stubbed cloud tools and provisioning is simulated, so use AWS for anything real.
+            tested with stubbed cloud tools and provisioning is simulated, so use AWS for anything real. Outside demo deployments they show as not available.
           </li>
           <li><strong className="text-foreground">Account</strong>: a name, such as production or staging, and the 12-digit AWS account ID, GCP project ID or Azure subscription ID.</li>
           <li>
