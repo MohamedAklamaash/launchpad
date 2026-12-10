@@ -47,7 +47,8 @@ Environment variables (the dashboard's command sets the first five for you):
   LAUNCHPAD_REGISTRY              Registry path your images are pushed to and pulled from,
                                   e.g. ghcr.io/acme/launchpad. Needed before your first deploy.
   LAUNCHPAD_REGISTRY_USERNAME     Registry user with push and pull access.
-  LAUNCHPAD_REGISTRY_PASSWORD     Its password or access token (stored encrypted by Launchpad).
+  LAUNCHPAD_REGISTRY_PASSWORD     Its password or access token (stored encrypted by Launchpad). If it is
+                                  not set, the script asks for it on the terminal without echoing it.
   LAUNCHPAD_DRY_RUN=1             Same as --dry-run.
   LAUNCHPAD_MOCK=1                Same as --mock.
 
@@ -122,8 +123,16 @@ REGISTRY="${LAUNCHPAD_REGISTRY:-}"
 if [ -n "$REGISTRY" ]; then
   [[ "$REGISTRY" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+$ ]] \
     || _fail "LAUNCHPAD_REGISTRY must look like registry.example.com/org/path (got '$REGISTRY')."
-  [ -n "${LAUNCHPAD_REGISTRY_USERNAME:-}" ] && [ -n "${LAUNCHPAD_REGISTRY_PASSWORD:-}" ] \
-    || _fail "LAUNCHPAD_REGISTRY needs LAUNCHPAD_REGISTRY_USERNAME and LAUNCHPAD_REGISTRY_PASSWORD (push and pull access)."
+  [ -n "${LAUNCHPAD_REGISTRY_USERNAME:-}" ] \
+    || _fail "LAUNCHPAD_REGISTRY needs LAUNCHPAD_REGISTRY_USERNAME and a password (push and pull access)."
+  if [ -z "${LAUNCHPAD_REGISTRY_PASSWORD:-}" ] && [ "$MOCK_MODE" != "1" ] && { exec 3</dev/tty; } 2>/dev/null; then
+    printf 'Password or token for %s on %s (not shown): ' "$LAUNCHPAD_REGISTRY_USERNAME" "${REGISTRY%%/*}" > /dev/tty
+    IFS= read -rs LAUNCHPAD_REGISTRY_PASSWORD <&3 || true
+    exec 3<&-
+    echo > /dev/tty
+  fi
+  [ -n "${LAUNCHPAD_REGISTRY_PASSWORD:-}" ] \
+    || _fail "LAUNCHPAD_REGISTRY needs LAUNCHPAD_REGISTRY_USERNAME and a password: set LAUNCHPAD_REGISTRY_PASSWORD or run the command in an interactive terminal."
 fi
 
 _callback_url_ok() {

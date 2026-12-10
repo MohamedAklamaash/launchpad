@@ -138,7 +138,8 @@ b false|No default IngressClass" \
              "LAUNCHPAD_NAMESPACE=kube-system|namespace of its own" \
              "LAUNCHPAD_NAMESPACE=Bad_NS|must be a DNS label" \
              "FAKE_KUBECTL_SERVER=http://k8s.acme.example|must be https" \
-             "LAUNCHPAD_REGISTRY_PASSWORD=|needs LAUNCHPAD_REGISTRY_USERNAME" \
+             "LAUNCHPAD_REGISTRY_PASSWORD=|set LAUNCHPAD_REGISTRY_PASSWORD or run the command in an interactive terminal" \
+             "LAUNCHPAD_REGISTRY_USERNAME=|needs LAUNCHPAD_REGISTRY_USERNAME" \
              "LAUNCHPAD_CLUSTER_ID=|LAUNCHPAD_CLUSTER_ID is missing" \
              "LAUNCHPAD_CALLBACK_URL=http://evil.example/cb|must be https" \
              "LAUNCHPAD_COMPUTE_TYPE=eks|must be byo_k8s"; do

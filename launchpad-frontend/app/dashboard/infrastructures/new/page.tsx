@@ -50,7 +50,8 @@ export default function NewInfrastructurePage() {
     [legacyRegions, provider, fallbackRegions],
   );
   const regionDropdown = useRegionDropdown(regions);
-  const steps = wizardSteps(formData.cloud_provider);
+  const hasRegions = legacyRegions || regions.length > 0;
+  const steps = wizardSteps(formData.cloud_provider, hasRegions);
 
   const set = (k: string, v: string | number) => setFormData((p) => ({ ...p, [k]: v }));
 
@@ -74,9 +75,10 @@ export default function NewInfrastructurePage() {
     compute: enabledCompute.includes(formData.compute_type),
     cpu: formData.max_cpu > 0,
     memory: formData.max_memory > 0,
-    region: formData.region.length > 0,
+    region: !hasRegions || formData.region.length > 0,
   };
-  const stepValid = [checks.provider, checks.name && checks.code, checks.compute && checks.cpu && checks.memory, checks.region];
+  const stepValid = [checks.provider, checks.name && checks.code, checks.compute && checks.cpu && checks.memory, checks.region]
+    .slice(0, steps.length);
   const firstInvalid = stepValid.findIndex((v) => !v);
   const gate = firstInvalid === -1 ? steps.length - 1 : firstInvalid;
   const allReady = Object.values(checks).every(Boolean);
@@ -100,7 +102,7 @@ export default function NewInfrastructurePage() {
         cloud_provider: formData.cloud_provider,
         code,
         compute_type: formData.compute_type,
-        region: formData.region,
+        ...(hasRegions ? { region: formData.region } : {}),
         max_cpu: formData.max_cpu,
         max_memory: formData.max_memory,
         ...meta.createExtras(formData.region),
@@ -136,7 +138,7 @@ export default function NewInfrastructurePage() {
           description="Connect a cloud account. Launchpad provisions the network, registry and compute inside it."
         />
 
-        <Stepper current={step} gate={gate} onSelect={go} />
+        <Stepper titles={steps.map((s) => s.title)} current={step} gate={gate} onSelect={go} />
 
         <form onSubmit={onSubmit} className="space-y-6">
           <div key={step} className="reveal space-y-4 rounded-lg border border-border bg-card p-5">

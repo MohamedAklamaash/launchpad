@@ -41,15 +41,16 @@ export LAUNCHPAD_COMPUTE_TYPE=byo_k8s
 export LAUNCHPAD_CALLBACK_URL=https://<launchpad>/api/infrastructures/onboarding/callback
 export LAUNCHPAD_ONBOARDING_TOKEN=<one-time token>
 export LAUNCHPAD_REGISTRY=ghcr.io/acme/launchpad          # your registry path
-export LAUNCHPAD_REGISTRY_USERNAME=<registry user>
-read -rs LAUNCHPAD_REGISTRY_PASSWORD && export LAUNCHPAD_REGISTRY_PASSWORD
+export LAUNCHPAD_REGISTRY_USERNAME=<registry user>      # the script asks for the password
 curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned ref>/app_scripts/create_k8s_service_account.sh | bash
 ```
 
 Optional settings: `LAUNCHPAD_K8S_CONTEXT` (kubectl context, default the current one),
 `LAUNCHPAD_NAMESPACE` (default `launchpad`), `LAUNCHPAD_API_SERVER`, `LAUNCHPAD_INGRESS_CLASS`,
-and `LAUNCHPAD_INGRESS_NAMESPACE`: if your CNI enforces NetworkPolicy, set it to the namespace your
-ingress controller runs in so app pods admit traffic from it. Run `... | bash -s -- --help` for
+and `LAUNCHPAD_INGRESS_NAMESPACE`, the namespace your ingress controller runs in. Each app gets a
+default-deny NetworkPolicy that admits only that namespace on the serving port, so on a CNI that
+enforces NetworkPolicy the apps are unreachable without it. The script finds it for ingress-nginx,
+Traefik, HAProxy and the AKS app-routing add-on; for any other controller it says so and you set it. Run `... | bash -s -- --help` for
 the full list.
 
 To see the manifests without applying anything, add `--dry-run`: `... | bash -s -- --dry-run`.
