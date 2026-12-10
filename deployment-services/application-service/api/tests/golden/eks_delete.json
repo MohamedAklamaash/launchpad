@@ -1,0 +1,94 @@
+{
+  "calls": [
+    [
+      "aws",
+      "eks",
+      "describe_cluster",
+      {
+        "name": "lp-golden"
+      }
+    ],
+    [
+      "aws",
+      "sts",
+      "assume_role",
+      {
+        "DurationSeconds": 3600,
+        "RoleArn": "arn:aws:iam::210987654321:role/lp-golden-deploy",
+        "RoleSessionName": "launchpad-deploy-lp-golden"
+      }
+    ],
+    [
+      "k8s-config",
+      "https://GOLDEN.gr7.us-west-2.eks.amazonaws.com",
+      {
+        "authorization": "Bearer"
+      },
+      true,
+      true,
+      "-----BEGIN CERTIFICATE-----\ngolden\n-----END CERTIFICATE-----\n"
+    ],
+    [
+      "k8s",
+      "NetworkingV1Api",
+      "delete_namespaced_ingress",
+      [
+        "golden-app-host",
+        "app-golden-app"
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "NetworkingV1Api",
+      "delete_namespaced_ingress",
+      [
+        "golden-app",
+        "app-golden-app"
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "CoreV1Api",
+      "delete_namespaced_service",
+      [
+        "golden-app",
+        "app-golden-app"
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "AppsV1Api",
+      "delete_namespaced_deployment",
+      [
+        "golden-app",
+        "app-golden-app"
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "CoreV1Api",
+      "delete_namespaced_config_map",
+      [
+        "golden-app-nginx",
+        "app-golden-app"
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "CoreV1Api",
+      "delete_namespace",
+      [
+        "app-golden-app"
+      ],
+      {}
+    ],
+    [
+      "k8s-close"
+    ]
+  ]
+}
