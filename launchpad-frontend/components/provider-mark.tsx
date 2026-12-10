@@ -7,6 +7,7 @@ export function ProviderMark({ provider, size = 24, className }: { provider: Clo
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className={cn('shrink-0', className)}>
       <rect width="24" height="24" rx="5" fill={m.fill} />
+      <rect x="0.5" y="0.5" width="23" height="23" rx="4.5" fill="none" stroke="var(--hairline-strong)" />
       <text
         x="12"
         y="12.5"

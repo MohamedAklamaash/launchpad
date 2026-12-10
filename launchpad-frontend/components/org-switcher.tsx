@@ -64,7 +64,6 @@ export function OrgSwitcher({ className }: { className?: string }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label={active ? `Switch organization, current: ${active.name}` : 'Switch organization'}
           className={cn(
             'flex h-9 max-w-[220px] items-center gap-2 rounded-md px-1.5 text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 sm:max-w-[260px]',
             className,
@@ -76,7 +75,10 @@ export function OrgSwitcher({ className }: { className?: string }) {
           >
             {(active?.name ?? '?').trim().charAt(0).toUpperCase()}
           </span>
-          <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+          <span className="min-w-0 flex-1 truncate text-left">
+            <span className="sr-only">{active ? "Switch organization, current: " : "Switch organization: "}</span>
+            {label}
+          </span>
           <ChevronsUpDown className="size-3.5 shrink-0 text-faint" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-[260px]">
