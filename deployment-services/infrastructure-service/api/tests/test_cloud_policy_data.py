@@ -1,0 +1,78 @@
+import json
+import shutil
+
+import pytest
+from api.cloud_providers import cloud_policy_generate
+from api.cloud_providers.azure import policy_data as azure
+from api.cloud_providers.gcp import policy_data as gcp
+
+
+@pytest.mark.parametrize("data", [gcp, azure])
+def test_every_compute_type_requires_the_current_version(data):
+    for compute_type in data.COMPUTE_TYPES:
+        assert data.required_version_for(compute_type) == data.current_version()
+
+
+@pytest.mark.parametrize("data,bad", [(gcp, "eks"), (azure, "ecs_fargate")])
+def test_unknown_compute_type_is_refused(data, bad):
+    with pytest.raises(ValueError):
+        data.required_version_for(bad)
+
+
+def test_committed_policies_pass_the_gate():
+    assert cloud_policy_generate.run(write=False) == 0
+
+
+def test_gcp_deployer_cannot_grant_itself_more_or_impersonate_other_accounts():
+    for compute_type in gcp.COMPUTE_TYPES:
+        roles = gcp.deployer_project_roles(compute_type)
+        assert "roles/iam.serviceAccountUser" not in roles
+        assert not {"roles/owner", "roles/editor", "roles/resourcemanager.projectIamAdmin",
+                    "roles/iam.securityAdmin", "roles/iam.serviceAccountTokenCreator",
+                    "roles/secretmanager.admin", "roles/secretmanager.secretAccessor"} & set(roles)
+    assert gcp.deployer_roles_on_runtime_sa() == ["roles/iam.serviceAccountUser"]
+
+
+def test_gcp_compute_roles_stay_with_their_compute_type():
+    assert "roles/container.admin" in gcp.deployer_project_roles("gke_autopilot")
+    assert "roles/container.admin" not in gcp.deployer_project_roles("cloud_run")
+    assert "roles/run.admin" in gcp.deployer_project_roles("cloud_run")
+    assert "roles/run.admin" not in gcp.deployer_project_roles("gke_autopilot")
+
+
+def test_azure_role_cannot_assign_roles_or_reach_secrets():
+    for compute_type in azure.COMPUTE_TYPES:
+        actions = azure.actions(compute_type)
+        assert not [a for a in actions if a.startswith(("Microsoft.Authorization", "Microsoft.KeyVault", "*"))]
+        assert not [a for a in actions if a.startswith("Microsoft.Storage")]
+        doc = azure.document(compute_type)
+        assert doc["AssignableScopes"] == [azure.SCOPE_PLACEHOLDER]
+        assert doc["DataActions"] == [] and doc["NotDataActions"] == []
+
+
+def test_azure_compute_actions_stay_with_their_compute_type():
+    assert "Microsoft.ContainerService/managedClusters/*" in azure.actions("aks")
+    assert "Microsoft.ContainerService/managedClusters/*" not in azure.actions("container_apps")
+    assert "Microsoft.App/containerApps/*" in azure.actions("container_apps")
+
+
+@pytest.mark.parametrize("provider,old,new", [
+    ("gcp", "roles/run.admin", "roles/run.developer"),
+    ("azure", "Microsoft.Cache/redis/*", "Microsoft.Cache/*"),
+])
+def test_changing_a_released_grant_without_a_bump_fails(tmp_path, monkeypatch, provider, old, new):
+    fake_root = tmp_path / "cloud_providers"
+    shutil.copytree(cloud_policy_generate.HERE / provider, fake_root / provider)
+    policy = fake_root / provider / "policy.json"
+    policy.write_text(policy.read_text().replace(old, new))
+    monkeypatch.setattr(cloud_policy_generate, "HERE", fake_root)
+    monkeypatch.setattr(cloud_policy_generate, "PROVIDERS", (provider,))
+
+    assert cloud_policy_generate.run(write=False) == 1
+    assert cloud_policy_generate.run(write=True) == 1
+
+    raw = json.loads(policy.read_text())
+    raw["version"] += 1
+    policy.write_text(json.dumps(raw))
+    assert cloud_policy_generate.run(write=True) == 0
+    assert cloud_policy_generate.run(write=False) == 0

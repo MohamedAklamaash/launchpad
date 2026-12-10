@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "version_hashes": {
+    "1": "68e882cbd7198f861fca01b132eaa4c5f5fc37d954dfeeb2f8939e7fe95e854a"
+  },
+  "document_hashes": {
+    "aks": {
+      "1": "f66cbb226827b346d24814e9dde8833851f42565c363b0e52787ac15eb0bbb35"
+    },
+    "container_apps": {
+      "1": "4c8319e6f0ccbd8ac3ddc54d30cd6ef3a4314b7d7dd139b7e597e18b903ca028"
+    }
+  },
+  "notes": [
+    "Custom role that create_azure_service_principal.sh defines and assigns to the Launchpad service principal at the scope of ONE resource group.",
+    "Nothing outside that resource group is reachable. No Microsoft.Authorization/* action: the principal cannot assign roles or widen its own access.",
+    "No Key Vault, no storage data plane, no subscription-level writes.",
+    "Changing any action requires bumping version; generate.py binds each released version to a content hash."
+  ],
+  "role_name_prefix": "Launchpad Deployer",
+  "description": "Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh.",
+  "actions": [
+    {
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/read",
+      "why": "Read the resource group itself."
+    },
+    {
+      "action": "Microsoft.Resources/deployments/*",
+      "why": "Run the ARM deployments that create resources in this resource group."
+    },
+    {
+      "action": "Microsoft.Network/virtualNetworks/*",
+      "why": "Create the virtual network and subnets."
+    },
+    {
+      "action": "Microsoft.Network/networkSecurityGroups/*",
+      "why": "Network security groups for those subnets."
+    },
+    {
+      "action": "Microsoft.Network/publicIPAddresses/*",
+      "why": "The public IP your apps are reached on."
+    },
+    {
+      "action": "Microsoft.Network/privateDnsZones/*",
+      "why": "Private DNS so apps reach databases over private addresses."
+    },
+    {
+      "action": "Microsoft.Network/privateEndpoints/*",
+      "why": "Private endpoints for databases."
+    },
+    {
+      "action": "Microsoft.ContainerRegistry/registries/*",
+      "why": "Private image registry for your apps."
+    },
+    {
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/*",
+      "why": "The managed identity your apps run as."
+    },
+    {
+      "action": "Microsoft.OperationalInsights/workspaces/*",
+      "why": "Log Analytics workspace for runtime logs."
+    },
+    {
+      "action": "Microsoft.Insights/diagnosticSettings/*",
+      "why": "Send resource logs to that workspace."
+    },
+    {
+      "action": "Microsoft.Insights/metrics/read",
+      "why": "Read your apps' metrics. Read only."
+    },
+    {
+      "action": "Microsoft.Insights/metricDefinitions/read",
+      "why": "List the metrics available. Read only."
+    },
+    {
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/*",
+      "why": "Azure Database for PostgreSQL servers you add."
+    },
+    {
+      "action": "Microsoft.DBforMySQL/flexibleServers/*",
+      "why": "Azure Database for MySQL servers you add."
+    },
+    {
+      "action": "Microsoft.Cache/redis/*",
+      "why": "Azure Cache for Redis instances you add."
+    },
+    {
+      "action": "Microsoft.CostManagement/*/read",
+      "why": "Show this resource group's cost in the dashboard. Read only."
+    }
+  ],
+  "compute_type_actions": {
+    "aks": [
+      {
+        "action": "Microsoft.ContainerService/managedClusters/*",
+        "why": "Create the AKS cluster and deploy your apps into it."
+      }
+    ],
+    "container_apps": [
+      {
+        "action": "Microsoft.App/managedEnvironments/*",
+        "why": "The Container Apps environment."
+      },
+      {
+        "action": "Microsoft.App/containerApps/*",
+        "why": "Create and update the container apps that run your apps."
+      }
+    ]
+  }
+}
