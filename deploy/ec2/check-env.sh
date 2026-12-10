@@ -12,8 +12,13 @@ bad() { echo "FAIL: $*" >&2; fail=1; }
 
 val() { grep -E "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2-; }
 
+# Edge mode decides whether cloudflared.env is required (see lib.sh).
+edge="${EDGE_MODE:-$(grep -E '^EDGE_MODE=' "$dir/../.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)}"
+edge="${edge:-direct}"
+
 for tpl in "$here"/env/*.env.example; do
     name="$(basename "$tpl" .example)"
+    [ "$name" = cloudflared.env ] && [ "$edge" != tunnel ] && continue
     real="$dir/$name"
     [ -f "$real" ] || { bad "$name missing"; continue; }
     while IFS= read -r line; do
@@ -97,5 +102,17 @@ for f in gateway.env application.env infrastructure.env payment.env; do
     d="$(val "$dir/$f" DEBUG)"; [ "${d,,}" = "false" ] || bad "$f DEBUG must be False"
 done
 
-[ "$fail" = 0 ] && echo "env OK"
+# A connector token is base64 JSON {"a": account, "t": tunnel id, "s": secret}. Checked without
+# ever printing it.
+if [ "$edge" = tunnel ]; then
+    val "$dir/cloudflared.env" TUNNEL_TOKEN | python3 -c '
+import base64, json, sys
+try:
+    tok = json.loads(base64.b64decode(sys.stdin.read().strip() + "=="))
+    sys.exit(0 if all(tok.get(k) for k in ("a", "t", "s")) else 1)
+except Exception:
+    sys.exit(1)' || bad "cloudflared.env TUNNEL_TOKEN is not a Cloudflare tunnel connector token"
+fi
+
+[ "$fail" = 0 ] && echo "env OK ($edge mode)"
 exit "$fail"

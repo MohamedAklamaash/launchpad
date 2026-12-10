@@ -10,7 +10,8 @@ tell the assistant to go ahead; nothing in this repo does them automatically.
 
 | Piece | Where |
 |---|---|
-| Caddy (TLS, routing) | the only container with published ports (80/443) |
+| Caddy (TLS, routing) | the only container with published ports (80/443); in tunnel mode, none |
+| cloudflared | tunnel mode only: outbound connection to Cloudflare, `edge` network, fixed address |
 | frontend, gateway | `edge` network (Caddy can reach only these) |
 | everything else | `internal` network, no published ports |
 | platform AWS keys | `application.env` and `infrastructure.env` only |
@@ -51,12 +52,15 @@ limit 1 so containers cannot reach instance metadata either.
 
 ```bash
 sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 age chrony awscli
-sudo cp deploy/ec2/daemon.json /etc/docker/daemon.json && sudo systemctl restart docker
 sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 sudo install -d -m 755 /opt/launchpad/env /opt/launchpad/releases /var/backups/launchpad
-sudo rsync -a deploy/ec2/ /opt/launchpad/   # compose, Caddyfile, init/, *.sh, *.example
+sudo rsync -a deploy/ec2/ /opt/launchpad/   # compose, Caddyfiles, init/, *.sh, *.example
 ```
+
+Log rotation (json-file, 20 MB x 5 per container) is set per service in the compose files, so
+the Docker daemon config is never touched; on a host shared with other projects, do not edit
+`/etc/docker/daemon.json` or restart Docker (it bounces every container on the box).
 
 Create `/opt/launchpad/.env` from `.env.example` (leave `TAG` as a placeholder; `deploy.sh`
 sets it), then for each `env/*.env.example` create `env/<name>.env`, chmod 600, root-owned.
@@ -76,7 +80,8 @@ passwords, the platform keys, the DNS writer keys.
 `BACKUP_S3_URI=s3://<bucket with Object Lock>/launchpad` with a **write-only** credential.
 Cron (root): `0 3 * * * /opt/launchpad/backup.sh >> /var/log/launchpad-backup.log 2>&1`.
 
-Run `./check-env.sh` until it prints `env OK`.
+Easiest: `python3 gen-env.py` (in `/opt/launchpad`) generates every secret consistently and lists
+what you still have to supply. Run `./check-env.sh` until it prints `env OK`.
 
 ## 4. First release
 
@@ -94,6 +99,52 @@ Docker does not rewrite an existing network.
 Caddy's first certificate needs the A record to resolve to the Elastic IP and ports 80/443
 to be open. **Never `docker compose down -v`**: it deletes `caddy_data` (Let's Encrypt allows
 5 duplicate certificates per week) and every database volume.
+
+## 4b. Tunnel mode (Cloudflare Tunnel instead of open ports)
+
+`EDGE_MODE=tunnel` in `/opt/launchpad/.env` adds `docker-compose.tunnel.yml` (`lib.sh` sets
+`COMPOSE_FILE`, so `deploy.sh`, `backup.sh`, `smoke.sh` and `docker compose ...` run from
+`/opt/launchpad` all pick it up). Differences from direct mode:
+
+| | direct | tunnel |
+|---|---|---|
+| Host ports | 80/443 open to the world | none (Caddy publishes nothing) |
+| TLS | Caddy, Let's Encrypt (ACME needs 80/443 and the A record) | Cloudflare edge; Caddy serves plain `:80` (`Caddyfile.tunnel`) |
+| DNS | `A launchpad1 -> Elastic IP`, grey cloud | proxied CNAME to the tunnel, created by Cloudflare |
+| Security Group | 80/443 from anywhere | inbound: SSH only (or nothing, with SSM) |
+| Client IP | Caddy's peer | `CF-Connecting-IP`, trusted only from cloudflared's fixed address |
+
+Setup (APPROVAL, Cloudflare account):
+
+1. Zero Trust > Networks > Tunnels > *Create a tunnel* > Cloudflared, name `launchpad`.
+2. Copy the token from the Docker install command (the value after `--token`). Do not run
+   that command. On the host, root only:
+   `umask 077; printf 'TUNNEL_TOKEN=%s\n' '<token>' > /opt/launchpad/env/cloudflared.env`
+   (or read it from a root-only file instead of pasting it into the shell history).
+3. Public Hostname: `launchpad1.aklamaash.me`, service **HTTP**, URL **`caddy:80`** (resolved
+   inside the cloudflared container on the compose `edge` network). Remove any old grey-cloud
+   `A launchpad1` record first; Cloudflare creates the proxied CNAME.
+4. Recommended: SSL/TLS > Edge Certificates > *Always Use HTTPS* on (Caddy also redirects
+   `X-Forwarded-Proto: http` from cloudflared), and check that WAF / Bot Fight Mode does not
+   challenge `POST /api/applications/webhooks/*` (GitHub cannot solve a challenge).
+5. `EDGE_MODE=tunnel` in `.env`, then `deploy.sh <sha>`. `check-env.sh` refuses to deploy
+   until the token is a real connector token; `smoke.sh` checks the connector is ready, that
+   nothing publishes a port, and that rate limiting keys on the real client IP.
+
+URLs do not change: the dashboard, API and OAuth callback stay
+`https://launchpad1.aklamaash.me` and `https://launchpad1.aklamaash.me/api/user/callback`.
+Switching an existing host between modes: `docker compose down` (no `-v`), change
+`EDGE_MODE`, `deploy.sh <sha>`.
+
+Client IP chain: client -> Cloudflare (sets `CF-Connecting-IP`) -> cloudflared
+(`CLOUDFLARED_IP`, default 172.30.0.3) -> Caddy -> gateway. Caddy trusts forwarded headers only
+from cloudflared, resolves the client from `CF-Connecting-IP`, and *replaces*
+`X-Forwarded-For` with it before proxying (left alone, Caddy appends cloudflared's address and
+every user lands in one rate-limit bucket). The gateway keeps `RATE_LIMIT_TRUSTED_PROXY_HOPS=1`
+and `FORWARDED_ALLOW_IPS=<CADDY_IP>`.
+
+Cloudflare closes a proxied response that sends nothing for 100 s (error 524), so log streams
+need a heartbeat more often than that.
 
 ## 5. Checks `smoke.sh` cannot do (do them once, then after risky changes)
 
@@ -139,4 +190,4 @@ user is created on first init only; rotate it with `ALTER USER`. The Mongo user 
   the RBAC audit); `JWT_EXPIRES_IN=7d` bounds the exposure.
 - Redis and Postgres/MySQL/Mongo credentials are per service, but all containers share the
   `internal` network.
-- No log shipping: `docker compose logs`, with rotation on disk.
+- No log shipping: `docker compose logs`, with rotation on disk (set per service in the compose file).

@@ -1,0 +1,80 @@
+# Tunnel edge mode (EDGE_MODE=tunnel): Cloudflare terminates TLS and cloudflared, the only
+# trusted proxy, forwards plain HTTP to :80. Handlers, headers and log redaction mirror
+# ./Caddyfile; keep the two in step.
+#
+# Client IP: Caddy trusts CF-Connecting-IP / X-Forwarded-For / X-Forwarded-Proto ONLY when the
+# TCP peer is cloudflared's fixed address. Any other peer on the edge network gets its own
+# address as the client IP and its forwarded headers are replaced.
+{
+	auto_https off
+	admin 127.0.0.1:2019
+	servers {
+		trusted_proxies static {$CLOUDFLARED_IP:172.30.0.3}/32
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+:80 {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace otp REDACTED
+					replace code REDACTED
+					replace state REDACTED
+					replace token REDACTED
+				}
+			}
+		}
+	}
+
+	# Cloudflare can still accept plain http unless "Always Use HTTPS" is on; send it to https.
+	# Only cloudflared's X-Forwarded-Proto is honoured (see trusted_proxies), so a spoofed value
+	# from another peer can at most redirect that peer.
+	@plainhttp {
+		header X-Forwarded-Proto http
+		remote_ip {$CLOUDFLARED_IP:172.30.0.3}/32
+	}
+	redir @plainhttp https://{host}{uri} 308
+
+	handle /api/health {
+		rewrite * /health
+		reverse_proxy gateway:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	# Caddy appends the peer (cloudflared) to a trusted X-Forwarded-For, so the gateway would see
+	# cloudflared as the last hop and every user would share one rate-limit bucket. Replace the
+	# header with the resolved client IP; RATE_LIMIT_TRUSTED_PROXY_HOPS stays 1.
+	handle /api/* {
+		request_body {
+			max_size 10MB
+		}
+		reverse_proxy gateway:8000 {
+			header_up X-Forwarded-For {client_ip}
+			flush_interval -1
+			lb_try_duration 5s
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy frontend:3000 {
+			header_up X-Forwarded-For {client_ip}
+			lb_try_duration 5s
+		}
+	}
+}

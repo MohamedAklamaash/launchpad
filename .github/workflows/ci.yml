@@ -187,33 +187,46 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Compose renders with the example env files
+      - name: Compose renders in both edge modes with generated env files
         working-directory: deploy/ec2
         run: |
-          for f in env/*.env.example; do cp "$f" "env/$(basename "$f" .example)"; done
-          cp .env.example .env
+          python3 gen-env.py --dummy
           docker compose -f docker-compose.prod.yml config -q
+          docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml config -q
 
-      - name: Only caddy publishes ports
+      - name: Only caddy publishes ports (direct), nothing does (tunnel); logs rotate everywhere
         working-directory: deploy/ec2
         run: |
-          for f in env/*.env.example; do cp "$f" "env/$(basename "$f" .example)"; done
-          cp .env.example .env
-          published="$(docker compose -f docker-compose.prod.yml config --format json \
-            | jq -r '[.services | to_entries[] | select(.value.ports != null) | .key] | join(",")')"
-          test "$published" = "caddy" || { echo "services publishing ports: $published"; exit 1; }
+          python3 gen-env.py --dummy --force
+          published() { docker compose "$@" config --format json \
+            | jq -r '[.services | to_entries[] | select(.value.ports != null and (.value.ports | length) > 0) | .key] | join(",")'; }
+          p="$(published -f docker-compose.prod.yml)"
+          test "$p" = "caddy" || { echo "direct mode, services publishing ports: $p"; exit 1; }
+          p="$(published -f docker-compose.prod.yml -f docker-compose.tunnel.yml)"
+          test -z "$p" || { echo "tunnel mode, services publishing ports: $p"; exit 1; }
+          for files in "-f docker-compose.prod.yml" "-f docker-compose.prod.yml -f docker-compose.tunnel.yml"; do
+            # shellcheck disable=SC2086
+            missing="$(docker compose $files config --format json \
+              | jq -r '[.services | to_entries[] | select(.value.logging.options["max-size"] != "20m") | .key] | join(",")')"
+            test -z "$missing" || { echo "services without log rotation: $missing"; exit 1; }
+          done
 
-      - name: Caddyfile validates
-        run: >-
-          docker run --rm -e SITE_ADDRESS=example.test -e ACME_EMAIL=ops@example.test
-          -v "$PWD/deploy/ec2/Caddyfile:/etc/caddy/Caddyfile:ro"
-          caddy:2.8 caddy validate --config /etc/caddy/Caddyfile
+      - name: Caddyfiles validate
+        run: |
+          docker run --rm -e SITE_ADDRESS=example.test -e ACME_EMAIL=ops@example.test \
+            -v "$PWD/deploy/ec2/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.8 caddy validate --config /etc/caddy/Caddyfile
+          docker run --rm -e CLOUDFLARED_IP=172.30.0.3 \
+            -v "$PWD/deploy/ec2/Caddyfile.tunnel:/etc/caddy/Caddyfile:ro" \
+            caddy:2.8 caddy validate --config /etc/caddy/Caddyfile
 
       - name: Generated env files pass the env checker
         run: |
           d="$(mktemp -d)"
           python3 deploy/ec2/gen-env.py --dummy --out "$d/env"
           deploy/ec2/check-env.sh "$d/env"
+          # Tunnel mode refuses a placeholder or dummy connector token.
+          ! EDGE_MODE=tunnel deploy/ec2/check-env.sh "$d/env"
 
       - name: Platform IAM policy template renders to valid JSON
         run: |
@@ -232,7 +245,7 @@ jobs:
             test "$mode" = "100755" || { echo "$f must be committed executable (git update-index --chmod=+x)"; exit 1; }
           done
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -x -S warning \
-            deploy.sh backup.sh smoke.sh check-env.sh init/postgres-roles.sh init/rabbitmq-init.sh \
+            lib.sh deploy.sh backup.sh smoke.sh check-env.sh init/postgres-roles.sh init/rabbitmq-init.sh \
             init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh \
             tests/rabbitmq-permissions.sh
 

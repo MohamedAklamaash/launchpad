@@ -1,7 +1,8 @@
 # Production stack for a single EC2 host. See RUNBOOK.md.
 #
-# Only Caddy publishes ports (80/443). Every other service is reachable solely on the
-# Docker networks below; never add `ports:` to anything but caddy. Docker bypasses ufw,
+# Only Caddy publishes ports (80/443), and in tunnel mode (docker-compose.tunnel.yml) nothing
+# does. Every other service is reachable solely on the Docker networks below; never add
+# `ports:` to anything but caddy. Docker bypasses ufw,
 # so the AWS Security Group is the real perimeter (80/443 open, SSH from the owner only).
 #
 # Interpolated variables (DOCKER_USERNAME, TAG, SITE_ADDRESS, ACME_EMAIL, WORKER_UID)
@@ -9,7 +10,14 @@
 
 name: launchpad
 
+# Log rotation lives here, per service, so the host Docker daemon never needs reconfiguring.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
 x-restart: &restart
+  <<: *logging
   restart: unless-stopped
 
 x-django-web: &django-web
@@ -62,7 +70,8 @@ services:
       # Caddy's fixed address. uvicorn trusts X-Forwarded-* only from this peer, so a
       # container that reaches gateway:8000 directly cannot spoof client IP or scheme.
       # Never add trusted_proxies to Caddy or put a CDN in front without revisiting this
-      # and RATE_LIMIT_TRUSTED_PROXY_HOPS.
+      # and RATE_LIMIT_TRUSTED_PROXY_HOPS (tunnel mode does both: Caddyfile.tunnel rewrites
+      # X-Forwarded-For to the single resolved client IP, so one hop stays correct).
       FORWARDED_ALLOW_IPS: ${CADDY_IP:-172.30.0.2}
       RATE_LIMIT_TRUSTED_PROXY_HOPS: "1"
     networks: [edge, internal]
@@ -130,6 +139,7 @@ services:
   # ───────────────────────── migrations (one-shot) ─────────────────────────
   # Web services below override the image CMD, which would migrate again on every start.
   application-migrate:
+    <<: *logging
     image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
     env_file: ./env/application.env
     command: ["python", "manage.py", "migrate", "--noinput"]
@@ -139,6 +149,7 @@ services:
       postgres: { condition: service_healthy }
 
   infrastructure-migrate:
+    <<: *logging
     image: ${DOCKER_USERNAME}/launchpad-infrastructure-service:${TAG}
     env_file: ./env/infrastructure.env
     command: ["python", "manage.py", "migrate", "--noinput"]
@@ -148,6 +159,7 @@ services:
       postgres: { condition: service_healthy }
 
   payment-migrate:
+    <<: *logging
     image: ${DOCKER_USERNAME}/launchpad-payment-service:${TAG}
     env_file: ./env/payment.env
     command: ["python", "manage.py", "migrate", "--noinput"]
@@ -229,6 +241,7 @@ services:
   # Makes the plugin-cache volume writable by the worker's user (WORKER_UID is 0 until the
   # worker image runs non-root; set it in /opt/launchpad/.env to the image's UID then).
   tf-cache-perms:
+    <<: *logging
     image: busybox:1.36
     command: ["sh", "-c", "chown -R ${WORKER_UID:-0}:${WORKER_UID:-0} /cache && chmod 700 /cache"]
     volumes:

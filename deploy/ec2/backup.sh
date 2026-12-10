@@ -7,7 +7,8 @@
 #   before every release:    backup.sh --predeploy   (called by deploy.sh)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-C="docker compose -f docker-compose.prod.yml"
+# shellcheck source=lib.sh
+. ./lib.sh
 
 [ -f ./backup.conf ] && . ./backup.conf
 : "${BACKUP_AGE_RECIPIENT:?set BACKUP_AGE_RECIPIENT (age public key) in /opt/launchpad/backup.conf}"

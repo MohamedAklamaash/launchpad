@@ -108,7 +108,7 @@ def main() -> int:
             return replaced
         if args.dummy:
             return dummy_for(key, replaced)
-        todo.append((file, key))
+        todo.append((file, key if file != "cloudflared.env" else f"{key} (EDGE_MODE=tunnel only)"))
         return replaced
 
     def dummy_for(key: str, value: str) -> str:
