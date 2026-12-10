@@ -59,11 +59,12 @@ function Panel({ title, id, action, children }: { title: string; id: string; act
 
 export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
-  const { state, infrastructures, apps, activity, retry } = useOverviewData();
+  const orgRole = useOrgRole();
+  const canListDeployments = orgRole.allow('rollback', user?.role === 'super_admin' || user?.role === 'admin');
+  const { state, infrastructures, apps, activity, retry } = useOverviewData(canListDeployments);
   const { providers } = useProviders();
   const [newAccount] = useState(() => isNewAccount(useAuthStore.getState().user?.created_at, Date.now()));
 
-  const orgRole = useOrgRole();
   const canCreateInfra = orgRole.allow('create_infrastructure', user?.role === 'super_admin');
   const canDeploy = orgRole.allow('deploy', true);
 
@@ -190,17 +191,19 @@ export default function DashboardPage() {
             </section>
 
             <div className="min-w-0 space-y-6">
-              <Panel
-                title="Recent deployments"
-                id="activity-title"
-                action={
-                  <Link href="/dashboard/applications" className="rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground">
-                    All apps
-                  </Link>
-                }
-              >
-                <RecentDeployments activity={activity} infrastructures={infrastructures} />
-              </Panel>
+              {canListDeployments && (
+                <Panel
+                  title="Recent deployments"
+                  id="activity-title"
+                  action={
+                    <Link href="/dashboard/applications" className="rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground">
+                      All apps
+                    </Link>
+                  }
+                >
+                  <RecentDeployments activity={activity} infrastructures={infrastructures} />
+                </Panel>
+              )}
               <Panel title="Quick actions" id="actions-title">
                 <QuickActions actions={quickActions} />
               </Panel>

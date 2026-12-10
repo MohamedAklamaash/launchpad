@@ -41,7 +41,7 @@ async function loadActivity(apps: Application[]): Promise<Activity[]> {
     .slice(0, ACTIVITY_LIMIT);
 }
 
-export function useOverviewData(): OverviewData {
+export function useOverviewData(canListDeployments: boolean): OverviewData {
   const [state, setState] = useState<OverviewData['state']>('loading');
   const [infrastructures, setInfrastructures] = useState<Infrastructure[]>([]);
   const [apps, setApps] = useState<Application[] | null>(null);
@@ -60,8 +60,6 @@ export function useOverviewData(): OverviewData {
         if (!live) return;
         const all = lists.flatMap((list, idx) => list.map((app) => ({ ...app, infrastructure_id: infras[idx].id })));
         setApps(all);
-        const feed = await loadActivity(all);
-        if (live) setActivity(feed);
       } catch (error: unknown) {
         if (!live) return;
         const err = error as { response?: { data?: { error?: string } } };
@@ -73,6 +71,15 @@ export function useOverviewData(): OverviewData {
       live = false;
     };
   }, [attempt]);
+
+  useEffect(() => {
+    if (!apps || !canListDeployments) return;
+    let live = true;
+    loadActivity(apps).then((feed) => live && setActivity(feed));
+    return () => {
+      live = false;
+    };
+  }, [apps, canListDeployments]);
 
   const retry = useCallback(() => {
     setState('loading');
