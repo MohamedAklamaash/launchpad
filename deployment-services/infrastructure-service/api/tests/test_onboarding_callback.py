@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from rest_framework.test import APIRequestFactory
+from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE
 
 
 @pytest.fixture(autouse=True)
@@ -405,12 +406,12 @@ def test_an_infrastructure_with_no_issued_token_cannot_be_onboarded(factory, vie
     auth.assert_not_called()
 
 
-@pytest.mark.parametrize("mode,is_mock,refusal", [
-    ("prod", True, "Refusing real AssumeRole against a mock infrastructure"),
-    ("dev", False, "Refusing mock AssumeRole against a real infrastructure"),
+@pytest.mark.parametrize("mode,is_mock,expected_status,refusal", [
+    ("prod", True, 409, DEMO_INFRASTRUCTURE_MESSAGE),
+    ("dev", False, 400, "Refusing mock AssumeRole against a real infrastructure"),
 ])
 def test_mode_and_mock_flag_must_agree_and_the_token_survives_a_refusal(
-    factory, view, make_infra, monkeypatch, mode, is_mock, refusal,
+    factory, view, make_infra, monkeypatch, mode, is_mock, expected_status, refusal,
 ):
     from api.models.infrastructure import Infrastructure
 
@@ -423,7 +424,7 @@ def test_mode_and_mock_flag_must_agree_and_the_token_survives_a_refusal(
     with patch("api.services.infra_queue.InfraQueue") as queue:
         response = _post_callback(factory, view, infra, token)
 
-    assert response.status_code == 400
+    assert response.status_code == expected_status
     assert refusal in str(response.data)
     queue.enqueue_provision.assert_not_called()
     infra.refresh_from_db()
