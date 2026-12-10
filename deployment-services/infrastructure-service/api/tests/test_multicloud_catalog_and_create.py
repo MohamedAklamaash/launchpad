@@ -1,0 +1,230 @@
+"""F10 demo contract: provider catalog, /capabilities, and create-time validation for
+aws | gcp | azure. AWS behaviour must not change; GCP and Azure are Preview and only
+creatable on demo deployments."""
+import pytest
+from api.tests.org_authz_support import (
+    add_member,
+    call,
+    make_db_user,
+    make_org,
+    token_user,
+)
+from shared.cloud_catalog import (
+    AWS_REGIONS,
+    CONTAINERS,
+    KUBERNETES,
+    PROVIDERS,
+    capabilities,
+    compute_kind,
+    database_engines,
+    get_provider,
+    is_kubernetes,
+)
+
+pytestmark = pytest.mark.django_db
+
+AWS_BODY = {"name": "aws-infra", "cloud_provider": "aws", "code": "210987654321", "max_cpu": 4, "max_memory": 8}
+GCP_BODY = {"name": "gcp-infra", "cloud_provider": "gcp", "code": "acme-prod-123", "region": "us-central1",
+            "max_cpu": 4, "max_memory": 8}
+AZURE_SUB = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
+AZURE_BODY = {"name": "az-infra", "cloud_provider": "azure", "code": AZURE_SUB.upper(), "region": "westeurope",
+              "max_cpu": 4, "max_memory": 8}
+
+
+# ── catalog ───────────────────────────────────────────────────────────────────────
+
+def test_catalog_matches_the_contract_enums():
+    assert list(PROVIDERS) == ["aws", "gcp", "azure"]
+    assert PROVIDERS["aws"].compute_ids() == ["ecs_fargate", "eks"]
+    assert PROVIDERS["gcp"].compute_ids() == ["gke_autopilot", "cloud_run"]
+    assert PROVIDERS["azure"].compute_ids() == ["aks", "container_apps"]
+    assert PROVIDERS["gcp"].region_ids() == ["us-central1", "europe-west1", "asia-south1"]
+    assert PROVIDERS["azure"].region_ids() == ["eastus", "westeurope", "centralindia"]
+    assert database_engines("aws") == ["postgres", "mysql", "redis", "docdb"]
+    assert database_engines("gcp") == ["postgres", "mysql", "redis"]
+    assert database_engines("azure") == ["postgres", "mysql", "redis"]
+    assert {p.onboarding_script for p in PROVIDERS.values()} == {
+        "create_aws_role.sh", "create_gcp_service_account.sh", "create_azure_service_principal.sh"}
+
+
+@pytest.mark.parametrize("compute,kind", [
+    ("ecs_fargate", CONTAINERS), ("cloud_run", CONTAINERS), ("container_apps", CONTAINERS),
+    ("eks", KUBERNETES), ("gke_autopilot", KUBERNETES), ("aks", KUBERNETES),
+])
+def test_every_compute_type_has_a_kind(compute, kind):
+    assert compute_kind(compute) == kind
+    assert is_kubernetes(compute) is (kind == KUBERNETES)
+
+
+def test_aws_region_list_is_unchanged_and_still_served():
+    from api.views.aws import list_aws_regions
+    from rest_framework.test import APIRequestFactory
+
+    response = list_aws_regions(APIRequestFactory().get("/x/"))
+    assert response.data == AWS_REGIONS
+    assert len(AWS_REGIONS) == 29 and AWS_REGIONS[0] == {"value": "us-east-1", "label": "US East (N. Virginia)"}
+
+
+def test_capabilities_shape_is_the_contract_shape():
+    providers = capabilities(available=lambda p: True, compute_enabled=lambda c: True)
+    gcp = next(p for p in providers if p["id"] == "gcp")
+    assert set(gcp) == {"id", "label", "status", "available", "regions", "compute", "databases", "onboarding"}
+    assert gcp["status"] == "preview"
+    assert gcp["onboarding"] == {"script": "create_gcp_service_account.sh", "shell": "cloud-shell"}
+    assert gcp["compute"][0] == {"id": "gke_autopilot", "label": "GKE Autopilot (Kubernetes)",
+                                 "kind": "kubernetes", "enabled": True}
+    assert gcp["regions"][0] == {"value": "us-central1", "label": "Iowa (us-central1)"}
+    assert gcp["databases"][0] == {"engine": "postgres", "label": "Cloud SQL for PostgreSQL"}
+
+
+# ── /capabilities ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_capabilities_endpoint_lists_all_providers_and_gates_preview_ones_to_demo(settings, demo):
+    from api.views.capabilities import list_capabilities
+    from rest_framework.test import APIRequestFactory
+
+    settings.DEMO_MODE = demo
+    settings.EKS_ENABLED = False
+    data = list_capabilities(APIRequestFactory().get("/x/")).data
+
+    available = {p["id"]: p["available"] for p in data["providers"]}
+    assert available == {"aws": True, "gcp": demo, "azure": demo}
+    statuses = {p["id"]: p["status"] for p in data["providers"]}
+    assert statuses == {"aws": "ga", "gcp": "preview", "azure": "preview"}
+    aws = next(p for p in data["providers"] if p["id"] == "aws")
+    assert {c["id"]: c["enabled"] for c in aws["compute"]} == {"ecs_fargate": True, "eks": False}
+    assert [c["value"] for c in data["compute_types"]] == ["ecs_fargate", "eks"]
+    assert data["demo_mode"] is demo
+
+
+# ── create ────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def creator(orgs_on, monkeypatch):
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr("api.services.infrastructure.InfraQueue", MagicMock())
+    org = make_org()
+    return token_user(org=org, account_id=add_member(org, "owner"), sub=make_db_user(role="user").id)
+
+
+def _create(factory, creator, body):
+    from api.views.infrastructure import infrastructure_list_create
+
+    return call(factory, infrastructure_list_create, creator, method="post", data=body)
+
+
+def test_aws_create_is_unchanged(factory, creator):
+    resp = _create(factory, creator, AWS_BODY)
+    assert resp.status_code == 201
+    assert resp.data["cloud_provider"] == "aws"
+    assert resp.data["compute_type"] == "ecs_fargate"
+    assert resp.data["region"] is None
+    assert resp.data["provider_status"] == "ga"
+    assert resp.data["provider_identity"] is None
+
+
+def test_aws_top_level_region_is_mirrored_into_metadata(factory, creator):
+    from api.models.infrastructure import Infrastructure
+
+    resp = _create(factory, creator, {**AWS_BODY, "region": "eu-west-1"})
+    assert resp.status_code == 201
+    infra = Infrastructure.objects.get(id=resp.data["id"])
+    assert infra.region == "eu-west-1"
+    assert infra.metadata["aws_region"] == "eu-west-1"
+
+
+def test_aws_region_from_metadata_fills_the_region_column(factory, creator):
+    resp = _create(factory, creator, {**AWS_BODY, "metadata": {"aws_region": "us-east-2"}})
+    assert resp.status_code == 201
+    assert resp.data["region"] == "us-east-2"
+
+
+@pytest.mark.parametrize("body,message", [
+    ({**AWS_BODY, "region": "eu-west-1", "metadata": {"aws_region": "us-east-2"}}, "must match"),
+    ({**AWS_BODY, "region": "mars-1"}, "Invalid region for AWS"),
+    ({**AWS_BODY, "compute_type": "gke_autopilot"}, "Invalid compute_type. Must be one of: ecs_fargate, eks."),
+    ({**AWS_BODY, "cloud_provider": "digital_ocean"}, "cloud_provider must be one of: aws, gcp, azure."),
+])
+def test_aws_invalid_combinations_are_400(factory, creator, body, message):
+    resp = _create(factory, creator, body)
+    assert resp.status_code == 400
+    assert message in str(resp.data)
+
+
+@pytest.mark.parametrize("body", [GCP_BODY, AZURE_BODY])
+def test_preview_providers_are_refused_outside_demo(factory, creator, settings, body):
+    from api.models.infrastructure import Infrastructure
+
+    settings.DEMO_MODE = False
+    resp = _create(factory, creator, body)
+    assert resp.status_code == 400
+    assert "Preview" in str(resp.data)
+    assert not Infrastructure.objects.filter(name=body["name"]).exists()
+
+
+@pytest.fixture
+def demo(settings):
+    settings.DEMO_MODE = True
+
+
+def test_gcp_create_in_demo(factory, creator, demo):
+    from api.models.infrastructure import Infrastructure
+
+    resp = _create(factory, creator, {**GCP_BODY, "code": "  ACME-Prod-123 "})
+    assert resp.status_code == 201, resp.data
+    assert resp.data["cloud_provider"] == "gcp"
+    assert resp.data["compute_type"] == "cloud_run"
+    assert resp.data["region"] == "us-central1"
+    assert resp.data["code"] == "acme-prod-123"
+    assert resp.data["provider_status"] == "preview"
+    assert resp.data["platform_account_id"] is None and resp.data["platform_user"] is None
+    assert resp.data["onboarding_token"]
+    assert Infrastructure.objects.get(id=resp.data["id"]).environments.get().status == "PENDING"
+
+
+def test_azure_create_in_demo_canonicalizes_the_subscription(factory, creator, demo):
+    resp = _create(factory, creator, {**AZURE_BODY, "compute_type": "aks"})
+    assert resp.status_code == 201, resp.data
+    assert resp.data["code"] == AZURE_SUB
+    assert resp.data["compute_type"] == "aks"
+    assert resp.data["region"] == "westeurope"
+
+
+@pytest.mark.parametrize("body,message", [
+    ({**GCP_BODY, "region": None}, "region is required for Google Cloud"),
+    ({**GCP_BODY, "region": "us-east-1"}, "Invalid region for Google Cloud"),
+    ({**GCP_BODY, "compute_type": "aks"}, "Must be one of: gke_autopilot, cloud_run"),
+    ({**GCP_BODY, "code": "1bad"}, "GCP project ID must be"),
+    ({**GCP_BODY, "code": ""}, "GCP project ID is required"),
+    ({**AZURE_BODY, "code": "not-a-uuid"}, "Azure subscription ID must be a UUID"),
+    ({**AZURE_BODY, "region": "eastus2"}, "Invalid region for Azure"),
+    ({**AZURE_BODY, "compute_type": "eks"}, "Must be one of: aks, container_apps"),
+])
+def test_preview_provider_validation(factory, creator, demo, body, message):
+    resp = _create(factory, creator, body)
+    assert resp.status_code == 400
+    assert message in str(resp.data)
+
+
+def test_eks_gate_still_applies(factory, creator, settings):
+    settings.EKS_ENABLED = False
+    resp = _create(factory, creator, {**AWS_BODY, "compute_type": "eks"})
+    assert resp.status_code == 400
+    assert "EKS support is not enabled" in str(resp.data)
+
+
+def test_policy_refresh_flag_never_crashes_for_preview_providers(demo):
+    from api.models.infrastructure import Infrastructure
+    from api.tests.org_authz_support import make_infra
+
+    infra = make_infra(organization=make_org())
+    Infrastructure.objects.filter(id=infra.id).update(cloud_provider="gcp", compute_type="cloud_run", policy_version=1)
+    infra.refresh_from_db()
+    assert infra.policy_refresh_required() in (True, False)
+
+
+def test_get_provider_is_case_insensitive():
+    assert get_provider("GCP").id == "gcp"
+    assert get_provider(None) is None
