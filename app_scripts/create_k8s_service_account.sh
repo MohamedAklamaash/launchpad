@@ -13,9 +13,11 @@ Connects one Kubernetes cluster you run to Launchpad. Run it anywhere `kubectl` 
 cluster as someone who can create a namespace, a ServiceAccount, a Role and a RoleBinding.
 
 Safe to run repeatedly. Every run converges the cluster to the current Launchpad policy:
-  - creates one namespace for your Launchpad apps (default: launchpad)
+  - creates one new namespace for your Launchpad apps (default: launchpad); it refuses a
+    namespace it did not create, because a Deployment can mount any Secret and run as any
+    ServiceAccount in its own namespace
   - creates the launchpad-deployer ServiceAccount in it, with a Role that covers that one
-    namespace only (no ClusterRole, no access to Secrets, no other namespace)
+    namespace only (no ClusterRole, no API access to Secrets, no other namespace)
   - creates a token for that ServiceAccount, and, if you name a registry, the pull secret your
     apps' images are pulled with
   - reports the API server address, its CA and the token to Launchpad (onboarding token), or
@@ -181,6 +183,10 @@ else
     [ "$("${KUBECTL[@]}" auth can-i $check 2>/dev/null || true)" = "yes" ] \
       || _fail "Your kubectl user cannot '$check' in context '$CONTEXT'. Nothing was changed. Run this as a cluster admin."
   done
+  if "${KUBECTL[@]}" get namespace "$NAMESPACE" -o name >/dev/null 2>&1 \
+      && [ "$("${KUBECTL[@]}" get namespace "$NAMESPACE" -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}' 2>/dev/null || true)" != launchpad ]; then
+    _fail "Namespace '$NAMESPACE' already exists and this script did not create it. Launchpad's Role can create Deployments in its namespace, and a Deployment can mount any Secret or run as any ServiceAccount there, so Launchpad needs a namespace of its own. Set LAUNCHPAD_NAMESPACE to a new name. Nothing was changed."
+  fi
   SERVER="${LAUNCHPAD_API_SERVER:-$("${KUBECTL[@]}" config view --minify --raw -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)}"
   INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-$(_default_ingress_class)}"
   [ -n "$INGRESS_CLASS" ] || _fail "No default IngressClass found. Install an ingress controller, or set LAUNCHPAD_INGRESS_CLASS to the class your apps should use."

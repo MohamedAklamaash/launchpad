@@ -12,13 +12,22 @@ repo="$(cd "$here/../.." && pwd)"
 CLUSTER="${KIND_CLUSTER:-lp-mc-k8s}"
 HOST_PORT="${HOST_PORT:-18480}"
 IMAGE="launchpad-kind-sample"
+# An authenticated registry the cluster pulls bring-your-own images from, with only the pull
+# secret the onboarding script creates (kind's containerd reaches it over plain HTTP on the kind network).
+REGISTRY="${CLUSTER}-registry"
+REGISTRY_PORT="${REGISTRY_PORT:-$((HOST_PORT + 1))}"
+REGISTRY_USER="launchpad-lane"
+REGISTRY_PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
+BYO_REPO="launchpad/sample"
 INGRESS_NGINX="https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml"
 work="$(mktemp -d)"
 
 cleanup() {
     if [ "${KEEP:-0}" != 1 ]; then
         kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
-        docker rmi "$IMAGE:v1" "$IMAGE:v2" >/dev/null 2>&1 || true
+        docker rm -f "$REGISTRY" >/dev/null 2>&1 || true
+        docker rmi "$IMAGE:v1" "$IMAGE:v2" "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-v1" \
+            "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-v2" >/dev/null 2>&1 || true
     fi
     rm -rf "$work"
 }
@@ -27,6 +36,10 @@ trap cleanup EXIT
 cat > "$work/kind.yaml" <<YAML
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
 nodes:
   - role: control-plane
     kubeadmConfigPatches:
@@ -59,6 +72,32 @@ for version in v1 v2; do
     kind load docker-image --name "$CLUSTER" "$IMAGE:$version" >/dev/null
 done
 
+echo "==> authenticated registry $REGISTRY (pull secret only; anonymous pulls refused)"
+mkdir -p "$work/registry-auth"
+docker run --rm --entrypoint htpasswd httpd:2.4.62-alpine -Bbn "$REGISTRY_USER" "$REGISTRY_PASSWORD" \
+    > "$work/registry-auth/htpasswd"
+docker run -d --name "$REGISTRY" -p "127.0.0.1:$REGISTRY_PORT:5000" -v "$work/registry-auth:/auth:ro" \
+    -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=launchpad-lane \
+    -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2.8.3 >/dev/null
+docker network connect kind "$REGISTRY"
+for node in $(kind get nodes --name "$CLUSTER"); do
+    docker exec "$node" mkdir -p "/etc/containerd/certs.d/$REGISTRY:5000"
+    printf '[host."http://%s:5000"]\n  capabilities = ["pull", "resolve"]\n' "$REGISTRY" \
+        | docker exec -i "$node" tee "/etc/containerd/certs.d/$REGISTRY:5000/hosts.toml" >/dev/null
+done
+for _ in $(seq 1 30); do
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$REGISTRY_PORT/v2/")" = 401 ] && break
+    sleep 1
+done
+[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$REGISTRY_PORT/v2/")" = 401 ] \
+    || { echo "FAIL: registry does not demand credentials" >&2; exit 1; }
+printf '%s' "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "127.0.0.1:$REGISTRY_PORT" >/dev/null
+for version in v1 v2; do
+    docker tag "$IMAGE:$version" "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-$version"
+    docker push -q "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-$version" >/dev/null
+done
+docker logout "127.0.0.1:$REGISTRY_PORT" >/dev/null
+
 echo "==> brokered-access identity (what infrastructure-service would mint for GKE/AKS)"
 kubectl create serviceaccount launchpad-broker-lane -n default >/dev/null
 kubectl create clusterrolebinding launchpad-broker-lane --clusterrole=cluster-admin \
@@ -89,15 +128,16 @@ PY
 callback_pid=$!
 for _ in $(seq 1 50); do [ -s "$work/callback-port" ] && break; sleep 0.1; done
 byo_env=(LAUNCHPAD_INFRA_ID=00000000-0000-4000-8000-000000000000 LAUNCHPAD_ONBOARDING_TOKEN=kind-lane
-         LAUNCHPAD_CLUSTER_ID=kind-lane LAUNCHPAD_NAMESPACE=lp-byo
+         LAUNCHPAD_CLUSTER_ID=kind-lane LAUNCHPAD_NAMESPACE=lp-byo "LAUNCHPAD_REGISTRY=$REGISTRY:5000/$BYO_REPO"
+         "LAUNCHPAD_REGISTRY_USERNAME=$REGISTRY_USER" "LAUNCHPAD_REGISTRY_PASSWORD=$REGISTRY_PASSWORD"
          "LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:$(cat "$work/callback-port")/api/infrastructures/onboarding/callback")
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script.log"
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script-rerun.log"
 kill "$callback_pid"
 sa="system:serviceaccount:lp-byo:launchpad-deployer"
 token="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["credentials"]["token"])' "$work/byo-callback.json")"
-if grep -qF "$token" "$work/byo-script.log" "$work/byo-script-rerun.log"; then
-    echo "FAIL: the script printed the ServiceAccount token" >&2; exit 1
+if grep -qF -e "$token" -e "$REGISTRY_PASSWORD" "$work/byo-script.log" "$work/byo-script-rerun.log"; then
+    echo "FAIL: the script printed the ServiceAccount token or the registry password" >&2; exit 1
 fi
 for allowed in "create deployments -n lp-byo" "patch deployments -n lp-byo" "get pods --subresource=log -n lp-byo" \
                "create ingresses.networking.k8s.io -n lp-byo" "delete networkpolicies.networking.k8s.io -n lp-byo"; do
@@ -118,6 +158,7 @@ export LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS=true
     "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_byo_kind_lane.py -rA)
 cd "$repo/deployment-services/application-service"
 LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_KIND_INGRESS_URL="http://127.0.0.1:$HOST_PORT" \
-    LAUNCHPAD_KIND_IMAGE="$IMAGE" LAUNCHPAD_BYO_ACCESS="$work/byo-access.json" "${PYTHON:-python3}" -m pytest -q \
+    LAUNCHPAD_KIND_IMAGE="$IMAGE" LAUNCHPAD_BYO_ACCESS="$work/byo-access.json" \
+    LAUNCHPAD_BYO_IMAGE="$REGISTRY:5000/$BYO_REPO" "${PYTHON:-python3}" -m pytest -q \
     -p no:cacheprovider api/tests/test_k8s_kind_lane.py api/tests/test_k8s_kind_brokered_access.py \
     api/tests/test_byo_kind_lane.py -rA

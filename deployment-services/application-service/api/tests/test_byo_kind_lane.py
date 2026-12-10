@@ -20,12 +20,13 @@ import pytest
 
 ACCESS = os.environ.get("LAUNCHPAD_BYO_ACCESS", "")
 INGRESS_URL = os.environ.get("LAUNCHPAD_KIND_INGRESS_URL", "http://127.0.0.1:18480")
-IMAGE = os.environ.get("LAUNCHPAD_KIND_IMAGE", "launchpad-kind-sample")
+# Pushed to the lane's authenticated registry; the cluster can pull it only with the scripted pull secret.
+IMAGE = os.environ.get("LAUNCHPAD_BYO_IMAGE", "")
 INTERNAL_TOKEN = "kind-lane-internal-token"
 
 pytestmark = [
     pytest.mark.django_db,
-    pytest.mark.skipif(not ACCESS, reason="needs the kind lane (deploy/k8s-kind/run-kind-lane.sh)"),
+    pytest.mark.skipif(not (ACCESS and IMAGE), reason="needs the kind lane (deploy/k8s-kind/run-kind-lane.sh)"),
 ]
 
 
@@ -121,16 +122,16 @@ def test_deploy_rollout_rollback_logs_delete_with_only_the_scripted_role(byo_app
     app, environment, infra = byo_app
     slug, namespace = app.name, lane["identity"]["namespace"]
 
-    refs = K8sDeployer(None, app, environment).deploy(f"{IMAGE}:v1", [])
+    refs = K8sDeployer(None, app, environment).deploy(f"{IMAGE}:byo-v1", [])
     assert refs["namespace"] == namespace and refs["namespace_owned"] is False
     assert "version=v1" in _get(f"/{slug}/", "version=v1")
     assert "greeting=hello-from-your-cluster" in _get(f"/{slug}/", "greeting=")
     assert refs.get("public_address"), "public address resolved from Ingress.status.loadBalancer"
     assert broker and all(call.startswith("/api/v1/internal/infrastructures/cluster-access/") for call in broker)
 
-    K8sDeployer(None, app, environment).deploy(f"{IMAGE}:v2", [])
+    K8sDeployer(None, app, environment).deploy(f"{IMAGE}:byo-v2", [])
     _get(f"/{slug}/", "version=v2")
-    K8sDeployer(None, app, environment).deploy(f"{IMAGE}:v1", [])
+    K8sDeployer(None, app, environment).deploy(f"{IMAGE}:byo-v1", [])
     _get(f"/{slug}/", "version=v1")
 
     app.refresh_from_db()

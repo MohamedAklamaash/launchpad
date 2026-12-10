@@ -18,6 +18,23 @@ _REGISTRY = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?(/[a-z0-9._-]+
 _RESERVED_NAMESPACES = ("default", "kube-system", "kube-public", "kube-node-lease")
 
 
+def _check_registry_host(registry) -> None:
+    """The platform builder pushes to this host, so it must not be an internal address. A name
+    Launchpad cannot resolve is left to fail at push time."""
+    from shared.k8s.endpoint import allow_private_endpoints, check_address, resolve
+
+    host, _, port = registry.split("/", 1)[0].partition(":")
+    allow_private = allow_private_endpoints()
+    try:
+        if host == "localhost":
+            check_address("127.0.0.1", allow_private=allow_private)
+        resolve(host, int(port or 443), allow_private=allow_private)
+    except UnsafeEndpoint as e:
+        if "does not resolve" in str(e):
+            return
+        raise IdentityError(f"identity.registry: {e}") from None
+
+
 def _dns_label(value, field):
     if not isinstance(value, str) or not _DNS_LABEL.fullmatch(value):
         raise IdentityError(f"identity.{field} must be a DNS label")
@@ -86,6 +103,8 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         if registry not in (None, ""):
             if not isinstance(registry, str) or len(registry) > 255 or not _REGISTRY.fullmatch(registry):
                 raise IdentityError("identity.registry must look like registry.example.com/org/path")
+            if not is_mock:
+                _check_registry_host(registry)
             public["registry"] = registry
 
         credentials = credentials if isinstance(credentials, dict) else {}

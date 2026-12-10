@@ -130,7 +130,8 @@ def test_server_shape_is_refused(server):
 @pytest.mark.parametrize("address", [
     "169.254.169.254", "169.254.10.1", "100.100.100.200", "0.0.0.0", "224.0.0.1", "::", "fe80::1",
     "fd00:ec2::254", "::ffff:169.254.169.254", "127.0.0.1", "10.0.0.5", "172.16.3.4", "192.168.1.1",
-    "100.64.0.1", "::1", "fd12:3456::1", "::ffff:10.0.0.1",
+    "100.64.0.1", "::1", "fd12:3456::1", "::ffff:10.0.0.1", "::a9fe:a9fe", "64:ff9b::a9fe:a9fe",
+    "64:ff9b:1::a00:1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
 ])
 def test_internal_addresses_are_refused(address):
     from shared.k8s.endpoint import UnsafeEndpoint, pin
@@ -272,6 +273,32 @@ def test_callback_refuses_an_api_server_that_resolves_inside(monkeypatch, addres
     assert response.status_code == 400 and response.data["error"].startswith("identity.server")
     infra.refresh_from_db()
     assert infra.provider_credential is None
+
+
+@pytest.mark.parametrize("registry,address", [
+    ("10.0.0.5/acme/apps", None), ("localhost:5000/acme/apps", None), ("registry.acme.example/apps", "169.254.169.254"),
+])
+def test_callback_refuses_an_internal_registry(monkeypatch, registry, address):
+    if address:
+        monkeypatch.setattr("socket.getaddrinfo", _resolver(address))
+        monkeypatch.setattr("shared.k8s.endpoint.pin", lambda server, resolver=None: None)
+        monkeypatch.setattr("api.cloud_providers.adapters.byo.pin", lambda server: None)
+    infra, token = _infra()
+    response = _post(infra, token, identity=_identity(registry=registry))
+    assert response.status_code == 400 and response.data["error"].startswith("identity.registry"), response.data
+
+
+def test_an_unresolvable_registry_is_left_to_fail_at_push(monkeypatch):
+    import socket as socket_module
+
+    def resolve(host, port, proto=0):
+        if host == "registry.only-inside.example":
+            raise socket_module.gaierror("no such host")
+        return _resolver(PUBLIC_IP)(host, port)
+
+    monkeypatch.setattr("socket.getaddrinfo", resolve)
+    infra, token = _infra()
+    assert _post(infra, token, identity=_identity(registry="registry.only-inside.example/apps")).status_code == 202
 
 
 def test_callback_without_a_registry_seals_only_the_token():

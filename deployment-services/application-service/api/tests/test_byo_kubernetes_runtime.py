@@ -265,3 +265,52 @@ def test_service_account_tokens_are_redacted_from_logs():
         "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzeXN0ZW0ifQ.c2lnbmF0dXJl",), None)
     TokenRedactionFilter().filter(record)
     assert "eyJ" not in record.getMessage() and "[REDACTED]" in record.getMessage()
+
+
+def test_the_kubernetes_client_never_follows_a_redirect(monkeypatch):
+    """A customer-run API server answering 302 must not steer Launchpad to another address."""
+    import base64
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from kubernetes.client.rest import ApiException
+    from shared.k8s import client
+    from urllib3.exceptions import MaxRetryError
+
+    hits = []
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"gitVersion": "internal-secret"}')
+
+        def log_message(self, *_a):
+            pass
+
+    target = HTTPServer(("127.0.0.1", 0), Target)
+
+    class Redirector(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/latest/meta-data/")
+            self.end_headers()
+
+        def log_message(self, *_a):
+            pass
+
+    redirector = HTTPServer(("127.0.0.1", 0), Redirector)
+    for server in (target, redirector):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(client, "_enforce_mock_real_gate", lambda *a: None)
+    try:
+        with client.k8s_api_client(SimpleNamespace(is_mock=False), "prod",
+                                   endpoint=f"http://127.0.0.1:{redirector.server_port}",
+                                   ca_data=base64.b64encode(b"unused").decode(), token="t") as api, \
+                pytest.raises((MaxRetryError, ApiException)):
+            k8s_client.VersionApi(api).get_code()
+    finally:
+        target.shutdown()
+        redirector.shutdown()
+    assert hits == []

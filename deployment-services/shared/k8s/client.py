@@ -18,7 +18,12 @@ _SECRET_RE = re.compile(
 )
 CONNECT_TIMEOUT_SECONDS = 5
 READ_TIMEOUT_SECONDS = 60
-API_RETRIES = 1
+
+
+def _no_redirects() -> urllib3.Retry:
+    """One retry, never a redirect: the API server address is vetted and pinned for the first hop
+    only, so following a 3xx would let a customer-run API server point Launchpad anywhere."""
+    return urllib3.Retry(total=1, redirect=0, raise_on_redirect=True)
 
 
 def _bound_timeouts(api_client) -> None:
@@ -72,7 +77,7 @@ def k8s_api_client(infrastructure, mode, *, endpoint: str, ca_data: str, token: 
         configuration.host = endpoint
         configuration.ssl_ca_cert = ca_path
         configuration.verify_ssl = True
-        configuration.retries = API_RETRIES
+        configuration.retries = _no_redirects()
         if tls_server_name:
             configuration.tls_server_name = tls_server_name
         configuration.api_key = {"authorization": token}

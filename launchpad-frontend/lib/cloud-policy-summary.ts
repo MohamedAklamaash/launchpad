@@ -223,7 +223,7 @@ export const BYO_POLICY = {
   ],
   "cannot": [
     "Cannot touch any namespace except the one the script created, or create, list or delete namespaces.",
-    "Cannot read, create or change Secrets, including the registry pull secret and its own token.",
+    "Cannot read, create or change Secrets through the Kubernetes API. A Deployment it creates could mount a Secret of that namespace, which is why the script insists on a new namespace that holds only Launchpad's objects.",
     "Cannot create Roles, RoleBindings, ClusterRoles or anything else that grants access.",
     "Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources."
   ]
