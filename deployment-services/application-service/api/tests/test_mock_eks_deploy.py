@@ -502,14 +502,16 @@ def test_eks_host_mode_fails_closed_when_https_listener_is_missing(tls_ready_app
     env = Environment.objects.get(infrastructure=infra)
     session = MockSession(region="us-west-2", account_id=ACCOUNT_ID, infra_id=str(infra.id))
 
-    real_get_listener_arn = deployer_mod.ALBClient.get_listener_arn
+    from api.k8s import targets as targets_mod
+
+    real_get_listener_arn = targets_mod.ALBClient.get_listener_arn
 
     def _no_https(self, alb_arn, port=80):
         if port == 443:
             return None
         return real_get_listener_arn(self, alb_arn, port=port)
 
-    monkeypatch.setattr(deployer_mod.ALBClient, "get_listener_arn", _no_https)
+    monkeypatch.setattr(targets_mod.ALBClient, "get_listener_arn", _no_https)
 
     deployer = deployer_mod.EKSDeployer(session, tls_ready_application, env)
     assert deployer.host_mode is True

@@ -1,0 +1,123 @@
+{
+  "_doc": [
+    "Kubernetes cluster targets, keyed by compute type (shared/cloud_catalog.py) plus the generic 'kubeconfig' target.",
+    "Everything that differs between clusters lives here or in the target's access adapter (api/k8s/targets.py):",
+    "ingress class, annotations, path patterns, where the public address comes from, which CIDRs the app's",
+    "NetworkPolicy admits, and how host mode is verified. The deployer itself is cloud-neutral.",
+    "Placeholders: {slug} = app slug, {health_path} = sidecar health path for the current routing mode.",
+    "admitted_namespaces / static_admitted_cidrs: where the cluster's ingress traffic comes from, so the app's NetworkPolicy admits it on CNIs that enforce policy."
+  ],
+  "eks": {
+    "access": "eks",
+    "runtime_ref": "eks",
+    "ingress": {
+      "class_name": "launchpad-alb",
+      "paths": [
+        {
+          "path": "/{slug}",
+          "path_type": "ImplementationSpecific"
+        },
+        {
+          "path": "/{slug}/*",
+          "path_type": "ImplementationSpecific"
+        }
+      ],
+      "path_annotations": {
+        "alb.ingress.kubernetes.io/listen-ports": "[{\"HTTP\": 80}]",
+        "alb.ingress.kubernetes.io/healthcheck-path": "{health_path}",
+        "alb.ingress.kubernetes.io/success-codes": "200-499"
+      },
+      "host_annotations": {
+        "alb.ingress.kubernetes.io/listen-ports": "[{\"HTTPS\": 443}]",
+        "alb.ingress.kubernetes.io/healthcheck-path": "{health_path}",
+        "alb.ingress.kubernetes.io/success-codes": "200-499"
+      }
+    },
+    "public_address": "environment_alb_dns",
+    "admitted_cidrs": "aws_public_subnets",
+    "host_mode_check": "aws_alb_https_listener"
+  },
+  "gke_autopilot": {
+    "access": "gke",
+    "runtime_ref": "kubernetes",
+    "status": "preview",
+    "ingress": {
+      "class_name": "gce",
+      "paths": [
+        {
+          "path": "/{slug}",
+          "path_type": "Prefix"
+        }
+      ],
+      "path_annotations": {
+        "kubernetes.io/ingress.allow-http": "true"
+      },
+      "host_annotations": {
+        "kubernetes.io/ingress.allow-http": "false"
+      }
+    },
+    "public_address": "ingress_status",
+    "admitted_cidrs": "static",
+    "host_mode_check": "none",
+    "real_access": {
+      "cluster": "environment.cluster_arn = projects/<project>/locations/<region>/clusters/<name>",
+      "endpoint_and_ca": "container.projects.locations.clusters.get(name=<cluster>) -> endpoint (https://<endpoint>), masterAuth.clusterCaCertificate (base64 PEM)",
+      "token": "google.oauth2 credentials for the launchpad-deployer service account, scope https://www.googleapis.com/auth/cloud-platform; credentials.refresh(google.auth.transport.requests.Request()); Bearer = credentials.token (about 1 hour; refresh before expiry)",
+      "authorization": "roles/container.admin on the project (gcp/policy.json) maps to cluster-admin through GKE's IAM integration"
+    },
+    "static_admitted_cidrs": [
+      "35.191.0.0/16",
+      "130.211.0.0/22"
+    ],
+    "static_admitted_cidrs_doc": "Google Cloud load balancer proxies and health checks (GFE ranges)."
+  },
+  "aks": {
+    "access": "aks",
+    "runtime_ref": "kubernetes",
+    "status": "preview",
+    "ingress": {
+      "class_name": "webapprouting.kubernetes.azure.com",
+      "paths": [
+        {
+          "path": "/{slug}",
+          "path_type": "Prefix"
+        }
+      ],
+      "path_annotations": {},
+      "host_annotations": {}
+    },
+    "public_address": "ingress_status",
+    "admitted_cidrs": "none",
+    "host_mode_check": "none",
+    "real_access": {
+      "cluster": "environment.cluster_arn = /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.ContainerService/managedClusters/<name>",
+      "endpoint_and_ca": "POST https://management.azure.com/<cluster>/listClusterUserCredential?api-version=2024-05-01 -> kubeconfigs[0].value (base64 kubeconfig: server + certificate-authority-data)",
+      "token": "client-credentials grant for the Launchpad service principal (tenant_id, client_id, sealed client_secret): POST https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token, scope 6dae42f8-4368-4678-94ff-3960e28e3630/.default (the AKS AAD server app); Bearer = access_token",
+      "authorization": "Microsoft.ContainerService/managedClusters/* on the resource group (azure/policy.json); cluster RBAC via Azure RBAC for Kubernetes"
+    },
+    "admitted_namespaces": [
+      "app-routing-system"
+    ]
+  },
+  "kubeconfig": {
+    "access": "kubeconfig",
+    "runtime_ref": "kubernetes",
+    "ingress": {
+      "class_name": "nginx",
+      "paths": [
+        {
+          "path": "/{slug}",
+          "path_type": "Prefix"
+        }
+      ],
+      "path_annotations": {},
+      "host_annotations": {}
+    },
+    "public_address": "ingress_status",
+    "admitted_cidrs": "none",
+    "host_mode_check": "none",
+    "admitted_namespaces": [
+      "ingress-nginx"
+    ]
+  }
+}
