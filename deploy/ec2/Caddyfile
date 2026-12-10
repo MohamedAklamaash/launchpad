@@ -12,10 +12,11 @@
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		# Report-only until a dashboard click-through shows no violations; then rename the
-		# header to Content-Security-Policy to enforce it.
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		# Enforced. static.cloudflareinsights.com is Cloudflare Web Analytics' beacon, injected by
+		# Cloudflare on proxied (tunnel) hosts; its reports go to same-origin /cdn-cgi/rum.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
+		-X-Powered-By
 	}
 
 	# OTP, OAuth code/state and tokens can ride in query strings; keep them out of logs.
@@ -42,6 +43,11 @@
 
 	# No `encode` here: SSE log streams must not be buffered or compressed.
 	handle /api/* {
+		# Django rejects bodies over 2.5 MiB (DATA_UPLOAD_MAX_MEMORY_SIZE), and webhook requests skip
+		# the gateway rate limit, so do not buffer more than that for them.
+		request_body /api/webhooks/* {
+			max_size 3MB
+		}
 		request_body {
 			max_size 10MB
 		}

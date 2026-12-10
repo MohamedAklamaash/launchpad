@@ -141,6 +141,9 @@ Setup (APPROVAL, Cloudflare account):
 4. Recommended: SSL/TLS > Edge Certificates > *Always Use HTTPS* on (Caddy also redirects
    `X-Forwarded-Proto: http` from cloudflared), and check that WAF / Bot Fight Mode does not
    challenge `POST /api/webhooks/github/*` (GitHub cannot solve a challenge).
+   Webhook requests skip the gateway rate limit (GitHub shares source IPs), so add a Cloudflare
+   rate-limiting rule on `/api/webhooks/github/*` instead (for example 300 requests per minute
+   per IP, action Block); Caddy caps their bodies at 3 MB.
 5. `EDGE_MODE=tunnel` in `.env`, then `deploy.sh <sha>`. `check-env.sh` refuses to deploy
    until the token is a real connector token; `smoke.sh` checks the connector is ready, that
    nothing publishes a port, and that rate limiting keys on the real client IP.
@@ -168,9 +171,9 @@ need a heartbeat more often than that.
   and it stays connected (no proxy buffering).
 - From two networks (home and a phone hotspot), hit `/api/health` past the rate limit from
   one: the other still gets 200 (per-client buckets, `RATE_LIMIT_TRUSTED_PROXY_HOPS=1`).
-- Flip the CSP: after clicking through the dashboard with no violations in the browser
-  console, rename `Content-Security-Policy-Report-Only` to `Content-Security-Policy` in the
-  Caddyfile and redeploy.
+- CSP is enforced (both Caddyfiles). After a change that loads anything from a new origin,
+  click through the dashboard and check the browser console for blocked resources before
+  deploying; add the origin to the policy in both files.
 - **APPROVAL, real AWS:** create an infra from the dashboard in a throwaway account, run the
   script, confirm the callback, provisioning, an app hostname CNAME written by the DNS writer,
   and a deploy through the platform builder. Destroy everything afterwards.

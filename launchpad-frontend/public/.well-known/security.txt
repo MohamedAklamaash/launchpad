@@ -1,0 +1,4 @@
+Contact: https://github.com/MohamedAklamaash/launchpad/issues/new?title=Security%20contact%20request
+Expires: 2027-12-01T00:00:00.000Z
+Policy: https://github.com/MohamedAklamaash/launchpad/blob/main/SECURITY.md
+Preferred-Languages: en
