@@ -123,3 +123,9 @@ from shared.crypto.github_token import (
 )
 
 GITHUB_TOKEN_ENCRYPTION_KEYS = _load_github_token_keys(_base64.b64encode(os.urandom(32)).decode(), is_dev=False)
+
+# Providers whose Preview real runtimes (serverless containers) may run. Same variable as
+# infrastructure-service, which gates its runtime-operation broker independently. Empty: off.
+REAL_PROVISIONING_PROVIDERS = frozenset(
+    p.strip().lower() for p in os.environ.get("REAL_PROVISIONING_PROVIDERS", "").split(",") if p.strip()
+)

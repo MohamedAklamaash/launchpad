@@ -1,8 +1,10 @@
-from shared.cloud_catalog import PROVIDER_IDS, VM, compute_kind
+from django.conf import settings
+from shared.cloud_catalog import CONTAINERS, PROVIDER_IDS, VM, compute_kind
 from shared.mode import is_dev_mode
 
 from api.runtimes.azure import AzureDemoRuntime
 from api.runtimes.gcp import GcpDemoRuntime
+from api.runtimes.serverless import ServerlessRuntime
 from api.runtimes.vm import VmDemoRuntime
 
 # None means the provider's deploy, rollback, logs and metrics run on the existing
@@ -11,6 +13,21 @@ PROVIDER_RUNTIMES = {"aws": None, "gcp": GcpDemoRuntime(), "azure": AzureDemoRun
 
 # A compute kind that runs the same way on every provider takes precedence over the provider.
 KIND_RUNTIMES = {VM: VmDemoRuntime()}
+
+# Real (non-demo) Preview runtimes, by (compute kind, provider). Selected only for a real
+# infrastructure whose provider is listed in REAL_PROVISIONING_PROVIDERS; everything else that
+# has a demo runtime is refused with PreviewRuntimeUnavailable. AWS ECS/EKS never get here.
+REAL_RUNTIMES = {
+    (CONTAINERS, "gcp"): ServerlessRuntime("Google Cloud"),
+    (CONTAINERS, "azure"): ServerlessRuntime("Azure"),
+}
+
+
+def real_runtime_for(infra):
+    provider = str(infra.cloud_provider or "").lower()
+    if getattr(infra, "is_mock", False) or provider not in settings.REAL_PROVISIONING_PROVIDERS:
+        return None
+    return REAL_RUNTIMES.get((compute_kind(infra.compute_type), provider))
 
 
 def runtime_for(infra):
@@ -31,11 +48,14 @@ def select_runtime(application):
     runtime = runtime_for(infra)
     if runtime is None:
         return None
-    if not (infra.is_mock and is_dev_mode(app_config.mode)):
-        raise PreviewRuntimeUnavailable(
-            f"{runtime.label} is in Preview: deployments run only on demo deployments for now."
-        )
-    return runtime
+    if infra.is_mock and is_dev_mode(app_config.mode):
+        return runtime
+    real = real_runtime_for(infra)
+    if real is not None and not is_dev_mode(app_config.mode):
+        return real
+    raise PreviewRuntimeUnavailable(
+        f"{runtime.label} is in Preview: deployments run only on demo deployments for now."
+    )
 
 
 def select_runtime_or_fail(application):

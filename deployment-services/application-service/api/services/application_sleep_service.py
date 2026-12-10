@@ -38,6 +38,12 @@ class ApplicationSleepService:
             raise ValueError("Infrastructure not found")
         require_accepts_changes(infra)
 
+        from api.runtimes.registry import real_runtime_for
+        runtime = real_runtime_for(infra)
+        if runtime is not None:
+            runtime.sleep(application)
+            return
+
         cluster_arn = self._get_cluster_arn(infra)
         session = create_boto3_session(infra)
         ecs = session.client('ecs')
@@ -81,6 +87,12 @@ class ApplicationSleepService:
         if not infra:
             raise ValueError("Infrastructure not found")
         require_accepts_changes(infra)
+
+        from api.runtimes.registry import real_runtime_for
+        runtime = real_runtime_for(infra)
+        if runtime is not None:
+            runtime.wake(application)
+            return
 
         cluster_arn = self._get_cluster_arn(infra)
         session = create_boto3_session(infra)

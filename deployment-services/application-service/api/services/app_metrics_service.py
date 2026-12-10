@@ -157,6 +157,16 @@ class AppMetricsService:
             except KeyError:
                 logger.warning("app_metrics cache entry had an unexpected shape; recomputing", exc_info=True)
 
+        from api.runtimes.registry import real_runtime_for
+        runtime = real_runtime_for(infra)
+        if runtime is not None:
+            window_seconds, period = RANGE_SPECS[time_range]
+            end = _floor_to_period(datetime.now(timezone.utc), period)
+            result = runtime.metrics(app, time_range=time_range, start=end - timedelta(seconds=window_seconds),
+                                     end=end, period=period)
+            _cache_set(app.id, time_range, result.to_dict())
+            return result
+
         if gate_mismatch(infra):
             raise MetricsUnavailableError("AWS access is misconfigured for this infrastructure")
         if not bool(getattr(infra, "is_mock", False)) and not infra.code:

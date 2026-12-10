@@ -127,6 +127,13 @@ class RuntimeLogsService:
         infra = app.infrastructure
         is_eks = infra.compute_type == ComputeType.EKS
 
+        from api.runtimes.registry import real_runtime_for
+        runtime = real_runtime_for(infra)
+        if runtime is not None:
+            if cursor or previous:
+                raise ValueError("cursor and previous are not supported for this application")
+            return runtime.logs(app, container=container, minutes=minutes)
+
         if is_eks and cursor:
             raise ValueError("cursor is not supported for Kubernetes applications")
         if not is_eks and previous:
@@ -302,6 +309,13 @@ class RuntimeLogsService:
         app = get_owner_authorized_app(user_id, app_id, actor)
         infra = app.infrastructure
         is_eks = infra.compute_type == ComputeType.EKS
+
+        from api.runtimes.registry import real_runtime_for
+        runtime = real_runtime_for(infra)
+        if runtime is not None:
+            raise UpstreamUnavailableError(
+                f"Live log streaming is not available for {runtime.label} applications yet; use recent logs."
+            )
 
         if gate_mismatch(infra):
             raise UpstreamUnavailableError("AWS/Kubernetes access is misconfigured for this infrastructure")
