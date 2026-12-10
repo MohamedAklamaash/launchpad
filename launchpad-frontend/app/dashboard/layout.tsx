@@ -7,11 +7,12 @@ import { useAuthStore } from '@/lib/store/auth';
 import { takeFlash } from '@/lib/flash';
 import { Sidebar } from '@/components/layout/sidebar';
 import { Header } from '@/components/layout/header';
+import { DemoModeBanner } from '@/components/demo-mode-banner';
 import { Skeleton } from '@/components/ui/skeleton';
 
 function ShellSkeleton() {
   return (
-    <div className="flex h-dvh bg-background" aria-busy="true" aria-label="Loading">
+    <div className="flex h-dvh bg-background" role="status" aria-busy="true" aria-label="Loading">
       <div className="hidden w-56 shrink-0 flex-col gap-2 border-r border-sidebar-border bg-sidebar p-3 lg:flex">
         <Skeleton className="mb-3 h-6 w-28" />
         <Skeleton className="h-8 w-full" />
@@ -73,6 +74,7 @@ export default function DashboardLayout({
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
+        <DemoModeBanner />
         <main id="main" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
           <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</div>
         </main>

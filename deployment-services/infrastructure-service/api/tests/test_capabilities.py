@@ -39,6 +39,21 @@ def test_ecs_is_always_offered(settings, user):
         assert _compute_types(settings, flag, user)["ecs_fargate"] is True
 
 
+def _demo_mode(settings_obj, demo, user):
+    settings_obj.DEMO_MODE = demo
+    request = APIRequestFactory().get("/api/v1/capabilities/")
+    force_authenticate(request, user=user)
+    return list_capabilities(request).data["demo_mode"]
+
+
+def test_demo_mode_is_reported_when_dev_mode(settings, user):
+    assert _demo_mode(settings, True, user) is True
+
+
+def test_demo_mode_is_off_in_prod_mode(settings, user):
+    assert _demo_mode(settings, False, user) is False
+
+
 def test_capabilities_is_not_auth_exempt(settings):
     """A platform-configuration read must not be reachable anonymously the way the static
     AWS region list is."""

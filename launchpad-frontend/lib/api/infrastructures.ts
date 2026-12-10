@@ -14,6 +14,7 @@ export interface ComputeCapability {
 
 export interface PlatformCapabilities {
   compute_types: ComputeCapability[];
+  demo_mode?: boolean;
 }
 
 export const infrastructureApi = {

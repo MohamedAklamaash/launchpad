@@ -70,7 +70,7 @@ export function ProfileTab({
           <Stat
             icon={Server}
             tint="text-muted-foreground"
-            label="Infrastructures"
+            label="AWS accounts"
             value={infraCount}
           />
           <Stat

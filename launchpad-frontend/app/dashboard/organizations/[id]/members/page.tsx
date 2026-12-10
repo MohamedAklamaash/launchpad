@@ -150,6 +150,9 @@ function Members() {
             )}
           </div>
         )}
+        {canManage && members?.length === 1 && (
+          <p className="text-xs text-muted-foreground px-1">It is just you so far. Invite teammates below and pick what each one can do.</p>
+        )}
         {role === 'viewer' && (
           <p className="text-xs text-muted-foreground px-1">Emails are visible to owners, admins and developers only.</p>
         )}

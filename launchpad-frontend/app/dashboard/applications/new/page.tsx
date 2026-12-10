@@ -2,9 +2,12 @@
 
 import { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
+import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/layout/page-header';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Server } from 'lucide-react';
 import { applicationApi } from '@/lib/api/applications';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { Infrastructure } from '@/types/infrastructure';
@@ -32,6 +35,7 @@ function NewApplicationPageInner() {
 
   const [loading, setLoading] = useState(false);
   const [infrastructures, setInfrastructures] = useState<Infrastructure[]>([]);
+  const [infraTotal, setInfraTotal] = useState<number | null>(null);
   const [envVars, setEnvVars] = useState<Array<{ key: string; value: string }>>([]);
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({
@@ -80,11 +84,12 @@ function NewApplicationPageInner() {
       .then((data) => {
         const eligible = data.filter((i) => i.status === 'ACTIVE' && !i.exited_at);
         setInfrastructures(eligible);
+        setInfraTotal(data.length);
         if (infraId && !eligible.some((i) => i.id === infraId)) {
           set('infrastructure_id', '');
         }
       })
-      .catch(() => toast.error('Failed to load infrastructures', { id: 'app-new-infra-load' }));
+      .catch(() => toast.error('Could not load your AWS accounts', { id: 'app-new-infra-load' }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount only, matching every other effect in this file; infraId is read from the initial URL and does not need to re-trigger this fetch.
   }, []);
 
@@ -134,46 +139,67 @@ function NewApplicationPageInner() {
 
         <PageHeader title="Deploy an application" description="Build and deploy from a GitHub repository." />
 
-        <Stepper current={step} gate={gate} onSelect={go} />
-
-        <form onSubmit={onSubmit} className="space-y-6">
-            <div key={step} className="reveal space-y-4 rounded-lg border border-border bg-card p-5">
-              <div>
-                <h2 className="text-sm font-medium text-foreground">{STEPS[step].title}</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">{STEPS[step].blurb}</p>
-              </div>
-
-              {step === 0 && (
-                <GeneralStep form={form} set={set} infrastructures={infrastructures} infraName={infraName} onSelectInfra={selectInfra} />
-              )}
-
-              {step === 1 && <RepositoryStep form={form} set={set} />}
-
-              {step === 2 && <ResourcesStep form={form} set={set} isEks={isEks} />}
-
-              {step === 3 && (
-                <EnvironmentStep form={form} infraName={infraName} envVars={envVars} onEnvVarsChange={setEnvVars} />
-              )}
-            </div>
-
-          <div className="flex items-center gap-3">
-            <Button type="button" variant="outline" size="lg" onClick={back}>
-              <ArrowLeft className="size-3.5" /> {step === 0 ? 'Cancel' : 'Back'}
-            </Button>
-            <span className="text-xs text-muted-foreground">Step {step + 1} of {STEPS.length}</span>
-            <div className="ml-auto">
-              {isLast ? (
-                <Button type="submit" size="lg" disabled={loading}>
-                  {loading ? 'Deploying…' : 'Deploy application'}
-                </Button>
+        {infraTotal !== null && infrastructures.length === 0 ? (
+          <EmptyState
+            icon={Server}
+            title={infraTotal === 0 ? 'Add an AWS account first' : 'No AWS account is ready yet'}
+            description={
+              infraTotal === 0
+                ? 'Applications deploy into one of your AWS accounts. Connect one, then come back to deploy.'
+                : 'Applications can deploy once an AWS account finishes setup. Check its progress on the Infrastructure page.'
+            }
+            action={
+              infraTotal === 0 ? (
+                <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>Add AWS account</Link>
               ) : (
-                <Button type="submit" size="lg" disabled={!stepValid[step]}>
-                  Next <ArrowRight className="size-4" />
+                <Link href="/dashboard/infrastructures" className={buttonVariants({ variant: 'outline' })}>View infrastructure</Link>
+              )
+            }
+          />
+        ) : (
+          <>
+            <Stepper current={step} gate={gate} onSelect={go} />
+
+            <form onSubmit={onSubmit} className="space-y-6">
+                <div key={step} className="reveal space-y-4 rounded-lg border border-border bg-card p-5">
+                  <div>
+                    <h2 className="text-sm font-medium text-foreground">{STEPS[step].title}</h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">{STEPS[step].blurb}</p>
+                  </div>
+
+                  {step === 0 && (
+                    <GeneralStep form={form} set={set} infrastructures={infrastructures} infraName={infraName} onSelectInfra={selectInfra} nameInvalid={form.name !== '' && !checks.name} />
+                  )}
+
+                  {step === 1 && <RepositoryStep form={form} set={set} urlInvalid={form.project_remote_url.trim() !== '' && !checks.url} />}
+
+                  {step === 2 && <ResourcesStep form={form} set={set} isEks={isEks} portInvalid={!checks.port} />}
+
+                  {step === 3 && (
+                    <EnvironmentStep form={form} infraName={infraName} envVars={envVars} onEnvVarsChange={setEnvVars} />
+                  )}
+                </div>
+
+              <div className="flex items-center gap-3">
+                <Button type="button" variant="outline" size="lg" onClick={back}>
+                  <ArrowLeft className="size-3.5" /> {step === 0 ? 'Cancel' : 'Back'}
                 </Button>
-              )}
-            </div>
-          </div>
-        </form>
+                <span className="text-xs text-muted-foreground">Step {step + 1} of {STEPS.length}</span>
+                <div className="ml-auto">
+                  {isLast ? (
+                    <Button type="submit" size="lg" disabled={loading}>
+                      {loading ? 'Deploying…' : 'Deploy application'}
+                    </Button>
+                  ) : (
+                    <Button type="submit" size="lg" disabled={!stepValid[step]}>
+                      Next <ArrowRight className="size-4" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </form>
+          </>
+        )}
     </div>
   );
 }

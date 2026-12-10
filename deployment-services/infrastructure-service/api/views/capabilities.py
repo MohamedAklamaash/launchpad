@@ -19,4 +19,5 @@ def list_capabilities(request):
                 "enabled": bool(settings.EKS_ENABLED),
             },
         ],
+        "demo_mode": bool(getattr(settings, "DEMO_MODE", False)),
     })

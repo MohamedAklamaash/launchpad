@@ -211,6 +211,7 @@ REDIS_USERNAME = app_config.redis_username or None
 REDIS_DB = app_config.redis_db
 
 EKS_ENABLED = os.environ.get('EKS_ENABLED', 'False').lower() == 'true'
+DEMO_MODE = is_dev_mode(app_config.mode)
 EKS_PUBLIC_ACCESS_CIDRS = [
     c.strip() for c in os.environ.get('EKS_PUBLIC_ACCESS_CIDRS', '').split(',') if c.strip()
 ]

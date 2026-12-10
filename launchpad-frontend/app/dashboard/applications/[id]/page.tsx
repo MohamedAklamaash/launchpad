@@ -13,6 +13,7 @@ import { applicationApi } from '@/lib/api/applications';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { useAuthStore } from '@/lib/store/auth';
 import { useOrgRole } from '@/lib/use-org-role';
+import { useDemoMode } from '@/lib/use-demo-mode';
 import { toast } from 'sonner';
 import { EditAppSheet } from '@/components/edit-app-sheet';
 import { DeploymentHistory } from '@/components/deployment-history';
@@ -51,6 +52,7 @@ export default function ApplicationDetailPage() {
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const user = useAuthStore((s) => s.user);
   const orgRole = useOrgRole();
+  const demoMode = useDemoMode();
   const legacyCanEdit = user?.role === 'super_admin' || user?.role === 'admin';
   const canEdit = orgRole.allow('deploy', legacyCanEdit);
   const canEditEnvs = orgRole.allow('env_vars', legacyCanEdit);
@@ -152,7 +154,7 @@ export default function ApplicationDetailPage() {
   };
 
   if (loading) return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading application">
+    <div className="space-y-6" role="status" aria-busy="true" aria-label="Loading application">
       <Skeleton className="h-4 w-16" />
       <Skeleton className="h-7 w-56" />
       <Skeleton className="h-14 w-full" />
@@ -174,6 +176,7 @@ export default function ApplicationDetailPage() {
 
 
   const displayStatus = app.is_sleeping ? 'SLEEPING' : app.status;
+  const placeholderUrls = demoMode || !!infra?.is_mock;
 
   return (
     <div className="reveal space-y-6">
@@ -186,8 +189,8 @@ export default function ApplicationDetailPage() {
 
       {app.infrastructure_exited && <ExitedBanner />}
 
-      {app.host_url && <UrlRow label="Host URL" url={app.host_url} />}
-      {app.deployment_url && <UrlRow label={app.host_url ? 'Path URL' : 'Live URL'} url={app.deployment_url} />}
+      {app.host_url && <UrlRow label="Host URL" url={app.host_url} placeholder={placeholderUrls} />}
+      {app.deployment_url && <UrlRow label={app.host_url ? 'Path URL' : 'Live URL'} url={app.deployment_url} placeholder={placeholderUrls} />}
 
       {POLLING_STATUSES.includes(app.status) && !app.is_sleeping && <InFlightBanner status={app.status} />}
 
