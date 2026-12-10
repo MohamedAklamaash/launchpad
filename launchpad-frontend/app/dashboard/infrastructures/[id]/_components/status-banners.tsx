@@ -62,7 +62,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
             <Dot tone="brand" pulse />
             <p>
               Terraform is building your AWS infrastructure.
-              {!infra.is_mock && ' This usually takes 8 to 15 minutes. The provisioning logs below show live progress.'}
+              {!infra.is_mock && ` This usually takes ${infra.compute_type === 'eks' ? '15 to 20' : '5 to 10'} minutes. The provisioning logs below show live progress.`}
             </p>
           </div>
         </Banner>

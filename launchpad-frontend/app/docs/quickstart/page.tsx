@@ -1,0 +1,163 @@
+import type { Metadata } from 'next';
+import { CodeBlock } from '@/components/landing/blocks';
+import { DocsShell } from '@/components/docs/docs-shell';
+import { A, Bullets, C, H3, Note, Section, Steps, Table } from '@/components/docs/prose';
+import { LINKS, ONBOARDING_COMMAND } from '@/lib/landing-content';
+
+export const metadata: Metadata = {
+  title: 'Quickstart',
+  description: 'Sign in with GitHub, connect your AWS account with the onboarding command, deploy an app from GitHub and turn on auto-deploy.',
+  alternates: { canonical: '/docs/quickstart' },
+};
+
+const SCRIPT_PERMISSIONS =
+  'sts:GetCallerIdentity, iam:GetRole, iam:CreateRole, iam:UpdateAssumeRolePolicy, iam:UpdateRole, iam:TagRole, iam:GetPolicy, iam:GetPolicyVersion, iam:ListPolicyVersions, iam:CreatePolicy, iam:CreatePolicyVersion, iam:DeletePolicyVersion, iam:AttachRolePolicy';
+
+const FARGATE_SIZES: [string, string][] = [
+  ['0.25 vCPU', '0.5, 1 or 2 GB'],
+  ['0.5 vCPU', '1 to 4 GB'],
+  ['1 vCPU', '2 to 8 GB'],
+  ['2 vCPU', '4 to 16 GB'],
+  ['4 vCPU', '8 to 30 GB'],
+];
+
+export default function Quickstart() {
+  return (
+    <DocsShell
+      current="/docs/quickstart"
+      eyebrow="Quickstart"
+      title="From sign-in to your first deploy"
+      lead={<p>Five steps: sign in, add your AWS account, run one command in it, deploy an app, and turn on deploys on push.</p>}
+    >
+      <Section id="sign-in" title="1. Sign in with GitHub">
+        <p>
+          Choose <strong className="text-foreground">Continue with GitHub</strong> on the sign-in page. Launchpad asks for the{' '}
+          <C>repo</C>, <C>read:org</C> and <C>user:email</C> scopes. Your GitHub token is what Launchpad uses to download your repository
+          for each build, which is how private repositories work. It is stored encrypted with AES-256-GCM.
+        </p>
+        <p>
+          Email and password sign-in is for people who were invited to an organization by email. There is no open sign-up form for it.
+        </p>
+      </Section>
+
+      <Section id="add-account" title="2. Add your AWS account">
+        <p>In the dashboard, open <strong className="text-foreground">Infrastructure</strong> and choose <strong className="text-foreground">Add AWS account</strong>. The form has three steps:</p>
+        <Steps>
+          <li><strong className="text-foreground">Account</strong>: a name, such as production or staging, and the 12-digit AWS account ID.</li>
+          <li><strong className="text-foreground">Region</strong>: where Launchpad builds the network and cluster. The default is us-east-1.</li>
+          <li>
+            <strong className="text-foreground">Compute</strong>: ECS Fargate, or Kubernetes (an EKS Auto Mode cluster) if your Launchpad deployment has
+            it enabled. This can’t be changed later. You also set CPU and memory ceilings that all apps in this account share.
+          </li>
+        </Steps>
+      </Section>
+
+      <Section id="onboarding-command" title="3. Run the onboarding command in your account">
+        <p>
+          After you create the account, the dashboard shows a command. Run it in a shell signed in to that AWS account. AWS CloudShell is the
+          easiest place, because it already has the AWS CLI and curl, which are the only two tools the script needs.
+        </p>
+        <CodeBlock title="Shape of the onboarding command (copy the real one from the dashboard)" code={ONBOARDING_COMMAND} />
+        <Bullets>
+          <li>
+            It creates or updates one IAM role, <C>LaunchpadDeploymentRole</C>, and its policy, <C>LaunchpadDeploymentPolicy</C>. It is safe to run
+            again.
+          </li>
+          <li>
+            The token in the command is single-use, valid for 24 hours and shown once. If it expires, open the infrastructure page and choose{' '}
+            <strong className="text-foreground">Show setup command</strong> for a fresh one.
+          </li>
+          <li>
+            The script stops before changing anything if you are signed in to a different AWS account than the one you entered.
+          </li>
+          <li>The script is pinned to a specific commit, and you can <A href={LINKS.script}>read it first</A>.</li>
+        </Bullets>
+        <Note title="Permissions the script needs">
+          <p>An administrator has all of them. Otherwise you need: {SCRIPT_PERMISSIONS}.</p>
+        </Note>
+        <p>
+          When the script finishes, Launchpad starts provisioning on its own. It takes about 5 to 10 minutes on ECS Fargate and 15 to 20 on
+          EKS. The infrastructure page shows live progress, and you get an email when it is done. Launchpad creates a VPC with public and
+          private subnets and a NAT gateway, an Application Load Balancer, an ECS cluster (or an EKS cluster), an ECR repository, a
+          multi-region CloudTrail trail and a Terraform state bucket, all in your account.
+        </p>
+      </Section>
+
+      <Section id="deploy" title="4. Deploy an app">
+        <p>Open <strong className="text-foreground">Applications</strong> and choose <strong className="text-foreground">Deploy application</strong>. Only accounts that have finished provisioning can be picked.</p>
+        <H3>What your repository needs</H3>
+        <Bullets>
+          <li>A Dockerfile. Launchpad builds it on its own build servers and pushes only the finished image to ECR in your account.</li>
+          <li>
+            A server listening on the port you enter, between 1024 and 65535 (8080 by default). Launchpad sets <C>PORT</C> to that value and{' '}
+            <C>HOST</C> to <C>0.0.0.0</C>, unless you set <C>HOST</C> yourself.
+          </li>
+          <li>
+            On ECS Fargate, a shell and <C>nc</C> in the image. The container health check runs <C>nc -z 127.0.0.1 &lt;port&gt;</C> inside your
+            container, and fails without them. Alpine images have <C>nc</C> through BusyBox. Debian-based slim images need{' '}
+            <C>apt-get install -y netcat-openbsd</C>. Distroless and scratch images can’t run the check.
+          </li>
+        </Bullets>
+        <H3>The form</H3>
+        <Bullets>
+          <li><strong className="text-foreground">App name</strong>: lowercase letters, numbers and hyphens, 3 to 63 characters, unique within the account.</li>
+          <li><strong className="text-foreground">GitHub URL</strong>: <C>https://github.com/owner/repo</C>. Only GitHub is supported, and your GitHub account must be able to read the repository.</li>
+          <li><strong className="text-foreground">Branch</strong> (default <C>main</C>) and <strong className="text-foreground">Dockerfile</strong> path (default <C>Dockerfile</C>), relative to the repository root.</li>
+          <li><strong className="text-foreground">Build context</strong>: optional. Leave it blank to build from the repository root, or name a folder for a monorepo.</li>
+          <li>
+            <strong className="text-foreground">Environment variables</strong>: up to 4 KB in total. <C>PORT</C> and the <C>AWS_*</C> credential
+            names are reserved. Values are encrypted at rest. Changing them later takes effect on the next deploy.
+          </li>
+        </Bullets>
+        <Table
+          caption="ECS Fargate CPU and memory combinations"
+          head={['CPU', 'Memory']}
+          rows={FARGATE_SIZES.map(([c, m]) => [c, m])}
+        />
+        <p>
+          On EKS you can pick from 0.25 to 16 vCPU and 0.5 to 64 GB. Every app counts against the CPU and memory ceilings of its account.
+        </p>
+        <p>
+          Creating the app starts the first deploy straight away. The status moves through Queued, Building, Pushing image and Deploying to
+          Active, and the build log streams on the app page. Your app is then reachable at its URL:
+        </p>
+        <Bullets>
+          <li>
+            <strong className="text-foreground">Path URL</strong>: <C>http://&lt;load balancer&gt;/&lt;app-name&gt;</C>. The <C>/&lt;app-name&gt;</C> prefix
+            is removed before the request reaches your app, and passed along as <C>X-Forwarded-Prefix</C> and the <C>ROOT_PATH</C> variable so your
+            app can build links.
+          </li>
+          <li>
+            <strong className="text-foreground">Host URL</strong>: an HTTPS hostname, on deployments where the platform domain is set up. It appears
+            once the certificate and DNS are ready.
+          </li>
+        </Bullets>
+      </Section>
+
+      <Section id="auto-deploy" title="5. Deploy on every push">
+        <Steps>
+          <li>On the app page, under <strong className="text-foreground">Auto-deploy on push</strong>, choose <strong className="text-foreground">Generate webhook secret</strong>. Copy the URL and the secret; the secret is shown once.</li>
+          <li>In GitHub, open the repository’s <strong className="text-foreground">Settings → Webhooks → Add webhook</strong>.</li>
+          <li>Paste the URL and secret, set Content type to <C>application/json</C>, and choose <strong className="text-foreground">Just the push event</strong>.</li>
+        </Steps>
+        <p>
+          GitHub sends a ping first, and the app page shows the latest delivery. Pushes to the app’s branch deploy. Pushes to other branches,
+          and events other than push, are ignored. Every delivery is checked against its <C>X-Hub-Signature-256</C> signature.
+        </p>
+        <Note title="Rolling back pauses auto-deploy">
+          <p>
+            After a rollback, pushes are recorded but not deployed, so the next push doesn’t undo it. Choose{' '}
+            <strong className="text-foreground">Resume auto-deploy on push</strong> when you are ready.
+          </p>
+        </Note>
+      </Section>
+
+      <Section id="next" title="Next">
+        <Bullets>
+          <li>Invite teammates from <strong className="text-foreground">Members</strong> and pick a role for each. See <A href="/docs/roles">Roles and permissions</A>.</li>
+          <li>If something fails, the exact error text is on the app or infrastructure page. Look it up in <A href="/docs/troubleshooting">Troubleshooting</A>.</li>
+        </Bullets>
+      </Section>
+    </DocsShell>
+  );
+}

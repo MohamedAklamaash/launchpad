@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
   title: { absolute: 'Launchpad: bring your own cloud' },
+  alternates: { canonical: '/' },
 };
 
 const link = 'inline-flex items-center gap-1 font-medium text-brand underline-offset-4 hover:underline';

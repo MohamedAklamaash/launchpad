@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
+import { SITE_URL } from "@/lib/site-url";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,6 +19,8 @@ const DESCRIPTION =
   "Deploy apps to your own AWS account on ECS Fargate. Launchpad builds and ships from GitHub; the infrastructure and the AWS bill stay yours.";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(`${SITE_URL}/`),
+  applicationName: "Launchpad",
   title: { default: "Launchpad", template: "%s · Launchpad" },
   description: DESCRIPTION,
   openGraph: {
@@ -25,6 +28,11 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     siteName: "Launchpad",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Launchpad: bring your own cloud",
+    description: DESCRIPTION,
   },
 };
 
