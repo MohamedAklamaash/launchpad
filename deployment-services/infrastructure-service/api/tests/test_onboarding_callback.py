@@ -239,6 +239,7 @@ def test_returns_403_when_token_expired(factory, view, make_infra):
     response = _post_callback(factory, view, infra, token)
     assert response.status_code == 403
     assert "expired" in response.data["error"].lower()
+    assert "Show setup command" in response.data["error"]
 
 
 def test_happy_path_returns_202_burns_token_and_enqueues_provision(

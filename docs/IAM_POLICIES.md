@@ -19,11 +19,12 @@ The generated bootstrap command looks like:
 ```bash
 export LAUNCHPAD_INFRA_ID=<your-infra-uuid>
 export LAUNCHPAD_EXTERNAL_ID=<your-infra-uuid>
+export LAUNCHPAD_EXPECTED_ACCOUNT_ID=<the-aws-account-id-you-entered>
 export LAUNCHPAD_CALLBACK_URL=https://<gateway>/api/infrastructures/onboarding/callback
 export LAUNCHPAD_ONBOARDING_TOKEN=<one-time-token>
 export LAUNCHPAD_PLATFORM_ACCOUNT_ID=<launchpad-platform-account-id>
 export LAUNCHPAD_PLATFORM_USER=<launchpad-platform-iam-user>
-curl -sSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash
 ```
 
 The script creates:
@@ -679,14 +680,46 @@ aws ec2 describe-vpcs
 
 ## Revoking Access
 
-To revoke Launchpad's access:
+To revoke Launchpad's access, destroy the infrastructure from the dashboard first (once the
+role is gone Launchpad can no longer clean up what it created), then remove the role and
+policy. The easiest way is the uninstall script, which does all of the steps below, skips
+anything already gone, refuses a CloudFormation-managed role, and checks the account id:
 
-1. **Delete Role**:
+```bash
+export LAUNCHPAD_EXPECTED_ACCOUNT_ID=<your-aws-account-id>
+curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/delete_aws_role.sh | bash
+```
+
+(`curl -fsSLO <url>` then `less delete_aws_role.sh` and `bash delete_aws_role.sh` if you
+would rather read it first. It asks you to type the account id; set
+`LAUNCHPAD_ASSUME_YES=1` to skip the prompt.)
+
+To do it by hand, the order matters. IAM refuses `delete-role` while a policy is attached,
+and refuses `delete-policy` while the policy is attached anywhere or still has
+non-default versions:
+
+1. **Detach the policy from the role**:
+   ```bash
+   aws iam detach-role-policy --role-name LaunchpadDeploymentRole \
+     --policy-arn arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/LaunchpadDeploymentPolicy
+   ```
+
+2. **Delete the role**:
    ```bash
    aws iam delete-role --role-name LaunchpadDeploymentRole
    ```
 
-2. **Delete Policy**:
+3. **Delete the policy's non-default versions** (list them, then delete each id that is
+   not the default):
+   ```bash
+   aws iam list-policy-versions \
+     --policy-arn arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/LaunchpadDeploymentPolicy
+   aws iam delete-policy-version \
+     --policy-arn arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/LaunchpadDeploymentPolicy \
+     --version-id <non-default-version-id>
+   ```
+
+4. **Delete the policy**:
    ```bash
    aws iam delete-policy --policy-arn arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/LaunchpadDeploymentPolicy
    ```

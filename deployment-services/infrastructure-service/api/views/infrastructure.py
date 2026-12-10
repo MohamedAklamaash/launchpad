@@ -321,7 +321,7 @@ def _check_onboarding_token(infra, provided_token):
     if infra.onboarding_token_used_at is not None:
         return Response({'error': 'Onboarding token already used'}, status=status.HTTP_403_FORBIDDEN)
     if infra.onboarding_token_expires_at is not None and timezone.now() > infra.onboarding_token_expires_at:
-        return Response({'error': 'Onboarding token expired; recreate the infrastructure to get a new one'},
+        return Response({'error': 'Onboarding token expired; open the infrastructure page and click Show setup command for a fresh token'},
                         status=status.HTTP_403_FORBIDDEN)
     return None
 

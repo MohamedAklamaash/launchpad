@@ -39,12 +39,73 @@ Environment variables (all optional unless noted):
                                    posts the callback (zero-cost demo / e2e). Requires
                                    LAUNCHPAD_ACCOUNT_ID.
   LAUNCHPAD_ACCOUNT_ID             AWS Account ID to report in mock mode (must match infra.code).
+  LAUNCHPAD_EXPECTED_ACCOUNT_ID    AWS account this infrastructure was created for. When set, the
+                                   script aborts before changing anything if you are signed in to a
+                                   different account. The dashboard's generated command sets it.
   LAUNCHPAD_ALLOW_NO_EXTERNAL_ID   Escape hatch: set to literally "1" (NOT "true"/"yes") to skip
                                    the ExternalId requirement. Advanced/manual setups only —
                                    weakens cross-account assume-role protection. NOT RECOMMENDED.
 USAGE
   exit 0
 fi
+
+# The whole script lives in main, called on the last line. A download cut off mid-stream
+# (`curl | bash`) then fails to parse and executes nothing. The body is deliberately not
+# re-indented so the generated policy region below stays byte-identical.
+main() {
+
+REQUIRED_PERMISSIONS="sts:GetCallerIdentity
+iam:GetRole iam:CreateRole iam:UpdateAssumeRolePolicy iam:UpdateRole iam:TagRole
+iam:GetPolicy iam:GetPolicyVersion iam:ListPolicyVersions
+iam:CreatePolicy iam:CreatePolicyVersion iam:DeletePolicyVersion iam:AttachRolePolicy"
+
+_print_required_permissions() {
+  echo "IAM permissions your AWS identity needs for this script (an administrator has them all):"
+  printf '  %s\n' $REQUIRED_PERMISSIONS
+}
+
+# An organization SCP, a permissions boundary, or an MFA-required session can each
+# deny these calls even when the identity's own policy allows them.
+_abort_aws() {
+  echo "" >&2
+  echo "ERROR: AWS rejected the step '$1':" >&2
+  printf '%s\n' "$2" | sed 's/^/  /' >&2
+  case "$2" in
+    *AccessDenied*|*UnauthorizedOperation*|*"not authorized"*|*"explicit deny"*)
+      echo "" >&2
+      echo "Your AWS identity is missing a permission for this step, or an organization SCP," >&2
+      echo "a permissions boundary, or a session that requires MFA is blocking it." >&2
+      _print_required_permissions >&2
+      ;;
+  esac
+  exit 1
+}
+
+# 0 = exists, 1 = NoSuchEntity. Any other failure (AccessDenied, throttling, expired
+# credentials) aborts: reading it as "does not exist" would make the script create or
+# overwrite things on false information.
+_iam_exists() {
+  local what="$1" out
+  shift
+  if out=$("$@" 2>&1); then
+    return 0
+  fi
+  case "$out" in
+    *NoSuchEntity*) return 1 ;;
+  esac
+  _abort_aws "$what" "$out"
+}
+
+_on_exit() {
+  local rc=$?
+  if [ -n "${WORK_DIR:-}" ]; then
+    rm -rf "$WORK_DIR"
+  fi
+  if [ "$rc" -ne 0 ]; then
+    echo "" >&2
+    echo "Launchpad setup did not finish. See the message above for what to do next." >&2
+  fi
+}
 
 ROLE_NAME="LaunchpadDeploymentRole"
 POLICY_NAME="LaunchpadDeploymentPolicy"
@@ -88,27 +149,63 @@ ASSUME_EXTERNAL_ID="${LAUNCHPAD_EXTERNAL_ID:-${LAUNCHPAD_INFRA_ID:-}}"
 # Selects which IAM statements the generated policy region below applies. Keep the
 # default in sync with policy_data.DEFAULT_COMPUTE_TYPE.
 COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-ecs_fargate}"
+REQUESTED_COMPUTE_TYPE="$COMPUTE_TYPE"
 
-# Region must match where Launchpad provisions; customer's CLI default may differ.
+########################################
+# PRE-FLIGHT (nothing below touches AWS until all of this passes)
+########################################
+
+# A callback is wanted as soon as either id/url variable is present. Both must then be
+# there, plus a credential: a pasted command cut off at the wrong line leaves exactly
+# these gaps, and finding out after the IAM changes is too late.
+CALLBACK_CONFIGURED=0
+if [ -n "${LAUNCHPAD_INFRA_ID:-}" ] || [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ]; then
+  CALLBACK_CONFIGURED=1
+  _cut_off_missing=""
+  [ -z "${LAUNCHPAD_INFRA_ID:-}" ] && _cut_off_missing="LAUNCHPAD_INFRA_ID"
+  [ -z "${LAUNCHPAD_CALLBACK_URL:-}" ] && _cut_off_missing="LAUNCHPAD_CALLBACK_URL"
+  if [ -z "$_cut_off_missing" ] && [ -z "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ] && [ -z "${LAUNCHPAD_API_KEY:-}" ]; then
+    _cut_off_missing="LAUNCHPAD_ONBOARDING_TOKEN (or LAUNCHPAD_API_KEY)"
+  fi
+  if [ -n "$_cut_off_missing" ]; then
+    echo "ERROR: ${_cut_off_missing} is not set. Your pasted command looks cut off:" >&2
+    echo "       copy it again from the Launchpad dashboard, including every export line." >&2
+    exit 1
+  fi
+  unset _cut_off_missing
+  # The payload carries the customer's AWS account id, so plaintext is refused.
+  case "$LAUNCHPAD_CALLBACK_URL" in
+    https://*) ;;
+    http://localhost*|http://127.0.0.1*) ;;
+    *)
+      echo "ERROR: LAUNCHPAD_CALLBACK_URL must be HTTPS (or localhost for dev)." >&2
+      echo "  Got: $LAUNCHPAD_CALLBACK_URL" >&2
+      echo "  Your pasted command looks cut off or edited: copy it again from the Launchpad dashboard." >&2
+      exit 1
+      ;;
+  esac
+fi
+
+if [ "$MOCK_MODE" != "1" ] && ! command -v aws >/dev/null 2>&1; then
+  echo "ERROR: the AWS CLI ('aws') was not found." >&2
+  echo "       Easiest fix: run this command in AWS CloudShell (the terminal icon in the AWS" >&2
+  echo "       console's top bar), which has it preinstalled. On your own machine, install" >&2
+  echo "       AWS CLI v2: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html" >&2
+  exit 1
+fi
+if [ "$CALLBACK_CONFIGURED" = "1" ] && ! command -v curl >/dev/null 2>&1; then
+  echo "ERROR: 'curl' was not found, and it is needed to tell Launchpad when setup finishes." >&2
+  echo "       Run this command in AWS CloudShell, or install curl and re-run." >&2
+  exit 1
+fi
+
+# IAM is global; this only gives the AWS CLI a region so it does not prompt for one.
 LAUNCHPAD_REGION="${LAUNCHPAD_REGION:-us-east-1}"
 export AWS_REGION="$LAUNCHPAD_REGION"
 
 # Use a temp dir + trap so policy JSON files don't pollute PWD on failure / Ctrl-C.
 WORK_DIR=$(mktemp -d)
-trap 'rm -rf "$WORK_DIR"' EXIT
-
-echo "=========================================="
-echo "Launchpad AWS Role Setup"
-echo "Region:           ${LAUNCHPAD_REGION}"
-echo "Platform account: ${TRUSTED_ACCOUNT_ID}"
-echo "Platform user:    ${PLATFORM_USER}"
-[ "$MOCK_MODE" = "1" ] && echo "Mode:             MOCK (no AWS calls)"
-[ "$COMPUTE_TYPE" = "eks" ] && echo "Compute type:     EKS"
-echo "=========================================="
-
-########################################
-# ACCOUNT ID
-########################################
+trap _on_exit EXIT
 
 if [ "$MOCK_MODE" = "1" ]; then
   # Dev/mock: the platform mocks AWS server-side, so the script must not touch
@@ -118,9 +215,40 @@ if [ "$MOCK_MODE" = "1" ]; then
     exit 1
   fi
   ACCOUNT_ID="$LAUNCHPAD_ACCOUNT_ID"
+else
+  if ! ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text 2>"$WORK_DIR/sts.err"); then
+    echo "ERROR: could not read your AWS identity ('aws sts get-caller-identity' failed):" >&2
+    sed 's/^/  /' "$WORK_DIR/sts.err" >&2
+    echo "" >&2
+    echo "You are probably not logged in, or your session expired. AWS CloudShell is always" >&2
+    echo "logged in, so this usually means you are on your own machine: run 'aws sso login'" >&2
+    echo "(SSO) or 'aws configure' (access keys), then re-run this same command." >&2
+    exit 1
+  fi
+fi
+
+echo "=========================================="
+echo "Launchpad AWS Role Setup"
+echo "AWS account:      ${ACCOUNT_ID}"
+echo "Platform account: ${TRUSTED_ACCOUNT_ID}"
+echo "Platform user:    ${PLATFORM_USER}"
+echo "Region:           none (IAM is global)"
+[ "$MOCK_MODE" = "1" ] && echo "Mode:             MOCK (no AWS calls)"
+[ "$COMPUTE_TYPE" = "eks" ] && echo "Compute type:     EKS"
+echo "=========================================="
+
+# Checked before any IAM call so signing in to the wrong account changes nothing.
+if [ -n "${LAUNCHPAD_EXPECTED_ACCOUNT_ID:-}" ] && [ "$LAUNCHPAD_EXPECTED_ACCOUNT_ID" != "$ACCOUNT_ID" ]; then
+  echo "ERROR: you are signed in to AWS account ${ACCOUNT_ID} but this infrastructure was" >&2
+  echo "       created for account ${LAUNCHPAD_EXPECTED_ACCOUNT_ID}. Switch accounts and re-run the same command." >&2
+  echo "       Nothing was changed." >&2
+  exit 1
+fi
+
+if [ "$MOCK_MODE" = "1" ]; then
   echo "Mock mode: skipping AWS CLI; using account ${ACCOUNT_ID}."
 else
-  ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+  _print_required_permissions
 fi
 
 POLICY_ARN="arn:aws:iam::${ACCOUNT_ID}:policy/${POLICY_NAME}"
@@ -143,7 +271,9 @@ EXISTING_EXTERNAL_IDS=""
 EXISTING_COMPUTE_TYPES=""
 LEGACY_EKS_DETECTED=""
 
-if [ "$MOCK_MODE" != "1" ] && aws iam get-role --role-name "${ROLE_NAME}" >/dev/null 2>&1; then
+FOREIGN_TRUST_STATEMENTS=0
+
+if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-name "${ROLE_NAME}"; then
   ROLE_EXISTS=1
 
   # A CloudFormation-onboarded account owns this role's trust/policy documents through
@@ -179,6 +309,15 @@ if [ "$MOCK_MODE" != "1" ] && aws iam get-role --role-name "${ROLE_NAME}" >/dev/
   EXISTING_EXTERNAL_IDS=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$EXTERNAL_ID_QUERY" --output text)
   [ "$EXISTING_EXTERNAL_IDS" = "None" ] && EXISTING_EXTERNAL_IDS=""
 
+  # Statements naming any other principal are replaced by the update below. Only used for
+  # a warning, so a failed or non-numeric read (e.g. a Statement stored as a single object
+  # rather than a list) falls back to 0 instead of aborting the run.
+  FOREIGN_TRUST_QUERY="length(Role.AssumeRolePolicyDocument.Statement[?Principal.AWS!='${PLATFORM_PRINCIPAL_ARN}'])"
+  FOREIGN_TRUST_STATEMENTS=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$FOREIGN_TRUST_QUERY" --output text 2>/dev/null) || FOREIGN_TRUST_STATEMENTS=0
+  case "$FOREIGN_TRUST_STATEMENTS" in
+    ''|*[!0-9]*) FOREIGN_TRUST_STATEMENTS=0 ;;
+  esac
+
   # A "+" separator, not "," — IAM tag values only allow letters, digits, spaces, and
   # `_ . : / = + - @` (see the tag-write below); a comma-joined value is rejected by
   # TagRole outright.
@@ -197,7 +336,7 @@ if [ "$MOCK_MODE" != "1" ] && aws iam get-role --role-name "${ROLE_NAME}" >/dev/
   if [ "${EXISTING_MAX_SESSION:-0}" -ge 7200 ] 2>/dev/null; then
     LEGACY_EKS_DETECTED="eks"
   fi
-  if [ -z "$LEGACY_EKS_DETECTED" ] && aws iam get-policy --policy-arn "${POLICY_ARN}" >/dev/null 2>&1; then
+  if [ -z "$LEGACY_EKS_DETECTED" ] && _iam_exists "iam:GetPolicy" aws iam get-policy --policy-arn "${POLICY_ARN}"; then
     # Errors past this point are NOT suppressed: the policy was just confirmed to
     # exist, so a failure reading its document is a real problem (permissions,
     # throttling), not evidence the EKS grant is absent. Assuming "not EKS" on a read
@@ -704,6 +843,11 @@ else
     # land on the existing role, otherwise the backend's AssumeRole (which always sends
     # ExternalId) fails with AccessDenied for every infra trusted on it.
     echo "Role exists; refreshing trust policy..."
+    if [ "$FOREIGN_TRUST_STATEMENTS" -gt 0 ]; then
+      echo "WARNING: the existing trust policy has ${FOREIGN_TRUST_STATEMENTS} statement(s) that do not name the Launchpad platform" >&2
+      echo "         principal. They are being REPLACED and the old policy is not saved. If another" >&2
+      echo "         tool or team relies on this role, stop now (Ctrl-C) and check before continuing." >&2
+    fi
     aws iam update-assume-role-policy \
       --role-name "${ROLE_NAME}" \
       --policy-document file://"$WORK_DIR/trust-policy.json"
@@ -746,7 +890,7 @@ else
     --tags "[{\"Key\": \"launchpad:compute-types\", \"Value\": \"${MERGED_COMPUTE_TYPES_TAG_VALUE}\"}]"
 
   echo "Ensuring deployment policy (latest permissions)..."
-  if aws iam get-policy --policy-arn "${POLICY_ARN}" >/dev/null 2>&1; then
+  if _iam_exists "iam:GetPolicy" aws iam get-policy --policy-arn "${POLICY_ARN}"; then
     DEFAULT_VERSION=$(aws iam get-policy --policy-arn "${POLICY_ARN}" --query 'Policy.DefaultVersionId' --output text)
 
     # IAM allows at most 5 versions per managed policy. Prune oldest non-default
@@ -782,93 +926,152 @@ else
   fi
 
   echo "Attaching policy to role..."
-  aws iam attach-role-policy \
-    --role-name "${ROLE_NAME}" \
-    --policy-arn "${POLICY_ARN}" \
-    2>/dev/null || true
+  # attach-role-policy is already idempotent in IAM (re-attaching succeeds silently), so
+  # any error here is real: most often AccessDenied, which would leave a role with no
+  # permissions at all.
+  if ! ATTACH_OUT=$(aws iam attach-role-policy \
+      --role-name "${ROLE_NAME}" \
+      --policy-arn "${POLICY_ARN}" 2>&1); then
+    _abort_aws "iam:AttachRolePolicy" "$ATTACH_OUT"
+  fi
 
   echo ""
   echo "Role ARN: arn:aws:iam::${ACCOUNT_ID}:role/${ROLE_NAME}"
 fi
 
 echo ""
-echo "=========================================="
-echo "Launchpad Role Setup Complete"
-echo "=========================================="
-echo ""
+echo "IAM role and policy are in place in AWS account ${ACCOUNT_ID}."
 
 ########################################
 # CALLBACK
 ########################################
 
-# The dashboard injects these when it generates the snippet for a specific infra.
-# Which callback fires depends on which credential is present.
-if [ -z "${LAUNCHPAD_INFRA_ID:-}" ] || [ -z "${LAUNCHPAD_CALLBACK_URL:-}" ]; then
-  echo "LAUNCHPAD_INFRA_ID or LAUNCHPAD_CALLBACK_URL not set; skipping callback."
+_print_success_banner() {
+  echo ""
+  echo "=========================================="
+  echo "Launchpad Role Setup Complete"
+  echo "=========================================="
+}
+
+_print_next_steps() {
+  local minutes="5-10"
+  [ "$REQUESTED_COMPUTE_TYPE" = "eks" ] && minutes="15-20"
+  echo ""
+  echo "Next steps:"
+  echo "  1. Return to the Launchpad dashboard."
+  echo "  2. The infrastructure page shows Provisioning within a few seconds."
+  echo "  3. Provisioning takes about ${minutes} minutes. Nothing more to do in AWS."
+}
+
+_explain_callback_failure() {
+  local code="$1" body="$2" wait_s
+  echo "" >&2
+  echo "ERROR: Launchpad did not accept the ${CALLBACK_KIND} callback (HTTP ${code})." >&2
+  echo "       Your IAM role and policy are already in place; only the notification failed." >&2
+  case "$code" in
+    000)
+      echo "       Could not reach ${LAUNCHPAD_CALLBACK_URL} (network, proxy, or firewall)." >&2
+      echo "       Check your connection, then re-run the same command." >&2
+      ;;
+    403|401)
+      case "$body" in
+        *"AssumeRole failed"*)
+          wait_s=$(printf '%s' "$body" | sed -n 's/.*"retry_after_seconds"[^0-9]*\([0-9][0-9]*\).*/\1/p')
+          echo "       Launchpad could not assume the role yet; IAM changes can take a moment to propagate." >&2
+          echo "       Wait ${wait_s:-30} seconds, then re-run the same command." >&2
+          ;;
+        *"expired"*|*"already used"*|*"Invalid onboarding token"*|*"No onboarding token"*)
+          echo "       The onboarding token is expired, already used, or does not match." >&2
+          echo "       Open the infrastructure page in the Launchpad dashboard, click Show setup command," >&2
+          echo "       and run the new command." >&2
+          ;;
+        *"account ID does not match"*)
+          echo "       Launchpad could not match this infrastructure to AWS account ${ACCOUNT_ID}, the account" >&2
+          echo "       you are signed in to${LAUNCHPAD_EXPECTED_ACCOUNT_ID:+ (it was created for account ${LAUNCHPAD_EXPECTED_ACCOUNT_ID})}." >&2
+          echo "       Switch to the account named on the infrastructure page and re-run the command." >&2
+          ;;
+        *"API key"*|*"Invalid"*|*"nauthorized"*)
+          echo "       Your script API key was rejected (issuing a new key revokes the old one)." >&2
+          echo "       Open the infrastructure page, choose Refresh policy, generate a new key, and run the new command." >&2
+          ;;
+        *)
+          echo "       Response: ${body}" >&2
+          ;;
+      esac
+      ;;
+    429)
+      echo "       Too many attempts. Wait a few minutes, then re-run the same command." >&2
+      ;;
+    5??)
+      echo "       Launchpad had a problem on its side. Wait a minute, then re-run the same command." >&2
+      echo "       Response: ${body}" >&2
+      ;;
+    *)
+      echo "       Response: ${body}" >&2
+      ;;
+  esac
+}
+
+# Manual runs (no dashboard-generated variables) just configure IAM.
+if [ "$CALLBACK_CONFIGURED" != "1" ]; then
+  _print_success_banner
+  echo ""
+  echo "LAUNCHPAD_INFRA_ID and LAUNCHPAD_CALLBACK_URL are not set; skipping the callback."
   echo "If you ran this manually, trigger onboarding from the Launchpad dashboard."
   exit 0
 fi
 
-# Reject plaintext callback URLs — the payload carries the customer's AWS Account ID.
-case "$LAUNCHPAD_CALLBACK_URL" in
-  https://*) ;;
-  http://localhost*|http://127.0.0.1*) ;;
-  *)
-    echo "ERROR: LAUNCHPAD_CALLBACK_URL must be HTTPS (or localhost for dev)." >&2
-    echo "  Got: $LAUNCHPAD_CALLBACK_URL" >&2
-    exit 1
-    ;;
-esac
-
 RESP_FILE="$WORK_DIR/callback_resp"
 
+# curl -w prints 000 itself when it cannot connect, so a failing curl must not also
+# echo one. -f is left off: it would drop the response body we show on a 4xx.
 if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
+  CALLBACK_KIND="onboarding"
   echo "Notifying Launchpad (onboarding) at ${LAUNCHPAD_CALLBACK_URL}..."
-  # Drop -f: with -f curl returns non-zero on 4xx AND skips writing the body, so the
-  # actual status would be masked by the `|| echo "000"` fallback.
   CALLBACK_HTTP_CODE=$(curl -sS -o "$RESP_FILE" -w "%{http_code}" \
     --connect-timeout 5 --max-time 30 \
     -X POST "${LAUNCHPAD_CALLBACK_URL}" \
     -H 'Content-Type: application/json' \
-    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"onboarding_token\":\"${LAUNCHPAD_ONBOARDING_TOKEN}\",\"policy_version\":${POLICY_VERSION}}" \
-    || echo "000")
-
-  echo "Callback HTTP status: ${CALLBACK_HTTP_CODE}"
-  if [ -f "$RESP_FILE" ]; then
-    echo "Callback response:"
-    cat "$RESP_FILE"
-    echo ""
-  fi
-
-  # 202 = provisioning enqueued, 200 = already queued (idempotent re-run) — both fine.
-  if [ "${CALLBACK_HTTP_CODE}" != "202" ] && [ "${CALLBACK_HTTP_CODE}" != "200" ]; then
-    echo "Callback failed; you may need to re-trigger onboarding from the dashboard."
-  fi
-elif [ -n "${LAUNCHPAD_API_KEY:-}" ]; then
+    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"onboarding_token\":\"${LAUNCHPAD_ONBOARDING_TOKEN}\",\"policy_version\":${POLICY_VERSION}}") || true
+  # 202 = provisioning enqueued, 200 = already queued (idempotent re-run).
+  CALLBACK_OK_PATTERN="200|202"
+else
+  CALLBACK_KIND="policy-refresh"
   echo "Reporting policy refresh to Launchpad at ${LAUNCHPAD_CALLBACK_URL}..."
   if [ "$MOCK_MODE" = "1" ]; then
     CALLER_ARN="arn:aws:iam::${ACCOUNT_ID}:user/mock"
   else
     CALLER_ARN=$(aws sts get-caller-identity --query Arn --output text)
   fi
-  # Failure here is non-fatal: the IAM refresh already succeeded, and a broken
-  # network path shouldn't push the customer to re-run IAM mutations.
-  if curl --fail --silent --show-error \
-       --connect-timeout 5 --max-time 15 \
-       -X POST "$LAUNCHPAD_CALLBACK_URL" \
-       -H "Content-Type: application/json" \
-       -H "X-API-Key: ${LAUNCHPAD_API_KEY}" \
-       -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"caller_arn\":\"${CALLER_ARN}\",\"script\":\"create_aws_role.sh\",\"role_name\":\"${ROLE_NAME}\",\"policy_arn\":\"${POLICY_ARN}\",\"policy_version\":${POLICY_VERSION}}"; then
-    echo ""
-    echo "Refresh recorded with Launchpad."
-  else
-    echo "WARNING: could not report the refresh to Launchpad (network/auth)." >&2
-    echo "         The IAM update itself succeeded. Re-run later or check"   >&2
-    echo "         your LAUNCHPAD_API_KEY / LAUNCHPAD_CALLBACK_URL."          >&2
-  fi
-else
-  echo "Neither LAUNCHPAD_ONBOARDING_TOKEN nor LAUNCHPAD_API_KEY set; skipping callback."
-  echo "Use the dashboard's Bootstrap snippet (first-time) or Refresh snippet (attributed refresh)."
+  CALLBACK_HTTP_CODE=$(curl -sS -o "$RESP_FILE" -w "%{http_code}" \
+    --connect-timeout 5 --max-time 15 \
+    -X POST "$LAUNCHPAD_CALLBACK_URL" \
+    -H "Content-Type: application/json" \
+    -H "X-API-Key: ${LAUNCHPAD_API_KEY}" \
+    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"caller_arn\":\"${CALLER_ARN}\",\"script\":\"create_aws_role.sh\",\"role_name\":\"${ROLE_NAME}\",\"policy_arn\":\"${POLICY_ARN}\",\"policy_version\":${POLICY_VERSION}}") || true
+  CALLBACK_OK_PATTERN="200|201|202|204"
 fi
+[ -n "$CALLBACK_HTTP_CODE" ] || CALLBACK_HTTP_CODE="000"
+CALLBACK_BODY=$(cat "$RESP_FILE" 2>/dev/null || true)
 
-exit 0
+echo "Callback HTTP status: ${CALLBACK_HTTP_CODE}"
+
+case "|${CALLBACK_OK_PATTERN}|" in
+  *"|${CALLBACK_HTTP_CODE}|"*)
+    _print_success_banner
+    if [ "$CALLBACK_KIND" = "onboarding" ]; then
+      _print_next_steps
+    else
+      echo ""
+      echo "Refresh recorded with Launchpad. Deployments can resume."
+    fi
+    exit 0
+    ;;
+esac
+
+_explain_callback_failure "$CALLBACK_HTTP_CODE" "$CALLBACK_BODY"
+exit 1
+
+}
+
+main "$@"

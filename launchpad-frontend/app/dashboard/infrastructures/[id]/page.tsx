@@ -45,7 +45,8 @@ import { CostsPanel } from '@/components/costs-panel';
 import { PolicyRefreshDialog } from '@/components/policy-refresh-dialog';
 import { CfnRefreshDialog } from '@/components/cfn-refresh-dialog';
 import { NukeInfrastructureDialog } from '@/components/nuke-infrastructure-dialog';
-import { buildBootstrapEnvExports, getOnboardingMisconfiguration, resolveOnboardingScript } from '@/lib/onboarding-scripts';
+import { buildBootstrapEnvExports, getOnboardingMisconfiguration, resolveOnboardingScript, type ResolvedScript } from '@/lib/onboarding-scripts';
+import { ScriptSourceLinks } from '@/components/script-source-links';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
 
 const API_GATEWAY_URL = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'http://localhost:8000';
@@ -145,7 +146,7 @@ export default function InfrastructureDetailPage() {
   const [provisioningError, setProvisioningError] = useState<string | null>(null);
   const [downloadingEvidence, setDownloadingEvidence] = useState(false);
   const [reissuingToken, setReissuingToken] = useState(false);
-  const [setupCommand, setSetupCommand] = useState<{ invocation: string; misconfig: string | null } | null>(null);
+  const [setupCommand, setSetupCommand] = useState<{ invocation: string; misconfig: string | null; script: ResolvedScript | null } | null>(null);
   const [setupCommandCopied, setSetupCommandCopied] = useState(false);
   const [exitExportOpen, setExitExportOpen] = useState(false);
   const [downloadingExitExport, setDownloadingExitExport] = useState(false);
@@ -405,14 +406,15 @@ export default function InfrastructureDetailPage() {
       const reissued = await infrastructureApi.reissueOnboardingToken(id);
       const misconfig = getOnboardingMisconfiguration();
       if (misconfig) {
-        setSetupCommand({ invocation: '', misconfig });
+        setSetupCommand({ invocation: '', misconfig, script: null });
       } else {
         const env = buildBootstrapEnvExports(
           reissued,
           reissued.onboarding_token,
           `${API_GATEWAY_URL}/api/infrastructures/onboarding/callback`,
         );
-        setSetupCommand({ invocation: resolveOnboardingScript('bootstrap', env).invocation, misconfig: null });
+        const script = resolveOnboardingScript('bootstrap', env);
+        setSetupCommand({ invocation: script.invocation, misconfig: null, script });
       }
     } catch (error: unknown) {
       const err = error as { response?: { data?: { error?: string } } };
@@ -885,6 +887,10 @@ export default function InfrastructureDetailPage() {
           <p className="text-sm text-muted-foreground">
             Delete <span className="font-mono text-foreground">{infra.name}</span>? Terraform will destroy every AWS resource it created in your account. This can’t be undone.
           </p>
+          <p className="text-xs text-muted-foreground">
+            To also remove the Launchpad role from your AWS account afterwards, see{' '}
+            <a href="https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md#revoking-access" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">Remove Launchpad from this AWS account</a>.
+          </p>
           <div className="flex gap-2 justify-end mt-2">
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>
               Cancel
@@ -915,7 +921,7 @@ export default function InfrastructureDetailPage() {
             <div className="space-y-3">
               <Banner tone="warning">
                 <p className="text-xs">
-                  This creates a new one-time token, and any earlier token for this infrastructure stops working. Run the command in a shell with AWS credentials for account <span className="font-mono">{infra.code}</span>.
+                  This creates a new one-time token, valid for 24 hours, and any earlier token for this infrastructure stops working. On a laptop, start the command with a space or run <code className="font-mono">history -d</code> afterwards so it stays out of your shell history. Run the command in a shell with AWS credentials for account <span className="font-mono">{infra.code}</span>.
                 </p>
               </Banner>
               <div className="relative">
@@ -936,6 +942,7 @@ export default function InfrastructureDetailPage() {
                   {setupCommandCopied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
                 </button>
               </div>
+              {setupCommand?.script && <ScriptSourceLinks script={setupCommand.script} />}
             </div>
           )}
           <div className="flex gap-2 justify-end mt-2">
