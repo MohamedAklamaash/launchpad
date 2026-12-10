@@ -79,7 +79,7 @@ const EKS_LEAKED_TOKENS = [
 test('summarizeInfraError classifies EKS failure buckets', () => {
     assert.match(
         summarizeInfraError(RAW_EKS_ERRORS.access_entry)!,
-        /Kubernetes cluster in your AWS account/,
+        /Kubernetes cluster in your cloud account/,
     );
     assert.match(summarizeInfraError(RAW_EKS_ERRORS.cluster_timeout)!, /did not finish creating/);
     assert.match(summarizeInfraError(RAW_EKS_ERRORS.addon_cni)!, /cluster component failed/);
@@ -280,7 +280,7 @@ test('last-infra CloudFormation nuke: destroy email links the stack and drops th
     assert.ok(html.includes('One step left'));
     assert.ok(html.includes('Open CloudFormation stack'));
     assert.ok(html.includes(url.replace(/&/g, '&amp;')));
-    assert.ok(!html.includes('All associated AWS resources were removed'));
+    assert.ok(!html.includes('All associated cloud resources were removed'));
 });
 
 test('destroy email without a manual step keeps the original copy and dashboard CTA', () => {
@@ -291,7 +291,7 @@ test('destroy email without a manual step keeps the original copy and dashboard 
         undefined,
         'https://app.example.com',
     );
-    assert.ok(html.includes('All associated AWS resources were removed'));
+    assert.ok(html.includes('All associated cloud resources were removed'));
     assert.ok(!html.includes('One step left'));
     assert.ok(html.includes('https://app.example.com'));
 });

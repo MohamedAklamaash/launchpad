@@ -65,7 +65,7 @@ export const renderEmail = (opts: EmailOptions): string => {
           ${contentHtml}
         </td></tr>
         <tr><td bgcolor="#0e0e10" style="padding:22px 40px;border-top:1px solid #26262b;background:#0e0e10;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#8a8a94;">This is a transactional message for your Launchpad account.<br>&copy; ${year} Launchpad &mdash; deploy to your own AWS account.</p>
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#8a8a94;">This is a transactional message for your Launchpad account.<br>&copy; ${year} Launchpad &mdash; deploy to your own cloud account.</p>
         </td></tr>
       </table>
     </td></tr>
