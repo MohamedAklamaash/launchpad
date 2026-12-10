@@ -1,15 +1,8 @@
 import { sanitizeDisplayName } from '@launchpad/common';
 import { renderEmail } from './layout';
+import { escapeHtml } from './html';
 
 export { sanitizeDisplayName };
-
-const escapeHtml = (value: string): string =>
-    value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
 
 const ROLE_LABELS: Record<string, string> = {
     admin: 'Admin',

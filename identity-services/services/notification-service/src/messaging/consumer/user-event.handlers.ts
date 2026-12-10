@@ -1,0 +1,126 @@
+import { Job, UnrecoverableError } from 'bullmq';
+import type { OrgInvitationEmailJob } from '@launchpad/common';
+import { getAuthEmailTemplate } from '@/templates/auth-email.template';
+import { getForgotPasswordTemplate } from '@/templates/forgot-password.template';
+import { getInfraEmailTemplate } from '@/templates/infra-email.template';
+import { getInfraEmailSubject } from '@/templates/infra-events';
+import {
+    buildInvitationAcceptUrl,
+    getInvitationSubject,
+    getInvitationTemplate,
+} from '@/templates/invitation.template';
+import { sendMail } from '@/service/mail.service';
+import { notificationService } from '@/service/notification.service';
+import { env } from '@/config/env';
+import { logger } from '@/utils/logger';
+
+export const handleAuthenticateInvitedUser = async (job: Job): Promise<void> => {
+    const { user_id, email, otp, infra_id, source, user_name } = job.data;
+
+    if (!email || !otp) {
+        throw new UnrecoverableError(
+            `Job ${job.id} (${job.name}): missing required fields email or otp`,
+        );
+    }
+
+    const authUrl = `${env.GATEWAY_SERVICE_URL}/auth/authenticate-with-otp?email=${encodeURIComponent(email)}&otp=${encodeURIComponent(otp)}`;
+    const emailHtml = getAuthEmailTemplate(authUrl, user_name);
+
+    logger.info({ job_id: job.id, email, user_id }, 'Sending auth email');
+    await sendMail(email, 'Authenticate to Launchpad', emailHtml);
+
+    logger.info({ job_id: job.id, user_id }, 'DB write: saving notification record');
+    await notificationService.save({
+        user_id,
+        email,
+        user_name,
+        infra_id,
+        source,
+    });
+    logger.info({ job_id: job.id, user_id }, 'DB write: notification saved');
+};
+
+export const handleForgotPassword = async (job: Job): Promise<void> => {
+    const { email, otp, user_name } = job.data;
+
+    if (!email || !otp) {
+        throw new UnrecoverableError(
+            `Job ${job.id} (${job.name}): missing required fields email or otp`,
+        );
+    }
+
+    const emailHtml = getForgotPasswordTemplate(otp, user_name);
+    logger.info({ job_id: job.id, email }, 'Sending forgot-password email');
+    await sendMail(email, 'Reset Your Launchpad Password', emailHtml);
+};
+
+export const handleInfraNotification = async (job: Job): Promise<void> => {
+    const {
+        user_id,
+        user_name,
+        email,
+        infra_id,
+        infra_name,
+        event,
+        error,
+        database_name,
+        manual_step_url,
+    } = job.data;
+
+    if (!email || !event) {
+        throw new UnrecoverableError(
+            `Job ${job.id} (${job.name}): missing required fields email or event`,
+        );
+    }
+
+    const html = getInfraEmailTemplate(
+        event,
+        infra_name,
+        user_name,
+        error,
+        env.DASHBOARD_URL,
+        database_name,
+        manual_step_url,
+    );
+    const subject = getInfraEmailSubject(event, infra_name, database_name);
+
+    logger.info({ job_id: job.id, email, event }, 'Sending infra notification email');
+    await sendMail(email, subject, html);
+
+    await notificationService.save({
+        user_id,
+        email,
+        user_name,
+        infra_id,
+        source: event,
+    });
+};
+
+export const handleOrgInvitation = async (job: Job): Promise<void> => {
+    const invitation = job.data as Partial<OrgInvitationEmailJob>;
+    const acceptUrl =
+        invitation.token && env.DASHBOARD_URL
+            ? buildInvitationAcceptUrl(env.DASHBOARD_URL, invitation.token)
+            : undefined;
+    const expiresAt = new Date(invitation.expires_at ?? '');
+
+    if (!invitation.email || !acceptUrl || Number.isNaN(expiresAt.getTime())) {
+        throw new UnrecoverableError(
+            `Job ${job.id} (${job.name}): missing recipient, token, expiry or a usable DASHBOARD_URL`,
+        );
+    }
+
+    const html = getInvitationTemplate({
+        organizationName: invitation.organization_name ?? '',
+        inviterName: invitation.inviter_name ?? '',
+        role: invitation.role ?? '',
+        expiresAt,
+        acceptUrl,
+    });
+    logger.info({ job_id: job.id }, 'Sending organization invitation email');
+    await sendMail(
+        invitation.email,
+        getInvitationSubject(invitation.organization_name ?? ''),
+        html,
+    );
+};

@@ -1,12 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-    getInfraEmailTemplate,
-    safeConsoleUrl,
-    getInfraEmailSubject,
-    summarizeInfraError,
-    ALL_INFRA_EVENTS,
-} from './infra-email.template';
+import { getInfraEmailTemplate, safeConsoleUrl } from './infra-email.template';
+import { getInfraEmailSubject, ALL_INFRA_EVENTS } from './infra-events';
+import { summarizeInfraError } from './infra-error-summary';
 import { getAuthEmailTemplate } from './auth-email.template';
 import { getForgotPasswordTemplate } from './forgot-password.template';
 
