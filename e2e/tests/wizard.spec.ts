@@ -29,16 +29,19 @@ for (const provider of providers().filter((p) => p.available)) {
         await code.fill(idLike((await code.getAttribute('placeholder')) ?? '000000000000'));
         await next.click();
 
-        await page.getByRole('group', { name: /compute target/i })
-          .getByRole('button', { name: new RegExp(escapeRe(compute.label)) })
-          .click();
+        // The card shows the kind ("Kubernetes") separately, so match the label without its "(…)" suffix.
+        const computeName = compute.label.replace(/\s*\([^)]*\)$/, '');
+        const option = page.getByRole('group', { name: /compute target/i })
+          .getByRole('button', { name: new RegExp(escapeRe(computeName)) });
+        await expect(option, `capabilities advertise ${compute.id} as enabled, but the wizard does not offer "${computeName}"`).toBeVisible();
+        await option.click();
         await next.click();
 
         const region = provider.regions[0];
         if (region) {
           await page.getByRole('button', { name: /region/i, expanded: false }).click();
           await page.getByRole('textbox', { name: /search regions/i }).fill(region);
-          await page.getByRole('button', { name: new RegExp(escapeRe(region)) }).last().click();
+          await page.getByRole('option', { name: new RegExp(escapeRe(region)) }).first().click();
         }
         await expectAccessible(page, 'wizard: region');
         await page.getByRole('button', { name: /create infrastructure/i }).click();
