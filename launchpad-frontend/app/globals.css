@@ -253,7 +253,7 @@
   element is fully visible without the animation (no-JS, no support, reduced motion).
 */
 @media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
+  html:has(.landing) { scroll-behavior: smooth; }
 }
 
 .rise { animation: rise 300ms var(--ease-out-expo) both; }
@@ -314,12 +314,12 @@
     .sd {
       animation: sd-rise linear both;
       animation-timeline: view();
-      animation-range: entry 0% entry 70%;
+      animation-range: entry 0% entry 220px;
     }
     .sd-stagger > * {
       animation: sd-rise linear both;
       animation-timeline: view();
-      animation-range: entry calc(var(--i, 0) * 8%) entry calc(60% + var(--i, 0) * 8%);
+      animation-range: entry calc(var(--i, 0) * 40px) entry calc(200px + var(--i, 0) * 40px);
     }
 
     .arch { view-timeline: --arch block; }

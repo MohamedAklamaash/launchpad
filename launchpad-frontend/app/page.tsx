@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ViewTransition } from 'react';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
@@ -22,6 +23,10 @@ import {
 } from '@/lib/landing-content';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { cn } from '@/lib/utils';
+
+export const metadata: Metadata = {
+  title: { absolute: 'Launchpad: deploy to your own AWS account' },
+};
 
 const section = 'border-t border-border py-20 sm:py-24';
 const extLink = 'inline-flex items-center gap-1 text-sm font-medium text-brand underline-offset-4 hover:underline';
@@ -375,7 +380,7 @@ function ClosingCta() {
 
 export default function LandingPage() {
   return (
-    <div className="min-h-dvh bg-background text-foreground">
+    <div className="landing min-h-dvh bg-background text-foreground">
       <AuthRedirect />
       <SiteHeader />
       <ViewTransition>

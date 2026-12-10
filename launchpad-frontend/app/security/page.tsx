@@ -24,7 +24,7 @@ const STORED = [
 
 const NOT_STORED = [
   'Long-lived keys to your account. Launchpad only ever holds temporary STS sessions for it.',
-  'Database passwords. They are generated into Secrets Manager in your account and read by your tasks from there.',
+  'Database passwords. Terraform generates them into Secrets Manager in your account (they are also in the Terraform state there), and ECS tasks reference them by ARN. Launchpad has no code path that reads them back.',
   'Your source code after a build. The tarball is deleted from Launchpad’s bucket when the build ends.',
 ];
 
@@ -80,7 +80,7 @@ function Ext({ href, children }: { href: string; children: React.ReactNode }) {
 
 export default function SecurityPage() {
   return (
-    <div className="min-h-dvh bg-background text-foreground">
+    <div className="landing min-h-dvh bg-background text-foreground">
       <SiteHeader />
       <ViewTransition>
       <main className={cn(container, 'py-14 sm:py-20')}>

@@ -18,7 +18,7 @@ const DESCRIPTION =
   "Deploy apps to your own AWS account on ECS Fargate. Launchpad builds and ships from GitHub; the infrastructure and the AWS bill stay yours.";
 
 export const metadata: Metadata = {
-  title: { default: "Launchpad: deploy to your own AWS account", template: "%s · Launchpad" },
+  title: { default: "Launchpad", template: "%s · Launchpad" },
   description: DESCRIPTION,
   openGraph: {
     title: "Launchpad: deploy to your own AWS account",

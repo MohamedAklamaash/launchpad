@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function PricingPage() {
   return (
-    <div className="min-h-dvh bg-background text-foreground">
+    <div className="landing min-h-dvh bg-background text-foreground">
       <SiteHeader />
       <ViewTransition>
       <main className={cn(container, 'py-14 sm:py-20')}>
@@ -27,7 +27,7 @@ export default function PricingPage() {
         <section aria-labelledby="aws-bill" className="mt-14 max-w-2xl rounded-lg border border-border bg-card p-6">
           <h2 id="aws-bill" className="text-lg font-semibold tracking-tight text-foreground">The one thing that is decided: your AWS bill is yours</h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            Everything Launchpad builds runs in your AWS account, so AWS bills you directly, at AWS prices. Launchpad never resells AWS.
+            Everything Launchpad builds runs in your AWS account, so AWS bills you directly, at AWS prices. Launchpad does not resell AWS.
           </p>
           <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
             <li>A NAT gateway and an Application Load Balancer are billed from the moment an infrastructure is provisioned, even with nothing deployed.</li>
