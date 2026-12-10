@@ -56,6 +56,18 @@ except (binascii.Error, ValueError):
     ok = False
 sys.exit(0 if ok else 1)' || bad "auth.env GITHUB_TOKEN_ENCRYPTION_KEYS must be base64 32-byte keys (comma list)"
 
+# Token lifetimes (jsonwebtoken/ms syntax): the access token must be short (sign-out only
+# revokes refresh tokens) and shorter than the refresh token.
+python3 - "$(val "$dir/auth.env" JWT_EXPIRES_IN)" "$(val "$dir/auth.env" JWT_REFRESH_EXPIRES_IN)" <<'PY' || bad "auth.env JWT_EXPIRES_IN must be at most 1h and shorter than JWT_REFRESH_EXPIRES_IN (e.g. 15m and 30d)"
+import re, sys
+units = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+def secs(v):
+    m = re.fullmatch(r"(\d+)\s*([smhdw]?)", v.strip())
+    return int(m.group(1)) * units[m.group(2)] if m else None
+a, r = secs(sys.argv[1]), secs(sys.argv[2])
+sys.exit(0 if a is not None and r is not None and a <= 3600 and a < r else 1)
+PY
+
 # Each service's own DB password must match the one the postgres roles are created with.
 pwmatch() { # env-file key data-key
     local a b

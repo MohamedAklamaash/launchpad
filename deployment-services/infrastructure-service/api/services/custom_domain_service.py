@@ -40,6 +40,8 @@ from shared.resilience.http_client import ResilientHttpClient
 
 logger = logging.getLogger(__name__)
 
+INVALID_HOSTNAME_MESSAGE = "Enter a valid hostname, like app.example.com"
+
 __all__ = ["CustomDomainConflictError", "CustomDomainService"]
 
 # Security review re-verification item 3: without a per-infrastructure cap, one tenant
@@ -270,7 +272,12 @@ class CustomDomainService:
                 )
             try:
                 domain, ownership_token = CustomDomain.reserve(hostname, locked_infra, application_id)
-            except (ReservedSuffixError, InvalidHostnameError) as exc:
+            except InvalidHostnameError as exc:
+                # The detail (an IDNA codec error, the offending label) is for logs, not
+                # for the person typing the hostname.
+                logger.info("custom domain claim rejected: %s", exc)
+                raise ValueError(INVALID_HOSTNAME_MESSAGE) from exc
+            except ReservedSuffixError as exc:
                 raise ValueError(str(exc)) from exc
 
         # ACM RequestCertificate runs outside the row lock — a synchronous AWS call is not

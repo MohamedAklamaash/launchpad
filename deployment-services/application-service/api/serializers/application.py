@@ -1,5 +1,6 @@
 import json
 import re
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core.validators import RegexValidator, URLValidator
@@ -46,6 +47,28 @@ def validate_envs_mapping(value):
     return value
 
 
+_GITHUB_HOSTS = frozenset({"github.com", "www.github.com"})
+_SCP_GITHUB_RE = re.compile(r"^git@github\.com:([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", re.IGNORECASE)
+
+
+def is_github_repo_url(value) -> bool:
+    """True only for a github.com repository: the parsed hostname must be github.com (a
+    substring test let `http://169.254.169.254/latest/github.com` through), with an
+    owner/repo path. Accepts http(s)/ssh/git URLs and the scp form git@github.com:o/r.git."""
+    url = (value or "").strip()
+    if _SCP_GITHUB_RE.match(url):
+        return True
+    try:
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").lower()
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https", "ssh", "git") or hostname not in _GITHUB_HOSTS:
+        return False
+    return len([p for p in parsed.path.split("/") if p]) >= 2
+
+
+
 class ApplicationCreateSerializer(serializers.Serializer):
     name = serializers.CharField(
         max_length=63,
@@ -90,9 +113,10 @@ class ApplicationCreateSerializer(serializers.Serializer):
         return value.lower()
     
     def validate_project_remote_url(self, value):
-        """Validate GitHub URL"""
-        if 'github.com' not in value.lower():
-            raise serializers.ValidationError("Only GitHub repositories are supported")
+        if not is_github_repo_url(value):
+            raise serializers.ValidationError(
+                "Only GitHub repositories are supported (https://github.com/<owner>/<repo>)"
+            )
         return value
     
     def validate_envs(self, value):

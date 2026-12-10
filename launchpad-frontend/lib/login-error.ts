@@ -6,6 +6,11 @@ const KNOWN_ERRORS: Record<string, string> = {
   'Missing tokens': 'Sign-in did not finish. Try again.',
   'Authentication failed': 'Sign-in did not finish. Try again.',
   'Invalid token': 'GitHub sign-in failed. Try again.',
+  // Codes auth-service's GitHub callback sends (user.controller.ts OAuthErrorCode).
+  oauth_state: 'Sign-in took too long or was opened in another browser. Try again.',
+  oauth_missing_code: 'Sign-in did not finish. Try again.',
+  oauth_failed: 'GitHub sign-in failed. Try again.',
+  account_conflict: 'This email is already linked to a different GitHub account. Contact support.',
 };
 
 const ACCOUNT_CONFLICT = /already linked to a different GitHub account/i;
@@ -21,9 +26,9 @@ export function loginErrorMessage(raw: string | null): string | null {
   return GENERIC_LOGIN_ERROR;
 }
 
-// Credentials login answers 404 "User not found" and 401 "Invalid password" differently;
-// the form shows one message for both so it does not confirm which emails have accounts.
-const WRONG_CREDENTIALS = new Set(['user not found', 'invalid password']);
+// auth-service now answers 401 "Wrong email or password" for both an unknown email and a
+// wrong password; the two older messages stay mapped for a backend that predates that.
+const WRONG_CREDENTIALS = new Set(['user not found', 'invalid password', 'wrong email or password']);
 
 export function credentialsErrorMessage(serverMessage: string): string {
   if (!serverMessage || WRONG_CREDENTIALS.has(serverMessage.trim().toLowerCase())) {

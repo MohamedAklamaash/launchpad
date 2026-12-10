@@ -52,6 +52,9 @@ class AppListItem(BaseModel):
     cpu: float = Field(description="CPU in vCPU")
     memory: float = Field(description="Memory in GB")
     port: int
+    status: str = Field(description="CREATED | BUILDING | DEPLOYING | ACTIVE | SLEEPING | FAILED")
+    is_sleeping: bool
+    updated_at: str
 
 
 class AppUpdateBody(BaseModel):

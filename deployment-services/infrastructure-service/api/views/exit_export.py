@@ -136,10 +136,6 @@ def exit_export(request: HttpRequest, infra_id):
         response["Retry-After"] = str(retry_after)
         return response
 
-    if not _reauth_ok(request.user):
-        return _deny(status.HTTP_401_UNAUTHORIZED,
-                      {"error": "Please log in again to continue", "code": REAUTH_ERROR_CODE})
-
     try:
         infra = exit_export_service.get_owned_infra(request.user.id, infra_id, actor=request.user)
     except ExitExportNotFound:
@@ -148,6 +144,13 @@ def exit_export(request: HttpRequest, infra_id):
         return _deny(status.HTTP_403_FORBIDDEN,
                       {"error": "Only the infrastructure owner can export this infrastructure"},
                       infrastructure_id=infra_id)
+
+    # After authorization, never before: a member without the exit capability gets 403
+    # (or a non-member 404) instead of a reauth prompt that would make the dashboard
+    # revoke their sessions for an action they could never perform.
+    if not _reauth_ok(request.user):
+        return _deny(status.HTTP_401_UNAUTHORIZED,
+                      {"error": "Please log in again to continue", "code": REAUTH_ERROR_CODE})
 
     try:
         infra_retry_after = customer_call_budget(
@@ -243,10 +246,6 @@ def infrastructure_complete_exit(request: HttpRequest, infra_id):
         response["Retry-After"] = str(retry_after)
         return response
 
-    if not _reauth_ok(request.user):
-        return _deny(status.HTTP_401_UNAUTHORIZED,
-                      {"error": "Please log in again to continue", "code": REAUTH_ERROR_CODE})
-
     try:
         infra = exit_export_service.get_owned_infra(request.user.id, infra_id, actor=request.user)
     except ExitExportNotFound:
@@ -254,6 +253,13 @@ def infrastructure_complete_exit(request: HttpRequest, infra_id):
     except ExitExportForbidden:
         return _deny(status.HTTP_403_FORBIDDEN,
                       {"error": "Only the infrastructure owner can complete exit"}, infrastructure_id=infra_id)
+
+    # After authorization, never before: a member without the exit capability gets 403
+    # (or a non-member 404) instead of a reauth prompt that would make the dashboard
+    # revoke their sessions for an action they could never perform.
+    if not _reauth_ok(request.user):
+        return _deny(status.HTTP_401_UNAUTHORIZED,
+                      {"error": "Please log in again to continue", "code": REAUTH_ERROR_CODE})
 
     body = CompleteExitRequestSerializer(data=request.data)
     if not body.is_valid() or not body.validated_data["confirm"]:

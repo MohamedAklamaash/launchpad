@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { HttpError } from '@launchpad/common';
 import { env } from '@/config/env';
 import { UserFacadeService } from '@/service/user.facade.service';
 import {
@@ -18,6 +19,14 @@ export const LoginWithGitHub = async (req: Request, res: Response) => {
     return res.redirect(url);
 };
 
+// Every failure lands on the dashboard login page with a fixed code, never a raw error
+// message (the frontend maps codes to copy in lib/login-error.ts).
+export type OAuthErrorCode =
+    'access_denied' | 'oauth_state' | 'oauth_missing_code' | 'account_conflict' | 'oauth_failed';
+
+const redirectToLogin = (res: Response, code: OAuthErrorCode) =>
+    res.redirect(`${env.FRONTEND_URL}/login?error=${code}`);
+
 export const GitHubCallback = async (req: Request, res: Response) => {
     const code = req.query.code as string | undefined;
     const state = req.query.state as string | undefined;
@@ -27,17 +36,17 @@ export const GitHubCallback = async (req: Request, res: Response) => {
     // doing anything else so a replayed callback URL can never validate twice.
     clearOAuthStateCookie(req, res);
 
-    if (!isOAuthStateValid(state, cookieState)) {
-        return res.status(400).json({ message: 'Invalid or expired OAuth state' });
-    }
+    // The user pressed Cancel on GitHub's consent screen.
+    if (req.query.error === 'access_denied') return redirectToLogin(res, 'access_denied');
 
-    if (!code) return res.status(400).json({ message: 'Missing code' });
+    if (!isOAuthStateValid(state, cookieState)) return redirectToLogin(res, 'oauth_state');
+
+    if (!code) return redirectToLogin(res, 'oauth_missing_code');
 
     try {
         const githubData = await userService.handleCallback({ code });
         const authResponse = await userService.upsertUser(githubData);
 
-        const frontendUrl = env.FRONTEND_URL;
         // Tokens go in the fragment, not the query string: a fragment is never sent to
         // any server (this one included, on the next navigation) and never appears in
         // Referer headers or access logs the way a query string does.
@@ -45,19 +54,10 @@ export const GitHubCallback = async (req: Request, res: Response) => {
             access_token: authResponse.accessToken,
             refresh_token: authResponse.refreshToken,
         });
-        const redirectUrl = `${frontendUrl}/auth/callback#${tokenParams.toString()}`;
-
-        return res.redirect(redirectUrl);
+        return res.redirect(`${env.FRONTEND_URL}/auth/callback#${tokenParams.toString()}`);
     } catch (err: unknown) {
-        const frontendUrl = env.FRONTEND_URL;
-        if (err instanceof Error) {
-            return res.redirect(
-                `${frontendUrl}/auth/callback?error=${encodeURIComponent(err.message)}`,
-            );
-        }
-        return res.redirect(
-            `${frontendUrl}/auth/callback?error=${encodeURIComponent('Invalid token')}`,
-        );
+        const conflict = err instanceof HttpError && err.statusCode === 409;
+        return redirectToLogin(res, conflict ? 'account_conflict' : 'oauth_failed');
     }
 };
 

@@ -362,6 +362,34 @@ def test_stale_auth_time_is_refused_even_for_the_owner(factory, org, view_name, 
     assert resp.status_code == 401
 
 
+@pytest.mark.parametrize("view_name,method", [("exit_export", "get"), ("infrastructure_complete_exit", "post")])
+@pytest.mark.parametrize("role", ["admin", "developer", "viewer"])
+def test_stale_auth_time_without_the_exit_role_is_403_not_reauth(factory, org, view_name, method, role):
+    """Authorization runs before the reauth gate (live E2E finding B7): a member who could
+    never exit gets 403, not a 401 reauth_required that makes the dashboard revoke their
+    sessions."""
+    from api.views import exit_export as module
+
+    infra = make_infra(organization=org)
+    stale = token_user(org=org, account_id=add_member(org, role))
+    stale.payload["auth_time"] = int(time.time()) - 24 * 3600
+    resp = call(factory, getattr(module, view_name), stale, method=method,
+                data={"confirm": True} if method == "post" else None, infra_id=infra.id)
+    assert resp.status_code == 403
+
+
+@pytest.mark.parametrize("view_name,method", [("exit_export", "get"), ("infrastructure_complete_exit", "post")])
+def test_stale_auth_time_from_a_non_member_is_404_not_reauth(factory, org, view_name, method):
+    from api.views import exit_export as module
+
+    infra = make_infra(organization=org)
+    stranger = token_user(org=make_org(), account_id=add_member(make_org(), "owner"))
+    stranger.payload["auth_time"] = int(time.time()) - 24 * 3600
+    resp = call(factory, getattr(module, view_name), stranger, method=method,
+                data={"confirm": True} if method == "post" else None, infra_id=infra.id)
+    assert resp.status_code == 404
+
+
 # ── carry-forward owner-only sites ───────────────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)
