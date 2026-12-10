@@ -6,7 +6,9 @@
 # FAKE_CURL_EXIT   when set to a non-zero number, behaves like a connect failure: real curl
 #                  still prints "000" for -w '%{http_code}' and then exits with that code.
 # Every request body (-d, or the file named by -d @file) is appended to $FAKE_CURL_LOG.
+# FAKE_CURL_ARGV_LOG, when set, gets the raw argv and FAKE_CURL_HEADERS_LOG the -H @file contents.
 set -e
+[ -n "${FAKE_CURL_ARGV_LOG:-}" ] && printf '%s\n' "$*" >> "$FAKE_CURL_ARGV_LOG"
 
 OUT_FILE=""
 WRITE_OUT=""
@@ -16,6 +18,7 @@ while [ $# -gt 0 ]; do
     -o) OUT_FILE="$2"; shift ;;
     -w) WRITE_OUT="$2"; shift ;;
     -d) DATA="$2"; shift ;;
+    -H) case "$2" in @*) [ -n "${FAKE_CURL_HEADERS_LOG:-}" ] && cat "${2#@}" >> "$FAKE_CURL_HEADERS_LOG" ;; esac; shift ;;
   esac
   shift
 done

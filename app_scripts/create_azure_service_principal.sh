@@ -163,6 +163,18 @@ case "$COMPUTE_TYPE" in
   *) _fail "LAUNCHPAD_COMPUTE_TYPE must be aks or container_apps (got '$COMPUTE_TYPE')." ;;
 esac
 
+_callback_url_ok() {
+  local url="$1" rest authority host port=""
+  case "$url" in https://?*) return 0 ;; esac
+  rest="${url#http://}"
+  [ "$rest" != "$url" ] || return 1
+  authority="${rest%%/*}"
+  host="${authority%%:*}"
+  [ "$host" = "$authority" ] || port="${authority#*:}"
+  case "$host" in localhost|127.0.0.1) ;; *) return 1 ;; esac
+  [ -z "$port" ] || [[ "$port" =~ ^[0-9]+$ ]]
+}
+
 CALLBACK_CONFIGURED=0
 if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDING_TOKEN:-}${LAUNCHPAD_API_KEY:-}" ]; then
   CALLBACK_CONFIGURED=1
@@ -170,10 +182,8 @@ if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDIN
   [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ] || _fail "LAUNCHPAD_CALLBACK_URL is missing. Copy the full command from the dashboard again."
   [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}${LAUNCHPAD_API_KEY:-}" ] \
     || _fail "Neither LAUNCHPAD_ONBOARDING_TOKEN nor LAUNCHPAD_API_KEY is set. Copy the full command from the dashboard again."
-  case "$LAUNCHPAD_CALLBACK_URL" in
-    https://*|http://localhost*|http://127.0.0.1*) ;;
-    *) _fail "LAUNCHPAD_CALLBACK_URL must be https (got '$LAUNCHPAD_CALLBACK_URL')." ;;
-  esac
+  _callback_url_ok "$LAUNCHPAD_CALLBACK_URL" \
+    || _fail "LAUNCHPAD_CALLBACK_URL must be https, or http://localhost / http://127.0.0.1 (got '$LAUNCHPAD_CALLBACK_URL')."
   command -v curl >/dev/null 2>&1 || _fail "curl is required to report back to Launchpad."
 fi
 
@@ -246,8 +256,16 @@ else
   fi
 
   _step "App registration and service principal"
-  CLIENT_ID="$(az ad app list --display-name "$APP_NAME" --query '[0].appId' -o tsv 2>/dev/null || true)"
+  APP_MATCHES="$(az ad app list --display-name "$APP_NAME" --query '[].appId' -o tsv 2>/dev/null || true)"
+  [ "$(printf '%s\n' "$APP_MATCHES" | grep -c .)" -le 1 ] \
+    || _fail "More than one app registration is named $APP_NAME. Delete the ones you did not create with this script, then re-run."
+  CLIENT_ID="$APP_MATCHES"
   if [ -n "$CLIENT_ID" ]; then
+    # Display names are not unique and any tenant member can register an app: only adopt one
+    # the signed-in user owns, or its credential and role assignment would go to someone else.
+    ME="$(az ad signed-in-user show --query id -o tsv 2>/dev/null || true)"
+    [ -n "$ME" ] && [ -n "$(az ad app owner list --id "$CLIENT_ID" --query "[?id=='$ME'].id" -o tsv 2>/dev/null || true)" ] \
+      || _fail "An app registration named $APP_NAME ($CLIENT_ID) already exists and you are not one of its owners. Delete it or ask its owner to add you, then re-run."
     echo "    $APP_NAME exists ($CLIENT_ID)"
   elif [ "$DRY_RUN" = "1" ]; then
     echo "    would run: az ad app create --display-name $APP_NAME"
@@ -426,9 +444,11 @@ _post_callback() {
     printf '{"infra_id":"%s","provider":"azure","account_id":"%s","caller_arn":"%s","script":"create_azure_service_principal.sh","policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$SUBSCRIPTION_ID")" "$(_json_escape "$CALLER")" \
       "$POLICY_VERSION" "$mock_json" > "$payload"
+    headers="$WORK_DIR/headers"
+    (umask 077; printf 'X-API-Key: %s\n' "$LAUNCHPAD_API_KEY" > "$headers")
     echo "Reporting the policy refresh to Launchpad..."
     code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 15 -X POST "$LAUNCHPAD_CALLBACK_URL" \
-      -H 'Content-Type: application/json' -H "X-API-Key: ${LAUNCHPAD_API_KEY}" -d @"$payload" || true)"
+      -H 'Content-Type: application/json' -H @"$headers" -d @"$payload" || true)"
   fi
   rm -f "$payload"
   code="${code:-000}"
