@@ -396,6 +396,37 @@ jobs:
           NEXT_ADAPTER_PATH: ${{ github.workspace }}/launchpad-frontend/scripts/ci-noop-adapter.mjs
           NEXT_TELEMETRY_DISABLED: "1"
 
+  check-e2e:
+    # The browser suite needs a whole demo stack (manual/nightly lane, see e2e/README.md). Per PR,
+    # only make sure it still compiles and every spec loads.
+    name: Typecheck & list (e2e suite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: e2e/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: TypeScript
+        run: pnpm typecheck
+
+      - name: Specs load
+        run: pnpm list-tests
+
   check-terraform:
     name: Format & Validate (terraform)
     runs-on: ubuntu-latest
