@@ -111,7 +111,7 @@ def run_dead_letter_command(
             write(f"Purged {purge(channel, queue)} message(s)")
             return
         if do_replay:
-            write(f"Replayed {replay(channel, queue, limit)} message(s) to their original exchange")
+            write(f"Replayed {replay(channel, queue, min(limit, depth))} message(s) to their original exchange")
             return
         for i, letter in enumerate(peek(channel, queue, limit)):
             write(
