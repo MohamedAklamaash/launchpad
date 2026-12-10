@@ -522,6 +522,7 @@ export default function ApplicationDetailPage() {
         appStatus={app.status}
         refreshKey={`${app.updated_at}|${app.last_webhook_at ?? ''}`}
         canRollback={!!canRollbackRole && !app.infrastructure_exited}
+        canList={!!canRollbackRole}
         onRolledBack={() => loadApp()}
         onAccessChange={setHasRollbackAccess}
       />
@@ -529,7 +530,7 @@ export default function ApplicationDetailPage() {
       {canSeeLogs && infra && (
         <div className="space-y-3">
           <h2 className="text-sm font-medium text-foreground">Observability</h2>
-          <AppMetricsPanel appId={id} infraId={infra.id} computeType={infra.compute_type} />
+          <AppMetricsPanel appId={id} infraId={infra.id} computeType={infra.compute_type} isMock={infra.is_mock} />
           <AppLiveLogs appId={id} infraId={infra.id} computeType={infra.compute_type} />
         </div>
       )}

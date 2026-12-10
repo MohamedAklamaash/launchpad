@@ -32,6 +32,14 @@ function Stat({ label, value, unit }: { label: string; value: number | null; uni
   );
 }
 
+// An account created in the last hour is a first visit: "Welcome", not "Welcome back".
+const NEW_ACCOUNT_MS = 60 * 60 * 1000;
+
+function isNewAccount(createdAt: string | undefined, now: number): boolean {
+  const created = createdAt ? Date.parse(createdAt) : NaN;
+  return Number.isFinite(created) && now - created < NEW_ACCOUNT_MS;
+}
+
 export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
   const [infrastructures, setInfrastructures] = useState<Infrastructure[]>([]);
@@ -39,6 +47,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   // Kept apart from "no accounts": an offline or failed load must not read as an empty org.
   const [loadFailed, setLoadFailed] = useState(false);
+  const [newAccount, setNewAccount] = useState(false);
 
   const orgRole = useOrgRole();
   const isSuperAdmin = orgRole.allow('create_infrastructure', user?.role === 'super_admin');
@@ -46,6 +55,7 @@ export default function DashboardPage() {
   useEffect(() => {
     const load = async () => {
       try {
+        setNewAccount(isNewAccount(useAuthStore.getState().user?.created_at, Date.now()));
         const data = await infrastructureApi.list();
         setInfrastructures(data);
         setLoading(false);
@@ -77,7 +87,7 @@ export default function DashboardPage() {
   return (
     <div>
       <PageHeader
-        title={firstName ? `Welcome back, ${firstName}` : 'Overview'}
+        title={firstName ? `${newAccount ? 'Welcome' : 'Welcome back'}, ${firstName}` : 'Overview'}
         description={
           isSuperAdmin
             ? 'Your AWS accounts and what is running in them.'

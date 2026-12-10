@@ -63,7 +63,7 @@ export function OrgSwitcher() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label="Switch organization"
+          aria-label={active ? `Switch organization, current: ${active.name}` : 'Switch organization'}
           className="flex h-8 max-w-[220px] items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 sm:max-w-[260px]"
         >
           <Building2 className="size-3.5 shrink-0 text-muted-foreground" />
@@ -90,7 +90,12 @@ export function OrgSwitcher() {
                   {o.is_personal ? 'Personal' : 'Team'} · {ROLE_LABEL[o.role]}
                 </span>
               </span>
-              {o.id === active?.id && <Check className="ml-2 h-3.5 w-3.5 text-brand" />}
+              {o.id === active?.id && (
+                <>
+                  <Check aria-hidden className="ml-2 h-3.5 w-3.5 text-brand" />
+                  <span className="sr-only">(current)</span>
+                </>
+              )}
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />

@@ -15,13 +15,16 @@ interface Props {
    * two polls (status ACTIVE both times) still refreshes the list. */
   refreshKey?: string;
   canRollback: boolean;
+  /** The list is behind the rollback capability; without it the server only answers 403,
+   * so the call is skipped rather than made for a guaranteed refusal. */
+  canList: boolean;
   onRolledBack: () => void;
   /** Fires once the list call settles, so the parent can gate other owner-only affordances
    * (e.g. Resume auto-deploy) on the same access check instead of a separate role guess. */
   onAccessChange?: (hasAccess: boolean) => void;
 }
 
-export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, onRolledBack, onAccessChange }: Props) {
+export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, canList, onRolledBack, onAccessChange }: Props) {
   const [deployments, setDeployments] = useState<Deployment[] | null>(null);
   const [target, setTarget] = useState<Deployment | null>(null);
   const [logsTarget, setLogsTarget] = useState<Deployment | null>(null);
@@ -49,10 +52,12 @@ export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, o
   // the new history row only exists once that finishes, which shows up here as the app
   // cycling through DEPLOYING (or BUILDING for a normal deploy) back to ACTIVE/FAILED.
   useEffect(() => {
-    refresh();
-  }, [refresh, appStatus, refreshKey]);
+    if (canList) refresh();
+    else onAccessChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onAccessChange is a setter from the parent
+  }, [refresh, appStatus, refreshKey, canList]);
 
-  if (!deployments || deployments.length === 0) return null;
+  if (!canList || !deployments || deployments.length === 0) return null;
 
   return (
     <div className="rounded-lg border border-border bg-card p-4">

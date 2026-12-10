@@ -2,7 +2,9 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { useAuthStore } from '@/lib/store/auth';
+import { takeFlash } from '@/lib/flash';
 import { Sidebar } from '@/components/layout/sidebar';
 import { Header } from '@/components/layout/header';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -47,6 +49,12 @@ export default function DashboardLayout({
       router.push('/login');
     }
   }, [isAuthenticated, isLoading, router]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const message = takeFlash();
+    if (message) toast.success(message, { id: 'flash' });
+  }, [isAuthenticated]);
 
   if (isLoading) return <ShellSkeleton />;
 
