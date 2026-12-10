@@ -19,12 +19,14 @@ export const azure: ProviderAdapter = {
   credentialsHint: 'Azure Cloud Shell, signed in to subscription',
   defaultRegion: 'eastus',
   previewByDefault: true,
-  supportsCloudFormation: false,
+  features: { cloudFormation: false, evidencePack: false, exitExport: false, policyRefresh: false },
+  guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md',
+  revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md#disconnect',
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
   mark: { fill: '#0067b8', ink: '#ffffff', text: 'Az', size: 10 },
   compute: {
-    container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps' },
-    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster' },
+    container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate' },
+    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate' },
   },
   defaultDatabases: [
     { engine: 'postgres', label: 'Azure Database for PostgreSQL' },

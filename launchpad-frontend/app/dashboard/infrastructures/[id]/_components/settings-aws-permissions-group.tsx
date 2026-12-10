@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import { ShieldCheck } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
+import { adapterFor } from '@/lib/providers';
 import { PolicyState } from '../_lib/policy-state';
 import { SettingsGroup, SettingsRow } from './settings-primitives';
 
@@ -13,9 +14,10 @@ type AwsPermissionsGroupProps = {
 };
 
 export function AwsPermissionsGroup({ infra, policyState, onRefreshCfn, onRefreshPolicy }: AwsPermissionsGroupProps) {
-  const isCfnManaged = isCfnOnboardingEnabled() && infra.onboarding_method === 'cloudformation';
+  const adapter = adapterFor(infra.cloud_provider);
+  const isCfnManaged = adapter.features.cloudFormation && isCfnOnboardingEnabled() && infra.onboarding_method === 'cloudformation';
   return (
-    <SettingsGroup title="AWS permissions">
+    <SettingsGroup title={`${adapter.label} permissions`}>
       <SettingsRow
         highlight={policyState.kind === 'stale'}
         title={policyState.title}

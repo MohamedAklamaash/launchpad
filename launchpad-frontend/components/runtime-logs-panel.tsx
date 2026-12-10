@@ -7,6 +7,7 @@ import { ScrollText, RefreshCw, ChevronDown, Lock } from 'lucide-react';
 import { applicationApi } from '@/lib/api/applications';
 import { RuntimeLogContainer, RuntimeLogEvent } from '@/types/application';
 import { ComputeType } from '@/types/infrastructure';
+import { computeKind } from '@/lib/cloud-providers';
 
 const WINDOW_OPTIONS = [15, 30, 60];
 const AUTO_REFRESH_INTERVAL_MS = 10_000;
@@ -186,7 +187,7 @@ export function RuntimeLogsPanel({ appId, computeType }: Props) {
               </SelectContent>
             </Select>
 
-            {computeType === 'eks' && (
+            {computeType && computeKind(computeType) === 'kubernetes' && (
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground/80 select-none cursor-pointer">
                 <input
                   type="checkbox"

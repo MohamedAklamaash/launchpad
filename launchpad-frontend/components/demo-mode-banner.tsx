@@ -32,7 +32,7 @@ export function DemoModeBanner() {
     <div role="status" className="flex items-start gap-3 border-b border-warning/30 bg-warning/10 px-4 py-2.5 text-sm text-foreground sm:px-6">
       <FlaskConical className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
       <p className="min-w-0 flex-1">
-        <span className="font-medium">Demo mode:</span> no real AWS resources are created. Deployed URLs are placeholders and will not open.
+        <span className="font-medium">Demo mode:</span> no real cloud resources are created. Deployed URLs are placeholders and will not open.
       </p>
       <Button variant="ghost" size="icon-xs" aria-label="Dismiss demo mode notice" onClick={dismiss} className="-my-0.5">
         <X />

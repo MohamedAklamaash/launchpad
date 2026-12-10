@@ -43,7 +43,7 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
     }
   }
 
-  const cfnUiEnabled = meta.supportsCloudFormation && isCfnOnboardingEnabled() && !createdInfra.is_mock;
+  const cfnUiEnabled = meta.features.cloudFormation && isCfnOnboardingEnabled() && !createdInfra.is_mock;
 
   const {
     siblingsLoading,

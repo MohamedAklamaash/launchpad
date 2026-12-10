@@ -16,6 +16,18 @@ export interface ComputeDescriptor {
   label: string;
   kind: ComputeKind;
   blurb: string;
+  endpointLabel: string;
+  endpointScheme: 'http' | 'https';
+  provisionMinutes?: string;
+  sizing: 'ladder' | 'range';
+  costs: 'actual' | 'estimate';
+}
+
+export interface ProviderFeatures {
+  cloudFormation: boolean;
+  evidencePack: boolean;
+  exitExport: boolean;
+  policyRefresh: boolean;
 }
 
 export interface ProviderAdapter {
@@ -34,8 +46,10 @@ export interface ProviderAdapter {
   credentialsHint: string;
   defaultRegion: string;
   previewByDefault: boolean;
-  supportsCloudFormation: boolean;
+  features: ProviderFeatures;
   connectedHint: string;
+  guideUrl: string;
+  revokeUrl: string;
   mark: { fill: string; ink: string; text: string; size: number };
   compute: Partial<Record<ComputeType, ComputeDescriptor>>;
   defaultDatabases: { engine: string; label: string }[];

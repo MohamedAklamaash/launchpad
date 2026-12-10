@@ -19,12 +19,14 @@ export const gcp: ProviderAdapter = {
   credentialsHint: 'Google Cloud Shell, signed in to project',
   defaultRegion: 'us-central1',
   previewByDefault: true,
-  supportsCloudFormation: false,
+  features: { cloudFormation: false, evidencePack: false, exitExport: false, policyRefresh: false },
+  guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md',
+  revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md#disconnect',
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
   mark: { fill: '#1a73e8', ink: '#ffffff', text: 'GCP', size: 8.5 },
   compute: {
-    cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run' },
-    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster' },
+    cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate' },
+    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate' },
   },
   defaultDatabases: [
     { engine: 'postgres', label: 'Cloud SQL for PostgreSQL' },

@@ -23,7 +23,7 @@ export function CompleteExitDialog({ open, onOpenChange, infraName, completing, 
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
           This removes the platform DNS records for <span className="font-mono text-foreground">{infraName}</span> and marks it exited.
-          Your AWS resources keep running; only Launchpad&apos;s own DNS zone changes, so platform hostnames stop resolving.
+          Your cloud resources keep running; only Launchpad&apos;s own DNS zone changes, so platform hostnames stop resolving.
           This can’t be undone. Download the exit export first if you haven’t already.
         </p>
         <div className="flex gap-2 justify-end mt-2">

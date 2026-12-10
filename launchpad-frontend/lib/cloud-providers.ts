@@ -46,6 +46,27 @@ export function computeLabel(computeType: string): string {
   return COMPUTE_REGISTRY[computeType as ComputeType]?.label ?? computeType;
 }
 
+export function computeEndpoint(computeType: string): { label: string; scheme: 'http' | 'https' } {
+  const d = COMPUTE_REGISTRY[computeType as ComputeType];
+  return d ? { label: d.endpointLabel, scheme: d.endpointScheme } : { label: 'Endpoint', scheme: 'http' };
+}
+
+export function provisionMinutes(computeType: string): string | undefined {
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.provisionMinutes;
+}
+
+export function computeKind(computeType: string): ComputeKind | undefined {
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.kind;
+}
+
+export function computeSizing(computeType: string): 'ladder' | 'range' {
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.sizing ?? 'ladder';
+}
+
+export function computeCosts(computeType: string): 'actual' | 'estimate' {
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.costs ?? 'actual';
+}
+
 export function computeBlurb(computeType: string): string {
   return COMPUTE_REGISTRY[computeType as ComputeType]?.blurb ?? '';
 }

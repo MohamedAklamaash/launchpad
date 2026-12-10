@@ -146,6 +146,7 @@ export default function InfrastructureDetailPage() {
         open={settingsActions.deleteOpen}
         onOpenChange={settingsActions.setDeleteOpen}
         infraName={infra.name}
+        cloudProvider={infra.cloud_provider}
         deleting={settingsActions.deleting}
         onConfirm={settingsActions.handleDeleteInfra}
       />

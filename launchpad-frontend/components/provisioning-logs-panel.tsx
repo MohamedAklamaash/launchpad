@@ -91,7 +91,7 @@ export function ProvisioningLogsPanel({ infraId, status, connected }: Props) {
           {!connected ? (
             <div className="px-4 py-4">
               <p className="text-xs text-muted-foreground">
-                Waiting for the setup script to run in your AWS account. There is nothing to show until it finishes. Provisioning, and this log, start on their own right after.
+                Waiting for the setup script to run in your cloud account. There is nothing to show until it finishes. Provisioning, and this log, start on their own right after.
               </p>
             </div>
           ) : !data && failed ? (

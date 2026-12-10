@@ -16,12 +16,14 @@ export const aws: ProviderAdapter = {
   credentialsHint: 'a shell with AWS credentials for account',
   defaultRegion: 'us-east-1',
   previewByDefault: false,
-  supportsCloudFormation: true,
+  features: { cloudFormation: true, evidencePack: true, exitExport: true, policyRefresh: true },
+  guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/USER_ONBOARDING_GUIDE.md',
+  revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md#revoking-access',
   connectedHint: 'Provisioning has started. It takes about 5-10 minutes on Fargate and 15-20 on EKS.',
   mark: { fill: '#232f3e', ink: '#ffffff', text: 'aws', size: 9.5 },
   compute: {
-    ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS' },
-    eks: { label: 'EKS', kind: 'kubernetes', blurb: 'EKS Auto Mode cluster' },
+    ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '5 to 10', sizing: 'ladder', costs: 'actual' },
+    eks: { label: 'EKS', kind: 'kubernetes', blurb: 'EKS Auto Mode cluster', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '15 to 20', sizing: 'range', costs: 'estimate' },
   },
   defaultDatabases: [
     { engine: 'postgres', label: 'PostgreSQL' },
