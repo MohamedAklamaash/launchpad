@@ -1,13 +1,5 @@
 import { EventPayload, OutboundEvent } from './event.types.js';
 
-// F9 ticket 2: auth-service owns the canonical Organization/Membership/Invitation tables
-// and publishes their changes here so infrastructure-service, application-service, and
-// payment-service can mirror a read-model the same way infra.events is already mirrored
-// (see infra.events.ts). Every payload below carries `version` — the per-Membership
-// monotonic counter from host_readiness_version's pattern (plan/F9-teams-and-orgs.md,
-// Decision: Cross-service sync) — and a consumer must reject any payload whose version is
-// not strictly greater than what it already has stored, never treat a missing version as
-// "always current".
 export const ORG_EVENT_EXCHANGE = 'org.events';
 
 export const ORG_CREATED_ROUTING_KEY = 'org.created';
@@ -26,12 +18,7 @@ export interface OrgMembershipChangedPayload extends EventPayload {
     account_id: string;
     role: string;
     version: number;
-    // Set only on an ownership-transfer promote: the account that held owner until this
-    // event. A mirror demotes that row atomically with the promote, so losing the separate
-    // demote event can never leave two owners.
     previous_owner_account_id?: string;
-    // The version the separate demote event for that account carries; the mirror stamps it so
-    // that event becomes a no-op.
     previous_owner_version?: number;
 }
 

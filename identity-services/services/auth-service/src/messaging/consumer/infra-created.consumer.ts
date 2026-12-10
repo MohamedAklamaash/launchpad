@@ -14,7 +14,6 @@ const handler: MessageHandler = async (msg, channel) => {
     const correlationId =
         (msg.properties.correlationId as string | undefined) ?? crypto.randomUUID();
 
-    // Step 1: Parse — discard unparseable messages immediately
     let content: { payload?: { user_id?: string; infra_id?: string } };
     try {
         content = JSON.parse(msg.content.toString());
@@ -31,7 +30,6 @@ const handler: MessageHandler = async (msg, channel) => {
 
     logger.info({ correlationId, user_id, infra_id }, 'Received infra.created event');
 
-    // Step 2: Validate required fields
     if (!user_id || !infra_id) {
         logger.warn(
             { correlationId, payload: content.payload },
@@ -41,7 +39,6 @@ const handler: MessageHandler = async (msg, channel) => {
         return;
     }
 
-    // Step 3: DB write with idempotency guard
     try {
         const user = await User.findByPk(user_id);
         if (user) {

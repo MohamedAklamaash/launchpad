@@ -7,8 +7,6 @@ import { logger } from '@/utils/logger';
 
 export interface InviterPasswordResetOptions {
     dryRun: boolean;
-    // Only rows verified before this instant. Rows verified after the verify-time fix
-    // shipped already hold a password the invitee chose (or an unusable one).
     verifiedBefore?: Date;
 }
 
@@ -26,10 +24,6 @@ const candidateFilter = (verifiedBefore?: Date): WhereOptions => ({
     password_reset_required_at: null,
 });
 
-// There is no record of whether a verified invitee ever changed the password the inviter
-// chose, so every verified invited row not already marked is reset. Marked rows are
-// skipped, which makes a re-run a no-op. Existing refresh tokens are revoked: an inviter
-// who logged in as the row holds a live session otherwise.
 export const resetInviterChosenPasswords = async (
     options: InviterPasswordResetOptions,
 ): Promise<InviterPasswordResetResult> => {

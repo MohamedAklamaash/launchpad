@@ -12,9 +12,6 @@ export interface AuditCursor {
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CURSOR_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
-// The cursor is a position, not a credential: it only says "rows older than (time, id)".
-// The organization filter is applied on every page regardless, so a forged cursor can move
-// within the caller's own org and nowhere else.
 export const encodeAuditCursor = (occurredAt: Date, id: string): string =>
     Buffer.from(`${occurredAt.getTime()}.${id}`).toString('base64url');
 
@@ -28,8 +25,6 @@ export const decodeAuditCursor = (raw: string): AuditCursor | null => {
 
 const accountFilter = z.uuid().transform((value) => value.toLowerCase());
 
-// Strict on purpose: an unknown query key is a client bug, and refusing it keeps the
-// documented filter set the only one.
 export const auditQuerySchema = z
     .strictObject({
         limit: z.coerce.number().int().min(1).max(AUDIT_PAGE_MAX).default(AUDIT_PAGE_DEFAULT),

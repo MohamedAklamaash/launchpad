@@ -13,9 +13,6 @@ export interface UserAttributes {
     created_at: Date;
     updated_at: Date;
     metadata: Record<string, unknown>;
-    // F9 ticket 1: additive, nullable identity link to the new accounts table. Backfilled
-    // by src/scripts/backfill-accounts.ts; no code reads it yet (ORGS_ENABLED gates every
-    // behavior change that will, starting with later F9 tickets).
     account_id: string | null;
 }
 

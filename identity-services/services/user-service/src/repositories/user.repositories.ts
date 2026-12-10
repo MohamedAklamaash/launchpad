@@ -5,16 +5,9 @@ import type { AuthUserRegisteredPayload } from '@launchpad/common';
 import { User as UserModel, sequelize } from '@/db';
 import type { User as IUser, CreateUserInput } from '@/types/user.type';
 
-// MySQL's LIKE treats `%` and `_` as wildcards and `\` as its escape character —
-// unescaped, a caller's own query text changes what the pattern matches (e.g. `___`
-// matches any 3+ character name, defeating the "must know something specific" point of
-// the minimum query length upstream).
 const escapeLikePattern = (value: string): string =>
     value.replace(/[\\%_]/g, (char) => `\\${char}`);
 
-// infra_id is a UUID (see InvitedUser.infra_id, auth-service) — validating the shape
-// before splicing it into a raw SQL fragment (below) means there is no character set
-// left that could break out of the string literal.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const toUserSignature = (user: UserModel): IUser => {
@@ -109,10 +102,6 @@ export class UserRepository {
             conditions.push({ user_id: { [Op.notIn]: options.excludeIds } });
         }
 
-        // Scoped to users who share at least one infra with the caller, filtered in SQL
-        // rather than over-fetching and narrowing in JS — a JS post-filter on a capped
-        // set of name/email matches can starve real matches that don't happen to land
-        // in the first page of that raw query.
         if (options.infraIds) {
             const safeInfraIds = options.infraIds.filter((id) => UUID_RE.test(id));
             if (safeInfraIds.length === 0) return [];

@@ -23,18 +23,11 @@ export interface AcceptInvitationResult {
     role: string;
 }
 
-// One message for every reason the token cannot be redeemed by this caller (unknown,
-// expired, used, revoked, inviter no longer allowed to invite, unverified credential,
-// email mismatch). A holder of a leaked token learns nothing about which check failed and
-// cannot use the response to read the invited address.
 const invalidInvitation = () =>
     new HttpError(400, 'Invitation is invalid, expired, or was issued to a different account');
 
 const MANAGER_ROLES: readonly string[] = [ORG_ROLE.OWNER, ORG_ROLE.ADMIN];
 
-// Reads the inviter under a share lock (Organization is locked first by the caller, the
-// same order the manager paths use) so a concurrent demotion cannot land between this
-// check and commit. Only the owner may have issued an admin invitation.
 const inviterCanStillInvite = async (
     invitation: Invitation,
     transaction: Transaction,
@@ -52,10 +45,6 @@ const inviterCanStillInvite = async (
     return invitation.role !== ORG_ROLE.ADMIN || inviter.role === ORG_ROLE.OWNER;
 };
 
-// Proof of control of the invited address: the caller is an authenticated session whose
-// credential row is email-verified (an InvitedUser completed OTP; a GitHub User's email is
-// the primary verified one) and whose normalized email equals the invitation's. The email
-// is read from the credential row, never from the token's `email` claim or the request.
 const requireVerifiedMatchingCredential = (
     credential: CredentialRow | null,
     invitationEmail: string,
@@ -65,8 +54,6 @@ const requireVerifiedMatchingCredential = (
     return credential;
 };
 
-// Defense in depth for removal: removeMember revokes pending invitations, but an
-// invitation issued before the member's tombstone can never revive that membership.
 const rejectIfIssuedBeforeRemoval = async (
     invitation: Invitation,
     accountId: string,
@@ -106,9 +93,6 @@ const resolveAccountId = async (
     return linked;
 };
 
-// Two concurrent accepts of different invitations for the same (org, account) both see no
-// Membership row and both insert; the loser trips the unique index. That is "already a
-// member", not a server fault.
 const runAcceptTransaction = async <T>(work: (transaction: Transaction) => Promise<T>) => {
     try {
         return await sequelize.transaction(work);
@@ -120,12 +104,6 @@ const runAcceptTransaction = async <T>(work: (transaction: Transaction) => Promi
     }
 };
 
-// Everything that must be atomic is in one transaction: the row lock on the invitation
-// (the single-use guard: a concurrent accept blocks here, then sees accepted_at set and is
-// rejected), the Account link, the Membership add/revive, the accepted_at stamp and the
-// audit row. org.invitation.accepted is published only after commit. If the caller is
-// already an active member the add 409s and the whole transaction, including the
-// accepted_at stamp, rolls back, leaving the invitation outstanding.
 export const acceptInvitation = async (
     input: AcceptInvitationInput,
 ): Promise<AcceptInvitationResult> => {

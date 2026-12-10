@@ -17,27 +17,10 @@ export interface InvitedUserAttributes {
     opt_id: string;
     created_at: Date;
     updated_at: Date;
-    // H7: the OTP guess-attempt cap, moved off Redis onto this row so an outage of
-    // Redis no longer fails OTP login/reset closed — see src/utils/otp-attempts.ts.
-    // Claimed with a raw UPDATE ... RETURNING there, never through this model's own
-    // query methods, so a Sequelize-level race can't reintroduce the check-then-act
-    // bug the atomic UPDATE exists to close.
     failed_otp_attempts: number;
     otp_attempts_window_start: Date | null;
-    // F9 ticket 1: additive, nullable identity link to the new accounts table. Backfilled
-    // by src/scripts/backfill-accounts.ts; no code reads it yet (ORGS_ENABLED gates every
-    // behavior change that will, starting with later F9 tickets).
     account_id: string | null;
-    // Security review R1: distinct from `is_authenticated`, which `register()` resets to
-    // `false` every time this row is invited to ANOTHER infra — that's correct for "has
-    // this specific infra invite been accepted" but wrong as a login/account-linking
-    // gate, since it would lock an already-verified person out of password login (and
-    // Account linking) on every subsequent invite. Set exactly once, the first time this
-    // row's email is proven via OTP (authenticateWithOTP), and never cleared again —
-    // `is_authenticated`'s per-infra resets no longer affect it.
     email_verified_at: Date | null;
-    // Set when the stored password is known to be unusable (inviter-chosen, then reset):
-    // login tells the user to use forgot-password. Cleared by a successful reset.
     password_reset_required_at: Date | null;
 }
 
@@ -164,12 +147,6 @@ InvitedUser.init(
     {
         sequelize,
         tableName: 'invited_users',
-        indexes: [
-            // {
-            //     name: "invited_users_user_name_idx", // we can use gin_trgm_ops for partial matching later to handle type tolerance
-            //     fields: ["user_name"],
-            //     using: "BTREE",
-            // },
-        ],
+        indexes: [],
     },
 );

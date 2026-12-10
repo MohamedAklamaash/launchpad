@@ -43,7 +43,6 @@ export interface AuthTokens {
 
 export interface AuthResponse extends AuthTokens {
     user: UserData;
-    // snake_case aliases for frontend compatibility
     access_token?: string;
     refresh_token?: string;
 }

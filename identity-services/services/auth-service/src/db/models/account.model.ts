@@ -24,11 +24,6 @@ export class Account extends Model<AccountAttributes, AccountCreationAttributes>
 Account.init(
     {
         id: {
-            // F9 ticket 1's backfill overrides this default, passing an id computed by
-            // accountIdForEmail (uuid5, deterministic) so legacy rows agree on one Account
-            // id per normalized email. Organic rows created by later tickets (OAuth signup,
-            // invite accept) have no prior row to agree with, so they fall back to this
-            // default, same as every other table here.
             type: DataTypes.UUID,
             defaultValue: () => uuidv7(),
             primaryKey: true,

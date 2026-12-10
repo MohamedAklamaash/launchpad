@@ -20,9 +20,6 @@ export type OrgManager = ActiveMember;
 
 const orgNotFound = () => new HttpError(404, 'Organization not found');
 
-// The token's `account_id` claim is a lookup key, never the authorization itself: the
-// credential row must still be verified and still linked to that exact account. Null means
-// "not a verified caller"; each route decides how to word that.
 export const resolveVerifiedCaller = async (
     payload: AccessTokenPayload,
 ): Promise<VerifiedCaller | null> => {
@@ -50,9 +47,6 @@ export const requireVerifiedCaller = async (
     return caller;
 };
 
-// Resolves "who is asking" for org routes. On top of a verified caller, an ACTIVE
-// (non-tombstoned) Membership must exist in the path's org. A caller who is not a member
-// gets the same 404 as an org that does not exist, so org ids cannot be probed.
 export const requireActiveMember = async (
     payload: AccessTokenPayload,
     organizationId: string,

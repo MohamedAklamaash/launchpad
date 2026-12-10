@@ -2,9 +2,6 @@ import { Op, type Transaction } from 'sequelize';
 import { Invitation } from '@/db';
 import { recordAuditEvent } from './audit-log.service';
 
-// Revokes every still-pending invitation of an org to the given addresses and writes one
-// invitation.revoked audit row for each, so no invitation ever dies without a trace. Run
-// inside the caller's transaction; the row lock keeps a concurrent accept from racing it.
 export const revokePendingInvitations = async (
     input: { organizationId: string; emails: string[]; actorAccountId: string | null },
     transaction: Transaction,

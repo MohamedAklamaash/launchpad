@@ -25,8 +25,6 @@ export interface SlotMessages {
     unavailable: string;
 }
 
-// Fail closed: an unreachable Redis is not a reason to lift an abuse limit, so a counter
-// error refuses the request (503) instead of letting it through.
 export const enforceSlot = async (
     consume: () => Promise<boolean>,
     messages: SlotMessages,

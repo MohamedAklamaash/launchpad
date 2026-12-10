@@ -26,10 +26,6 @@ export class Organization extends Model<OrganizationAttributes, OrganizationCrea
 Organization.init(
     {
         id: {
-            // Personal-org backfill (ticket 3+) overrides this default with
-            // uuid5(ORG_NAMESPACE, legacy_user_id) so every mirroring service agrees on
-            // the id independently. Organic orgs created later (e.g. a team org) have no
-            // prior row to agree with, so they fall back to this default, same as Account.
             type: DataTypes.UUID,
             defaultValue: () => uuidv7(),
             primaryKey: true,

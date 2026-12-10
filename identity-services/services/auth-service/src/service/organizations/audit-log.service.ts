@@ -28,15 +28,11 @@ export interface AuditEventInput {
     organization_id: string;
     actor_account_id: string | null;
     action: AuditAction;
-    // Null for an invitation event (issued/revoked) — the invitee has no Account yet.
     target_account_id: string | null;
     old_role: string | null;
     new_role: string | null;
 }
 
-// One structured line per committed org mutation. Account ids and roles only: no email, no
-// token, no display name. `role_change` lets a log-derived metric count role changes
-// without listing action names.
 const logCommittedMutation = (event: AuditEventInput): void => {
     logger.info(
         {
@@ -53,11 +49,6 @@ const logCommittedMutation = (event: AuditEventInput): void => {
     );
 };
 
-// Insert-only — every Membership/Invitation mutation writes one row here in the SAME
-// transaction as the mutation itself (plan/F9-teams-and-orgs.md, Decision: Audit log), so
-// the log can never drift from what actually happened. No update/delete export exists
-// anywhere in this module on purpose. The log line is emitted only after the transaction
-// commits, so a rolled-back mutation is never reported as having happened.
 export const recordAuditEvent = async (
     transaction: Transaction,
     event: AuditEventInput,

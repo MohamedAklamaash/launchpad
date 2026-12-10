@@ -17,8 +17,6 @@ import {
 } from '@/service/organizations/org-event-outbox.service';
 
 const main = async () => {
-    // Fail closed before serving: a missing or malformed key must stop the boot, not the
-    // first GitHub login.
     githubTokenKeys();
     await connectToDatabase();
     await initModels();

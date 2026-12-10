@@ -7,13 +7,6 @@ export interface RefreshTokenAttributes {
     user_id: string;
     token_id: string;
     expires_at: Date;
-    // F9 ticket 5: the org a refreshed access token should carry. Set at creation to the
-    // caller's personal org (or an explicit override — switch-org's rotation path) and
-    // updated only by switch-org; /auth/refresh must read this rather than defaulting to
-    // the personal org on every rotation, which would silently undo an org switch on the
-    // next token refresh (plan/F9-teams-and-orgs.md, Decision: JWT and authorization).
-    // Nullable only for a row created before this column existed — refresh() backfills it
-    // on first use after upgrade (see invited-user.auth.service.ts).
     active_org_id: string | null;
     created_at: Date;
     updated_at: Date;
@@ -75,9 +68,3 @@ RefreshToken.init(
         tableName: 'refresh_tokens',
     },
 );
-
-// InvitedUser.hasMany(RefreshToken, { foreignKey: "user_id", as: "refresh_tokens", onDelete: "CASCADE", constraints: false });
-// RefreshToken.belongsTo(InvitedUser, { foreignKey: "user_id", as: "invited_user", constraints: false });
-
-// User.hasMany(RefreshToken, { foreignKey: "user_id", as: "refresh_tokens", onDelete: "CASCADE", constraints: false });
-// RefreshToken.belongsTo(User, { foreignKey: "user_id", as: "user", constraints: false });

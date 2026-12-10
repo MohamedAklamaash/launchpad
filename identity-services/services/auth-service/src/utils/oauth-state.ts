@@ -2,19 +2,10 @@ import crypto from 'crypto';
 import type { Request, Response } from 'express';
 import { env } from '@/config/env';
 
-// Binds a GitHub OAuth login to the browser that started it (login CSRF / session
-// fixation defense). The state is a signed, self-expiring token: `${nonce}.${issuedAt}.${hmac}`.
-// It travels twice — once in the `state` query param GitHub echoes back, once in an
-// HttpOnly cookie set on the same response — so the callback can require both copies to
-// match (double-submit) as well as the signature/expiry to hold.
 export const OAUTH_STATE_COOKIE = 'gh_oauth_state';
-// `__Host-` cookies must be Secure, Path=/ and carry no Domain, so this name is only used
-// over https. Plain-http dev keeps the legacy name; the callback reads either one.
 export const HOST_OAUTH_STATE_COOKIE = `__Host-${OAUTH_STATE_COOKIE}`;
 const STATE_TTL_MS = 10 * 60 * 1000;
 
-// Prefixed so this HMAC can never collide with an HS256 JWT signed with the same
-// JWT_SECRET (domain separation) — this state token is not a JWT and must not verify as one.
 function sign(payload: string): string {
     return crypto
         .createHmac('sha256', env.JWT_SECRET)
@@ -23,7 +14,7 @@ function sign(payload: string): string {
 }
 
 export function generateOAuthState(): string {
-    const nonce = crypto.randomBytes(32).toString('base64url'); // 256 bits of entropy
+    const nonce = crypto.randomBytes(32).toString('base64url');
     const issuedAt = Date.now().toString();
     const payload = `${nonce}.${issuedAt}`;
     return `${payload}.${sign(payload)}`;
@@ -48,8 +39,6 @@ function isUnexpired(state: string): boolean {
     return Number.isFinite(issuedAt) && Date.now() - issuedAt <= STATE_TTL_MS;
 }
 
-// True only when the query-param state and the cookie state are both present, byte-equal,
-// correctly signed, and within the TTL. Every check must pass before a token exchange happens.
 export function isOAuthStateValid(
     queryState: string | undefined,
     cookieState: string | undefined,
@@ -76,8 +65,6 @@ export function setOAuthStateCookie(req: Request, res: Response, state: string):
     });
 }
 
-// Clears the cookie unconditionally so a state (and the cookie carrying it) can only ever
-// be presented to the callback once, regardless of whether that attempt succeeds.
 export function clearOAuthStateCookie(req: Request, res: Response): void {
     if (isHttps(req)) {
         res.clearCookie(HOST_OAUTH_STATE_COOKIE, { path: '/', secure: true });

@@ -45,9 +45,6 @@ export interface CreateInvitationInput {
     role: OrgRole;
 }
 
-// Order matters: authorize first so a non-member can never spend an org's invite budget,
-// then the two rate limits, then mint. The plaintext token exists only in this function's
-// scope and in the queued email job; it is never logged and never returned.
 export const createInvitation = async (
     input: CreateInvitationInput,
 ): Promise<InvitationSummary> => {

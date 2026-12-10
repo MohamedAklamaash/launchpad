@@ -23,9 +23,6 @@ export class InvitedUserService extends BaseService {
         });
     }
 
-    // Remove a member from one or more orgs (infras). The caller may only act on infras they
-    // own; an empty request means "every org I own that this member belongs to". The account is
-    // deleted only when this leaves them in no orgs — otherwise they keep their other orgs.
     public async removeFromOrg(
         callerOwnedInfras: string[],
         targetUserId: string,
@@ -163,14 +160,8 @@ export class InvitedUserService extends BaseService {
             return { user, otp, preExisting };
         });
 
-        // Emit side effects only after the transaction commits — a rollback must not
-        // enqueue an OTP email or publish a user/roles event for state that never persisted.
         const { user, otp, preExisting } = committed;
         if (otp) {
-            // The job payload carries the OTP in plaintext — BullMQ keeps completed/failed
-            // jobs in Redis by default, which would leave a guessable-if-short-lived
-            // secret sitting there indefinitely. Drop it as soon as the consumer succeeds;
-            // cap how long a failed job (and its payload) lingers if it doesn't.
             await userAuthenticationQueue.add(
                 AUTHENTICATE_INVITED_USER_EVENT,
                 {

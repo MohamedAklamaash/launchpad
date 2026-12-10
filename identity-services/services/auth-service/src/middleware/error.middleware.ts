@@ -15,7 +15,6 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
 
     const responseMessage = statusCode >= 500 ? 'Internal Server Error' : message;
 
-    // The dashboard's session-revoke interceptor keys on a top-level `code`.
     let payload: Record<string, unknown> = { message: responseMessage };
     if (err instanceof ReauthRequiredError) {
         payload = { message: responseMessage, code: err.code };

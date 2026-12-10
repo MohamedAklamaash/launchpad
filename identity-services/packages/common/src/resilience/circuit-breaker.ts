@@ -5,15 +5,10 @@ const rootLogger = CreateLogger({ name: 'resilience' });
 export type CircuitState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 
 export interface CircuitBreakerOptions {
-    /** Number of consecutive failures before opening the circuit */
     failureThreshold?: number;
-    /** Number of consecutive successes in HALF_OPEN before closing */
     successThreshold?: number;
-    /** Milliseconds to wait in OPEN state before transitioning to HALF_OPEN */
     timeout?: number;
-    /** Max concurrent calls allowed in HALF_OPEN state */
     halfOpenMaxCalls?: number;
-    /** Optional fallback function called when circuit is OPEN */
     fallback?: <T>() => T | Promise<T>;
 }
 

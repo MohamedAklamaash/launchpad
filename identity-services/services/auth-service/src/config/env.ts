@@ -35,8 +35,6 @@ const envSchema = z.object({
         (u) => {
             try {
                 const url = new URL(u);
-                // Origin only: reject any path, query, or fragment. GITHUB_REDIRECT_URI is
-                // derived from this, and a stray ?x= or #y would corrupt the OAuth callback.
                 return (
                     (url.pathname === '/' || url.pathname === '') &&
                     url.search === '' &&
@@ -57,11 +55,7 @@ const envSchema = z.object({
     GITHUB_TOKEN: z.string(),
     GITHUB_CLIENT_ID: z.string(),
     GITHUB_CLIENT_SECRET: z.string(),
-    // Comma list of base64 32-byte AES keys sealing users.metadata.github.token; the
-    // first encrypts, all decrypt. Required outside NODE_ENV development/test (parsed and
-    // enforced by utils/github-token-crypto.ts at boot). Same value as application-service.
     GITHUB_TOKEN_ENCRYPTION_KEYS: z.string().optional(),
-    // Optional: when unset, derived from GATEWAY_URL below. Override only for non-standard local setups.
     GITHUB_REDIRECT_URI: z.string().optional(),
 
     REDIS_HOST: z.string(),
@@ -81,14 +75,8 @@ const envSchema = z.object({
     AMQP_RETRY_DELAY_MS: z.coerce.number().default(1_000),
     AMQP_PREFETCH_COUNT: z.coerce.number().default(10),
 
-    // F9: gates every behavior change the Organizations/Membership work introduces.
-    // Ticket 1 (Account table + backfill) reads nothing behind this flag yet — it exists
-    // now so later F9 tickets don't need to touch env.ts again to use it.
     ORGS_ENABLED: z.preprocess(parseFlagDefaultOn, z.boolean()),
 
-    // Same name and default as infrastructure-service's exit-export freshness window.
-    // Ownership transfer is gated by that exact window so the two cannot drift apart.
-    // Sent org.events outbox rows older than this are deleted by the dispatcher (hourly).
     ORG_EVENT_OUTBOX_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
 
     EXIT_EXPORT_REAUTH_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(600),
@@ -99,8 +87,6 @@ const parsedEnv = createEnv(envSchema, {
     source: process.env,
 });
 
-// GitHub re-validates redirect_uri at token exchange; it must match the public-facing gateway URL the
-// browser actually hits (not the in-container hostname), so we derive it from GATEWAY_URL by default.
 const gatewayUrl = parsedEnv.GATEWAY_URL.replace(/\/+$/, '');
 
 export const env = {

@@ -3,9 +3,6 @@ import { sequelize, closeDatabase } from '@/db/sequalize';
 import { backfillAccounts } from '@/service/account-backfill.service';
 import { logger } from '@/utils/logger';
 
-// F9 ticket 1: one-off (but idempotent, re-runnable) backfill for the new `accounts` table.
-// Run with `pnpm backfill:accounts` from auth-service. Not wired into any request path or
-// boot sequence — operators run it by hand after deploying the migration in db/index.ts.
 const main = async () => {
     await sequelize.authenticate();
     await initModels();
