@@ -63,6 +63,9 @@ class InfrastructureResponse:
     platform_user: str | None = None
     onboarding_method: str = "script"
     cfn_stack_name: str | None = None
+    region: str | None = None
+    provider_identity: dict[str, Any] | None = None
+    provider_status: str = "ga"
 
     def to_dict(self):
         data = asdict(self)

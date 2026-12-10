@@ -1,16 +1,22 @@
 from typing import Any
 
-from api.cloud_providers.aws import iam_policy
 from api.cloud_providers.aws.platform_principal import platform_account_and_user
 from api.models.infrastructure import Infrastructure
+from api.services.provider_policy import current_policy_version, required_policy_version
 from api.types.infrastructure import InfrastructureResponse
 from django.conf import settings
+from shared.cloud_catalog import GA, get_provider
+from shared.enums.cloud_provider import CloudProvider
 
 
 class InfrastructureSerializer:
     @staticmethod
     def serialize_instance(instance: Infrastructure) -> dict[str, Any]:
-        platform_account_id, platform_user = platform_account_and_user()
+        if instance.cloud_provider == CloudProvider.AWS:
+            platform_account_id, platform_user = platform_account_and_user()
+        else:
+            platform_account_id, platform_user = None, None
+        provider = get_provider(instance.cloud_provider)
         invited_users_details = [] if settings.ORGS_ENABLED else [
             {
                 'id': str(u.id),
@@ -43,14 +49,17 @@ class InfrastructureSerializer:
             status=status,
             is_mock=instance.is_mock,
             policy_version=instance.policy_version,
-            current_policy_version=iam_policy.version(),
-            required_policy_version=iam_policy.required_version_for(instance.compute_type),
+            current_policy_version=current_policy_version(instance.cloud_provider),
+            required_policy_version=required_policy_version(instance.cloud_provider, instance.compute_type),
             policy_refresh_required=instance.policy_refresh_required(),
             exited_at=instance.exited_at,
             platform_account_id=platform_account_id,
             platform_user=platform_user,
             onboarding_method=instance.onboarding_method,
             cfn_stack_name=instance.cfn_stack_name,
+            region=instance.region,
+            provider_identity=instance.provider_identity,
+            provider_status=provider.status if provider else GA,
         )
         return response.to_dict()
 

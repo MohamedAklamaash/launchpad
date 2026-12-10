@@ -47,6 +47,8 @@ class Infrastructure(models.Model):
     is_mock = models.BooleanField(default=False, editable=False)
     code = models.TextField(null=True, blank=True)
     metadata = models.JSONField(null=True, blank=True)
+    region = models.CharField(max_length=32, null=True, blank=True)
+    provider_identity = models.JSONField(null=True, blank=True)
     dns_label = models.CharField(max_length=16, unique=True, null=True, blank=True, editable=False)
     invited_users = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
@@ -96,11 +98,12 @@ class Infrastructure(models.Model):
         return min(value, iam_policy.version())
 
     def policy_refresh_required(self) -> bool:
-        from api.cloud_providers.aws import iam_policy
+        from api.services.provider_policy import required_policy_version
 
         if self.policy_version is None:
             return True
-        return self.policy_version < iam_policy.required_version_for(self.compute_type)
+        required = required_policy_version(self.cloud_provider, self.compute_type)
+        return required is not None and self.policy_version < required
 
     def issue_onboarding_token(self) -> str:
         plaintext = secrets.token_urlsafe(32)
