@@ -22,25 +22,9 @@ ORG_INVITATION_ACCEPTED_ROUTING_KEY = "org.invitation.accepted"
 
 
 class OrgEventConsumer:
-    """Consumes identity-services' org.events exchange and mirrors Organization/Membership
-    read-model tables (F9 ticket 4, plan/F9-teams-and-orgs.md). Bound to the `org.#`
-    wildcard rather than one queue per routing key: every event for a given org then lands
-    in the same queue in publish order, which shrinks (but does not eliminate — see
-    PendingOrganization) the window where a membership event for an org still outruns
-    org.created.
-
-    Version-rejection rule: every payload's `version` is the per-Membership monotonic
-    counter (host_readiness_version's pattern) — a payload whose version is not strictly
-    greater than what's already stored is logged and ACKed, never applied, never treated
-    as an error. `metadata.version` on the outer envelope is the schema version (always 1)
-    and is never read here.
-    """
-
     EXCHANGE_NAME = "org.events"
     ROUTING_KEY = "org.#"
     QUEUE_NAME = "application-service.org-events"
-    # Bounded retry for "organization not yet materialized" — mirrors
-    # PendingInvitedInfrastructure's budget (api/repositories/user.py).
     MAX_RETRIES = 3
 
     def __init__(self):
@@ -57,9 +41,6 @@ class OrgEventConsumer:
 
     @staticmethod
     def _is_transient(exc: Exception) -> bool:
-        # ProgrammingError (schema/SQL mismatch) is permanent — requeueing it against a
-        # DLX-less, prefetch=1 queue is a sleepless redelivery loop that never drains (see
-        # AuthEventConsumer._is_transient in api/repositories/user.py's caller).
         return isinstance(exc, OperationalError)
 
     def callback(self, ch, method, properties, body):
@@ -155,12 +136,6 @@ class OrgEventConsumer:
                 else:
                     self.org_repo.remove_membership(organization_id, account_id, version)
 
-            # F9 ticket 5: evict the cached role right after the DB write durably
-            # commits (we're past the `with transaction.atomic()` block), so a role
-            # change/removal is reflected sub-second instead of waiting out the cache's
-            # TTL backstop. Best-effort — see OrgPermissions.evict/org_role_cache: a
-            # Redis failure here must never nack or fail an event whose DB write already
-            # succeeded.
             if routing_key == ORG_CREATED_ROUTING_KEY:
                 OrgPermissions.evict(organization_id, payload.get("owner_account_id"))
             else:
@@ -188,8 +163,6 @@ class OrgEventConsumer:
                     retry_count + 1, self.MAX_RETRIES, delay,
                     extra={"correlation_id": correlation_id, "organization_id": exc.organization_id},
                 )
-                # H6: NOT time.sleep — starves the pika connection's heartbeat. See
-                # InfraExitedEventConsumer.callback for the full writeup.
                 ch.connection.sleep(delay)
                 ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
 
@@ -231,8 +204,6 @@ def _wait_for_db(max_wait: int = 60, interval: int = 3) -> bool:
 
 
 def start_org_event_consumer():
-    """Entry point called from api/apps.py's ready(). Gated on ORGS_ENABLED — with the
-    flag off, nothing here opens a socket to the broker."""
     if not settings.ORGS_ENABLED:
         logger.info("ORGS_ENABLED is False — org.events consumer not started")
         return

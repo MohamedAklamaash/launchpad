@@ -64,10 +64,6 @@ class DeploymentQueue:
             job = {"app_id": str(app_id), "action": "deploy", "retry_count": 0}
             if infrastructure_id:
                 job["infrastructure_id"] = str(infrastructure_id)
-            # Lets the worker distinguish a webhook-triggered deploy from a manual one — a
-            # manual deploy already clears auto_deploy_paused before enqueueing, but a
-            # webhook job must re-check the flag at dequeue time to close the race where a
-            # rollback pins the app after the job is already queued.
             if source:
                 job["source"] = source
             DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(job))
@@ -78,11 +74,6 @@ class DeploymentQueue:
 
     @staticmethod
     def enqueue_wake(app_id: str, infrastructure_id: str):
-        """A wake only restores ECS desiredCount synchronously (application_sleep_service.py)
-        — the service isn't actually stable/healthy yet. This job finishes the job: wait for
-        it, then mark the application ACTIVE (or FAILED on timeout). `infrastructure_id` is
-        required (unlike enqueue_deployment's optional one) so dispatch() always routes this
-        through the per-infra queue rather than falling back to a bare run_deploy submission."""
         try:
             job = {"app_id": str(app_id), "action": "wake", "infrastructure_id": str(infrastructure_id), "retry_count": 0}
             DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(job))
@@ -119,15 +110,9 @@ class DeploymentQueue:
                 "listener_rule_arn": listener_rule_arn,
                 "target_group_arn": target_group_arn,
                 "task_definition_arn": task_definition_arn,
-                # F1b part 3a's own :443 host-forward rule, previously never carried by
-                # this job — a pre-existing leak (delete_application read it but never
-                # passed it through) fixed alongside the custom-domain cleanup this job
-                # dict also needed (F1b part 3b), since both touch the same call site.
                 "host_forward_rule_arn": host_forward_rule_arn,
                 "retry_count": 0,
             }
-            # An absent "runtime" means the legacy ECS ARN shape, so jobs enqueued by the
-            # previous release stay valid across deploy.
             if runtime:
                 job["runtime"] = runtime
                 job["refs"] = refs
@@ -139,9 +124,6 @@ class DeploymentQueue:
 
     @staticmethod
     def recover_processing_jobs() -> int:
-        """On worker startup, move any jobs stuck in the processing queue back to main queue.
-        Returns the number of recovered jobs. Raises on Redis failure — caller should abort startup.
-        """
         r = DeploymentQueue.get_redis()
         recovered = 0
         while True:
@@ -155,13 +137,6 @@ class DeploymentQueue:
 
     @staticmethod
     def reap_orphaned_processing_jobs(is_claimed=None) -> int:
-        """Re-queue processing jobs whose app has no active deploy lock (worker died mid-deploy,
-        or couldn't acquire the lock). Unlike recover_processing_jobs (startup-only, unconditional),
-        this runs periodically so a long-lived worker no longer strands jobs until restart.
-
-        A job is left alone if it's actively deploying (lock held) or `is_claimed(app_id)` — the
-        latter covers jobs sitting in a live worker's in-memory infra queue that haven't acquired
-        the lock yet, which would otherwise be falsely reaped into a duplicate deploy."""
         from api.services.deployment_lock import DeploymentLock
         r = DeploymentQueue.get_redis()
         lock = DeploymentLock()
@@ -173,9 +148,7 @@ class DeploymentQueue:
                 continue
             app_id = job.get('app_id')
             if app_id and (lock.is_locked(app_id) or (is_claimed and is_claimed(app_id))):
-                continue  # a live worker owns it — leave it alone
-            # Orphaned: push back to the main queue first (crash-safe), then drop the processing
-            # copy. If another party already removed it, undo the push so we don't duplicate.
+                continue
             r.rpush(DeploymentQueue.QUEUE_NAME, raw)
             if r.lrem(DeploymentQueue.PROCESSING_QUEUE, 1, raw):
                 reaped += 1
@@ -189,7 +162,6 @@ class DeploymentQueue:
     def dequeue_deployment():
         try:
             r = redis.Redis(connection_pool=_blocking_pool)
-            # Atomically move from main queue → processing queue (crash-safe)
             job_data = r.blmove(
                 DeploymentQueue.QUEUE_NAME,
                 DeploymentQueue.PROCESSING_QUEUE,
@@ -199,7 +171,6 @@ class DeploymentQueue:
             )
             if job_data:
                 job = json.loads(job_data)
-                # Stash the exact raw string so ack/nack can remove it reliably
                 job['_raw'] = job_data
                 return job
             return None
@@ -209,7 +180,6 @@ class DeploymentQueue:
 
     @staticmethod
     def ack_job(job: dict):
-        """Remove job from processing queue after successful completion."""
         try:
             raw = job.get('_raw') or json.dumps({k: v for k, v in job.items() if k != '_raw'})
             DeploymentQueue.get_redis().lrem(DeploymentQueue.PROCESSING_QUEUE, 1, raw)
@@ -218,10 +188,6 @@ class DeploymentQueue:
 
     @staticmethod
     def nack_job(job: dict):
-        """On failure: retry up to MAX_RETRIES, then move to DLQ.
-        Re-enqueue FIRST before removing from processing queue to prevent job loss
-        if the second Redis operation fails.
-        """
         r = DeploymentQueue.get_redis()
         raw = job.pop('_raw', None) or json.dumps(job)
 
@@ -230,9 +196,7 @@ class DeploymentQueue:
         dest_queue = DeploymentQueue.QUEUE_NAME if retry_count <= DeploymentQueue.MAX_RETRIES else DeploymentQueue.DLQ_NAME
 
         try:
-            # Push to destination FIRST — if this fails, job stays in processing queue (safe)
             r.rpush(dest_queue, json.dumps(job))
-            # Only remove from processing after successful re-enqueue
             r.lrem(DeploymentQueue.PROCESSING_QUEUE, 1, raw)
             if dest_queue == DeploymentQueue.QUEUE_NAME:
                 logger.warning(f"Re-enqueued job {job.get('app_id')} (retry {retry_count}/{DeploymentQueue.MAX_RETRIES})")

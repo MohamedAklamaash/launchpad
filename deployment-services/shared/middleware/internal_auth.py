@@ -16,8 +16,6 @@ class InternalAuthMiddleware:
             "INTERNAL_AUTH_EXEMPT_PATHS",
             []
         )
-        # Prefix-based exemptions for parametric routes (e.g. webhook receivers
-        # whose final path segment is a UUID we cannot enumerate at config time).
         self.exempt_prefixes = getattr(
             settings,
             "INTERNAL_AUTH_EXEMPT_PREFIXES",
@@ -41,8 +39,6 @@ class InternalAuthMiddleware:
             path == exempt or path == exempt.rstrip('/')
             for exempt in self.exempt_paths
         ) or any(
-            # Require the match to end at a path boundary so a prefix like
-            # "/api/v1/webhooks/" can't also exempt "/api/v1/webhooks-internal/...".
             path == prefix.rstrip('/') or path.startswith(prefix if prefix.endswith('/') else prefix + '/')
             for prefix in self.exempt_prefixes
         )
@@ -50,8 +46,6 @@ class InternalAuthMiddleware:
         if not is_exempt:
             token = request.META.get(self.header_meta_key)
 
-            # Constant-time compare: a plain != is a timing oracle on the shared
-            # service-to-service token (the entire S2S trust boundary).
             if not token or not secrets.compare_digest(token, self.expected_token):
                 return JsonResponse(
                     {

@@ -1,16 +1,3 @@
-"""The F9 permission matrix as data (plan/F9-teams-and-orgs.md, Decision: Role set and
-permission matrix). Every flag-on authorization decision in infrastructure-service,
-application-service and payment-service reads this table and nothing else; a cell changes
-here or not at all.
-
-The first 15 capabilities are the plan's rows verbatim. The `Members:*` rows are enforced
-by auth-service and have no Django call site; they stay in the table so the matrix is one
-complete, testable artifact. Owner decision 2026-11-01: only the owner manages admins, so
-the admin cells in the `Members:*` rows cover developers and viewers only (the extra
-admin-target rule lives in auth-service). The last two capabilities cover endpoints the plan's table
-does not name. Each keeps the role set the endpoint had before F9 (owner-only, or
-owner+admin for application deletion) so this ticket widens nothing the plan did not decide.
-"""
 from enum import Enum
 
 from shared.enums.org_role import OrgRole

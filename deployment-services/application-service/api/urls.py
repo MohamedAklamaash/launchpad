@@ -49,37 +49,20 @@ urlpatterns = [
     path('applications/<uuid:app_id>/webhook-secret/', application_rotate_webhook_secret, name='application-webhook-secret'),
     path('webhooks/github/<uuid:app_id>/', application_github_webhook, name='application-github-webhook'),
     path('infrastructures/<uuid:infra_id>/validation/', infrastructure_validation, name='infrastructure-validation'),
-    # Internal-only: no gateway route exists for this path. Called same-origin by
-    # infrastructure-service's exit-export endpoint (F6).
     path('infrastructures/<uuid:infra_id>/export-inventory/', export_inventory, name='infrastructure-export-inventory'),
-    # Internal-only, fixed literal paths (no gateway route, no path-param UUID — see
-    # shared/middleware/authentication.py's EXEMPT_EXACT_PATHS, which matches by exact
-    # string). Called same-origin by infrastructure-service (F1b part 3b).
     path('internal/custom-domains/attach/', custom_domain_attach, name='custom-domain-attach'),
     path('internal/custom-domains/detach/', custom_domain_detach, name='custom-domain-detach'),
-    # Internal-only, fixed literal path — see nuke_internal.py's module docstring.
-    # Called same-origin by infrastructure-service's Nuke infrastructure worker.
     path('internal/applications/nuke/', nuke_applications, name='nuke-applications'),
-    # Owner-only (forwards the caller's JWT, unlike the two above) — a narrow
-    # {id, infrastructure_id, status} lookup for infrastructure-service's claim flow, so
-    # it never receives a full application detail (env vars, etc.) it has no use for.
     path('internal/applications/<uuid:app_id>/summary/', application_summary_for_custom_domains,
          name='application-summary-for-custom-domains'),
     path('healthz/', health_check, name='health'),
     path('liveness/', liveness_check, name='liveness'),
     path('readiness/', readiness_check, name='readiness'),
     path('metrics/', metrics_view, name='metrics'),
-    # F2: runtime log tailing — appended at the end to keep this file's diff additive.
     path('applications/<uuid:app_id>/logs/', runtime_logs, name='application-runtime-logs'),
-    # Per-app dashboard metrics. Distinct from `metrics/` above (that's the Prometheus
-    # scrape endpoint at the service root, not per-application).
     path('applications/<uuid:app_id>/metrics/', application_metrics, name='application-metrics'),
-    # F7 ticket 8: platform build log tailing.
     path('applications/<uuid:app_id>/deployments/<uuid:deployment_id>/build-logs/', build_logs, name='application-build-logs'),
     path('applications/<uuid:app_id>/build-logs/current/', current_build_logs, name='application-build-logs-current'),
-    # SSE log streaming: replaces the above two endpoints' polling with a long-lived
-    # text/event-stream connection each. The JSON endpoints above stay as-is for
-    # compatibility.
     path('applications/<uuid:app_id>/logs/stream/', runtime_logs_stream, name='application-runtime-logs-stream'),
     path(
         'applications/<uuid:app_id>/deployments/<uuid:deployment_id>/build-logs/stream/',

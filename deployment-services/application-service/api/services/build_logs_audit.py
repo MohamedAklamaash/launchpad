@@ -1,7 +1,3 @@
-"""Access record for the build-logs endpoint (F7 ticket 8): a durable DB row plus a
-structured log line, written for every outcome — success AND denial (403/404/409/429/etc).
-Neither sink ever receives log content, the cursor value, or the underlying ECS task id.
-Mirrors `runtime_logs_audit.py` (F2)."""
 import logging
 
 from api.models.build_log_access import BuildLogAccess
@@ -31,8 +27,5 @@ def record_access(
     try:
         BuildLogAccess.objects.create(**fields)
     except Exception:
-        # A durable-row failure must never turn an otherwise-successful (or correctly
-        # denied) response into a 500 — the structured log line right below is written
-        # either way, so the access is never silently unaudited, just missing its DB row.
         audit_logger.exception("build_logs access row could not be written", extra=fields)
     audit_logger.info("build_logs access", extra=fields)

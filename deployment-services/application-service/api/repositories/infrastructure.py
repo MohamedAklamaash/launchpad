@@ -21,8 +21,6 @@ class InfrastructureRepository:
             return None
 
     def delete_infrastructure(self, infra_id) -> bool:
-        """Drop a materialized infrastructure row on an infrastructure.deleted event.
-        Idempotent: a no-op (returns False) if the row is already gone."""
         deleted, _ = Infrastructure.objects.filter(id=infra_id).delete()
         return deleted > 0
 
@@ -37,20 +35,12 @@ class InfrastructureRepository:
             return None
 
     def is_user_authorized(self, infra_id: str, user_id: str) -> bool:
-        """Check if user owns or is invited to the infrastructure."""
         return Infrastructure.objects.filter(
             Q(id=infra_id) &
             (Q(user_id=user_id) | Q(invited_users__id=user_id))
         ).exists()
 
     def upsert_infrastructure(self, infra_data: dict):
-        """
-        Idempotent upsert for Infrastructure rows received from RabbitMQ events.
-
-        Two consumers handling the same infra id can both see no row and both insert; the
-        loser's IntegrityError is retried once so it re-reads the winner's row and applies
-        its own state as an update instead of dropping the event.
-        """
         try:
             return self._upsert_once(infra_data)
         except IntegrityError:
@@ -69,9 +59,6 @@ class InfrastructureRepository:
         if not user_id:
             raise ValueError("user_id is required for upsert")
 
-        # Owner not synced yet (event ordering) or the infra is stale (its owner was never
-        # synced / already removed). Either way this is an expected read-model condition — the
-        # consumer retries it (bounded) then discards; a WARNING is enough, not an ERROR.
         try:
             user = User.objects.get(id=user_id)
         except User.DoesNotExist:
@@ -97,14 +84,6 @@ class InfrastructureRepository:
         if "is_cloud_authenticated" in infra_data:
             defaults["is_cloud_authenticated"] = infra_data["is_cloud_authenticated"]
 
-        # dns_label is minted once upstream and never changes (Infrastructure.mint_dns_label)
-        # — write-once here too. R4 (security review): a stored non-null value that
-        # disagrees with the incoming payload is refused and logged, never overwritten —
-        # this field feeds directly into every hostname app-service builds
-        # (api/common/host_url.py), so a forged or buggy event carrying a different label
-        # must not be able to silently repoint it. A payload that omits it (an older
-        # producer, or a race before the label was minted upstream) leaves the stored value
-        # untouched either way.
         incoming_dns_label = infra_data.get("dns_label")
         if incoming_dns_label and not is_valid_dns_label(incoming_dns_label):
             logger.error(
@@ -127,14 +106,8 @@ class InfrastructureRepository:
                 if not incoming_organization_id and (
                     existing is None or existing.organization_id is None
                 ):
-                    # An older producer's event carries no organization_id; the column is
-                    # NOT NULL, so fall back to the owner's personal org (what
-                    # infrastructure-service stamps with the flag off).
                     defaults["organization_id"] = personal_org_id(user_id)
                 if incoming_organization_id:
-                    # Write-once like dns_label: org authorization compares this against the
-                    # caller's token org, so a forged or buggy later event must not be able
-                    # to move an infrastructure into a different org.
                     if existing is None or existing.organization_id is None:
                         defaults["organization_id"] = incoming_organization_id
                     elif str(existing.organization_id) != incoming_organization_id:
@@ -166,13 +139,6 @@ class InfrastructureRepository:
                     existing.save()
                     infra, created = existing, False
                 else:
-                    # A stale read-model row can still occupy this (user, name) slot when a
-                    # prior infra with the same name was deleted upstream but that delete never
-                    # reached this service (no infrastructure.deleted consumer). infra-service is
-                    # the source of truth and enforces unique (user, name), so any same-(user, name)
-                    # row with a different id is stale — drop it before materializing the
-                    # authoritative event, otherwise the create hits the unique constraint and the
-                    # event is discarded, leaving app creation permanently broken for this infra.
                     Infrastructure.objects.filter(
                         user_id=user_id, name=defaults["name"]
                     ).exclude(id=infra_id).delete()

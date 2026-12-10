@@ -3,11 +3,6 @@ from shared.utils.uuid import uuid7_pk
 
 
 class RuntimeLogAccess(models.Model):
-    """Durable, append-only, metadata-only access record for the runtime-logs endpoint
-    (F2): who tailed which app's logs, when, and what happened — never the log content,
-    the signed cursor, or any AWS/k8s stream or pod name. Denials (403/404/429/503) are
-    recorded too, not just successes."""
-
     id = models.UUIDField(primary_key=True, default=uuid7_pk, editable=False)
     request_id = models.CharField(max_length=36)
     user_id = models.UUIDField()

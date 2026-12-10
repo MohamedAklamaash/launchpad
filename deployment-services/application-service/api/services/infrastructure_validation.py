@@ -6,11 +6,8 @@ logger = logging.getLogger(__name__)
 
 
 class InfrastructureValidation:
-    """Validation logic for infrastructure operations"""
-    
     @staticmethod
     def can_delete_infrastructure(infra_id):
-        """Check if infrastructure can be deleted (no apps exist)"""
         app_count = Application.objects.filter(infrastructure_id=infra_id).count()
         
         if app_count > 0:
@@ -20,5 +17,4 @@ class InfrastructureValidation:
     
     @staticmethod
     def get_infrastructure_apps_count(infra_id):
-        """Get count of applications in infrastructure"""
         return Application.objects.filter(infrastructure_id=infra_id).count()

@@ -11,13 +11,9 @@ logger = logging.getLogger(__name__)
 
 
 class AuthEventConsumer:
-    """Consume auth events from RabbitMQ and sync local user database."""
-
     EXCHANGE_NAME = "auth.events"
     ROUTING_KEY = "auth.user.registered"
     QUEUE_NAME = "application-service.auth-events"
-    # Invite-link is best-effort and re-attempted on the next auth event, so a short retry covers
-    # same-session ordering without holding the message (and spamming logs) for minutes per login.
     MAX_RETRIES = 3
 
     def __init__(self):
@@ -34,15 +30,9 @@ class AuthEventConsumer:
 
     @staticmethod
     def _is_transient(exc: Exception) -> bool:
-        """
-        OperationalError → DB connection lost — retry.
-        Everything else (incl. ProgrammingError, a permanent schema mismatch) → discard,
-        so a poison message can't loop forever against a DLX-less queue.
-        """
         return isinstance(exc, (OperationalError,))
 
     def callback(self, ch, method, properties, body):
-        """Process received auth.user.registered events."""
         correlation_id = (
             properties.correlation_id
             if properties and properties.correlation_id
@@ -114,8 +104,6 @@ class AuthEventConsumer:
             ch.basic_ack(delivery_tag=method.delivery_tag)
 
         except PendingInvitedInfrastructure as exc:
-            # User is already committed; only the invite link is outstanding. Retry it (bounded)
-            # until the infra materializes, then give up on the link rather than the whole user.
             retry_count = self._retry_counts.get(user_id, 0)
             if retry_count >= self.MAX_RETRIES:
                 log.warning(
@@ -134,8 +122,6 @@ class AuthEventConsumer:
                     retry_count + 1, self.MAX_RETRIES, delay,
                     extra={"correlation_id": correlation_id, "user_id": user_id, "missing": exc.missing},
                 )
-                # H6: NOT time.sleep — starves the pika connection's heartbeat.
-                # See InfraExitedEventConsumer.callback (H2) for the full writeup.
                 ch.connection.sleep(delay)
                 ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
 
@@ -157,13 +143,10 @@ class AuthEventConsumer:
             )
 
     def start(self):
-        """Start consuming messages."""
         self.consumer.start(self.callback)
 
     def stop(self):
-        """Stop consuming messages."""
         self.consumer.stop()
 
     def close(self):
-        """Close connection."""
         self.stop()

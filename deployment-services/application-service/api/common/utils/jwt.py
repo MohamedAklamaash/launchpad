@@ -2,11 +2,7 @@ import jwt
 
 
 class ScopedTokenRejected(jwt.InvalidTokenError):
-    """Raised when a token carries a narrow-purpose `scope` claim (currently
-    auth-service's 5-minute password_reset token, minted from an email+OTP pair, not a
-    login) somewhere a full session is expected. Signature and expiry checks alone
-    aren't enough to keep such a token from being replayed as a session credential — it
-    still carries the user's real sub/role."""
+    pass
 
 
 class JWTUser:

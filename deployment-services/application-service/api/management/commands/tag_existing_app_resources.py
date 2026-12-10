@@ -1,19 +1,3 @@
-"""One-off backfill: apply launchpad:infra/launchpad:app tags to per-app AWS resources
-created before per-app tagging existed (see aws/tags.py, aws/ecs.py, aws/alb.py). Also
-retags each infra's legacy per-infra CodeBuild project/role, if one exists — F7 ticket 10
-stopped creating new ones, but already-onboarded infras may still have one sitting idle
-in their account, and Nuke/exit-export still need its name either way. Tags are not
-retroactive — a resource this command doesn't reach stays untagged until its app is
-redeployed.
-
-Idempotent: tag_resource/add_tags/tag_role set a tag value rather than append, and
-update_service without forceNewDeployment only flips enableECSManagedTags/propagateTags on
-the service record — existing tasks pick up tags at their next replacement, not immediately.
-Running this command twice, or interrupting it partway, is safe.
-
-Skips mock infrastructures — create_boto3_session() would refuse a real AssumeRole against
-one, and a mock infra accrues no real AWS cost to attribute.
-"""
 import logging
 import re
 
@@ -36,11 +20,6 @@ class Command(BaseCommand):
     def handle(self, *args, dry_run, **options):
         stats = {"infras": 0, "skipped_mock": 0, "apps": 0, "resources_tagged": 0, "errors": 0}
 
-        # H2 security review RECOMMENDED 4: an exited infra's LaunchpadDeploymentRole may
-        # already be gone — create_boto3_session below would just fail loudly (or, worse,
-        # briefly succeed against a role the customer is mid-revoking) for zero benefit,
-        # since this is a one-off cost-attribution backfill, not something an exited
-        # customer has any reason to want re-run against their account.
         for infra in Infrastructure.objects.filter(exited_at__isnull=True).order_by("id"):
             if infra.is_mock:
                 stats["skipped_mock"] += 1
@@ -73,14 +52,6 @@ class Command(BaseCommand):
         )
 
     def _backfill_codebuild(self, infra, session, dry_run, stats):
-        # Named per-infrastructure (the project/role pattern application-service's
-        # since-deleted _trigger_build used to create, before F7 ticket 10) — one
-        # project/role built every app on the infra, so only launchpad:infra applies.
-        # policy.json v8 narrowed codebuild:* to delete-capable actions only (Nuke's
-        # needs), dropping UpdateProject — an infra that has refreshed to v8+ will log
-        # an AccessDenied here (caught below, counted in stats["errors"]) rather than
-        # retag its CodeBuild project. Acceptable: this is a one-off historical backfill
-        # for resources no new infra will ever have.
         project_name = re.sub(r'[^a-zA-Z0-9\-_]', '', f"launchpad-build-{infra.id}")
         role_name = f"launchpad-codebuild-role-{infra.id}"
         tags = infra_tags(infra.id)

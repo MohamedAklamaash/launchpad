@@ -1,13 +1,3 @@
-"""F2 runtime log tailing, plus its SSE counterpart (`runtime_logs_stream`): a long-lived
-`text/event-stream` connection that tails the same source instead of being polled.
-
-Concurrency note: application-service runs under `manage.py runserver`, a threaded WSGI
-server, not an ASGI/async-capable one. Every open stream pins one of that server's worker
-threads for up to `settings.LOG_STREAM_MAX_DURATION_SECONDS` (10 minutes by default), so
-`settings.LOG_STREAM_MAX_CONCURRENT_PER_USER` is kept small (3). Production deployments of
-this service should move to an ASGI server before raising either number; this change does
-not touch the run command.
-"""
 import logging
 import time
 import uuid
@@ -53,13 +43,7 @@ logger = logging.getLogger(__name__)
 runtime_logs_service = RuntimeLogsService()
 
 RATE_LIMIT_BUCKET = "runtime_logs"
-# Shared with build_logs.py's two stream views: one per-user budget for every kind of
-# open log stream, not one budget per endpoint. A user holding three runtime-log tabs
-# open must not also get a build-log stream for free.
 STREAM_CONCURRENCY_KEY_PREFIX = "log_streams"
-# Backstop TTL margin on top of the hard stream duration: covers the gap between a
-# worker crashing mid-stream (skipping the generator's `finally`) and Redis expiring the
-# key on its own.
 STREAM_CONCURRENCY_TTL_MARGIN_SECONDS = 30
 
 
@@ -148,10 +132,6 @@ def runtime_logs(request: HttpRequest, app_id):
         )
         return _no_store(Response(body, status=response_status, headers=headers), request_id)
 
-    # Budgeted before params are even parsed: an unauthenticated-but-JWT-holding client
-    # spamming malformed query strings would otherwise get unlimited free 400s — each one
-    # still writes an audit row, so that path alone could grow the audit table without
-    # bound if it weren't rate-limited like every other outcome on this endpoint.
     try:
         retry_after = customer_call_budget(
             request.user.id, RATE_LIMIT_BUCKET,
@@ -207,9 +187,6 @@ def runtime_logs(request: HttpRequest, app_id):
             container=container, cursor_present=bool(cursor), aws_error_code=e.code,
         )
     except Exception as e:
-        # Only the exception's type name — never str(e) or exc_info — reaches this logger.
-        # An unexpected failure here is on the same path that reads customer log content;
-        # the message of an arbitrary exception could contain a fragment of it.
         logger.error("Unhandled runtime logs error: %s", type(e).__name__, extra={"request_id": request_id})
         return _respond(status.HTTP_500_INTERNAL_SERVER_ERROR, {"error": "Internal error"},
                          container=container, cursor_present=bool(cursor))
@@ -224,26 +201,10 @@ def runtime_logs(request: HttpRequest, app_id):
 
 
 def _stream_generator(ctx, *, container, app_id, user_id, request_id, slot_key, request_started, watermark):
-    """The tick loop. Everything before this generator starts running has already
-    authorized and charged the request, so a failure in here can no longer change the
-    response status: each failure mode emits `event: error` then `event: end` and
-    returns, leaving reconnect/backoff (client-side) to re-charge the budget on retry
-    rather than this one connection looping error frames for up to 10 minutes.
-
-    `finally` always runs on exhaustion, an error return, or the generator being closed
-    (Django's StreamingHttpResponse.close() calls `.close()` on this, which raises
-    GeneratorExit at the currently suspended `yield`, the same path a client disconnect
-    takes once a write to the closed socket fails), so the concurrency slot and (on EKS)
-    the held-open k8s session are released exactly once no matter how the stream ends.
-    """
     tick_seconds = settings.LOG_STREAM_TICK_SECONDS
     heartbeat_seconds = settings.LOG_STREAM_HEARTBEAT_SECONDS
     max_duration = settings.LOG_STREAM_MAX_DURATION_SECONDS
     stream_started = time.monotonic()
-    # Backdated so the first tick always emits a frame (a heartbeat, if there are no
-    # events yet): no bytes, headers included, reach the client before the first
-    # frame, and without this every (re)connect to a quiet stream would look hung
-    # for a full heartbeat interval.
     last_frame_at = stream_started - heartbeat_seconds
     event_count = 0
     total_bytes = 0
@@ -264,9 +225,6 @@ def _stream_generator(ctx, *, container, app_id, user_id, request_id, slot_key, 
                 yield sse_event({"reason": "upstream_error"}, event_type="end")
                 return
             except Exception as e:
-                # Only the exception's type name, never str(e) or exc_info, reaches
-                # this logger, same posture as the JSON view: this is on the path that
-                # reads customer log content.
                 logger.error(
                     "Unhandled runtime logs stream error: %s", type(e).__name__,
                     extra={"request_id": request_id},
@@ -287,11 +245,6 @@ def _stream_generator(ctx, *, container, app_id, user_id, request_id, slot_key, 
 
             now = time.monotonic()
             if now - last_frame_at >= heartbeat_seconds:
-                # Carries the watermark's current id, not a bare `: ping` comment (which
-                # has no `id:` field to carry): on a quiet stream, `events` above can go
-                # untriggered for the whole heartbeat_seconds interval or longer, and a
-                # reconnect's `Last-Event-ID` must not resume from a `message` frame that
-                # is now minutes stale, re-replaying everything in between.
                 yield sse_event({}, event_type="heartbeat", frame_id=frame_id)
                 last_frame_at = now
             time.sleep(tick_seconds)
@@ -435,8 +388,6 @@ def runtime_logs_stream(request: HttpRequest, app_id):
         try:
             watermark = decode_watermark(last_event_id, app_id=app_id, user_id=user_id, container=container)
         except InvalidWatermark:
-            # Best-effort resume: an expired/tampered/foreign cursor just falls back to
-            # a fresh live tail from "now" rather than failing the reconnect outright.
             watermark = None
 
     record_access(

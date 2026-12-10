@@ -1,20 +1,3 @@
-"""F7 ticket 3 — scoped ECR push-credential minting for the (future) platform-side
-builder. Isolated from the deploy pipeline on purpose: nothing in
-`application_deployment_service.py` calls this yet (see plan/F7-platform-builder.md,
-"Credential flow"). This module only answers one question — "given an infrastructure and
-one of its own ECR repositories, mint a short-lived, push-only, single-repository
-credential" — so it can be security-reviewed and tested on its own before anything wires
-a build container to it.
-
-The worker already holds a full `LaunchpadDeploymentRole` session (`aws/session.py`),
-scoped account-wide by `LaunchpadDeploymentPolicy` (today `ecr:*`). That session must
-never reach a build container. Instead, the platform's own IAM user keys assume the same
-role a second time with a `Policy=` session policy that narrows the result to exactly
-`ecr:GetAuthorizationToken` (no resource-level permission exists for this action) plus the
-push actions on exactly this infra's one repository ARN — never `*`, never another infra's
-repository even in the same customer AWS account. This is a session policy narrowing an
-already-granted permission, not a new grant, so no `policy.json` version bump is needed.
-"""
 import base64
 import hashlib
 import json
@@ -35,12 +18,10 @@ from aws.session import gate_mismatch
 
 logger = logging.getLogger(__name__)
 
-# STS minimum; re-minted per build, never reused across builds or infras.
 SESSION_DURATION_SECONDS = 900
 
 _ACCESS_DENIED_CODES = {"AccessDenied", "AccessDeniedException"}
 
-# https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_CreateRepository.html
 _ECR_REPO_NAME_RE = re.compile(r"^(?:[a-z0-9]+(?:[._-][a-z0-9]+)*/)*[a-z0-9]+(?:[._-][a-z0-9]+)*$")
 _ECR_REPO_NAME_MAX_LENGTH = 256
 
@@ -55,10 +36,7 @@ _PUSH_ACTIONS = (
 
 
 class InvalidPushRepositoryError(ValueError):
-    """`repository_name` failed ECR's own naming rules, or isn't the one ECR repository
-    provisioned for this infrastructure. Raised before any AWS call — the session
-    policy's Resource ARN is built from this value, so a caller-supplied name must never
-    reach AWS widened or pointed at a repository that isn't this infra's own."""
+    pass
 
 
 @dataclass(frozen=True, repr=False)
@@ -69,8 +47,6 @@ class PushCredential:
     expires_at: datetime
 
     def docker_config_json(self) -> dict:
-        """`~/.docker/config.json`-shaped payload a build container can write to
-        authenticate `docker push` without ever seeing this as a separate secret."""
         auth = base64.b64encode(f"{self.username}:{self.password}".encode()).decode()
         return {"auths": {self.registry: {"auth": auth}}}
 
@@ -86,9 +62,6 @@ def _session_policy(region: str, account_id: str, repository_name: str) -> dict:
         "Version": "2012-10-17",
         "Statement": [
             {
-                # ecr:GetAuthorizationToken has no resource-level permissions in AWS's
-                # model — unavoidable, matches the ce:* precedent already noted in
-                # policy.json's own comments for Cost Explorer.
                 "Effect": "Allow",
                 "Action": "ecr:GetAuthorizationToken",
                 "Resource": "*",
@@ -121,10 +94,6 @@ def _validate_repository_name(infrastructure, repository_name: str) -> None:
 
 
 def _abort_if_exited(infrastructure) -> None:
-    """Mirrors `ApplicationDeploymentService._abort_if_exited` (H2): a fresh, minimal read
-    of just `exited_at`, not the possibly-stale `infrastructure` object the caller passed
-    in — pushing into the customer's ECR is a mutation into their account and must not
-    proceed past an exit that landed since that object was read."""
     from api.models.infrastructure import Infrastructure
     from api.services.exit_enforcement import InfrastructureExitedError
 
@@ -149,12 +118,6 @@ def _raise_mapped_error(exc: ClientError, action: str):
 
 
 def _assume_scoped_role(infrastructure, repository_name: str, region: str) -> dict:
-    """Assume LaunchpadDeploymentRole a second time, from the platform's own IAM user
-    keys (never from the worker's already-assumed, account-wide session), with a
-    session Policy that narrows the result to exactly the push credential this build
-    needs. Returns the raw STS credential triple — the caller must never expose it; only
-    `get_authorization_token()`'s {username, password, registry} ever leaves this module.
-    """
     sts_client = boto3.client(
         "sts",
         aws_access_key_id=app_config.aws_access_key_id,
@@ -164,9 +127,6 @@ def _assume_scoped_role(infrastructure, repository_name: str, region: str) -> di
     try:
         response = sts_client.assume_role(
             RoleArn=f"arn:aws:iam::{infrastructure.code}:role/LaunchpadDeploymentRole",
-            # Matches _assume_role_raw's launchpad-{infra.id} convention — ties a
-            # CloudTrail entry for this narrowed session straight back to the infra it
-            # built for, the same way the wide worker session's own name does.
             RoleSessionName=f"launchpad-build-{infrastructure.id}",
             ExternalId=str(infrastructure.id),
             DurationSeconds=SESSION_DURATION_SECONDS,
@@ -195,8 +155,6 @@ def _get_authorization_token(credentials: dict, region: str) -> dict:
 
 
 def _mock_push_credential(infrastructure, repository_name: str, region: str) -> PushCredential:
-    """Deterministic fake credential for is_mock infras / MODE=dev — never touches AWS,
-    mirroring aws/session.py's `_build_mock_session`."""
     logger.warning(
         "MOCK ECR push credential minted in dev mode (no AWS calls)",
         extra={"infra_id": str(infrastructure.id), "is_mock": True},
@@ -224,11 +182,6 @@ def _mint_real_push_credential(infrastructure, repository_name: str, region: str
     ecr_expires_at = auth_data["expiresAt"]
     if not isinstance(ecr_expires_at, datetime):
         ecr_expires_at = datetime.fromisoformat(str(ecr_expires_at))
-    # Open question in plan/F7-platform-builder.md's Credential flow #6, not yet verified
-    # against real AWS: whether an ECR auth token minted from a 900s STS session stays
-    # valid for the token's own nominal ~12h, or dies with the narrowed session. The plan
-    # says to assume the pessimistic case until that's confirmed — clamp to whichever
-    # expiry is sooner rather than report a 12h validity window that's actually ~15min.
     expires_at = min(ecr_expires_at, credentials["Expiration"])
 
     logger.info(
@@ -243,14 +196,6 @@ def _mint_real_push_credential(infrastructure, repository_name: str, region: str
 
 
 def mint_push_credential(infrastructure, repository_name: str) -> PushCredential:
-    """Mint a push-only, single-repository, 900-second ECR credential for `infrastructure`.
-
-    Refuses: a `repository_name` that isn't valid ECR naming or isn't this infra's one
-    provisioned repository; a mock/real MODE mismatch (`gate_mismatch`); an infrastructure
-    whose read-model mirror already shows `exited_at` set (H2). On AccessDenied from AWS,
-    raises `PolicyRefreshRequiredError` so the deploy pipeline can map it to the same
-    policy_refresh_required shape every other AWS-permission gap uses.
-    """
     _validate_repository_name(infrastructure, repository_name)
 
     if gate_mismatch(infrastructure):

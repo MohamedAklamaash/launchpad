@@ -25,8 +25,6 @@ class ApplicationConfig:
 
     @classmethod
     def from_env(cls) -> "ApplicationConfig":
-        # application-service has no dns_writer role — its web and worker processes must
-        # never hold platform DNS credentials under any circumstance.
         assert_no_platform_dns_credentials("application-service")
         return cls(
             mode=normalize_mode(os.environ.get("MODE", "prod")),

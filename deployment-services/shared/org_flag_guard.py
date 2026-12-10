@@ -1,13 +1,3 @@
-"""Startup guard for turning ORGS_ENABLED back off in a service that mirrors org data.
-
-With the flag on, an org admin can create an infrastructure, and the mirrored
-`Infrastructure.user` is that admin. The flag-off checks treat `user` as the owner, so a
-rollback would hand the admin owner-only powers and lock out the real owner. The mirror
-does not record who created a row, so the guard checks what it can see: an infrastructure
-whose org has a Membership row with a non-owner role (kept after removal, since a removed
-admin still created rows). Rolling back in that state is unsupported and the service
-refuses to start.
-"""
 import logging
 import sys
 

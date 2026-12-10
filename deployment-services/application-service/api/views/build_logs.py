@@ -1,28 +1,3 @@
-"""F7 ticket 8: build-log tail for platform builds. Follows `runtime_logs.py`'s (F2)
-endpoint shape exactly — owner-only, a dedicated `customer_call_budget` bucket, signed
-cursor, no-store headers, and a metadata-only audit row for every outcome.
-
-Two routes share one service (`BuildLogsService`) and query/response shape:
-- `GET /applications/<app_id>/deployments/<deployment_id>/build-logs` — a completed
-  deploy attempt's build, read from its `Deployment` row.
-- `GET /applications/<app_id>/build-logs/current` — the in-progress build, read off
-  `Application.build_id`/`build_task_id`, valid only while `Application.status` is
-  BUILDING or PUSHING_IMAGE. Not in the original ticket text, but required for the
-  frontend's "live-tails while BUILDING/PUSHING_IMAGE" requirement: `Deployment` is
-  append-only and its row for this attempt does not exist until the build finishes
-  (`_record_deployment` runs after `wait_for_build` returns), so the deployment_id route
-  alone cannot serve a live tail. See the PR description for this reconciliation.
-
-Both routes also have an SSE counterpart (`build_logs_stream`, `current_build_logs_stream`):
-a long-lived `text/event-stream` connection that tails the same source instead of being
-polled. Concurrency note: application-service runs under `manage.py runserver`, a
-threaded WSGI server, not an ASGI/async-capable one. Every open stream pins one of that
-server's worker threads for up to `settings.LOG_STREAM_MAX_DURATION_SECONDS` (10 minutes
-by default), so `settings.LOG_STREAM_MAX_CONCURRENT_PER_USER` is kept small (3) and
-shared with runtime_logs.py's stream. Production deployments of this service should move
-to an ASGI server before raising either number; this change does not touch the run
-command.
-"""
 import logging
 import time
 import uuid
@@ -61,8 +36,6 @@ logger = logging.getLogger(__name__)
 build_logs_service = BuildLogsService()
 
 RATE_LIMIT_BUCKET = "build_logs"
-# Shared with runtime_logs.py's stream view: see that module's constant for why one
-# budget covers every kind of open log stream rather than one per endpoint.
 STREAM_CONCURRENCY_KEY_PREFIX = "log_streams"
 STREAM_CONCURRENCY_TTL_MARGIN_SECONDS = 30
 
@@ -167,9 +140,6 @@ def _handle(request: HttpRequest, app_id, deployment_id):
             cursor_present=bool(cursor), aws_error_code=e.code,
         )
     except Exception as e:
-        # Only the exception's type name — never str(e) or exc_info — reaches this logger.
-        # An unexpected failure here is on the same path that reads build output; the
-        # message of an arbitrary exception could contain a fragment of it.
         logger.error("Unhandled build logs error: %s", type(e).__name__, extra={"request_id": request_id})
         return _respond(status.HTTP_500_INTERNAL_SERVER_ERROR, {"error": "Internal error"}, cursor_present=bool(cursor))
 
@@ -244,27 +214,14 @@ def current_build_logs(request: HttpRequest, app_id):
 
 
 class BuildLogsStreamQuerySerializer(serializers.Serializer):
-    """No query params of its own: resume uses the `Last-Event-ID` header, not a query
-    string cursor. Still a serializer (rather than skipping validation outright) so
-    an unrecognized query param 400s the same way every other endpoint here does."""
+    pass
 
 
 def _build_stream_generator(ctx, *, app_id, deployment_id, user_id, request_id, slot_key, request_started, tokens):
-    """The tick loop. See runtime_logs.py's `_stream_generator` for the shared
-    error/heartbeat/release posture, identical here. The one build-logs-specific piece:
-    the in-progress path (`deployment_id is None`) re-checks `Application.status`/
-    `build_id` on every tick rather than trusting `ctx.finished` (always False for that
-    path at open time, by design, see `BuildStreamContext`'s docstring) and, once the
-    build has moved on, does one more immediate tail to catch trailing output before
-    ending: the task has already stopped, so nothing further will ever arrive."""
     tick_seconds = settings.LOG_STREAM_TICK_SECONDS
     heartbeat_seconds = settings.LOG_STREAM_HEARTBEAT_SECONDS
     max_duration = settings.LOG_STREAM_MAX_DURATION_SECONDS
     stream_started = time.monotonic()
-    # Backdated so the first tick always emits a frame (a heartbeat, if there are no
-    # events yet): no bytes, headers included, reach the client before the first
-    # frame, and without this every (re)connect to a quiet stream would look hung
-    # for a full heartbeat interval.
     last_frame_at = stream_started - heartbeat_seconds
     event_count = 0
     total_bytes = 0
@@ -326,9 +283,6 @@ def _build_stream_generator(ctx, *, app_id, deployment_id, user_id, request_id, 
                         drain_events, tokens, _ = build_logs_service.tail_stream(ctx, tokens)
                         yield from _emit(drain_events, tokens)
                     except Exception as e:
-                        # The build has already stopped, so a failure on this one extra
-                        # drain attempt just means the stream ends without its very last
-                        # few lines rather than the whole close failing.
                         logger.warning(
                             "build_logs stream final drain failed: %s", type(e).__name__,
                             extra={"request_id": request_id},
@@ -338,9 +292,6 @@ def _build_stream_generator(ctx, *, app_id, deployment_id, user_id, request_id, 
 
             now = time.monotonic()
             if now - last_frame_at >= heartbeat_seconds:
-                # Carries the current cursor, not a bare `: ping` comment (which has no
-                # `id:` field to carry): on a quiet build, a reconnect's `Last-Event-ID`
-                # must not resume from a `message` frame that is now minutes stale.
                 yield sse_event({}, event_type="heartbeat", frame_id=_frame_id(tokens))
                 last_frame_at = now
             time.sleep(tick_seconds)
@@ -441,9 +392,6 @@ def _handle_stream(request: HttpRequest, app_id, deployment_id):
             payload = decode_cursor(last_event_id, app_id=app_id, user_id=user_id, build_id=ctx.build_id)
             tokens = payload["t"]
         except InvalidCursor:
-            # Best-effort resume: an expired/tampered/foreign cursor (or one minted for a
-            # build this application has since moved past) just restarts from the
-            # beginning of this build's streams rather than failing the reconnect.
             tokens = {}
 
     record_access(

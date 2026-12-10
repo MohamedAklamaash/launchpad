@@ -59,12 +59,9 @@ def k8s_api_client(infrastructure, mode, *, endpoint: str, ca_data: str, token: 
         configuration.api_key = {"authorization": token}
         configuration.api_key_prefix = {"authorization": "Bearer"}
         if token_provider is not None:
-            # The 60s presign window (H5) outlives no polling loop; re-mint per request.
             configuration.refresh_api_key_hook = lambda config: config.api_key.update(
                 {"authorization": token_provider()}
             )
-        # Never raise this or log the Configuration object: its repr and
-        # to_debug_report() both include api_key.
         configuration.debug = False
 
         api_client = kubernetes_client.ApiClient(configuration)

@@ -1,15 +1,3 @@
-"""ALB wiring for VALIDATED custom domains (F1b part 3b) — the application-service half of
-the split described in plan/F1b-tls-activation.md's "Part 3b" design section.
-infrastructure-service owns `CustomDomain` and the ACM certificate; this module owns the
-listener's SNI certificate attachment and the app's host-forward/redirect rules, reached
-over a synchronous internal HTTP call (api/views/custom_domains_internal.py) rather than a
-RabbitMQ event, so infrastructure-service's PENDING->VALIDATED transition can attempt the
-attach, and roll back to PENDING, inside one DB transaction on the Infrastructure row lock.
-
-ECS only: EKS custom domains stay disabled while EKS_HOST_MODE_ENABLED is off (matching
-platform hostnames — see api/k8s/deployer.py) and are refused by infrastructure-service at
-claim time, so this module never needs an EKS branch.
-"""
 import logging
 import re
 
@@ -22,37 +10,27 @@ from api.common.naming import app_slug
 
 logger = logging.getLogger(__name__)
 
-# arn:aws:acm:{region}:{account_id}:certificate/{id} — a coarse shape check, not a
-# guarantee the certificate exists; the account-id segment is cross-checked against the
-# calling infrastructure's own AWS account below (security review RECOMMENDED: this
-# endpoint must not simply trust whatever ARN infrastructure-service hands it).
 _CERT_ARN_RE = re.compile(r"^arn:aws:acm:[a-z0-9-]+:(\d{12}):certificate/[A-Za-z0-9-]+$")
 
 
 class CustomDomainAttachError(Exception):
-    """Base for every attach failure. infrastructure-service must not mark the domain
-    VALIDATED, and must not have attached anything, when this (or a subclass) is raised."""
+    pass
 
 
 class CustomDomainNotFound(CustomDomainAttachError):
-    """The infrastructure or application named in the request doesn't exist, or the
-    application isn't under that infrastructure."""
+    pass
 
 
 class CustomDomainNotReady(CustomDomainAttachError):
-    """The infra's ALB/listeners aren't provisioned yet, or the application has never
-    deployed (no target group) — nothing to attach to."""
+    pass
 
 
 class CustomDomainConflict(CustomDomainAttachError):
-    """This hostname is already routed to a different application. Should be unreachable
-    in practice — infrastructure-service's partial unique index on VALIDATED CustomDomain
-    rows already enforces this before this call is ever made — kept as defense in depth."""
+    pass
 
 
 class SniCapReached(CustomDomainAttachError):
-    """The listener already carries as many SNI certificates as this platform will place
-    on it (see settings.MAX_SNI_CERTIFICATES_PER_LISTENER)."""
+    pass
 
 
 def _validate_hostname(hostname: str) -> None:
@@ -66,8 +44,6 @@ def _validate_cert_arn(cert_arn: str, infra) -> None:
     match = _CERT_ARN_RE.match(cert_arn or "")
     if not match:
         raise CustomDomainAttachError("cert_arn is not a well-formed ACM certificate ARN")
-    # Mock certificates don't carry the real account id (see cert_bootstrap.FakeAcmClient
-    # — always "000000000000"), so the cross-check only applies to real infrastructures.
     if not infra.is_mock and infra.code and match.group(1) != infra.code:
         raise CustomDomainAttachError("cert_arn does not belong to this infrastructure's AWS account")
 
@@ -90,18 +66,6 @@ def _resolve_https_listener(infra):
 
 
 def attach_custom_domain(*, infrastructure_id, application_id, hostname: str, cert_arn: str) -> dict:
-    """Idempotent: a hostname already fully attached to the same (infrastructure,
-    application) returns its existing rule ARNs without touching AWS again.
-
-    Reservation-first (security review RECOMMENDED): the CustomDomainRoute row is created
-    — with placeholder rule ARNs — BEFORE any AWS call, not after. This closes the window
-    a purely-in-memory attempt would otherwise leave: a concurrent attach for the exact
-    same hostname now collides on the row's unique hostname constraint immediately,
-    rather than both callers independently reaching AWS and racing there instead. Any
-    failure past this point compensates by removing whatever was actually attached (the
-    SNI certificate, then any rule) before deleting the reservation — see the `except`
-    block below.
-    """
     from aws.alb import SniCertificateCapExceeded
 
     from api.models.application import Application
@@ -119,8 +83,6 @@ def attach_custom_domain(*, infrastructure_id, application_id, hostname: str, ce
                 "host_forward_rule_arn": existing.host_forward_rule_arn,
                 "host_redirect_rule_arn": existing.host_redirect_rule_arn,
             }
-        # A reservation left behind by a crashed previous attempt for this exact
-        # (infra, app, hostname) — safe to resume rather than error.
         route = existing
     else:
         route = None
@@ -194,27 +156,12 @@ _ALREADY_DETACHED_ERROR_CODES = {"LoadBalancerNotFound"}
 
 
 def _is_already_detached_error(error_code: str, *, infra_tearing_down: bool) -> bool:
-    """True for AWS errors that mean "there is nothing left to detach", so
-    _detach_route should proceed to delete the route row instead of leaving it wedged
-    in place forever (security review re-verification item 4).
-
-    LoadBalancerNotFound always qualifies: the load balancer being gone means there is
-    no listener, rule, or certificate to detach from, full stop. AccessDenied only
-    qualifies when infra_tearing_down is set — an AssumeRole failure at any other time
-    is more likely a real permission problem worth surfacing and retrying, not evidence
-    the role was deliberately deleted post-exit."""
     if error_code in _ALREADY_DETACHED_ERROR_CODES:
         return True
     return error_code == "AccessDenied" and infra_tearing_down
 
 
 def _detach_route(route, *, infra_tearing_down: bool = False) -> bool:
-    """Returns True once the ALB side is confirmed clean, there was never anything to
-    detach from, or the AWS error itself proves nothing is left to detach (see
-    _is_already_detached_error) — the row is deleted in all three cases. A route left
-    behind after any other failed AWS call must still be findable on the next retry
-    (security review R2), not silently gone while its rule/certificate may still be
-    live."""
     from botocore.exceptions import ClientError
 
     from api.models.infrastructure import Infrastructure
@@ -256,15 +203,6 @@ def _detach_route(route, *, infra_tearing_down: bool = False) -> bool:
 
 
 def detach_custom_domain(infrastructure_id, hostname: str, *, infra_tearing_down: bool = False) -> bool:
-    """Idempotent: no route for this (infrastructure_id, hostname) is success (nothing
-    to do), not an error. Scoped by both fields, not hostname alone (security review R2)
-    — a hostname freed by a DISABLED row can be reclaimed by a different infrastructure,
-    and a stale/retried detach call for the OLD owner must never touch the NEW owner's
-    current attachment of the same hostname.
-
-    infra_tearing_down is asserted by infrastructure-service, the only service whose
-    Infrastructure row carries dns_teardown_requested_at/exited_at — see
-    _is_already_detached_error."""
     from api.models.custom_domain_route import CustomDomainRoute
 
     route = CustomDomainRoute.objects.filter(infrastructure_id=infrastructure_id, hostname=hostname).first()
@@ -274,10 +212,6 @@ def detach_custom_domain(infrastructure_id, hostname: str, *, infra_tearing_down
 
 
 def detach_custom_domains_for_application(application_id) -> list[str]:
-    """Called from the app-delete cleanup path (run_worker.py). No round trip to
-    infrastructure-service is needed to discover what to detach — see CustomDomainRoute's
-    docstring. Returns only the hostnames actually confirmed detached — a failed detach
-    leaves its route row in place for a future retry and is not reported here."""
     from api.models.custom_domain_route import CustomDomainRoute
 
     detached = []
@@ -289,13 +223,6 @@ def detach_custom_domains_for_application(application_id) -> list[str]:
 
 
 def notify_infrastructure_service_of_deleted_application(infrastructure_id, application_id) -> None:
-    """Best-effort: app deletion must never fail or roll back because
-    infrastructure-service (a different service, a different database) couldn't be
-    reached. Called unconditionally on app delete (security review RECOMMENDED) — not
-    only when a CustomDomainRoute existed here, since a still-PENDING domain (never
-    attached, so no route in this service at all) also needs its certificate cleaned up
-    on the infrastructure-service side, and this is the only signal that ever reaches it
-    that the application is gone."""
     from shared.resilience.http_client import ResilientHttpClient
 
     client = ResilientHttpClient(

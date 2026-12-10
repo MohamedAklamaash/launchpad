@@ -13,17 +13,10 @@ logger = logging.getLogger(__name__)
 
 
 class EnvironmentEventConsumer:
-    """Consume environment.updated events from RabbitMQ and sync local database."""
-
     EXCHANGE_NAME = "infrastructure.events"
     ROUTING_KEY = "environment.updated"
     QUEUE_NAME = "application-service.environment-events"
 
-    # Short budget — see infrastructure.py's InfraEventConsumer.MAX_RETRIES for the leak
-    # this guards against: a stalled/junk infra id must not hold this prefetch=1 queue for
-    # minutes. Self-heals: infrastructure-service republishes environment.updated on every
-    # subsequent terraform apply, so a discarded update is stale until the next apply, not
-    # a permanent loss.
     MAX_RETRIES = 3
 
     def __init__(self):
@@ -38,7 +31,6 @@ class EnvironmentEventConsumer:
         )
 
     def callback(self, ch, method, properties, body):
-        """Process received environment.updated events."""
         correlation_id = (
             properties.correlation_id
             if properties and properties.correlation_id
@@ -99,8 +91,6 @@ class EnvironmentEventConsumer:
                         retry_count + 1, self.MAX_RETRIES, delay,
                         extra={"correlation_id": correlation_id, "infrastructure_id": infra_id},
                     )
-                    # H6: NOT time.sleep — starves the pika connection's heartbeat.
-                    # See InfraExitedEventConsumer.callback (H2) for the full writeup.
                     ch.connection.sleep(delay)
                     ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
                 return
@@ -121,18 +111,12 @@ class EnvironmentEventConsumer:
                         "ecs_task_execution_role_arn": payload.get("ecs_task_execution_role_arn"),
                     }
                 )
-                # environment.updated also carries the infra's compute_type (absent/null from
-                # pre-EKS producers) — sync the mirror column so a missed infrastructure.created
-                # doesn't leave it stale.
                 compute_type = payload.get("compute_type")
                 if compute_type in ComputeType.values:
                     Infrastructure.objects.filter(id=infra_id).exclude(
                         compute_type=compute_type
                     ).update(compute_type=compute_type)
 
-                # v2 payloads simply have no "databases" key — omitting it here (rather
-                # than defaulting to []) leaves the existing read-model rows untouched,
-                # so a v2 producer can never wipe out v3 database state.
                 if "databases" in payload:
                     self._reconcile_databases(env, payload["databases"])
 
@@ -144,9 +128,6 @@ class EnvironmentEventConsumer:
             ch.basic_ack(delivery_tag=method.delivery_tag)
 
         except Exception as exc:
-            # Only retry genuinely transient errors. A non-transient failure (bad payload
-            # shape, programming error) requeued forever is a poison message that stalls the
-            # whole queue under prefetch_count=1.
             transient = isinstance(exc, (ObjectDoesNotExist, OperationalError))
             if not transient:
                 log.exception(
@@ -173,15 +154,10 @@ class EnvironmentEventConsumer:
                     retry_count + 1, self.MAX_RETRIES, delay,
                     extra={"correlation_id": correlation_id, "environment_id": env_id, "error": str(exc)},
                 )
-                # H6: NOT time.sleep — starves the pika connection's heartbeat.
-                # See InfraExitedEventConsumer.callback (H2) for the full writeup.
                 ch.connection.sleep(delay)
                 ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
 
     def _reconcile_databases(self, env, databases: list):
-        """Full-replace sync: infrastructure-service publishes the complete live list
-        every apply, so anything in the read-model but absent from this payload has
-        been deleted there — drop it here too rather than tracking deletes separately."""
         incoming_ids = {str(d["id"]) for d in databases if d.get("id")}
         Database.objects.filter(environment=env).exclude(id__in=incoming_ids).delete()
         for d in databases:
@@ -201,13 +177,10 @@ class EnvironmentEventConsumer:
             )
 
     def start(self):
-        """Start consuming messages."""
         self.consumer.start(self.callback)
 
     def stop(self):
-        """Stop consuming messages."""
         self.consumer.stop()
 
     def close(self):
-        """Close connection."""
         self.stop()

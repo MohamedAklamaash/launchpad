@@ -1,5 +1,4 @@
 import logging
-import re
 import time
 
 from aws import platform_builder
@@ -8,13 +7,9 @@ from aws.container_config import HOST_MODE_HEALTH_CHECK_PATH
 from aws.ecr import ECRClient
 from aws.ecs import ECSClient
 from aws.github_source import resolve_commit_sha
-from aws.session import create_boto3_session
 from aws.tags import app_tags
 from aws.tags import target_group_tags as _target_group_tags
 from botocore.exceptions import ClientError
-from shared.aws.app_security_group import (
-    app_security_group_name,
-)
 from shared.aws.app_security_group import (
     get_or_create_app_security_group as _shared_get_or_create_app_sg,
 )
@@ -37,34 +32,37 @@ from api.common.naming import target_group_name as _target_group_name
 from api.k8s.deployer import EKSDeployer
 from api.models import Application, Environment
 from api.repositories.infrastructure import InfrastructureRepository
+from api.services.deployment_build_budget import (
+    BuildLimitExceeded,
+    DeploymentBuildBudgetMixin,
+)
+from api.services.deployment_database_env import DeploymentDatabaseEnvMixin
+from api.services.deployment_eks import EksDeploymentMixin, _is_eks
+from api.services.deployment_naming import DeploymentNamingMixin
+from api.services.deployment_preflight import (
+    DeploymentPreflightMixin,
+)
+from api.services.deployment_records import DeploymentRecordsMixin
+
+__all__ = ["ApplicationDeploymentService", "BuildLimitExceeded"]
 
 logger = logging.getLogger(__name__)
 
-ECS_REQUIRED_ENVIRONMENT_FIELDS = (
-    'vpc_id', 'cluster_arn', 'alb_arn', 'alb_dns', 'ecr_repository_url', 'ecs_task_execution_role_arn',
-)
-EKS_REQUIRED_ENVIRONMENT_FIELDS = ('vpc_id', 'cluster_arn', 'ecr_repository_url', 'alb_dns')
 
-
-def _is_eks(application: Application) -> bool:
-    return application.infrastructure.compute_type == ComputeType.EKS
-
-class BuildLimitExceeded(ValueError):
-    """A deploy refused by a build budget (F7 ticket 7). Deterministic for this attempt:
-    the worker must not retry it — each retry would charge the budget again and write
-    another FAILED deployment row."""
-
-
-class ApplicationDeploymentService:
+class ApplicationDeploymentService(
+    DeploymentBuildBudgetMixin,
+    DeploymentPreflightMixin,
+    DeploymentRecordsMixin,
+    DeploymentDatabaseEnvMixin,
+    EksDeploymentMixin,
+    DeploymentNamingMixin,
+):
     def __init__(self):
         self.infra_repo = InfrastructureRepository()
     
     def deploy_application(self, application: Application):
         created_resources = []
         session = None
-        # Bound up front so the except block below can tell "a build was attempted" from
-        # "failed before we even knew what we'd be building" — only the former is worth a
-        # Deployment history row.
         image_tag = None
         resolved_sha = None
         build_id = None
@@ -72,38 +70,16 @@ class ApplicationDeploymentService:
         image_digest = None
 
         try:
-            # Step 1: Validate Infrastructure
             environment = self._validate_infrastructure(application)
 
-            # Step 2: Assume AWS Role
             session = self._create_aws_session(application.infrastructure)
 
-            # Step 2.5: Resolve routing mode BEFORE the image is even built — host mode
-            # bakes the app's hostname into the nginx sidecar config inside the task
-            # definition, so it has to be known before Step 5 registers it. Never fails
-            # the deploy: an app that isn't eligible for host mode this time simply
-            # deploys in path mode, exactly as it always has (F1b part 3a is additive).
             host_mode, app_hostname, _host_reason = (
                 self._resolve_host_routing(application, environment, session)
                 if not _is_eks(application) else (False, None, "eks")
             )
 
-            # Step 3-4: Build and push the image on platform Fargate capacity
-            # (aws/platform_builder.py — F7). `build_id`/`resolved_sha` are bound as soon
-            # as the builder hands them back — before the matching wait call, which can
-            # itself raise on a build failure — so the except block below always has this
-            # attempt's real values (or none, if the trigger step itself never got that
-            # far), never a stale value left over from a previous deploy of this same
-            # `application` object. The platform path already knows its sha before the
-            # build even starts (that's the point of resolving it up front), so a build
-            # that fails during the wait still records a FAILED row pinned to the real
-            # commit instead of `_image_tag`'s placeholder.
             image_tag = _image_tag(application)
-            # F7 ticket 7: charge the per-user rate budget and acquire a per-infra
-            # concurrency slot before anything else on this path — fails closed
-            # (ValueError) on Redis down or either cap being exceeded. The slot is
-            # released on every exit from the try below: success, a build failure,
-            # a timeout, or any other exception.
             self._enforce_build_budgets(application)
             concurrency_key = self._build_concurrency_key(application)
             try:
@@ -123,8 +99,6 @@ class ApplicationDeploymentService:
                     build_task_id=build_task_id,
                 )
 
-
-            # Step 5: Create ECS Task Definition
             task_def_arn = self._create_task_definition(
                 session, application, environment, resolved_sha=resolved_sha,
                 image_digest=image_digest, host_mode=host_mode, app_hostname=app_hostname,
@@ -134,9 +108,6 @@ class ApplicationDeploymentService:
             application.save(update_fields=['task_definition_arn', 'status'])
             created_resources.append(('task_definition', task_def_arn))
 
-            # Step 6: Create Target Group — health check path moves in lockstep with the
-            # nginx sidecar's own routing mode (see container_config.HOST_MODE_HEALTH_CHECK_PATH),
-            # whether the target group is newly created or reused from a previous deploy.
             health_check_path = HOST_MODE_HEALTH_CHECK_PATH if host_mode else '/'
             target_group_arn = self._create_target_group(
                 session, application, environment, health_check_path=health_check_path,
@@ -145,19 +116,14 @@ class ApplicationDeploymentService:
             application.save(update_fields=['target_group_arn'])
             created_resources.append(('target_group', target_group_arn))
 
-            # Step 7-8.65: Create the ECS service and wire up ALB routing, in whichever
-            # order the target group's current attachment to the ALB requires — see
-            # _create_ecs_service_with_routing.
             listener_arn = self._create_ecs_service_with_routing(
                 session, application, environment, host_mode, app_hostname, created_resources,
             )
 
-            # Step 8.7: Verify target group is attached to ALB
             alb = ALBClient(session)
             alb.verify_target_group_attached(application.target_group_arn, listener_arn)
             logger.info("Target group verified as attached to ALB")
 
-            # Step 9: Return Deployment URL
             deployment_url = self._generate_deployment_url(application, environment)
             application.deployment_url = deployment_url
             application.status = 'ACTIVE'
@@ -186,16 +152,10 @@ class ApplicationDeploymentService:
                         logger.error(f"Failed to cleanup {resource_type} {resource_id}: {cleanup_error}")
 
             application.status = 'FAILED'
-            # Served back over the API and rendered in the dashboard, so the exception
-            # cannot go in raw: a boto3 AccessDenied names the platform's own IAM user,
-            # and a Kubernetes ApiException carries the whole HTTP response.
             application.error_message = sanitize_deploy_error(e)
             application.save(update_fields=['status', 'error_message'])
 
             if image_tag:
-                # The build may have already resolved a SHA even though a later step (ECS/EKS
-                # resource creation) is what actually failed — record the tag it will pin to,
-                # not the pre-build placeholder, so tag_source and image_tag stay consistent.
                 failed_tag = self._pinned_image_tag(application, resolved_sha) if resolved_sha else image_tag
                 self._record_deployment(
                     application, image_tag=failed_tag, resolved_sha=resolved_sha,
@@ -205,7 +165,6 @@ class ApplicationDeploymentService:
             raise
     
     def _cleanup_resource(self, session, resource_type, resource_id, application, environment):
-        """Cleanup AWS resources on deployment failure"""
         try:
             if resource_type == 'k8s_object':
                 EKSDeployer(session, application, environment).delete_object(resource_id)
@@ -221,12 +180,6 @@ class ApplicationDeploymentService:
                 alb = ALBClient(session)
                 alb.client.delete_rule(RuleArn=resource_id)
             elif resource_type == 'host_forward_rule':
-                # R2: host_forward_rule_arn is saved to the DB before
-                # verify_target_group_attached runs (see _configure_host_routing) — a
-                # failure there must not leave a stale ARN pointing at a rule this branch
-                # just deleted, or app_host_url() would keep reporting a live host route
-                # that no longer exists. Cleared even if the rule was already gone
-                # (RuleNotFound) — either way, nothing this ARN names is still live.
                 alb = ALBClient(session)
                 try:
                     alb.client.delete_rule(RuleArn=resource_id)
@@ -245,312 +198,35 @@ class ApplicationDeploymentService:
             if e.response['Error']['Code'] not in ['ResourceNotFoundException', 'TargetGroupNotFound']:
                 raise
     
-    def _deploy_to_eks(self, session, application: Application, environment: Environment,
-                       image_tag: str, created_resources: list, resolved_sha: str | None = None,
-                       image_digest: str | None = None, build_id: str | None = None,
-                       build_task_id: str | None = None):
-        ecr = ECRClient(session)
-        # Pin by digest when the build already reported one — same tag-is-mutable
-        # reasoning as _create_task_definition's ECS pin, see ECRClient.get_image_ref.
-        # None here (a row predating the platform builder) keeps the old tag-only
-        # behavior exactly.
-        image_uri = ecr.get_image_ref(environment.ecr_repository_url, image_tag, image_digest)
 
-        application.status = 'DEPLOYING'
-        application.save(update_fields=['status'])
-
-        self._abort_if_exited(application)
-        EKSDeployer(session, application, environment).deploy(image_uri, created_resources)
-
-        deployment_url = self._generate_deployment_url(application, environment)
-        application.deployment_url = deployment_url
-        application.status = 'ACTIVE'
-        application.error_message = None
-        application.save(update_fields=['deployment_url', 'status', 'error_message'])
-
-        self._record_deployment(
-            application, image_tag=image_tag, resolved_sha=resolved_sha,
-            status='SUCCEEDED', triggered_by='DEPLOY',
-            session=session, environment=environment,
-            image_digest=image_digest, build_id=build_id, build_task_id=build_task_id,
-        )
-        logger.info(f"Application {application.name} deployed to EKS at {deployment_url}")
-        return deployment_url
-
-    def _pinned_image_tag(self, application: Application, resolved_sha: str | None) -> str:
-        """Pin to the immutable per-commit tag the buildspec exports; fall back to the
-        moving -latest tag only for a CodeBuild project that predates the two-tag buildspec.
-        Used for both compute types so `Deployment.commit_sha` means the same thing on
-        either — before this, EKS pinned to the *requested* commit (chosen pre-build) while
-        ECS pinned to what the build actually resolved, and rollback needs the two to agree.
-        """
-        slug = _slug(application.name)
-        return f"{slug}-{resolved_sha}" if resolved_sha else f"{slug}-latest"
-
-    def _record_deployment(self, application: Application, image_tag: str, resolved_sha: str | None,
-                           status: str, triggered_by: str, tag_source: str | None = None,
-                           rolled_back_from=None, image_digest: str | None = None,
-                           session=None, environment: Environment | None = None,
-                           build_id: str | None = None, build_task_id: str | None = None):
-        """Append-only deploy history. Snapshot the env's shape, never its values.
-        Best-effort — a history row must never be the reason a deploy or rollback that
-        actually succeeded gets reported as failed.
-
-        `image_digest`: pass it explicitly when it's already known (a rollback just copies
-        its target's digest, and the platform builder reports it from BuildResult).
-        Otherwise, given `session`+`environment`, it is looked up — the ECR repository is
-        tag-MUTABLE, so a tag alone is not a stable pointer to what was actually deployed.
-
-        `build_id`/`build_task_id`: the build this row's image came from (ticket 8's
-        log-tail endpoint reads them off this row rather than off `Application.build_id`/
-        `build_task_id`, which the next deploy overwrites). Both None for a rollback,
-        which skips the build entirely; `build_task_id` alone is None for the legacy
-        CodeBuild path (no ECS task exists). A mock build still carries a value here
-        (`platform_builder.MOCK_TASK_ID_PREFIX`) — the log-tail endpoint checks for that
-        prefix itself rather than relying on this field being null."""
-        from api.models.deployment import Deployment
-        from api.services.deployment_snapshot import snapshot_env
-
-        try:
-            if image_digest is None and session is not None and environment is not None:
-                ecr = ECRClient(session)
-                repo_name = ECRClient.repository_name_from_url(environment.ecr_repository_url)
-                image_digest = ecr.get_image_digest(repo_name, image_tag)
-
-            keys, values_hash = snapshot_env(application.id, application.envs or {})
-            Deployment.objects.create(
-                application=application,
-                image_tag=image_tag,
-                image_digest=image_digest,
-                commit_sha=resolved_sha,
-                tag_source=tag_source or (Deployment.TAG_SOURCE_RESOLVED_SHA if resolved_sha else Deployment.TAG_SOURCE_LATEST),
-                compute_type=application.infrastructure.compute_type,
-                env_keys=keys,
-                env_values_hash=values_hash,
-                attached_database_ids=application.attached_database_ids or [],
-                cpu=application.alloted_cpu,
-                memory=application.alloted_memory,
-                port=application.port,
-                status=status,
-                triggered_by=triggered_by,
-                rolled_back_from=rolled_back_from,
-                build_id=build_id,
-                build_task_id=build_task_id,
-            )
-        except Exception:
-            logger.exception(
-                f"Failed to record deployment history for application {application.name} "
-                "— the deploy itself is unaffected"
-            )
-
-    def _validate_infrastructure(self, application: Application):
-        environment = Environment.objects.filter(
-            infrastructure=application.infrastructure
-        ).first()
-        
-        if not environment:
-            raise ValueError("Infrastructure environment not found")
-        
-        if environment.status != 'ACTIVE':
-            raise ValueError(f"Infrastructure is not active. Current status: {environment.status}")
-        
-        required = EKS_REQUIRED_ENVIRONMENT_FIELDS if _is_eks(application) else ECS_REQUIRED_ENVIRONMENT_FIELDS
-        missing_fields = [field for field in required if not getattr(environment, field)]
-        if missing_fields:
-            raise ValueError(f"Environment is missing required fields: {', '.join(missing_fields)}")
-        
-        return environment
-
-    def _abort_if_exited(self, application: Application) -> None:
-        """H2 security review R1: a deploy/rollback can run for minutes (the platform
-        build, ECS service stabilization, ALB target-health polling) — long enough for a customer to
-        complete exit after this call started. `application.infrastructure` was read once
-        at the top of `deploy_application`/`rollback_application` and is never
-        re-fetched, so a check against that in-memory object would miss an exit that
-        landed mid-deploy. This does a fresh, minimal read of just the field, and is
-        called immediately before every remaining AWS/Kubernetes mutation (ECS
-        create/update_service, the EKS apply, ALB listener-rule and host-forward-rule
-        creation) so a deploy that was already this far along still stops rather than
-        finishing a customer's own record of it having exited.
-
-        Raises `InfrastructureExitedError`, which the caller's existing except block
-        already turns into the same cleanup + FAILED status + sanitized error_message
-        path a build/AWS failure gets — this does not need its own failure handling."""
-        from api.models.infrastructure import Infrastructure
-        from api.services.exit_enforcement import InfrastructureExitedError
-
-        exited_at = Infrastructure.objects.filter(
-            id=application.infrastructure_id
-        ).values_list('exited_at', flat=True).first()
-        if exited_at is not None:
-            raise InfrastructureExitedError(
-                "Infrastructure exited during deployment — aborting before applying further changes."
-            )
-
-    def _create_aws_session(self, infrastructure):
-        if not infrastructure.code:
-            raise ValueError("Infrastructure AWS Account ID (code) is not set")
-
-        if not infrastructure.is_cloud_authenticated:
-            raise ValueError("Infrastructure is not authenticated with AWS. Please re-authenticate.")
-
-        # Always refresh STS credentials before a deployment to avoid mid-deploy expiry
-        from aws.session import _refresh_credentials
-        try:
-            _refresh_credentials(infrastructure)
-            infrastructure.refresh_from_db()
-        except Exception as e:
-            logger.warning(f"Credential refresh failed, proceeding with cached credentials: {e}")
-
-        return create_boto3_session(infrastructure)
-
-    def _build_concurrency_key(self, application: Application) -> str:
-        return f"builds_concurrent:{application.infrastructure_id}"
-
-    def _enforce_build_budgets(self, application: Application) -> None:
-        """F7 ticket 7. Two independent Redis-backed caps on the platform build path,
-        checked in order — a per-user rate budget (misconfigured webhook retry storms,
-        scripted abuse) and a per-infra concurrency budget (bounds one tenant's share of
-        the shared Fargate builder fleet). Both fail closed: an unreachable Redis raises
-        a `ValueError` here rather than letting the build through for free, matching
-        every other `customer_call_budget` caller's posture in this codebase.
-
-        Only acquires the concurrency slot — never releases it. The caller is
-        responsible for calling `_release_build_concurrency_slot` on every exit path
-        once this returns without raising."""
-        from django.conf import settings
-        from shared.errors.exception import HttpError
-        from shared.ratelimit.budget import (
-            acquire_concurrency_slot,
-            customer_call_budget,
-        )
-
-        rate_limit = getattr(settings, 'PLATFORM_BUILD_MAX_PER_USER_PER_HOUR', 20)
-        try:
-            retry_after = customer_call_budget(application.user_id, 'builds_started', rate_limit, 3600)
-        except HttpError as e:
-            raise ValueError("Build rate limiter is unavailable — deploy not started") from e
-        if retry_after is not None:
-            raise BuildLimitExceeded(
-                f"Build rate limit exceeded ({rate_limit} builds/hour for this user) — "
-                f"try again in {retry_after}s"
-            )
-
-        concurrency_limit = getattr(settings, 'PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA', 2)
-        build_timeout = getattr(settings, 'PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS', 1800)
-        try:
-            # TTL backstop comfortably above the build timeout: if this worker crashes
-            # before it can release, the slot self-heals instead of leaking forever.
-            acquired = acquire_concurrency_slot(
-                self._build_concurrency_key(application), concurrency_limit, build_timeout + 300,
-            )
-        except HttpError as e:
-            raise ValueError("Build concurrency limiter is unavailable — deploy not started") from e
-        if not acquired:
-            raise BuildLimitExceeded(
-                f"Too many concurrent builds for this infrastructure (max {concurrency_limit}) "
-                "— try again shortly"
-            )
-
-    def _release_build_concurrency_slot(self, key: str) -> None:
-        from shared.ratelimit.budget import release_concurrency_slot
-        release_concurrency_slot(key)
 
     def _resolve_sha_for_build(self, application: Application) -> str:
-        """A webhook deploy already carries a resolved commit sha in
-        project_commit_hash; a manual deploy without one resolves the branch HEAD.
-        Mirrors the "None"/"null" string guard api/common/naming.py:image_tag already
-        applies to the same field — legacy rows can hold those literal strings."""
         commit_hash = (application.project_commit_hash or "").strip()
         ref = commit_hash if commit_hash.lower() not in ("", "none", "null") else None
         return resolve_commit_sha(application, ref)
 
     def _start_platform_build(self, application: Application):
-        """F7 ticket 6, first half. Resolves the commit sha up front (closing the old
-        requested-vs-resolved-sha divergence _pinned_image_tag's docstring describes),
-        then launches the build on platform Fargate capacity. Image_tag is computed by
-        `aws.platform_builder.start_build` itself from the resolved sha — this never
-        uses `_image_tag(application)`'s random-suffix fallback, so the pushed tag is
-        always `{slug}-{sha}`, matching `_pinned_image_tag`.
-
-        Split from `_wait_for_platform_build` so the caller can bind `build_id` right
-        after this returns — before the wait call that can itself raise on a build
-        failure."""
         sha = self._resolve_sha_for_build(application)
         if application.project_commit_hash != sha:
             application.project_commit_hash = sha
             application.save(update_fields=["project_commit_hash"])
 
-        # H2: re-check for exit immediately before the first mutation this path
-        # performs — minting a push credential and starting a build that pushes into
-        # the customer's ECR.
         self._abort_if_exited(application)
 
         handle = platform_builder.start_build(application, application.infrastructure, sha)
         application.build_id = handle.build_id
-        # `handle.task_arn` is always set, even for a mock build (`"mock-task-<id>"`,
-        # `platform_builder.MOCK_TASK_ID_PREFIX`) — ticket 8's log-tail endpoint checks
-        # for that prefix itself rather than this field being null, so it can tell "mock
-        # build, no real stream" apart from "legacy CodeBuild build, no ECS task at all".
         application.build_task_id = platform_builder.task_id_from_arn(handle.task_arn)
         application.status = 'BUILDING'
-        # A new attempt must not keep showing the previous attempt's failure.
         application.error_message = None
         application.save(update_fields=['build_id', 'build_task_id', 'status', 'error_message'])
         return handle
 
     def _wait_for_platform_build(self, application: Application, handle):
-        """F7 ticket 6, second half. The build task builds AND pushes in one Fargate
-        task (aws/platform_builder.py) — there is no separate, worker-observable "push"
-        phase the way CodeBuild's post_build step was. The push is already done by the
-        time this returns; PUSHING_IMAGE is set here anyway, right before the
-        digest-pinning/task-definition work the caller does next, so the dashboard shows
-        something other than BUILDING while that bookkeeping runs — the closest honest
-        mapping onto an already-collapsed build+push step, not a literal mid-push
-        signal."""
         result = platform_builder.wait_for_build(handle)
         application.status = 'PUSHING_IMAGE'
         application.save(update_fields=['status'])
         return result
 
-    def _database_env_prefix(self, db_name: str) -> str:
-        return re.sub(r'[^A-Z0-9]', '_', db_name.upper())
-
-    def _build_database_injections(self, application: Application) -> tuple[dict, list]:
-        """Build the plain-env and ECS `secrets` entries for every attached database.
-        Injected names always win over `application.envs` on collision — the caller
-        strips them from `envs` before merging."""
-        from api.models.database import Database
-
-        attached_ids = application.attached_database_ids or []
-        if not attached_ids:
-            return {}, []
-
-        plain_env = {}
-        secrets = []
-        for db in Database.objects.filter(
-            id__in=attached_ids, status='ACTIVE',
-            environment__infrastructure_id=application.infrastructure_id,
-        ):
-            prefix = self._database_env_prefix(db.name)
-            plain_env[f"{prefix}_HOST"] = db.host or ""
-            plain_env[f"{prefix}_PORT"] = str(db.port or "")
-
-            if not db.secret_arn:
-                continue
-
-            if db.engine == "redis":
-                plain_env[f"{prefix}_TLS"] = "true"
-                secrets.append({"name": f"{prefix}_AUTH_TOKEN", "valueFrom": f"{db.secret_arn}:auth_token::"})
-            else:
-                # The rds module creates the database as replace(db_name, "-", "_") — RDS
-                # DBName allows no hyphens. Injecting the raw Launchpad name handed every
-                # hyphenated database's apps a name that doesn't exist on the instance.
-                plain_env[f"{prefix}_DB"] = db.name.replace("-", "_")
-                secrets.append({"name": f"{prefix}_USERNAME", "valueFrom": f"{db.secret_arn}:username::"})
-                secrets.append({"name": f"{prefix}_PASSWORD", "valueFrom": f"{db.secret_arn}:password::"})
-
-        return plain_env, secrets
 
     def _create_task_definition(self, session, application: Application, environment: Environment,
                                 resolved_sha: str | None = None, image_tag: str | None = None,
@@ -560,23 +236,6 @@ class ApplicationDeploymentService:
         ecr = ECRClient(session)
         logs = session.client('logs')
 
-        # H4: an app that already has a stored log group keeps it — never move a
-        # running app's logs to a new group. An app that has completed at least one
-        # deploy before deployed under the legacy, slug-only name before this field
-        # existed; recompute that same legacy name rather than minting a new one out
-        # from under it. Only a genuinely new app (never completed a deploy) computes
-        # the new per-infra+per-app hashed name. Either way the result is persisted
-        # once, so every later deploy/rollback/backfill of this row — and every reader
-        # (runtime logs, cleanup, exit inventory) via `ecs_log_group_for` — reads the
-        # stored value back instead of re-deriving it; this never renames a live
-        # resource, since the legacy branch persists the exact string it already used.
-        #
-        # "Has completed a deploy before" is `_has_succeeded_before` — a stored
-        # task_definition_arn/service_arn, or (since ApplicationRetryDeployView resets
-        # both of those on a live row without deleting it) Deployment history. Computed
-        # at most once (memoized here) since both blocks below may need it and it can
-        # run a Deployment query — an app with both names already stored never calls it
-        # at all.
         succeeded_before_cache: list[bool] = []
 
         def succeeded_before() -> bool:
@@ -594,12 +253,6 @@ class ApplicationDeploymentService:
             application.log_group_name = log_group_name
             application.save(update_fields=['log_group_name'])
 
-        # H7 residual from H4: identical pattern to log_group_name above — an app that
-        # already has a stored task family keeps it, an app that has deployed before
-        # (but predates this field) recomputes the same legacy `{slug}-task` name it
-        # already used, and only a genuinely new app mints the new hashed family. The
-        # family also names the app container inside the task definition, so
-        # `_create_ecs_service`'s `container_name` reads this same stored value back.
         if application.task_family:
             task_family = application.task_family
         else:
@@ -616,27 +269,13 @@ class ApplicationDeploymentService:
         except logs.exceptions.ResourceAlreadyExistsException:
             logger.info(f"Log group {log_group_name} already exists")
 
-        # Pin the task definition to the immutable per-commit tag. `-latest` moves on every
-        # rebuild, so a task definition referencing it does not describe a fixed image and
-        # cannot be rolled back to. Falling back to `-latest` keeps deploys working against
-        # a CodeBuild project that predates the two-tag buildspec. A rollback passes the
-        # exact tag from its target Deployment row instead of recomputing one — the app may
-        # have been renamed since, and slug-from-current-name would no longer resolve to the
-        # image that was actually pushed. When a digest is also known, `get_image_ref` pins
-        # to it instead — the tag alone is not a stable pointer, since the ECR repository is
-        # tag-MUTABLE and a later build of the same commit could have repointed it.
         image_tag = image_tag or self._pinned_image_tag(application, resolved_sha)
         image_uri = ecr.get_image_ref(environment.ecr_repository_url, image_tag, image_digest)
         logger.info(f"Task definition for {application.name} pinned to {image_uri}")
 
-        # Now that every build pushes a second, per-commit tag, the repository grows
-        # without bound in the customer's account unless retention is set.
         ecr.ensure_lifecycle_policy(ECRClient.repository_name_from_url(environment.ecr_repository_url))
 
         db_env, db_secrets = self._build_database_injections(application)
-        # Injected names win: strip any application.envs key a database injection
-        # would otherwise collide with, so the connection info a customer sees is
-        # never silently shadowed by their own env var of the same name.
         base_envs = {k: v for k, v in (application.envs or {}).items() if k not in db_env}
         envs = {**base_envs, **db_env, 'PORT': str(application.port)}
 
@@ -667,9 +306,6 @@ class ApplicationDeploymentService:
                 tg = resp['TargetGroups'][0]
                 if tg['VpcId'] == environment.vpc_id:
                     logger.info(f"Reusing existing target group {application.target_group_arn}")
-                    # A routing-mode change (path <-> host) on a redeploy must move the
-                    # health check in lockstep with the nginx sidecar this deploy is about
-                    # to ship, whether or not the target group itself is new.
                     alb.modify_target_group(application.target_group_arn, health_check_path)
                     return application.target_group_arn
                 else:
@@ -683,19 +319,9 @@ class ApplicationDeploymentService:
                     raise
                 logger.info("Stored TG ARN no longer exists, creating new one")
 
-        # H4: named from a hash of both the infrastructure id and the application id
-        # (api/common/naming.py:target_group_name), never a UUID prefix — a truncated
-        # infra id repeats every ~65s platform-wide, and two infras deployed within
-        # that window with the same app slug would land on the exact same name, which
-        # CreateTargetGroup treats as "reuse this one" (see ALBClient.create_target_group's
-        # DuplicateTargetGroupNameException handling below) rather than an error.
         tg_name = _target_group_name(application)
         target_group_arn = alb.create_target_group(
             name=tg_name, vpc_id=environment.vpc_id, port=80,
-            # H4 C1: launchpad:app-id (this row's own id) in addition to app_tags()'s
-            # name-shaped keys — the ownership check's expected tags, so it doesn't
-            # rely solely on the name hash to distinguish a recreated app from its
-            # predecessor.
             tags=_target_group_tags(application.infrastructure_id, _slug(application.name), application.id),
             health_check_path=health_check_path,
         )
@@ -703,31 +329,11 @@ class ApplicationDeploymentService:
         return target_group_arn
 
     def _target_group_is_attached(self, alb: ALBClient, target_group_arn: str) -> bool:
-        """Real AWS: ECS CreateService raises InvalidParameterException for a target
-        group that has no associated load balancer yet, and an unattached target group
-        is never health-checked either way — see _create_ecs_service_with_routing for
-        why this decides the create-vs-route ordering."""
         response = alb.client.describe_target_groups(TargetGroupArns=[target_group_arn])
         return bool(response['TargetGroups'][0].get('LoadBalancerArns'))
 
     def _create_ecs_service_with_routing(self, session, application: Application, environment: Environment,
                                          host_mode: bool, app_hostname: str | None, created_resources: list) -> str:
-        """Creates the ECS service and wires up its ALB routing, choosing the order
-        based on whether `application.target_group_arn` is already attached to the ALB.
-
-        #43 moved routing to after the service is confirmed healthy — no traffic until
-        healthy, zero 502 window. On real AWS this breaks a brand-new target group: ECS
-        CreateService raises InvalidParameterException for a target group with no
-        associated load balancer, and an unattached target group is never health-checked
-        anyway — every first deploy failed this way, while redeploys worked only because
-        their target group was already attached from a prior deploy. A new target group
-        has no existing traffic to protect, so attaching it to the ALB before the service
-        exists is safe; an already-attached one keeps #43's original healthy-first order.
-
-        Used by both `deploy_application` and `_recreate_ecs_service` so the ordering
-        decision lives in one place. Returns the :80 listener ARN, for the caller's
-        subsequent `verify_target_group_attached` call.
-        """
         alb = ALBClient(session)
         route_before_create = not self._target_group_is_attached(alb, application.target_group_arn)
 
@@ -735,9 +341,6 @@ class ApplicationDeploymentService:
             service_arn = self._create_ecs_service(session, application, environment)
             application.service_arn = service_arn
             application.desired_count = 1
-            # Narrow update_fields: a webhook or other concurrent write to this row
-            # (e.g. project_commit_hash advancing while this deploy is in flight) must
-            # not be clobbered by a full save from this worker's stale in-memory copy.
             application.save(update_fields=['service_arn', 'desired_count'])
             created_resources.append(('ecs_service', service_arn))
 
@@ -752,14 +355,8 @@ class ApplicationDeploymentService:
             logger.info(f"Target group {application.target_group_arn} has healthy targets")
 
         def route():
-            # H2: a build can run for minutes before either branch reaches this point —
-            # re-check for exit before the first AWS mutation this order performs.
             self._abort_if_exited(application)
 
-            # R1: reserve the infra-wide :80 wildcard redirect's priority-1 slot before
-            # this (or any) app's own path rule is created — see
-            # _reserve_host_redirect_priority's docstring for why this runs independent
-            # of whether THIS deploy is itself eligible for host mode.
             self._reserve_host_redirect_priority(alb, application, environment)
 
             listener_rule_arn, listener_arn = self._configure_alb_routing(session, application, environment)
@@ -767,8 +364,6 @@ class ApplicationDeploymentService:
             application.save(update_fields=['listener_rule_arn'])
             created_resources.append(('listener_rule', listener_rule_arn))
 
-            # Host-mode routing (443 forward) — additive, on top of the path rule above,
-            # never in place of it.
             host_forward_rule_arn = self._configure_host_routing(alb, application, environment, host_mode, app_hostname)
             if host_forward_rule_arn:
                 created_resources.append(('host_forward_rule', host_forward_rule_arn))
@@ -784,8 +379,6 @@ class ApplicationDeploymentService:
 
         return listener_arn
 
-    def _get_app_sg_name(self, application: Application) -> str:
-        return app_security_group_name(application.infrastructure_id)
 
     def _get_or_create_app_security_group(self, ec2, application: Application, environment: Environment, alb_sg_id: str) -> str:
         sg_id = _shared_get_or_create_app_sg(ec2, application.infrastructure_id, environment.vpc_id)
@@ -811,7 +404,6 @@ class ApplicationDeploymentService:
         ecs = ECSClient(session)
         ec2 = session.client('ec2')
         
-        # Get private subnets
         try:
             vpc_response = ec2.describe_subnets(
                 Filters=[
@@ -822,9 +414,6 @@ class ApplicationDeploymentService:
             subnet_ids = [subnet['SubnetId'] for subnet in vpc_response['Subnets']]
             
             if not subnet_ids:
-                # Falling back to ALL subnets while assignPublicIp stays DISABLED means a task
-                # landing in a public subnet (no NAT) can't reach ECR and the deploy fails to
-                # pull its image. This is almost always a VPC-tagging gap — surface it loudly.
                 logger.error(
                     "No subnets tagged Type=private in VPC %s — falling back to all subnets with "
                     "assignPublicIp=DISABLED. If any are public/NAT-less, ECR image pull will fail. "
@@ -898,13 +487,6 @@ class ApplicationDeploymentService:
         listener_rule_arn = alb.create_listener_rule(
             listener_arn=listener_arn,
             target_group_arn=application.target_group_arn,
-            # R1: an exact match plus a trailing-slash prefix, never a bare glob — `/a*`
-            # (the old shape) also matches `/ab/x`, so once ensure_host_redirect_rule's
-            # priority-1 swap can reorder path rules relative to each other, two apps
-            # whose slugs share a prefix ("a" and "ab") could start shadowing one
-            # another depending on which one happens to end up at a lower priority
-            # number after a swap. Exact-or-prefixed-with-slash patterns never overlap
-            # between different slugs regardless of priority order.
             path_pattern=[f"/{slug}", f"/{slug}/*"],
             priority=priority,
             tags=app_tags(application.infrastructure_id, slug),
@@ -914,11 +496,6 @@ class ApplicationDeploymentService:
         return listener_rule_arn, listener_arn
 
     def _reserve_host_redirect_priority(self, alb: ALBClient, application: Application, environment: Environment):
-        """R1: claim the infra-wide :80 wildcard redirect's priority-1 slot before this (or
-        any) app's own path rule exists, independent of whether THIS deploy is itself
-        eligible for host mode — see the call site in deploy_application for why. A no-op
-        when the platform domain isn't configured or the infra has no dns_label yet (there
-        is nothing to build a wildcard condition from); never fails the deploy."""
         infra = application.infrastructure
         base_domain = self._base_domain()
         if not infra.dns_label or not base_domain:
@@ -934,17 +511,6 @@ class ApplicationDeploymentService:
             )
 
     def _resolve_host_routing(self, application: Application, environment: Environment, session) -> tuple:
-        """F1b part 3a. Returns (host_mode, app_hostname, reason) — reason is None when
-        host_mode is True, otherwise a stable string (see api/common/host_url.py and
-        views/application.py's host_url_status) explaining why this deploy ran in path
-        mode instead. Never raises: an app ineligible for host mode this time simply
-        deploys in path mode, exactly as every app did before this feature existed.
-
-        The infra-level DB fields (tls_status/dns_synced/https_ready, mirrored from
-        infrastructure-service — see api/common/host_url.py:infra_host_ready) are a fast
-        pre-check; the live :443 describe_listeners call right after is authoritative,
-        since those mirrored fields can be briefly stale relative to the real ALB.
-        """
         infra = application.infrastructure
         ready, reason = infra_host_ready(infra)
         if not ready:
@@ -969,11 +535,6 @@ class ApplicationDeploymentService:
 
     def _configure_host_routing(self, alb: ALBClient, application: Application,
                                 environment: Environment, host_mode: bool, app_hostname: str | None):
-        """Additive on top of _configure_alb_routing's path rule — never removes it. A
-        deploy that downgrades out of host mode (TLS/DNS regressed since the last deploy,
-        vanishingly rare) tears down its own stale 443 forward rule rather than leaving a
-        rule that would forward a request straight into an app whose nginx no longer
-        expects to be reached by that Host."""
         self._abort_if_exited(application)
         if not host_mode:
             if application.host_forward_rule_arn:
@@ -983,11 +544,6 @@ class ApplicationDeploymentService:
         infra = application.infrastructure
         https_listener_arn = alb.get_listener_arn(environment.alb_arn, port=443)
         http_listener_arn = alb.get_listener_arn(environment.alb_arn, port=80)
-        # _resolve_host_routing confirmed the :443 listener existed moments ago, but the
-        # build+wait steps between then and here can take minutes — long enough for a
-        # concurrent re-provision to have torn it down. Fail loudly rather than handing
-        # boto3 a None ARN (a confusing ParamValidationError) or silently no-op-ing with
-        # nginx already baked for host mode.
         if not https_listener_arn or not http_listener_arn:
             raise ValueError(
                 f"ALB {environment.alb_arn} is missing its :443 or :80 listener — cannot "
@@ -1018,15 +574,9 @@ class ApplicationDeploymentService:
         application.host_forward_rule_arn = None
         application.save(update_fields=['host_forward_rule_arn'])
 
-    def _base_domain(self) -> str:
-        from django.conf import settings
-        return settings.PLATFORM_BASE_DOMAIN
 
-    def _generate_deployment_url(self, application: Application, environment: Environment):
-        return f"http://{environment.alb_dns}/{_slug(application.name)}"
     
     def _wait_for_target_healthy(self, alb: ALBClient, target_group_arn: str, desired_count: int = 1, timeout: int = 180):
-        """Poll ALB target health until at least desired_count targets are healthy."""
         import time as _time
         deadline = _time.time() + timeout
         interval = 10
@@ -1042,12 +592,6 @@ class ApplicationDeploymentService:
     def _wait_for_service_stable_with_refresh(
         self, infrastructure, cluster_arn, service_name, timeout=300, expected_task_definition_arn=None,
     ):
-        """Wait for ECS service stability, refreshing credentials on token expiry.
-
-        `expected_task_definition_arn` is the task definition THIS call's caller just told
-        ECS to run — every caller passes its own, so a deploymentCircuitBreaker auto-
-        rollback (ECS silently converging the service back onto the previous task
-        definition) is caught here instead of read as a stable deploy of the new one."""
         logger.info(f"Waiting for service {service_name} to become stable...")
         session = self._create_aws_session(infrastructure)
         ecs = ECSClient(session)
@@ -1067,14 +611,6 @@ class ApplicationDeploymentService:
                     ecs = ECSClient(session)
                 else:
                     raise
-
-    # ── Rollback ─────────────────────────────────────────────────────────────
-    #
-    # Skips the build entirely: pin to an image already in ECR and restore the CPU/memory
-    # /port/image that shipped with it. Env values are always re-read from the application's
-    # current envs, never from the snapshot — rolling back code must not roll back a
-    # rotated credential. No Application field is written until every AWS call below has
-    # already succeeded, so a failure partway through never leaves the row half restored.
 
     def rollback_application(self, application: Application, target) -> str:
         created_resources = []
@@ -1128,16 +664,8 @@ class ApplicationDeploymentService:
                       created_resources: list) -> str:
         ecs = ECSClient(session)
 
-        # Routing mode is re-resolved at rollback time too, not carried over from
-        # whatever the target Deployment snapshot's era looked like — TLS/DNS readiness
-        # (or the lack of it) may have changed since, and the health check + nginx
-        # sidecar must always match what's true right now.
         host_mode, app_hostname, _host_reason = self._resolve_host_routing(application, environment, session)
 
-        # Build the new task definition against the SNAPSHOT's cpu/memory/port, not the
-        # application's current ones — a rollback restores the resource shape that shipped
-        # with the image, not whatever is configured today. Nothing is persisted yet: if
-        # anything below raises, `application` still reflects its pre-rollback state.
         original = (application.alloted_cpu, application.alloted_memory, application.port)
         application.alloted_cpu, application.alloted_memory, application.port = target.cpu, target.memory, target.port
         recreate = False
@@ -1158,16 +686,6 @@ class ApplicationDeploymentService:
                 )
             except (ecs.client.exceptions.ServiceNotFoundException,
                     ecs.client.exceptions.ServiceNotActiveException):
-                # The service this rollback meant to re-pin no longer exists — most often
-                # ApplicationRetryDeployView's cleanup job tore it down (along with the
-                # target group and listener rule) after a prior failed deploy, or someone
-                # removed it by hand. ApplicationCleanupService._delete_ecs_service waits
-                # for the service to reach INACTIVE rather than for its record to vanish
-                # outright, so UpdateService can raise either exception depending on
-                # exactly when the rollback lands relative to that cleanup — both mean
-                # the same thing here. Recreate everything a normal deploy would, pinned
-                # to the already-registered rollback task definition, instead of dead-
-                # lettering on the same error three retries in a row.
                 logger.warning(
                     "Rollback target service %s not found/active for %s — recreating it",
                     service_name, application.name,
@@ -1177,7 +695,6 @@ class ApplicationDeploymentService:
             application.alloted_cpu, application.alloted_memory, application.port = original
             raise
 
-        # Everything above succeeded — commit the restored config in one write.
         application.task_definition_arn = task_def_arn
         application.status = 'DEPLOYING'
         application.error_message = None
@@ -1209,20 +726,6 @@ class ApplicationDeploymentService:
 
     def _recreate_ecs_service(self, session, application: Application, environment: Environment,
                               host_mode: bool, app_hostname: str | None, created_resources: list):
-        """F3 gap: the ECS service `_rollback_ecs` meant to update is gone (see its
-        ServiceNotFoundException/ServiceNotActiveException handling above). Rebuilds
-        everything a normal deploy creates after its task definition — target group,
-        service, ALB routing — reusing the exact steps `deploy_application` runs for ECS
-        rather than duplicating them. `application.task_definition_arn` is already pinned
-        to the rollback target's image by the caller; `_create_target_group`/
-        `_create_ecs_service` fall back to creating fresh resources when the
-        application's stored ARNs are also gone (the usual case when a retry's cleanup is
-        what deleted the service).
-
-        Appends to `created_resources` exactly as `deploy_application` does, so
-        `rollback_application`'s failure handler tears these back down — rather than
-        leaving them running in the customer's account — if a later step (service never
-        stabilizes, ALB never reports healthy) fails."""
         health_check_path = HOST_MODE_HEALTH_CHECK_PATH if host_mode else '/'
         target_group_arn = self._create_target_group(
             session, application, environment, health_check_path=health_check_path,
@@ -1238,54 +741,8 @@ class ApplicationDeploymentService:
         alb = ALBClient(session)
         alb.verify_target_group_attached(application.target_group_arn, listener_arn)
 
-    def _rollback_eks(self, session, application: Application, environment: Environment, target, created_resources: list) -> str:
-        ecr = ECRClient(session)
-        image_uri = ecr.get_image_ref(environment.ecr_repository_url, target.image_tag, target.image_digest)
-
-        # EKSDeployer reads cpu/memory/port/envs straight off `application`, so the snapshot
-        # values have to be in place before it builds the manifest. `deploy()` patches the
-        # existing Deployment/Service/Ingress in one call each (409 on create -> patch), so
-        # this is "patch image + env" — nothing pre-existing is torn down first.
-        original = (application.alloted_cpu, application.alloted_memory, application.port)
-        application.alloted_cpu, application.alloted_memory, application.port = target.cpu, target.memory, target.port
-        try:
-            self._abort_if_exited(application)
-            EKSDeployer(session, application, environment).deploy(image_uri, created_resources)
-        except Exception:
-            application.alloted_cpu, application.alloted_memory, application.port = original
-            raise
-
-        deployment_url = self._generate_deployment_url(application, environment)
-        application.deployment_url = deployment_url
-        application.status = 'ACTIVE'
-        application.error_message = None
-        application.save(update_fields=[
-            'alloted_cpu', 'alloted_memory', 'port', 'deployment_url', 'status', 'error_message',
-        ])
-        return deployment_url
-
-    # ── Backfill (F1b part 3a) ───────────────────────────────────────────────
-    #
-    # Moves an already-ACTIVE ECS app into host-mode routing without waiting for its next
-    # code push, once its infrastructure becomes TLS-ready after the app was last deployed.
-    # No rebuild: re-registers the task definition against the exact image (tag+digest)
-    # its most recent successful Deployment row recorded — the same "pin to a known-good
-    # image, no rebuild" approach rollback uses — with the host-mode nginx config baked in.
-    # Idempotent: a no-op for an app that isn't eligible, or is already in host mode.
-    # EKS needs no equivalent command — EKSDeployer re-resolves host_mode on every deploy,
-    # so an EKS app picks up host mode automatically the next time it is deployed for any
-    # reason; there is no "wait for a push" gap to backfill there.
 
     def evaluate_backfill_eligibility(self, application: Application) -> tuple:
-        """Read-only: every check `backfill_host_routing` needs before it mutates anything,
-        split out so `--dry-run` can report exactly what a real run would decide without
-        ever calling ECS/ALB. The live `_resolve_host_routing` call this makes is itself
-        read-only (`describe_listeners`), never a mutation.
-
-        Returns (eligible, reason, context). `context` is only populated when eligible —
-        the session/environment/target/hostname `backfill_host_routing` then acts on,
-        so eligibility is computed exactly once per call rather than re-derived."""
-        from shared.enums.orchestrator import ComputeType
 
         if application.infrastructure.exited_at is not None:
             return False, "infrastructure_exited", None
@@ -1317,16 +774,6 @@ class ApplicationDeploymentService:
         }
 
     def backfill_host_routing(self, application: Application) -> tuple[bool, str]:
-        """Returns (migrated, reason). `reason` is a short human string either way — a
-        skip reason (e.g. 'tls_not_issued', 'already_host_mode'), 'failed_rolled_back' (the
-        ECS service was moved to the new task definition but something after that failed —
-        see _rollback_backfill), or 'migrated'.
-
-        Caller's responsibility, not this method's (matching how deploy_application/
-        rollback_application work — the worker loop holds the lock around them, not the
-        service methods themselves): take `DeploymentLock` for `application.id` before
-        calling this, so a concurrent ordinary deploy/rollback of the same app can never
-        race the ECS service update below."""
         eligible, reason, ctx = self.evaluate_backfill_eligibility(application)
         if not eligible:
             return False, reason
@@ -1372,10 +819,6 @@ class ApplicationDeploymentService:
 
     def _rollback_backfill(self, session, application: Application, environment: Environment,
                            service_name: str, original_task_definition_arn: str | None):
-        """RECOMMENDED item 4 (security review): a failure between the ECS service update
-        and a fully-configured host route must not leave the service running the new
-        (host-mode) task definition with none of the routing that makes it reachable —
-        restore the task definition it ran before this attempt, if there was one."""
         if not original_task_definition_arn:
             logger.warning(
                 f"backfill_host_routing: {application.name} has no prior task definition to "
@@ -1397,38 +840,4 @@ class ApplicationDeploymentService:
                 "task definition with incomplete routing"
             )
 
-    def _latest_succeeded_deployment(self, application: Application):
-        from api.models.deployment import Deployment
-        return Deployment.objects.filter(
-            application=application, status=Deployment.STATUS_SUCCEEDED, tag_source=Deployment.TAG_SOURCE_RESOLVED_SHA,
-        ).order_by('-created_at').first()
 
-    def _has_succeeded_before(self, application: Application) -> bool:
-        """H4: whether this app has ever completed a deploy — the signal
-        `_create_task_definition` uses to decide the legacy vs. new-hashed log group
-        name.
-
-        `deployment_url` is checked first: it is set only by a fully successful deploy
-        (`deploy_application`'s step 9) and `ApplicationRetryDeployView` does not reset
-        it (it resets `status`, `error_message`, `service_arn`, `task_definition_arn`,
-        `target_group_arn`, `listener_rule_arn`, `runtime_refs` — not this field, and
-        not `build_id`), so it survives every reset that field's own siblings don't. A
-        stored `task_definition_arn`/`service_arn` is checked next (an app deployed
-        before Deployment history existed — migration 0029 added that table with no
-        backfill — or whose `_record_deployment` call silently failed, since that write
-        is best-effort and never fails the deploy it describes, would otherwise have
-        neither of those and no Deployment row either). Falls back to Deployment
-        history last, for the case none of the above cover: a retry queued in the
-        narrow window between `ApplicationRetryDeployView` resetting the ARN fields and
-        a worker picking up the resulting job — `deployment_url` from the app's PRIOR
-        successful deploy already closes that for the common case, but a Deployment row
-        is the final backstop.
-
-        (`api/migrations/0035_backfill_legacy_log_group_name.py` persists
-        `log_group_name` directly for every row this method would already call
-        "has succeeded before" as of this PR shipping, so this method only matters
-        for a row that somehow still has no stored name after that migration ran.)"""
-        if application.deployment_url or application.task_definition_arn or application.service_arn:
-            return True
-        from api.models.deployment import Deployment
-        return Deployment.objects.filter(application=application, status=Deployment.STATUS_SUCCEEDED).exists()

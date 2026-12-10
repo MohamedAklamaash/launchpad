@@ -7,10 +7,6 @@ from aws.tags import as_lower_tags
 
 logger = logging.getLogger(__name__)
 
-# The nginx sidecar's own image — exported so tests that exercise the sidecar command
-# against a real nginx binary (see api/tests/test_container_config.py and
-# api/tests/test_nginx_sidecar_exit_code.py) run the exact image family ECS pulls, not an
-# independent guess at "the same family".
 NGINX_SIDECAR_IMAGE = 'public.ecr.aws/nginx/nginx:alpine'
 
 
@@ -23,11 +19,6 @@ class ECSClient:
         self.failed_tasks_threshold = int(os.environ.get('ECS_FAILED_TASKS_THRESHOLD', '3'))
     
     def create_task_definition(self, family, image, cpu, memory, envs, execution_role_arn, container_port=8000, app_name=None, secrets=None, tags=None, host_mode=False, app_hostname=None, log_group=None):
-        # H4: callers that already know the log group they're wiring this task
-        # definition to (application_deployment_service._create_task_definition) pass
-        # it explicitly; the `/ecs/{family}` default only covers a caller that never
-        # adopted that lookup (kept so this stays a backward-compatible default, not a
-        # breaking signature change).
         log_group = log_group or f'/ecs/{family}'
         env_vars = [{'name': k, 'value': str(v)} for k, v in (envs or {}).items()]
         logger.info(f"Creating task definition with {len(env_vars)} environment variables: {list(envs.keys()) if envs else []}")
@@ -99,9 +90,6 @@ class ECSClient:
                 'name': f'{family}-nginx',
                 'image': NGINX_SIDECAR_IMAGE,
                 'essential': True,
-                # No dependsOn: HEALTHY — nginx starts immediately and handles
-                # "app not ready" gracefully. The ECS healthCheckGracePeriodSeconds
-                # covers the startup window so the ALB doesn't mark the target unhealthy.
                 'portMappings': [{
                     'containerPort': 80,
                     'protocol': 'tcp'
@@ -112,26 +100,10 @@ class ECSClient:
                 'command': [
                     '/bin/sh', '-c',
                     (
-                    # `|| exit 1` (not `&&` into the next statement): a decode failure
-                    # must stop the script here too, the same way a failed nginx -t does
-                    # below — otherwise it falls through to `nginx -g ...` on a missing or
-                    # truncated config, which fails silently in the background just like
-                    # the bug this whole command shape fixes.
                     'echo "$NGINX_CONFIG_B64" | base64 -d > /etc/nginx/nginx.conf || exit 1; '
-                    # nginx -t is its own statement, run to completion in the foreground
-                    # (note the `;`, not `&&`) before anything is backgrounded: the
-                    # previous shape, `nginx -t && nginx -g ... &`, backgrounds the whole
-                    # test+start chain as one job, so a failing config test only exits
-                    # that background job — its `exit 1` never reaches the foreground
-                    # script, which sails on into the 180s app-wait loop below and the
-                    # monitor loop then exits 0 (nothing left to watch). Ending the `if`
-                    # with `;` keeps it a foreground statement: `exit 1` inside it exits
-                    # this whole script immediately, before the container ever waits on
-                    # an app that has nothing in front of it.
                     'if ! nginx -t; then echo "ERROR: nginx config test failed"; exit 1; fi; '
                     'nginx -g "daemon off;" & '
                     'NGINX_PID=$! && '
-                    # Wait for app to be healthy before nginx starts serving real traffic
                     f'for port in {container_port} 8080 8000 3000 5000 4000; do '
                     '  i=0; while [ $i -lt 90 ]; do '
                     '    if nc -z 127.0.0.1 $port 2>/dev/null; then '
@@ -148,7 +120,6 @@ class ECSClient:
                     f'  sed -i "s/127\\.0\\.0\\.1:{container_port}/127.0.0.1:$APP_PORT/g" /etc/nginx/nginx.conf && '
                     '  nginx -s reload; '
                     'fi && '
-                    # Monitor app health — kill nginx (and thus the task) if app dies
                     'while kill -0 $NGINX_PID 2>/dev/null; do '
                     '  if ! nc -z 127.0.0.1 $APP_PORT 2>/dev/null; then '
                     '    echo "ERROR: App on port $APP_PORT is no longer reachable — stopping container"; '
@@ -194,13 +165,6 @@ class ECSClient:
                     existing_service = response['services'][0]
                     logger.info(f"Service {service_name} already exists, updating it")
 
-                    # update_service has no `tags` parameter — propagateTags='SERVICE' only
-                    # copies the SERVICE resource's *own* tags onto new tasks, so a service
-                    # that predates tagging (zero tags of its own) would propagate nothing
-                    # no matter how many times it redeploys. tag_resource is what actually
-                    # puts launchpad:infra/launchpad:app on the service; only then does
-                    # reasserting propagation below make the next task replacement inherit
-                    # them, making a redeploy genuinely self-healing.
                     if tags:
                         self.client.tag_resource(
                             resourceArn=existing_service['serviceArn'], tags=as_lower_tags(tags),
@@ -258,8 +222,6 @@ class ECSClient:
                     'minimumHealthyPercent': 100,
                 },
                 healthCheckGracePeriodSeconds=self.health_check_grace_period,
-                # Tasks are where the cost actually lands, and a task is not directly
-                # taggable — SERVICE propagation is what makes launchpad:app reach them.
                 enableECSManagedTags=True,
                 propagateTags='SERVICE',
                 **({'tags': as_lower_tags(tags)} if tags else {}),
@@ -277,31 +239,6 @@ class ECSClient:
             raise
     
     def wait_for_service_stable(self, cluster_arn, service_name, timeout=None, expected_task_definition_arn=None):
-        """Wait for the ECS service's PRIMARY deployment to converge.
-
-        Keys on the PRIMARY deployment's own runningCount/desiredCount/rolloutState, not
-        the service-wide runningCount/desiredCount: during a rolling update
-        (maximumPercent 200, minimumHealthyPercent 100) the previous ACTIVE deployment's
-        task can still be running — and still attached to the target group — while the
-        new PRIMARY task has already failed and been stopped. At the service level that
-        reads as runningCount == desiredCount, falsely "stable", while the deploy this
-        call is supposed to be waiting for never actually came up. That is exactly what
-        happened on real AWS to e2e-web: the old path-mode task kept serving while the
-        new host-mode task's nginx sidecar failed nginx -t, and this check declared
-        success anyway. Also requires every non-PRIMARY (ACTIVE) deployment to be fully
-        drained — a "converged" PRIMARY next to a still-running old deployment means
-        traffic may still be served by the task definition this deploy meant to replace.
-
-        `expected_task_definition_arn` closes a second way the same incident can recur:
-        `deploymentCircuitBreaker: {enable: True, rollback: True}` (see create_service/
-        update_service below) means ECS itself can give up on our new task definition and
-        auto-rollback to the previous one. That rollback is its own new deployment, and
-        once IT converges (COMPLETED, runningCount == desiredCount, nothing else running)
-        every check above reports "stable" — the caller never finds out its own deploy
-        never shipped. Every caller of this method already knows the task definition ARN
-        it just told ECS to run, so it's passed in and checked against the PRIMARY
-        deployment's own `taskDefinition` before anything is called stable.
-        """
         import time
         if timeout is None:
             timeout = self.service_stable_timeout
@@ -324,9 +261,6 @@ class ECSClient:
             primary = next((d for d in deployments if d['status'] == 'PRIMARY'), None)
 
             if primary is None:
-                # Plausibly transient immediately after UpdateService/CreateService —
-                # ECS hasn't published a deployment list yet. The timeout below still
-                # catches a service that never gets one.
                 logger.info(f"Service {service_name}: no PRIMARY deployment yet, waiting...")
                 time.sleep(self.service_stable_poll_interval)
                 continue

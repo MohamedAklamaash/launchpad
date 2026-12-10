@@ -11,8 +11,6 @@ logger = logging.getLogger(__name__)
 
 
 class ApplicationSleepService:
-    """Service for putting applications to sleep and waking them up."""
-
     def __init__(self):
         self.infra_repo = InfrastructureRepository()
 
@@ -26,7 +24,6 @@ class ApplicationSleepService:
         return self._get_environment(infra).cluster_arn
 
     def sleep_application(self, application: Application):
-        """Put application to sleep by scaling ECS service to 0 tasks."""
         if application.status != 'ACTIVE':
             raise ValueError(f"Cannot sleep application in {application.status} state")
         
@@ -74,7 +71,6 @@ class ApplicationSleepService:
             raise
     
     def wake_application(self, application: Application):
-        """Wake application by restoring ECS service desired count."""
         if not application.is_sleeping:
             raise ValueError("Application is not sleeping")
         
@@ -99,8 +95,6 @@ class ApplicationSleepService:
                 desiredCount=restore_count
             )
 
-            # Not yet serving traffic — DEPLOYING until complete_wake (below) confirms the
-            # restored tasks are actually stable and healthy, then flips it to ACTIVE.
             application.is_sleeping = False
             application.status = 'DEPLOYING'
             application.desired_count = restore_count
@@ -116,12 +110,6 @@ class ApplicationSleepService:
             raise
 
     def complete_wake(self, application: Application):
-        """Runs on the deployment worker queue, under the DeploymentLock for this app, after
-        `wake_application` has already restored ECS desiredCount. Waits for the restored
-        tasks to actually become stable and healthy, then marks the application ACTIVE —
-        or FAILED with a sanitized message if they never do. `application.desired_count`
-        was just set by `wake_application` to the exact count it told ECS to run.
-        """
         from aws.alb import ALBClient
         from shared.errors.deploy_errors import sanitize_deploy_error
 
@@ -152,10 +140,6 @@ class ApplicationSleepService:
                 alb, application.target_group_arn, desired_count=application.desired_count,
             )
 
-            # H2: the wait above can run for minutes — re-check with a fresh read
-            # immediately before the final write turns this app's stored status back into
-            # "healthy". `infra` above is the same in-memory object fetched at the top of
-            # this method, so re-checking it here would just repeat the same stale answer.
             deploy_service._abort_if_exited(application)
         except Exception as e:
             logger.error(f"Wake did not complete for application {application.name}: {e}")
