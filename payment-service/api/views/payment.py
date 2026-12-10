@@ -1,62 +1,28 @@
 import logging
 
-from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import serializers, status
+from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from api.models.infrastructure import Infrastructure
 from api.repositories.user import UserRepository
-from api.services.org_authz import Capability, get_infra_with_capability, orgs_enabled
 from api.services.payment_service import PaymentService
+from api.views.billing_gate import billing_denied
+from api.views.payment_serializers import (
+    CheckoutRequestSerializer,
+    CheckoutResponseSerializer,
+    ErrorSerializer,
+    ProcessPaymentRequestSerializer,
+    ProcessPaymentResponseSerializer,
+)
 
 logger = logging.getLogger(__name__)
 
 payment_service = PaymentService()
 user_repo = UserRepository()
-
-
-class CheckoutRequestSerializer(serializers.Serializer):
-    amount = serializers.IntegerField(help_text="Amount in cents, e.g. 2000 = $20.00")
-    infrastructure_id = serializers.UUIDField(help_text="Infrastructure this payment is for")
-
-class CheckoutResponseSerializer(serializers.Serializer):
-    checkout_url = serializers.CharField(help_text="Stripe-hosted checkout URL — redirect the user here")
-    session_id = serializers.CharField(help_text="Stripe Checkout Session ID, e.g. cs_test_a1B2...")
-
-class ProcessPaymentRequestSerializer(serializers.Serializer):
-    amount = serializers.IntegerField(help_text="Amount in cents, e.g. 2000 = $20.00")
-    payment_method_id = serializers.CharField(help_text="Stripe PaymentMethod ID, e.g. pm_card_visa")
-    infrastructure_id = serializers.UUIDField(help_text="Infrastructure this payment is for")
-
-class ProcessPaymentResponseSerializer(serializers.Serializer):
-    success = serializers.BooleanField()
-    payment_intent_id = serializers.CharField(help_text="Stripe PaymentIntent ID, e.g. pi_3OqX...")
-    status = serializers.CharField(help_text="Stripe payment status, e.g. succeeded")
-
-class ErrorSerializer(serializers.Serializer):
-    error = serializers.CharField()
-
-
-def _billing_denied(request, user, infra_id):
-    not_found = Response({'error': 'Infrastructure not found'}, status=status.HTTP_404_NOT_FOUND)
-    if not orgs_enabled():
-        try:
-            owned = Infrastructure.objects.filter(id=infra_id, user_id=user.id).exists()
-        except (ValidationError, ValueError, TypeError):
-            owned = False
-        return None if owned else not_found
-    try:
-        get_infra_with_capability(request.user, infra_id, Capability.BILLING)
-    except LookupError:
-        return not_found
-    except PermissionError:
-        return Response({'error': 'Only the organization owner can manage billing'}, status=status.HTTP_403_FORBIDDEN)
-    return None
 
 
 @extend_schema(
@@ -75,7 +41,7 @@ def create_checkout_session(request):
         infra_id = request.data.get('infrastructure_id')
         if not amount or not infra_id:
             return Response({'error': 'amount and infrastructure_id are required'}, status=status.HTTP_400_BAD_REQUEST)
-        denied = _billing_denied(request, user, infra_id)
+        denied = billing_denied(request, user, infra_id)
         if denied:
             return denied
         session = payment_service.create_checkout_session(user, amount, infra_id)
@@ -103,7 +69,7 @@ def process_payment(request):
         if not amount or not payment_method_id or not infra_id:
             return Response({'error': 'amount, payment_method_id, and infrastructure_id are required'},
                             status=status.HTTP_400_BAD_REQUEST)
-        denied = _billing_denied(request, user, infra_id)
+        denied = billing_denied(request, user, infra_id)
         if denied:
             return denied
         result = payment_service.process_direct_payment(user, amount, payment_method_id, infra_id)

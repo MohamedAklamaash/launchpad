@@ -3,19 +3,18 @@ import logging
 import uuid
 
 from django.db import OperationalError, connection, transaction
-from shared.enums.org_role import OrgRole
 from shared.resilience import ResilientPikaConsumer
 
 from api.common.env.application import app_config
+from api.messaging.consumer.org_event_validation import (
+    ORG_CREATED_ROUTING_KEY,
+    ROLE_CARRYING_ROUTING_KEYS,
+    find_rejection,
+)
 from api.repositories.organization import OrganizationRepository, PendingOrganization
 from api.services.org_permissions import OrgPermissions
 
 logger = logging.getLogger(__name__)
-
-ORG_CREATED_ROUTING_KEY = "org.created"
-ORG_MEMBERSHIP_CHANGED_ROUTING_KEY = "org.membership.changed"
-ORG_MEMBERSHIP_REMOVED_ROUTING_KEY = "org.membership.removed"
-ORG_INVITATION_ACCEPTED_ROUTING_KEY = "org.invitation.accepted"
 
 
 class OrgEventConsumer:
@@ -61,61 +60,17 @@ class OrgEventConsumer:
             return
 
         payload = event.get("payload", {})
-        organization_id = payload.get("organization_id")
-        version = payload.get("version")
-
-        if not organization_id or not isinstance(version, int):
-            log.warning(
-                "org event missing/invalid organization_id or version — discarding",
-                extra={"correlation_id": correlation_id, "routing_key": routing_key, "payload": payload},
-            )
+        rejection = find_rejection(routing_key, payload)
+        if rejection:
+            message, extra = rejection
+            log.warning(message, extra={"correlation_id": correlation_id, **extra})
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
             return
 
+        organization_id = payload["organization_id"]
+        version = payload["version"]
         account_id = payload.get("account_id")
         retry_key = (routing_key, organization_id, account_id)
-
-        if routing_key == ORG_CREATED_ROUTING_KEY:
-            owner_account_id = payload.get("owner_account_id")
-            if not owner_account_id:
-                log.warning(
-                    "org.created missing owner_account_id — discarding",
-                    extra={"correlation_id": correlation_id, "organization_id": organization_id},
-                )
-                ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-                return
-        elif routing_key in (ORG_MEMBERSHIP_CHANGED_ROUTING_KEY, ORG_INVITATION_ACCEPTED_ROUTING_KEY):
-            role = payload.get("role")
-            previous_owner_version = payload.get("previous_owner_version")
-            if previous_owner_version is not None and not isinstance(previous_owner_version, int):
-                log.warning(
-                    "org membership event carries a non-integer previous_owner_version — discarding",
-                    extra={"correlation_id": correlation_id, "organization_id": organization_id},
-                )
-                ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-                return
-            if not account_id or role not in OrgRole.values:
-                log.warning(
-                    "org membership event missing account_id or carries an unrecognized role — discarding",
-                    extra={"correlation_id": correlation_id, "organization_id": organization_id, "role": role},
-                )
-                ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-                return
-        elif routing_key == ORG_MEMBERSHIP_REMOVED_ROUTING_KEY:
-            if not account_id:
-                log.warning(
-                    "org.membership.removed missing account_id — discarding",
-                    extra={"correlation_id": correlation_id, "organization_id": organization_id},
-                )
-                ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-                return
-        else:
-            log.warning(
-                "unrecognized org.events routing key — discarding",
-                extra={"correlation_id": correlation_id, "routing_key": routing_key},
-            )
-            ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-            return
 
         try:
             connection.close()
@@ -125,7 +80,7 @@ class OrgEventConsumer:
                     demoted = self.org_repo.apply_org_created(
                         organization_id, payload.get("owner_account_id"), version,
                     )
-                elif routing_key in (ORG_MEMBERSHIP_CHANGED_ROUTING_KEY, ORG_INVITATION_ACCEPTED_ROUTING_KEY):
+                elif routing_key in ROLE_CARRYING_ROUTING_KEYS:
                     demoted = self.org_repo.upsert_membership(
                         organization_id, account_id, payload.get("role"), version,
                         previous_owner_account_id=payload.get("previous_owner_account_id"),
