@@ -133,6 +133,8 @@ LOG_STREAM_MAX_PER_PROCESS = int(os.environ.get(
     'LOG_STREAM_MAX_PER_PROCESS',
     str(default_stream_cap(int(os.environ.get('GUNICORN_THREADS', '8')))),
 ))
+LOG_STREAM_MAX_GLOBAL = int(os.environ.get('LOG_STREAM_MAX_GLOBAL', '40'))
+LOG_STREAM_AUTHZ_RECHECK_SECONDS = int(os.environ.get('LOG_STREAM_AUTHZ_RECHECK_SECONDS', '30'))
 
 def _origin_only(raw: str) -> str:
     from urllib.parse import urlparse

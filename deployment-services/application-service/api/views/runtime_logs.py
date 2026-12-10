@@ -17,11 +17,13 @@ from shared.ratelimit.budget import (
     customer_call_budget,
     release_concurrency_slot,
 )
+from shared.sse.authorization import StreamAuthorization, token_expires_at
 from shared.sse.framing import SSE_CONTENT_TYPE, SSE_HEADERS
 from shared.sse.framing import event as sse_event
 from shared.sse.process_slots import STREAM_SLOTS, SlotReleasingStream
 from shared.sse.renderers import EventStreamErrorRenderer
 
+from api.services.owner_only import get_owner_authorized_app
 from api.services.runtime_logs_audit import record_access
 from api.services.runtime_logs_cursor import InvalidCursor
 from api.services.runtime_logs_service import (
@@ -46,6 +48,24 @@ runtime_logs_service = RuntimeLogsService()
 RATE_LIMIT_BUCKET = "runtime_logs"
 STREAM_CONCURRENCY_KEY_PREFIX = "log_streams"
 STREAM_CONCURRENCY_TTL_MARGIN_SECONDS = 30
+GLOBAL_STREAM_KEY = f"{STREAM_CONCURRENCY_KEY_PREFIX}:global"
+
+def _acquire_global_stream_slot() -> bool:
+    limit = settings.LOG_STREAM_MAX_GLOBAL
+    if limit <= 0:
+        return True
+    ttl = settings.LOG_STREAM_MAX_DURATION_SECONDS + STREAM_CONCURRENCY_TTL_MARGIN_SECONDS
+    try:
+        return acquire_concurrency_slot(GLOBAL_STREAM_KEY, limit=limit, ttl=ttl)
+    except HttpError:
+        return False
+
+
+def _release_stream_slots() -> None:
+    STREAM_SLOTS.release()
+    if settings.LOG_STREAM_MAX_GLOBAL > 0:
+        release_concurrency_slot(GLOBAL_STREAM_KEY)
+
 
 
 class RuntimeLogsQuerySerializer(serializers.Serializer):
@@ -201,7 +221,7 @@ def runtime_logs(request: HttpRequest, app_id):
     )
 
 
-def _stream_generator(ctx, *, container, app_id, user_id, request_id, slot_key, request_started, watermark):
+def _stream_generator(ctx, *, authorization, container, app_id, user_id, request_id, slot_key, request_started, watermark):
     tick_seconds = settings.LOG_STREAM_TICK_SECONDS
     heartbeat_seconds = settings.LOG_STREAM_HEARTBEAT_SECONDS
     max_duration = settings.LOG_STREAM_MAX_DURATION_SECONDS
@@ -213,6 +233,10 @@ def _stream_generator(ctx, *, container, app_id, user_id, request_id, slot_key, 
         while True:
             if time.monotonic() - stream_started > max_duration:
                 yield sse_event({"reason": "max_duration"}, event_type="end")
+                return
+            revoked = authorization.revoked_reason()
+            if revoked:
+                yield sse_event({"reason": revoked}, event_type="end")
                 return
 
             try:
@@ -402,6 +426,24 @@ def runtime_logs_stream(request: HttpRequest, app_id):
             headers={"Retry-After": "5"}, container=container,
         )
 
+    if not _acquire_global_stream_slot():
+        STREAM_SLOTS.release()
+        ctx.close()
+        release_concurrency_slot(slot_key)
+        logger.warning("log stream refused: the platform-wide stream cap is reached",
+                       extra={"request_id": request_id})
+        return _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            {"error": "Too many open log streams on this server, retry shortly"},
+            headers={"Retry-After": "5"}, container=container,
+        )
+
+    authorization = StreamAuthorization(
+        lambda: get_owner_authorized_app(user_id, app_id, request.user),
+        expires_at=token_expires_at(request.user),
+        interval_seconds=settings.LOG_STREAM_AUTHZ_RECHECK_SECONDS,
+    )
+
     record_access(
         request_id=request_id, user_id=user_id, app_id=app_id, infra_id=ctx.infra.id,
         compute_type=ctx.compute_type, container=container, status_code=status.HTTP_200_OK,
@@ -410,9 +452,9 @@ def runtime_logs_stream(request: HttpRequest, app_id):
 
     response = StreamingHttpResponse(
         SlotReleasingStream(_stream_generator(
-            ctx, container=container, app_id=app_id, user_id=user_id, request_id=request_id,
+            ctx, authorization=authorization, container=container, app_id=app_id, user_id=user_id, request_id=request_id,
             slot_key=slot_key, request_started=started, watermark=watermark,
-        ), STREAM_SLOTS.release),
+        ), _release_stream_slots),
         content_type=SSE_CONTENT_TYPE,
     )
     response["X-Request-Id"] = request_id

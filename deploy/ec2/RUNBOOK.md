@@ -343,6 +343,10 @@ encryption shipped.
   ordinary requests and the healthcheck; without it, 34 streams on a 32-thread pool stalled
   `/health` in a local test. More concurrent streams need more threads
   (`APPLICATION_GUNICORN_THREADS` in `/opt/launchpad/.env`) or an async worker.
+  Across all workers, `LOG_STREAM_MAX_GLOBAL` (default 40, Redis-counted) caps open streams the
+  same way. Each stream re-checks the caller's access every `LOG_STREAM_AUTHZ_RECHECK_SECONDS`
+  (30) and ends at the access token's `exp`, so a removed member's stream closes within
+  30 seconds rather than running to the 10-minute limit.
 - The AMQP consumers run only in the `*-worker` containers (`AMQP_CONSUMERS_ENABLED=false`
   on the web services). If a worker container is down, its events wait in their durable
   queues until it is back.
