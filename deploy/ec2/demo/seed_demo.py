@@ -6,8 +6,9 @@ on 127.0.0.1:8000, so it exercises exactly the routes the dashboard uses. Needs 
 
 For each cloud the deployment offers it creates one infrastructure, connects it the way the
 onboarding script does in mock mode (same callback, `mock: true`), waits for the simulated
-provisioning, then adds a database and an app and deploys the app twice (so there is history to
-roll back to). Re-running is safe: existing rows are found by name and reused.
+provisioning, then adds a database and apps and deploys each app once, storefront twice (so there
+is history to roll back to). Every build counts toward PLATFORM_BUILD_MAX_PER_USER_PER_HOUR (default
+20) for the demo owner, so the seed spends as few as it can. Re-running is safe: existing rows are found by name and reused.
 
 Input (environment): DEMO_ACCESS_TOKEN, DEMO_REFRESH_TOKEN (from seed-user.mjs),
 DEMO_ORG_NAME (default "Acme Robotics"), DEMO_PURGE=1 to delete the seeded infrastructures.
@@ -45,7 +46,7 @@ PLAN = [
              "instance_class": "db.t3.micro", "allocated_storage": 20},
         ],
         "apps": [
-            {"name": "storefront", "repo": "https://github.com/acme-robotics/storefront", "port": 3000,
+            {"name": "storefront", "repo": "https://github.com/acme-robotics/storefront", "port": 3000, "deploys": 2,
              "envs": {"NODE_ENV": "production", "PUBLIC_API_URL": "https://api.acme-robotics.example"}},
             {"name": "orders-api", "repo": "https://github.com/acme-robotics/orders-api", "port": 8080,
              "envs": {"LOG_LEVEL": "info"}},
@@ -189,14 +190,15 @@ def _aws_identity(seed):
 
 def _gcp_identity(seed):
     project = f"acme-ml-prod-{seed[:6]}"
-    return project, {"project_id": project,
+    return project, {"project_id": project, "project_number": str(int(seed[6:18], 16))[:12],
                      "service_account_email": f"launchpad-deployer@{project}.iam.gserviceaccount.com"}
 
 
 def _azure_identity(seed):
     subscription = str(uuid.UUID(seed[:32]))
     return subscription, {"tenant_id": str(uuid.UUID(seed[32:64])), "subscription_id": subscription,
-                          "client_id": str(uuid.UUID(hashlib.md5(seed.encode()).hexdigest()))}
+                          "client_id": str(uuid.UUID(hashlib.md5(seed.encode()).hexdigest())),
+                          "resource_group": f"launchpad-{seed[:12]}"}
 
 
 # Demo fixtures only: what each provider's onboarding script would report. Returns
@@ -214,10 +216,10 @@ def find_infra(c, name):
 
 
 def connect(c, infra, plan, code, identity):
-    # One callback shape for every provider (the contract's provider + identity); the identity
-    # fields are also sent at the top level, which is where the AWS callback reads account_id.
-    body = {**identity, "infra_id": infra["id"], "onboarding_token": infra["onboarding_token"],
-            "provider": plan["provider"], "identity": identity,
+    # The same body every onboarding script posts in mock mode: account_id is the binding value
+    # (the infrastructure's code) for every provider, identity the provider's own fields.
+    body = {"infra_id": infra["id"], "onboarding_token": infra["onboarding_token"],
+            "provider": plan["provider"], "account_id": code, "identity": identity,
             "policy_version": infra.get("current_policy_version"), "mock": True}
     c.call("POST", "/infrastructures/onboarding/callback", body, auth=False)
 
@@ -299,12 +301,13 @@ def ensure_app(c, infra_id, infra_name, spec):
         })
         log(f"ok    {infra_name}/{spec['name']}: app created")
     label = f"{infra_name}/{spec['name']}"
+    wanted = spec.get("deploys", 1)
     done = len(deployments_of(c, app["id"]))
-    if done < 2 and (c.call("GET", f"/applications/{app['id']}") or {}).get("status") == "FAILED":
+    if done < wanted and (c.call("GET", f"/applications/{app['id']}") or {}).get("status") == "FAILED":
         c.call("POST", f"/applications/{app['id']}/retry")   # a failed deploy from an earlier run
         log(f"ok    {label}: retried the earlier failed deploy")
         done = wait_deployment(c, app["id"], done, label)
-    while done < 2:
+    while done < wanted:
         c.call("POST", f"/applications/{app['id']}/deploy")
         log(f"ok    {label}: deploy {done + 1} queued")
         done = wait_deployment(c, app["id"], done, label)

@@ -15,6 +15,12 @@ sudo demo/seed-demo.sh                             # "seed OK"; re-run any time,
 sudo cat /root/launchpad-demo-signin.txt           # the sign-in link for the demo owner
 ```
 
+**Build budget.** Every deploy counts toward `PLATFORM_BUILD_MAX_PER_USER_PER_HOUR` (default 20)
+for the demo owner, simulated or not. A fresh seed spends about 5 builds. Do not purge and re-seed
+repeatedly in the hour before the demo, or the live *Deploy* fails with "Build rate limit exceeded".
+If you must rehearse a lot on the demo host, set a higher value in `env/application.env` and redeploy
+(and remove it when flipping back to production).
+
 Then, in the browser you will present from:
 
 1. Open the sign-in link once. It lands on the dashboard as Maya (Acme Robotics). Close the tab;
@@ -68,6 +74,7 @@ project or subscription yet."* Never claim GCP or Azure have been verified on a 
 | Signed out, or the link says sign-in failed | Re-run `sudo demo/seed-demo.sh`, open the new link | Refresh tokens rotate; each link is good for one browser session |
 | The new infrastructure stays in *Provisioning* | Switch to the seeded infrastructure for the same cloud (already Active) | `sudo ./doctor.sh`; `. ./lib.sh; $C logs infrastructure-worker` |
 | The onboarding command fails in the terminal | Show the seeded, already-connected infrastructure and explain what the script did | Check the callback URL in the command matches the site |
+| A deploy fails with "Build rate limit exceeded" | Show the seeded history and build logs; do not retry live | The demo owner used up the hourly build budget; see *Build budget* above |
 | A deploy hangs in *Building* | Show the seeded app's history and a completed build log | `. ./lib.sh; $C logs application-worker` |
 | Runtime logs do not stream | Reload the page; show a completed deployment's build log instead | Cloudflare closes idle streams after 100 s; the server heartbeat should prevent it |
 | The whole site is down | Show the landing page from a local `pnpm dev` or the recorded walkthrough | `sudo ./smoke.sh`, `sudo ./doctor.sh`; `deploy.sh <sha>` rolls back automatically on a failed release |
