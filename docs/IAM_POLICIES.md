@@ -609,9 +609,14 @@ can't reach Launchpad, the IAM update still succeeds.
 
 ## Security Considerations
 
-### Principle of Least Privilege
+### Scope of the policy
 
-The policy grants broad permissions within specific services. This is necessary because:
+This policy is not least privilege. It grants every action in the services listed above on
+every resource, and `iam:*` in particular makes the role effectively an administrator of
+the account: it can create or change any IAM entity. The trust policy (below) is the real
+boundary. Run Launchpad in a dedicated AWS account.
+
+The grants are broad because:
 - Infrastructure requirements vary per application
 - Terraform needs flexibility to create resources
 - Dynamic resource creation (IAM roles)
