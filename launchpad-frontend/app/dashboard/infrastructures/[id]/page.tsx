@@ -32,6 +32,7 @@ import { StatusBanners } from './_components/status-banners';
 import { InfraSummary } from './_components/infra-summary';
 import { ApplicationsSection } from './_components/applications-section';
 import { SettingsSheet } from './_components/settings-sheet';
+import { isCfnManaged } from './_components/settings-permissions-group';
 import { DeleteInfraDialog } from './_components/delete-infra-dialog';
 import { SetupCommandDialog } from './_components/setup-command-dialog';
 import { ExitExportDialog } from './_components/exit-export-dialog';
@@ -110,6 +111,8 @@ export default function InfrastructureDetailPage() {
         onShowSetupCommand={setup.handleShowSetupCommand}
         verifyingCfn={provisioning.verifyingCfn}
         onCfnVerify={provisioning.handleCfnVerify}
+        policyState={policyState}
+        onRefreshPermissions={() => (isCfnManaged(infra) ? setCfnRefreshOpen(true) : setRefreshPolicyOpen(true))}
       />
 
       <InfraSummary infra={infra} />
@@ -118,7 +121,7 @@ export default function InfrastructureDetailPage() {
 
       <DatabasesSection infraId={id} cloudProvider={infra.cloud_provider} computeType={infra.compute_type} environmentActive={infra.status === 'ACTIVE'} canManage={canManageDatabases} />
 
-      {canSeeCosts && <CostsPanel infraId={id} connected={infra.is_cloud_authenticated} />}
+      {canSeeCosts && <CostsPanel infraId={id} connected={infra.is_cloud_authenticated} cloudProvider={infra.cloud_provider} />}
 
       {isOwner && <ProvisioningLogsPanel infraId={id} status={infra.status} connected={infra.is_cloud_authenticated} />}
 
@@ -190,7 +193,7 @@ export default function InfrastructureDetailPage() {
 
       <InviteUserDialog open={inviteOpen} onOpenChange={setInviteOpen} infraId={id} onInvited={loadData} />
 
-      <PolicyRefreshDialog open={refreshPolicyOpen} onOpenChange={setRefreshPolicyOpen} infraId={id} />
+      <PolicyRefreshDialog open={refreshPolicyOpen} onOpenChange={setRefreshPolicyOpen} infraId={id} cloudProvider={infra.cloud_provider} />
       <CfnRefreshDialog open={cfnRefreshOpen} onOpenChange={setCfnRefreshOpen} infraId={id} />
     </div>
   );

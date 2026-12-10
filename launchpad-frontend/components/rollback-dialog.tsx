@@ -56,7 +56,7 @@ export function RollbackDialog({ open, onOpenChange, appId, deployment, onRolled
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold flex items-center gap-2">
             <History className="size-4 text-brand" /> Roll back deployment

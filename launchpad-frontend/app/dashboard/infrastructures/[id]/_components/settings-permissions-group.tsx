@@ -6,16 +6,19 @@ import { adapterFor } from '@/lib/providers';
 import { PolicyState } from '../_lib/policy-state';
 import { SettingsGroup, SettingsRow } from './settings-primitives';
 
-type AwsPermissionsGroupProps = {
+type PermissionsGroupProps = {
   infra: Infrastructure;
   policyState: PolicyState;
   onRefreshCfn: () => void;
   onRefreshPolicy: () => void;
 };
 
-export function AwsPermissionsGroup({ infra, policyState, onRefreshCfn, onRefreshPolicy }: AwsPermissionsGroupProps) {
+export function isCfnManaged(infra: Infrastructure): boolean {
+  return adapterFor(infra.cloud_provider).features.cloudFormation && isCfnOnboardingEnabled() && infra.onboarding_method === 'cloudformation';
+}
+
+export function PermissionsGroup({ infra, policyState, onRefreshCfn, onRefreshPolicy }: PermissionsGroupProps) {
   const adapter = adapterFor(infra.cloud_provider);
-  const isCfnManaged = adapter.features.cloudFormation && isCfnOnboardingEnabled() && infra.onboarding_method === 'cloudformation';
   return (
     <SettingsGroup title={`${adapter.label} permissions`}>
       <SettingsRow
@@ -26,7 +29,7 @@ export function AwsPermissionsGroup({ infra, policyState, onRefreshCfn, onRefres
           <Button
             variant={policyState.kind === 'stale' ? 'default' : 'outline'}
             size="sm"
-            onClick={() => (isCfnManaged ? onRefreshCfn() : onRefreshPolicy())}
+            onClick={() => (isCfnManaged(infra) ? onRefreshCfn() : onRefreshPolicy())}
           >
             <ShieldCheck className="size-3.5" /> Refresh
           </Button>

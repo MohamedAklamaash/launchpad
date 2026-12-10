@@ -12,7 +12,7 @@ import { adapterFor } from '@/lib/providers';
 import { PolicyState } from '../_lib/policy-state';
 import { SettingsGroup, SettingsRow } from './settings-primitives';
 import { DetailsGroup } from './settings-details-group';
-import { AwsPermissionsGroup } from './settings-aws-permissions-group';
+import { PermissionsGroup } from './settings-permissions-group';
 import { AccessGroup } from './settings-access-group';
 import { DangerZoneGroup } from './settings-danger-zone-group';
 
@@ -68,7 +68,7 @@ export function SettingsSheet({
           />
 
           {isOwner && infra.is_cloud_authenticated && features.policyRefresh && (
-            <AwsPermissionsGroup
+            <PermissionsGroup
               infra={infra}
               policyState={policyState}
               onRefreshCfn={onRefreshCfn}

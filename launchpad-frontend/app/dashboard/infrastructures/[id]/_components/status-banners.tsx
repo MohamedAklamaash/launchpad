@@ -1,10 +1,11 @@
 import { Button } from '@/components/ui/button';
-import { Terminal, CloudCog } from 'lucide-react';
+import { Terminal, CloudCog, ShieldCheck } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
 import { adapterFor } from '@/lib/providers';
 import { provisionMinutes } from '@/lib/cloud-providers';
 import { Banner, Dot } from './banner';
+import type { PolicyState } from '../_lib/policy-state';
 
 type StatusBannersProps = {
   infra: Infrastructure;
@@ -14,11 +15,27 @@ type StatusBannersProps = {
   onShowSetupCommand: () => void;
   verifyingCfn: boolean;
   onCfnVerify: () => void;
+  policyState: PolicyState;
+  onRefreshPermissions: () => void;
 };
 
-export function StatusBanners({ infra, isOwner, provisioningError, reissuingToken, onShowSetupCommand, verifyingCfn, onCfnVerify }: StatusBannersProps) {
+export function StatusBanners({ infra, isOwner, provisioningError, reissuingToken, onShowSetupCommand, verifyingCfn, onCfnVerify, policyState, onRefreshPermissions }: StatusBannersProps) {
+  const adapter = adapterFor(infra.cloud_provider);
   return (
     <>
+      {isOwner && infra.is_cloud_authenticated && adapter.features.policyRefresh && policyState.kind === 'stale' && (
+        <Banner tone="warning">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <p className="font-medium">{policyState.title}</p>
+              <p className="text-xs text-muted-foreground">{policyState.detail}</p>
+            </div>
+            <Button size="sm" onClick={onRefreshPermissions}>
+              <ShieldCheck className="size-3.5" /> Refresh {adapter.policy.noun}
+            </Button>
+          </div>
+        </Banner>
+      )}
       {infra.is_mock && (
         <Banner>
           This is a mock infrastructure for development. No real cloud resources exist, and the load balancer link goes nowhere.
