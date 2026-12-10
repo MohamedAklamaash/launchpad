@@ -2,19 +2,15 @@ import hashlib
 import logging
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
 
-from aws.alb import ALBClient
 from aws.container_config import (
     HOST_MODE_HEALTH_CHECK_PATH,
     generate_nginx_config,
     inject_routing_envs,
 )
-from aws.eks import EKSClient, assume_deploy_role, cluster_name_from_arn
+from aws.eks import cluster_name_from_arn
 from kubernetes import client as k8s
 from kubernetes.client.rest import ApiException
-from shared.k8s.client import k8s_api_client
-from shared.k8s.token import mint_eks_token
 from shared.mode import is_dev_mode
 
 from api.common.envs.application import app_config
@@ -24,11 +20,17 @@ from api.common.host_url import (
     infra_host_ready,
 )
 from api.common.naming import require_k8s_safe_slug
+from api.k8s.targets import (
+    K8S_RUNTIME_REFS,
+    ClusterTarget,
+    K8sApis,
+    K8sTargetUnavailable,
+    _find_group_alb_arn,
+)
 from api.mock import mock_k8s
 
 logger = logging.getLogger(__name__)
 
-INGRESS_CLASS_NAME = "launchpad-alb"
 NGINX_IMAGE = (
     "public.ecr.aws/nginx/nginx@sha256:"
     "8f755514b13901f9dc92627c363552ecfedc2e7e13fa36471e5bf0d4188cf21c"
@@ -46,33 +48,13 @@ MAX_FAILURE_MESSAGE_CHARS = 4000
 ORDERED_DELETE_KINDS = ("ingress", "service", "deployment", "configmap", "namespace")
 
 
-def _find_group_alb_arn(elbv2_client, dns_name: str) -> str | None:
-    target = dns_name.rstrip(".").lower()
-    marker = None
-    while True:
-        response = elbv2_client.describe_load_balancers(**({"Marker": marker} if marker else {}))
-        for lb in response.get("LoadBalancers", []):
-            if lb.get("DNSName", "").rstrip(".").lower() == target:
-                return lb.get("LoadBalancerArn")
-        marker = response.get("NextMarker")
-        if not marker:
-            return None
-
-
-@dataclass(frozen=True, slots=True)
-class K8sApis:
-    core: object
-    apps: object
-    networking: object
-
-
 def namespace_for(slug: str) -> str:
     return f"app-{slug}"
 
 
-def runtime_refs_for(slug: str) -> dict:
+def runtime_refs_for(slug: str, runtime: str = "eks") -> dict:
     return {
-        "runtime": "eks",
+        "runtime": runtime,
         "namespace": namespace_for(slug),
         "configmap": f"{slug}-nginx",
         "deployment": slug,
@@ -83,7 +65,8 @@ def runtime_refs_for(slug: str) -> dict:
 
 
 @contextmanager
-def k8s_apis(session, infrastructure, cluster_name: str, config=None):
+def connect_target(target: ClusterTarget, config=None):
+    infrastructure = target.infrastructure
     dev_mode = is_dev_mode(app_config.mode)
     is_mock = bool(getattr(infrastructure, "is_mock", False))
     if is_mock and not dev_mode:
@@ -91,34 +74,25 @@ def k8s_apis(session, infrastructure, cluster_name: str, config=None):
     if dev_mode and not is_mock:
         raise ValueError("Refusing mock Kubernetes access against a real infrastructure")
 
-    cluster = EKSClient(session, config=config).describe_cluster(cluster_name)
+    prepared = target.prepare(config)
     if is_mock:
         yield mock_k8s.get_mock_apis(str(infrastructure.id))
         return
 
-    region = session.region_name
-    deploy_session = assume_deploy_role(session, infrastructure.code, cluster_name, region, config=config)
+    with target.connect(prepared, config) as apis:
+        yield apis
 
-    def mint():
-        return mint_eks_token(deploy_session, cluster_name, region)
 
-    with k8s_api_client(
-        infrastructure,
-        app_config.mode,
-        endpoint=cluster["endpoint"],
-        ca_data=cluster["ca_data"],
-        token=mint(),
-        token_provider=mint,
-    ) as api:
-        yield K8sApis(
-            core=k8s.CoreV1Api(api),
-            apps=k8s.AppsV1Api(api),
-            networking=k8s.NetworkingV1Api(api),
-        )
+@contextmanager
+def k8s_apis(session, infrastructure, cluster_name: str, config=None, environment=None):
+    target = ClusterTarget.for_infrastructure(session, infrastructure, environment, cluster_name=cluster_name)
+    with connect_target(target, config) as apis:
+        yield apis
 
 
 def delete_runtime_resources(session, infrastructure, environment, refs: dict):
-    with k8s_apis(session, infrastructure, cluster_name_from_arn(environment.cluster_arn)) as apis:
+    target = ClusterTarget.for_infrastructure(session, infrastructure, environment)
+    with connect_target(target) as apis:
         host_ingress_name = refs.get("host_ingress")
         if host_ingress_name:
             delete_object(apis, {"kind": "ingress", "namespace": refs.get("namespace"), "name": host_ingress_name})
@@ -167,7 +141,7 @@ class RolloutFailed(Exception):
     pass
 
 
-class EKSDeployer:
+class K8sDeployer:
     def __init__(self, session, application, environment):
         self.session = session
         self.application = application
@@ -175,7 +149,10 @@ class EKSDeployer:
         self.environment = environment
         self.slug = require_k8s_safe_slug(application.name)
         self.namespace = namespace_for(self.slug)
-        self.cluster_name = cluster_name_from_arn(environment.cluster_arn)
+        self.target = ClusterTarget.for_infrastructure(
+            session, self.infrastructure, environment, slug_for_logs=self.slug,
+        )
+        self.cluster_name = self.target.cluster_name
         self.host_mode, self.app_hostname, self.host_reason = self._resolve_host_routing()
 
     def _resolve_host_routing(self) -> tuple:
@@ -195,40 +172,10 @@ class EKSDeployer:
         return True, hostname, None
 
     def _verify_eks_https_listener(self) -> tuple:
-        if not self.environment.alb_dns:
-            return False, "eks_alb_not_discovered"
-        try:
-            elbv2 = self.session.client("elbv2")
-            lb_arn = _find_group_alb_arn(elbv2, self.environment.alb_dns)
-            if lb_arn is None:
-                return False, "eks_alb_live_check_failed"
-
-            alb = ALBClient(self.session)
-            https_listener_arn = alb.get_listener_arn(lb_arn, port=443)
-            if not https_listener_arn:
-                return False, "eks_https_listener_not_applied"
-        except Exception:
-            logger.warning(
-                "EKS host-mode live check failed for %s (deploying in path mode)",
-                self.slug, exc_info=True,
-            )
-            return False, "eks_alb_live_check_failed"
-        return True, None
+        return self.target.verify_host_listener()
 
     def _alb_subnet_cidrs(self) -> list:
-        try:
-            ec2 = self.session.client("ec2")
-            response = ec2.describe_subnets(Filters=[
-                {"Name": "vpc-id", "Values": [self.environment.vpc_id]},
-                {"Name": "tag:Type", "Values": ["public"]},
-            ])
-        except Exception:
-            logger.exception(
-                "Could not resolve public subnets for vpc %s; the ingress policy for %s will "
-                "not admit the load balancer", self.environment.vpc_id, self.slug,
-            )
-            return []
-        return [s["CidrBlock"] for s in response.get("Subnets", []) if s.get("CidrBlock")]
+        return self.target.admitted_cidrs()
 
     def deploy(self, image_uri: str, created_resources: list) -> dict:
         if self.host_mode:
@@ -240,7 +187,7 @@ class EKSDeployer:
                 )
                 self.host_mode, self.app_hostname, self.host_reason = False, None, live_reason
 
-        refs = runtime_refs_for(self.slug)
+        refs = runtime_refs_for(self.slug, self.target.runtime_ref)
         self.application.runtime_refs = refs
         self.application.save(update_fields=["runtime_refs"])
         with self._apis() as apis:
@@ -254,6 +201,11 @@ class EKSDeployer:
             elif self.application.host_route_applied:
                 delete_object(apis, {"kind": "ingress", "namespace": self.namespace, "name": f"{self.slug}-host"})
             self._wait_for_rollout(apis)
+            public_address = self.target.public_address(apis, self.namespace, self.slug)
+            if public_address:
+                refs["public_address"] = public_address
+                self.application.runtime_refs = refs
+                self.application.save(update_fields=["runtime_refs"])
         if self.application.host_route_applied != self.host_mode:
             self.application.host_route_applied = self.host_mode
             self.application.save(update_fields=["host_route_applied"])
@@ -352,6 +304,12 @@ class EKSDeployer:
                                 *(
                                     k8s.V1NetworkPolicyPeer(ip_block=k8s.V1IPBlock(cidr=cidr))
                                     for cidr in self._alb_subnet_cidrs()
+                                ),
+                                *(
+                                    k8s.V1NetworkPolicyPeer(namespace_selector=k8s.V1LabelSelector(
+                                        match_labels={"kubernetes.io/metadata.name": namespace}
+                                    ))
+                                    for namespace in self.target.admitted_namespaces()
                                 ),
                             ],
                             ports=[k8s.V1NetworkPolicyPort(port=NGINX_PORT, protocol="TCP")],
@@ -530,22 +488,16 @@ class EKSDeployer:
             )
         )
         paths = [
-            k8s.V1HTTPIngressPath(path=path, path_type="ImplementationSpecific", backend=backend)
-            for path in (f"/{self.slug}", f"/{self.slug}/*")
+            k8s.V1HTTPIngressPath(path=path, path_type=path_type, backend=backend)
+            for path, path_type in self.target.ingress_paths(self.slug)
         ]
         return k8s.V1Ingress(
             metadata=k8s.V1ObjectMeta(
                 name=self.slug,
-                annotations={
-                    "alb.ingress.kubernetes.io/listen-ports": '[{"HTTP": 80}]',
-                    "alb.ingress.kubernetes.io/healthcheck-path": (
-                        HOST_MODE_HEALTH_CHECK_PATH if self.host_mode else "/"
-                    ),
-                    "alb.ingress.kubernetes.io/success-codes": "200-499",
-                },
+                annotations=self.target.path_annotations(self._health_path()),
             ),
             spec=k8s.V1IngressSpec(
-                ingress_class_name=INGRESS_CLASS_NAME,
+                ingress_class_name=self.target.ingress_class_name,
                 rules=[k8s.V1IngressRule(http=k8s.V1HTTPIngressRuleValue(paths=paths))],
             ),
         )
@@ -559,16 +511,10 @@ class EKSDeployer:
         return k8s.V1Ingress(
             metadata=k8s.V1ObjectMeta(
                 name=f"{self.slug}-host",
-                annotations={
-                    "alb.ingress.kubernetes.io/listen-ports": '[{"HTTPS": 443}]',
-                    "alb.ingress.kubernetes.io/healthcheck-path": (
-                        HOST_MODE_HEALTH_CHECK_PATH if self.host_mode else "/"
-                    ),
-                    "alb.ingress.kubernetes.io/success-codes": "200-499",
-                },
+                annotations=self.target.host_annotations(self._health_path()),
             ),
             spec=k8s.V1IngressSpec(
-                ingress_class_name=INGRESS_CLASS_NAME,
+                ingress_class_name=self.target.ingress_class_name,
                 rules=[k8s.V1IngressRule(
                     host=self.app_hostname,
                     http=k8s.V1HTTPIngressRuleValue(paths=[
@@ -578,8 +524,11 @@ class EKSDeployer:
             ),
         )
 
+    def _health_path(self) -> str:
+        return HOST_MODE_HEALTH_CHECK_PATH if self.host_mode else "/"
+
     def _apis(self):
-        return k8s_apis(self.session, self.infrastructure, self.cluster_name)
+        return connect_target(self.target)
 
     def _wait_for_rollout(self, apis):
         deadline = time.monotonic() + ROLLOUT_TIMEOUT_SECONDS
@@ -623,3 +572,12 @@ def _describe_container_state(state) -> str:
     if state.terminated:
         return f"terminated {state.terminated.reason} (exit {state.terminated.exit_code})"
     return ""
+
+
+EKSDeployer = K8sDeployer
+
+__all__ = [
+    "K8S_RUNTIME_REFS", "ClusterTarget", "EKSDeployer", "K8sApis", "K8sDeployer", "K8sTargetUnavailable",
+    "_find_group_alb_arn", "cluster_name_from_arn", "connect_target", "delete_runtime_resources",
+    "k8s_apis", "namespace_for", "runtime_refs_for",
+]

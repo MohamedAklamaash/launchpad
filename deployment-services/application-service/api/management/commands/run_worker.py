@@ -215,7 +215,8 @@ class Command(BaseCommand):
                 infra = Infrastructure.objects.get(id=job['infrastructure_id'])
                 session = create_boto3_session(infra)
                 cleanup = ApplicationCleanupService()
-                if job.get('runtime') == 'eks':
+                from api.k8s.deployer import K8S_RUNTIME_REFS
+                if job.get('runtime') in K8S_RUNTIME_REFS:
                     from api.k8s.deployer import delete_runtime_resources
                     delete_runtime_resources(session, infra, infra.environments.first(), job.get('refs') or {})
                     logger.info(f"Cleaned up Kubernetes resources for deleted app {app_id}")

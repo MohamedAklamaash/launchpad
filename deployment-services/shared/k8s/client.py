@@ -71,3 +71,16 @@ def k8s_api_client(infrastructure, mode, *, endpoint: str, ca_data: str, token: 
             api_client.close()
     finally:
         os.unlink(ca_path)
+
+
+@contextmanager
+def kubeconfig_api_client(infrastructure, mode, *, config_file: str, context: str | None = None):
+    from kubernetes import config as kubernetes_config
+
+    _enforce_mock_real_gate(infrastructure, mode)
+    install_redaction_filter()
+    api_client = kubernetes_config.new_client_from_config(config_file=config_file, context=context)
+    try:
+        yield api_client
+    finally:
+        api_client.close()

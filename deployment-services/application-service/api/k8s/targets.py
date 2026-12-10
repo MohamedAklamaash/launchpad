@@ -1,0 +1,295 @@
+"""Kubernetes cluster targets: the only place the deploy path knows which cloud a cluster is in.
+
+A target is data (cluster_targets.json, keyed by compute type) plus one access adapter that
+knows how to reach the cluster's API server. The deployer asks its target for the ingress
+class, annotations and path patterns, how to connect, which CIDRs the app's NetworkPolicy
+admits, whether host mode is live, and where the public address comes from.
+"""
+import json
+import logging
+import os
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from aws.alb import ALBClient
+from aws.eks import EKSClient, assume_deploy_role, cluster_name_from_arn
+from kubernetes import client as k8s
+from shared.k8s.client import k8s_api_client, kubeconfig_api_client
+from shared.k8s.token import mint_eks_token
+from shared.mode import is_production_deploy
+
+from api.common.envs.application import app_config
+
+logger = logging.getLogger("api.k8s.deployer")
+
+TARGETS = {
+    key: value
+    for key, value in json.loads((Path(__file__).resolve().parent / "cluster_targets.json").read_text()).items()
+    if not key.startswith("_")
+}
+TARGET_OVERRIDE_ENV = "LAUNCHPAD_K8S_TARGET"
+KUBECONFIG_ENV = "LAUNCHPAD_K8S_KUBECONFIG"
+KUBECONFIG_CONTEXT_ENV = "LAUNCHPAD_K8S_CONTEXT"
+K8S_RUNTIME_REFS = frozenset(spec["runtime_ref"] for spec in TARGETS.values())
+
+
+class K8sTargetUnavailable(Exception):
+    code = "k8s_target_unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class K8sApis:
+    core: object
+    apps: object
+    networking: object
+
+
+def _apis_from(api_client) -> K8sApis:
+    return K8sApis(
+        core=k8s.CoreV1Api(api_client),
+        apps=k8s.AppsV1Api(api_client),
+        networking=k8s.NetworkingV1Api(api_client),
+    )
+
+
+def target_id_for(infrastructure) -> str:
+    override = os.environ.get(TARGET_OVERRIDE_ENV, "").strip()
+    if override:
+        if is_production_deploy():
+            raise K8sTargetUnavailable(f"{TARGET_OVERRIDE_ENV} is a test-only override and is refused in production.")
+        if override not in TARGETS:
+            raise K8sTargetUnavailable(f"{TARGET_OVERRIDE_ENV}={override!r} is not a known Kubernetes target.")
+        return override
+    compute_type = getattr(infrastructure, "compute_type", None)
+    if compute_type not in TARGETS:
+        raise K8sTargetUnavailable(f"No Kubernetes target for compute type {compute_type!r}.")
+    return compute_type
+
+
+def _find_group_alb_arn(elbv2_client, dns_name: str) -> str | None:
+    target = dns_name.rstrip(".").lower()
+    marker = None
+    while True:
+        response = elbv2_client.describe_load_balancers(**({"Marker": marker} if marker else {}))
+        for lb in response.get("LoadBalancers", []):
+            if lb.get("DNSName", "").rstrip(".").lower() == target:
+                return lb.get("LoadBalancerArn")
+        marker = response.get("NextMarker")
+        if not marker:
+            return None
+
+
+class EksAccess:
+    def __init__(self, target):
+        self.target = target
+
+    def cluster_name(self, environment) -> str:
+        return cluster_name_from_arn(environment.cluster_arn)
+
+    def prepare(self, config):
+        return EKSClient(self.target.session, config=config).describe_cluster(self.target.cluster_name)
+
+    @contextmanager
+    def connect(self, prepared, config):
+        session, cluster_name = self.target.session, self.target.cluster_name
+        region = session.region_name
+        deploy_session = assume_deploy_role(session, self.target.infrastructure.code, cluster_name, region, config=config)
+
+        def mint():
+            return mint_eks_token(deploy_session, cluster_name, region)
+
+        with k8s_api_client(
+            self.target.infrastructure,
+            app_config.mode,
+            endpoint=prepared["endpoint"],
+            ca_data=prepared["ca_data"],
+            token=mint(),
+            token_provider=mint,
+        ) as api:
+            yield api
+
+
+class KubeconfigAccess:
+    def __init__(self, target):
+        self.target = target
+
+    def cluster_name(self, environment) -> str | None:
+        return None
+
+    def prepare(self, config):
+        return None
+
+    @contextmanager
+    def connect(self, prepared, config):
+        path = os.environ.get(KUBECONFIG_ENV, "").strip()
+        if not path:
+            raise K8sTargetUnavailable(f"The kubeconfig target needs {KUBECONFIG_ENV} (path to a kubeconfig file).")
+        context = os.environ.get(KUBECONFIG_CONTEXT_ENV, "").strip() or None
+        with kubeconfig_api_client(self.target.infrastructure, app_config.mode, config_file=path, context=context) as api:
+            yield api
+
+
+class PreviewAccess:
+    label = "Kubernetes"
+
+    def __init__(self, target):
+        self.target = target
+
+    def cluster_name(self, environment) -> str | None:
+        arn = getattr(environment, "cluster_arn", None) if environment is not None else None
+        return arn.rsplit("/", 1)[-1] if arn else None
+
+    def prepare(self, config):
+        return None
+
+    @contextmanager
+    def connect(self, prepared, config):
+        raise K8sTargetUnavailable(
+            f"{self.label} cluster access is in Preview and not available yet. The exact calls it will make "
+            f"are documented in api/k8s/cluster_targets.json ({self.target.id}.real_access)."
+        )
+        yield
+
+
+class GkeAccess(PreviewAccess):
+    label = "GKE"
+
+
+class AksAccess(PreviewAccess):
+    label = "AKS"
+
+
+ACCESS = {"eks": EksAccess, "kubeconfig": KubeconfigAccess, "gke": GkeAccess, "aks": AksAccess}
+
+
+def _aws_public_subnet_cidrs(target) -> list:
+    environment = target.environment
+    try:
+        ec2 = target.session.client("ec2")
+        response = ec2.describe_subnets(Filters=[
+            {"Name": "vpc-id", "Values": [environment.vpc_id]},
+            {"Name": "tag:Type", "Values": ["public"]},
+        ])
+    except Exception:
+        logger.exception(
+            "Could not resolve public subnets for vpc %s; the ingress policy for %s will "
+            "not admit the load balancer", environment.vpc_id, target.slug_for_logs,
+        )
+        return []
+    return [s["CidrBlock"] for s in response.get("Subnets", []) if s.get("CidrBlock")]
+
+
+def _aws_alb_https_listener(target) -> tuple:
+    environment = target.environment
+    if not environment.alb_dns:
+        return False, "eks_alb_not_discovered"
+    try:
+        elbv2 = target.session.client("elbv2")
+        lb_arn = _find_group_alb_arn(elbv2, environment.alb_dns)
+        if lb_arn is None:
+            return False, "eks_alb_live_check_failed"
+
+        alb = ALBClient(target.session)
+        https_listener_arn = alb.get_listener_arn(lb_arn, port=443)
+        if not https_listener_arn:
+            return False, "eks_https_listener_not_applied"
+    except Exception:
+        logger.warning(
+            "EKS host-mode live check failed for %s (deploying in path mode)",
+            target.slug_for_logs, exc_info=True,
+        )
+        return False, "eks_alb_live_check_failed"
+    return True, None
+
+
+ADDRESS_POLL_INTERVAL_SECONDS = 2
+
+
+def _address_from_ingress_status(target, apis, namespace: str, ingress_name: str) -> str | None:
+    deadline = time.monotonic() + target.spec.get("public_address_wait_seconds", 0)
+    while True:
+        ingress = apis.networking.read_namespaced_ingress(ingress_name, namespace)
+        entries = (ingress.status and ingress.status.load_balancer and ingress.status.load_balancer.ingress) or []
+        for entry in entries:
+            if entry.hostname or entry.ip:
+                return entry.hostname or entry.ip
+        if time.monotonic() >= deadline:
+            logger.warning("Ingress %s/%s has no public address yet; deploy continues without one",
+                           namespace, ingress_name)
+            return None
+        time.sleep(ADDRESS_POLL_INTERVAL_SECONDS)
+
+
+CIDR_SOURCES = {
+    "aws_public_subnets": _aws_public_subnet_cidrs,
+    "static": lambda target: list(target.spec.get("static_admitted_cidrs", [])),
+    "none": lambda target: [],
+}
+HOST_MODE_CHECKS = {
+    "aws_alb_https_listener": _aws_alb_https_listener,
+    "none": lambda target: (False, "host_mode_unsupported_for_target"),
+}
+PUBLIC_ADDRESS_SOURCES = {
+    "environment_alb_dns": None,
+    "ingress_status": _address_from_ingress_status,
+}
+
+
+class ClusterTarget:
+    def __init__(self, target_id: str, session, infrastructure, environment, *, cluster_name: str | None = None,
+                 slug_for_logs: str | None = None):
+        self.id = target_id
+        self.spec = TARGETS[target_id]
+        self.session = session
+        self.infrastructure = infrastructure
+        self.environment = environment
+        self.slug_for_logs = slug_for_logs
+        self.access = ACCESS[self.spec["access"]](self)
+        self.cluster_name = cluster_name if cluster_name is not None else self.access.cluster_name(environment)
+
+    @classmethod
+    def for_infrastructure(cls, session, infrastructure, environment, **kwargs) -> "ClusterTarget":
+        return cls(target_id_for(infrastructure), session, infrastructure, environment, **kwargs)
+
+    @property
+    def runtime_ref(self) -> str:
+        return self.spec["runtime_ref"]
+
+    @property
+    def ingress_class_name(self) -> str:
+        return self.spec["ingress"]["class_name"]
+
+    def ingress_paths(self, slug: str) -> list[tuple[str, str]]:
+        return [(p["path"].replace("{slug}", slug), p["path_type"]) for p in self.spec["ingress"]["paths"]]
+
+    def _annotations(self, key: str, health_path: str) -> dict:
+        return {k: v.replace("{health_path}", health_path) for k, v in self.spec["ingress"][key].items()}
+
+    def path_annotations(self, health_path: str) -> dict:
+        return self._annotations("path_annotations", health_path)
+
+    def host_annotations(self, health_path: str) -> dict:
+        return self._annotations("host_annotations", health_path)
+
+    def admitted_cidrs(self) -> list:
+        return CIDR_SOURCES[self.spec["admitted_cidrs"]](self)
+
+    def admitted_namespaces(self) -> list:
+        return list(self.spec.get("admitted_namespaces", []))
+
+    def verify_host_listener(self) -> tuple:
+        return HOST_MODE_CHECKS[self.spec["host_mode_check"]](self)
+
+    def public_address(self, apis, namespace: str, ingress_name: str) -> str | None:
+        source = PUBLIC_ADDRESS_SOURCES[self.spec["public_address"]]
+        return source(self, apis, namespace, ingress_name) if source else None
+
+    def prepare(self, config=None):
+        return self.access.prepare(config)
+
+    @contextmanager
+    def connect(self, prepared, config=None):
+        with self.access.connect(prepared, config) as api_client:
+            yield _apis_from(api_client)
