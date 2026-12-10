@@ -85,6 +85,8 @@ export interface ProviderAdapter {
   identityFields: { key: keyof ProviderIdentity; label: string }[];
   disconnect: ProviderDisconnect;
   connectedHint: string;
+  /** Replaces the wizard's generic "what happens next" copy when the provider is not a cloud account. */
+  nextSteps?: string[];
   guideUrl: string;
   revokeUrl: string;
   shortLabel: string;

@@ -206,6 +206,7 @@ export default function NewInfrastructurePage() {
           code={formData.code}
           computeType={formData.compute_type}
           regionLabel={formData.region ? selectedRegionLabel : ''}
+          hasRegion={hasRegions}
           maxCpu={formData.max_cpu}
           maxMemory={formData.max_memory}
         />

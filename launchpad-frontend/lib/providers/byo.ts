@@ -77,6 +77,10 @@ export const byo: ProviderAdapter = {
   guideUrl: GUIDE,
   revokeUrl: `${GUIDE}#undo`,
   connectedHint: 'Launchpad is checking it can reach your API server with the new token. The infrastructure page shows the result.',
+  nextSteps: [
+    'You run one script where kubectl reaches your cluster. It creates a namespace and a ServiceAccount limited to it, then Launchpad checks the connection on its own.',
+    'Your apps run in that namespace on capacity you already have, behind your ingress controller. Nothing else in the cluster changes.',
+  ],
   shortLabel: 'K8s',
   mark: { fill: '#326ce5', ink: '#ffffff' },
   compute: {
