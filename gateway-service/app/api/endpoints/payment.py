@@ -29,34 +29,25 @@ class ProcessPaymentResponse(BaseModel):
 @router.post("/checkout", summary="Create a Stripe Checkout Session",
              response_model=CheckoutResponse)
 async def payment_checkout(body: CheckoutBody, request: Request):
-    """Returns a Stripe-hosted checkout URL. Redirect the user to `checkout_url` to complete payment."""
     return await proxy_request(f"{settings.PAYMENT_SERVICE_URL}/api/v1/payments/checkout/", request)
 
 
 @router.post("/process", summary="Process a direct Stripe payment",
              response_model=ProcessPaymentResponse)
 async def payment_process(body: ProcessPaymentBody, request: Request):
-    """Charges a saved payment method directly without a hosted checkout page."""
     return await proxy_request(f"{settings.PAYMENT_SERVICE_URL}/api/v1/payments/process-payment/", request)
 
 
 @router.post("/webhook", summary="Stripe webhook receiver", status_code=200)
 async def payment_webhook(request: Request):
-    """
-    Called by Stripe. Must include the `Stripe-Signature` header.
-    """
     return await proxy_request(f"{settings.PAYMENT_SERVICE_URL}/api/v1/payments/webhook/", request)
 
 
 @router.get("/success", summary="Payment success redirect", status_code=302)
 async def payment_success(session_id: str | None = None, *, request: Request):
-    """
-    Query param `session_id` (optional) — Stripe Checkout Session ID.
-    """
     return await proxy_request(f"{settings.PAYMENT_SERVICE_URL}/api/v1/payments/success/", request)
 
 
 @router.get("/cancel", summary="Payment cancel redirect", status_code=302)
 async def payment_cancel(request: Request):
-    """Redirects to the frontend cancel page when user abandons Stripe checkout."""
     return await proxy_request(f"{settings.PAYMENT_SERVICE_URL}/api/v1/payments/cancel/", request)

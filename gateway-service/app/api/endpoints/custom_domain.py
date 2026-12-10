@@ -44,9 +44,6 @@ async def custom_domain_list(infra_id: UUID, request: Request):
     "/", summary="Claim a custom domain", response_model=CustomDomainResponse, status_code=201,
 )
 async def custom_domain_claim(infra_id: UUID, body: CustomDomainClaimBody, request: Request):
-    """Owner only. Returns the DNS records to publish in the customer's own DNS: an
-    ownership TXT (shown once — save it now), the ACM validation CNAME, and a CNAME to the
-    platform edge. Refused for EKS infrastructures (host mode is not yet enabled there)."""
     return await proxy_request(
         f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/custom-domains/", request,
     )
@@ -57,8 +54,6 @@ async def custom_domain_claim(infra_id: UUID, body: CustomDomainClaimBody, reque
     response_model=CustomDomainResponse,
 )
 async def custom_domain_verify(infra_id: UUID, domain_id: UUID, request: Request):
-    """Owner only. A 409 here means the ALB's SNI certificate cap is reached or another
-    account just validated the same hostname first."""
     return await proxy_request(
         f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/custom-domains/{domain_id}/verify/",
         request,
@@ -69,8 +64,6 @@ async def custom_domain_verify(infra_id: UUID, domain_id: UUID, request: Request
     "/{domain_id}", summary="Delete (or cancel) a custom domain", response_model=CustomDomainResponse,
 )
 async def custom_domain_delete(infra_id: UUID, domain_id: UUID, request: Request):
-    """Owner only. A PENDING claim is removed outright; a VALIDATED domain is detached
-    from the ALB, has its certificate deleted, and is marked DISABLED."""
     return await proxy_request(
         f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/custom-domains/{domain_id}/", request,
     )

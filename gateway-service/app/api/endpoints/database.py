@@ -51,8 +51,6 @@ async def database_list(infra_id: UUID, request: Request):
     "/", summary="Create a managed database", response_model=DatabaseResponse, status_code=202,
 )
 async def database_create(infra_id: UUID, body: DatabaseCreateBody, request: Request):
-    """Requires the environment to be ACTIVE. Returns 422 with a refresh-script hint if
-    Launchpad's IAM role in the customer account hasn't picked up the required permissions."""
     return await proxy_request(
         f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/databases/", request,
     )
@@ -69,7 +67,6 @@ async def database_get(infra_id: UUID, database_id: UUID, request: Request):
     "/{database_id}", summary="Delete a database", response_model=DatabaseResponse, status_code=202,
 )
 async def database_delete(infra_id: UUID, database_id: UUID, body: DatabaseDeleteBody, request: Request):
-    """Takes a final snapshot before the underlying resource is destroyed. Works from ERROR."""
     return await proxy_request(
         f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/databases/{database_id}/", request,
     )

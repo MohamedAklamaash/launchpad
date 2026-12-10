@@ -17,8 +17,6 @@ _pool = redis.ConnectionPool.from_url(
 
 
 def _client_ip(request: Request) -> str:
-    # Behind N trusted proxies, the immediate peer is the proxy, not the user — read the client
-    # from X-Forwarded-For (each hop appends the IP it received from) so users don't share a bucket.
     hops = settings.RATE_LIMIT_TRUSTED_PROXY_HOPS
     if hops > 0:
         parts = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
@@ -50,7 +48,7 @@ class RateLimiter:
 
         except HTTPException:
             raise
-        except Exception as e:  # fail-open: a rate-limiter bug must never break the gateway
+        except Exception as e:
             logger.error(f"Rate limiting error: {e}")
 
     async def close(self):

@@ -14,8 +14,6 @@ invitation_router = APIRouter(prefix="/invitations", tags=["Organizations"])
 
 
 class RequestedRole(str, Enum):
-    """`owner` is accepted so auth-service sees the attempt after proving the caller is a
-    manager; it always answers 409 and writes nothing."""
     owner = "owner"
     admin = "admin"
     developer = "developer"
