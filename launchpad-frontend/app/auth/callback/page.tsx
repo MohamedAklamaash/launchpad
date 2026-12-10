@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { LogoMark } from '@/components/logo-mark';
+import { AuthShell, AuthSpinner } from '@/app/login/_components/auth-shell';
 import { useAuthStore } from '@/lib/store/auth';
 import { authApi } from '@/lib/api/auth';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
@@ -53,16 +53,15 @@ function AuthCallbackInner() {
   }, [searchParams, router, setAuth]);
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
-      <div role="status" className="reveal flex flex-col items-center gap-4 text-center">
-        <LogoMark size={28} />
-        <div className="size-5 animate-spin rounded-full border-2 border-border border-t-brand" />
-        <div className="space-y-1">
-          <h1 className="text-sm font-medium text-foreground">Signing you in</h1>
+    <AuthShell>
+      <div role="status" className="space-y-4">
+        <AuthSpinner />
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-semibold text-foreground">Signing you in</h1>
           <p className="text-sm text-muted-foreground">This takes a moment.</p>
         </div>
       </div>
-    </div>
+    </AuthShell>
   );
 }
 
