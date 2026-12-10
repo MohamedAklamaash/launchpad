@@ -34,9 +34,9 @@ and does not do with that data.
 
 ## Who can see it
 
-- **Owner only.** The infrastructure's owner — not an invited admin, even one who created
-  the application. This is stricter than most of the dashboard, because this is the one
-  place Launchpad reads your application's own output rather than metadata about it.
+- **Owner, admin and developer** of the organization (viewers cannot). This is the
+  `logs_metrics` capability in `deployment-services/shared/authz/org_matrix.py`. With
+  `ORGS_ENABLED=false` it falls back to the infrastructure's owner only.
 
 ## What Launchpad keeps a record of
 

@@ -247,3 +247,137 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+  Public pages motion. Rules: transform/opacity/filter/clip-path only; every animated
+  element is fully visible without the animation (no-JS, no support, reduced motion).
+*/
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.landing) { scroll-behavior: smooth; }
+}
+
+.rise { animation: rise 300ms var(--ease-out-expo) both; }
+@keyframes rise {
+  from { transform: translateY(8px); }
+  to { transform: none; }
+}
+
+/* Typed reveal of the onboarding command: the text is in the DOM from the start; each
+   line is uncovered once. Hovering or focusing the block skips it. */
+.type-line {
+  display: inline-block;
+  max-width: 100%;
+  width: max-content;
+  animation: type-line 480ms steps(24, end) backwards;
+  animation-delay: calc(250ms + var(--i, 0) * 120ms);
+}
+.type-skip:hover .type-line,
+.type-skip:focus-within .type-line { animation: none; }
+@keyframes type-line {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+.hero-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 40rem;
+  height: 40rem;
+  margin: -20rem 0 0 -20rem;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, var(--brand-soft), transparent);
+  transform: translate3d(var(--gx, 70vw), var(--gy, 12rem), 0);
+  opacity: 0;
+  transition: opacity 700ms var(--ease-out-expo), transform 450ms var(--ease-out-expo);
+  pointer-events: none;
+}
+.hero-glow[data-active] { opacity: 1; }
+
+.chip { transition: transform var(--duration-base) var(--ease-out-expo); }
+.chip:hover { transform: translateY(-1px); }
+
+.arch-overlay { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  details.smooth::details-content {
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: content-visibility 220ms allow-discrete, opacity 220ms var(--ease-out-expo), transform 220ms var(--ease-out-expo);
+  }
+  details.smooth[open]::details-content {
+    opacity: 1;
+    transform: none;
+  }
+
+  @supports (animation-timeline: view()) {
+    .sd {
+      animation: sd-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 220px;
+    }
+    .sd-stagger > * {
+      animation: sd-rise linear both;
+      animation-timeline: view();
+      animation-range: entry calc(var(--i, 0) * 40px) entry calc(200px + var(--i, 0) * 40px);
+    }
+
+    .arch { view-timeline: --arch block; }
+    .arch-draw-x,
+    .arch-draw-y {
+      transform-box: fill-box;
+      animation: draw linear both;
+      animation-timeline: --arch;
+      animation-range: entry 70% cover 40%;
+    }
+    .arch-draw-x { transform-origin: 0 50%; --from: scaleX(0); }
+    .arch-draw-y { transform-origin: 50% 0; --from: scaleY(0); }
+    .arch-label {
+      animation: fade linear both;
+      animation-timeline: --arch;
+      animation-range: cover 30% cover 42%;
+    }
+    .arch-pulse {
+      animation: pulse linear both;
+      animation-timeline: --arch;
+      animation-range: cover 38% cover 52%;
+    }
+    .arch-boundary {
+      animation: boundary linear both;
+      animation-timeline: --arch;
+      animation-range: entry 80% cover 50%;
+    }
+  }
+}
+
+@keyframes sd-rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes draw {
+  from { transform: var(--from); }
+  to { transform: none; }
+}
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pulse {
+  0% { opacity: 0; }
+  40% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+@keyframes boundary {
+  0% { opacity: 0; }
+  50% { opacity: 1; }
+  100% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise, .type-line, .reveal { animation: none; }
+  .hero-glow { display: none; }
+  .arch-overlay.arch-boundary { opacity: 0.45; }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
+}

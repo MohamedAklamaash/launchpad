@@ -3,10 +3,12 @@
 ## Overview
 
 Launchpad deploys your applications into **your own AWS account**. You keep full
-control and ownership of your infrastructure and data — Launchpad never holds
-long-lived credentials to your account; it assumes a role you create, scoped by a
-per-infrastructure secret, and the temporary session credentials expire after at most
-2 hours. They are held only in worker memory, never stored.
+control and ownership of your infrastructure and data. Your account never issues
+Launchpad a long-lived key: Launchpad assumes a role you create, with an ExternalId equal
+to your infrastructure id, and the temporary session credentials expire after at most
+2 hours. They are held only in worker memory, never stored. The principal that assumes the
+role is a Launchpad platform IAM user in Launchpad's own AWS account, and that user does
+have long-lived access keys.
 
 Onboarding is **mostly automated**: you create an infrastructure in the dashboard,
 copy the one-time setup command it generates, run it in a shell with AWS access to
@@ -125,7 +127,9 @@ What the script does:
    **only** when presenting your infrastructure's `ExternalId` (a confused-deputy
    guard — see [IAM_POLICIES.md](./IAM_POLICIES.md)).
 2. Attaches **`LaunchpadDeploymentPolicy`** (the permissions Launchpad needs — VPC,
-   ECS, ECR, ELB, CloudWatch Logs, S3, DynamoDB, CodeBuild, IAM, KMS). With
+   ECS, ECR, ELB, CloudWatch Logs, S3, DynamoDB, RDS, ElastiCache, Secrets Manager, IAM,
+   KMS, plus narrower ACM, Cost Explorer, CloudWatch metrics, CloudFormation and
+   CodeBuild-cleanup grants). With
    `LAUNCHPAD_COMPUTE_TYPE=eks` it also adds EKS statements scoped to the `infra-*`
    clusters Launchpad creates, plus an explicit `Deny` covering everything else. Note
    the policy also grants `iam:*`, so this scoping is a strong default rather than a
@@ -199,7 +203,8 @@ See [DEPLOYMENT_EDGE_CASES.md](./DEPLOYMENT_EDGE_CASES.md) for port/health-check
    - **Environment variables** — your app's config.
 2. The first deployment starts automatically. Status moves
    `CREATED → BUILDING → PUSHING_IMAGE → DEPLOYING → ACTIVE`:
-   - **BUILDING** — CodeBuild builds your image (in your account).
+   - **BUILDING** — Launchpad builds your image with Kaniko on its own Fargate builders,
+     not in your account.
    - **PUSHING_IMAGE** — image pushed to ECR.
    - **DEPLOYING** — on ECS infrastructures, an ECS service and an ALB listener rule are
      created; on Kubernetes infrastructures, a namespace, Deployment, Service and Ingress
@@ -285,10 +290,11 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
 ## Monitoring
 
 - **App logs** — CloudWatch log group `/ecs/<app-name>-task`. The dashboard's **Logs** tab
-  on an application also tails this (or, on Kubernetes, your pod logs) on demand, owner
-  only, nothing stored — see [RUNTIME_LOGS.md](./RUNTIME_LOGS.md) for exactly what that
+  on an application also tails this (or, on Kubernetes, your pod logs) on demand, for the
+  owner, admins and developers, nothing stored — see [RUNTIME_LOGS.md](./RUNTIME_LOGS.md) for exactly what that
   does and does not do with your data.
-- **Build logs** — `/aws/codebuild/launchpad-build-<infra-id>`.
+- **Build logs** — in the dashboard, on the deployment. Builds run in Launchpad's AWS
+  account, so there is no build log group in yours.
 - **Containers** — ECS → Clusters → your cluster → services/tasks.
 - **Cost** — everything runs in your account; use AWS Cost Explorer (filter ECS/ECR/ALB/
   NAT Gateway).
@@ -310,16 +316,20 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
 
 ## Security model (how your account stays yours)
 
-- **No long-lived keys.** Launchpad assumes `LaunchpadDeploymentRole` via STS; the
-  session credentials expire (at most 2h), live only in worker memory, and are minted
-  fresh for each operation. They are never stored or returned through the API.
+- **Short-lived sessions on your side.** Launchpad assumes `LaunchpadDeploymentRole` via
+  STS; the session credentials expire (at most 2h), live only in worker memory, and are
+  never stored or returned through the API. The principal in your trust policy is a
+  Launchpad platform IAM user, which has long-lived access keys in Launchpad's account.
+- **The role is broad.** The policy grants `iam:*`, so the role is effectively an
+  administrator of the account. Use a dedicated AWS account.
 - **Confused-deputy protection.** The role's trust policy requires both Launchpad's
   platform principal *and* your infrastructure's `ExternalId`. Treat the setup command
   as sensitive while onboarding.
 - **Single-use onboarding token**, hashed at rest, 24-hour TTL.
 - **Per-app webhook secrets** with HMAC verification and delivery de-duplication.
-- **Network isolation** — apps run in private subnets. On ECS infrastructures the ALB is
-  the only public endpoint. On Kubernetes infrastructures the cluster's own API endpoint is
+- **Network layout** — app tasks run in private subnets without public IPs and reach the
+  internet through a NAT gateway in a public subnet. On ECS infrastructures the ALB, also
+  in the public subnets, is the public endpoint for your apps. On Kubernetes infrastructures the cluster's own API endpoint is
   also reachable from the internet, but only from the CIDR ranges Launchpad is configured
   with (`EKS_PUBLIC_ACCESS_CIDRS`); provisioning refuses to start if that list is empty or
   contains `0.0.0.0/0`.
@@ -350,9 +360,10 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
 
 ## FAQ
 
-**Do you store my AWS credentials?** No long-lived keys. We use temporary STS session
-credentials from AssumeRole (at most 2-hour lifetime, minted fresh per operation, never
-stored) and never return them via the API.
+**Do you store my AWS credentials?** Nothing your account issues is stored. We use
+temporary STS session credentials from AssumeRole (at most 2-hour lifetime, never stored)
+and never return them via the API. The Launchpad platform IAM user that assumes the role
+has long-lived keys in Launchpad's own account.
 
 **Why an ExternalId / onboarding token?** They prevent anyone else from binding *your*
 account to Launchpad and stop a confused-deputy attack on the assume-role.
@@ -367,10 +378,15 @@ restrict the list while the feature stabilizes).
 **How do I update my app?** Push to the tracked branch (with the webhook configured), or
 click **Deploy** again in the dashboard.
 
-**Can I deploy databases?** Not managed by Launchpad — use AWS RDS for production databases.
+**Can I deploy databases?** Yes: PostgreSQL 15–17, MySQL 8.0/8.4, Redis 7.1 and
+DocumentDB 5.0, created in your account's private subnets with credentials in your
+Secrets Manager. They are single-AZ with no high availability and no backup policy
+configured. Deleting a PostgreSQL, MySQL or DocumentDB database takes a final snapshot
+(Redis does not, and deleting the whole infrastructure skips snapshots).
 
-**Is there a free tier?** The Launchpad platform is free; you pay only for the AWS
-resources in your own account.
+**What does it cost?** Launchpad's pricing is not set yet. AWS bills you directly for the
+resources in your account; the NAT gateway and load balancer are billed even with nothing
+deployed.
 
 ---
 

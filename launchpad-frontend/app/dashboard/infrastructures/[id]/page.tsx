@@ -764,7 +764,7 @@ export default function InfrastructureDetailPage() {
             })()}
 
             {isOwner && (
-              <SettingsGroup title="Compliance">
+              <SettingsGroup title="Evidence">
                 <SettingsRow
                   title="Evidence pack"
                   description="What Launchpad can do in your account, what it actually has, and where they differ."

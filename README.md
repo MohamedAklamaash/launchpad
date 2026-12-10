@@ -4,66 +4,68 @@
 
 https://www.loom.com/share/881f6c048cf342b6901eef9c8e7aa68a
 
-**Deploy applications to your AWS infrastructure in minutes, not hours.**
+**Deploy to your AWS account. Keep it if you leave.**
 
-Launchpad is a cloud deployment platform that transforms GitHub repositories into production-ready applications running in your own AWS account. No vendor lock-in. No shared infrastructure. Complete control.
+Launchpad builds and ships GitHub apps into infrastructure in your own AWS account. You
+grant one IAM role; Terraform builds the network, load balancer, registry and ECS Fargate
+cluster through it; pushes to GitHub are built on Launchpad's builders and deployed into
+your account. The resources and the AWS bill are yours.
 
-## Why Launchpad?
+**Status:** early access. Built and tested end to end on simulated AWS; validated on one
+real AWS account in us-east-1. No customers yet. Not SOC 2 or ISO certified.
 
-**For Development Teams:**
-- Deploy from GitHub with a single API call
-- Automatic Docker builds, container orchestration, and load balancing
-- Path-based routing - run multiple apps on one load balancer
-- Zero infrastructure knowledge required
+## How it works
 
-**For Platform Engineers:**
-- Infrastructure provisioned via Terraform in customer AWS accounts
-- Isolated VPCs, private subnets, and security groups per environment
-- Event-driven architecture with async job processing
-- Full observability with CloudWatch logs and metrics
-
-**For CTOs:**
-- Reduce cloud costs - customers pay AWS directly, no markup
-- Eliminate vendor lock-in - all resources in customer accounts
-- Faster time-to-market - developers ship features, not infrastructure
-- Enterprise-grade security with IAM role assumption and temporary credentials
-
-## How It Works
-
-1. **Connect Your AWS Account** - Create an IAM role, Launchpad provisions your infrastructure
-2. **Connect Your GitHub** - OAuth integration for seamless repository access
-3. **Deploy** - Point to a repo, branch, and Dockerfile - we handle the rest
-4. **Scale** - Configure CPU, memory, and replicas per application
+1. **Run one script in your AWS account.** `app_scripts/create_aws_role.sh` creates
+   `LaunchpadDeploymentRole` and `LaunchpadDeploymentPolicy`, then calls Launchpad back.
+   It is safe to re-run; re-running it is also how you pick up a newer policy.
+2. **Launchpad checks the role.** It assumes the role with an ExternalId equal to your
+   infrastructure id, checks the account number, and burns the one-time token.
+3. **Terraform builds in your account:** VPC with NAT, ALB, ECR, ECS Fargate cluster
+   (EKS when enabled on the deployment), with Terraform state in S3 + DynamoDB there too.
+4. **Push to GitHub.** Launchpad builds the image from your Dockerfile with Kaniko on its
+   own Fargate builders, pushes it to your ECR and rolls it out.
 
 ## Architecture
 
 ```
-Your GitHub Repo → Launchpad Control Plane → Your AWS Account
-                                              ├─ VPC
-                                              ├─ ECS Cluster
-                                              ├─ Application Load Balancer
-                                              ├─ ECR Registry
-                                              └─ CloudWatch Logs
+GitHub ──webhook──> Launchpad (control plane, database, build runners, platform DNS)
+                        │
+                        │ sts:AssumeRole + ExternalId
+                        ▼
+                    Your AWS account
+                      ├─ LaunchpadDeploymentRole
+                      ├─ VPC, NAT gateway, Application Load Balancer
+                      ├─ ECR (your images), ECS Fargate services
+                      ├─ Managed databases, Secrets Manager
+                      ├─ Terraform state (S3 + DynamoDB)
+                      └─ CloudWatch Logs
 ```
 
-All compute, networking, and storage runs in **your AWS account**. Launchpad orchestrates, you own the infrastructure.
+The role's policy grants `iam:*`, so it is effectively an administrator of the account it
+lives in, bounded by the trust policy (one Launchpad IAM user + your ExternalId). Use a
+dedicated AWS account. The full policy is in [docs/IAM_POLICIES.md](docs/IAM_POLICIES.md).
 
-## Key Features
+## Features
 
-- **GitHub Integration** - Deploy from public or private repositories
-- **Automatic Builds** - CodeBuild compiles and pushes Docker images to your ECR
-- **Container Orchestration** - ECS Fargate manages scaling and health checks
-- **Load Balancing** - ALB with path-based routing (`/app-name/*`)
-- **Environment Variables** - Secure configuration management per application
-- **Real-time Logs** - Stream container logs via CloudWatch
-- **Infrastructure as Code** - Terraform provisions reproducible environments
+- **Push to deploy** from GitHub, through a webhook signed with a per-app secret.
+- **Image builds** on Launchpad's builders: Dockerfile only, private repos, monorepo build
+  context. Only the image lands in your registry.
+- **Live build logs**; runtime logs and metrics (beta).
+- **Rollback** to an earlier release, with a preview.
+- **Managed databases:** PostgreSQL 15–17, MySQL 8.0/8.4, Redis 7.1, DocumentDB 5.0.
+  Single-AZ, private subnets, credentials in your Secrets Manager. RDS and DocumentDB
+  encrypted at rest, Redis TLS in transit. No HA, no backup policy configured.
+- **Environment variables** encrypted at rest (Fernet), applied on the next deploy.
+- **Custom domains and TLS** (beta).
+- **Cost view** from Cost Explorer (estimates on EKS).
+- **Evidence pack:** the expected policy against what is actually attached, with drift.
+- **Exit export:** Terraform, backend config, inventory, redacted task definitions and
+  revocation steps, for the owner.
+- **Organizations** with owner, admin, developer and viewer roles.
 
-## Use Cases
-
-- **Microservices Deployment** - Run multiple services behind a single load balancer
-- **Staging Environments** - Spin up isolated infrastructure per team or feature
-- **Multi-tenant SaaS** - Deploy customer workloads in isolated AWS accounts
-- **CI/CD Pipelines** - Integrate with GitHub Actions or Jenkins for automated deployments
+The public landing page tags each feature with how it was proven (real AWS, simulated AWS,
+or beta); see `launchpad-frontend/lib/landing-content.ts`.
 
 ## Getting Started
 
@@ -71,7 +73,8 @@ See [docs/USER_ONBOARDING_GUIDE.md](docs/USER_ONBOARDING_GUIDE.md) for setup ins
 
 ## Documentation
 
-- [User Workflows](docs/USER_WORKFLOWS.md) - Step-by-step guides
+- [User Onboarding Guide](docs/USER_ONBOARDING_GUIDE.md) - Step-by-step setup
+- [Runtime Logs](docs/RUNTIME_LOGS.md) - Who can read app logs and what is recorded
 - [IAM Policies](docs/IAM_POLICIES.md) - AWS permissions setup
 - [Deployment Edge Cases](docs/DEPLOYMENT_EDGE_CASES.md) - Troubleshooting
 

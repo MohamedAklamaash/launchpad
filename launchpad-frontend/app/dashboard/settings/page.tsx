@@ -509,8 +509,8 @@ export default function SettingsPage() {
                   <h2 className="text-sm font-medium text-foreground">Billing</h2>
                   <EmptyState
                     icon={CreditCard}
-                    title="No invoices yet"
-                    description="Your plan, payment history and invoices will show up here once billing is turned on for your account."
+                    title="Billing is not turned on yet."
+                    description="Nothing is charged for Launchpad today."
                   />
                 </section>
               )}

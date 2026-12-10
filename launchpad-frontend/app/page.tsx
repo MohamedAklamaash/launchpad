@@ -1,397 +1,405 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
-import {
-  ArrowRight,
-  Boxes,
-  Database,
-  Globe,
-  History,
-  KeyRound,
-  ScrollText,
-  GitBranch,
-} from 'lucide-react';
-import { LogoMark } from '@/components/logo-mark';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { ViewTransition } from 'react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { AuthRedirect } from '@/components/landing/auth-redirect';
+import { ArchitectureDiagram } from '@/components/landing/architecture-diagram';
+import { CodeBlock, PolicyGroups, ProofChips, RolesTable, TrustPolicy } from '@/components/landing/blocks';
+import { HeroGlow } from '@/components/landing/hero-glow';
+import { ProductSketch } from '@/components/landing/product-sketch';
+import { SectionHead, SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
 import { buttonVariants } from '@/components/ui/button-variants';
-import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
+import { IAM_POLICY_SUMMARY } from '@/lib/iam-policy-summary';
+import {
+  COMPARISON,
+  FAQ,
+  FEATURES,
+  FIT,
+  LINKS,
+  ONBOARDING_COMMAND,
+  PROOF_TAGS,
+  STATUS_AS_OF,
+  STEPS,
+} from '@/lib/landing-content';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { cn } from '@/lib/utils';
 
-const NAV = [
-  { href: '#how-it-works', label: 'Onboarding' },
-  { href: '#compute', label: 'Compute' },
-  { href: '#security', label: 'Security' },
-  ...(ORGS_ENABLED ? [{ href: '#teams', label: 'Teams' }] : []),
-];
+export const metadata: Metadata = {
+  title: { absolute: 'Launchpad: deploy to your own AWS account' },
+};
 
-const STEPS = [
-  {
-    title: 'Add your AWS account',
-    body: 'Give it a name and choose where apps will run. Launchpad shows a one-time token, once.',
-  },
-  {
-    title: isCfnOnboardingEnabled() ? 'Run the script, or launch a stack' : 'Run the script',
-    body: 'It creates a single IAM role named LaunchpadDeploymentRole in your account. It is safe to run again whenever the policy changes.',
-  },
-  {
-    title: 'Launchpad checks the role',
-    body: 'It assumes the role using an ExternalId tied to your setup, confirms the account number matches, and burns the token.',
-  },
-  {
-    title: 'Provisioning starts',
-    body: 'Terraform builds the VPC, load balancer, container registry and cluster. When it finishes, connect a repository and deploy.',
-  },
-];
+const section = 'border-t border-border py-20 sm:py-24';
+const extLink = 'inline-flex items-center gap-1 text-sm font-medium text-brand underline-offset-4 hover:underline';
 
-const FEATURES = [
-  {
-    icon: GitBranch,
-    title: 'Deploys from GitHub',
-    body: 'Choose a repo and a branch. Pushes arrive through a webhook signed with a secret that belongs to that one app.',
-  },
-  {
-    icon: ScrollText,
-    title: 'Logs and metrics',
-    body: 'Follow a build while it runs, then read the running app’s logs and graphs without opening the AWS console.',
-  },
-  {
-    icon: History,
-    title: 'Rollbacks',
-    body: 'Redeploy an earlier release from the history. A preview shows what will change before you confirm.',
-  },
-  {
-    icon: KeyRound,
-    title: 'Environment variables',
-    body: 'Set them per app in the dashboard. They apply on the next deploy.',
-  },
-  {
-    icon: Database,
-    title: 'Databases',
-    body: 'PostgreSQL, MySQL, Redis or DocumentDB, provisioned in your account next to the apps that use them.',
-  },
-  {
-    icon: Globe,
-    title: 'Domains and costs',
-    body: 'Attach your own domain to an app. See what each app spends in AWS, pulled from Cost Explorer.',
-  },
-];
-
-const COMPUTE = [
-  {
-    name: 'ECS Fargate',
-    tag: 'Default',
-    rows: [
-      ['What it is', 'Containers on serverless capacity. No nodes to patch or size.'],
-      ['Pick it when', 'You want the least to look after.'],
-      ['Cost view', 'Actual figures from AWS.'],
-    ],
-  },
-  {
-    name: 'EKS',
-    tag: 'Where enabled',
-    rows: [
-      ['What it is', 'A Kubernetes cluster in your account. Launchpad deploys to it through the Kubernetes API.'],
-      ['Pick it when', 'Your team already works in Kubernetes.'],
-      ['Cost view', 'Estimates. Kubernetes gives AWS no per-app split to bill against.'],
-    ],
-  },
-];
-
-const SECURITY = [
-  {
-    title: 'One role, scoped to your setup',
-    body: 'Launchpad reaches your account only through LaunchpadDeploymentRole. Its trust policy requires an ExternalId unique to your infrastructure, which stops anyone else from borrowing the role.',
-  },
-  {
-    title: 'A policy you can read',
-    body: 'The permission set is published in full and carries a version number. When it changes, the dashboard flags the account and gives you a refresh command. Nothing widens without you running it.',
-  },
-  {
-    title: 'Tokens that burn',
-    body: 'The onboarding token works once and is stored as a SHA-256 hash. After the callback it is gone.',
-  },
-  {
-    title: 'What does leave your account',
-    body: 'Source code is built on Launchpad’s own builders, and the finished image is pushed to a registry in your account. Running apps, databases and their data stay with you. Delete the role and Launchpad has no way back in.',
-  },
-];
-
-const ROLES = [
-  ['Owner', 'Everything, including billing, deleting infrastructure and transferring ownership.'],
-  ['Admin', 'Adds AWS accounts, invites developers and viewers, manages databases, domains and costs.'],
-  ['Developer', 'Deploys, rolls back, edits environment variables, reads logs and metrics.'],
-  ['Viewer', 'Read-only. Sees what is running; changes nothing.'],
-];
-
-const container = 'mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8';
-
-function SectionHead({ id, label, title, children }: { id: string; label: string; title: string; children?: React.ReactNode }) {
+function Ext({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <div className="max-w-2xl">
-      <p className="text-xs font-medium text-brand">{label}</p>
-      <h2 id={id} className="mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-        {title}
-      </h2>
-      {children && <p className="mt-3 text-base text-muted-foreground">{children}</p>}
+    <a href={href} target="_blank" rel="noopener noreferrer" className={extLink}>
+      {children}
+      <ArrowUpRight className="size-3.5" aria-hidden="true" />
+    </a>
+  );
+}
+
+function Hero() {
+  return (
+    <div className="relative isolate overflow-clip">
+      <HeroGlow />
+    <section aria-labelledby="hero-title" className={cn(container, 'grid gap-12 pb-16 pt-14 sm:pt-20 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-center lg:gap-14 lg:pb-20')}>
+      <div className="min-w-0">
+        <h1 id="hero-title" className="rise text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-[3.4rem]">
+          Deploy to your AWS account. Keep it if you leave.
+        </h1>
+        <p className="reveal reveal-2 mt-5 max-w-xl text-base text-muted-foreground sm:text-lg">
+          Launchpad builds and ships your GitHub apps into infrastructure you own. One IAM role to grant, one export to walk away with.
+        </p>
+        <div className="reveal reveal-3 mt-8 flex flex-wrap items-center gap-3">
+          <Link href="/login" className={buttonVariants({ size: 'lg' })}>
+            Sign in with GitHub
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+          <a href="#permissions" className={buttonVariants({ variant: 'outline', size: 'lg' })}>
+            See the exact permissions
+          </a>
+        </div>
+        <p className="reveal reveal-3 mt-4 text-xs text-muted-foreground">Or sign in with an email and password.</p>
+      </div>
+      <div className="reveal reveal-3 min-w-0">
+        <CodeBlock title="Onboarding command, run in your AWS account" code={ONBOARDING_COMMAND} typed />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>The dashboard fills in every value. The script is pinned to a commit.</span>
+          <Ext href={LINKS.script}>View script source</Ext>
+        </div>
+      </div>
+    </section>
     </div>
   );
 }
 
-function StatusDot({ tone }: { tone: 'success' | 'brand' }) {
-  return <span className={cn('size-1.5 rounded-full', tone === 'success' ? 'bg-success' : 'bg-brand')} />;
+function StatusStrip() {
+  return (
+    <section aria-labelledby="status-title" className="border-t border-border bg-surface-1">
+      <div className={cn(container, 'flex flex-col gap-3 py-5 sm:flex-row sm:items-start sm:gap-6')}>
+        <h2 id="status-title" className="flex shrink-0 items-center gap-2 text-sm font-medium text-foreground">
+          <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+          Early access
+          <span className="font-mono text-xs font-normal text-muted-foreground">
+            as of <time dateTime={STATUS_AS_OF}>{STATUS_AS_OF}</time>
+          </span>
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Built and tested end to end on simulated AWS. Real-AWS validation so far: one account in us-east-1 (onboarding, ECS and EKS
+          provisioning, image builds, evidence pack, exit export). No customers yet. GitHub or email sign-in only. Not SOC 2 or ISO certified.{' '}
+          <Link href="/security" className="font-medium text-brand underline-offset-4 hover:underline">Security details</Link>
+        </p>
+      </div>
+    </section>
+  );
 }
 
-function ProductSketch() {
-  const apps = [
-    { name: 'api', branch: 'main', sha: '3f9a2c1', state: 'Active', tone: 'success' as const },
-    { name: 'web', branch: 'main', sha: 'b81d07e', state: 'Building', tone: 'brand' as const },
-    { name: 'worker', branch: 'release', sha: '0c44e9a', state: 'Active', tone: 'success' as const },
-  ];
+function HowItWorks() {
   return (
-    <div aria-hidden="true" className="overflow-hidden rounded-lg border border-border bg-card shadow-popover">
-      <div className="flex items-center gap-1.5 border-b border-border bg-surface-1 px-3 py-2.5">
-        <span className="size-2 rounded-full bg-border" />
-        <span className="size-2 rounded-full bg-border" />
-        <span className="size-2 rounded-full bg-border" />
-        <span className="ml-3 text-xs text-muted-foreground">Infrastructure / production</span>
+    <section id="how-it-works" aria-labelledby="how-title" className={section}>
+      <div className={container}>
+        <SectionHead id="how-title" label="How it works" title="One script, then pushes" />
+        <ol className="sd-stagger mt-12 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((s, i) => (
+            <li key={s.title} className="bg-background p-6" style={{ '--i': i } as React.CSSProperties}>
+              <span className="font-mono text-xs text-brand">0{i + 1}</span>
+              <h3 className="mt-3 text-base font-medium text-foreground">{s.title}</h3>
+              <p className="mt-1.5 text-sm text-muted-foreground">{s.body}</p>
+            </li>
+          ))}
+        </ol>
       </div>
-      <div className="grid gap-px bg-border sm:grid-cols-3">
-        {[
-          ['AWS account', '1111 2222 3333'],
-          ['Region', 'us-east-1'],
-          ['Compute', 'ECS Fargate'],
-        ].map(([k, v]) => (
-          <div key={k} className="bg-card px-4 py-3">
-            <p className="text-xs text-muted-foreground">{k}</p>
-            <p className="mt-0.5 font-mono text-xs text-foreground">{v}</p>
-          </div>
-        ))}
-      </div>
-      <div className="border-t border-border">
-        <div className="grid grid-cols-[1fr_5rem] gap-4 px-4 py-2 text-xs text-muted-foreground sm:grid-cols-[1.2fr_1fr_1fr_5rem]">
-          <span>Application</span>
-          <span className="hidden sm:block">Branch</span>
-          <span className="hidden sm:block">Commit</span>
-          <span>Status</span>
+    </section>
+  );
+}
+
+function WhatLivesWhere() {
+  return (
+    <section id="architecture" aria-labelledby="arch-title" className={cn(section, 'bg-surface-1')}>
+      <div className={container}>
+        <SectionHead id="arch-title" label="What lives where" title="Your account holds the running system">
+          <p>
+            Apps, images, databases, secrets, logs and Terraform state are in your AWS account. Launchpad keeps the control plane, its own
+            database and the build runners. Source code passes through Launchpad’s builders; only the image lands in your registry.
+          </p>
+        </SectionHead>
+        <div className="sd mt-12">
+          <ArchitectureDiagram />
         </div>
-        {apps.map((a) => (
-          <div
-            key={a.name}
-            className="grid grid-cols-[1fr_5rem] items-center gap-4 border-t border-border px-4 py-2.5 text-xs sm:grid-cols-[1.2fr_1fr_1fr_5rem]"
-          >
-            <span className="font-medium text-foreground">{a.name}</span>
-            <span className="hidden font-mono text-muted-foreground sm:block">{a.branch}</span>
-            <span className="hidden font-mono text-muted-foreground sm:block">{a.sha}</span>
-            <span className="flex items-center gap-1.5 text-foreground">
-              <StatusDot tone={a.tone} />
-              {a.state}
-            </span>
-          </div>
-        ))}
       </div>
-    </div>
+    </section>
+  );
+}
+
+function Permissions() {
+  return (
+    <section id="permissions" aria-labelledby="perm-title" className={section}>
+      <div className={container}>
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-end">
+          <SectionHead id="perm-title" label={`Permissions · Policy v${IAM_POLICY_SUMMARY.policyVersion}`} title="What the role can do, in full">
+            <p>
+              The policy grants iam:*, so this role is effectively an administrator of the account it lives in. The only thing standing
+              between it and anyone else is the trust policy: one Launchpad IAM user, and an ExternalId equal to your infrastructure id.
+            </p>
+            <p className="font-medium text-foreground">We recommend a dedicated AWS account for Launchpad.</p>
+          </SectionHead>
+          <TrustPolicy />
+        </div>
+        <div className="sd mt-10">
+          <PolicyGroups />
+        </div>
+        <div className="mt-6 flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <p className="max-w-2xl">
+            The policy is versioned and published in full. It changes in your account only when you re-run the refresh command from the dashboard.
+          </p>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            <Ext href={LINKS.policyJson}>policy.json</Ext>
+            <Ext href={LINKS.iamDoc}>IAM_POLICIES.md</Ext>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const ROLE_DELETE_DOES = ['Stops every new AssumeRole call. Launchpad can no longer deploy, read logs or change anything.'];
+const ROLE_DELETE_DOES_NOT = [
+  'Remove what was built. The VPC, NAT gateway, load balancer, services and databases keep running, and keep billing.',
+  'Remove IAM roles and policies created while the role existed, such as task execution roles.',
+  'End sessions already issued. They last until they expire, up to 2 hours, unless you revoke active sessions in IAM.',
+  'Remove the GitHub webhooks that point at Launchpad.',
+];
+
+function Leaving() {
+  return (
+    <section id="leaving" aria-labelledby="leave-title" className={cn(section, 'bg-surface-1')}>
+      <div className={container}>
+        <SectionHead id="leave-title" label="Leaving" title="What you walk away with">
+          <p>Everything Launchpad built is an ordinary AWS resource in your account. Here is exactly what removing access does.</p>
+        </SectionHead>
+
+        <div className="sd-stagger mt-12 grid gap-4 lg:grid-cols-2">
+          <div className="rounded-lg border border-border bg-card p-6">
+            <h3 className="text-base font-medium text-foreground">Deleting the role</h3>
+            <p className="mt-4 text-xs font-medium text-success">Does</p>
+            <ul className="mt-1.5 space-y-1.5 text-sm text-muted-foreground">
+              {ROLE_DELETE_DOES.map((t) => <li key={t}>{t}</li>)}
+            </ul>
+            <p className="mt-4 text-xs font-medium text-warning">Does not</p>
+            <ul className="mt-1.5 list-disc space-y-1.5 pl-4 text-sm text-muted-foreground">
+              {ROLE_DELETE_DOES_NOT.map((t) => <li key={t}>{t}</li>)}
+            </ul>
+            <div className="mt-5">
+              <Ext href={LINKS.revokeDoc}>Revocation steps</Ext>
+            </div>
+          </div>
+
+          <div className="grid gap-4">
+            <div className="rounded-lg border border-border bg-card p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-medium text-foreground">Exit export</h3>
+                <ProofChips tags={['real']} />
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                A zip for the owner, built from Launchpad’s records without touching your account. It asks you to sign in again first.
+              </p>
+              <ul className="mt-3 grid gap-x-6 gap-y-1 font-mono text-xs text-foreground sm:grid-cols-2">
+                <li>README.md: inventory</li>
+                <li>REVOCATION.md</li>
+                <li>terraform/main.tf + modules</li>
+                <li>terraform/backend.hcl</li>
+                <li>task-definition.json, secrets redacted</li>
+                <li>build/env.example: CI seed</li>
+              </ul>
+            </div>
+            <div className="rounded-lg border border-border bg-card p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-medium text-foreground">Delete infrastructure</h3>
+                <ProofChips tags={['simulated']} />
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                The owner can tear down everything Launchpad created. Afterwards it lists anything still tagged with the infrastructure’s
+                launchpad:infra tag to confirm nothing is left. Databases are deleted without a final snapshot in this flow.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Features() {
+  return (
+    <section id="features" aria-labelledby="features-title" className={section}>
+      <div className={container}>
+        <SectionHead id="features-title" label="Features" title="What works today, and how we know">
+          <p>
+            Each feature says how it was proven. <span className="text-success">{PROOF_TAGS.real}</span> means it ran against a real AWS
+            account. <span className="text-brand">{PROOF_TAGS.simulated}</span> means it ran end to end against mocked AWS.{' '}
+            <span className="text-warning">{PROOF_TAGS.beta}</span> means it works but has known limits.
+          </p>
+        </SectionHead>
+        <ul className="sd-stagger mt-12 grid gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-2 lg:grid-cols-3">
+          {FEATURES.map((f, i) => (
+            <li key={f.title} className="flex flex-col bg-background p-5" style={{ '--i': i % 3 } as React.CSSProperties}>
+              <h3 className="text-sm font-medium text-foreground">{f.title}</h3>
+              <p className="mt-1.5 flex-1 text-sm text-muted-foreground">{f.body}</p>
+              <div className="mt-4 space-y-1.5">
+                <ProofChips tags={f.proof} />
+                {f.proofNote && <p className="text-xs text-muted-foreground">{f.proofNote}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="sd mt-12 max-w-3xl">
+          <ProductSketch />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Roles() {
+  return (
+    <section id="roles" aria-labelledby="roles-title" className={cn(section, 'bg-surface-1')}>
+      <div className={container}>
+        <SectionHead id="roles-title" label="Organizations" title="Four roles, checked on the server">
+          <p>Invite people by email. Only the owner can add or remove admins. There is no SSO, SAML, SCIM or MFA yet.</p>
+        </SectionHead>
+        <div className="sd mt-10">
+          <RolesTable />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Fit() {
+  return (
+    <section id="fit" aria-labelledby="fit-title" className={section}>
+      <div className={container}>
+        <SectionHead id="fit-title" label="Fit" title="Who it is for" />
+        <div className="sd-stagger mt-10 grid gap-4 md:grid-cols-2">
+          <div className="rounded-lg border border-border bg-card p-6">
+            <h3 className="text-sm font-medium text-foreground">A good fit</h3>
+            <ul className="mt-3 list-disc space-y-1.5 pl-4 text-sm text-muted-foreground">
+              {FIT.for.map((t) => <li key={t}>{t}</li>)}
+            </ul>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-6">
+            <h3 className="text-sm font-medium text-foreground">Not for you yet if</h3>
+            <ul className="mt-3 list-disc space-y-1.5 pl-4 text-sm text-muted-foreground">
+              {FIT.notYet.map((t) => <li key={t}>{t}</li>)}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Comparison() {
+  return (
+    <section id="compare" aria-labelledby="compare-title" className={cn(section, 'bg-surface-1')}>
+      <div className={container}>
+        <SectionHead id="compare-title" label="Compared" title="How it differs">
+          <p>By category, not by vendor.</p>
+        </SectionHead>
+        <div className="relative mt-10 overflow-x-auto rounded-lg border border-border bg-card" tabIndex={0} role="region" aria-label="Comparison table">
+          <table className="w-full min-w-[40rem] text-left text-sm">
+            <thead className="bg-surface-1 text-xs text-muted-foreground">
+              <tr>
+                <td className="px-4 py-2.5" />
+                {COMPARISON.columns.map((c, i) => (
+                  <th key={c} scope="col" className={cn('px-4 py-2.5 font-medium', i === 2 && 'text-foreground')}>{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {COMPARISON.rows.map((r) => (
+                <tr key={r.label}>
+                  <th scope="row" className="px-4 py-3 font-medium text-foreground">{r.label}</th>
+                  {r.cells.map((c, i) => (
+                    <td key={i} className={cn('px-4 py-3 text-muted-foreground', i === 2 && 'text-foreground')}>{c}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Faq() {
+  return (
+    <section id="faq" aria-labelledby="faq-title" className={section}>
+      <div className={cn(container, 'grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]')}>
+        <SectionHead id="faq-title" label="FAQ" title="Questions a security review asks" />
+        <div className="divide-y divide-border rounded-lg border border-border">
+          {FAQ.map((f) => (
+            <details key={f.q} className="smooth group px-5 py-4">
+              <summary className="flex items-center justify-between gap-4 text-sm font-medium text-foreground marker:content-none">
+                <h3>{f.q}</h3>
+                <span aria-hidden="true" className="font-mono text-muted-foreground transition-transform group-open:rotate-45">+</span>
+              </summary>
+              <p className="mt-2 text-sm text-muted-foreground">{f.a}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ClosingCta() {
+  return (
+    <section aria-labelledby="cta-title" className="border-t border-border bg-surface-1 py-20 sm:py-24">
+      <div className={cn(container, 'flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center')}>
+        <div>
+          <h2 id="cta-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">Start with a spare AWS account.</h2>
+          <p className="mt-2 text-base text-muted-foreground">Read the script, read the policy, then decide.</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/login" className={buttonVariants({ size: 'lg' })}>
+            Sign in with GitHub
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+          <Link href="/security" className={buttonVariants({ variant: 'outline', size: 'lg' })}>
+            Security details
+          </Link>
+        </div>
+      </div>
+    </section>
   );
 }
 
 export default function LandingPage() {
   return (
-    <div className="min-h-dvh bg-background text-foreground">
+    <div className="landing min-h-dvh bg-background text-foreground">
       <AuthRedirect />
-
-      <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-sm">
-        <div className={cn(container, 'flex h-14 items-center justify-between')}>
-          <div className="flex items-center gap-8">
-            <Link href="/" className="flex items-center gap-2.5 rounded-md text-sm font-semibold tracking-tight">
-              <LogoMark size={22} />
-              Launchpad
-            </Link>
-            <nav aria-label="Sections" className="hidden items-center gap-1 md:flex">
-              {NAV.map((n) => (
-                <a
-                  key={n.href}
-                  href={n.href}
-                  className="rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  {n.label}
-                </a>
-              ))}
-            </nav>
-          </div>
-          <div className="flex items-center gap-1">
-            <ThemeToggle />
-            <Link href="/login" className={buttonVariants({ size: 'default' })}>
-              Sign in
-            </Link>
-          </div>
-        </div>
-      </header>
-
+      <SiteHeader />
+      <ViewTransition>
       <main>
-        <section className={cn(container, 'pb-20 pt-16 sm:pt-24 lg:pb-28')}>
-          <div className="max-w-3xl">
-            <h1 className="reveal text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
-              Deploy to the AWS account you already own.
-            </h1>
-            <p className="reveal reveal-2 mt-5 max-w-2xl text-base text-muted-foreground sm:text-lg">
-              Launchpad sets up the network, load balancer, registry and cluster inside your account, then builds and ships your apps from GitHub. The resources and the bill are yours. Remove one IAM role and Launchpad is out.
-            </p>
-            <div className="reveal reveal-3 mt-8 flex flex-wrap items-center gap-3">
-              <Link href="/login" className={buttonVariants({ size: 'lg' })}>
-                Sign in
-                <ArrowRight className="size-4" />
-              </Link>
-              <a href="#how-it-works" className={buttonVariants({ variant: 'outline', size: 'lg' })}>
-                How onboarding works
-              </a>
-            </div>
-            <p className="reveal reveal-3 mt-4 text-xs text-muted-foreground">
-              ECS Fargate or EKS. {isCfnOnboardingEnabled() ? 'Onboard with a shell script or a CloudFormation stack.' : 'Onboard with a single shell script.'}
-            </p>
-          </div>
-
-          <div className="reveal reveal-3 mt-14 sm:mt-16">
-            <ProductSketch />
-          </div>
-        </section>
-
-        <section id="how-it-works" aria-labelledby="how-title" className="border-t border-border py-20 sm:py-24">
-          <div className={container}>
-            <SectionHead id="how-title" label="Onboarding" title="Connecting an account takes one command">
-              You run it once, in a shell that already has AWS credentials for the account. After that Launchpad works through the role it created.
-            </SectionHead>
-            <ol className="mt-12 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2">
-              {STEPS.map((s, i) => (
-                <li key={s.title} className="bg-background p-6">
-                  <span className="font-mono text-xs text-muted-foreground">0{i + 1}</span>
-                  <h3 className="mt-3 text-base font-medium text-foreground">{s.title}</h3>
-                  <p className="mt-1.5 text-sm text-muted-foreground">{s.body}</p>
-                </li>
-              ))}
-            </ol>
-            {isCfnOnboardingEnabled() && (
-              <p className="mt-5 text-sm text-muted-foreground">
-                Prefer clicking? The CloudFormation option opens a quick-create link in the AWS console and sets up the same role.
-              </p>
-            )}
-          </div>
-        </section>
-
-        <section id="compute" aria-labelledby="compute-title" className="border-t border-border bg-surface-1 py-20 sm:py-24">
-          <div className={container}>
-            <SectionHead id="compute-title" label="Compute" title="Fargate by default, EKS if you live in Kubernetes">
-              You choose when you add the account. It can’t be changed afterwards, so the cluster never shifts under a running app.
-            </SectionHead>
-            <div className="mt-12 grid gap-4 md:grid-cols-2">
-              {COMPUTE.map((c) => (
-                <div key={c.name} className="rounded-lg border border-border bg-card p-6">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-medium text-foreground">{c.name}</h3>
-                    <span className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">{c.tag}</span>
-                  </div>
-                  <dl className="mt-5 divide-y divide-border text-sm">
-                    {c.rows.map(([k, v]) => (
-                      <div key={k} className="grid gap-1 py-3 sm:grid-cols-[7rem_1fr] sm:gap-4">
-                        <dt className="text-muted-foreground">{k}</dt>
-                        <dd className="text-foreground">{v}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section aria-labelledby="after-title" className="border-t border-border py-20 sm:py-24">
-          <div className={container}>
-            <SectionHead id="after-title" label="After onboarding" title="What you can do once it’s running" />
-            <ul className="mt-12 grid gap-x-10 gap-y-8 sm:grid-cols-2">
-              {FEATURES.map((f) => (
-                <li key={f.title} className="flex gap-4">
-                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-1 text-muted-foreground">
-                    <f.icon className="size-4" />
-                  </span>
-                  <div>
-                    <h3 className="text-sm font-medium text-foreground">{f.title}</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">{f.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        <section id="security" aria-labelledby="security-title" className="border-t border-border bg-surface-1 py-20 sm:py-24">
-          <div className={cn(container, 'grid gap-12 lg:grid-cols-[1fr_1.3fr] lg:gap-16')}>
-            <div className="lg:sticky lg:top-24 lg:self-start">
-              <SectionHead id="security-title" label="Security" title="Access that you grant and can revoke">
-                Launchpad doesn’t hold long-lived keys to your account. It borrows a role, and the role is yours to delete.
-              </SectionHead>
-              <div className="mt-8 rounded-lg border border-border bg-card p-4 font-mono text-xs leading-relaxed">
-                <p className="text-muted-foreground">LaunchpadDeploymentRole</p>
-                <p className="mt-2 text-foreground">Principal: Launchpad platform user</p>
-                <p className="text-foreground">Condition: sts:ExternalId = your infrastructure id</p>
-              </div>
-            </div>
-            <dl className="divide-y divide-border rounded-lg border border-border bg-card">
-              {SECURITY.map((s) => (
-                <div key={s.title} className="p-6">
-                  <dt className="text-sm font-medium text-foreground">{s.title}</dt>
-                  <dd className="mt-1.5 text-sm text-muted-foreground">{s.body}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </section>
-
-        {ORGS_ENABLED && (
-          <section id="teams" aria-labelledby="teams-title" className="border-t border-border py-20 sm:py-24">
-            <div className={container}>
-              <SectionHead id="teams-title" label="Teams" title="Organizations with four roles">
-                Invite people by email and give each one only what they need. The server enforces these roles; the dashboard just hides what you can’t use.
-              </SectionHead>
-              <dl className="mt-12 divide-y divide-border rounded-lg border border-border">
-                {ROLES.map(([role, can]) => (
-                  <div key={role} className="grid gap-1 px-6 py-4 sm:grid-cols-[9rem_1fr] sm:gap-6">
-                    <dt className="flex items-center gap-2 text-sm font-medium text-foreground">
-                      <Boxes className="size-3.5 text-muted-foreground" />
-                      {role}
-                    </dt>
-                    <dd className="text-sm text-muted-foreground">{can}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </section>
-        )}
-
-        <section className="border-t border-border py-20 sm:py-24">
-          <div className={cn(container, 'flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center')}>
-            <div>
-              <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Start with one AWS account.</h2>
-              <p className="mt-2 text-base text-muted-foreground">Sign in with GitHub, or with an email and password.</p>
-            </div>
-            <Link href="/login" className={buttonVariants({ size: 'lg' })}>
-              Sign in
-              <ArrowRight className="size-4" />
-            </Link>
-          </div>
-        </section>
+        <Hero />
+        <StatusStrip />
+        <HowItWorks />
+        <WhatLivesWhere />
+        <Permissions />
+        <Leaving />
+        <Features />
+        {ORGS_ENABLED && <Roles />}
+        <Fit />
+        <Comparison />
+        <Faq />
+        <ClosingCta />
       </main>
-
-      <footer className="border-t border-border py-8">
-        <div className={cn(container, 'flex flex-col items-start justify-between gap-4 text-sm text-muted-foreground sm:flex-row sm:items-center')}>
-          <span className="flex items-center gap-2.5 font-medium text-foreground">
-            <LogoMark size={18} />
-            Launchpad
-          </span>
-          <nav aria-label="Footer" className="flex gap-5">
-            <a href="#how-it-works" className="transition-colors hover:text-foreground">Onboarding</a>
-            <a href="#security" className="transition-colors hover:text-foreground">Security</a>
-            <Link href="/login" className="transition-colors hover:text-foreground">Sign in</Link>
-          </nav>
-        </div>
-      </footer>
+      </ViewTransition>
+      <SiteFooter />
     </div>
   );
 }
