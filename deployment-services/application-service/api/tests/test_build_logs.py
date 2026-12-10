@@ -322,6 +322,23 @@ def test_mock_build_returns_synthetic_page_without_any_aws_call(factory, make_ap
     harness.logs.get_log_events.assert_not_called()
 
 
+@pytest.mark.django_db
+def test_mock_build_page_reads_like_a_build_from_the_apps_own_settings(factory, make_app, harness):
+    stack = make_app()
+    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{pb_mod.MOCK_TASK_ID_PREFIX}mock-build-1")
+
+    resp = _get_deployment_logs(factory, stack.owner, str(stack.app.id), str(deployment.id))
+
+    messages = [e["message"] for e in resp.data["events"]]
+    assert len(messages) > 3
+    assert messages[0].startswith("Mock build (dev mode)")
+    assert any(stack.app.name in m for m in messages)
+    assert messages[-1] == "Build finished"
+    assert not any(word in " ".join(messages) for word in ("ECR", "ECS", "AWS", "Fargate"))
+    harness.sts.assume_role.assert_not_called()
+    harness.logs.get_log_events.assert_not_called()
+
+
 # ── cursor binding / tamper rejection ─────────────────────────────────────────
 
 @pytest.mark.django_db
