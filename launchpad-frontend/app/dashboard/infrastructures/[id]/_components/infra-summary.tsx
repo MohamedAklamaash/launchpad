@@ -1,27 +1,27 @@
 import { ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Infrastructure } from '@/types/infrastructure';
-import { adapterFor } from '@/lib/providers';
-import { computeEndpoint, computeLabel, regionOf } from '@/lib/cloud-providers';
+import { RelativeTime } from '@/components/ui/relative-time';
+import { COMPUTE_REGISTRY } from '@/lib/providers';
+import { computeEndpoint } from '@/lib/cloud-providers';
 
 export function InfraSummary({ infra }: { infra: Infrastructure }) {
-  const adapter = adapterFor(infra.cloud_provider);
   const endpoint = computeEndpoint(infra.compute_type);
-  const details = [
-    { label: adapter.idLabel, value: infra.code, mono: true },
-    { label: 'Region', value: regionOf(infra) ?? 'Not set', mono: true },
-    { label: 'Compute', value: computeLabel(infra.compute_type) },
+  const compute = COMPUTE_REGISTRY[infra.compute_type];
+  const details: { label: string; value: React.ReactNode; mono?: boolean }[] = [
+    { label: 'Runtime', value: compute ? (compute.kind === 'kubernetes' ? 'Kubernetes cluster' : 'Serverless containers') : infra.compute_type },
     { label: 'Max CPU', value: `${infra.max_cpu} vCPU`, mono: true },
     { label: 'Max memory', value: `${infra.max_memory} GB`, mono: true },
+    { label: 'Created', value: <RelativeTime value={infra.created_at} /> },
   ];
 
   return (
     <>
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border max-md:[&>div:last-child:nth-child(odd)]:col-span-2 md:grid-cols-5">
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-4">
         {details.map(({ label, value, mono }) => (
           <div key={label} className="bg-card px-4 py-3">
             <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className={cn('mt-1 truncate text-sm text-foreground', mono && 'font-mono')}>{value}</dd>
+            <dd className={cn('mt-1 truncate text-sm text-foreground', mono && 'font-mono tabular-nums')}>{value}</dd>
           </div>
         ))}
       </dl>

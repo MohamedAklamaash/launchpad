@@ -3,8 +3,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/utils';
 import { RefreshCw, UserPlus, Settings } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
-import { ProviderBadge } from '@/components/provider-mark';
-import { isPreview, providerOf } from '@/lib/cloud-providers';
+import { InfraMeta } from '@/components/infra-meta';
 
 type InfraHeaderProps = {
   infra: Infrastructure;
@@ -19,15 +18,15 @@ type InfraHeaderProps = {
 export function InfraHeader({ infra, canReprovision, reprovisioning, onReprovision, canInvite, onInvite, onOpenSettings }: InfraHeaderProps) {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
+      <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">{infra.name}</h1>
+          <h1 className="truncate text-2xl font-semibold text-foreground">{infra.name}</h1>
           <StatusBadge status={infra.status} />
-          <ProviderBadge provider={providerOf(infra)} preview={isPreview(infra)} />
           {infra.is_mock && (
             <span className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">Mock</span>
           )}
         </div>
+        <InfraMeta infra={infra} />
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {canReprovision && (infra.status === 'ERROR' || infra.status === 'DESTROYED' || infra.status === 'PENDING') && (

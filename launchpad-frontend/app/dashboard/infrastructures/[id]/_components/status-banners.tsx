@@ -93,7 +93,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
         <Banner tone="error">
           <p>Provisioning failed. Use <span className="font-medium">Reprovision</span> to retry.</p>
           {provisioningError && (
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{provisioningError}</pre>
+            <pre tabIndex={0} aria-label="Provisioning error" className="mt-2 max-h-40 overflow-auto rounded-md border border-border bg-card/60 px-3 py-2 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{provisioningError}</pre>
           )}
         </Banner>
       )}

@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Database as DatabaseIcon, Plus, Trash2 } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { EmptyState } from '@/components/ui/empty-state';
+import { StatusRail } from '@/components/ui/data-table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { databaseApi } from '@/lib/api/databases';
@@ -151,7 +152,7 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, simulate
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           Databases <span className="font-normal text-muted-foreground">{databases.length}</span>
         </h2>
         {supported && environmentActive && canManage && (
@@ -163,6 +164,7 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, simulate
 
       {databases.length === 0 ? (
         <EmptyState
+          className={supported && environmentActive ? undefined : 'py-8'}
           icon={DatabaseIcon}
           title="No databases yet"
           description={
@@ -183,13 +185,15 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, simulate
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
           {databases.map((db) => (
-            <li key={db.id} className="space-y-1.5 px-4 py-3">
+            <li key={db.id} className="relative space-y-1.5 px-4 py-3">
+              <StatusRail status={db.status} />
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                   <DatabaseIcon className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate text-sm font-medium text-foreground">{db.name}</span>
+                  <span className="text-xs text-muted-foreground">{specOf(db.engine)?.label ?? db.engine}</span>
                   <span className="font-mono text-xs text-muted-foreground">
-                    {db.engine} {db.engine_version} · {db.instance_class}
+                    {db.engine_version} · {db.instance_class}
                     {db.allocated_storage != null && ` · ${db.allocated_storage} GB`}
                   </span>
                 </div>
