@@ -194,25 +194,28 @@ check("three infrastructures, one per cloud",
 check("compute preference honoured (ecs_fargate, gke_autopilot, container_apps)",
       sorted(i["compute_type"] for i in multi.infras.values()) == ["container_apps", "ecs_fargate", "gke_autopilot"])
 aws_cb = next(cb for cb in multi.callbacks if cb.get("provider") == "aws")
-check("AWS callback carries account_id at the top level (unchanged AWS path) and the contract fields",
-      aws_cb["account_id"] == aws_cb["identity"]["account_id"] and aws_cb["provider"] == "aws")
+check("every callback has the scripts' shape, account_id = the infrastructure's code",
+      all(set(cb) == {"infra_id", "onboarding_token", "provider", "account_id", "identity", "policy_version", "mock"}
+          and cb["account_id"] == multi.infras[cb["infra_id"]]["code"] for cb in multi.callbacks))
 gcp_cb = next(cb for cb in multi.callbacks if cb.get("provider") == "gcp")
 check("GCP callback has provider + identity (project_id, service_account_email)",
-      set(gcp_cb["identity"]) == {"project_id", "service_account_email"})
+      set(gcp_cb["identity"]) == {"project_id", "project_number", "service_account_email"})
 az_cb = next(cb for cb in multi.callbacks if cb.get("provider") == "azure")
 check("Azure callback identity (tenant_id, subscription_id, client_id)",
-      set(az_cb["identity"]) == {"tenant_id", "subscription_id", "client_id"})
+      set(az_cb["identity"]) == {"tenant_id", "subscription_id", "client_id", "resource_group"})
 check("policy version reported from the create response", all(cb["policy_version"] == 9 for cb in multi.callbacks))
 check("three databases", len(multi.dbs) == 3)
 check("a published instance class wins over the seed default",
       next(d for d in multi.dbs.values() if d["name"] == "features-db")["instance_class"] == "db-g1-small")
-check("four apps, two deploys each", len(multi.apps) == 4 and all(len(d) == 2 for d in multi.deploys.values()))
+deploys_by_name = {multi.apps[k]["name"]: len(v) for k, v in multi.deploys.items()}
+check("four apps; storefront deployed twice (rollback target), the rest once (build budget)",
+      deploys_by_name == {"storefront": 2, "orders-api": 1, "recommendations": 1, "fleet-telemetry": 1}, deploys_by_name)
 check("session printed for the sign-in link", 'DEMO_SESSION {"access_token": "org-access"' in r.stdout)
 
 r2 = run(multi)
 check("re-run exits 0", r2.returncode == 0, r2.stdout + r2.stderr)
 check("re-run creates nothing new", len(multi.infras) == 3 and len(multi.apps) == 4 and len(multi.dbs) == 3
-      and all(len(d) == 2 for d in multi.deploys.values()))
+      and sum(len(d) for d in multi.deploys.values()) == 5)
 
 r3 = run(multi, purge=True)
 check("purge exits 0", r3.returncode == 0, r3.stdout + r3.stderr)
