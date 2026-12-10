@@ -18,7 +18,7 @@ export function InfrastructureList({ items }: { items: Infrastructure[] }) {
           >
             <ProviderMark provider={providerOf(infra)} size={28} />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="truncate text-sm font-medium text-foreground">{infra.name}</span>
                 <span className="sr-only">{adapterFor(infra.cloud_provider).label}</span>
                 {isPreview(infra) && <PreviewChip />}
