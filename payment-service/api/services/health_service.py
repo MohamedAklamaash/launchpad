@@ -32,7 +32,6 @@ class HealthService:
             logger.exception("Database readiness check failed")
             errors["database"] = str(e)
 
-        # Check RabbitMQ
         try:
             parameters = pika.URLParameters(app_config.rabbitmq_url)
             rabbit_connection = pika.BlockingConnection(parameters)

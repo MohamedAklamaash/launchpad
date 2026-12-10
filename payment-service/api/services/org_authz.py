@@ -1,14 +1,3 @@
-"""The one place payment-service decides flag-on (ORGS_ENABLED) authorization.
-
-Billing is owner-only in the F9 matrix. The resource is the infrastructure a payment is
-for: its `organization_id` must equal the token's `org_id` claim, the caller must hold an
-active Membership in that org, and the role must be allowed the capability by
-`shared.authz.org_matrix.MATRIX`. The request never supplies an org id.
-
-Error contract: `LookupError` for anything a non-member must not distinguish from a
-missing infrastructure (wrong org, NULL org, no active membership), `PermissionError`
-once membership is confirmed but the role is not allowed.
-"""
 import logging
 import uuid
 

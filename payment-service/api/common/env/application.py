@@ -8,9 +8,6 @@ load_dotenv()
 
 
 def _origin_only(raw: str) -> str:
-    """Reduce a URL to scheme://host[:port]. Stripe success/cancel URLs are built as
-    f"{public_backend_url}/api/v1/...", so a trailing path/slash yields // or doubled
-    paths in the redirect."""
     parsed = urlparse((raw or "").strip())
     if parsed.scheme and parsed.netloc:
         return f"{parsed.scheme}://{parsed.netloc}"
@@ -31,12 +28,6 @@ class ApplicationConfig:
     backend_url: str
     public_backend_url: str
 
-    # F9 ticket 5: backs OrgPermissions's role cache (shared.services.org_role_cache) —
-    # this service never used Redis before this ticket. Optional with safe defaults
-    # (mirrors infrastructure-service's non-required style) so an existing deployment's
-    # env doesn't need to change for OrgPermissions to work at all; a Redis outage or an
-    # unconfigured instance both just fall back to the authoritative DB read, never to
-    # "allow" (see org_role_cache.get_cached_role).
     redis_host: str
     redis_port: int
     redis_password: str

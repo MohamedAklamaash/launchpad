@@ -1,4 +1,3 @@
-
 class HttpError(Exception):
     def __init__(self, message="Error", status_code=400, details=None):
         self.message = message

@@ -5,38 +5,19 @@ from fastapi import Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.core.config import settings
+from app.services.upstream_headers import build_upstream_headers
 
 logger = logging.getLogger(__name__)
 
-# Read must comfortably outlive the heartbeat interval (shared.sse.framing's 15s) so a
-# merely-quiet upstream never looks dead to this timeout. A genuinely dead upstream is
-# still caught, just two heartbeats late rather than one. Distinct from proxy_request's
-# flat 10.0s, which would otherwise cut every stream off at the 10-second mark.
 STREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=35.0, write=10.0, pool=5.0)
-# Headers from the upstream SSE response worth forwarding to the browser. Everything
-# else (content-encoding, content-length, transfer-encoding, connection) is excluded the
-# same way proxy_request excludes them for a normal response.
 STREAM_RESPONSE_HEADERS = ("cache-control", "x-accel-buffering", "x-request-id")
 
 
 async def proxy_request(url: str, request: Request) -> Response:
     async with httpx.AsyncClient() as client:
         method = request.method
-        headers = dict(request.headers)
-        
-        headers["x-forwarded-for"] = request.client.host if request.client else "unknown"
-        headers["x-forwarded-proto"] = request.url.scheme
-        headers["x-forwarded-host"] = request.headers.get("host", "")
-        
-        headers.pop("host", None)
-        headers.pop("content-length", None)
-        headers.pop("connection", None)
-        # Strip any client-supplied internal token (Starlette lowercases header keys) so the
-        # gateway is the sole source of this trusted S2S header — never forward a second copy.
-        headers.pop("x-internal-token", None)
-        headers.pop("X-INTERNAL-TOKEN", None)
-        headers["X-INTERNAL-TOKEN"] = settings.INTERNAL_API_TOKEN
-        
+        headers = build_upstream_headers(request)
+
         body = await request.body()
         
         try:
@@ -47,7 +28,7 @@ async def proxy_request(url: str, request: Request) -> Response:
                 params=request.query_params,
                 content=body,
                 timeout=10.0,
-                follow_redirects=False # Ensure the gateway doesn't follow redirects internally
+                follow_redirects=False
             )
             
             exclude_headers = ["content-encoding", "content-length", "transfer-encoding", "connection"]
@@ -66,9 +47,6 @@ async def proxy_request(url: str, request: Request) -> Response:
         except httpx.TimeoutException:
             return Response(content="Gateway Timeout", status_code=504)
         except Exception:
-            # No raise_for_status() above, so httpx.HTTPStatusError can't reach here.
-            # Keep the upstream URL / transport error in logs only — leaking str(exc)
-            # to the client exposes internal hostnames and TCP error detail.
             import json
             logger.exception(f"Error forwarding request to {url}")
             return Response(
@@ -79,35 +57,8 @@ async def proxy_request(url: str, request: Request) -> Response:
 
 
 async def proxy_stream_request(url: str, request: Request) -> Response:
-    """Forwards a GET to one of application-service's SSE log-stream endpoints.
-
-    Unlike `proxy_request`, the `httpx.AsyncClient` is not used as a context manager
-    around the whole call: a `StreamingResponse`'s body iterator keeps running after
-    this function returns, long after an `async with` block here would have already
-    closed the client out from under it. The client (and the upstream response) are
-    instead closed from inside that iterator's own `finally`, once Starlette has
-    finished (or, on a client disconnect, cancelled) iterating it, so the upstream
-    connection never outlives the browser connection it was opened for.
-
-    A non-200 or non-SSE upstream response (403/429/503 JSON errors from the view's own
-    pre-stream checks) is read and returned as an ordinary `Response` instead, with its
-    body and headers forwarded intact: the same error shape `proxy_request` returns for
-    every other endpoint.
-    """
-    headers = dict(request.headers)
-    headers["x-forwarded-for"] = request.client.host if request.client else "unknown"
-    headers["x-forwarded-proto"] = request.url.scheme
-    headers["x-forwarded-host"] = request.headers.get("host", "")
-
-    headers.pop("host", None)
-    headers.pop("content-length", None)
-    headers.pop("connection", None)
-    # text/event-stream is never compressed: stripped so the upstream doesn't gzip a
-    # body this function reads chunk-by-chunk as plain text.
+    headers = build_upstream_headers(request)
     headers.pop("accept-encoding", None)
-    headers.pop("x-internal-token", None)
-    headers.pop("X-INTERNAL-TOKEN", None)
-    headers["X-INTERNAL-TOKEN"] = settings.INTERNAL_API_TOKEN
 
     client = httpx.AsyncClient(timeout=STREAM_TIMEOUT)
     try:
@@ -142,14 +93,6 @@ async def proxy_stream_request(url: str, request: Request) -> Response:
             async for chunk in upstream.aiter_raw():
                 yield chunk
         finally:
-            # Reached on normal exhaustion (the view ended the stream) and, just as
-            # importantly, on cancellation: Starlette cancels this generator once the
-            # client disconnects, which raises here at the `async for` the same way a
-            # client disconnect propagates through application-service's own generator
-            # (see runtime_logs.py's `_stream_generator`). Closing the upstream
-            # connection is what lets that generator's `finally` run and release its
-            # concurrency slot instead of leaking it for the rest of the stream's
-            # 10-minute cap.
             await upstream.aclose()
             await client.aclose()
 
