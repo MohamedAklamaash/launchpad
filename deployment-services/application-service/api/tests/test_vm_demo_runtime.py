@@ -114,3 +114,12 @@ def test_fargate_keeps_the_ladder():
 
     with pytest.raises(ValueError, match="Invalid CPU value"):
         ApplicationService._validate_compute_shape(SimpleNamespace(compute_type="ecs_fargate"), 0.3, 0.7)
+
+
+def test_compute_type_migration_matches_the_enum():
+    import importlib
+
+    from shared.enums.orchestrator import ComputeType
+
+    migration = importlib.import_module("api.migrations.0050_vm_compute_types").Migration
+    assert migration.operations[0].field.choices == ComputeType.choices
