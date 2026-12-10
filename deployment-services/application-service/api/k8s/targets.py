@@ -131,8 +131,12 @@ class KubeconfigAccess:
             yield api
 
 
-class PreviewAccess:
-    label = "Kubernetes"
+TOKEN_REFRESH_MARGIN_SECONDS = 300
+
+
+class BrokeredAccess:
+    """GKE/AKS: infrastructure-service mints short-lived API access from the provider credential
+    it holds (its adapter's cluster_access port); this side never sees that credential."""
 
     def __init__(self, target):
         self.target = target
@@ -144,24 +148,34 @@ class PreviewAccess:
     def prepare(self, config):
         return None
 
+    def _fetch(self) -> dict:
+        from api.k8s.cluster_access_client import (
+            ClusterAccessError,
+            fetch_cluster_access,
+        )
+
+        try:
+            return fetch_cluster_access(self.target.infrastructure.id)
+        except ClusterAccessError as e:
+            raise K8sTargetUnavailable(str(e)) from None
+
     @contextmanager
     def connect(self, prepared, config):
-        raise K8sTargetUnavailable(
-            f"{self.label} cluster access is in Preview and not available yet. The exact calls it will make "
-            f"are documented in api/k8s/cluster_targets.json ({self.target.id}.real_access)."
-        )
-        yield
+        access = self._fetch()
+
+        def token():
+            if int(access["expires_at"]) - time.time() < TOKEN_REFRESH_MARGIN_SECONDS:
+                access.update(self._fetch())
+            return access["token"]
+
+        with k8s_api_client(
+            self.target.infrastructure, app_config.mode,
+            endpoint=access["endpoint"], ca_data=access["ca_data"], token=access["token"], token_provider=token,
+        ) as api:
+            yield api
 
 
-class GkeAccess(PreviewAccess):
-    label = "GKE"
-
-
-class AksAccess(PreviewAccess):
-    label = "AKS"
-
-
-ACCESS = {"eks": EksAccess, "kubeconfig": KubeconfigAccess, "gke": GkeAccess, "aks": AksAccess}
+ACCESS = {"eks": EksAccess, "kubeconfig": KubeconfigAccess, "brokered": BrokeredAccess}
 
 
 def _aws_public_subnet_cidrs(target) -> list:

@@ -39,14 +39,89 @@ def test_every_target_names_known_strategies(target_id):
     assert spec["ingress"]["class_name"] and spec["ingress"]["paths"]
 
 
+def _brokered_target(target_id, is_mock=False):
+    infra = type("Infra", (), {"id": uuid.uuid4(), "compute_type": target_id, "is_mock": is_mock, "code": "x"})()
+    return ClusterTarget(target_id, None, infra, None)
+
+
 @pytest.mark.parametrize("target_id", ["gke_autopilot", "aks"])
-def test_preview_targets_document_their_real_calls_and_refuse_readably(target_id):
-    assert {"cluster", "endpoint_and_ca", "token"} <= set(TARGETS[target_id]["real_access"])
-    infra = type("Infra", (), {"compute_type": target_id, "is_mock": False, "code": "x"})()
-    target = ClusterTarget(target_id, None, infra, None)
-    with pytest.raises(K8sTargetUnavailable, match=rf"Preview.*{target_id}\.real_access"), \
-            target.connect(target.prepare()):
+def test_gke_and_aks_get_short_lived_access_from_infrastructure_service(target_id, monkeypatch):
+    from contextlib import contextmanager
+
+    assert {"cluster", "endpoint_and_ca", "token", "where"} <= set(TARGETS[target_id]["real_access"])
+    fetched, built = [], {}
+    accesses = iter([
+        {"endpoint": "https://10.0.0.1", "ca_data": "Q0E=", "token": "t1", "expires_at": 0},
+        {"endpoint": "https://10.0.0.1", "ca_data": "Q0E=", "token": "t2", "expires_at": 10**10},
+    ])
+
+    def fetch(infra_id):
+        fetched.append(infra_id)
+        return next(accesses)
+
+    @contextmanager
+    def fake_client(infrastructure, mode, **kwargs):
+        built.update(kwargs)
+        yield object()
+
+    monkeypatch.setattr("api.k8s.cluster_access_client.fetch_cluster_access", fetch)
+    monkeypatch.setattr(targets_mod, "k8s_api_client", fake_client)
+    target = _brokered_target(target_id)
+    with target.connect(target.prepare()):
         pass
+    assert (built["endpoint"], built["ca_data"], built["token"]) == ("https://10.0.0.1", "Q0E=", "t1")
+    assert built["token_provider"]() == "t2"
+    assert built["token_provider"]() == "t2"
+    assert fetched == [target.infrastructure.id] * 2
+
+
+def test_broker_refusals_surface_readably(monkeypatch):
+    from api.k8s.cluster_access_client import ClusterAccessError
+
+    def refuse(_infra_id):
+        raise ClusterAccessError("Google Cloud onboarding stores no credential yet")
+
+    monkeypatch.setattr("api.k8s.cluster_access_client.fetch_cluster_access", refuse)
+    target = _brokered_target("gke_autopilot")
+    with pytest.raises(K8sTargetUnavailable, match="stores no credential"), target.connect(target.prepare()):
+        pass
+
+
+@pytest.mark.parametrize("target_id", ["gke_autopilot", "aks"])
+def test_demo_infrastructures_never_ask_the_broker(target_id, monkeypatch):
+    from api.k8s import deployer as deployer_mod
+
+    def boom(_infra_id):
+        raise AssertionError("a demo infrastructure must not fetch cluster access")
+
+    monkeypatch.setattr("api.k8s.cluster_access_client.fetch_cluster_access", boom)
+    monkeypatch.setattr(deployer_mod, "is_dev_mode", lambda _mode: True)
+    with deployer_mod.connect_target(_brokered_target(target_id, is_mock=True)) as apis:
+        assert apis is not None
+
+
+class _Response:
+    def __init__(self, status_code, body):
+        self.status_code, self._body = status_code, body
+
+    def json(self):
+        return self._body
+
+
+@pytest.mark.parametrize("response,message", [
+    (_Response(409, {"error": "This infrastructure has no Kubernetes cluster yet"}), "no Kubernetes cluster yet"),
+    (_Response(500, "oops"), r"HTTP 500"),
+    (_Response(200, {"endpoint": "http://plain", "ca_data": "x", "token": "t", "expires_at": 1}), "non-HTTPS"),
+    (_Response(200, {"endpoint": "https://x"}), "incomplete"),
+])
+def test_cluster_access_client_validates_the_broker_response(monkeypatch, response, message):
+    from shared.resilience import http_client
+
+    from api.k8s import cluster_access_client
+
+    monkeypatch.setattr(http_client.ResilientHttpClient, "get", lambda self, *a, **k: response)
+    with pytest.raises(cluster_access_client.ClusterAccessError, match=message):
+        cluster_access_client.fetch_cluster_access(uuid.uuid4())
 
 
 @pytest.mark.parametrize("target_id", ["gke_autopilot", "aks", "kubeconfig"])

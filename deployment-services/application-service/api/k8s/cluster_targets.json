@@ -39,7 +39,7 @@
     "host_mode_check": "aws_alb_https_listener"
   },
   "gke_autopilot": {
-    "access": "gke",
+    "access": "brokered",
     "runtime_ref": "kubernetes",
     "status": "preview",
     "ingress": {
@@ -64,7 +64,9 @@
       "cluster": "environment.cluster_arn = projects/<project>/locations/<region>/clusters/<name>",
       "endpoint_and_ca": "container.projects.locations.clusters.get(name=<cluster>) -> endpoint (https://<endpoint>), masterAuth.clusterCaCertificate (base64 PEM)",
       "token": "google.oauth2 credentials for the launchpad-deployer service account, scope https://www.googleapis.com/auth/cloud-platform; credentials.refresh(google.auth.transport.requests.Request()); Bearer = credentials.token (about 1 hour; refresh before expiry)",
-      "authorization": "roles/container.admin on the project (gcp/policy.json) maps to cluster-admin through GKE's IAM integration"
+      "authorization": "roles/container.admin on the project (gcp/policy.json) maps to cluster-admin through GKE's IAM integration",
+      "where": "infrastructure-service mints this through its provider adapter's cluster_access port (GET /api/v1/internal/infrastructures/cluster-access/, X-INTERNAL-TOKEN); application-service only receives endpoint, ca_data and a short-lived bearer. Mock-verified; never run against a real cluster.",
+      "status": "refused: GCP onboarding stores no credential yet (key or WIF to come)"
     },
     "static_admitted_cidrs": [
       "35.191.0.0/16",
@@ -74,7 +76,7 @@
     "public_address_wait_seconds": 60
   },
   "aks": {
-    "access": "aks",
+    "access": "brokered",
     "runtime_ref": "kubernetes",
     "status": "preview",
     "ingress": {
@@ -95,7 +97,9 @@
       "cluster": "environment.cluster_arn = /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.ContainerService/managedClusters/<name>",
       "endpoint_and_ca": "POST https://management.azure.com/<cluster>/listClusterUserCredential?api-version=2024-05-01 -> kubeconfigs[0].value (base64 kubeconfig: server + certificate-authority-data)",
       "token": "client-credentials grant for the Launchpad service principal (tenant_id, client_id, sealed client_secret): POST https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token, scope 6dae42f8-4368-4678-94ff-3960e28e3630/.default (the AKS AAD server app); Bearer = access_token",
-      "authorization": "Microsoft.ContainerService/managedClusters/* on the resource group (azure/policy.json); cluster RBAC via Azure RBAC for Kubernetes"
+      "authorization": "Microsoft.ContainerService/managedClusters/* on the resource group (azure/policy.json); cluster RBAC via Azure RBAC for Kubernetes",
+      "where": "infrastructure-service mints this through its provider adapter's cluster_access port (GET /api/v1/internal/infrastructures/cluster-access/, X-INTERNAL-TOKEN); application-service only receives endpoint, ca_data and a short-lived bearer. Mock-verified; never run against a real cluster.",
+      "status": "implemented in infrastructure-service api/cloud_providers/azure/cluster_access.py"
     },
     "admitted_namespaces": [
       "app-routing-system"
