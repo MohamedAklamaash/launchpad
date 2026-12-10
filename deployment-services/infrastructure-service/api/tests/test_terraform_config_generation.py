@@ -10,6 +10,7 @@ builder is selected only by the compute_type argument (fed from the model column
 never from caller-settable vars), allowlists cluster_version, and hard-refuses an
 open or empty public-endpoint CIDR list.
 """
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -240,6 +241,53 @@ def test_exec_tf_env_allowlist(monkeypatch):
     assert "PATH" in captured
     for key in captured:
         assert key in ("PATH", "HOME") or key.startswith(("TF_", "AWS_")), key
+
+
+
+def _run_exec_tf_capturing():
+    calls = []
+
+    def fake_run(cmd, cwd, capture_output, text, env, **kwargs):
+        files = {p.name: p.read_text() for p in Path(cwd).glob("*.tf")}
+        calls.append({"cmd": list(cmd), "env": dict(env), "files": files})
+        return SimpleNamespace(returncode=0, stdout="{}", stderr="")
+
+    with patch.object(tw_mod.subprocess, "run", fake_run):
+        result = TerraformWorker._exec_tf(
+            ["terraform", "output", "-json"],
+            VARS,
+            {"aws_access_key_id": "AKIATEST", "aws_secret_access_key": "s", "aws_session_token": "t"},
+            INFRA_ID, "us-east-1", ACCOUNT_ID, ComputeType.ECS_FARGATE,
+            ensure_backend=False,
+        )
+    assert result["success"]
+    return calls
+
+
+@pytest.mark.django_db
+def test_exec_tf_without_endpoint_override_is_unchanged(settings, monkeypatch):
+    settings.AWS_ENDPOINT_URL = ""
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://ignored:4566")
+    init, command = _run_exec_tf_capturing()
+
+    assert init["cmd"] == ["terraform", "init", "-no-color", "-input=false"]
+    assert set(init["files"]) == {"main.tf"}
+    assert "AWS_ENDPOINT_URL" not in init["env"]
+    assert "AWS_ENDPOINT_URL" not in command["env"]
+
+
+@pytest.mark.django_db
+def test_exec_tf_endpoint_override_reaches_backend_and_provider(settings):
+    settings.AWS_ENDPOINT_URL = "http://floci:4566"
+    init, command = _run_exec_tf_capturing()
+
+    assert init["cmd"] == ["terraform", "init", "-no-color", "-input=false", "-backend-config=use_path_style=true"]
+    assert init["env"]["AWS_ENDPOINT_URL"] == "http://floci:4566"
+    assert command["env"]["AWS_ENDPOINT_URL"] == "http://floci:4566"
+    assert command["cmd"] == ["terraform", "output", "-json"]
+    assert init["files"]["launchpad_endpoint_override.tf"] == tw_mod.ENDPOINT_OVERRIDE_TF
+    assert "s3_use_path_style = true" in tw_mod.ENDPOINT_OVERRIDE_TF
+    assert "endpoint" not in init["files"]["main.tf"]
 
 
 # ── F1b part 2: conditional 443 listener ────────────────────────────────────────────

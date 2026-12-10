@@ -43,7 +43,10 @@ from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from shared.aws.app_security_group import get_or_create_app_security_group
+from shared.aws.app_security_group import (
+    app_security_group_name,
+    get_or_create_app_security_group,
+)
 from shared.aws.cost_tags import TAG_INFRA_KEY
 from shared.enums.orchestrator import ComputeType
 from shared.mode import is_dev_mode
@@ -70,6 +73,10 @@ OUTPUT_FETCH_RETRY_DELAYS_SECONDS = (5, 10, 20)
 # raw diagnostic already went into Environment.logs via _capped_logs, so error_message —
 # the field notifications and the dashboard surface — stays a value the redactor can
 # never withhold.
+# Written next to main.tf only when AWS_ENDPOINT_URL points every AWS call at a local
+# emulator: its bare hostname cannot serve virtual-hosted S3 bucket names.
+ENDPOINT_OVERRIDE_TF = 'provider "aws" {\n  s3_use_path_style = true\n}\n'
+
 OUTPUT_FETCH_EXHAUSTED_MESSAGE = "could not read terraform outputs; reprovision to retry"
 
 # Fixed, allowlisted (see log_redaction._MARKER's "Provisioning failed after" entry)
@@ -272,8 +279,12 @@ class TerraformWorker:
 
         logs = []
 
+        endpoint_url = settings.AWS_ENDPOINT_URL
+
         try:
             (work_dir / "main.tf").write_text(tf_config)
+            if endpoint_url:
+                (work_dir / "launchpad_endpoint_override.tf").write_text(ENDPOINT_OVERRIDE_TF)
 
             import shutil
             for module in TF_MODULES_DIR.glob("modules/*"):
@@ -305,6 +316,10 @@ class TerraformWorker:
                 # and was filled only by Terraform's own verified downloads.
                 "TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE": "true",
             })
+            init_cmd = ["terraform", "init", "-no-color", "-input=false"]
+            if endpoint_url:
+                env["AWS_ENDPOINT_URL"] = endpoint_url
+                init_cmd.append("-backend-config=use_path_style=true")
             
             # Terraform's plugin cache is not safe for concurrent use: two inits filling
             # an empty cache at once fail with "Failed to install provider" (seen with two
@@ -313,7 +328,7 @@ class TerraformWorker:
             with open(plugin_cache_dir / ".init.lock", "w") as init_lock:
                 fcntl.flock(init_lock, fcntl.LOCK_EX)
                 init_result = subprocess.run(
-                    ["terraform", "init", "-no-color", "-input=false"],
+                    init_cmd,
                     cwd=work_dir,
                     capture_output=True,
                     text=True,
@@ -1391,7 +1406,54 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
         except Exception as e:
             logger.warning(f"Cross-SG rule cleanup failed (non-fatal): {e}")
 
+        # 4. Delete the app security group. Both services create it with boto3, outside
+        # terraform state, and AWS refuses to delete a VPC that still holds it, so without
+        # this the VPC destroy retries on DependencyViolation until terraform times out.
+        try:
+            TerraformWorker._delete_app_security_group(boto3.client("ec2", **boto_kwargs), infra)
+        except Exception as e:
+            logger.warning(f"App security group delete failed (non-fatal): {e}")
+
         return eks_reap_logs
+
+    @staticmethod
+    def _delete_app_security_group(ec2, infra) -> None:
+        """Every rule naming it as source goes first, our own database SGs' included: a
+        nuke destroys those databases in this same terraform run, after this step."""
+        app_sg_id = TerraformWorker._find_app_security_group(ec2, infra)
+        if not app_sg_id:
+            return
+        referencing = ec2.describe_security_groups(
+            Filters=[{"Name": "ip-permission.group-id", "Values": [app_sg_id]}]
+        )["SecurityGroups"]
+        for ref_sg in referencing:
+            if ref_sg["GroupId"] == app_sg_id:
+                continue
+            rules = [
+                perm for perm in ref_sg.get("IpPermissions", [])
+                if any(pair.get("GroupId") == app_sg_id for pair in perm.get("UserIdGroupPairs", []))
+            ]
+            if rules:
+                ec2.revoke_security_group_ingress(GroupId=ref_sg["GroupId"], IpPermissions=rules)
+                logger.info(f"Revoked {len(rules)} inbound rule(s) in {ref_sg['GroupId']} referencing {app_sg_id}")
+        ec2.delete_security_group(GroupId=app_sg_id)
+        logger.info(f"Deleted app security group {app_sg_id}")
+
+    @staticmethod
+    def _find_app_security_group(ec2, infra) -> str | None:
+        """Only inside this infra's own VPC: the name alone is a customer-writable string."""
+        vpc_id = (
+            Environment.objects.filter(infrastructure_id=infra.id)
+            .exclude(vpc_id__isnull=True).exclude(vpc_id="")
+            .values_list("vpc_id", flat=True).first()
+        )
+        if not vpc_id:
+            return None
+        found = ec2.describe_security_groups(Filters=[
+            {"Name": "vpc-id", "Values": [vpc_id]},
+            {"Name": "group-name", "Values": [app_security_group_name(str(infra.id))]},
+        ])["SecurityGroups"]
+        return found[0]["GroupId"] if found else None
 
     @staticmethod
     def destroy(infra_id: str, nuke: bool = False):

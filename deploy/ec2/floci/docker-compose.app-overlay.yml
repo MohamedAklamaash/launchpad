@@ -1,0 +1,20 @@
+# Overlay for deploy/ec2/docker-compose.prod.yml on a Floci test host: nothing publishes a
+# port, and the services that call AWS join Floci's network so http://floci:4566 resolves.
+#   docker compose -p lpfloci-app -f docker-compose.prod.yml -f floci/docker-compose.app-overlay.yml ...
+services:
+  caddy:
+    ports: !reset []
+  gateway:
+    ports: !reset []
+  infrastructure-service:
+    networks: [internal, floci]
+  infrastructure-worker:
+    networks: [internal, floci]
+  application-service:
+    networks: [internal, floci]
+  application-worker:
+    networks: [internal, floci]
+networks:
+  floci:
+    external: true
+    name: lpfloci-net

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Creates the Launchpad platform IAM user inside Floci and points application.env and
+# infrastructure.env at Floci with its key. Floci state is lost with its volume; rerun then.
+#   usage: floci/bootstrap-platform.sh [env dir]      (run from deploy/ec2)
+# The user's account and name come from LAUNCHPAD_PLATFORM_PRINCIPAL_ARN in infrastructure.env.
+# Prints no secrets.
+set -euo pipefail
+ENV_DIR="${1:-./env}"
+AWS_CLI_IMAGE="${AWS_CLI_IMAGE:-amazon/aws-cli:2.42.3}"
+arn="$(grep -E '^LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=' "$ENV_DIR/infrastructure.env" | cut -d= -f2-)"
+[[ "$arn" =~ ^arn:aws:iam::([0-9]{12}):user/([A-Za-z0-9+=,.@_-]+)$ ]] || { echo "bad LAUNCHPAD_PLATFORM_PRINCIPAL_ARN" >&2; exit 2; }
+account="${BASH_REMATCH[1]}" user="${BASH_REMATCH[2]}"
+
+aws_floci() {
+    docker run --rm -i --network lpfloci-net -e AWS_ENDPOINT_URL=http://floci:4566 -e AWS_DEFAULT_REGION=us-east-1 \
+        -e AWS_ACCESS_KEY_ID="$account" -e AWS_SECRET_ACCESS_KEY=x -e AWS_PAGER= "$AWS_CLI_IMAGE" "$@"
+}
+
+aws_floci iam get-user --user-name "$user" >/dev/null 2>&1 || aws_floci iam create-user --user-name "$user" >/dev/null
+aws_floci iam put-user-policy --user-name "$user" --policy-name launchpad-assume --policy-document \
+    '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sts:AssumeRole","Resource":"arn:aws:iam::*:role/LaunchpadDeploymentRole"}]}'
+for key in $(aws_floci iam list-access-keys --user-name "$user" --query 'AccessKeyMetadata[].AccessKeyId' --output text); do
+    aws_floci iam delete-access-key --user-name "$user" --access-key-id "$key"
+done
+read -r key_id secret < <(aws_floci iam create-access-key --user-name "$user" \
+    --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text)
+
+for f in application.env infrastructure.env; do
+    sed -i -e "s|^MODE=.*|MODE=prod|" \
+        -e "s|^AWS_ACCESS_KEY_ID=.*|AWS_ACCESS_KEY_ID=$key_id|" \
+        -e "s|^AWS_SECRET_ACCESS_KEY=.*|AWS_SECRET_ACCESS_KEY=$secret|" \
+        -e "/^AWS_ENDPOINT_URL=/d" -e "/^AWS_DEFAULT_REGION=/d" "$ENV_DIR/$f"
+    printf 'AWS_ENDPOINT_URL=http://floci:4566\nAWS_DEFAULT_REGION=us-east-1\n' >> "$ENV_DIR/$f"
+done
+echo "platform user arn:aws:iam::$account:user/$user ready; application.env and infrastructure.env point at Floci"

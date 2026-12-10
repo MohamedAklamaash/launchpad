@@ -130,6 +130,10 @@ RATE_BUDGET_COMPLETE_EXIT_WINDOW_SECONDS = int(os.environ.get('RATE_BUDGET_COMPL
 # this codebase today is either a RabbitMQ event or gateway-proxied.
 APPLICATION_SERVICE_URL = os.environ.get('APPLICATION_SERVICE_URL', 'http://localhost:8001')
 
+# Local AWS emulator only (docs/LOCAL_AWS_EMULATOR.md). boto3 reads AWS_ENDPOINT_URL from the
+# environment on its own; Terraform runs with a scrubbed env, so the worker forwards it.
+AWS_ENDPOINT_URL = os.environ.get('AWS_ENDPOINT_URL', '')
+
 # The Launchpad platform's own IAM identity, as trusted by the customer's role's trust
 # policy (see app_scripts/create_aws_role.sh: LAUNCHPAD_PLATFORM_ACCOUNT_ID / _USER).
 # Only used to verify a customer's live trust policy names the right principal

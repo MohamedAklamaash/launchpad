@@ -1,0 +1,114 @@
+# Local AWS emulator (Floci)
+
+Runs the real `MODE=prod` code paths (onboarding script, STS AssumeRole with ExternalId,
+Terraform provisioning, ECS deploys, managed databases, destroy) against
+[Floci](https://github.com/floci-io/floci) (MIT, free, no account or token) instead of AWS.
+Use it on a throwaway test host. It sits between `MODE=dev` (every AWS call mocked) and
+real AWS.
+
+Last verified 2026-12-10 with Floci `2.6.0`, the AWS CLI `2.42.3`, Terraform `1.7.0` and the
+`hashicorp/aws` provider `5.100.0`.
+
+## How the app reaches the emulator
+
+- **boto3** reads `AWS_ENDPOINT_URL` from the environment on its own (boto3 >= 1.28; the repo pins 1.42), so
+  every client in both Django services follows it with no code change, and picks path-style
+  S3 for `http://floci:4566` by itself.
+- **Terraform** runs with a scrubbed environment (`TerraformWorker._exec_tf`), so the worker
+  forwards `AWS_ENDPOINT_URL` (from `settings.AWS_ENDPOINT_URL`) only when it is set. It also
+  runs `terraform init -backend-config=use_path_style=true` and writes
+  `launchpad_endpoint_override.tf` with `s3_use_path_style = true`. With the variable unset,
+  `main.tf`, the init command and the env are unchanged.
+- Explicit endpoints are not redirected: the EKS token signer (`shared/k8s/token.py`) and the
+  ECR registry host the platform builder writes (`aws/platform_builder_credentials.py`).
+
+## Recipe
+
+Everything runs from `deploy/ec2` on the test host. Nothing publishes a port except Floci on
+`127.0.0.1:4566`: the host Docker daemon pulls ECS task images from Floci's ECR through it.
+
+```bash
+python3 gen-env.py --dummy                  # platform principal: arn:aws:iam::123456789012:user/launchpad-platform
+docker compose -f floci/docker-compose.floci.yml up -d --wait
+floci/bootstrap-platform.sh ./env           # creates that IAM user in Floci; MODE=prod + AWS_ENDPOINT_URL in application/infrastructure.env
+C="docker compose -p lpfloci-app -f docker-compose.prod.yml -f floci/docker-compose.app-overlay.yml"
+$C up -d --wait postgres redis rabbitmq
+$C exec -T postgres bash /opt/launchpad/postgres-roles.sh
+$C exec -T rabbitmq sh /opt/launchpad/rabbitmq-init.sh
+$C up -d --wait gateway application-service application-worker infrastructure-service infrastructure-worker
+```
+
+Floci picks the account from a 12-digit access key id. The customer is account
+`222222222222`: its key acts as account root, as `aws configure` would in a fresh account.
+Create the infrastructure with `code` `222222222222`, then run the onboarding script as that
+customer:
+
+```bash
+docker run --rm --network container:<forwarder> \
+  -e AWS_ENDPOINT_URL=http://floci:4566 -e AWS_ACCESS_KEY_ID=222222222222 -e AWS_SECRET_ACCESS_KEY=x \
+  -e LAUNCHPAD_INFRA_ID -e LAUNCHPAD_ONBOARDING_TOKEN -e LAUNCHPAD_EXTERNAL_ID -e LAUNCHPAD_EXPECTED_ACCOUNT_ID \
+  -e LAUNCHPAD_COMPUTE_TYPE -e LAUNCHPAD_PLATFORM_ACCOUNT_ID -e LAUNCHPAD_PLATFORM_USER \
+  -e LAUNCHPAD_CALLBACK_URL=http://localhost:8000/api/infrastructures/onboarding/callback \
+  -v "$PWD/../../app_scripts/create_aws_role.sh:/s.sh:ro" --entrypoint bash amazon/aws-cli:2.42.3 /s.sh
+```
+
+The script accepts only `https://` or `localhost` callbacks, so `<forwarder>` is a container
+on both `lpfloci-net` and `lpfloci-app_internal` running
+`alpine/socat TCP-LISTEN:8000,fork,reuseaddr TCP:gateway:8000`.
+
+To get a token without auth-service, seed the `User`, `Organization` (id
+`personal_org_id(user_id)`) and owner `Membership` rows in both Django services. Then sign
+`{sub, account_id, org_id}` with `JWT_SECRET` (HS256), as in the local E2E harness.
+
+## What was exercised
+
+| Step | Result |
+|---|---|
+| Role, trust policy (ExternalId) and policy v9 created by `create_aws_role.sh` with real CLI calls | pass |
+| Callback: AssumeRole with ExternalId, token burn, provision enqueued | pass |
+| Wrong or missing ExternalId; another user in the platform account; another account's root | denied |
+| Replayed or garbage onboarding token | 403 |
+| State bucket and lock table, then Terraform vpc, iam, ecs, alb, ecr under the assumed role | pass, about 2 min |
+| Floci restart with persistent storage, then reprovision | pass |
+| ECS deploy: task definition pinned by digest, target group, listener rule, app SG, service stable, target healthy | pass |
+| Request through the ALB proxy, the nginx sidecar and the app | HTTP 200 |
+| Runtime logs API (CloudWatch Logs) | pass |
+| Rollback | pass, with the ECR repo-name shim below |
+| Managed Postgres: Terraform RDS module, secret, login with the secret's credentials | pass |
+| Database delete, app delete, infrastructure destroy | pass |
+
+## Emulator gaps
+
+- **Platform builder (Kaniko on Fargate) is not emulated.** A deploy stops at the builder's
+  AssumeRole. To test the rest, push an image into the infra's ECR repo at
+  `localhost:4566/<account>/<region>/<repo>:<slug>-<sha>`, with a private `DOCKER_CONFIG`.
+  Then call `deploy_application` with `_enforce_build_budgets`, `_start_platform_build` and
+  `_wait_for_platform_build` stubbed to return that sha and digest.
+- **ECR URIs are path-style** (`localhost:4566/<acct>/<region>/<repo>`).
+  `ECRClient.repository_name_from_url` expects `<host>/<repo>`, so it returns
+  `<acct>/<region>/<repo>`: lifecycle policies log a warning, and rollback's
+  image-exists check fails with `RepositoryNotFound`. Floci's hostname-style URIs
+  (`*.dkr.ecr.<region>.localhost:4566`) parse correctly, but the daemon refuses plain HTTP to
+  them without `insecure-registries`, and Floci does not rewrite them for ECS pulls.
+- **ACM**: Floci's DNS validation record lacks the middle label AWS uses
+  (`_<hex>.acm-validations.aws.`), and `cert_bootstrap`'s shape check rejects it. Provisioning
+  still succeeds; the HTTPS listener never arrives.
+- **The ALB DNS name does not resolve.** Floci serves listeners on its own address; send
+  `Host: <alb dns name>` to `floci:80`.
+- Not checked: NAT egress, security-group filtering
+  (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_ENABLED`), EKS, CloudFormation quick-create,
+  and full IAM parity. A pass here does not prove `policy.json` is sufficient on AWS.
+
+## Teardown
+
+Floci starts containers through the socket. `compose down` does not remove them; they carry
+`lpfloci.owner=lp-floci` or a `floci-aws-lpfloci-` name prefix.
+
+```bash
+$C down -v --remove-orphans
+docker compose -f floci/docker-compose.floci.yml down -v
+docker ps -aq --filter label=lpfloci.owner=lp-floci | xargs -r docker rm -f
+docker ps -aq --filter name=floci-aws-lpfloci | xargs -r docker rm -f
+docker volume ls -q | grep '^floci-aws-lpfloci' | xargs -r docker volume rm
+docker network ls --format '{{.Name}}' | grep -E '^(lpfloci|floci-aws-lpfloci)' | xargs -r docker network rm
+```
