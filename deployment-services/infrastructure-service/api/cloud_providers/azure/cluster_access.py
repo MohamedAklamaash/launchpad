@@ -59,7 +59,8 @@ def _server_and_ca(kubeconfig_b64):
     return server, ca_data
 
 
-def cluster_access(credentials, *, cluster_id, resource_group, session=requests, clock=time.time):
+def cluster_access(credentials, *, cluster_id, resource_group, session=None, clock=time.time):
+    session = session or requests
     parse_cluster_id(cluster_id, subscription_id=credentials["ARM_SUBSCRIPTION_ID"], resource_group=resource_group)
     arm_token, _ = _token(session, credentials, f"{ARM}/.default")
     response = session.post(
