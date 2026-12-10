@@ -87,7 +87,14 @@ def _mock_build_lines(app, build_id) -> list[str]:
         "Running the Dockerfile's build steps",
         f"Pushing image {tag} to the registry in your account",
         "Build finished",
+        *_simulated_deploy_lines(app, build_id),
     ]
+
+
+def _simulated_deploy_lines(app, build_id) -> list[str]:
+    from api.runtimes.registry import simulated_deploy_lines
+
+    return simulated_deploy_lines(app, build_id)
 
 
 class BuildLogsService:

@@ -1,14 +1,20 @@
 {
-  "version": 1,
+  "version": 2,
   "version_hashes": {
-    "1": "9f67924a88e569f08674414e83499d10fd341687066c83357a131f14407cc209"
+    "1": "9f67924a88e569f08674414e83499d10fd341687066c83357a131f14407cc209",
+    "2": "c089e8f0b41e2618fa3ccbb81d477d279e2295554976e85ccc94785e1a7cc745"
   },
   "document_hashes": {
     "gke_autopilot": {
-      "1": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15"
+      "1": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
+      "2": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15"
     },
     "cloud_run": {
-      "1": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803"
+      "1": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
+      "2": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803"
+    },
+    "gce": {
+      "2": "054a5fbee2a8bdf7ecefb263e71045622363c28639c5995065dae57ab28b553c"
     }
   },
   "notes": [
@@ -18,11 +24,12 @@
     "Changing any grant requires bumping version; generate.py binds each released version to a content hash."
   ],
   "cannot": [
-    "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
-    "Cannot act as any service account except launchpad-runtime.",
-    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
-    "Cannot change firewall rules or touch other projects.",
-    "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships."
+    "Cannot grant itself or anyone else more access, except on a Compute Engine (Docker host) infrastructure (last line): no Project IAM Admin, Owner or Editor role.",
+    "Cannot act as any service account except launchpad-runtime, except on a Compute Engine (Docker host) infrastructure (last line).",
+    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account, except on a Compute Engine (Docker host) infrastructure (last line).",
+    "Cannot touch other projects.",
+    "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.",
+    "On a Compute Engine (Docker host) infrastructure the granted roles reach the whole project: roles/compute.instanceAdmin.v1 and roles/compute.securityAdmin cover every VM, disk and firewall rule in the project. That is enough to read any disk, to run code on any VM and so act as its service account, and to share disk images and snapshots. Launchpad itself creates one VM, its disk and one firewall rule for ports 80 and 443. Give a Compute Engine infrastructure its own project."
   ],
   "service_accounts": {
     "deployer": {
@@ -83,7 +90,7 @@
     },
     {
       "role": "roles/compute.networkAdmin",
-      "why": "Create the VPC, subnets, Cloud NAT and load balancers. Cannot change firewall rules."
+      "why": "Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules."
     },
     {
       "role": "roles/logging.viewer",
@@ -113,6 +120,16 @@
       {
         "role": "roles/run.admin",
         "why": "Create and update the Cloud Run services that run your apps."
+      }
+    ],
+    "gce": [
+      {
+        "role": "roles/compute.instanceAdmin.v1",
+        "why": "Create the Docker host VM and its boot disk. Project-wide: it covers every VM and disk in the project."
+      },
+      {
+        "role": "roles/compute.securityAdmin",
+        "why": "Create the one firewall rule that opens ports 80 and 443 to the VM. Project-wide: it covers every firewall rule in the project."
       }
     ]
   },
@@ -147,6 +164,7 @@
         "why": "Autopilot nodes run as launchpad-runtime."
       }
     ],
-    "cloud_run": []
+    "cloud_run": [],
+    "gce": []
   }
 }

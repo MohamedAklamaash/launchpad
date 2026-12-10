@@ -35,9 +35,9 @@ AZURE_BODY = {"name": "az-infra", "cloud_provider": "azure", "code": AZURE_SUB.u
 
 def test_catalog_matches_the_contract_enums():
     assert list(PROVIDERS) == ["aws", "gcp", "azure"]
-    assert PROVIDERS["aws"].compute_ids() == ["ecs_fargate", "eks"]
-    assert PROVIDERS["gcp"].compute_ids() == ["gke_autopilot", "cloud_run"]
-    assert PROVIDERS["azure"].compute_ids() == ["aks", "container_apps"]
+    assert PROVIDERS["aws"].compute_ids() == ["ecs_fargate", "eks", "ec2"]
+    assert PROVIDERS["gcp"].compute_ids() == ["gke_autopilot", "cloud_run", "gce"]
+    assert PROVIDERS["azure"].compute_ids() == ["aks", "container_apps", "azure_vm"]
     assert PROVIDERS["gcp"].region_ids() == ["us-central1", "europe-west1", "asia-south1"]
     assert PROVIDERS["azure"].region_ids() == ["eastus", "westeurope", "centralindia"]
     assert database_engines("aws") == ["postgres", "mysql", "redis", "docdb"]
@@ -75,7 +75,7 @@ def test_capabilities_shape_is_the_contract_shape():
     assert gcp["status"] == "preview"
     assert gcp["onboarding"] == {"script": "create_gcp_service_account.sh", "shell": "cloud-shell"}
     assert gcp["compute"][0] == {"id": "gke_autopilot", "label": "GKE Autopilot (Kubernetes)",
-                                 "kind": "kubernetes", "enabled": True}
+                                 "kind": "kubernetes", "status": "ga", "enabled": True}
     assert gcp["regions"][0] == {"value": "us-central1", "label": "Iowa (us-central1)"}
     assert gcp["databases"][0] == {"engine": "postgres", "label": "Cloud SQL for PostgreSQL"}
 
@@ -96,7 +96,7 @@ def test_capabilities_endpoint_lists_all_providers_and_gates_preview_ones_to_dem
     statuses = {p["id"]: p["status"] for p in data["providers"]}
     assert statuses == {"aws": "ga", "gcp": "preview", "azure": "preview"}
     aws = next(p for p in data["providers"] if p["id"] == "aws")
-    assert {c["id"]: c["enabled"] for c in aws["compute"]} == {"ecs_fargate": True, "eks": False}
+    assert {c["id"]: c["enabled"] for c in aws["compute"]} == {"ecs_fargate": True, "eks": False, "ec2": demo}
     assert [c["value"] for c in data["compute_types"]] == ["ecs_fargate", "eks"]
     assert data["demo_mode"] is demo
 
@@ -147,7 +147,7 @@ def test_aws_region_from_metadata_fills_the_region_column(factory, creator):
 @pytest.mark.parametrize("body,message", [
     ({**AWS_BODY, "region": "eu-west-1", "metadata": {"aws_region": "us-east-2"}}, "must match"),
     ({**AWS_BODY, "region": "mars-1"}, "Invalid region for AWS"),
-    ({**AWS_BODY, "compute_type": "gke_autopilot"}, "Invalid compute_type. Must be one of: ecs_fargate, eks."),
+    ({**AWS_BODY, "compute_type": "gke_autopilot"}, "Invalid compute_type. Must be one of: ecs_fargate, eks, ec2."),
     ({**AWS_BODY, "cloud_provider": "digital_ocean"}, "cloud_provider must be one of: aws, gcp, azure."),
 ])
 def test_aws_invalid_combinations_are_400(factory, creator, body, message):
@@ -215,7 +215,7 @@ def test_eks_gate_still_applies(factory, creator, settings):
     settings.EKS_ENABLED = False
     resp = _create(factory, creator, {**AWS_BODY, "compute_type": "eks"})
     assert resp.status_code == 400
-    assert "EKS support is not enabled" in str(resp.data)
+    assert "EKS (Kubernetes) is not enabled" in str(resp.data)
 
 
 def test_policy_refresh_flag_never_crashes_for_preview_providers(demo):

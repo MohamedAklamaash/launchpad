@@ -36,7 +36,7 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_CALLBACK_URL           Launchpad callback URL. Required for the callback.
   LAUNCHPAD_ONBOARDING_TOKEN       Single-use token for the first connection.
   LAUNCHPAD_API_KEY                Script API key, for a policy refresh after the first connection.
-  LAUNCHPAD_COMPUTE_TYPE           "cloud_run" (default) or "gke_autopilot".
+  LAUNCHPAD_COMPUTE_TYPE           "cloud_run" (default), "gke_autopilot" or "gce".
   LAUNCHPAD_REGION                 Region your infrastructure lives in (informational).
   LAUNCHPAD_GCP_PROJECT_ID         Project the infrastructure was created for (the dashboard sets it).
                                    The script works on this project, whatever gcloud's active one is.
@@ -72,7 +72,7 @@ LAUNCHPAD_PROJECT_ID="${LAUNCHPAD_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
 LAUNCHPAD_EXPECTED_PROJECT_ID="${LAUNCHPAD_EXPECTED_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
 
 # BEGIN GENERATED: gcp-policy — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json
-POLICY_VERSION=1
+POLICY_VERSION=2
 DEPLOYER_SA_ID="launchpad-deployer"
 DEPLOYER_SA_NAME="Launchpad deployer"
 RUNTIME_SA_ID="launchpad-runtime"
@@ -83,12 +83,15 @@ DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudsql.admin 
 RUNTIME_ROLES_GKE_AUTOPILOT="roles/artifactregistry.reader roles/cloudsql.client roles/container.defaultNodeServiceAccount roles/logging.logWriter roles/monitoring.metricWriter"
 DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
 RUNTIME_ROLES_CLOUD_RUN="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
+DEPLOYER_ROLES_GCE="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.instanceAdmin.v1 roles/compute.networkAdmin roles/compute.securityAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+RUNTIME_ROLES_GCE="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
 # END GENERATED
 
 case "$COMPUTE_TYPE" in
   gke_autopilot) DEPLOYER_ROLES="$DEPLOYER_ROLES_GKE_AUTOPILOT"; RUNTIME_ROLES="$RUNTIME_ROLES_GKE_AUTOPILOT" ;;
   cloud_run) DEPLOYER_ROLES="$DEPLOYER_ROLES_CLOUD_RUN"; RUNTIME_ROLES="$RUNTIME_ROLES_CLOUD_RUN" ;;
-  *) _fail "LAUNCHPAD_COMPUTE_TYPE must be gke_autopilot or cloud_run (got '$COMPUTE_TYPE')." ;;
+  gce) DEPLOYER_ROLES="$DEPLOYER_ROLES_GCE"; RUNTIME_ROLES="$RUNTIME_ROLES_GCE" ;;
+  *) _fail "LAUNCHPAD_COMPUTE_TYPE must be gke_autopilot, cloud_run or gce (got '$COMPUTE_TYPE')." ;;
 esac
 
 _callback_url_ok() {

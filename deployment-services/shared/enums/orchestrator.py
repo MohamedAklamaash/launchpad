@@ -8,6 +8,9 @@ class ComputeType(models.TextChoices):
     CLOUD_RUN = "cloud_run"
     AKS = "aks"
     CONTAINER_APPS = "container_apps"
+    EC2 = "ec2"
+    GCE = "gce"
+    AZURE_VM = "azure_vm"
 
 
 class OnboardingMethod(models.TextChoices):

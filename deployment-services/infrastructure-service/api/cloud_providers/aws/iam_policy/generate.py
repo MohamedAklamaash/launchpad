@@ -60,7 +60,14 @@ def _rel(path: Path) -> str:
         return str(path)
 
 
+def _base_document_compute_types() -> list[str]:
+    extra = policy_data.compute_type_statements()
+    return [policy_data.DEFAULT_COMPUTE_TYPE, *sorted(ct for ct, statements in extra.items() if not statements)]
+
+
 def _script_region() -> str:
+    base_types = _base_document_compute_types()
+    expected = ", ".join(f'\\"{ct}\\"' for ct in [*base_types, "eks"])
     lines = ["# Permissions granted to Launchpad in YOUR account:"]
     for note in policy_data.notes():
         lines.append(f"# {note}" if note.startswith("  ") else f"# - {note}")
@@ -68,7 +75,7 @@ def _script_region() -> str:
         "# Review before running. To narrow scope, edit launchpad-policy.json before this script runs.",
         f"POLICY_VERSION={policy_data.version()}",
         'case "$COMPUTE_TYPE" in',
-        f"  {policy_data.DEFAULT_COMPUTE_TYPE})",
+        f"  {'|'.join(base_types)})",
         '    cat > "$WORK_DIR/launchpad-policy.json" <<\'EOF\'',
         policy_data.document_json(),
         "EOF",
@@ -88,7 +95,7 @@ def _script_region() -> str:
         "  *)",
         (
             f'    echo "ERROR: unknown LAUNCHPAD_COMPUTE_TYPE \'${{COMPUTE_TYPE}}\' '
-            f'(expected \\"{policy_data.DEFAULT_COMPUTE_TYPE}\\" or \\"eks\\")." >&2'
+            f'(expected one of {expected})." >&2'
         ),
         "    exit 1",
         "    ;;",

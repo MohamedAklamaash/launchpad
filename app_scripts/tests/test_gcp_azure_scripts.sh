@@ -10,6 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 GCP_SH="$REPO_ROOT/app_scripts/create_gcp_service_account.sh"
 AZURE_SH="$REPO_ROOT/app_scripts/create_azure_service_principal.sh"
+GCP_POLICY_VERSION="$(sed -n 's/^POLICY_VERSION=//p' "$GCP_SH")"
 CALLBACK_URL="https://launchpad.example/api/infrastructures/onboarding/callback"
 INFRA_ID="0193a5b2-7c41-7d3e-9f00-112233445566"
 BASH_BIN="$(command -v bash)"
@@ -89,7 +90,7 @@ test_gcp_fresh_run_grants_exactly_the_policy() {
   assert_eq "$(payload_field "['account_id']")" "demo-proj" "gcp: callback account_id is the project"
   assert_eq "$(payload_field "['identity']['service_account_email']")" "$GCP_DEPLOYER" "gcp: callback identity email"
   assert_eq "$(payload_field "['identity']['project_number']")" "123456789012" "gcp: callback project number"
-  assert_eq "$(payload_field "['policy_version']")" "1" "gcp: callback policy_version"
+  assert_eq "$(payload_field "['policy_version']")" "$GCP_POLICY_VERSION" "gcp: callback policy_version"
   assert_eq "$(payload_field "['mock']")" "False" "gcp: callback mock=false"
   assert_contains "$LAST_LOG" "To undo later" "gcp: prints undo instructions"
   teardown
@@ -138,7 +139,7 @@ test_gcp_preflight_failures_change_nothing() {
   assert_not_contains "$(calls gcloud)" "services enable" "gcp: wrong project changes nothing"
   run_gcp LAUNCHPAD_COMPUTE_TYPE=eks
   assert_exit_nonzero "gcp: unknown compute type fails"
-  assert_contains "$LAST_LOG" "gke_autopilot or cloud_run" "gcp: lists valid compute types"
+  assert_contains "$LAST_LOG" "gke_autopilot, cloud_run or gce" "gcp: lists valid compute types"
   teardown
 }
 

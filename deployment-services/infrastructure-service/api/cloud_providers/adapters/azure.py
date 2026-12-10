@@ -9,8 +9,10 @@ from api.cloud_providers.adapters.base import (
     IdentityError,
     ProvisioningUnavailable,
     demo_suffix,
+    demo_vm_host_lines,
 )
 from api.cloud_providers.azure.terraform import LAYOUT
+from shared.cloud_catalog import is_vm
 
 _RESOURCE_GROUP = re.compile(r"[-\w.()]{1,89}[-\w()]")
 _MAX_SECRET_LENGTH = 512
@@ -206,6 +208,9 @@ class AzureAdapter(IdentityCallbackAdapter):
         if compute_type == "container_apps":
             cluster = f"{base}/Microsoft.App/managedEnvironments/{name}-env"
             endpoint = f"{name}-{demo_suffix(name, 8)}.{region}.azurecontainerapps.io"
+        elif is_vm(compute_type):
+            cluster = f"{base}/Microsoft.Compute/virtualMachines/{name}-vm"
+            endpoint = f"{name}-vm.{region}.cloudapp.azure.com"
         else:
             cluster = f"{base}/Microsoft.ContainerService/managedClusters/{name}"
             endpoint = f"{name}.{region}.cloudapp.azure.com"
@@ -234,6 +239,9 @@ class AzureAdapter(IdentityCallbackAdapter):
         ]
         if infra.compute_type == "container_apps":
             lines.append(f"[MOCK] creating Container Apps environment {names['name']}-env")
+        elif is_vm(infra.compute_type):
+            lines.append(f"[MOCK] creating VM {names['name']}-vm (Standard_B2s) with public IP {names['endpoint']}")
+            lines += demo_vm_host_lines(names["endpoint"])
         else:
             lines.append(f"[MOCK] creating AKS cluster {names['name']} with the app routing add-on")
         lines.append(f"[MOCK] creating container registry {names['registry']}")

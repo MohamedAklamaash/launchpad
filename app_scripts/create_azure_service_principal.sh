@@ -34,7 +34,7 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_CALLBACK_URL              Launchpad callback URL. Required for the callback.
   LAUNCHPAD_ONBOARDING_TOKEN          Single-use token for the first connection.
   LAUNCHPAD_API_KEY                   Script API key, for a policy refresh (no new secret).
-  LAUNCHPAD_COMPUTE_TYPE              "container_apps" (default) or "aks".
+  LAUNCHPAD_COMPUTE_TYPE              "container_apps" (default), "aks" or "azure_vm".
   LAUNCHPAD_REGION                    Azure region for the resource group (default: eastus).
   LAUNCHPAD_RESOURCE_GROUP            Resource group (default: launchpad-<last part of the infrastructure id>).
   LAUNCHPAD_AZURE_SUBSCRIPTION_ID     Subscription the infrastructure was created for (the dashboard sets
@@ -82,7 +82,7 @@ RESOURCE_GROUP="${LAUNCHPAD_RESOURCE_GROUP:-$DEFAULT_RESOURCE_GROUP}"
   || _fail "LAUNCHPAD_RESOURCE_GROUP '$RESOURCE_GROUP' is not a valid resource group name."
 
 # BEGIN GENERATED: azure-policy — source: deployment-services/infrastructure-service/api/cloud_providers/azure/policy.json
-POLICY_VERSION=1
+POLICY_VERSION=2
 ROLE_NAME_PREFIX="Launchpad Deployer"
 RESOURCE_PROVIDERS_AKS="Microsoft.Cache Microsoft.ContainerRegistry Microsoft.ContainerService Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
 ROLE_DEFINITION_AKS=$(cat <<'JSON'
@@ -155,12 +155,50 @@ ROLE_DEFINITION_CONTAINER_APPS=$(cat <<'JSON'
 }
 JSON
 )
+RESOURCE_PROVIDERS_AZURE_VM="Microsoft.Cache Microsoft.Compute Microsoft.ContainerRegistry Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
+ROLE_DEFINITION_AZURE_VM=$(cat <<'JSON'
+{
+  "Name": "__LAUNCHPAD_ROLE_NAME__",
+  "IsCustom": true,
+  "Description": "Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh.",
+  "Actions": [
+    "Microsoft.Cache/redis/*",
+    "Microsoft.Compute/disks/*",
+    "Microsoft.Compute/virtualMachines/*",
+    "Microsoft.ContainerRegistry/registries/*",
+    "Microsoft.CostManagement/*/read",
+    "Microsoft.DBforMySQL/flexibleServers/*",
+    "Microsoft.DBforPostgreSQL/flexibleServers/*",
+    "Microsoft.Insights/diagnosticSettings/*",
+    "Microsoft.Insights/metricDefinitions/read",
+    "Microsoft.Insights/metrics/read",
+    "Microsoft.ManagedIdentity/userAssignedIdentities/*",
+    "Microsoft.Network/networkInterfaces/*",
+    "Microsoft.Network/networkSecurityGroups/*",
+    "Microsoft.Network/privateDnsZones/*",
+    "Microsoft.Network/privateEndpoints/*",
+    "Microsoft.Network/publicIPAddresses/*",
+    "Microsoft.Network/virtualNetworks/*",
+    "Microsoft.OperationalInsights/workspaces/*",
+    "Microsoft.Resources/deployments/*",
+    "Microsoft.Resources/subscriptions/resourceGroups/read"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": [
+    "__LAUNCHPAD_SCOPE__"
+  ]
+}
+JSON
+)
 # END GENERATED
 
 case "$COMPUTE_TYPE" in
   aks) ROLE_TEMPLATE="$ROLE_DEFINITION_AKS"; RESOURCE_PROVIDERS="$RESOURCE_PROVIDERS_AKS" ;;
   container_apps) ROLE_TEMPLATE="$ROLE_DEFINITION_CONTAINER_APPS"; RESOURCE_PROVIDERS="$RESOURCE_PROVIDERS_CONTAINER_APPS" ;;
-  *) _fail "LAUNCHPAD_COMPUTE_TYPE must be aks or container_apps (got '$COMPUTE_TYPE')." ;;
+  azure_vm) ROLE_TEMPLATE="$ROLE_DEFINITION_AZURE_VM"; RESOURCE_PROVIDERS="$RESOURCE_PROVIDERS_AZURE_VM" ;;
+  *) _fail "LAUNCHPAD_COMPUTE_TYPE must be aks, container_apps or azure_vm (got '$COMPUTE_TYPE')." ;;
 esac
 
 _callback_url_ok() {

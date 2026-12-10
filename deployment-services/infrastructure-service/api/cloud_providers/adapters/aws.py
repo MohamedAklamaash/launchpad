@@ -1,4 +1,9 @@
-from api.cloud_providers.adapters.base import CloudProviderAdapter, OnboardingRejected
+from api.cloud_providers.adapters.base import (
+    CloudProviderAdapter,
+    OnboardingRejected,
+    demo_vm_host_lines,
+)
+from shared.cloud_catalog import is_vm
 from shared.enums.orchestrator import ComputeType
 
 
@@ -95,6 +100,20 @@ class AwsAdapter(CloudProviderAdapter):
 
         return synthesize_environment_outputs(infra, region, compute_type)
 
+    def demo_provision_stages(self, infra, region, outputs, databases) -> list:
+        if not is_vm(infra.compute_type):
+            return []
+        endpoint = outputs["alb_dns"]
+        return [
+            f"[MOCK] demo mode: simulating AWS in {region}; nothing is created in your account",
+            f"[MOCK] creating VPC {outputs['vpc_id']} with a public subnet",
+            f"[MOCK] launching EC2 instance {outputs['cluster_arn'].rsplit('/', 1)[-1]} (t3.small, Amazon Linux 2023)",
+            "[MOCK] attaching the instance profile for ECR pulls and SSM",
+            *demo_vm_host_lines(endpoint),
+            f"[MOCK] endpoint {endpoint}",
+            "[MOCK] environment ACTIVE",
+        ]
+
     def demo_database_outputs(self, db, region, account_id) -> dict:
         from api.mock.aws_fixtures import synthesize_database_outputs
 
@@ -105,7 +124,7 @@ class AwsAdapter(CloudProviderAdapter):
 
         if compute_type == ComputeType.EKS:
             return bool(settings.EKS_ENABLED)
-        return True
+        return super().compute_enabled(compute_type)
 
     def normalize_code(self, raw) -> str:
         from api.services.infrastructure import normalize_account_id

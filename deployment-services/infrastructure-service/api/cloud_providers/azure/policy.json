@@ -1,14 +1,20 @@
 {
-  "version": 1,
+  "version": 2,
   "version_hashes": {
-    "1": "68e882cbd7198f861fca01b132eaa4c5f5fc37d954dfeeb2f8939e7fe95e854a"
+    "1": "68e882cbd7198f861fca01b132eaa4c5f5fc37d954dfeeb2f8939e7fe95e854a",
+    "2": "c50054248a6874b4b1f7262508b79bc0f0c652a79afc0a4964904c85c03d7a4d"
   },
   "document_hashes": {
     "aks": {
-      "1": "f66cbb226827b346d24814e9dde8833851f42565c363b0e52787ac15eb0bbb35"
+      "1": "f66cbb226827b346d24814e9dde8833851f42565c363b0e52787ac15eb0bbb35",
+      "2": "f66cbb226827b346d24814e9dde8833851f42565c363b0e52787ac15eb0bbb35"
     },
     "container_apps": {
-      "1": "4c8319e6f0ccbd8ac3ddc54d30cd6ef3a4314b7d7dd139b7e597e18b903ca028"
+      "1": "4c8319e6f0ccbd8ac3ddc54d30cd6ef3a4314b7d7dd139b7e597e18b903ca028",
+      "2": "4c8319e6f0ccbd8ac3ddc54d30cd6ef3a4314b7d7dd139b7e597e18b903ca028"
+    },
+    "azure_vm": {
+      "2": "6d188155d55e3c35f9d1c35d37179b2fe9e7514b04fb3e1d8d26216b32b55e17"
     }
   },
   "notes": [
@@ -111,6 +117,20 @@
       {
         "action": "Microsoft.App/containerApps/*",
         "why": "Create and update the container apps that run your apps."
+      }
+    ],
+    "azure_vm": [
+      {
+        "action": "Microsoft.Compute/virtualMachines/*",
+        "why": "Create the Docker host VM, its Entra ID login extension and Run Command for deploys. Run Command runs code on the VM, so Launchpad can act as the VM's managed identity."
+      },
+      {
+        "action": "Microsoft.Compute/disks/*",
+        "why": "The VM's OS disk."
+      },
+      {
+        "action": "Microsoft.Network/networkInterfaces/*",
+        "why": "The VM's network interface."
       }
     ]
   }

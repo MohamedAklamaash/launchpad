@@ -5,7 +5,7 @@ from pathlib import Path
 
 POLICY_PATH = Path(__file__).resolve().parent / "policy.json"
 
-COMPUTE_TYPES = ("gke_autopilot", "cloud_run")
+COMPUTE_TYPES = tuple(json.loads(POLICY_PATH.read_text())["compute_type_deployer_roles"])
 DEFAULT_COMPUTE_TYPE = "cloud_run"
 
 

@@ -30,7 +30,7 @@ Environment variables (all optional unless noted):
                                    The dashboard's generated command sets this for you.
   LAUNCHPAD_EXTERNAL_ID            Per-customer ExternalId binding the trust policy (defaults to LAUNCHPAD_INFRA_ID)
   LAUNCHPAD_REGION                 AWS region for deployment (default: us-east-1)
-  LAUNCHPAD_COMPUTE_TYPE           Infra compute target: "ecs_fargate" (default) or "eks".
+  LAUNCHPAD_COMPUTE_TYPE           Infra compute target: "ecs_fargate" (default), "eks" or "ec2".
   LAUNCHPAD_INFRA_ID               Infra UUID; required for either callback
   LAUNCHPAD_CALLBACK_URL           Launchpad callback URL; required for either callback
   LAUNCHPAD_ONBOARDING_TOKEN       Single-use onboarding token (first-time bootstrap)
@@ -554,10 +554,11 @@ fi
 #   CreateChangeSet/DescribeChangeSet/ListChangeSets/DeleteChangeSet (the refresh
 #   flow's change-set review link), and UpdateStack (nuke's non-last-infra ExternalIds
 #   narrowing)
+# - v10: adds the ec2 (Docker host) document, identical to the base: its instance, security group, Elastic IP, host role, instance profile and ECR repository fall under the existing ec2:*, iam:* and ecr:* grants. ecs_fargate and eks documents are unchanged, so their infrastructures are not flagged.
 # Review before running. To narrow scope, edit launchpad-policy.json before this script runs.
-POLICY_VERSION=9
+POLICY_VERSION=10
 case "$COMPUTE_TYPE" in
-  ecs_fargate)
+  ecs_fargate|ec2)
     cat > "$WORK_DIR/launchpad-policy.json" <<'EOF'
 {
   "Version": "2012-10-17",
@@ -826,7 +827,7 @@ EOF
     sed "s/__LAUNCHPAD_ACCOUNT_ID__/${ACCOUNT_ID}/g" "$WORK_DIR/launchpad-policy.eks.json" > "$WORK_DIR/launchpad-policy.json"
     ;;
   *)
-    echo "ERROR: unknown LAUNCHPAD_COMPUTE_TYPE '${COMPUTE_TYPE}' (expected \"ecs_fargate\" or \"eks\")." >&2
+    echo "ERROR: unknown LAUNCHPAD_COMPUTE_TYPE '${COMPUTE_TYPE}' (expected one of \"ecs_fargate\", \"ec2\", \"eks\")." >&2
     exit 1
     ;;
 esac

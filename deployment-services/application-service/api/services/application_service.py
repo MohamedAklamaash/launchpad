@@ -5,6 +5,7 @@ import uuid
 from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import transaction
+from shared.cloud_catalog import is_vm
 from shared.enums.orchestrator import ComputeType
 from shared.resilience.http_client import ResilientHttpClient
 
@@ -148,6 +149,8 @@ class ApplicationService:
                     f"Kubernetes applications are limited to {settings.EKS_MAX_APP_CPU} vCPU "
                     f"and {settings.EKS_MAX_APP_MEMORY}GB per application"
                 )
+            return
+        if is_vm(getattr(infra, "compute_type", None)):
             return
         if cpu not in FARGATE_CPU_MEMORY:
             raise ValueError(f"Invalid CPU value. Must be one of: {list(FARGATE_CPU_MEMORY.keys())}")

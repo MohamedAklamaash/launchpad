@@ -14,6 +14,7 @@ from api.cloud_providers.terraform_layout import (
     ROLES,
     resource_name,
 )
+from shared.cloud_catalog import is_vm
 
 LAYOUT_ADAPTERS = [a for a in ADAPTERS.values() if a.terraform_layout is not None]
 
@@ -23,11 +24,6 @@ def test_golden_roots_match_the_renderer():
         "rendered Terraform roots drifted; run "
         "`python -m api.cloud_providers.terraform_examples --write` from infrastructure-service/"
     )
-
-
-# F10 VM kind (#280): lp-mc-refresh adds these ids to shared/cloud_catalog.py. Drop each one here
-# once the catalog lists it; the test below then requires it.
-PENDING_CATALOG = {"ec2", "gce", "azure_vm"}
 
 
 def test_aws_keeps_its_own_generator_for_ecs_and_eks():
@@ -42,17 +38,12 @@ def test_aws_keeps_its_own_generator_for_ecs_and_eks():
 def test_layout_matches_the_catalog(adapter):
     layout = adapter.terraform_layout
     catalog_compute = set(adapter.catalog.compute_ids())
-    assert set(layout.compute) - PENDING_CATALOG <= catalog_compute
+    assert set(layout.compute) <= catalog_compute
     assert set(layout.databases) <= {engine for engine, _ in adapter.catalog.databases}
     assert {"network", "identity", "registry"} <= set(layout.roles) <= set(ROLES)
     if adapter.provider_id != "aws":
         assert catalog_compute <= set(layout.compute)
         assert set(layout.databases) == {engine for engine, _ in adapter.catalog.databases}
-
-
-def test_pending_ids_are_dropped_once_the_catalog_has_them():
-    listed = {c for a in ADAPTERS.values() for c in a.catalog.compute_ids()}
-    assert not PENDING_CATALOG & listed, f"remove {sorted(PENDING_CATALOG & listed)} from PENDING_CATALOG"
 
 
 def test_docker_hosts_share_one_cloud_init():
@@ -73,7 +64,7 @@ def test_docker_hosts_share_one_cloud_init():
 
 @pytest.mark.parametrize("adapter", LAYOUT_ADAPTERS, ids=lambda a: a.provider_id)
 def test_vm_hosts_open_only_web_ports(adapter):
-    vm_module = next(m for c, m in adapter.terraform_layout.compute.items() if c in PENDING_CATALOG)
+    vm_module = next(m for c, m in adapter.terraform_layout.compute.items() if is_vm(c))
     main = (adapter.terraform_layout.modules_dir / "modules" / vm_module / "main.tf").read_text()
     assert '"22"' not in main and "from_port   = 22" not in main and "port_range          = \"22\"" not in main
 

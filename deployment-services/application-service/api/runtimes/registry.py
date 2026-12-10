@@ -1,12 +1,23 @@
-from shared.cloud_catalog import PROVIDER_IDS
+from shared.cloud_catalog import PROVIDER_IDS, VM, compute_kind
 from shared.mode import is_dev_mode
 
 from api.runtimes.azure import AzureDemoRuntime
 from api.runtimes.gcp import GcpDemoRuntime
+from api.runtimes.vm import VmDemoRuntime
 
 # None means the provider's deploy, rollback, logs and metrics run on the existing
 # application-service code (ECS/EKS); anything else is a runtime chosen here.
 PROVIDER_RUNTIMES = {"aws": None, "gcp": GcpDemoRuntime(), "azure": AzureDemoRuntime()}
+
+# A compute kind that runs the same way on every provider takes precedence over the provider.
+KIND_RUNTIMES = {VM: VmDemoRuntime()}
+
+
+def runtime_for(infra):
+    kind_runtime = KIND_RUNTIMES.get(compute_kind(infra.compute_type))
+    if kind_runtime is not None:
+        return kind_runtime
+    return PROVIDER_RUNTIMES.get(str(infra.cloud_provider or "").lower())
 
 
 class PreviewRuntimeUnavailable(ValueError):
@@ -17,7 +28,7 @@ def select_runtime(application):
     from api.common.envs.application import app_config
 
     infra = application.infrastructure
-    runtime = PROVIDER_RUNTIMES.get(str(infra.cloud_provider or "").lower())
+    runtime = runtime_for(infra)
     if runtime is None:
         return None
     if not (infra.is_mock and is_dev_mode(app_config.mode)):
@@ -39,3 +50,9 @@ def select_runtime_or_fail(application):
 
 def missing_runtimes():
     return sorted(set(PROVIDER_IDS) - set(PROVIDER_RUNTIMES))
+
+
+def simulated_deploy_lines(application, build_id) -> list:
+    runtime = runtime_for(application.infrastructure)
+    lines_for = getattr(runtime, "deploy_lines", None)
+    return lines_for(application, build_id) if lines_for else []
