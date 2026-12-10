@@ -1,15 +1,14 @@
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { STEP_TITLES } from '../_lib/constants';
 
-export function Stepper({ current, gate, onSelect }: { current: number; gate: number; onSelect: (i: number) => void }) {
+export function Stepper({ titles, current, gate, onSelect }: { titles: readonly string[]; current: number; gate: number; onSelect: (i: number) => void }) {
   return (
     <ol className="flex items-center" aria-label="Steps">
-      {STEP_TITLES.map((title, i) => {
+      {titles.map((title, i) => {
         const state = i < current ? 'done' : i === current ? 'active' : 'todo';
         const reachable = i <= gate;
         return (
-          <li key={title} aria-current={state === 'active' ? 'step' : undefined} className={cn('flex items-center', i < STEP_TITLES.length - 1 && 'flex-1')}>
+          <li key={title} aria-current={state === 'active' ? 'step' : undefined} className={cn('flex items-center', i < titles.length - 1 && 'flex-1')}>
             <button
               type="button"
               onClick={() => reachable && onSelect(i)}
@@ -28,7 +27,7 @@ export function Stepper({ current, gate, onSelect }: { current: number; gate: nu
               </span>
               <span className={cn('text-xs', state === 'todo' ? 'text-muted-foreground' : 'text-foreground', state !== 'active' && 'max-sm:sr-only')}>{title}</span>
             </button>
-            {i < STEP_TITLES.length - 1 && <span className={cn('mx-3 h-px flex-1', i < current ? 'bg-brand' : 'bg-border')} />}
+            {i < titles.length - 1 && <span className={cn('mx-3 h-px flex-1', i < current ? 'bg-brand' : 'bg-border')} />}
           </li>
         );
       })}

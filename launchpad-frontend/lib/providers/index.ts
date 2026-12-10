@@ -1,12 +1,13 @@
 import type { CloudProvider, ComputeType } from '@/types/infrastructure';
 import { aws } from './aws';
 import { azure } from './azure';
+import { byo } from './byo';
 import { gcp } from './gcp';
 import type { ComputeDescriptor, ProviderAdapter } from './types';
 
 export type { ComputeDescriptor, ConnectionSource, ProviderDisconnect, DatabaseEngineSpec, OnboardingVariant, ProviderAdapter, ProviderExportCopy, ProviderFeatures, ProviderPolicyCopy, ScriptEnvSource } from './types';
 
-export const PROVIDER_ADAPTERS: readonly ProviderAdapter[] = [aws, gcp, azure];
+export const PROVIDER_ADAPTERS: readonly ProviderAdapter[] = [aws, gcp, azure, byo];
 
 const BY_ID = new Map<string, ProviderAdapter>(PROVIDER_ADAPTERS.map((a) => [a.id, a]));
 

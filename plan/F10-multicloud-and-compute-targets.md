@@ -22,6 +22,11 @@ These need the owner. Everything else below is decided with the reasoning, and i
 3. **Storing customer kubeconfigs.** Is that acceptable as a product, or only cloud-managed
    clusters with no static credential? Answering no kills package 3 (BYO k8s) only. Package 2
    still ships, tested on kind, and GKE becomes the first new target.
+   **Decided (owner, 2026-12-11): yes, sealed at rest.** Package 3 shipped in #327/#328. It stores
+   a namespace-scoped ServiceAccount token, not a kubeconfig, sealed with AES-256-GCM under
+   `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS`. Real clusters are opt-in via `byo` in
+   `REAL_PROVISIONING_PROVIDERS`, the same knob as the other Preview real paths, rather than a
+   separate `K8S_BYO_ENABLED`. See `docs/ONBOARDING_KUBERNETES.md`.
 4. **Widening the platform DNS writer's policy.** It may change only `CNAME` records today
    (`infra/platform-dns/main.tf`, condition on `route53:ChangeResourceRecordSetsRecordTypes`).
    GCP/Azure load balancers often return IPs, which need `A` records (A). ACME DNS-01 needs

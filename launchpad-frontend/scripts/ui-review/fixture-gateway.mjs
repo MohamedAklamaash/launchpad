@@ -33,6 +33,7 @@ export const IDS = {
     gcp: '0193a4c3-1a00-7c11-8e21-6b4d2f9a0003',
     azure: '0193a4c3-1a00-7c11-8e21-6b4d2f9a0004',
     pending: '0193a4c3-1a00-7c11-8e21-6b4d2f9a0005',
+    byo: '0193a4c3-1a00-7c11-8e21-6b4d2f9a0006',
   },
   env: {
     prod: '0193a4c3-2b00-7d22-9f32-7c5e3a0b0001',
@@ -40,6 +41,7 @@ export const IDS = {
     gcp: '0193a4c3-2b00-7d22-9f32-7c5e3a0b0003',
     azure: '0193a4c3-2b00-7d22-9f32-7c5e3a0b0004',
     pending: '0193a4c3-2b00-7d22-9f32-7c5e3a0b0005',
+    byo: '0193a4c3-2b00-7d22-9f32-7c5e3a0b0006',
   },
   app: {
     fleet: '0193a4c4-3c00-7e33-a043-8d6f4b1c0001',
@@ -176,6 +178,17 @@ const INFRAS = [
     id: IDS.infra.pending, envId: IDS.env.pending, name: 'warehouse-edge', provider: 'aws', region: 'us-west-2', compute: 'ecs_fargate',
     code: '903817264550', identity: null, status: 'PENDING', authenticated: false, maxCpu: 4, maxMemory: 8192,
     createdAt: ago(12 * MIN), updatedAt: ago(12 * MIN),
+  }),
+  infra({
+    id: IDS.infra.byo, envId: IDS.env.byo, name: 'factory-floor', provider: 'byo', region: null, compute: 'byo_k8s',
+    code: 'factory-k3s',
+    identity: {
+      server: 'https://k8s.factory.acme-robotics.example:6443', namespace: 'launchpad', service_account: 'launchpad-deployer',
+      ingress_class: 'traefik', ingress_namespace: 'traefik', cluster_uid: '5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a',
+      registry: 'ghcr.io/acme-robotics/launchpad',
+    },
+    status: 'ACTIVE', authenticated: true, maxCpu: 8, maxMemory: 16384, createdAt: ago(9 * DAY), updatedAt: ago(2 * HOUR),
+    environment: { cluster_arn: 'https://k8s.factory.acme-robotics.example:6443', ecr_repository_url: 'ghcr.io/acme-robotics/launchpad' },
   }),
 ];
 
@@ -375,6 +388,13 @@ const CAPABILITIES = {
         { engine: 'redis', label: 'Azure Cache for Redis', versions: ['6'], instance_classes: ['C0', 'C1'] },
       ],
       onboarding: { script: 'create_azure_service_principal.sh', shell: 'bash' },
+    },
+    {
+      id: 'byo', label: 'Your Kubernetes cluster', status: 'preview', available: true, regions: [],
+      compute: [{ id: 'byo_k8s', label: 'Kubernetes (your cluster)', kind: 'kubernetes', enabled: true }],
+      databases: [],
+      default_compute: 'byo_k8s',
+      onboarding: { script: 'create_k8s_service_account.sh', shell: 'bash' },
     },
   ],
   demo_mode: false,

@@ -1,10 +1,11 @@
 export type InfrastructureStatus = 'PENDING' | 'PROVISIONING' | 'ACTIVE' | 'UPDATING' | 'ERROR' | 'DESTROYING' | 'DESTROYED';
 
-export type CloudProvider = 'aws' | 'gcp' | 'azure';
+export type CloudProvider = 'aws' | 'gcp' | 'azure' | 'byo';
 
 export type AwsComputeType = 'ecs_fargate' | 'eks';
 
-export type ComputeType = AwsComputeType | 'ec2' | 'gke_autopilot' | 'cloud_run' | 'gce' | 'aks' | 'container_apps' | 'azure_vm';
+export type ComputeType =
+  | AwsComputeType | 'ec2' | 'gke_autopilot' | 'cloud_run' | 'gce' | 'aks' | 'container_apps' | 'azure_vm' | 'byo_k8s';
 
 export type ComputeKind = 'containers' | 'kubernetes' | 'vm';
 
@@ -17,6 +18,13 @@ export type ProviderIdentity = {
   client_id?: string;
   project_number?: string;
   resource_group?: string;
+  server?: string;
+  namespace?: string;
+  service_account?: string;
+  ingress_class?: string;
+  ingress_namespace?: string;
+  cluster_uid?: string;
+  registry?: string;
 };
 
 export interface InvitedUserSummary {

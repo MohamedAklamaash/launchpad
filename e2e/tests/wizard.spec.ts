@@ -35,9 +35,10 @@ for (const provider of providers().filter((p) => p.available)) {
           .getByRole('button', { name: new RegExp(escapeRe(computeName)) });
         await expect(option, `capabilities advertise ${compute.id} as enabled, but the wizard does not offer "${computeName}"`).toBeVisible();
         await option.click();
-        await next.click();
 
+        // A provider with no regions (a cluster you bring) ends the wizard at the compute step.
         const region = provider.regions[0];
+        if (region) await next.click();
         if (region) {
           await page.getByRole('button', { name: /region/i, expanded: false }).click();
           await page.getByRole('textbox', { name: /search regions/i }).fill(region);

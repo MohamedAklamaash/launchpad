@@ -24,6 +24,7 @@ export function WizardSummary({
   code,
   computeType,
   regionLabel,
+  hasRegion,
   maxCpu,
   maxMemory,
 }: {
@@ -33,6 +34,7 @@ export function WizardSummary({
   code: string;
   computeType: ComputeType;
   regionLabel: string;
+  hasRegion: boolean;
   maxCpu: number;
   maxMemory: number;
 }) {
@@ -67,19 +69,27 @@ export function WizardSummary({
               {maxCpu > 0 ? maxCpu : '–'} vCPU · {maxMemory > 0 ? maxMemory : '–'} GB
             </span>
           </Row>
-          <Row label="Region">{regionLabel ? <span className="data block truncate">{regionLabel}</span> : <Unset />}</Row>
+          {hasRegion && (
+            <Row label="Region">{regionLabel ? <span className="data block truncate">{regionLabel}</span> : <Unset />}</Row>
+          )}
         </dl>
       </div>
       <div className="dot-grid rounded-lg border border-dashed border-border px-4 py-3.5 text-xs leading-relaxed text-muted-foreground">
         <p className="font-medium text-foreground">What happens next</p>
-        <p className="mt-1">
-          You run one script in your {adapter.accountNoun}. It grants Launchpad a scoped role, and provisioning starts on its own
-          {compute?.provisionMinutes ? `, usually ${compute.provisionMinutes} minutes` : ''}.
-        </p>
-        <p className="mt-2">
-          Everything is created in your {adapter.accountNoun} and billed by {adapter.label}.
-          {compute && (compute.costs === 'actual' ? ' Costs are read back from your bill.' : ' Costs shown in Launchpad are estimates.')}
-        </p>
+        {adapter.nextSteps ? (
+          adapter.nextSteps.map((line, i) => <p key={line} className={i === 0 ? 'mt-1' : 'mt-2'}>{line}</p>)
+        ) : (
+          <>
+            <p className="mt-1">
+              You run one script in your {adapter.accountNoun}. It grants Launchpad a scoped role, and provisioning starts on its own
+              {compute?.provisionMinutes ? `, usually ${compute.provisionMinutes} minutes` : ''}.
+            </p>
+            <p className="mt-2">
+              Everything is created in your {adapter.accountNoun} and billed by {adapter.label}.
+              {compute && (compute.costs === 'actual' ? ' Costs are read back from your bill.' : ' Costs shown in Launchpad are estimates.')}
+            </p>
+          </>
+        )}
       </div>
     </aside>
   );
