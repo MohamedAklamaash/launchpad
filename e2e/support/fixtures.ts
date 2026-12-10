@@ -48,6 +48,8 @@ async function assertClean(page: Page, guard: Guarded) {
   expect(all, 'console errors, uncaught exceptions and CSP violations').toEqual([]);
 }
 
+// Contexts run with prefers-reduced-motion: reduce. The site honours it by rendering every animated
+// element in its final state, so axe never measures text halfway through a scroll-driven fade-in.
 async function saveRotated(context: BrowserContext, file: string) {
   const stored = (await context.storageState()).origins
     .flatMap((o) => o.localStorage)
@@ -102,7 +104,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 
   signedIn: [
     async ({ browser, session }, use, workerInfo) => {
-      const context = await browser.newContext({ baseURL: env.baseURL(), viewport: workerInfo.project.use.viewport });
+      const context = await browser.newContext({ baseURL: env.baseURL(), viewport: workerInfo.project.use.viewport, reducedMotion: 'reduce' });
       await context.addInitScript(CSP_HOOK);
       await signIn(context, session);
       await use(context);
@@ -129,7 +131,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     await use(async (role) => {
       const file = memberFile(role);
       test.skip(!existsSync(file), `no ${role} session minted (E2E_RAW_MEMBERS_FILE)`);
-      const context = await browser.newContext({ baseURL: env.baseURL(), viewport });
+      const context = await browser.newContext({ baseURL: env.baseURL(), viewport, reducedMotion: 'reduce' });
       await context.addInitScript(CSP_HOOK);
       await signIn(context, readJson<TokenPair>(file));
       const page = await context.newPage();
@@ -145,7 +147,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   },
 
   anonPage: async ({ browser, guard, viewport }, use) => {
-    const context = await browser.newContext({ baseURL: env.baseURL(), viewport });
+    const context = await browser.newContext({ baseURL: env.baseURL(), viewport, reducedMotion: 'reduce' });
     await context.addInitScript(CSP_HOOK);
     const page = await context.newPage();
     guard.watch(page);

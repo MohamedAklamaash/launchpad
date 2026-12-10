@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { CAPABILITIES_FILE, readJson } from './env.ts';
 
+export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export interface Compute {
   id: string;
   label: string;

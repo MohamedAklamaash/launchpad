@@ -1,5 +1,5 @@
 import { test, expect, expectAccessible } from '../support/fixtures.ts';
-import { providers } from '../support/capabilities.ts';
+import { escapeRe, providers } from '../support/capabilities.ts';
 import { idLike, runOnboardingCommand } from '../support/onboarding.ts';
 import { pageApi } from '../support/page-api.ts';
 
@@ -19,7 +19,7 @@ for (const provider of providers().filter((p) => p.available)) {
 
         const next = page.getByRole('button', { name: /^next/i });
         await page.getByRole('group', { name: 'Cloud provider' })
-          .getByRole('button', { name: new RegExp(`^${provider.label}`) })
+          .getByRole('button', { name: new RegExp(`^${escapeRe(provider.label)}`) })
           .click();
         await next.click();
 
@@ -30,15 +30,15 @@ for (const provider of providers().filter((p) => p.available)) {
         await next.click();
 
         await page.getByRole('group', { name: /compute target/i })
-          .getByRole('button', { name: new RegExp(compute.label) })
+          .getByRole('button', { name: new RegExp(escapeRe(compute.label)) })
           .click();
         await next.click();
 
         const region = provider.regions[0];
         if (region) {
-          await page.getByRole('button', { name: /region/i }).first().click();
+          await page.getByRole('button', { name: /region/i, expanded: false }).click();
           await page.getByRole('textbox', { name: /search regions/i }).fill(region);
-          await page.getByRole('button', { name: new RegExp(region) }).last().click();
+          await page.getByRole('button', { name: new RegExp(escapeRe(region)) }).last().click();
         }
         await expectAccessible(page, 'wizard: region');
         await page.getByRole('button', { name: /create infrastructure/i }).click();
