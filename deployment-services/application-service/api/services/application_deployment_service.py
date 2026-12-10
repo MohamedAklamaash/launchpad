@@ -1,5 +1,4 @@
 import logging
-import re
 import time
 
 from aws import platform_builder
@@ -8,13 +7,9 @@ from aws.container_config import HOST_MODE_HEALTH_CHECK_PATH
 from aws.ecr import ECRClient
 from aws.ecs import ECSClient
 from aws.github_source import resolve_commit_sha
-from aws.session import create_boto3_session
 from aws.tags import app_tags
 from aws.tags import target_group_tags as _target_group_tags
 from botocore.exceptions import ClientError
-from shared.aws.app_security_group import (
-    app_security_group_name,
-)
 from shared.aws.app_security_group import (
     get_or_create_app_security_group as _shared_get_or_create_app_sg,
 )
@@ -37,23 +32,31 @@ from api.common.naming import target_group_name as _target_group_name
 from api.k8s.deployer import EKSDeployer
 from api.models import Application, Environment
 from api.repositories.infrastructure import InfrastructureRepository
+from api.services.deployment_build_budget import (
+    BuildLimitExceeded,
+    DeploymentBuildBudgetMixin,
+)
+from api.services.deployment_database_env import DeploymentDatabaseEnvMixin
+from api.services.deployment_eks import EksDeploymentMixin, _is_eks
+from api.services.deployment_naming import DeploymentNamingMixin
+from api.services.deployment_preflight import (
+    DeploymentPreflightMixin,
+)
+from api.services.deployment_records import DeploymentRecordsMixin
+
+__all__ = ["ApplicationDeploymentService", "BuildLimitExceeded"]
 
 logger = logging.getLogger(__name__)
 
-ECS_REQUIRED_ENVIRONMENT_FIELDS = (
-    'vpc_id', 'cluster_arn', 'alb_arn', 'alb_dns', 'ecr_repository_url', 'ecs_task_execution_role_arn',
-)
-EKS_REQUIRED_ENVIRONMENT_FIELDS = ('vpc_id', 'cluster_arn', 'ecr_repository_url', 'alb_dns')
 
-
-def _is_eks(application: Application) -> bool:
-    return application.infrastructure.compute_type == ComputeType.EKS
-
-class BuildLimitExceeded(ValueError):
-    pass
-
-
-class ApplicationDeploymentService:
+class ApplicationDeploymentService(
+    DeploymentBuildBudgetMixin,
+    DeploymentPreflightMixin,
+    DeploymentRecordsMixin,
+    DeploymentDatabaseEnvMixin,
+    EksDeploymentMixin,
+    DeploymentNamingMixin,
+):
     def __init__(self):
         self.infra_repo = InfrastructureRepository()
     
@@ -195,163 +198,7 @@ class ApplicationDeploymentService:
             if e.response['Error']['Code'] not in ['ResourceNotFoundException', 'TargetGroupNotFound']:
                 raise
     
-    def _deploy_to_eks(self, session, application: Application, environment: Environment,
-                       image_tag: str, created_resources: list, resolved_sha: str | None = None,
-                       image_digest: str | None = None, build_id: str | None = None,
-                       build_task_id: str | None = None):
-        ecr = ECRClient(session)
-        image_uri = ecr.get_image_ref(environment.ecr_repository_url, image_tag, image_digest)
 
-        application.status = 'DEPLOYING'
-        application.save(update_fields=['status'])
-
-        self._abort_if_exited(application)
-        EKSDeployer(session, application, environment).deploy(image_uri, created_resources)
-
-        deployment_url = self._generate_deployment_url(application, environment)
-        application.deployment_url = deployment_url
-        application.status = 'ACTIVE'
-        application.error_message = None
-        application.save(update_fields=['deployment_url', 'status', 'error_message'])
-
-        self._record_deployment(
-            application, image_tag=image_tag, resolved_sha=resolved_sha,
-            status='SUCCEEDED', triggered_by='DEPLOY',
-            session=session, environment=environment,
-            image_digest=image_digest, build_id=build_id, build_task_id=build_task_id,
-        )
-        logger.info(f"Application {application.name} deployed to EKS at {deployment_url}")
-        return deployment_url
-
-    def _pinned_image_tag(self, application: Application, resolved_sha: str | None) -> str:
-        slug = _slug(application.name)
-        return f"{slug}-{resolved_sha}" if resolved_sha else f"{slug}-latest"
-
-    def _record_deployment(self, application: Application, image_tag: str, resolved_sha: str | None,
-                           status: str, triggered_by: str, tag_source: str | None = None,
-                           rolled_back_from=None, image_digest: str | None = None,
-                           session=None, environment: Environment | None = None,
-                           build_id: str | None = None, build_task_id: str | None = None):
-        from api.models.deployment import Deployment
-        from api.services.deployment_snapshot import snapshot_env
-
-        try:
-            if image_digest is None and session is not None and environment is not None:
-                ecr = ECRClient(session)
-                repo_name = ECRClient.repository_name_from_url(environment.ecr_repository_url)
-                image_digest = ecr.get_image_digest(repo_name, image_tag)
-
-            keys, values_hash = snapshot_env(application.id, application.envs or {})
-            Deployment.objects.create(
-                application=application,
-                image_tag=image_tag,
-                image_digest=image_digest,
-                commit_sha=resolved_sha,
-                tag_source=tag_source or (Deployment.TAG_SOURCE_RESOLVED_SHA if resolved_sha else Deployment.TAG_SOURCE_LATEST),
-                compute_type=application.infrastructure.compute_type,
-                env_keys=keys,
-                env_values_hash=values_hash,
-                attached_database_ids=application.attached_database_ids or [],
-                cpu=application.alloted_cpu,
-                memory=application.alloted_memory,
-                port=application.port,
-                status=status,
-                triggered_by=triggered_by,
-                rolled_back_from=rolled_back_from,
-                build_id=build_id,
-                build_task_id=build_task_id,
-            )
-        except Exception:
-            logger.exception(
-                f"Failed to record deployment history for application {application.name} "
-                "— the deploy itself is unaffected"
-            )
-
-    def _validate_infrastructure(self, application: Application):
-        environment = Environment.objects.filter(
-            infrastructure=application.infrastructure
-        ).first()
-        
-        if not environment:
-            raise ValueError("Infrastructure environment not found")
-        
-        if environment.status != 'ACTIVE':
-            raise ValueError(f"Infrastructure is not active. Current status: {environment.status}")
-        
-        required = EKS_REQUIRED_ENVIRONMENT_FIELDS if _is_eks(application) else ECS_REQUIRED_ENVIRONMENT_FIELDS
-        missing_fields = [field for field in required if not getattr(environment, field)]
-        if missing_fields:
-            raise ValueError(f"Environment is missing required fields: {', '.join(missing_fields)}")
-        
-        return environment
-
-    def _abort_if_exited(self, application: Application) -> None:
-        from api.models.infrastructure import Infrastructure
-        from api.services.exit_enforcement import InfrastructureExitedError
-
-        exited_at = Infrastructure.objects.filter(
-            id=application.infrastructure_id
-        ).values_list('exited_at', flat=True).first()
-        if exited_at is not None:
-            raise InfrastructureExitedError(
-                "Infrastructure exited during deployment — aborting before applying further changes."
-            )
-
-    def _create_aws_session(self, infrastructure):
-        if not infrastructure.code:
-            raise ValueError("Infrastructure AWS Account ID (code) is not set")
-
-        if not infrastructure.is_cloud_authenticated:
-            raise ValueError("Infrastructure is not authenticated with AWS. Please re-authenticate.")
-
-        from aws.session import _refresh_credentials
-        try:
-            _refresh_credentials(infrastructure)
-            infrastructure.refresh_from_db()
-        except Exception as e:
-            logger.warning(f"Credential refresh failed, proceeding with cached credentials: {e}")
-
-        return create_boto3_session(infrastructure)
-
-    def _build_concurrency_key(self, application: Application) -> str:
-        return f"builds_concurrent:{application.infrastructure_id}"
-
-    def _enforce_build_budgets(self, application: Application) -> None:
-        from django.conf import settings
-        from shared.errors.exception import HttpError
-        from shared.ratelimit.budget import (
-            acquire_concurrency_slot,
-            customer_call_budget,
-        )
-
-        rate_limit = getattr(settings, 'PLATFORM_BUILD_MAX_PER_USER_PER_HOUR', 20)
-        try:
-            retry_after = customer_call_budget(application.user_id, 'builds_started', rate_limit, 3600)
-        except HttpError as e:
-            raise ValueError("Build rate limiter is unavailable — deploy not started") from e
-        if retry_after is not None:
-            raise BuildLimitExceeded(
-                f"Build rate limit exceeded ({rate_limit} builds/hour for this user) — "
-                f"try again in {retry_after}s"
-            )
-
-        concurrency_limit = getattr(settings, 'PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA', 2)
-        build_timeout = getattr(settings, 'PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS', 1800)
-        try:
-            acquired = acquire_concurrency_slot(
-                self._build_concurrency_key(application), concurrency_limit, build_timeout + 300,
-            )
-        except HttpError as e:
-            raise ValueError("Build concurrency limiter is unavailable — deploy not started") from e
-        if not acquired:
-            raise BuildLimitExceeded(
-                f"Too many concurrent builds for this infrastructure (max {concurrency_limit}) "
-                "— try again shortly"
-            )
-
-    def _release_build_concurrency_slot(self, key: str) -> None:
-        from shared.ratelimit.budget import release_concurrency_slot
-        release_concurrency_slot(key)
 
     def _resolve_sha_for_build(self, application: Application) -> str:
         commit_hash = (application.project_commit_hash or "").strip()
@@ -380,38 +227,6 @@ class ApplicationDeploymentService:
         application.save(update_fields=['status'])
         return result
 
-    def _database_env_prefix(self, db_name: str) -> str:
-        return re.sub(r'[^A-Z0-9]', '_', db_name.upper())
-
-    def _build_database_injections(self, application: Application) -> tuple[dict, list]:
-        from api.models.database import Database
-
-        attached_ids = application.attached_database_ids or []
-        if not attached_ids:
-            return {}, []
-
-        plain_env = {}
-        secrets = []
-        for db in Database.objects.filter(
-            id__in=attached_ids, status='ACTIVE',
-            environment__infrastructure_id=application.infrastructure_id,
-        ):
-            prefix = self._database_env_prefix(db.name)
-            plain_env[f"{prefix}_HOST"] = db.host or ""
-            plain_env[f"{prefix}_PORT"] = str(db.port or "")
-
-            if not db.secret_arn:
-                continue
-
-            if db.engine == "redis":
-                plain_env[f"{prefix}_TLS"] = "true"
-                secrets.append({"name": f"{prefix}_AUTH_TOKEN", "valueFrom": f"{db.secret_arn}:auth_token::"})
-            else:
-                plain_env[f"{prefix}_DB"] = db.name.replace("-", "_")
-                secrets.append({"name": f"{prefix}_USERNAME", "valueFrom": f"{db.secret_arn}:username::"})
-                secrets.append({"name": f"{prefix}_PASSWORD", "valueFrom": f"{db.secret_arn}:password::"})
-
-        return plain_env, secrets
 
     def _create_task_definition(self, session, application: Application, environment: Environment,
                                 resolved_sha: str | None = None, image_tag: str | None = None,
@@ -564,8 +379,6 @@ class ApplicationDeploymentService:
 
         return listener_arn
 
-    def _get_app_sg_name(self, application: Application) -> str:
-        return app_security_group_name(application.infrastructure_id)
 
     def _get_or_create_app_security_group(self, ec2, application: Application, environment: Environment, alb_sg_id: str) -> str:
         sg_id = _shared_get_or_create_app_sg(ec2, application.infrastructure_id, environment.vpc_id)
@@ -761,12 +574,7 @@ class ApplicationDeploymentService:
         application.host_forward_rule_arn = None
         application.save(update_fields=['host_forward_rule_arn'])
 
-    def _base_domain(self) -> str:
-        from django.conf import settings
-        return settings.PLATFORM_BASE_DOMAIN
 
-    def _generate_deployment_url(self, application: Application, environment: Environment):
-        return f"http://{environment.alb_dns}/{_slug(application.name)}"
     
     def _wait_for_target_healthy(self, alb: ALBClient, target_group_arn: str, desired_count: int = 1, timeout: int = 180):
         import time as _time
@@ -933,30 +741,8 @@ class ApplicationDeploymentService:
         alb = ALBClient(session)
         alb.verify_target_group_attached(application.target_group_arn, listener_arn)
 
-    def _rollback_eks(self, session, application: Application, environment: Environment, target, created_resources: list) -> str:
-        ecr = ECRClient(session)
-        image_uri = ecr.get_image_ref(environment.ecr_repository_url, target.image_tag, target.image_digest)
-
-        original = (application.alloted_cpu, application.alloted_memory, application.port)
-        application.alloted_cpu, application.alloted_memory, application.port = target.cpu, target.memory, target.port
-        try:
-            self._abort_if_exited(application)
-            EKSDeployer(session, application, environment).deploy(image_uri, created_resources)
-        except Exception:
-            application.alloted_cpu, application.alloted_memory, application.port = original
-            raise
-
-        deployment_url = self._generate_deployment_url(application, environment)
-        application.deployment_url = deployment_url
-        application.status = 'ACTIVE'
-        application.error_message = None
-        application.save(update_fields=[
-            'alloted_cpu', 'alloted_memory', 'port', 'deployment_url', 'status', 'error_message',
-        ])
-        return deployment_url
 
     def evaluate_backfill_eligibility(self, application: Application) -> tuple:
-        from shared.enums.orchestrator import ComputeType
 
         if application.infrastructure.exited_at is not None:
             return False, "infrastructure_exited", None
@@ -1054,14 +840,4 @@ class ApplicationDeploymentService:
                 "task definition with incomplete routing"
             )
 
-    def _latest_succeeded_deployment(self, application: Application):
-        from api.models.deployment import Deployment
-        return Deployment.objects.filter(
-            application=application, status=Deployment.STATUS_SUCCEEDED, tag_source=Deployment.TAG_SOURCE_RESOLVED_SHA,
-        ).order_by('-created_at').first()
 
-    def _has_succeeded_before(self, application: Application) -> bool:
-        if application.deployment_url or application.task_definition_arn or application.service_arn:
-            return True
-        from api.models.deployment import Deployment
-        return Deployment.objects.filter(application=application, status=Deployment.STATUS_SUCCEEDED).exists()
