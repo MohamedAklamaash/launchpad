@@ -348,3 +348,79 @@
   ::view-transition-old(*),
   ::view-transition-new(*) { animation: none !important; }
 }
+
+/*
+  Landing life (CSS only). The hero glow is the one ambient effect: a slow transform
+  drift, fading in once via @starting-style. The deploy illustration plays once on load
+  and ends in its final state. Hover lift uses the independent `translate` property so it
+  composes with the scroll-reveal animations' `transform`.
+*/
+.hero-glow {
+  position: absolute;
+  inset: -20% -10% auto auto;
+  width: min(70rem, 140vw);
+  aspect-ratio: 1;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(closest-side at 35% 40%, oklch(0.62 0.2 268 / 0.22), transparent),
+    radial-gradient(closest-side at 65% 60%, oklch(0.7 0.15 215 / 0.16), transparent);
+  opacity: 1;
+  transition: opacity 1200ms var(--ease-out-expo);
+  animation: glow-drift 18s ease-in-out infinite alternate;
+}
+@starting-style {
+  .hero-glow { opacity: 0; }
+}
+@keyframes glow-drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-6%, 5%, 0) scale(1.08); }
+}
+
+.dv-step { animation: dv-in 420ms var(--ease-out-expo) backwards; animation-delay: calc(350ms + var(--i) * 520ms); }
+.dv-done { animation: dv-pop 320ms var(--ease-out-expo) backwards; animation-delay: calc(650ms + var(--i) * 520ms); }
+.dv-rail { transform-origin: 50% 0; animation: dv-rail 1900ms linear backwards; animation-delay: 450ms; }
+@keyframes dv-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes dv-pop {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes dv-rail {
+  from { transform: scaleY(0); }
+  to { transform: none; }
+}
+
+.lift {
+  transition: translate 220ms var(--ease-out-expo);
+}
+.lift:hover { translate: 0 -3px; }
+.lift-sm { transition: translate 160ms var(--ease-out-expo); }
+.lift-sm:hover { translate: 0 -1px; }
+
+
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .byoc { view-timeline: --byoc block; }
+    .byoc-line {
+      transform-origin: 0 50%;
+      animation: draw-x linear both;
+      animation-timeline: --byoc;
+      animation-range: cover calc(15% + var(--i, 0) * 12%) cover calc(35% + var(--i, 0) * 12%);
+    }
+  }
+}
+@keyframes draw-x {
+  from { transform: scaleX(0); }
+  to { transform: none; }
+}
+
+/* Must stay last: reduced motion shows every landing element in its final state. */
+@media (prefers-reduced-motion: reduce) {
+  .hero-glow, .dv-step, .dv-done, .dv-rail { animation: none; }
+  .hero-glow { transition: none; }
+  .lift:hover, .lift-sm:hover { translate: none; }
+}
