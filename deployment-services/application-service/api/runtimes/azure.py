@@ -9,3 +9,7 @@ class AzureDemoRuntime(SimulatedRuntime):
         "container_apps": "https://{slug}.{endpoint}",
         "aks": "http://{endpoint}/{slug}",
     }
+    service_templates: ClassVar[dict] = {
+        "container_apps": "{scope}/providers/Microsoft.App/containerApps/{slug}",
+        "aks": "{cluster}/namespaces/{slug}/deployments/{slug}",
+    }

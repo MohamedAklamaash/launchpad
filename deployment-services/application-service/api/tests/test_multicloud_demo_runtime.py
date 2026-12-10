@@ -17,10 +17,11 @@ AZURE_SUB = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
 @pytest.fixture(autouse=True)
 def _demo(monkeypatch, schema_db):
     monkeypatch.setattr(sim_mod.time, "sleep", lambda *_a, **_k: None)
+    monkeypatch.setattr(sim_mod, "ENVIRONMENT_WAIT_SECONDS", 0)
     monkeypatch.setattr(registry, "is_dev_mode", lambda *_a, **_k: True)
 
 
-def _stack(provider, compute, region, endpoint, *, is_mock=True, code="acme-demo-1"):
+def _stack(provider, compute, region, endpoint, *, is_mock=True, code="acme-demo-1", cluster="cluster"):
     from api.models.application import Application
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
@@ -35,7 +36,7 @@ def _stack(provider, compute, region, endpoint, *, is_mock=True, code="acme-demo
     Infrastructure.objects.filter(id=infra.id).update(is_mock=is_mock)
     infra.refresh_from_db()
     Environment.objects.create(infrastructure=infra, status="ACTIVE", alb_dns=endpoint, vpc_id="net",
-                               cluster_arn="cluster", ecr_repository_url="registry")
+                               cluster_arn=cluster, ecr_repository_url="registry")
     app = Application.objects.create(
         user=owner, infrastructure=infra, name="Web App", project_remote_url="https://github.com/o/r",
         project_branch="main", project_commit_hash="b" * 40, port=8080, alloted_cpu=0.25, alloted_memory=0.5,
@@ -163,3 +164,71 @@ def test_infra_created_event_carries_region_and_identity_into_the_mirror():
     repo.upsert_infrastructure({k: v for k, v in payload.items() if k not in ("region", "provider_identity")})
     mirror.refresh_from_db()
     assert mirror.region == "asia-south1", "an older event without region must not clear it"
+
+
+AZ_ENV = f"/subscriptions/{AZURE_SUB}/resourceGroups/launchpad-rg/providers/Microsoft.App/managedEnvironments/lp-1-env"
+AKS = f"/subscriptions/{AZURE_SUB}/resourceGroups/launchpad-rg/providers/Microsoft.ContainerService/managedClusters/lp-1"
+
+
+@pytest.mark.parametrize("provider,compute,region,cluster,ref", [
+    ("gcp", "cloud_run", "europe-west1", "projects/acme-demo-1/locations/europe-west1",
+     "projects/acme-demo-1/locations/europe-west1/services/web-app"),
+    ("gcp", "gke_autopilot", "us-central1", "projects/acme-demo-1/locations/us-central1/clusters/lp-1",
+     "projects/acme-demo-1/locations/us-central1/clusters/lp-1/namespaces/web-app/deployments/web-app"),
+    ("azure", "container_apps", "eastus", AZ_ENV,
+     f"/subscriptions/{AZURE_SUB}/resourceGroups/launchpad-rg/providers/Microsoft.App/containerApps/web-app"),
+    ("azure", "aks", "eastus", AKS, f"{AKS}/namespaces/web-app/deployments/web-app"),
+])
+def test_deploy_records_a_provider_service_ref_so_logs_and_metrics_see_it_deployed(
+    provider, compute, region, cluster, ref,
+):
+    from api.services.owner_only import get_deployed_environment
+
+    app = _stack(provider, compute, region, "endpoint.example", code="acme-demo-1" if provider == "gcp" else AZURE_SUB,
+                 cluster=cluster)
+    _deploy(app)
+    app.refresh_from_db()
+    assert app.service_arn == ref
+    assert get_deployed_environment(app, app.infrastructure).status == "ACTIVE"
+
+
+def test_deploy_waits_for_a_late_environment_mirror(monkeypatch):
+    from api.models.environment import Environment
+
+    app = _stack("gcp", "cloud_run", "us-central1", "x.a.run.app")
+    Environment.objects.filter(infrastructure=app.infrastructure).update(status="PENDING")
+    monkeypatch.setattr(sim_mod, "ENVIRONMENT_WAIT_SECONDS", 5)
+    calls = {"n": 0}
+
+    def arrive(*_a, **_k):
+        calls["n"] += 1
+        Environment.objects.filter(infrastructure=app.infrastructure).update(status="ACTIVE")
+
+    monkeypatch.setattr(sim_mod.time, "sleep", arrive)
+    assert _deploy(app).startswith("https://web-app-")
+    assert calls["n"] >= 1
+
+
+@pytest.mark.parametrize("provider,compute,code", [("gcp", "cloud_run", "acme-demo-1"), ("azure", "aks", AZURE_SUB)])
+def test_runtime_logs_and_metrics_serve_a_deployed_demo_app(monkeypatch, settings, provider, compute, code):
+    from aws import session as session_mod
+
+    from api.services import app_metrics_service, runtime_logs_service
+    from api.services.app_metrics_service import AppMetricsService
+    from api.services.runtime_logs_service import RuntimeLogsService
+
+    settings.ORGS_ENABLED = False
+    for module in (session_mod, app_metrics_service):
+        monkeypatch.setattr(module, "is_dev_mode", lambda *_a, **_k: True)
+    monkeypatch.setattr(runtime_logs_service, "gate_mismatch", lambda infra: False)
+    app = _stack(provider, compute, "eastus" if provider == "azure" else "us-central1", "endpoint.example", code=code)
+    app.user.role = "super_admin"
+    app.user.save()
+    _deploy(app)
+
+    logs = RuntimeLogsService().get_logs(user_id=app.user_id, app_id=app.id, container="app", minutes=5,
+                                         cursor=None, previous=False)
+    assert logs.compute_type == compute
+    assert logs.event_count == len(logs.events)
+    metrics = AppMetricsService().get_metrics(user_id=app.user_id, app_id=app.id, time_range="1h")
+    assert metrics is not None

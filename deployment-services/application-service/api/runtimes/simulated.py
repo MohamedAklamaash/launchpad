@@ -13,6 +13,7 @@ from api.models.environment import Environment
 logger = logging.getLogger(__name__)
 
 STAGE_PAUSE_SECONDS = 1.5
+ENVIRONMENT_WAIT_SECONDS = 30
 BUILD_STAGES = ("BUILDING", "PUSHING_IMAGE", "DEPLOYING")
 
 
@@ -23,6 +24,7 @@ def _hash(value, length):
 class SimulatedRuntime:
     label = None
     url_templates: ClassVar[dict] = {}
+    service_templates: ClassVar[dict] = {}
     region_codes: ClassVar[dict] = {}
 
     def app_url(self, application, environment) -> str:
@@ -36,12 +38,26 @@ class SimulatedRuntime:
             region_code=self.region_codes.get(infra.region, ""),
         )
 
+    def service_ref(self, application, environment) -> str:
+        infra = application.infrastructure
+        return self.service_templates[infra.compute_type].format(
+            slug=app_slug(application.name),
+            cluster=environment.cluster_arn,
+            scope=(environment.cluster_arn or "").split("/providers/")[0],
+            project=infra.code,
+            region=infra.region or "",
+        )
+
     def _environment(self, application):
-        environment = Environment.objects.filter(infrastructure=application.infrastructure).first()
-        if environment is None or environment.status != "ACTIVE":
-            status = environment.status if environment else "MISSING"
-            raise ValueError(f"Infrastructure environment is not ACTIVE (current status: {status})")
-        return environment
+        deadline = time.monotonic() + ENVIRONMENT_WAIT_SECONDS
+        while True:
+            environment = Environment.objects.filter(infrastructure=application.infrastructure).first()
+            if environment is not None and environment.status == "ACTIVE" and environment.alb_dns:
+                return environment
+            if time.monotonic() >= deadline:
+                status = environment.status if environment else "MISSING"
+                raise ValueError(f"Infrastructure environment is not ACTIVE (current status: {status})")
+            time.sleep(1)
 
     @staticmethod
     def _resolved_sha(application):
@@ -73,9 +89,10 @@ class SimulatedRuntime:
             url = self.app_url(application, environment)
             with transaction.atomic():
                 application.deployment_url = url
+                application.service_arn = self.service_ref(application, environment)
                 application.status = "ACTIVE"
                 application.error_message = None
-                application.save(update_fields=["deployment_url", "status", "error_message"])
+                application.save(update_fields=["deployment_url", "service_arn", "status", "error_message"])
                 service._record_deployment(
                     application, image_tag=service._pinned_image_tag(application, resolved_sha),
                     resolved_sha=resolved_sha, status="SUCCEEDED", triggered_by="DEPLOY",
