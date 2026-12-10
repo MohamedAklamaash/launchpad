@@ -16,7 +16,7 @@ SECRET_ATTRIBUTE = re.compile(
 
 def _outputs(path: Path):
     text = path.read_text()
-    for match in re.finditer(r'^output\s+"([^"]+)"\s*\{', text, re.M):
+    for match in re.finditer(r'^output\s+"([^"]+)"\s*\{', text, re.MULTILINE):
         depth, i = 1, match.end()
         while depth and i < len(text):
             depth += {"{": 1, "}": -1}.get(text[i], 0)
