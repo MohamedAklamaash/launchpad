@@ -174,6 +174,7 @@ def capabilities(*, available, compute_enabled, database_options=None):
             "databases": [
                 _database_entry(p.id, engine, label, database_options) for engine, label in p.databases
             ],
+            "default_compute": p.default_compute,
             "onboarding": {"script": p.onboarding_script, "shell": p.onboarding_shell},
         }
         for p in PROVIDERS.values()

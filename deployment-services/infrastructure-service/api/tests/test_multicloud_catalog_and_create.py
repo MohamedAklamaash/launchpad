@@ -68,7 +68,10 @@ def test_aws_region_list_is_unchanged_and_still_served():
 def test_capabilities_shape_is_the_contract_shape():
     providers = capabilities(available=lambda p: True, compute_enabled=lambda c: True)
     gcp = next(p for p in providers if p["id"] == "gcp")
-    assert set(gcp) == {"id", "label", "status", "available", "regions", "compute", "databases", "onboarding"}
+    assert set(gcp) == {"id", "label", "status", "available", "regions", "compute", "databases",
+                        "default_compute", "onboarding"}
+    assert {p["id"]: p["default_compute"] for p in providers} == {
+        "aws": "ecs_fargate", "gcp": "cloud_run", "azure": "container_apps"}
     assert gcp["status"] == "preview"
     assert gcp["onboarding"] == {"script": "create_gcp_service_account.sh", "shell": "cloud-shell"}
     assert gcp["compute"][0] == {"id": "gke_autopilot", "label": "GKE Autopilot (Kubernetes)",
