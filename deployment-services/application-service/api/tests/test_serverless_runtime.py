@@ -233,3 +233,16 @@ def test_metrics_report_requests_and_mark_the_rest_unavailable(schema_db, monkey
     assert seen == {"service": "shop-api", "since": "2026-12-10T00:00:00Z", "until": "2026-12-10T01:00:00Z"}
     assert result.series["request_count"] == [{"t": "2026-12-10T00:05:00Z", "v": 42.0}]
     assert "request_count" not in result.unavailable and result.unavailable["cpu_percent"] == "not_reported_by_provider"
+
+
+def test_domain_mapping_returns_what_the_provider_asks_for(schema_db, monkeypatch):
+    seen = []
+
+    def fake(_infra_id, op, params):
+        seen.append((op, params))
+        return {"records": [{"type": "CNAME", "name": "shop", "value": "ghs.googlehosted.com."}]}
+
+    monkeypatch.setattr(broker, "run_operation", fake)
+    result = ServerlessRuntime("Google Cloud").map_domain(_app("gcp"), "shop.example.com")
+    assert seen == [("domain", {"service": "shop-api", "domain": "shop.example.com"})]
+    assert result["records"][0]["value"] == "ghs.googlehosted.com."

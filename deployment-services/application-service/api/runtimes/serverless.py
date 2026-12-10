@@ -165,3 +165,8 @@ class ServerlessRuntime:
         unavailable = {key: "not_reported_by_provider" for key in SERIES_KEYS if key != REQUEST_SERIES}
         return _build_result(time_range, period, application.infrastructure.compute_type,
                              {REQUEST_SERIES: points}, unavailable)
+
+    def map_domain(self, application, hostname: str) -> dict:
+        return broker.run_operation(
+            application.infrastructure_id, "domain", {"service": app_slug(application.name), "domain": hostname},
+        )
