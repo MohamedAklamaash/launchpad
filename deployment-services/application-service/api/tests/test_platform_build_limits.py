@@ -120,31 +120,6 @@ def _patch_ecs(ecs_cls):
 # ── caps enforced ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
-def test_rate_cap_blocks_the_build_and_never_starts_it(new_app, mock_service, monkeypatch, settings):
-    settings.PLATFORM_BUILD_MAX_PER_USER_PER_HOUR = 1
-    app, _env = new_app
-    service, _session = mock_service
-
-    def _boom(*args, **kwargs):
-        raise AssertionError("must never start a build once the rate cap is hit")
-
-    monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build", _boom,
-    )
-    monkeypatch.setattr(
-        "shared.ratelimit.budget.customer_call_budget",
-        lambda user_id, bucket, limit, window: 42,  # already over budget
-    )
-
-    with pytest.raises(BuildLimitExceeded, match="rate limit"):
-        service.deploy_application(app)
-
-    app.refresh_from_db()
-    assert app.status == "FAILED"
-    assert "rate limit" in app.error_message
-
-
-@pytest.mark.django_db
 def test_concurrency_cap_blocks_the_build_and_never_starts_it(new_app, mock_service, monkeypatch, settings):
     settings.PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA = 2
     app, _env = new_app
@@ -247,32 +222,6 @@ def test_slot_released_on_an_unrelated_exception_mid_build(new_app, mock_service
 
 
 # ── Redis down fails closed ──────────────────────────────────────────────────────────
-
-@pytest.mark.django_db
-def test_redis_down_on_rate_check_fails_closed(new_app, mock_service, monkeypatch, settings):
-    app, _env = new_app
-    service, _session = mock_service
-
-    def _boom(*args, **kwargs):
-        raise AssertionError("must never start a build when the limiter is unavailable")
-
-    monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build", _boom,
-    )
-    monkeypatch.setattr(
-        "shared.ratelimit.budget.customer_call_budget",
-        lambda *a, **k: (_ for _ in ()).throw(HttpError(message="down", status_code=503)),
-    )
-
-    with pytest.raises(ValueError, match="unavailable") as excinfo:
-        service.deploy_application(app)
-    # A limiter outage may be transient, so it stays retryable (not BuildLimitExceeded).
-    assert not isinstance(excinfo.value, BuildLimitExceeded)
-
-    app.refresh_from_db()
-    assert app.status == "FAILED"
-    assert "unavailable" in app.error_message
-
 
 @pytest.mark.django_db
 def test_redis_down_on_concurrency_check_fails_closed(new_app, mock_service, monkeypatch, settings):

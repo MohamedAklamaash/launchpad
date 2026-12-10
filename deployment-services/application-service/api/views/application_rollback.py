@@ -19,6 +19,14 @@ logger = logging.getLogger("api.views.application")
 
 
 def _rollback_error_response(e: Exception):
+    from shared.errors.exception import HttpError
+    from shared.ratelimit.quota import QuotaExceeded
+
+    from api.services.deploy_quota import quota_exceeded_response
+    if isinstance(e, QuotaExceeded):
+        return quota_exceeded_response(e)
+    if isinstance(e, HttpError):
+        return Response({"error": e.message}, status=e.status_code)
     if isinstance(e, LookupError):
         return Response({"error": str(e)}, status=status.HTTP_404_NOT_FOUND)
     if isinstance(e, PermissionError):

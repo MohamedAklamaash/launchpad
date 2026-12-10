@@ -12,21 +12,7 @@ class DeploymentBuildBudgetMixin:
     def _enforce_build_budgets(self, application: Application) -> None:
         from django.conf import settings
         from shared.errors.exception import HttpError
-        from shared.ratelimit.budget import (
-            acquire_concurrency_slot,
-            customer_call_budget,
-        )
-
-        rate_limit = getattr(settings, 'PLATFORM_BUILD_MAX_PER_USER_PER_HOUR', 20)
-        try:
-            retry_after = customer_call_budget(application.user_id, 'builds_started', rate_limit, 3600)
-        except HttpError as e:
-            raise ValueError("Build rate limiter is unavailable — deploy not started") from e
-        if retry_after is not None:
-            raise BuildLimitExceeded(
-                f"Build rate limit exceeded ({rate_limit} builds/hour for this user) — "
-                f"try again in {retry_after}s"
-            )
+        from shared.ratelimit.budget import acquire_concurrency_slot
 
         concurrency_limit = getattr(settings, 'PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA', 2)
         build_timeout = getattr(settings, 'PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS', 1800)
