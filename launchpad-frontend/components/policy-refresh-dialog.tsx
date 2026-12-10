@@ -80,7 +80,7 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, cloudProvider
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold">Refresh {adapter.policy.noun}</DialogTitle>
         </DialogHeader>

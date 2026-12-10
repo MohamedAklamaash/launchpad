@@ -21,7 +21,7 @@ type SetupCommandDialogProps = {
 export function SetupCommandDialog({ setupCommand, copied, infraCode, onClose, onCopy }: SetupCommandDialogProps) {
   return (
     <Dialog open={!!setupCommand} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold">Setup command</DialogTitle>
         </DialogHeader>

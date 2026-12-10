@@ -61,7 +61,7 @@ export function CfnRefreshDialog({ open, onOpenChange, infraId, deniedActions }:
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold">Refresh IAM policy (CloudFormation)</DialogTitle>
         </DialogHeader>

@@ -39,7 +39,7 @@ export function InviteDialog({
 
   return (
     <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold">
             {inviteUrl ? "Invitation ready" : "Invite member"}

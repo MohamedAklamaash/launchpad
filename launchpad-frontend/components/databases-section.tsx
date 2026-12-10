@@ -217,7 +217,7 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, environm
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold">New database</DialogTitle>
           </DialogHeader>

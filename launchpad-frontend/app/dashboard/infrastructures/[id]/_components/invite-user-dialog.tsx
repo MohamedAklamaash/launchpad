@@ -66,7 +66,7 @@ export function InviteUserDialog({ open, onOpenChange, infraId: id, onInvited }:
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) closeInviteDialog(); else onOpenChange(true); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold">{inviteUrl ? 'Invitation ready' : 'Invite user'}</DialogTitle>
         </DialogHeader>

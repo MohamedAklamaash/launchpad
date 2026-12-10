@@ -96,7 +96,7 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && isRunning) return; onOpenChange(o); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold flex items-center gap-2">
             <Flame className="size-4 text-destructive" /> Nuke Infrastructure
