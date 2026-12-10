@@ -9,15 +9,10 @@ import { CreateLogger } from '../utils/logger.js';
 const rootLogger = CreateLogger({ name: 'resilience' });
 
 export interface ResilientHttpClientOptions {
-    /** Base URL for all requests */
     baseURL?: string;
-    /** Default request timeout in ms (default: 5000) */
     requestTimeout?: number;
-    /** Name for this client – used in logs and circuit breaker label */
     name: string;
-    /** Circuit breaker options */
     circuitBreaker?: CircuitBreakerOptions;
-    /** Additional axios defaults */
     axiosDefaults?: AxiosRequestConfig;
 }
 export class ResilientHttpClient {

@@ -10,21 +10,13 @@ import { CreateLogger } from '../utils/logger.js';
 const rootLogger = CreateLogger({ name: 'resilience' });
 
 export interface AmqpPublisherOptions {
-    /** AMQP URL */
     url: string;
-    /** Exchange name */
     exchange: string;
-    /** Exchange type (default: "topic") */
     exchangeType?: string;
-    /** Max reconnect attempts (default: 10, 0 = infinite) */
     maxRetries?: number;
-    /** Initial retry delay in ms (doubles each attempt, default: 1000) */
     retryDelay?: number;
-    /** Max messages to buffer while disconnected (default: 100) */
     maxBufferSize?: number;
-    /** Name for logging */
     name?: string;
-    /** Max wait for broker confirms in waitForConfirms(), in ms (default: 30000) */
     confirmTimeoutMs?: number;
 }
 
@@ -70,31 +62,22 @@ export class ResilientAmqpPublisher {
         await this.attemptConnect();
     }
 
-    /** Must be called before connect(). Publishes then go through a confirm channel. */
     enableConfirms(): void {
         this.confirmMode = true;
     }
 
-    /** Messages waiting for a connection right now. */
     pendingCount(): number {
         return this.buffer.length;
     }
 
-    /** Messages that were ever published while disconnected, including since flushed or dropped. */
     bufferedWhileDisconnectedCount(): number {
         return this.bufferedWhileDisconnected;
     }
 
-    /**
-     * Times the connection or channel closed on its own while confirm mode was on. Messages
-     * in flight on the lost channel are invisible to the replacement channel's
-     * waitForConfirms(), so any loss means delivery can no longer be vouched for.
-     */
     confirmChannelLossCount(): number {
         return this.confirmChannelLosses;
     }
 
-    /** Resolves once the broker confirmed every publish so far; rejects on a nack or a closed channel. */
     async waitForConfirms(): Promise<void> {
         if (!this.channel) throw new Error('AMQP publisher is not connected');
         if (!this.confirmMode) throw new Error('AMQP publisher was not created in confirm mode');
@@ -107,7 +90,6 @@ export class ResilientAmqpPublisher {
             );
         });
         try {
-            // A half-open connection never answers; without the race the caller would wait forever.
             await Promise.race([channel.waitForConfirms(), timeout]);
         } finally {
             clearTimeout(timer);

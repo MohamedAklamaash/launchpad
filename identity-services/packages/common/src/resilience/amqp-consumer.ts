@@ -4,23 +4,14 @@ import { CreateLogger } from '../utils/logger.js';
 const rootLogger = CreateLogger({ name: 'resilience' });
 
 export interface AmqpConsumerOptions {
-    /** AMQP URL */
     url: string;
-    /** Exchange name */
     exchange: string;
-    /** Exchange type (default: "topic") */
     exchangeType?: string;
-    /** Queue name */
     queue: string;
-    /** Routing key to bind */
     routingKey: string;
-    /** Max unacknowledged messages (backpressure, default: 10) */
     prefetchCount?: number;
-    /** Max reconnect attempts (default: 0 = infinite) */
     maxRetries?: number;
-    /** Initial retry delay in ms (doubles each attempt, default: 1000) */
     retryDelay?: number;
-    /** Name for logging */
     name?: string;
 }
 
@@ -73,7 +64,6 @@ export class ResilientAmqpConsumer {
             'Stopping consumer – draining in-flight messages',
         );
 
-        // Wait up to 10 s for in-flight messages to complete
         const deadline = Date.now() + 10_000;
         while (this.inFlight > 0 && Date.now() < deadline) {
             await new Promise((r) => setTimeout(r, 100));
@@ -120,7 +110,7 @@ export class ResilientAmqpConsumer {
                 await this.handler!(msg, ch);
             } catch (err: unknown) {
                 this.log.error({ err }, 'Unhandled error in message handler');
-                ch.nack(msg, false, false); // dead-letter without requeue
+                ch.nack(msg, false, false);
             } finally {
                 this.inFlight--;
             }
