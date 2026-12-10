@@ -93,12 +93,15 @@ def _run(infra, fake, method="provision"):
 
 def test_flag_gates_real_provisioning(settings):
     settings.REAL_PROVISIONING_PROVIDERS = frozenset()
-    assert ADAPTERS["aws"].real_provisioning is True
-    assert ADAPTERS["gcp"].real_provisioning is False
-    assert ADAPTERS["azure"].real_provisioning is False
-    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
-    assert ADAPTERS["azure"].real_provisioning is True
-    assert ADAPTERS["gcp"].real_provisioning is False
+    assert ADAPTERS["aws"].provisions_for_real("ecs_fargate") is True
+    assert ADAPTERS["aws"].provisions_for_real("eks") is True
+    assert ADAPTERS["aws"].provisions_for_real("ec2") is False
+    assert ADAPTERS["gcp"].provisions_for_real("cloud_run") is False
+    assert ADAPTERS["azure"].provisions_for_real("aks") is False
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure", "aws"})
+    assert ADAPTERS["azure"].provisions_for_real("aks") is True
+    assert ADAPTERS["aws"].provisions_for_real("ec2") is True
+    assert ADAPTERS["gcp"].provisions_for_real("cloud_run") is False
 
 
 def test_azure_provisions_through_the_layout_and_saves_environment_outputs():

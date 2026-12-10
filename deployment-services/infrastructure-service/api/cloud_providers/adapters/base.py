@@ -121,9 +121,15 @@ class CloudProviderAdapter:
             return None
         return tuple(options["versions"]), tuple(options["instance_classes"])
 
-    @property
-    def real_provisioning(self) -> bool:
-        return self.terraform_layout is not None and self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
+    def layout_for(self, compute_type):
+        layout = self.terraform_layout
+        return layout if layout is not None and compute_type in layout.compute else None
+
+    def provisions_for_real(self, compute_type) -> bool:
+        return self.layout_for(compute_type) is not None and self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
+
+    def uses_platform_edge_for(self, compute_type) -> bool:
+        return self.uses_platform_edge and self.layout_for(compute_type) is None
 
     def provisioning_credentials(self, infra) -> dict:
         from api.services import provisioning_messages as msg
@@ -164,7 +170,10 @@ class CloudProviderAdapter:
     def render_terraform(self, infra, databases=(), modules_source="./modules") -> str:
         from api.cloud_providers.terraform_layout import render_root
 
-        return render_root(self.terraform_layout, self.terraform_context(infra), databases, modules_source)
+        layout = self.layout_for(infra.compute_type)
+        if layout is None:
+            raise ValueError(f"{self.label} has no Terraform layout for compute type {infra.compute_type!r}")
+        return render_root(layout, self.terraform_context(infra), databases, modules_source)
 
     def demo_authenticate(self, infra) -> None:
         return None

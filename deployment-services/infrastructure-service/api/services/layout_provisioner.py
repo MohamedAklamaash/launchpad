@@ -38,7 +38,7 @@ class LayoutProvisioner:
     def provision(self, infra, retry_count: int = 0) -> None:
         from api.services.terraform_config import _LIVE_DB_STATUSES_FOR_CONFIG
 
-        if not self.adapter.real_provisioning:
+        if not self.adapter.provisions_for_real(infra.compute_type):
             self._refuse(infra)
             return
         env = self._mark(infra, retry_count)
@@ -67,7 +67,7 @@ class LayoutProvisioner:
         )
 
     def destroy(self, infra) -> None:
-        if not self.adapter.real_provisioning:
+        if not self.adapter.provisions_for_real(infra.compute_type):
             self._refuse(infra)
             return
         env = Environment.objects.get(infrastructure_id=infra.id)
@@ -159,8 +159,8 @@ class LayoutProvisioner:
         try:
             work_dir.mkdir(parents=True, exist_ok=True)
             (work_dir / "main.tf").write_text(config)
-            shutil.copytree(self.adapter.terraform_layout.modules_dir / "modules", work_dir / "modules",
-                            dirs_exist_ok=True)
+            shutil.copytree(self.adapter.layout_for(infra.compute_type).modules_dir / "modules", work_dir / "modules",
+                            dirs_exist_ok=True, ignore=shutil.ignore_patterns(".terraform", ".terraform.lock.hcl"))
             env = {
                 "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
                 "HOME": os.environ.get("HOME", "/tmp"),

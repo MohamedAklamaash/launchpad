@@ -5,8 +5,62 @@ from shared.enums.orchestrator import ComputeType
 class AwsAdapter(CloudProviderAdapter):
     provider_id = "aws"
     provisions_environment = True
-    real_provisioning = True
     uses_platform_edge = True
+
+    @property
+    def terraform_layout(self):
+        from api.cloud_providers.aws.terraform import LAYOUT
+
+        return LAYOUT
+
+    def provisions_for_real(self, compute_type) -> bool:
+        if self.layout_for(compute_type) is None:
+            return True
+        return super().provisions_for_real(compute_type)
+
+    def terraform_scope(self, infra) -> str:
+        return self.normalize_code(infra.code)
+
+    def terraform_identity(self, infra) -> dict:
+        from shared.aws.cost_tags import TAG_INFRA_KEY
+
+        account = self.terraform_scope(infra)
+        metadata = infra.metadata if isinstance(infra.metadata, dict) else {}
+        region = infra.region or metadata.get("aws_region")
+        if region not in self.catalog.region_ids():
+            raise ValueError("AWS provisioning needs a supported region")
+        return {
+            "region": region,
+            "state_bucket": f"launchpad-tf-state-{account}-{region}",
+            "state_table": f"launchpad-tf-locks-{account}-{region}",
+            "aws_tags": {"ManagedBy": "launchpad", "InfraID": str(infra.id), TAG_INFRA_KEY: str(infra.id)},
+        }
+
+    def provisioning_credentials(self, infra) -> dict:
+        from api.cloud_providers.aws.authenticate import authenticate_infrastructure
+
+        credentials = authenticate_infrastructure(infra)
+        return {
+            "AWS_ACCESS_KEY_ID": credentials["aws_access_key_id"],
+            "AWS_SECRET_ACCESS_KEY": credentials["aws_secret_access_key"],
+            "AWS_SESSION_TOKEN": credentials["aws_session_token"],
+            "AWS_DEFAULT_REGION": self.terraform_identity(infra)["region"],
+            "AWS_EC2_METADATA_DISABLED": "true",
+            "AWS_SHARED_CREDENTIALS_FILE": "/dev/null",
+            "AWS_CONFIG_FILE": "/dev/null",
+        }
+
+    def ensure_state_backend(self, infra, credentials) -> None:
+        from api.services.terraform_worker import TerraformWorker
+
+        TerraformWorker._ensure_backend_with_iam_retry(
+            {
+                "aws_access_key_id": credentials["AWS_ACCESS_KEY_ID"],
+                "aws_secret_access_key": credentials["AWS_SECRET_ACCESS_KEY"],
+                "aws_session_token": credentials["AWS_SESSION_TOKEN"],
+            },
+            credentials["AWS_DEFAULT_REGION"], self.terraform_scope(infra),
+        )
 
     def database_refusal(self, infra, engine):
         if infra.compute_type != ComputeType.ECS_FARGATE:

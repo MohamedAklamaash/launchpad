@@ -7,6 +7,7 @@ LAYOUT = TerraformLayout(
     required_providers={
         "azurerm": ("hashicorp/azurerm", ">= 4.0, < 5.0"),
         "random": ("hashicorp/random", ">= 3.6, < 4.0"),
+        "tls": ("hashicorp/tls", ">= 4.0, < 5.0"),
     },
     backend_type="azurerm",
     backend={
@@ -24,7 +25,7 @@ LAYOUT = TerraformLayout(
         "features": Block(),
     },
     roles={"network": "vnet", "identity": "identity", "secrets": "keyvault", "registry": "acr"},
-    compute={"aks": "aks", "container_apps": "container_apps"},
+    compute={"aks": "aks", "container_apps": "container_apps", "azure_vm": "vm_docker"},
     databases={"postgres": "postgres_flexible", "mysql": "mysql_flexible", "redis": "redis_cache"},
     inputs={
         "secrets": {"tenant_id": "{tenant_id}", "reader_principal_id": _WORKLOAD_PRINCIPAL},
