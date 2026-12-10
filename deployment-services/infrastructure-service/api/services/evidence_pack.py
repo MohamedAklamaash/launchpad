@@ -1,12 +1,3 @@
-"""Compliance evidence pack (F5): a machine-generated, honest account of what Launchpad
-can do in a customer's AWS account, what it actually has (a live drift check), and what
-the policy does *not* contain.
-
-Every claim here is rendered from data — `policy_data.py`'s notes/statements and
-`terraform_worker.py`'s own module-instantiation source — never hand-authored prose that
-could drift from what the platform actually does. Nothing is persisted to disk; the zip
-is assembled in memory and returned to the caller.
-"""
 import inspect
 import io
 import json
@@ -31,23 +22,15 @@ logger = logging.getLogger(__name__)
 
 
 class EvidencePackNotFound(Exception):
-    """Infrastructure not found, or infra_id is not a valid UUID. Carries a fixed
-    message — see `views/evidence_pack.py` — rather than being caught by class alone,
-    since builtin `LookupError`/`PermissionError` would also catch an unrelated
-    `KeyError`/`OSError` bug and echo ITS message (`PermissionError` is a builtin
-    `OSError` subclass, e.g. a real filesystem permission error) to the client."""
+    pass
 
 
 class EvidencePackForbidden(Exception):
-    """Authenticated user is not this infrastructure's owner."""
+    pass
 
 
 _MODULE_SOURCE_RE = re.compile(r'source\s*=\s*"\./modules/(\w+)"')
 
-# Why each never-instantiated module is excluded, keyed on the module directory name so
-# the prose can never claim more than what `all_terraform_modules() -
-# instantiated_terraform_modules()` actually finds — a module removed from
-# `infra/aws/modules/` drops out of the rendered pack even if this dict still names it.
 _MODULE_EXCLUSION_REASON = {
     "security": "CloudTrail + KMS logging",
     "secrets": "centralized secrets management",
@@ -80,31 +63,19 @@ def _modules_in(fn) -> set[str]:
 
 
 def _compute_type_modules(compute_type: str) -> set[str]:
-    """The modules the provisioning worker emits for `compute_type` alone — an
-    ecs_fargate infrastructure never gets an `eks` module and vice versa. Derived from
-    the worker's own source, not hard-coded, so this can't drift from what
-    `_generate_config` actually renders for that compute_type."""
     generator = TerraformWorker._generate_config_eks if compute_type == ComputeType.EKS else TerraformWorker._generate_config_ecs
     return _modules_in(generator)
 
 
 def _managed_database_modules() -> set[str]:
-    """Modules emitted per live Database row — present in a rendered config only when
-    this infrastructure actually has one, regardless of compute_type."""
     return _modules_in(TerraformWorker._db_module_blocks)
 
 
 def instantiated_terraform_modules() -> set[str]:
-    """Every module name any generator path can emit, across every compute_type and
-    with or without a managed database. Used only to compute what's *never*
-    instantiated by anything — for what a specific infrastructure actually applies, see
-    `_compute_type_modules` and `_managed_database_modules`, which don't conflate an
-    ECS infrastructure with an EKS one or claim a database module nothing provisioned."""
     return _compute_type_modules(ComputeType.ECS_FARGATE) | _compute_type_modules(ComputeType.EKS) | _managed_database_modules()
 
 
 def all_terraform_modules() -> set[str]:
-    """Every module directory that exists under infra/aws/modules/, instantiated or not."""
     modules_dir = TF_MODULES_DIR / "modules"
     return {path.name for path in modules_dir.iterdir() if path.is_dir()}
 
@@ -119,13 +90,6 @@ def _has_ce_action(document: dict) -> bool:
 
 
 def _account_wide_actions(document: dict) -> list[str]:
-    """Every Allow action granted with `Resource: "*"` — not just `iam:*` — across the
-    full rendered document for this compute_type. Generated from the policy so the
-    limitations section can't under-claim: `iam:*` is far from the only account-wide
-    grant (`s3:*`, `secretsmanager:*`, `kms:*`, `ec2:*`, `rds:*`, and the rest of the
-    base statement are too), and every capability note reads as scoped unless this line
-    says otherwise. NotAction/NotResource statements are excluded here — they are
-    already reported as a whole-statement `grants_all_except` row, not an action list."""
     actions: list[str] = []
     for statement in document.get("Statement", []):
         if statement.get("Effect") != "Allow":
@@ -149,9 +113,6 @@ def _account_wide_actions(document: dict) -> list[str]:
 
 
 def _capability_narrative_lines() -> list[str]:
-    """Bulleted capability narrative rendered straight from policy.json's own notes —
-    the same text `generate.py` renders into create_aws_role.sh, so this pack can never
-    say something about the policy the policy itself doesn't already say."""
     return [note if note.startswith("  ") else f"- {note}" for note in iam_policy.notes()]
 
 
@@ -195,8 +156,6 @@ def _live_drift(infra) -> dict:
         iam = _iam_client_for(infra)
         report = diff_live_policy(iam, infra, platform_principal_arn=settings.LAUNCHPAD_PLATFORM_PRINCIPAL_ARN)
     except Exception:
-        # Never surface str(exc): an AssumeRole failure's message carries the role ARN,
-        # same class of leak already fixed for provisioning logs and terraform stderr.
         logger.exception("Evidence pack live-diff failed for infra %s", infra.id)
         return {
             "note": "Could not assume this infrastructure's role in AWS to check live drift.",
@@ -260,10 +219,6 @@ def _drift_summary_markdown(drift: dict, compute_type: str) -> str:
                 "the EKS access-entry restriction) that was supposed to still apply."
             )
 
-    # Rendered regardless of `available`: a policy_not_attached or GetPolicyVersion
-    # failure can still carry other_policies (ListRolePolicies/ListAttachedRolePolicies
-    # ran independently of the LaunchpadDeploymentPolicy read) and an AdministratorAccess
-    # attachment must never be buried inside an "unavailable" line an auditor skips past.
     if policy.get("other_policies"):
         lines.append(_other_policies_line(policy["other_policies"]))
 
@@ -397,7 +352,6 @@ def _render_evidence_markdown(infra, manifest: dict, drift: dict, limitations: l
 
 
 def build_evidence_pack(infra) -> bytes:
-    """Assemble the evidence pack zip for `infra` in memory. Never writes to disk."""
     compute_type = infra.compute_type
     policy_doc = iam_policy.document(compute_type)
     trust_doc = _expected_trust_policy_document(infra)
@@ -441,8 +395,6 @@ class EvidencePackService:
         self.infra_repo = InfrastructureRepository()
 
     def get_pack(self, user_id, infra_id, actor=None) -> tuple[bytes, "object"]:
-        """Returns (zip_bytes, infra) so the view can log/name the download without a
-        second lookup."""
         infra = self._get_owned_infra(user_id, infra_id, actor)
         return build_evidence_pack(infra), infra
 
@@ -454,9 +406,6 @@ class EvidencePackService:
                 raise EvidencePackNotFound("Infrastructure not found") from None
             except PermissionError:
                 raise EvidencePackForbidden("Only the infrastructure owner can download the evidence pack") from None
-        # A malformed id reaching filter(id=...) on a UUIDField raises
-        # django.core.exceptions.ValidationError — not a ValueError — and would escape
-        # the view's error mapping as a 500.
         try:
             uuid.UUID(str(infra_id))
         except ValueError:

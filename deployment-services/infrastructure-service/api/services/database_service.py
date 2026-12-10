@@ -26,9 +26,6 @@ class InfrastructureExitedError(Exception):
 
 
 def _require_valid_uuid(value, not_found_message):
-    # A malformed id reaching filter(id=...)/get(id=...) on a UUIDField raises
-    # django.core.exceptions.ValidationError — not a ValueError — and would escape
-    # the view's error mapping as a 500.
     try:
         uuid.UUID(str(value))
     except ValueError:
@@ -44,10 +41,6 @@ class DatabaseService:
         if orgs_enabled():
             infra = get_infra_with_capability(actor, infra_id, capability)
         else:
-            # Owner-OR-invited resolution closes the cross-tenant IDOR path: an infra_id must
-            # resolve through the same predicate infrastructure-service uses everywhere else,
-            # never a bare Environment/Database lookup by id. Invited members may still view
-            # (list/get) — write operations enforce owner-only themselves, below.
             infra = self.infra_repo.get_by_id(user_id, infra_id)
             if not infra:
                 raise LookupError("Infrastructure not found")
@@ -65,8 +58,6 @@ class DatabaseService:
 
     @staticmethod
     def _require_database_in_infra_org(db, infra):
-        """A Database has no owner of its own; its org is its infrastructure's. A row whose
-        own column is NULL or disagrees is treated as missing rather than guessed at."""
         if orgs_enabled() and db.organization_id != infra.organization_id:
             logger.error(
                 "org authz: database %s organization_id %s disagrees with infrastructure %s (%s); refusing access",
@@ -101,11 +92,6 @@ class DatabaseService:
         if env.status != 'ACTIVE':
             raise ValueError(f"Environment must be ACTIVE to create a database (currently {env.status})")
 
-        # Managed databases are ECS-only for now. The EKS config builder emits no database
-        # module, and credential injection is ECS `secrets`/`valueFrom` — an EKS app has no
-        # path to the secret. Refuse up front rather than leaving a row that can never
-        # reconcile (and, once the EKS builder grows a database module, a billed instance
-        # nothing can reach).
         if infra.compute_type != ComputeType.ECS_FARGATE:
             raise ValueError(
                 "Managed databases are only available on ecs_fargate infrastructures. "

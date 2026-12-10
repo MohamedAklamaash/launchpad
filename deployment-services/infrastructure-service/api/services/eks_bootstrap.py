@@ -20,17 +20,6 @@ ALB_POLL_TIMEOUT_SECONDS = 600
 ALB_POLL_INTERVAL_SECONDS = 15
 ALB_TIMEOUT_MARKER = "EKS_BOOTSTRAP_ALB_TIMED_OUT"
 
-# The deploy role's access entry (infra/aws/modules/eks/main.tf) grants AmazonEKSEditPolicy
-# scoped to namespaces app-* and launchpad-bootstrap. Two things the deployer
-# (application-service api/k8s/deployer.py) does are out of that policy's reach: creating and
-# deleting its app-{slug} namespace (cluster-scoped), and creating the namespace's
-# ResourceQuota and LimitRange (Kubernetes `edit`, and even `admin`, only read those, since
-# they are meant to be the cluster admin's guardrail on the namespace). Rather than widen the
-# access entry, the entry gets a Kubernetes group, and this cluster-admin bootstrap step
-# grants that group a ClusterRole for exactly those verbs. RBAC can't limit a cluster-scoped
-# grant to a name prefix, so a ValidatingAdmissionPolicy does it: any write by the group to
-# namespaces, resourcequotas or limitranges outside app-* is denied at admission, which
-# keeps the deploy role away from kube-system and every non-app namespace.
 DEPLOYER_GROUP = "launchpad:deployers"
 NAMESPACE_CREATOR_CLUSTER_ROLE = "launchpad-namespace-creator"
 APP_NAMESPACE_PREFIX = "app-"
@@ -91,41 +80,6 @@ def bootstrap_eks_environment(infra, *, credentials: dict, region: str, cluster_
 
 def apply_eks_tls(infra, *, credentials: dict, region: str, cluster_name: str, cert_arn: str,
                    infra_is_mock: bool, dev_mode: bool) -> bool:
-    """F1b part 3a: the EKS counterpart to the ECS 443 listener — patch the cluster's shared
-    IngressClassParams (created once by _ensure_ingress_class, which never updates it) with
-    this infra's ACM certificate, once TLS is ISSUED. Called from run_worker.py's TLS
-    re-check tick, the same trigger that re-enqueues an ECS provision to apply its 443
-    listener.
-
-    Deliberately does NOT set `spec.listenPorts` here (B1 security review, second round):
-    the AWS Load Balancer Controller documents IngressClassParams fields as overriding the
-    equivalent annotation on every Ingress that uses the class, so a class-level
-    `listenPorts` covering both 80 and 443 would silently widen every Ingress's own
-    per-Ingress `alb.ingress.kubernetes.io/listen-ports` annotation back onto both ports —
-    including the host-only Ingress `api/k8s/deployer.py:_host_ingress_manifest` scopes to
-    HTTPS:443 specifically to keep a host rule off :80. Listen ports are scoped entirely at
-    the Ingress level instead: exactly one source of truth per Ingress, never a class-level
-    value pulling a different direction.
-
-    Also patches the bootstrap Ingress's own `listen-ports` annotation to add `HTTPS: 443`
-    (it is `HTTP: 80` only at `_ensure_bootstrap_ingress` time, since no certificate exists
-    yet there and an ALB HTTPS listener cannot be created without one). This call is the
-    first point where a certificate is actually known to exist, so it is the right place —
-    and the earliest possible one — for something to declare `:443` on the group ahead of
-    any app-specific Ingress. Without this, `EKSDeployer._verify_eks_https_listener` would
-    permanently refuse host mode for every EKS infra: it requires a `:443` listener to
-    already exist before granting host mode, and the only other thing that would declare
-    one is the per-app host Ingress that check itself gates — a deadlock. The class patch
-    runs first so the certificate is already resolvable by the time the Ingress patch
-    below triggers the controller's reconcile of it.
-
-    Idempotent: a merge patch with unchanged values is a no-op against an already-patched
-    cluster (both patches). Mirrors cert_bootstrap._acm_client's mock/real gate exactly —
-    both mismatches raise. In mock/dev there is no real cluster to patch
-    (bootstrap_eks_environment already refuses to run against one), so this returns True
-    immediately without any k8s call, letting the mock end-to-end flow set
-    env.eks_ingress_tls_ready the same way a real patch would.
-    """
     from api.services.platform_dns.route53_client import MockRealMismatch
 
     if infra_is_mock and not dev_mode:
@@ -159,23 +113,6 @@ def apply_eks_tls(infra, *, credentials: dict, region: str, cluster_name: str, c
 
 
 def _ingress_group_name(infra) -> str:
-    """The ALB Auto Mode group name shared by every Ingress in this cluster's
-    IngressClassParams.
-
-    `dns_label` (an independent random token, CLAUDE.md) replaces the old
-    `str(infra.id)[:8]` — a UUIDv7 prefix repeats every ~65s platform-wide and is
-    forceable from this row's own `created_at`, so two infrastructures created moments
-    apart could be handed the same ALB group. Falls back to the old prefix only for an
-    infra that somehow has no dns_label yet (pre-F1b rows, or a race before mint_dns_label
-    runs) — never raises, since a missing group name must not block EKS bootstrap.
-
-    Safe for an already-bootstrapped cluster: `_ensure_ingress_class` only *creates* the
-    IngressClassParams object (`_get_or_create` swallows 409 and does not update it), so a
-    cluster whose object already exists under the old formula keeps that group name
-    forever regardless of what this function computes on a later bootstrap call — no
-    ALB recreation, no edge cutover, no downtime. Only a cluster bootstrapping for the
-    first time after this change gets the new dns_label-based group.
-    """
     if infra.dns_label:
         return f"launchpad-{infra.dns_label}"
     return f"launchpad-{str(infra.id)[:8]}"
@@ -222,20 +159,8 @@ def _enable_network_policy_enforcement(api, lines: list):
             lines,
         )
 
-    # The ConfigMap above is the documented enable step for Auto Mode. NodeClass
-    # spec.networkPolicy is an optional knob whose default is already DefaultAllow, so
-    # writing that value would change nothing while reading like enforcement was turned
-    # on. Enforcement is proven by the sandbox connectivity check, not by this call.
-
 
 def _ensure_namespace_creator_rbac(api, lines: list):
-    """Grants the deploy role's Kubernetes group (bound via kubernetes_groups on its EKS
-    access entry, infra/aws/modules/eks/main.tf) the cluster-scoped verbs the deployer needs,
-    and installs the admission guard confining them to app-*. See DEPLOYER_GROUP's comment.
-
-    Replaces rather than get-or-creates: a cluster bootstrapped before a rule change must
-    pick up the new rules on the next provision, and the guard must exist before the grant
-    is ever usable, so it is applied first."""
     admission = k8s.AdmissionregistrationV1Api(api)
     guarded = ["namespaces", "resourcequotas", "limitranges"]
     policy = k8s.V1ValidatingAdmissionPolicy(
@@ -322,10 +247,6 @@ def _ensure_namespace_creator_rbac(api, lines: list):
 
 
 def _create_or_replace(create, read, replace, body, kind: str, lines: list):
-    """On a rerun the object exists, so replace it with the current rules. A replace must
-    carry the live object's resourceVersion: the API server rejects an update without one
-    for some kinds (ValidatingAdmissionPolicy: 422 "metadata.resourceVersion: must be
-    specified for an update"), which failed every reprovision of an existing EKS infra."""
     try:
         create()
         lines.append(f"[k8s] created {kind}")
@@ -376,21 +297,7 @@ def _ensure_bootstrap_ingress(api, lines: list):
         metadata=k8s.V1ObjectMeta(
             name="bootstrap",
             annotations={
-                # HTTP:80 only at bootstrap time — no certificate exists yet (this runs
-                # before any infra has ever requested one), and an ALB HTTPS listener
-                # cannot be created without one (a hard CreateListener constraint, not a
-                # controller choice). apply_eks_tls patches this same annotation to add
-                # HTTPS:443 once a certificate actually exists — see its docstring for why
-                # that patch lives there and not here.
                 "alb.ingress.kubernetes.io/listen-ports": '[{"HTTP": 80}]',
-                # H6: an empty-backend Service (a ClusterIP with no pods ever behind it)
-                # used to sit here as the default action, so unmatched :443/:80 traffic hit
-                # a target group with zero healthy targets and the ALB answered with a raw
-                # 503 — indistinguishable from a real outage. A fixed-response action needs
-                # no backing Service at all: the controller resolves the action by this
-                # annotation's key before it ever looks up a Service/Endpoints object, so
-                # this always returns a clean 404 regardless of cluster state. Unverified
-                # against a real ALB controller — see plan/REAL-AWS-VALIDATION.md's H6 entry.
                 f"alb.ingress.kubernetes.io/actions.{DEFAULT_BACKEND_SERVICE}": (
                     '{"type":"fixed-response","fixedResponseConfig":'
                     '{"contentType":"text/plain","statusCode":"404","messageBody":"Not Found"}}'
@@ -401,9 +308,6 @@ def _ensure_bootstrap_ingress(api, lines: list):
             ingress_class_name=INGRESS_CLASS_NAME,
             default_backend=k8s.V1IngressBackend(
                 service=k8s.V1IngressServiceBackend(
-                    # "use-annotation" is the ALB controller's documented sentinel port
-                    # name telling it to resolve the backend from the actions.<name>
-                    # annotation above instead of a real Service port.
                     name=DEFAULT_BACKEND_SERVICE,
                     port=k8s.V1ServiceBackendPort(name="use-annotation"),
                 )

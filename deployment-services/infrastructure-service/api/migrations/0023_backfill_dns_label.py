@@ -2,9 +2,6 @@ import secrets
 
 from django.db import migrations
 
-# Mirrors Infrastructure.mint_dns_label. Deliberately duplicated rather than imported:
-# a migration must keep working against the historical model state even if the method is
-# later changed or removed.
 MAX_ATTEMPTS = 5
 
 
@@ -47,7 +44,6 @@ def unbackfill(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('api', '0022_custom_domain'),
     ]

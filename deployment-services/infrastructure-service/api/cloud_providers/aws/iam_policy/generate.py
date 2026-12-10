@@ -27,14 +27,6 @@ except ImportError:
     import policy_data
 
 def _find_repo_root(module_file: Path) -> Path:
-    """The repo root when running from a checkout:
-    .../<repo>/deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/generate.py
-
-    In a container image the service lives at /app/api/..., which has only five parents, so
-    indexing six deep raised IndexError at import and the whole service failed to start. There
-    is no repo there; only the CLI (--check/--write) and _rel() use this, and the runtime only
-    reads CFN_TEMPLATE_PATHS, which is relative to this file.
-    """
     parents = module_file.resolve().parents
     return parents[6] if len(parents) > 6 else parents[len(parents) - 1]
 
@@ -46,30 +38,22 @@ DOCS_PATH = REPO_ROOT / "docs" / "IAM_POLICIES.md"
 
 SOURCE_HINT = "deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json"
 
-# Whole-file generated templates, not delimited regions: nobody hand-edits a
-# .template.json, so the entire file is machine output. One per compute_type, mirroring
-# how policy_data.document(compute_type) already produces two concrete documents.
 CFN_DIR = Path(__file__).resolve().parent / "cloudformation"
 CFN_TEMPLATE_PATHS = {
     "ecs_fargate": CFN_DIR / "launchpad-deployment-role.ecs-fargate.template.json",
     "eks": CFN_DIR / "launchpad-deployment-role.eks.template.json",
 }
 
-# Any dunder-style token in a rendered policy that isn't the one recognized account-id
-# placeholder. Catches a future placeholder introduced without generator/script support.
 _PLACEHOLDER_RE = re.compile(r"__[A-Z_]+__")
 
-# What the account-id placeholder becomes inside an Fn::Sub string. CFN's own
-# pseudo-parameter replaces the script's `sed` substitution; no customer action needed.
 _CFN_ACCOUNT_ID_SUB = "${AWS::AccountId}"
 
 
 class DriftError(Exception):
-    """A generated region on disk does not match what policy.json renders."""
+    pass
 
 
 def _rel(path: Path) -> str:
-    """Repo-relative for humans, absolute when the path is outside the repo (tests)."""
     try:
         return str(path.relative_to(REPO_ROOT))
     except ValueError:
@@ -79,7 +63,6 @@ def _rel(path: Path) -> str:
 def _script_region() -> str:
     lines = ["# Permissions granted to Launchpad in YOUR account:"]
     for note in policy_data.notes():
-        # A note indented in the JSON is a continuation of the previous bullet.
         lines.append(f"# {note}" if note.startswith("  ") else f"# - {note}")
     lines += [
         "# Review before running. To narrow scope, edit launchpad-policy.json before this script runs.",
@@ -131,11 +114,6 @@ def _docs_version_region() -> str:
 
 
 def _cfn_resource_field(value):
-    """Wrap any string containing the account-id placeholder in an Fn::Sub, recursing
-    into lists (Resource/NotResource may be a bare string or a list of strings).
-    Strings without the placeholder pass through untouched — this is the only
-    rendering difference between the script's heredoc and the CFN template; Action,
-    Effect, and Condition are never touched."""
     if isinstance(value, list):
         return [_cfn_resource_field(item) for item in value]
     if isinstance(value, str) and policy_data.ACCOUNT_ID_PLACEHOLDER in value:
@@ -144,7 +122,6 @@ def _cfn_resource_field(value):
 
 
 def _cfn_statement(stmt: dict) -> dict:
-    """One policy statement, rendered for the CFN ManagedPolicy's PolicyDocument."""
     rendered = dict(stmt)
     for key in ("Resource", "NotResource"):
         if key in rendered:
@@ -153,10 +130,6 @@ def _cfn_statement(stmt: dict) -> dict:
 
 
 def _cfn_compute_types_tag(compute_type: str) -> str:
-    """Static, per-template literal — templates are files with no account-level state
-    to compute a union from. The eks template over-reports relative to a lone
-    ecs_fargate sibling's actual grants, which is harmless (see generate.py's CFN
-    template docstring / plan/F8-cloudformation-onboarding.md)."""
     return "ecs_fargate+eks" if compute_type == "eks" else policy_data.DEFAULT_COMPUTE_TYPE
 
 
@@ -171,11 +144,6 @@ def _cfn_template(compute_type: str) -> dict:
             "Statement": [
                 {
                     "Effect": "Allow",
-                    # Fn::Join, not Fn::Sub: Fn::Sub is reserved exclusively for
-                    # _cfn_statement's __LAUNCHPAD_ACCOUNT_ID__ wrapping, so "the
-                    # ecs_fargate template contains zero Fn::Sub objects" stays literally
-                    # true and the round-trip check only ever has to reason about
-                    # PolicyDocument statements.
                     "Principal": {
                         "AWS": {
                             "Fn::Join": [
@@ -201,8 +169,6 @@ def _cfn_template(compute_type: str) -> dict:
             {"Key": "launchpad:cfn-stack-name", "Value": {"Ref": "AWS::StackName"}},
         ],
     }
-    # Mirrors the script's conditional --max-session-duration: omitted (AWS default
-    # 3600) for ecs_fargate, baked in only for eks.
     if compute_type == "eks":
         role_properties["MaxSessionDuration"] = 7200
 
@@ -260,8 +226,6 @@ def _cfn_template_json(compute_type: str) -> str:
     return json.dumps(_cfn_template(compute_type), indent=2) + "\n"
 
 
-# (path, marker name, renderer). Marker names are the literal text between the comment
-# delimiters, so a grep for "BEGIN GENERATED" finds every region this file owns.
 REGIONS = [
     (SCRIPT_PATH, "#", "deployment policy", _script_region),
     (DOCS_PATH, "<!--", "deployment policy", _docs_json_region),
@@ -300,10 +264,6 @@ def _assert_invariants() -> None:
     for compute_type in compute_types:
         rendered = policy_data.document_json(compute_type)
 
-        # The script writes this JSON through a quoted heredoc, so `$` and backticks are
-        # inert today. Assert anyway: unquoting the heredoc is a one-character edit, and
-        # a `$` in a policy action would then expand to the empty string in the
-        # customer's shell and silently narrow the policy they apply.
         for char in ("$", "`"):
             if char in rendered:
                 raise DriftError(
@@ -319,8 +279,6 @@ def _assert_invariants() -> None:
                 f"placeholder(s) {sorted(unrecognized)}; only {policy_data.ACCOUNT_ID_PLACEHOLDER} "
                 "is substituted by the script"
             )
-        # The default (ecs_fargate) branch never runs the placeholder substitution, so a
-        # placeholder in the base statements would ship into the customer's account verbatim.
         if compute_type is None and tokens:
             raise DriftError(
                 f"the default policy document contains {policy_data.ACCOUNT_ID_PLACEHOLDER} "
@@ -338,8 +296,6 @@ def _assert_invariants() -> None:
     hashes = policy_data.version_hashes()
     if current < 1:
         raise DriftError(f"version must be >= 1, got {current}")
-    # A freshly bumped version legitimately sits above every recorded one until --write
-    # records its hash; going backwards would silently re-publish a released version.
     recorded = {int(v) for v in hashes}
     if recorded and current < max(recorded):
         raise DriftError(
@@ -349,16 +305,9 @@ def _assert_invariants() -> None:
 
 
 def _assert_cfn_invariants() -> None:
-    """CFN-specific checks, deliberately NOT a reuse of _assert_invariants' "no $ or
-    backtick" rule — that's a bash-heredoc-safety check and would fail permanently on
-    the eks template, which legitimately renders ${AWS::AccountId} inside every
-    Fn::Sub."""
     for compute_type, path in CFN_TEMPLATE_PATHS.items():
         rendered = _cfn_template_json(compute_type)
 
-        # Reuses the stray-placeholder check's intent (see _assert_invariants), run
-        # against CFN output instead of the heredoc: every placeholder occurrence must
-        # have been wrapped in an Fn::Sub, never left bare in the rendered JSON text.
         bare = re.findall(re.escape(policy_data.ACCOUNT_ID_PLACEHOLDER), rendered)
         if bare:
             raise DriftError(
@@ -367,8 +316,6 @@ def _assert_cfn_invariants() -> None:
                 "must be wrapped in an Fn::Sub"
             )
 
-        # Parity check: the default branch never substitutes, so its template must
-        # carry zero Fn::Sub objects at all.
         if compute_type == "ecs_fargate" and "Fn::Sub" in rendered:
             raise DriftError(
                 f"{_rel(path)}: the {policy_data.DEFAULT_COMPUTE_TYPE} template must contain no "
@@ -376,12 +323,6 @@ def _assert_cfn_invariants() -> None:
                 "__LAUNCHPAD_ACCOUNT_ID__"
             )
 
-        # Round-trip: unwrapping every Fn::Sub in the rendered PolicyDocument (back to
-        # the literal placeholder) must reproduce policy_data.document(compute_type)'s
-        # Statement list exactly — not just "every Fn::Sub value appears somewhere in
-        # it" (set membership would miss a dropped statement or a mutated
-        # Action/Effect/Condition), but byte-for-byte equal once the only designed
-        # rendering difference — Resource/NotResource encoding — is reversed.
         template = json.loads(rendered)
         policy_statements = template["Resources"]["LaunchpadDeploymentPolicy"]["Properties"][
             "PolicyDocument"
@@ -406,9 +347,6 @@ def _unwrap_resource_field(value):
 
 
 def unwrap_cfn_statement(stmt: dict) -> dict:
-    """Inverse of _cfn_statement: strips the Fn::Sub wrapping back to the literal
-    __LAUNCHPAD_ACCOUNT_ID__ placeholder. Exposed (not underscore-prefixed) for the
-    round-trip test to reuse rather than reimplement."""
     unwrapped = dict(stmt)
     for key in ("Resource", "NotResource"):
         if key in unwrapped:
@@ -457,9 +395,6 @@ def _check_document_hashes() -> None:
 
 
 def _record_document_hashes() -> bool:
-    """Bind the current version's rendered document hash for every compute type.
-    Returns True if policy.json changed. Never touches an older version's entry — v1
-    stays exactly as seeded."""
     raw = json.loads(policy_data.POLICY_PATH.read_text())
     current = str(raw["version"])
     compute_types = {policy_data.DEFAULT_COMPUTE_TYPE, *policy_data.compute_type_statements()}
@@ -479,7 +414,6 @@ def _record_document_hashes() -> bool:
 
 
 def _record_version_hash() -> bool:
-    """Bind the current version to the current statements. Returns True if policy.json changed."""
     raw = json.loads(policy_data.POLICY_PATH.read_text())
     current = str(raw["version"])
     actual = policy_data.statements_hash()
@@ -498,8 +432,6 @@ def _record_version_hash() -> bool:
 
 
 def _render_all() -> dict[Path, str]:
-    """Render every region. Grouped by file so a file carrying two regions is read once,
-    and done before anything is written so a missing marker aborts with nothing touched."""
     rendered = {}
     for path in dict.fromkeys(path for path, _, _, _ in REGIONS):
         updated = path.read_text()
@@ -511,7 +443,6 @@ def _render_all() -> dict[Path, str]:
 
 
 def _render_cfn_templates() -> dict[Path, str]:
-    """Whole generated files, not regions — see CFN_TEMPLATE_PATHS."""
     return {path: _cfn_template_json(compute_type) for compute_type, path in CFN_TEMPLATE_PATHS.items()}
 
 

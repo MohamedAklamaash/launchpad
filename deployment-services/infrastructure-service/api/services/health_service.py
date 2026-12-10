@@ -23,7 +23,6 @@ class HealthService:
 
     def get_readiness(self):
         errors = {}
-        # Check Database
         try:
             with db_connection.cursor() as cursor:
                 cursor.execute("SELECT 1;")
@@ -32,7 +31,6 @@ class HealthService:
             logger.exception("Database readiness check failed")
             errors["database"] = str(e)
 
-        # Check RabbitMQ Producer
         if not infra_producer.producer.is_connected():
             errors["rabbitmq_producer"] = "not connected"
 

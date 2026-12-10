@@ -27,16 +27,6 @@ class AuthEventConsumer:
         )
 
     def callback(self, ch, method, properties, body):
-        """
-        Process auth.user.registered events.
-
-        Guarantees:
-        - ACK only after successful DB write commits.
-        - NACK with requeue=False for invalid messages.
-        - NACK with requeue=True for transient DB errors.
-        - All DB operations wrapped in transaction.atomic().
-        - No silent exceptions — every error is logged with exc_info=True.
-        """
         try:
             event = json.loads(body)
         except json.JSONDecodeError as exc:
@@ -66,7 +56,7 @@ class AuthEventConsumer:
             return
 
         try:
-            connection.close()  # Force fresh connection — avoids stale/idle-timeout connections
+            connection.close()
             with transaction.atomic():
                 user, created = self.user_repo.upsert_user({
                     "id": user_id,
@@ -102,9 +92,6 @@ class AuthEventConsumer:
             ch.basic_ack(delivery_tag=method.delivery_tag)
 
         except Exception as exc:
-            # Only OperationalError (lost/idle connection) is transient and worth requeueing.
-            # ProgrammingError (schema/SQL mismatch) is permanent — requeueing it against a
-            # DLX-less, prefetch=1 queue is a sleepless redelivery loop that never drains.
             requeue = isinstance(exc, OperationalError)
             logger.exception(
                 "AuthEventConsumer: error processing auth event — NACKing %s",

@@ -1,16 +1,3 @@
-"""The one place infrastructure-service decides flag-on (ORGS_ENABLED) authorization.
-
-Every view-layer permission check routes through `require_org_capability`: the resource's
-own `organization_id` must equal the token's `org_id` claim, the caller must hold an active
-Membership in that org, and the role must be allowed the capability by
-`shared.authz.org_matrix.MATRIX`. The request never supplies an org id; the only org inputs
-are the stored resource column and the signed token claim.
-
-Error contract (same split `owner_only.py` established): `LookupError` for anything a
-non-member must not distinguish from a missing resource (wrong org, NULL org, no active
-membership), `PermissionError` once membership is confirmed but the role is not allowed.
-The legacy `invited_users` M2M and `InfrastructureUserRole` are never consulted here.
-"""
 import logging
 import uuid
 
@@ -62,8 +49,6 @@ def require_org_capability(user, resource, capability: Capability) -> str:
 
 
 def require_token_org_capability(user, capability: Capability) -> tuple[str, str]:
-    """For an action with no resource yet (creating an infrastructure): authorizes against
-    the token's own org and returns (org_id, role), so the caller can stamp the new row."""
     org_id = token_org_id(user)
     role = OrgPermissions.get_role(user, org_id) if org_id else None
     if role is None:
@@ -94,8 +79,6 @@ def get_infra_with_capability(user, infra_id, capability: Capability) -> Infrast
 
 
 def find_infra_with_capability(user, infra_id, capability: Capability):
-    """`get_infra_with_capability`, but a missing/out-of-scope infra is None (the legacy
-    `repo.get_by_id` shape); an insufficient role still raises PermissionError."""
     try:
         return get_infra_with_capability(user, infra_id, capability)
     except LookupError:
@@ -103,8 +86,6 @@ def find_infra_with_capability(user, infra_id, capability: Capability):
 
 
 def org_infrastructures(user):
-    """Infrastructures in the token's org, or none at all when the caller holds no active
-    Membership there. Rows with a NULL organization_id never match the equality filter."""
     org_id = token_org_id(user)
     if org_id is None or OrgPermissions.get_role(user, org_id) is None:
         return Infrastructure.objects.none()

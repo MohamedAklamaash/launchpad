@@ -1,10 +1,3 @@
-"""Internal-only endpoint notifying infrastructure-service that an application was
-deleted, so its custom domains can be disabled and their certificates deleted (F1b part
-3b). Called same-origin by application-service's own app-delete cleanup, after it has
-already detached its own ALB rules/SNI certificate locally — mirrors
-api/views/custom_domain.py's cross-service internal counterpart in application-service.
-No forwarded user JWT: pure machine-to-machine, authenticated only by X-INTERNAL-TOKEN
-(this exact path is in shared/middleware/authentication.py's EXEMPT_EXACT_PATHS)."""
 from api.services.custom_domain_service import CustomDomainService
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import serializers, status
@@ -24,10 +17,6 @@ class DisableForApplicationRequestSerializer(serializers.Serializer):
     application_id = serializers.UUIDField()
 
 
-# Machine-to-machine only: no user JWT is ever sent, so the default IsAuthenticated
-# permission turned every call into a 403 (seen on real AWS for the nuke call). The
-# trust boundary is X-INTERNAL-TOKEN, enforced by shared/middleware/internal_auth.py
-# on every /api/v1/internal/ path; the gateway exposes no route to them.
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])

@@ -1,18 +1,3 @@
-"""Exit export (F6): a continuity handover archive, streamed and never persisted.
-
-Assembled in memory exactly like the evidence pack (F5) — this is a bigger, more
-sensitive sibling of it, not a new pattern. Read-only against the customer's account: the
-Terraform bundle is generated the same way `terraform_worker._generate_config` renders it
-for a real apply, never `terraform output` or a read of the remote state file, and no AWS
-call is made from this module at all — the whole archive is built from rows Launchpad
-already owns plus a same-origin call to application-service.
-
-H6 is the design: ECS task-def `environment` and Kubernetes `Deployment` env /
-`Secret.data` carry secrets today, and a risk exists indirectly (`backend.hcl` points at
-a state bucket whose objects hold plaintext secrets Launchpad never fetches). Every value is redacted **before**
-it reaches this module — see `application-service/api/services/exit_inventory.py` — this
-module only assembles already-redacted text into a zip.
-"""
 import io
 import uuid
 import zipfile
@@ -32,32 +17,26 @@ from shared.enums.orchestrator import ComputeType
 from shared.resilience.http_client import ResilientHttpClient
 
 MAX_ARCHIVE_BYTES = 20 * 1024 * 1024
-# A sanity backstop on the internal call's response, checked before .json() parses it —
-# per-app inventory entries are a few KB each; anything past this points at a runaway
-# upstream, not a legitimately large infrastructure.
 MAX_UPSTREAM_RESPONSE_BYTES = 10 * 1024 * 1024
 
 
 class ExitExportNotFound(Exception):
-    """Infrastructure not found, or infra_id is not a valid UUID."""
+    pass
 
 
 class ExitExportForbidden(Exception):
-    """Authenticated user is not this infrastructure's owner."""
+    pass
 
 
 class ExitExportUpstreamError(Exception):
-    """application-service's export-inventory call failed or timed out."""
+    pass
 
 
 class ExitExportTooLarge(Exception):
-    """Assembled archive exceeded MAX_ARCHIVE_BYTES — a size cap, not expected in
-    practice given how bounded the inputs are, kept as a hard backstop."""
+    pass
 
 
 def _safe_component(value: str) -> str:
-    """A UUID is always filesystem-safe; nothing derived from user input (an app or
-    infrastructure name) is ever used as a zip path component — see `_app_paths`."""
     return str(uuid.UUID(str(value)))
 
 
@@ -66,15 +45,7 @@ def _app_paths(app_id: str) -> str:
 
 
 def _terraform_bundle(infra) -> tuple[str, str, dict]:
-    """(main.tf text, backend.hcl text, facts) — main.tf is `_generate_config`'s real
-    output, unmodified: it already carries the true bucket/key/region/table this
-    infrastructure's state lives at, so a would-be reader gains nothing this pack doesn't
-    already have to say to be useful. `backend.hcl` restates the same four values as a
-    ready-to-use `-backend-config` file for a fresh checkout."""
     metadata = infra.metadata or {}
-    # Re-validate at the interpolation sink, not just the create-time boundary — matches
-    # terraform_worker.py's own rule (a row written before this check existed must not
-    # still reach an HCL string). Here that HCL is handed to the customer to run.
     if metadata.get("aws_region") is not None:
         validate_aws_region(metadata["aws_region"])
     if metadata.get("vpc_cidr") is not None:
@@ -96,10 +67,6 @@ def _terraform_bundle(infra) -> tuple[str, str, dict]:
         "aws_region": region,
         "vpc_cidr": metadata.get("vpc_cidr", "10.0.0.0/16"),
         "cluster_version": metadata.get("cluster_version", DEFAULT_EKS_CLUSTER_VERSION),
-        # Left blank rather than fetched or re-created: this pack never calls AWS, and a
-        # get-or-create here would be a write against a "strictly read-only" export. The
-        # README tells the customer which security group id to fill in if they have a
-        # live managed database.
         "db_app_sg_id": "",
     }
     main_tf = TerraformWorker._generate_config(vars, infra_id, bucket, table, region, compute_type, account_id)
@@ -117,24 +84,10 @@ def _terraform_bundle(infra) -> tuple[str, str, dict]:
     return main_tf, backend_hcl, facts
 
 
-# Allowlist, not a denylist: the module tree today contains only `.tf` files (verified
-# against infra/aws/modules/ — no `.tfvars`, `.tftpl`, docs, or anything else). A denylist
-# of "known bad" extensions (state files, provider binaries) only ever excludes what
-# someone thought to name; an allowlist of "known good" ones can't be bypassed by a
-# `.tfstate.json` or a provider binary with no extension at all. Widen this only when the
-# module tree genuinely grows a new legitimate file type.
 _ALLOWED_MODULE_FILE_SUFFIXES = frozenset({".tf"})
 
 
 def _copy_terraform_modules(zf: zipfile.ZipFile) -> None:
-    """Copies the template modules this container ships with — never a state file, a
-    `.tfvars`, a provider binary a developer might have left behind from running terraform
-    in-tree, or anything reached through a symlink. `Path.rglob` follows directory
-    symlinks, so a symlinked subdirectory (or the module directory entry itself) pointing
-    outside the module tree would otherwise have its real target's files enumerated and
-    zipped with no `is_symlink()` true anywhere in that walk — resolving every candidate
-    and requiring it stay under the module's own resolved root is what actually closes
-    that, not a per-path `is_symlink()` check alone."""
     modules_dir = TF_MODULES_DIR / "modules"
     for module in sorted(modules_dir.iterdir()):
         if module.is_symlink() or not module.is_dir():
@@ -420,8 +373,6 @@ class ExitExportService:
                 raise ExitExportNotFound("Infrastructure not found") from None
             except PermissionError:
                 raise ExitExportForbidden("Only the infrastructure owner can export this infrastructure") from None
-        # A malformed id reaching filter(id=...) on a UUIDField raises Django's
-        # ValidationError, not a ValueError — matches evidence_pack.py's guard.
         try:
             uuid.UUID(str(infra_id))
         except ValueError:
@@ -434,21 +385,10 @@ class ExitExportService:
         return infra
 
     def fetch_app_inventory(self, infra, authorization_header: str | None) -> dict:
-        """Same-origin call to application-service, forwarding the caller's own JWT so
-        it re-checks ownership against its own copy of Infrastructure — a second,
-        independent authorization check, not just a trust-the-caller hop. No new JWT or
-        internal-auth exemption is needed: this is an ordinary protected endpoint."""
         headers = {"X-INTERNAL-TOKEN": settings.INTERNAL_AUTH_TOKEN}
         if authorization_header:
             headers["Authorization"] = authorization_header
         try:
-            # (connect, read) explicitly: a bare float applies to *each* phase, so the
-            # constructor's single timeout value would allow up to 2x itself worst case —
-            # comfortably over the gateway's fixed 10s proxy timeout otherwise.
-            # allow_redirects=False: this call carries the caller's own bearer token and
-            # the shared internal-auth secret — a redirect (a misconfigured
-            # APPLICATION_SERVICE_URL, or a compromised upstream) must never cause
-            # `requests` to silently replay both onto a different host.
             response = self._app_client.get(
                 f"/api/v1/infrastructures/{infra.id}/export-inventory/", headers=headers,
                 timeout=(2, settings.EXIT_EXPORT_UPSTREAM_TIMEOUT_SECONDS),
@@ -457,10 +397,6 @@ class ExitExportService:
         except Exception as e:
             raise ExitExportUpstreamError(str(type(e).__name__)) from e
         finally:
-            # self._app_client is a module-level singleton (ExitExportService is
-            # instantiated once), so its requests.Session is reused across every caller —
-            # any Set-Cookie on one response must never ride along into the next
-            # unrelated user's or infrastructure's request.
             self._app_client.session.cookies.clear()
         if response.status_code != 200:
             raise ExitExportUpstreamError(f"export-inventory returned {response.status_code}")

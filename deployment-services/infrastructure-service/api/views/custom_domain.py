@@ -1,10 +1,3 @@
-"""Customer custom-domain API — claim/verify/list/delete (F1b part 3b).
-
-Owner-only for every write (claim/verify/delete), matching api/views/database.py's authz
-ladder; list is readable by the infra owner or an invited member (CustomDomainService's
-own get_by_id scoping). UUID path params are pre-validated by CustomDomainService before
-any query, so a malformed id can't reach filter(id=...) and 500.
-"""
 import logging
 
 from api.services.custom_domain_service import (

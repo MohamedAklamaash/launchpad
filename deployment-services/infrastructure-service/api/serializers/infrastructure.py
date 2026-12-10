@@ -11,8 +11,6 @@ class InfrastructureSerializer:
     @staticmethod
     def serialize_instance(instance: Infrastructure) -> dict[str, Any]:
         platform_account_id, platform_user = platform_account_and_user()
-        # Under org roles the legacy invite list is not access and not membership; its
-        # emails and roles must not reach org members who never saw those people.
         invited_users_details = [] if settings.ORGS_ENABLED else [
             {
                 'id': str(u.id),

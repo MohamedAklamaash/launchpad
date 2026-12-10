@@ -11,8 +11,6 @@ from shared.mode import is_dev_mode
 def enforce_rightsizing():
     logger = logging.getLogger(__name__)
     logger.info("Starting AWS Compute Optimizer enforcement job...")
-    # Dev/mock mode must never make real AWS calls. Mock infras synthesize fake creds that
-    # would otherwise be used against the real compute-optimizer/ec2 endpoints.
     if is_dev_mode(app_config.mode):
         logger.info("Skipping rightsizing in dev/mock mode (no AWS calls)")
         return
@@ -22,16 +20,10 @@ def enforce_rightsizing():
     processed_count = 0
     
     for infra in infras:
-        # cloud_provider is stored lowercase (CloudProvider.AWS == "aws"); comparing to
-        # the literal "AWS" skipped every infra, making this whole job a silent no-op.
         if infra.cloud_provider != CloudProvider.AWS:
             continue
 
         try:
-            # Credentials come from the AssumeRole return value, never from metadata:
-            # STS credentials are no longer persisted there. Empty creds would silently
-            # fall back to the default boto3 chain (env vars / IMDS) and operate on the
-            # LAUNCHPAD platform account instead of the customer's.
             credentials = authenticate_infrastructure(infra)
             metadata = infra.metadata or {}
 
@@ -77,18 +69,15 @@ def enforce_rightsizing():
                         logger.warning(f"Rightsizing Instance {instance_id} -> {target_type} ({finding})")
                         
                         try:
-                            # Step A: Stop instance safely
                             ec2.stop_instances(InstanceIds=[instance_id])
                             waiter = ec2.get_waiter('instance_stopped')
                             waiter.wait(InstanceIds=[instance_id])
                             
-                            # Step B: Modify instance type attribute
                             ec2.modify_instance_attribute(
                                 InstanceId=instance_id,
                                 InstanceType={'Value': target_type}
                             )
                             
-                            # Step C: Start instance
                             ec2.start_instances(InstanceIds=[instance_id])
                             logger.info(f"Successfully modified {instance_id} to {target_type}")
                         except Exception as apply_err:

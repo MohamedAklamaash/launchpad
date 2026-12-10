@@ -23,11 +23,6 @@ class InfrastructureUpdateInput:
     code: str | None = None
     metadata: dict[str, Any] | None = None
 
-# The assumed-role STS credentials Launchpad holds for the customer's account are
-# stashed inside infrastructure.metadata so the provisioning worker can use them.
-# They must NEVER be serialized back to API callers — doing so hands any owner /
-# invited user (or anyone who sees a response/log) live keys to the customer's AWS
-# account. Strip them at the serialization boundary.
 _SENSITIVE_METADATA_KEYS = frozenset({
     "aws_access_key_id",
     "aws_secret_access_key",
@@ -59,28 +54,13 @@ class InfrastructureResponse:
     is_mock: bool = False
     code: str | None = None
     compute_type: str = "ecs_fargate"
-    # LaunchpadDeploymentPolicy version applied in the customer's account vs. the version
-    # Launchpad currently ships. The dashboard uses the gap to surface the Refresh policy
-    # script before a deploy fails with AccessDenied.
     policy_version: int | None = None
     current_policy_version: int | None = None
-    # The lowest version this infra's compute_type must be at — the actual staleness
-    # threshold. Distinct from current_policy_version, which is the global latest and
-    # can be ahead of what this compute_type has ever needed.
     required_policy_version: int | None = None
     policy_refresh_required: bool = False
-    # Set once the owner completes the exit flow (F6). Never cleared.
     exited_at: datetime | None = None
-    # The Launchpad platform IAM principal (parsed from LAUNCHPAD_PLATFORM_PRINCIPAL_ARN)
-    # the customer's create_aws_role.sh must trust. The dashboard injects these as
-    # LAUNCHPAD_PLATFORM_ACCOUNT_ID / LAUNCHPAD_PLATFORM_USER so the script never has to
-    # guess. A wrong hardcoded default here previously caused
-    # MalformedPolicyDocument: Invalid principal.
     platform_account_id: str | None = None
     platform_user: str | None = None
-    # F8: how this infra's AWS access role was set up ("script" | "cloudformation"), and
-    # the stack that owns it when CFN-onboarded. The dashboard branches its refresh and
-    # verify UI on this. The stack name is the customer's own (read from its role tag).
     onboarding_method: str = "script"
     cfn_stack_name: str | None = None
 

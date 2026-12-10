@@ -1,12 +1,6 @@
 from django.db import models
 from shared.utils.uuid import uuid7_pk
 
-# Ordered (key, label) pairs for every step a nuke run tracks. Fixed order — the worker
-# (api/services/nuke_worker.py) executes them in exactly this sequence. The first four
-# are independently idempotent and skipped on a resumed run once already "success"; the
-# last three (state_backend, verify, deployment_role) always re-run — see that module's
-# docstring for why, and specifically why deployment_role is last (it's the credential
-# every earlier step, including verify's own AWS calls, authenticates with).
 NUKE_STEP_DEFINITIONS = [
     ("apps", "Delete applications"),
     ("databases", "Delete pre-existing database snapshots"),
@@ -26,16 +20,6 @@ def initial_steps() -> list[dict]:
 
 
 class NukeRun(models.Model):
-    """One 'Nuke infrastructure' run.
-
-    Deliberately NOT a ForeignKey to Infrastructure: a successful run's last act is
-    deleting the Infrastructure/Environment/Application/Database rows (the same way
-    run_destroy does for a plain delete), and this row must survive that so
-    GET .../nuke/ can still answer with the final outcome. `infrastructure_id` is a
-    plain UUID, `infrastructure_name`/`user_id` are snapshotted at start so both the
-    status endpoint and its ownership check work with the Infrastructure row gone.
-    """
-
     STATUS_CHOICES = [
         ("PENDING", "Pending"),
         ("RUNNING", "Running"),
@@ -49,10 +33,7 @@ class NukeRun(models.Model):
     user_id = models.UUIDField(db_index=True)
     confirm_name = models.CharField(max_length=255)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING")
-    # [{"key": str, "label": str, "status": "pending"|"running"|"success"|"failed"|"policy_refresh_required", "detail": str|None}, ...]
     steps = models.JSONField(default=list)
-    # [{"type": str, "id": str, "reason": str}, ...] — populated by the verify step;
-    # cleared at the start of every attempt and recomputed fresh.
     leftovers = models.JSONField(default=list)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)

@@ -28,7 +28,6 @@ def _get_redis():
 
 
 def _resolve_recipient(user_id: str) -> tuple[str, str] | None:
-    """Return (email, user_name) of the infra owner."""
     try:
         from api.models.user import User
         user = User.objects.get(id=user_id)
@@ -41,7 +40,6 @@ def _resolve_recipient(user_id: str) -> tuple[str, str] | None:
 def _enqueue(user_id: str, email: str, user_name: str, infra_id: str, infra_name: str,
              event: str, error: str | None = None, database_name: str | None = None,
              manual_step_url: str | None = None):
-    """Push a BullMQ-compatible job onto the notification-event queue."""
     try:
         r = _get_redis()
         job_id = str(uuid.uuid4())
@@ -58,10 +56,6 @@ def _enqueue(user_id: str, email: str, user_name: str, infra_id: str, infra_name
                 "event": event,
                 "error": error,
                 "database_name": database_name,
-                # Present only for a CFN last-infra destroy success: the console page
-                # where the customer finishes the stack delete Launchpad can't safely
-                # do itself (see nuke_worker.py's deployment_role step). The notification
-                # service doesn't render this yet — see the PR description.
                 "manual_step_url": manual_step_url,
             }),
             "opts": json.dumps({"attempts": 3, "backoff": {"type": "exponential", "delay": 1000}}),
@@ -87,7 +81,6 @@ def _enqueue(user_id: str, email: str, user_name: str, infra_id: str, infra_name
 
 def _notify(event: str, user_id: str, infra_id: str, infra_name: str, error: str | None = None,
             database_name: str | None = None, manual_step_url: str | None = None):
-    """Resolve the owner and enqueue one event, or skip."""
     recipient = _resolve_recipient(user_id)
     if not recipient:
         logger.warning("No recipient found, skipping notification")
@@ -97,8 +90,6 @@ def _notify(event: str, user_id: str, infra_id: str, infra_name: str, error: str
 
 
 class NotificationService:
-    """Send infra event notifications via the notification service queue."""
-
     @staticmethod
     def send_provision_success(user_id: str, infra_id: str, infra_name: str):
         _notify("provision_success", user_id, infra_id, infra_name)

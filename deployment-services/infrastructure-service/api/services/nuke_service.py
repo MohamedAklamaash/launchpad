@@ -1,15 +1,3 @@
-"""Owner-only "Nuke infrastructure" action: destroys every resource Launchpad created
-for an infrastructure in the customer's AWS account, then verifies nothing is left.
-
-This module is the HTTP-facing half (start/status, ownership, typed-name confirmation,
-409 on an in-flight run). The actual ordered teardown runs on the infra worker queue —
-see api/services/nuke_worker.py — behind the same per-infra Redis lock as provision/
-destroy, so it can never race a terraform apply/destroy against the same account.
-
-NukeRun is deliberately not a ForeignKey to Infrastructure (see its docstring): a
-completed run's last act is deleting the Infrastructure/Environment/Application/
-Database rows, and the status endpoint must still answer after that.
-"""
 import logging
 
 from api.models.environment import Environment
@@ -48,11 +36,6 @@ class NukeService:
         self.repo = self.infra_service.repo
 
     def start_nuke(self, user_id, infra_id, confirm_name: str, actor=None) -> dict | None:
-        """Owner-only. Typed-name confirmation against the infra's current name. 409
-        (ValueError) if a run is already PENDING/RUNNING, or if the environment has a
-        terraform operation in flight. Resumes (reuses the same NukeRun row, keeping
-        already-succeeded step statuses) if the most recent run for this infra FAILED —
-        every step is idempotent, so a resumed run skips what already succeeded."""
         if orgs_enabled():
             infra = find_infra_with_capability(actor, infra_id, Capability.DELETE_INFRASTRUCTURE)
             if not infra:
@@ -63,8 +46,6 @@ class NukeService:
                 return None
             if not InfrastructurePermissions.can_delete_infrastructure(infra, user_id):
                 raise PermissionError("Only the infrastructure owner can nuke it")
-        # Mirrors reprovision's F6 gate: an exited infrastructure has told its owner
-        # Launchpad is done touching its account. Nuking it would contradict that.
         if infra.exited_at is not None:
             raise ValueError("This infrastructure has exited and can no longer be nuked.")
         if not confirm_name or confirm_name != infra.name:
@@ -108,9 +89,6 @@ class NukeService:
         return _serialize(run)
 
     def get_status(self, user_id, infra_id, actor=None) -> dict | None:
-        """Owner-only. Falls back to the NukeRun's own stamped `user_id` for the
-        ownership check once the Infrastructure row is gone (a completed nuke deletes
-        it) — that field was set from an already-verified owner at start_nuke time."""
         run = NukeRun.objects.filter(infrastructure_id=infra_id).order_by('-created_at').first()
         if orgs_enabled():
             return self._get_status_org_scoped(run, user_id, infra_id, actor)

@@ -1,6 +1,3 @@
-"""Access record for the exit-export and complete-exit endpoints (F6): a durable DB row
-plus a structured log line, written for every outcome — success AND denial. Neither sink
-ever receives archive content, an env value, or a webhook secret."""
 import logging
 
 from api.models.exit_export_access import ExitExportAccess
