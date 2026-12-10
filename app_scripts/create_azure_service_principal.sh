@@ -36,8 +36,10 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_API_KEY                   Script API key, for a policy refresh (no new secret).
   LAUNCHPAD_COMPUTE_TYPE              "container_apps" (default) or "aks".
   LAUNCHPAD_REGION                    Azure region for the resource group (default: eastus).
-  LAUNCHPAD_RESOURCE_GROUP            Resource group (default: launchpad).
-  LAUNCHPAD_SUBSCRIPTION_ID           Subscription. Default: the active az subscription.
+  LAUNCHPAD_RESOURCE_GROUP            Resource group (default: launchpad-<last part of the infrastructure id>).
+  LAUNCHPAD_AZURE_SUBSCRIPTION_ID     Subscription the infrastructure was created for (the dashboard sets
+                                      it). The script selects it, whatever az's active one is.
+  LAUNCHPAD_SUBSCRIPTION_ID           Same as LAUNCHPAD_AZURE_SUBSCRIPTION_ID. Default: the active az subscription.
   LAUNCHPAD_EXPECTED_SUBSCRIPTION_ID  Abort before changing anything if the subscription differs.
   LAUNCHPAD_TENANT_ID                 Tenant to report in mock mode only.
   LAUNCHPAD_DRY_RUN=1                 Same as --dry-run.
@@ -69,7 +71,13 @@ for arg in "$@"; do
 done
 COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-container_apps}"
 LOCATION="${LAUNCHPAD_REGION:-eastus}"
-RESOURCE_GROUP="${LAUNCHPAD_RESOURCE_GROUP:-launchpad}"
+LAUNCHPAD_SUBSCRIPTION_ID="${LAUNCHPAD_SUBSCRIPTION_ID:-${LAUNCHPAD_AZURE_SUBSCRIPTION_ID:-}}"
+LAUNCHPAD_EXPECTED_SUBSCRIPTION_ID="${LAUNCHPAD_EXPECTED_SUBSCRIPTION_ID:-${LAUNCHPAD_AZURE_SUBSCRIPTION_ID:-}}"
+DEFAULT_RESOURCE_GROUP="launchpad"
+if [ -n "${LAUNCHPAD_INFRA_ID:-}" ]; then
+  DEFAULT_RESOURCE_GROUP="launchpad-${LAUNCHPAD_INFRA_ID##*-}"
+fi
+RESOURCE_GROUP="${LAUNCHPAD_RESOURCE_GROUP:-$DEFAULT_RESOURCE_GROUP}"
 [[ "$RESOURCE_GROUP" =~ ^[-A-Za-z0-9_.()]{1,90}$ ]] && [[ "$RESOURCE_GROUP" != *. ]] \
   || _fail "LAUNCHPAD_RESOURCE_GROUP '$RESOURCE_GROUP' is not a valid resource group name."
 
@@ -171,7 +179,7 @@ fi
 
 if [ "$MOCK_MODE" = "1" ]; then
   SUBSCRIPTION_ID="${LAUNCHPAD_SUBSCRIPTION_ID:-}"
-  [ -n "$SUBSCRIPTION_ID" ] || _fail "Mock mode needs LAUNCHPAD_SUBSCRIPTION_ID (the subscription the infrastructure was created with)."
+  [ -n "$SUBSCRIPTION_ID" ] || _fail "Mock mode needs LAUNCHPAD_AZURE_SUBSCRIPTION_ID (the subscription the infrastructure was created with)."
   TENANT_ID="${LAUNCHPAD_TENANT_ID:-00000000-0000-0000-0000-000000000000}"
   CALLER="mock"
 else

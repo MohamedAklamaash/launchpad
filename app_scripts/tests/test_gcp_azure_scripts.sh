@@ -277,6 +277,35 @@ test_azure_container_apps_role() {
   teardown
 }
 
+# The exports the dashboard's generated command sets (launchpad-frontend/lib/onboarding-scripts.ts).
+test_dashboard_shaped_commands() {
+  setup
+  run_gcp LAUNCHPAD_PROVIDER=gcp LAUNCHPAD_GCP_PROJECT_ID=demo-proj LAUNCHPAD_REGION=us-central1 FAKE_GCLOUD_PROJECT=demo-proj
+  assert_exit_zero "dashboard gcp command: succeeds"
+  assert_eq "$(payload_field "['account_id']")" "demo-proj" "dashboard gcp command: reports the dashboard's project"
+  run_gcp LAUNCHPAD_GCP_PROJECT_ID=other-proj
+  assert_exit_nonzero "dashboard gcp command: an unreachable project fails"
+  assert_contains "$LAST_LOG" "Cannot read project 'other-proj'" "dashboard gcp command: names the project"
+  run_gcp LAUNCHPAD_MOCK=1 LAUNCHPAD_GCP_PROJECT_ID=demo-proj
+  assert_exit_zero "dashboard gcp demo command: succeeds with only the dashboard's exports"
+  assert_eq "$(payload_field "['mock']")" "True" "dashboard gcp demo command: mock=true"
+
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_COMPUTE_TYPE=container_apps LAUNCHPAD_PROVIDER=azure \
+    LAUNCHPAD_AZURE_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555 LAUNCHPAD_REGION=westeurope
+  assert_exit_zero "dashboard azure command: succeeds"
+  assert_eq "$(payload_field "['identity']['resource_group']")" "launchpad-112233445566" \
+    "dashboard azure command: one resource group per infrastructure by default"
+  assert_contains "$(calls az)" "account set --subscription 11111111-2222-3333-4444-555555555555" \
+    "dashboard azure command: selects the dashboard's subscription"
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_MOCK=1 \
+    LAUNCHPAD_AZURE_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555
+  assert_exit_zero "dashboard azure demo command: succeeds with only the dashboard's exports"
+  assert_eq "$(payload_field "['account_id']")" "11111111-2222-3333-4444-555555555555" "dashboard azure demo command: subscription"
+  teardown
+}
+
 test_truncated_download_runs_nothing() {
   setup
   local script
@@ -305,6 +334,7 @@ test_azure_preflight_failures_change_nothing
 test_azure_permission_denied_is_readable
 test_azure_mock_dry_run_and_refresh
 test_azure_container_apps_role
+test_dashboard_shaped_commands
 test_truncated_download_runs_nothing
 
 if [ "$FAILURES" -ne 0 ]; then

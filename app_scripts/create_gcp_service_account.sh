@@ -38,7 +38,9 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_API_KEY                Script API key, for a policy refresh after the first connection.
   LAUNCHPAD_COMPUTE_TYPE           "cloud_run" (default) or "gke_autopilot".
   LAUNCHPAD_REGION                 Region your infrastructure lives in (informational).
-  LAUNCHPAD_PROJECT_ID             Project to connect. Default: the active gcloud project.
+  LAUNCHPAD_GCP_PROJECT_ID         Project the infrastructure was created for (the dashboard sets it).
+                                   The script works on this project, whatever gcloud's active one is.
+  LAUNCHPAD_PROJECT_ID             Same as LAUNCHPAD_GCP_PROJECT_ID. Default: the active gcloud project.
   LAUNCHPAD_EXPECTED_PROJECT_ID    Abort before changing anything if the project differs.
   LAUNCHPAD_DRY_RUN=1              Same as --dry-run.
   LAUNCHPAD_MOCK=1                 Same as --mock.
@@ -66,6 +68,8 @@ for arg in "$@"; do
   esac
 done
 COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-cloud_run}"
+LAUNCHPAD_PROJECT_ID="${LAUNCHPAD_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
+LAUNCHPAD_EXPECTED_PROJECT_ID="${LAUNCHPAD_EXPECTED_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
 
 # BEGIN GENERATED: gcp-policy — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json
 POLICY_VERSION=1
@@ -103,7 +107,7 @@ fi
 
 if [ "$MOCK_MODE" = "1" ]; then
   PROJECT_ID="${LAUNCHPAD_PROJECT_ID:-}"
-  [ -n "$PROJECT_ID" ] || _fail "Mock mode needs LAUNCHPAD_PROJECT_ID (the project id the infrastructure was created with)."
+  [ -n "$PROJECT_ID" ] || _fail "Mock mode needs LAUNCHPAD_GCP_PROJECT_ID (the project id the infrastructure was created with)."
   PROJECT_NUMBER="0"
 else
   command -v gcloud >/dev/null 2>&1 \
