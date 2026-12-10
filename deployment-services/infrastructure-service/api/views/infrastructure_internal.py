@@ -60,11 +60,11 @@ def infrastructure_cluster_access(request):
     adapter = adapter_for(infra.cloud_provider) if infra is not None else None
     if (
         infra is None or adapter is None or infra.is_mock or infra.exited_at is not None
-        or adapter.layout_for(infra.compute_type) is None or compute_kind(infra.compute_type) != KUBERNETES
+        or adapter.terraform_layout is None or compute_kind(infra.compute_type) != KUBERNETES
     ):
         return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
     environment = Environment.objects.filter(infrastructure_id=infra.id).first()
-    if not adapter.provisions_for_real(infra.compute_type):
+    if not adapter.real_provisioning:
         return Response({"error": msg.real_provisioning_off(adapter.label)}, status=status.HTTP_409_CONFLICT)
     if environment is None or not environment.cluster_arn:
         return Response({"error": msg.NO_CLUSTER}, status=status.HTTP_409_CONFLICT)

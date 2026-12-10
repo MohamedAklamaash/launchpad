@@ -1,0 +1,42 @@
+{
+  "_doc": "Exit export / evidence pack text for Google Cloud (api/services/exit_render.py). Placeholders come from GcpAdapter.exit_context and the infrastructure's public provider_identity.",
+  "intro": "This archive documents what Launchpad created in your Google Cloud project `{project_id}` so you can keep running it without Launchpad. Generating it changed nothing in your project; REVOCATION.md lists the changes you make yourself to remove Launchpad's access.",
+  "account": "project `{project_id}`",
+  "created_by_script": [
+    "Service account `{deployer_email}`, the identity Launchpad deploys as. Project roles: {deployer_roles}.",
+    "Service account `{runtime_email}`, the identity your apps run as. Project roles: {runtime_roles}.",
+    "`roles/iam.serviceAccountUser` for the deployer on the runtime account only.",
+    "Enabled APIs: {apis}. They stay enabled after you revoke access."
+  ],
+  "access_model": "Launchpad's access to project `{project_id}` is the `{deployer_email}` service account and its project role bindings. The onboarding script created no service account key.",
+  "shared_access": "Every Launchpad infrastructure in project `{project_id}` uses these same two service accounts. Deleting them removes Launchpad's access for all of them, not only this one.",
+  "revocation_steps": [
+    {
+      "title": "destroy this infrastructure first (optional)",
+      "note": "While Launchpad still has access it can remove what it provisioned. Skip this step to keep your apps and databases running; Step 2 then only removes Launchpad's access."
+    },
+    {
+      "title": "delete the two service accounts",
+      "commands": [
+        "gcloud iam service-accounts delete {deployer_email} --project {project_id}",
+        "gcloud iam service-accounts delete {runtime_email} --project {project_id}"
+      ],
+      "note": "Deleting a service account also ends its role bindings. Apps still running as `{runtime_email}` lose their image-pull, Cloud SQL, logging and metrics access: point them at a service account of your own first."
+    },
+    {
+      "title": "check nothing else still names them",
+      "commands": [
+        "gcloud projects get-iam-policy {project_id} --flatten='bindings[].members' --filter='bindings.members~launchpad-' --format='table(bindings.role,bindings.members)'"
+      ],
+      "note": "An empty table means no binding refers to Launchpad's accounts any more."
+    }
+  ],
+  "keeps_running": "Nothing else in your project depends on these service accounts existing: the network, registry and databases stay. Disable the enabled APIs in the console if you no longer need them.",
+  "binding": "The grants are bound to service account `{deployer_email}` in project `{project_id}` with project-scoped predefined roles. Onboarding accepted this connection only after checking that the reported project equals the project this infrastructure was created for and that the service account belongs to that project.",
+  "limitations": [
+    "Launchpad holds no credential for this project yet: no service account key and no Workload Identity Federation. It cannot provision or deploy in a real project until one of those exists.",
+    "The v1 grants do not yet cover everything the Terraform layout uses (Secret Manager for database credentials among them); infra/gcp/README.md lists the gaps. Until the policy version that adds them ships, a real provisioning run would stop at those resources.",
+    "The deployer roles are project-wide: {deployer_roles}. They are not limited to resources Launchpad created; `roles/run.admin` or `roles/container.admin` reach every Cloud Run service or GKE cluster in the project.",
+    "This pack does not read your project's IAM policy, so it cannot show bindings someone added to these accounts later."
+  ]
+}

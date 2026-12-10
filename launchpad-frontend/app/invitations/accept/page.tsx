@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { notFound, useRouter } from 'next/navigation';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
-import { AuthShell, AuthSpinner } from '@/app/login/_components/auth-shell';
+import { LogoMark } from '@/components/logo-mark';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
@@ -101,12 +100,18 @@ function AcceptInvitation() {
   };
 
   return (
-    <AuthShell>
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
+      <div className="reveal flex w-full max-w-sm flex-col items-center gap-6 text-center">
+        <div className="inline-flex items-center gap-2.5">
+          <LogoMark size={28} />
+          <span className="text-sm font-semibold tracking-tight text-foreground">Launchpad</span>
+        </div>
+
         {view.kind === 'working' && (
-          <div className="space-y-4">
-            <AuthSpinner />
+          <>
+            <div className="size-5 animate-spin rounded-full border-2 border-border border-t-brand" />
             <p className="text-sm text-muted-foreground" role="status">{view.label}</p>
-          </div>
+          </>
         )}
 
         {view.kind === 'missing' && (
@@ -125,13 +130,13 @@ function AcceptInvitation() {
         )}
 
         {view.kind === 'already-member' && (
-          <Notice tone="success" title="Already a member" body={view.message}>
+          <Notice title="Already a member" body={view.message}>
             <Link href="/dashboard" className={buttonVariants()}>Go to dashboard</Link>
           </Notice>
         )}
 
         {view.kind === 'joined-no-switch' && (
-          <Notice tone="success" title="You joined the organization" body="Switching into it didn't work. Use the organization switcher in the dashboard header.">
+          <Notice title="You joined the organization" body="Switching into it didn't work. Use the organization switcher in the dashboard header.">
             <Button onClick={goToDashboard}>Go to dashboard</Button>
           </Notice>
         )}
@@ -141,20 +146,16 @@ function AcceptInvitation() {
             <Button onClick={retry}>Try again</Button>
           </Notice>
         )}
-    </AuthShell>
+      </div>
+    </div>
   );
 }
 
-function Notice({ title, body, tone = 'error', children }: { title: string; body: string; tone?: 'error' | 'success'; children: React.ReactNode }) {
-  const Icon = tone === 'success' ? CheckCircle2 : AlertCircle;
-  const tile = tone === 'success' ? 'bg-success-soft text-success' : 'bg-destructive-soft text-destructive';
+function Notice({ title, body, children }: { title: string; body: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-6" role="alert">
-      <div className="space-y-2">
-        <span className={`flex size-9 items-center justify-center rounded-md ${tile}`}>
-          <Icon className="size-[1.125rem]" aria-hidden="true" />
-        </span>
-        <h1 className="pt-2 text-2xl font-semibold text-foreground">{title}</h1>
+    <div className="space-y-4" role="alert">
+      <div className="space-y-1.5">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
         <p className="text-sm text-muted-foreground">{body}</p>
       </div>
       {children}

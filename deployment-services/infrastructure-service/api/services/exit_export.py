@@ -87,7 +87,8 @@ def _terraform_bundle(infra) -> tuple[str, str, dict]:
 _ALLOWED_MODULE_FILE_SUFFIXES = frozenset({".tf"})
 
 
-def _copy_terraform_modules(zf: zipfile.ZipFile) -> None:
+def _terraform_module_files() -> dict:
+    files = {}
     modules_dir = TF_MODULES_DIR / "modules"
     for module in sorted(modules_dir.iterdir()):
         if module.is_symlink() or not module.is_dir():
@@ -104,8 +105,13 @@ def _copy_terraform_modules(zf: zipfile.ZipFile) -> None:
                 continue
             if resolved != module_real and module_real not in resolved.parents:
                 continue
-            arcname = f"terraform/modules/{module.name}/{path.relative_to(module)}"
-            zf.write(path, arcname=arcname)
+            files[f"terraform/modules/{module.name}/{path.relative_to(module)}"] = path.read_bytes()
+    return files
+
+
+def _copy_terraform_modules(zf: zipfile.ZipFile) -> None:
+    for name, content in _terraform_module_files().items():
+        zf.writestr(name, content)
 
 
 def _account_role_arns(infra) -> dict:
@@ -320,37 +326,47 @@ def _render_revocation(infra) -> str:
     ])
 
 
-def build_archive(infra, environment, inventory: dict) -> bytes:
+def aws_exit_files(infra, environment, inventory: dict) -> dict:
     main_tf, backend_hcl, tf_facts = _terraform_bundle(infra)
-    readme = _render_readme(infra, environment, inventory, tf_facts)
-    revocation = _render_revocation(infra)
+    files = {
+        "README.md": _render_readme(infra, environment, inventory, tf_facts),
+        "REVOCATION.md": _render_revocation(infra),
+        "terraform/main.tf": main_tf,
+        "terraform/backend.hcl": backend_hcl,
+        **_terraform_module_files(),
+    }
+    env_lines = []
+    for app in inventory.get("apps", []):
+        env_lines.append(f"# {app['name']}")
+        env_lines.append(f"REPO_URL={app['repo_url']}")
+        env_lines.append(f"BRANCH={app['branch']}")
+        env_lines.append(f"APP_NAME={app['slug']}")
+        env_lines.append(f"DOCKERFILE_PATH={app['dockerfile_path'] or 'Dockerfile'}")
+        env_lines.append(f"BUILD_CONTEXT={app['build_context'] or ''}")
+        env_lines.append("GITHUB_TOKEN=<redacted>")
+        env_lines.append("")
+    files["build/env.example"] = "\n".join(env_lines)
+    for app in inventory.get("apps", []):
+        path = _app_paths(app["id"])
+        if app.get("task_definition_json"):
+            files[f"{path}/task-definition.json"] = app["task_definition_json"]
+        if app.get("k8s_manifest_json"):
+            files[f"{path}/k8s-manifest.json"] = app["k8s_manifest_json"]
+    return files
 
+
+def zip_files(files: dict) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("README.md", readme)
-        zf.writestr("REVOCATION.md", revocation)
-        zf.writestr("terraform/main.tf", main_tf)
-        zf.writestr("terraform/backend.hcl", backend_hcl)
-        _copy_terraform_modules(zf)
-        env_lines = []
-        for app in inventory.get("apps", []):
-            env_lines.append(f"# {app['name']}")
-            env_lines.append(f"REPO_URL={app['repo_url']}")
-            env_lines.append(f"BRANCH={app['branch']}")
-            env_lines.append(f"APP_NAME={app['slug']}")
-            env_lines.append(f"DOCKERFILE_PATH={app['dockerfile_path'] or 'Dockerfile'}")
-            env_lines.append(f"BUILD_CONTEXT={app['build_context'] or ''}")
-            env_lines.append("GITHUB_TOKEN=<redacted>")
-            env_lines.append("")
-        zf.writestr("build/env.example", "\n".join(env_lines))
-        for app in inventory.get("apps", []):
-            path = _app_paths(app["id"])
-            if app.get("task_definition_json"):
-                zf.writestr(f"{path}/task-definition.json", app["task_definition_json"])
-            if app.get("k8s_manifest_json"):
-                zf.writestr(f"{path}/k8s-manifest.json", app["k8s_manifest_json"])
+        for name, content in files.items():
+            zf.writestr(name, content)
+    return buf.getvalue()
 
-    data = buf.getvalue()
+
+def build_archive(infra, environment, inventory: dict) -> bytes:
+    from api.cloud_providers.registry import adapter_for
+
+    data = zip_files(adapter_for(infra.cloud_provider).exit_export_files(infra, environment, inventory))
     if len(data) > MAX_ARCHIVE_BYTES:
         raise ExitExportTooLarge(f"Exit export exceeded {MAX_ARCHIVE_BYTES} bytes")
     return data

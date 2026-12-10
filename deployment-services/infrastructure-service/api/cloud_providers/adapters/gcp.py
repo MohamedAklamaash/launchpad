@@ -62,6 +62,25 @@ class GcpAdapter(IdentityCallbackAdapter):
     def terraform_scope(self, infra) -> str:
         return self.normalize_code(infra.code)
 
+    def exit_context(self, infra) -> dict:
+        policy = self.policy_module()
+        accounts = policy.service_account_ids()
+        project = infra.code or "<project id>"
+        identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+
+        def listed(items):
+            return ", ".join(f"`{item}`" for item in items)
+
+        return {
+            "project_id": project,
+            "deployer_email": identity.get("service_account_email")
+            or f"{accounts['deployer']}@{project}.iam.gserviceaccount.com",
+            "runtime_email": f"{accounts['runtime']}@{project}.iam.gserviceaccount.com",
+            "deployer_roles": listed(policy.deployer_project_roles(infra.compute_type)),
+            "runtime_roles": listed(policy.runtime_project_roles(infra.compute_type)),
+            "apis": listed(policy.apis()),
+        }
+
     def terraform_identity(self, infra) -> dict:
         project = self.terraform_scope(infra)
         return {"state_bucket": f"lp-tfstate-{hashlib.sha256(project.encode()).hexdigest()[:20]}"}

@@ -121,15 +121,9 @@ class CloudProviderAdapter:
             return None
         return tuple(options["versions"]), tuple(options["instance_classes"])
 
-    def layout_for(self, compute_type):
-        layout = self.terraform_layout
-        return layout if layout is not None and compute_type in layout.compute else None
-
-    def provisions_for_real(self, compute_type) -> bool:
-        return self.layout_for(compute_type) is not None and self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
-
-    def uses_platform_edge_for(self, compute_type) -> bool:
-        return self.uses_platform_edge and self.layout_for(compute_type) is None
+    @property
+    def real_provisioning(self) -> bool:
+        return self.terraform_layout is not None and self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
 
     def provisioning_credentials(self, infra) -> dict:
         from api.services import provisioning_messages as msg
@@ -148,6 +142,24 @@ class CloudProviderAdapter:
 
     def terraform_scope(self, infra) -> str:
         raise NotImplementedError
+
+    def access_scope(self, infra) -> tuple:
+        """What one grant of Launchpad's access covers: infrastructures with the same scope share it."""
+        return (infra.code,)
+
+    def exit_context(self, infra) -> dict:
+        """Placeholder values for this provider's exit.json (exit export and evidence pack text)."""
+        return {}
+
+    def exit_export_files(self, infra, environment, inventory) -> dict:
+        from api.services import exit_render
+
+        return exit_render.exit_files(self, infra, environment, inventory)
+
+    def evidence_pack_files(self, infra) -> dict:
+        from api.services import exit_render
+
+        return exit_render.evidence_files(self, infra)
 
     def terraform_identity(self, infra) -> dict:
         return {}
@@ -170,10 +182,7 @@ class CloudProviderAdapter:
     def render_terraform(self, infra, databases=(), modules_source="./modules") -> str:
         from api.cloud_providers.terraform_layout import render_root
 
-        layout = self.layout_for(infra.compute_type)
-        if layout is None:
-            raise ValueError(f"{self.label} has no Terraform layout for compute type {infra.compute_type!r}")
-        return render_root(layout, self.terraform_context(infra), databases, modules_source)
+        return render_root(self.terraform_layout, self.terraform_context(infra), databases, modules_source)
 
     def demo_authenticate(self, infra) -> None:
         return None

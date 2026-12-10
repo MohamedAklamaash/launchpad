@@ -126,3 +126,33 @@ az role definition delete --name "Launchpad Deployer <resource group> <subscript
 
 Deleting the app registration also deletes its service principal, its secret and its role
 assignment.
+
+## Exit export and evidence pack
+
+Both downloads are on the infrastructure's settings sheet, for the owner only. The exit export
+asks you to sign in again first. Neither one changes anything in your subscription.
+
+- **Exit export** (zip):
+  - `README.md` lists what Launchpad created: the custom role, the app registration and
+    service principal, the role assignment, the client secret's name, the network, runtime,
+    registry, databases and each app.
+  - `REVOCATION.md` gives the commands above with your client id, role name and scope filled
+    in. It warns you when other Launchpad infrastructures share the same resource group's
+    access.
+  - `terraform/` holds the configuration and modules for this infrastructure, with the Blob
+    state backend.
+  - `apps/` holds each app's Container Apps container spec or AKS manifest, with every env
+    value redacted.
+  - `build/env.example` lists each repository and branch.
+- **Evidence pack** (zip):
+  - the custom role rendered from `policy.json`;
+  - the policy version applied and required;
+  - what Launchpad can and cannot do;
+  - how the role is bound to your resource group;
+  - the Terraform modules in use;
+  - an honest limitations section.
+
+  It does not check live drift for Azure yet, and says so.
+
+Azure is in Preview: Launchpad has never run this Terraform against a real subscription. On a
+demo deployment both downloads say that every value in them is simulated.

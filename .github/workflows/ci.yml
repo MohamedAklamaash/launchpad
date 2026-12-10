@@ -430,7 +430,7 @@ jobs:
           # The examples are the renderer's golden roots (test_terraform_layout pins them), so this
           # also validates every module call the GCP/Azure root generator makes.
           for module in deployment-services/infrastructure-service/infra/{aws,gcp,azure}/modules/*/ \
-              deployment-services/infrastructure-service/infra/{aws,gcp,azure}/examples/*/; do
+              deployment-services/infrastructure-service/infra/{gcp,azure}/examples/*/; do
             echo "::group::${module}"
             terraform -chdir="${module}" init -backend=false -input=false
             terraform -chdir="${module}" validate

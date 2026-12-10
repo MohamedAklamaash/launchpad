@@ -1,0 +1,48 @@
+{
+  "_doc": "Exit export / evidence pack text for Azure (api/services/exit_render.py). Placeholders come from AzureAdapter.exit_context and the infrastructure's public provider_identity.",
+  "intro": "This archive documents what Launchpad created in your Azure subscription `{subscription_id}` so you can keep running it without Launchpad. Generating it changed nothing in your subscription; REVOCATION.md lists the changes you make yourself to remove Launchpad's access.",
+  "account": "subscription `{subscription_id}` (tenant `{tenant_id}`), resource group `{resource_group}`",
+  "created_by_script": [
+    "Resource group `{resource_group}` (only if it did not exist), tagged `app=launchpad`.",
+    "Custom role `{role_name}`, assignable only at `{scope}`. It has no `Microsoft.Authorization` action.",
+    "App registration and service principal `{app_name}` (client id `{client_id}`).",
+    "Role assignment of `{role_name}` to that service principal at `{scope}`.",
+    "Client secret `{secret_name}` on the app registration, valid one year, replaced on every script run. Launchpad stores it sealed (AES-256-GCM)."
+  ],
+  "access_model": "Launchpad's access to subscription `{subscription_id}` is the service principal of app registration `{app_name}` (client id `{client_id}`), signing in with client secret `{secret_name}`, and its `{role_name}` role assignment at `{scope}`.",
+  "shared_access": "Every Launchpad infrastructure connected to resource group `{resource_group}` uses this same app registration and role. Deleting them removes Launchpad's access for all of them, not only this one.",
+  "revocation_steps": [
+    {
+      "title": "destroy this infrastructure first (optional)",
+      "note": "While Launchpad still has access it can remove what it provisioned. Skip this step to keep your apps and databases running; the next steps then only remove Launchpad's access."
+    },
+    {
+      "title": "delete the app registration",
+      "commands": [
+        "az ad app delete --id {client_id}"
+      ],
+      "note": "This also deletes its service principal, its client secret and the service principal's role assignment."
+    },
+    {
+      "title": "delete the custom role",
+      "commands": [
+        "az role definition delete --name \"{role_name}\" --scope {scope}"
+      ]
+    },
+    {
+      "title": "check nothing else still grants access",
+      "commands": [
+        "az role assignment list --scope {scope} --query \"[?contains(roleDefinitionName, 'Launchpad')]\" -o table"
+      ],
+      "note": "An empty list means no role assignment in the resource group refers to Launchpad any more."
+    }
+  ],
+  "keeps_running": "Resource group `{resource_group}` and everything in it stay: your network, registry, databases and apps keep running. Delete the resource group yourself only if you want all of it gone.",
+  "binding": "The custom role `{role_name}` is assignable only at `{scope}` and is assigned to service principal `{client_id}` in tenant `{tenant_id}`. Onboarding accepted this connection only after checking that the reported subscription equals the subscription this infrastructure was created for.",
+  "limitations": [
+    "Launchpad signs in with a client secret, not a federated credential. The secret is valid for one year and sealed at rest; re-running the onboarding script replaces it.",
+    "The v1 role does not yet cover everything the Terraform layout uses (Key Vault for database credentials and the role assignments for the workload identity); infra/azure/README.md lists the gaps. Until the policy version that adds them ships, a real provisioning run would stop at those resources.",
+    "Inside `{resource_group}` the role is broad: it covers networking, container services, registries, databases and managed identities, including resources Launchpad did not create if the resource group already existed.",
+    "This pack does not read your subscription's role assignments, so it cannot show access someone added to this service principal later."
+  ]
+}

@@ -17,7 +17,6 @@ from api.cloud_providers.terraform_layout import INFRA_ROOT
 EXAMPLE_INFRA_ID = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
 
 EXAMPLE_INFRAS = {
-    "aws": {"code": "123456789012", "region": "us-east-1", "provider_identity": {"account_id": "123456789012"}},
     "gcp": {"code": "acme-shop-prod", "region": "us-central1", "provider_identity": {
         "project_id": "acme-shop-prod",
         "service_account_email": "launchpad-deployer@acme-shop-prod.iam.gserviceaccount.com",
@@ -37,7 +36,6 @@ class ExampleDatabase(SimpleNamespace):
 
 
 def example_databases(provider_id):
-    layout = ADAPTERS[provider_id].terraform_layout
     options = ADAPTERS[provider_id].catalog.database_options
     return [
         ExampleDatabase(
@@ -46,7 +44,6 @@ def example_databases(provider_id):
             allocated_storage=20 if engine != "redis" else None,
         )
         for n, engine in enumerate(("postgres", "mysql", "redis"), start=1)
-        if engine in layout.databases
     ]
 
 

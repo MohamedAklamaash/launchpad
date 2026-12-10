@@ -72,6 +72,28 @@ class AzureAdapter(IdentityCallbackAdapter):
             raise ValueError(AZURE_NO_RESOURCE_GROUP)
         return resource_group
 
+    def _scripted_resource_group(self, infra) -> str:
+        identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+        return identity.get("resource_group") or f"launchpad-{str(infra.id).split('-')[-1]}"
+
+    def access_scope(self, infra) -> tuple:
+        return (infra.code, self._scripted_resource_group(infra))
+
+    def exit_context(self, infra) -> dict:
+        identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+        subscription = infra.code or "<subscription id>"
+        resource_group = self._scripted_resource_group(infra)
+        return {
+            "subscription_id": subscription,
+            "tenant_id": identity.get("tenant_id") or "<tenant id>",
+            "client_id": identity.get("client_id") or "<client id>",
+            "resource_group": resource_group,
+            "scope": f"/subscriptions/{subscription}/resourceGroups/{resource_group}",
+            "role_name": f"{self.policy_module().role_name_prefix()} {resource_group} {subscription[:8]}",
+            "app_name": f"launchpad-{resource_group}",
+            "secret_name": f"launchpad-{infra.id}"[:40],
+        }
+
     def terraform_identity(self, infra) -> dict:
         identity = infra.provider_identity or {}
         subscription = self.normalize_code(infra.code)

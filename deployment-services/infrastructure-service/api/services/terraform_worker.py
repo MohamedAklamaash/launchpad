@@ -369,7 +369,7 @@ class TerraformWorker(
                 raise ValueError(DEMO_INFRASTRUCTURE_MESSAGE)
             if dev_mode and not infra.is_mock:
                 raise ValueError("Refusing mock provisioning against a real infrastructure")
-            if not infra.is_mock and not adapter_for(infra.cloud_provider).provisions_for_real(infra.compute_type):
+            if not infra.is_mock and not adapter_for(infra.cloud_provider).real_provisioning:
                 raise ValueError(f"Refusing to provision {infra.cloud_provider} infrastructure: no real provisioner")
 
             env_status = Environment.objects.filter(
@@ -394,7 +394,7 @@ class TerraformWorker(
                 return
 
             adapter = adapter_for(infra.cloud_provider)
-            if adapter.layout_for(infra.compute_type) is not None:
+            if adapter.terraform_layout is not None:
                 from api.services.layout_provisioner import LayoutProvisioner
 
                 LayoutProvisioner(adapter).provision(infra, retry_count)
@@ -655,7 +655,7 @@ class TerraformWorker(
 
                 infra = Infrastructure.objects.get(id=infra_id)
 
-                if adapter_for(infra.cloud_provider).uses_platform_edge_for(infra.compute_type):
+                if adapter_for(infra.cloud_provider).uses_platform_edge:
                     transaction.on_commit(lambda: request_dns_reconcile(infra_id))
 
                     _dev_mode = is_dev_mode(app_config.mode)
@@ -914,7 +914,7 @@ class TerraformWorker(
             if dev_mode and not infra.is_mock:
                 raise ValueError("Refusing mock destroy against a real infrastructure")
 
-            if adapter_for(infra.cloud_provider).uses_platform_edge_for(infra.compute_type):
+            if adapter_for(infra.cloud_provider).uses_platform_edge:
                 request_and_await_dns_teardown(infra_id)
 
             try:
@@ -935,7 +935,7 @@ class TerraformWorker(
                 return
 
             adapter = adapter_for(infra.cloud_provider)
-            if adapter.layout_for(infra.compute_type) is not None:
+            if adapter.terraform_layout is not None:
                 from api.services.layout_provisioner import LayoutProvisioner
 
                 LayoutProvisioner(adapter).destroy(infra)
