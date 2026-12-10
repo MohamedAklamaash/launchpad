@@ -195,6 +195,34 @@ def test_flag_off_keeps_the_no_real_provisioner_refusal(settings):
     assert Environment.objects.get(id=env.id).status not in ("PROVISIONING", "UPDATING", "ACTIVE")
 
 
+@pytest.mark.parametrize("method", ["provision", "destroy"])
+def test_flag_off_never_runs_terraform_even_with_a_sealed_secret(settings, method):
+    from api.models.environment import Environment
+
+    infra, env = _azure()
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset()
+    fake = FakeTerraform()
+    with patch.object(lp_mod.subprocess, "run", side_effect=fake):
+        from api.services.layout_provisioner import LayoutProvisioner
+
+        getattr(LayoutProvisioner(ADAPTERS["azure"]), method)(infra)
+    env = Environment.objects.get(id=env.id)
+    assert fake.calls == []
+    assert env.status == "ERROR"
+    assert env.error_message == "Refusing to run Terraform for Azure: real provisioning is not enabled for this provider"
+
+
+def test_worker_destroy_with_the_flag_off_runs_no_terraform(settings):
+    from api.models.environment import Environment
+
+    infra, env = _azure()
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset()
+    fake = FakeTerraform()
+    _run(infra, fake, method="destroy")
+    assert fake.calls == []
+    assert Environment.objects.get(id=env.id).status != "DESTROYED"
+
+
 class FakeArm:
     def __init__(self, account_put=200, states=("Creating", "Succeeded"), token_status=200):
         self.account_put = account_put

@@ -38,6 +38,9 @@ class LayoutProvisioner:
     def provision(self, infra, retry_count: int = 0) -> None:
         from api.services.terraform_config import _LIVE_DB_STATUSES_FOR_CONFIG
 
+        if not self.adapter.real_provisioning:
+            self._refuse(infra)
+            return
         env = self._mark(infra, retry_count)
         try:
             credentials = self.adapter.provisioning_credentials(infra)
@@ -64,6 +67,9 @@ class LayoutProvisioner:
         )
 
     def destroy(self, infra) -> None:
+        if not self.adapter.real_provisioning:
+            self._refuse(infra)
+            return
         env = Environment.objects.get(infrastructure_id=infra.id)
         try:
             credentials = self.adapter.provisioning_credentials(infra)
@@ -81,6 +87,13 @@ class LayoutProvisioner:
                 status="DELETED", host=None, port=None,
             )
             Environment.objects.filter(id=env.id).update(status="DESTROYED", logs=result["logs"], error_message=None)
+
+    def _refuse(self, infra) -> None:
+        logger.error("Refusing real Terraform for %s infrastructure %s: provider not in REAL_PROVISIONING_PROVIDERS",
+                     self.adapter.provider_id, infra.id)
+        Environment.objects.filter(infrastructure_id=infra.id).update(
+            status="ERROR", error_message=msg.real_provisioning_off(self.adapter.label),
+        )
 
     @staticmethod
     def _mark(infra, retry_count):

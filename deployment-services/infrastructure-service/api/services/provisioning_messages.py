@@ -39,6 +39,10 @@ def may_remain(label):
     return f"Resources may remain in your {label} account."
 
 
+def real_provisioning_off(label):
+    return f"Refusing to run Terraform for {label}: real provisioning is not enabled for this provider"
+
+
 _LABEL = r"(?:AWS|Google Cloud|Azure)"
 MARKER_PATTERNS = (
     re.escape(GCP_NO_CREDENTIAL),
@@ -52,4 +56,5 @@ MARKER_PATTERNS = (
     r"Nothing was rolled back: resources already created stay in your " + _LABEL
     + r" account until you destroy this infrastructure\.",
     r"Resources may remain in your " + _LABEL + r" account\.",
+    r"Refusing to run Terraform for " + _LABEL + r": real provisioning is not enabled for this provider",
 )
