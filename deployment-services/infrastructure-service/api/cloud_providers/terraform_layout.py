@@ -33,6 +33,10 @@ class Expr(str):
     pass
 
 
+class FromContext(str):
+    pass
+
+
 @dataclass(frozen=True)
 class TerraformLayout:
     provider_id: str
@@ -55,7 +59,7 @@ def resource_name(entity_id) -> str:
     return f"lp-{hashlib.sha256(str(entity_id).encode()).hexdigest()[:12]}"
 
 
-def _literal(value) -> str:
+def _literal(value, indent: str = "  ") -> str:
     if isinstance(value, Expr):
         return str(value)
     if isinstance(value, str):
@@ -70,8 +74,8 @@ def _literal(value) -> str:
         return "[" + ", ".join(_literal(v) for v in value) + "]"
     if isinstance(value, dict):
         width = max((len(json.dumps(k)) for k in value), default=0)
-        body = "".join(f"    {json.dumps(k):<{width}} = {_literal(v)}\n" for k, v in value.items())
-        return "{\n" + body + "  }"
+        body = "".join(f"{indent}  {json.dumps(k):<{width}} = {_literal(v, indent + '  ')}\n" for k, v in value.items())
+        return "{\n" + body + indent + "}"
     raise TypeError(f"cannot render {type(value).__name__}")
 
 
@@ -80,7 +84,7 @@ def _body(attrs: dict, indent: str = "  ") -> str:
     for k, v in attrs.items():
         if isinstance(v, Block):
             continue
-        run.append((k, _literal(v)))
+        run.append((k, _literal(v, indent)))
         if "\n" in run[-1][1]:
             runs.append(run)
             run = []
@@ -101,6 +105,8 @@ def _block(header: str, attrs: dict) -> str:
 
 
 def _fill(template, ctx):
+    if isinstance(template, FromContext):
+        return ctx[str(template)]
     if isinstance(template, Expr):
         return Expr(template.format(**ctx))
     if isinstance(template, Block):
@@ -147,6 +153,11 @@ def _role_inputs(layout: TerraformLayout, role: str, ctx: dict) -> dict:
 
 def render_root(layout: TerraformLayout, ctx: dict, databases=(), modules_source: str = "./modules") -> str:
     compute_type = ctx["compute_type"]
+    missing = {"network", "identity", "registry"} - set(layout.roles)
+    if missing:
+        raise ValueError(f"{layout.provider_id} layout lacks roles {sorted(missing)}")
+    if databases and "secrets" not in layout.roles:
+        raise ValueError(f"{layout.provider_id} layout has no secrets role for databases")
     if compute_type not in layout.compute:
         raise ValueError(f"{layout.provider_id} has no Terraform module for compute type {compute_type!r}")
     name = ctx["name"]
@@ -159,7 +170,7 @@ def render_root(layout: TerraformLayout, ctx: dict, databases=(), modules_source
         "secrets": {},
         "registry": {},
     }
-    for role in ROLES:
+    for role in (role for role in ROLES if role in layout.roles):
         attrs = {**_common(ctx, name), **wiring[role], **_role_inputs(layout, role, ctx)}
         parts.append(_module(role, f"{src}/{layout.roles[role]}", attrs))
 
