@@ -105,10 +105,10 @@ test('callback with no state and no cookie at all is rejected before any token e
     });
     try {
         const jar: Jar = {};
-        const { res, getStatus } = fakeResponse(jar);
+        const { res, getRedirect } = fakeResponse(jar);
         await GitHubCallback(fakeRequest({ code: 'some-code' }, jar), res);
 
-        assert.equal(getStatus(), 400);
+        assert.ok(getRedirect()?.endsWith('/login?error=oauth_state'));
         assert.equal(exchangeSpy.mock.callCount(), 0);
     } finally {
         exchangeSpy.mock.restore();
@@ -124,10 +124,10 @@ test('callback with a valid state cookie but no state query param (attacker link
         // state cookie from their own /login, but the attacker's crafted callback link
         // carries no state (or someone else's), since the attacker never gets that cookie.
         const jar: Jar = { value: generateOAuthState() };
-        const { res, getStatus } = fakeResponse(jar);
+        const { res, getRedirect } = fakeResponse(jar);
         await GitHubCallback(fakeRequest({ code: 'attacker-code' }, jar), res);
 
-        assert.equal(getStatus(), 400);
+        assert.ok(getRedirect()?.endsWith('/login?error=oauth_state'));
         assert.equal(exchangeSpy.mock.callCount(), 0);
     } finally {
         exchangeSpy.mock.restore();
@@ -140,14 +140,14 @@ test('callback whose state does not match the cookie is rejected before any toke
     });
     try {
         const jar: Jar = { value: generateOAuthState() };
-        const { res, getStatus, getJson } = fakeResponse(jar);
+        const { res, getRedirect, getJson } = fakeResponse(jar);
         await GitHubCallback(
             fakeRequest({ code: 'some-code', state: generateOAuthState() }, jar),
             res,
         );
 
-        assert.equal(getStatus(), 400);
-        assert.match((getJson() as { message: string }).message, /state/i);
+        assert.ok(getRedirect()?.endsWith('/login?error=oauth_state'));
+        assert.equal(getJson(), undefined, 'no JSON body: the browser is sent back to /login');
         assert.equal(exchangeSpy.mock.callCount(), 0);
     } finally {
         exchangeSpy.mock.restore();
@@ -165,10 +165,10 @@ test('callback with an expired state is rejected before any token exchange', asy
 
     try {
         const jar: Jar = { value: expiredState };
-        const { res, getStatus } = fakeResponse(jar);
+        const { res, getRedirect } = fakeResponse(jar);
         await GitHubCallback(fakeRequest({ code: 'some-code', state: expiredState }, jar), res);
 
-        assert.equal(getStatus(), 400);
+        assert.ok(getRedirect()?.endsWith('/login?error=oauth_state'));
         assert.equal(exchangeSpy.mock.callCount(), 0);
     } finally {
         exchangeSpy.mock.restore();
@@ -212,7 +212,7 @@ test('a state cannot be replayed after its first (successful) use', async () => 
 
         const replay = fakeResponse(jar);
         await GitHubCallback(fakeRequest({ code: 'valid-code', state }, jar), replay.res);
-        assert.equal(replay.getStatus(), 400);
+        assert.ok(replay.getRedirect()?.endsWith('/login?error=oauth_state'));
         assert.equal(
             handleCallbackSpy.mock.callCount(),
             1,
@@ -334,14 +334,67 @@ test('callback accepts the state from either cookie name during the transition',
                 secure: false,
                 headers: { cookie: `${name}=${encodeURIComponent(state)}` },
             } as unknown as Request;
-            const { res, getStatus } = fakeResponse({});
+            const { res, getRedirect } = fakeResponse({});
             await GitHubCallback(req, res);
 
-            assert.notEqual(getStatus(), 400, `cookie ${name} should be accepted`);
+            assert.ok(
+                !getRedirect()?.includes('error=oauth_state'),
+                `cookie ${name} should be accepted`,
+            );
             assert.equal(handleCallbackSpy.mock.callCount(), 1);
         } finally {
             handleCallbackSpy.mock.restore();
             upsertUserSpy.mock.restore();
         }
+    }
+});
+
+const validStateFlow = async () => {
+    const jar: Jar = {};
+    const loginRes = fakeResponse(jar);
+    await LoginWithGitHub(fakeRequest({}, jar), loginRes.res);
+    return { jar, state: stateFromRedirectUrl(loginRes.getRedirect()!)! };
+};
+
+test('B5: every callback failure redirects to /login with a fixed code, never JSON or raw text', async () => {
+    const { HttpError } = await import('@launchpad/common');
+
+    // Cancel on GitHub's consent screen.
+    let { jar, state } = await validStateFlow();
+    let r = fakeResponse(jar);
+    await GitHubCallback(fakeRequest({ error: 'access_denied', state }, jar), r.res);
+    assert.equal(r.getRedirect(), 'http://localhost:3000/login?error=access_denied');
+
+    // Valid state but no code.
+    ({ jar, state } = await validStateFlow());
+    r = fakeResponse(jar);
+    await GitHubCallback(fakeRequest({ state }, jar), r.res);
+    assert.equal(r.getRedirect(), 'http://localhost:3000/login?error=oauth_missing_code');
+
+    // Token exchange throws something with internal detail in its message.
+    const leaky = mock.method(UserFacadeService.prototype, 'handleCallback', async () => {
+        throw new Error('connect ECONNREFUSED 10.0.0.5:443 secret-ish detail');
+    });
+    try {
+        ({ jar, state } = await validStateFlow());
+        r = fakeResponse(jar);
+        await GitHubCallback(fakeRequest({ code: 'c', state }, jar), r.res);
+        assert.equal(r.getRedirect(), 'http://localhost:3000/login?error=oauth_failed');
+        assert.equal(r.getStatus(), undefined);
+    } finally {
+        leaky.mock.restore();
+    }
+
+    // The account-link conflict keeps a specific code the login page explains.
+    const conflict = mock.method(UserFacadeService.prototype, 'handleCallback', async () => {
+        throw new HttpError(409, 'This email is already linked to a different GitHub account.');
+    });
+    try {
+        ({ jar, state } = await validStateFlow());
+        r = fakeResponse(jar);
+        await GitHubCallback(fakeRequest({ code: 'c', state }, jar), r.res);
+        assert.equal(r.getRedirect(), 'http://localhost:3000/login?error=account_conflict');
+    } finally {
+        conflict.mock.restore();
     }
 });

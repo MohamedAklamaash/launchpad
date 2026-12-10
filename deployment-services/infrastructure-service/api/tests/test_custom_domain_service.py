@@ -748,3 +748,19 @@ def test_verify_runs_dns_lookup_before_taking_any_lock(make_infra):
         service.verify_domain(infra.user.id, infra.id, domain.id)
 
     assert call_order.index("dns_lookup") < call_order.index("infra_row_lock")
+
+
+@pytest.mark.parametrize("hostname", ["not a domain", "bad..example.com", "-x.example.com", "*.example.com", "localhost"])
+def test_claim_with_an_invalid_hostname_says_so_without_codec_details(make_infra, hostname):
+    """Live E2E finding B9: the claim used to echo the raw IDNA codec error
+    ("... contains an invalid label ... Codepoint U+0020 at position 4 ...")."""
+    from api.services.custom_domain_service import INVALID_HOSTNAME_MESSAGE
+
+    infra = make_infra()
+    with (
+        patch("shared.resilience.http_client.ResilientHttpClient.get", return_value=_ok_app_lookup(infra.id)),
+        pytest.raises(ValueError) as exc,
+    ):
+        CustomDomainService().claim_domain(infra.user.id, infra.id, uuid.uuid4(), hostname)
+    assert str(exc.value) == INVALID_HOSTNAME_MESSAGE
+    assert "Codepoint" not in str(exc.value) and "label" not in str(exc.value)

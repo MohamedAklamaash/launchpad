@@ -86,6 +86,31 @@ def test_application_list_is_scoped_to_the_infra_org(factory, org, role):
     assert str(other_app.id) not in json.dumps(resp.data)
 
 
+def test_application_list_items_carry_status_for_the_dashboard(factory, org):
+    """The dashboard counts Running/Building/Sleeping apps from the list response, so each
+    item must carry status, is_sleeping and updated_at (live E2E finding B4)."""
+    from rest_framework.test import force_authenticate
+
+    from api.views.application import ApplicationListCreateView
+
+    infra, app = make_stack(organization=org)
+    app.status = "ACTIVE"
+    app.is_sleeping = True
+    app.save()
+    request = factory.get("/x/", {"infrastructure_id": str(infra.id)})
+    force_authenticate(request, user=_as(org, "viewer"))
+    resp = ApplicationListCreateView.as_view()(request)
+    assert resp.status_code == 200
+    [item] = resp.data
+    assert item["status"] == "ACTIVE"
+    assert item["is_sleeping"] is True
+    from datetime import datetime
+
+    assert datetime.fromisoformat(item["updated_at"].replace("Z", "+00:00")).tzinfo is not None
+    assert set(item) == {"id", "name", "cpu", "memory", "port", "status", "is_sleeping", "updated_at"}
+    json.dumps(resp.data)
+
+
 @pytest.mark.parametrize("role", ROLES)
 def test_infrastructure_validation_is_a_view_level_read(factory, org, role):
     from api.views.infrastructure_validation import infrastructure_validation

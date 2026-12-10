@@ -59,6 +59,9 @@ class AppListItemSerializer(serializers.Serializer):
     cpu = serializers.FloatField(help_text="CPU in vCPU")
     memory = serializers.FloatField(help_text="Memory in GB")
     port = serializers.IntegerField()
+    status = serializers.CharField(help_text="CREATED | BUILDING | DEPLOYING | ACTIVE | SLEEPING | FAILED")
+    is_sleeping = serializers.BooleanField()
+    updated_at = serializers.DateTimeField()
 
 class AppDetailSerializer(serializers.Serializer):
     id = serializers.UUIDField()
@@ -177,7 +180,10 @@ class ApplicationListCreateView(APIView):
                 raise Exception("infrastructure_id query parameter is required")
             apps = self.service.get_user_applications(request.user.id, infra_id, actor=request.user)
             return Response([{"id": str(a.id), "name": a.name, "cpu": a.alloted_cpu,
-                               "memory": a.alloted_memory, "port": a.port} for a in apps])
+                               "memory": a.alloted_memory, "port": a.port, "status": a.status,
+                               "is_sleeping": a.is_sleeping,
+                               "updated_at": serializers.DateTimeField().to_representation(a.updated_at)}
+                              for a in apps])
         except Exception as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 

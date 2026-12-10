@@ -7,11 +7,20 @@ import { verifyRefreshToken } from '@/utils/handle-token';
 import { personalOrgId } from '@/utils/org-id';
 import { env } from '@/config/env';
 import { MAX_OTP_ATTEMPTS, NIL_INVITED_USER_ID, otpAttempts } from '@/utils/otp-attempts';
-import { Op, QueryTypes } from 'sequelize';
+import { Op, QueryTypes, type Transaction } from 'sequelize';
 import { HttpError } from '@launchpad/common';
 import { InvitedUserLoginInput, AuthenticateUserInput } from '@/types/auth.invited_user.types';
 import { OTP_PURPOSE } from '@/types/otp-purpose';
 import { linkAccountForVerifiedIdentity } from '@/service/account-link.service';
+import { findCredentialRow } from '@/service/organizations/switch-org.service';
+
+const INVALID_CREDENTIALS = 'Wrong email or password';
+
+// A real bcrypt hash of a random secret, computed once, compared against when the email is
+// unknown so that response costs the same as a wrong password.
+let unknownUserHashPromise: Promise<string> | undefined;
+const unknownUserHash = (): Promise<string> =>
+    (unknownUserHashPromise ??= hashPassword(randomBytes(32).toString('hex')));
 
 // The inviter chose the password on the row they created, so it cannot outlive first
 // verification: it is replaced with the invitee's own, or with the hash of a random
@@ -19,13 +28,28 @@ import { linkAccountForVerifiedIdentity } from '@/service/account-link.service';
 const passwordHashForFirstVerification = (newPassword?: string): Promise<string> =>
     hashPassword(newPassword ?? randomBytes(32).toString('hex'));
 
+const credentialForRefresh = async (userId: string, transaction: Transaction) => {
+    const invited = await InvitedUser.findByPk(userId, { transaction });
+    if (invited) return invited;
+    return findCredentialRow(userId, transaction);
+};
+
 export class InvitedUserAuthService extends BaseService {
     public async login(input: Omit<InvitedUserLoginInput, 'infra_id'>) {
         const { email, password } = input;
         return sequelize.transaction(async (transaction) => {
             const user = await InvitedUser.findOne({ where: { email }, transaction });
-            if (!user) throw new HttpError(404, 'User not found');
+            // One answer, and about the same time, for an unknown email and a wrong
+            // password, so login cannot be used to find out which emails have an account.
+            if (!user) {
+                await comparePassword(password, await unknownUserHash());
+                throw new HttpError(401, INVALID_CREDENTIALS);
+            }
 
+            // Checked before the password on purpose: a marked row's hash was replaced
+            // with an unusable one (inviter-password-reset.service.ts), so its owner can
+            // only learn what to do from this message. It confirms the account exists only
+            // for those legacy marked rows.
             if (user.password_reset_required_at) {
                 throw new HttpError(
                     401,
@@ -34,7 +58,7 @@ export class InvitedUserAuthService extends BaseService {
             }
 
             const isValid = await comparePassword(password, user.password_hash);
-            if (!isValid) throw new HttpError(401, 'Invalid password');
+            if (!isValid) throw new HttpError(401, INVALID_CREDENTIALS);
 
             // Security review H1, revised under R1: an inviter can create this row with
             // any email and a password of their own choosing — it is not proven to
@@ -202,8 +226,11 @@ export class InvitedUserAuthService extends BaseService {
             });
             if (!tokenRecord) throw new HttpError(401, 'Invalid token');
 
-            const user = await InvitedUser.findByPk(payload.sub, { transaction });
-            if (!user) throw new HttpError(404, 'User not found');
+            // A refresh token can belong to a password account (`invited_users`) or a
+            // GitHub OAuth user (`users`); ids never collide across the two tables. Before
+            // the fallback every GitHub user got 404 here and was logged out at expiry.
+            const user = await credentialForRefresh(payload.sub, transaction);
+            if (!user) throw new HttpError(401, 'Invalid token');
 
             // Copied forward, never reset to the personal-org default — a refresh token
             // minted before this column existed has no active_org_id and gets stamped
