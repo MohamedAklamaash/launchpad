@@ -185,14 +185,12 @@ aws ec2 describe-nat-gateways \
 
 **Symptom**: Status never progresses past BUILDING
 
-**Cause**: CodeBuild job failed or timed out
+**Cause**: The image build failed or hit its timeout (30 minutes by default) on
+Launchpad's builders.
 
-**Solution**: Check CodeBuild logs:
-```bash
-aws logs tail /aws/codebuild/launchpad-build-{infra-id} \
-  --region us-west-2 \
-  --follow
-```
+**Solution**: Open the deployment in the dashboard and read its build log, which streams
+there live. Builds run on Launchpad's Fargate builders, not in your account, so there is
+no build log group in your CloudWatch.
 
 ---
 
@@ -262,10 +260,8 @@ When deployment fails:
    aws logs tail /ecs/{app-name}-task --filter-pattern nginx --region us-west-2
    ```
 
-3. **Check build logs**:
-   ```bash
-   aws logs tail /aws/codebuild/launchpad-build-{infra-id} --region us-west-2
-   ```
+3. **Check build logs**: open the deployment in the dashboard (builds run on Launchpad's
+   builders, so their logs are not in your account).
 
 4. **Check ECS service events**:
    ```bash

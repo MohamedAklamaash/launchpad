@@ -28,10 +28,11 @@ or paste access keys anywhere.
 
 ## Step 1 — Sign in to Launchpad
 
-1. Go to the [Launchpad dashboard](https://launchpad-five-lilac.vercel.app/).
+1. Go to the [Launchpad dashboard](https://launchpad1.aklamaash.me/).
 2. Click **Sign in with GitHub**.
-3. Authorize Launchpad. The GitHub OAuth token lets Launchpad read the repos you
-   deploy (including private ones) and register push webhooks for auto-deploy.
+3. Authorize Launchpad. The GitHub OAuth token (scopes `repo read:org user:email`) lets
+   Launchpad read the repos you deploy, including private ones. It is encrypted at rest.
+   Launchpad does not create webhooks for you; you add one yourself in Step 6.
 
 ---
 
@@ -393,6 +394,8 @@ before it begins.
 
 ## Support
 
-- **API reference** — `/docs` on the API gateway endpoint.
+- **Security issues** — see [SECURITY.md](../SECURITY.md): problems inside your organization
+  go to its owner (shown under **Settings → Organization**); for a platform bug, open a
+  detail-free "Security contact request" issue.
 - **Scripts** — [`app_scripts/`](https://github.com/MohamedAklamaash/launchpad/tree/main/app_scripts).
 - **Contact** — aklamaash78@gmail.com
