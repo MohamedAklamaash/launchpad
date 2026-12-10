@@ -64,7 +64,7 @@ class ServerlessRuntime:
             "image": image,
             "port": int(port),
             "cpu": _cpu(cpu),
-            "memory_mib": max(128, int(round(float(memory) * 1024))),
+            "memory_mib": max(128, round(float(memory) * 1024)),
             "max_instances": int(getattr(settings, "SERVERLESS_MAX_INSTANCES", 3)),
             "env": {str(k): str(v) for k, v in envs.items()},
             "secret_env": {},
