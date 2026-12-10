@@ -19,14 +19,16 @@ else
 fi
 
 cd "$(dirname "$(readlink -f "$0")")"
-C="docker compose -f docker-compose.prod.yml"
+# shellcheck source=lib.sh
+. ./lib.sh
 mkdir -p releases
 
 echo "== 1/7 config checks"
 # Containers run as their own users (postgres uid 999, mongod ...) and must be able to read the
 # mounted init scripts and configs regardless of the umask the files were copied with. env/ keeps
 # its own 600 modes and is never touched here.
-chmod -R a+rX init Caddyfile docker-compose.prod.yml
+chmod -R a+rX init Caddyfile Caddyfile.tunnel docker-compose.prod.yml docker-compose.tunnel.yml
+echo "edge mode: $EDGE_MODE"
 ./check-env.sh ./env
 $C config -q
 
