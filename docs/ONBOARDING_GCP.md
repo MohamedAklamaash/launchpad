@@ -136,3 +136,31 @@ gcloud iam service-accounts delete launchpad-runtime@PROJECT_ID.iam.gserviceacco
 
 Deleting the accounts also removes their role bindings. The APIs the script enabled stay
 enabled; disable them in the console if you no longer need them.
+
+## Exit export and evidence pack
+
+Both downloads are on the infrastructure's settings sheet, for the owner only. The exit export
+asks you to sign in again first. Neither one changes anything in your project.
+
+- **Exit export** (zip):
+  - `README.md` lists what Launchpad created: the two service accounts and their role bindings,
+    the enabled APIs, the network, runtime, registry, databases and each app.
+  - `REVOCATION.md` gives the commands above with your project filled in. It warns you when
+    other Launchpad infrastructures in the same project share the service accounts.
+  - `terraform/` holds the configuration and modules for this infrastructure, with the GCS
+    state backend.
+  - `apps/` holds each app's Cloud Run container spec or GKE manifest, with every env value
+    redacted.
+  - `build/env.example` lists each repository and branch.
+- **Evidence pack** (zip):
+  - the role grants rendered from `policy.json`;
+  - the policy version applied and required;
+  - what Launchpad can and cannot do;
+  - how the grants are bound to your project;
+  - the Terraform modules in use;
+  - an honest limitations section.
+
+  It does not check live drift for Google Cloud yet, and says so.
+
+Google Cloud is in Preview: Launchpad has never run this Terraform against a real project. On a
+demo deployment both downloads say that every value in them is simulated.

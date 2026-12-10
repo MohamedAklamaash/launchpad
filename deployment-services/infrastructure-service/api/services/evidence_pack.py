@@ -1,10 +1,8 @@
 import inspect
-import io
 import json
 import logging
 import re
 import uuid
-import zipfile
 
 import boto3
 from api.cloud_providers.aws import iam_policy
@@ -35,6 +33,10 @@ _MODULE_EXCLUSION_REASON = {
     "security": "CloudTrail + KMS logging",
     "secrets": "centralized secrets management",
     "cloud_optimizer": "cost-optimization advisories",
+    "ec2_docker": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
+    "vm_network": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
+    "vm_identity": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
+    "vm_registry": "EC2 Docker host (F10 VM kind, Preview): not rendered for any compute type yet",
 }
 
 _IAM_STAR_LIMITATION_EKS = (
@@ -62,16 +64,7 @@ def _modules_in(fn) -> set[str]:
     return set(_MODULE_SOURCE_RE.findall(inspect.getsource(fn)))
 
 
-def _layout_modules(layout, compute_type: str) -> set[str]:
-    return {*layout.roles.values(), layout.compute[compute_type], *layout.databases.values()}
-
-
 def _compute_type_modules(compute_type: str) -> set[str]:
-    from api.cloud_providers.registry import adapter_for
-
-    layout = adapter_for("aws").layout_for(compute_type)
-    if layout is not None:
-        return _layout_modules(layout, compute_type)
     generator = TerraformWorker._generate_config_eks if compute_type == ComputeType.EKS else TerraformWorker._generate_config_ecs
     return _modules_in(generator)
 
@@ -81,14 +74,7 @@ def _managed_database_modules() -> set[str]:
 
 
 def instantiated_terraform_modules() -> set[str]:
-    from api.cloud_providers.registry import adapter_for
-
-    layout = adapter_for("aws").terraform_layout
-    layout_modules = set().union(*(_layout_modules(layout, c) for c in layout.compute)) if layout else set()
-    return (
-        _compute_type_modules(ComputeType.ECS_FARGATE) | _compute_type_modules(ComputeType.EKS)
-        | _managed_database_modules() | layout_modules
-    )
+    return _compute_type_modules(ComputeType.ECS_FARGATE) | _compute_type_modules(ComputeType.EKS) | _managed_database_modules()
 
 
 def all_terraform_modules() -> set[str]:
@@ -367,7 +353,7 @@ def _render_evidence_markdown(infra, manifest: dict, drift: dict, limitations: l
     return "\n".join(lines)
 
 
-def build_evidence_pack(infra) -> bytes:
+def aws_evidence_files(infra) -> dict:
     compute_type = infra.compute_type
     policy_doc = iam_policy.document(compute_type)
     trust_doc = _expected_trust_policy_document(infra)
@@ -396,14 +382,20 @@ def build_evidence_pack(infra) -> bytes:
     limitations = _limitations_lines(compute_type, compute_type_modules, db_modules, excluded, policy_doc)
     evidence_md = _render_evidence_markdown(infra, manifest, drift, limitations)
 
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("EVIDENCE.md", evidence_md)
-        zf.writestr("manifest.json", json.dumps(manifest, indent=2))
-        zf.writestr("policy.expected.json", iam_policy.document_json(compute_type))
-        zf.writestr("trust-policy.expected.json", json.dumps(trust_doc, indent=2))
-        zf.writestr("drift.json", json.dumps(drift, indent=2))
-    return buf.getvalue()
+    return {
+        "EVIDENCE.md": evidence_md,
+        "manifest.json": json.dumps(manifest, indent=2),
+        "policy.expected.json": iam_policy.document_json(compute_type),
+        "trust-policy.expected.json": json.dumps(trust_doc, indent=2),
+        "drift.json": json.dumps(drift, indent=2),
+    }
+
+
+def build_evidence_pack(infra) -> bytes:
+    from api.cloud_providers.registry import adapter_for
+    from api.services.exit_export import zip_files
+
+    return zip_files(adapter_for(infra.cloud_provider).evidence_pack_files(infra))
 
 
 class EvidencePackService:

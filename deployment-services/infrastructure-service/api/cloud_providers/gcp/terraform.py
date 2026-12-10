@@ -13,7 +13,7 @@ LAYOUT = TerraformLayout(
     provider_name="google",
     provider={"project": "{scope}", "region": "{region}"},
     roles={"network": "vpc", "identity": "iam", "secrets": "secrets", "registry": "artifact_registry"},
-    compute={"gke_autopilot": "gke_autopilot", "cloud_run": "cloud_run", "gce": "gce_docker"},
+    compute={"gke_autopilot": "gke_autopilot", "cloud_run": "cloud_run"},
     databases={"postgres": "cloud_sql", "mysql": "cloud_sql", "redis": "memorystore"},
     inputs={
         "postgres": {"private_services_connection": _PRIVATE_SERVICES, "storage_gb": Expr("{allocated_storage}")},
