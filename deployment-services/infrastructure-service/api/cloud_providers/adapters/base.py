@@ -30,6 +30,7 @@ class CloudProviderAdapter:
     policy_module_path = None
     provisions_environment = False
     uses_platform_edge = False
+    terraform_layout = None
 
     @property
     def catalog(self):
@@ -110,6 +111,32 @@ class CloudProviderAdapter:
         if options is None:
             return None
         return set(options["versions"]), set(options["instance_classes"])
+
+    def terraform_scope(self, infra) -> str:
+        raise NotImplementedError
+
+    def terraform_identity(self, infra) -> dict:
+        return {}
+
+    def terraform_context(self, infra) -> dict:
+        from api.cloud_providers.terraform_layout import resource_name
+
+        metadata = infra.metadata if isinstance(infra.metadata, dict) else {}
+        return {
+            "infra_id": str(infra.id),
+            "name": resource_name(infra.id),
+            "region": infra.region,
+            "scope": self.terraform_scope(infra),
+            "cidr": metadata.get("vpc_cidr", "10.0.0.0/16"),
+            "compute_type": infra.compute_type,
+            "labels": {"managed-by": "launchpad", "launchpad-infra": str(infra.id)},
+            **self.terraform_identity(infra),
+        }
+
+    def render_terraform(self, infra, databases=(), modules_source="./modules") -> str:
+        from api.cloud_providers.terraform_layout import render_root
+
+        return render_root(self.terraform_layout, self.terraform_context(infra), databases, modules_source)
 
     def demo_authenticate(self, infra) -> None:
         return None

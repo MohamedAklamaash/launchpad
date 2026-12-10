@@ -1,3 +1,8 @@
+locals {
+  storage_tiers_mb = [32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4193280, 4194304, 8388608, 16777216, 33553408]
+  storage_mb       = [for mb in local.storage_tiers_mb : mb if mb >= var.storage_gb * 1024][0]
+}
+
 data "azurerm_resource_group" "scope" {
   name = var.scope
 }
@@ -32,7 +37,7 @@ resource "azurerm_postgresql_flexible_server" "this" {
   administrator_password        = random_password.admin.result
   backup_retention_days         = 7
   tags                          = var.labels
-  storage_mb                    = var.storage_gb * 1024
+  storage_mb = local.storage_mb
   public_network_access_enabled = false
 
   depends_on = [azurerm_private_dns_zone_virtual_network_link.this]
