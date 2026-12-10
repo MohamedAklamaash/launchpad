@@ -25,7 +25,7 @@ export const infrastructureApi = {
   },
 
   get: async (id: string): Promise<Infrastructure> => {
-    const { data } = await apiClient.get(`/api/infrastructures/${id}/`);
+    const { data } = await apiClient.get(`/api/infrastructures/${id}`);
     return data;
   },
 
@@ -35,24 +35,24 @@ export const infrastructureApi = {
   },
 
   delete: async (id: string): Promise<void> => {
-    await apiClient.delete(`/api/infrastructures/${id}/`);
+    await apiClient.delete(`/api/infrastructures/${id}`);
   },
 
   removeUser: async (infraId: string, userId: string): Promise<void> => {
-    await apiClient.delete(`/api/infrastructures/${infraId}/users/${userId}/`);
+    await apiClient.delete(`/api/infrastructures/${infraId}/users/${userId}`);
   },
 
   updateConfig: async (id: string, payload: { name?: string; max_cpu?: number; max_memory?: number }): Promise<Infrastructure> => {
-    const { data } = await apiClient.patch(`/api/infrastructures/${id}/update/`, payload);
+    const { data } = await apiClient.patch(`/api/infrastructures/${id}/update`, payload);
     return data;
   },
 
   reprovision: async (id: string): Promise<void> => {
-    await apiClient.post(`/api/infrastructures/${id}/reprovision/`);
+    await apiClient.post(`/api/infrastructures/${id}/reprovision`);
   },
 
   reissueOnboardingToken: async (id: string): Promise<InfrastructureCreateResponse> => {
-    const { data } = await apiClient.post(`/api/infrastructures/${id}/reissue-token/`);
+    const { data } = await apiClient.post(`/api/infrastructures/${id}/reissue-token`);
     return data;
   },
 
@@ -82,11 +82,6 @@ export const infrastructureApi = {
 
   getCosts: async (id: string, months: number = 1): Promise<InfrastructureCosts> => {
     const { data } = await apiClient.get(`/api/infrastructures/${id}/costs`, { params: { months } });
-    return data;
-  },
-
-  validate: async (id: string): Promise<{ can_delete: boolean; app_count: number }> => {
-    const { data } = await apiClient.get(`/api/infrastructures/${id}/validation/`);
     return data;
   },
 
