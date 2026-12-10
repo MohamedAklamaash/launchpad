@@ -261,6 +261,12 @@ INFRASTRUCTURE_SERVICE_URL = os.environ.get('INFRASTRUCTURE_SERVICE_URL', 'http:
 
 EKS_HOST_MODE_ENABLED = os.environ.get('EKS_HOST_MODE_ENABLED', 'True').lower() == 'true'
 
+# Providers whose Preview real runtimes (serverless containers) may run. Same variable as
+# infrastructure-service, which gates its runtime-operation broker independently. Empty: off.
+REAL_PROVISIONING_PROVIDERS = frozenset(
+    p.strip().lower() for p in os.environ.get("REAL_PROVISIONING_PROVIDERS", "").split(",") if p.strip()
+)
+
 ORGS_ENABLED = flag_default_on(os.environ.get('ORGS_ENABLED'))
 SERVICE_NAME = 'application-service'
 

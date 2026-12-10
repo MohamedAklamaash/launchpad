@@ -276,3 +276,103 @@ def test_domain_mapping_returns_what_the_provider_asks_for(schema_db, monkeypatc
     result = ServerlessRuntime("Google Cloud").map_domain(_app("gcp"), "shop.example.com")
     assert seen == [("domain", {"service": "shop-api", "domain": "shop.example.com"})]
     assert result["records"][0]["value"] == "ghs.googlehosted.com."
+
+
+@pytest.fixture
+def real_mode(monkeypatch, settings):
+    from api.runtimes import registry
+
+    monkeypatch.setattr(registry, "is_dev_mode", lambda *_a: False)
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp", "azure", "aws"})
+    return settings
+
+
+def _infra(provider, compute, is_mock=False):
+    return type("Infra", (), {"cloud_provider": provider, "compute_type": compute, "is_mock": is_mock})()
+
+
+@pytest.mark.parametrize("provider,compute,expected", [
+    ("gcp", "cloud_run", "real"),
+    ("azure", "container_apps", "real"),
+    ("aws", "ecs_fargate", None),
+    ("aws", "eks", None),
+    ("gcp", "gke_autopilot", "preview"),
+    ("azure", "aks", "preview"),
+    ("aws", "ec2", "preview"),
+    ("gcp", "gce", "preview"),
+])
+def test_runtime_selection_matrix(real_mode, provider, compute, expected):
+    from api.runtimes import registry
+
+    app = type("App", (), {"infrastructure": _infra(provider, compute)})()
+    if expected == "preview":
+        with pytest.raises(registry.PreviewRuntimeUnavailable):
+            registry.select_runtime(app)
+    elif expected == "real":
+        assert isinstance(registry.select_runtime(app), ServerlessRuntime)
+    else:
+        assert registry.select_runtime(app) is None
+
+
+def test_flag_off_keeps_the_preview_refusal(real_mode):
+    from api.runtimes import registry
+
+    real_mode.REAL_PROVISIONING_PROVIDERS = frozenset()
+    with pytest.raises(registry.PreviewRuntimeUnavailable):
+        registry.select_runtime(type("App", (), {"infrastructure": _infra("azure", "container_apps")})())
+
+
+def test_demo_infrastructures_keep_the_demo_runtime_even_with_the_flag(monkeypatch, settings):
+    from api.runtimes import registry
+
+    monkeypatch.setattr(registry, "is_dev_mode", lambda *_a: True)
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
+    runtime = registry.select_runtime(type("App", (), {"infrastructure": _infra("azure", "container_apps", True)})())
+    assert isinstance(runtime, AzureDemoRuntime)
+    assert registry.real_runtime_for(_infra("azure", "container_apps", True)) is None
+
+
+def test_dev_mode_never_selects_a_real_runtime_for_a_real_infrastructure(monkeypatch, settings):
+    from api.runtimes import registry
+
+    monkeypatch.setattr(registry, "is_dev_mode", lambda *_a: True)
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
+    with pytest.raises(registry.PreviewRuntimeUnavailable):
+        registry.select_runtime(type("App", (), {"infrastructure": _infra("azure", "container_apps")})())
+
+
+def test_sleep_wake_logs_and_metrics_delegate_for_real_serverless_apps(schema_db, settings, monkeypatch):
+    from api.services.app_metrics_service import AppMetricsService
+    from api.services.application_sleep_service import ApplicationSleepService
+    from api.services.runtime_logs_service import (
+        RuntimeLogsService,
+        UpstreamUnavailableError,
+    )
+
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
+    ops = []
+
+    def fake(_infra_id, op, params):
+        ops.append(op)
+        return {"entries": [], "points": []}
+
+    monkeypatch.setattr(broker, "run_operation", fake)
+    monkeypatch.setattr("api.services.application_sleep_service.create_boto3_session",
+                        lambda *_a, **_k: pytest.fail("no AWS session for a serverless app"))
+    monkeypatch.setattr("api.services.app_metrics_service._cache_get", lambda *_a: None)
+    monkeypatch.setattr("api.services.app_metrics_service._cache_set", lambda *_a: None)
+    app = _app("azure")
+    app.status, app.service_arn = "ACTIVE", REAL["azure"]["service_ref"]
+    app.save(update_fields=["status", "service_arn"])
+
+    sleep = ApplicationSleepService()
+    sleep.sleep_application(app)
+    sleep.wake_application(app)
+    owner = app.user_id
+    monkeypatch.setattr("api.services.runtime_logs_service.get_owner_authorized_app", lambda *_a, **_k: app)
+    monkeypatch.setattr("api.services.app_metrics_service.get_owner_authorized_app", lambda *_a, **_k: app)
+    RuntimeLogsService().get_logs(user_id=owner, app_id=app.id, container="app", minutes=15, cursor=None, previous=False)
+    AppMetricsService().get_metrics(user_id=owner, app_id=app.id, time_range="1h")
+    assert ops == ["sleep", "wake", "logs", "metrics"]
+    with pytest.raises(UpstreamUnavailableError, match="Live log streaming is not available"):
+        RuntimeLogsService().open_stream(user_id=owner, app_id=app.id, container="app")
