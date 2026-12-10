@@ -5,6 +5,7 @@ from api.cloud_providers.aws.iam_precheck import (
     PolicyRefreshRequired,
     precheck_database_create,
 )
+from api.cloud_providers.registry import adapter_for
 from api.common.envs.application import app_config
 from api.models.database import Database
 from api.models.environment import Environment
@@ -15,7 +16,6 @@ from api.services.policy_errors import PolicyRefreshRequiredError
 from api.validators import validate_database_name
 from django.conf import settings
 from django.db import transaction
-from shared.enums.orchestrator import ComputeType
 from shared.mode import is_dev_mode
 
 logger = logging.getLogger(__name__)
@@ -94,25 +94,26 @@ class DatabaseService:
         if env.status != 'ACTIVE':
             raise ValueError(f"Environment must be ACTIVE to create a database (currently {env.status})")
 
-        if infra.compute_type != ComputeType.ECS_FARGATE:
-            raise ValueError(
-                "Managed databases are only available on ecs_fargate infrastructures. "
-                f"This infrastructure uses {infra.compute_type}."
-            )
+        adapter = adapter_for(infra.cloud_provider)
+        refusal = adapter.database_refusal(infra, data.get('engine'))
+        if refusal:
+            raise ValueError(refusal)
 
         name = str(data.get('name', '')).strip()
         validate_database_name(name)
 
         engine = data.get('engine')
-        if engine not in settings.DATABASE_ENGINE_VERSIONS:
+        options = adapter.database_options(engine)
+        if options is None:
             raise ValueError(f"Unsupported engine: {engine}")
+        engine_versions, instance_classes = options
 
         engine_version = data.get('engine_version')
-        if engine_version not in settings.DATABASE_ENGINE_VERSIONS[engine]:
+        if engine_version not in engine_versions:
             raise ValueError(f"Unsupported engine_version for {engine}: {engine_version}")
 
         instance_class = data.get('instance_class')
-        if instance_class not in settings.DATABASE_INSTANCE_CLASSES[engine]:
+        if instance_class not in instance_classes:
             raise ValueError(f"Unsupported instance_class for {engine}: {instance_class}")
 
         allocated_storage = None

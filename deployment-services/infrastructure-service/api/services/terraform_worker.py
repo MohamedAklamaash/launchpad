@@ -9,12 +9,8 @@ from pathlib import Path
 
 import boto3
 from api.cloud_providers.aws.authenticate import authenticate_infrastructure
+from api.cloud_providers.registry import adapter_for
 from api.common.envs.application import app_config
-from api.mock.aws_fixtures import (
-    resolve_region,
-    synthesize_database_outputs,
-    synthesize_environment_outputs,
-)
 from api.models.database import Database
 from api.models.environment import Environment
 from api.models.infrastructure import Infrastructure
@@ -304,16 +300,17 @@ class TerraformWorker(
             "MOCK provisioning infrastructure in dev mode (no terraform, no AWS)",
             extra={"infra_id": str(infra_id), "is_mock": True},
         )
-        time.sleep(MOCK_PROVISION_DELAY_SECONDS)
-
-        region = resolve_region(infra)
-        outputs = synthesize_environment_outputs(infra, region, infra.compute_type)
+        adapter = adapter_for(infra.cloud_provider)
+        region = adapter.demo_region(infra)
+        outputs = adapter.demo_environment_outputs(infra, region, infra.compute_type)
         live_dbs = list(Database.objects.filter(
             environment_id=env.id, status__in=_LIVE_DB_STATUSES_FOR_CONFIG
         ))
         account_id = infra.code or "mock"
         for db in live_dbs:
-            outputs.update(synthesize_database_outputs(db, region=region, account_id=account_id))
+            outputs.update(adapter.demo_database_outputs(db, region=region, account_id=account_id))
+        stages = adapter.demo_provision_stages(infra, region, outputs, live_dbs)
+        TerraformWorker._play_mock_stages(env.id, stages)
 
         issued_cert = InfrastructureCertificate.objects.filter(
             infrastructure_id=infra_id, tls_status=InfrastructureCertificate.TLS_ISSUED,
@@ -329,12 +326,22 @@ class TerraformWorker(
 
         TerraformWorker._save_outputs(
             infra_id,
-            {"logs": "[MOCK] synthesized environment outputs", "outputs": outputs},
+            {"logs": "\n".join(stages) if stages else "[MOCK] synthesized environment outputs", "outputs": outputs},
             tf_vars={}, credentials={}, region=region, account_id=infra.code or "mock",
             compute_type=infra.compute_type,
             mock_outputs=outputs,
         )
         logger.info(f"MOCK infrastructure {infra_id} provisioned successfully")
+
+    @staticmethod
+    def _play_mock_stages(env_id, stages) -> None:
+        if not stages:
+            time.sleep(MOCK_PROVISION_DELAY_SECONDS)
+            return
+        pause = MOCK_PROVISION_DELAY_SECONDS / len(stages)
+        for done in range(1, len(stages) + 1):
+            Environment.objects.filter(id=env_id).update(logs="\n".join(stages[:done]))
+            time.sleep(pause)
 
     @staticmethod
     def _forget_demo_infrastructure(infra_id: str) -> None:
@@ -379,7 +386,7 @@ class TerraformWorker(
                 return
 
             if infra.is_mock:
-                authenticate_infrastructure(infra)
+                adapter_for(infra.cloud_provider).demo_authenticate(infra)
                 infra.refresh_from_db()
                 TerraformWorker._mock_provision(infra_id, infra)
                 return
@@ -632,13 +639,14 @@ class TerraformWorker(
 
                 infra = Infrastructure.objects.get(id=infra_id)
 
-                transaction.on_commit(lambda: request_dns_reconcile(infra_id))
+                if adapter_for(infra.cloud_provider).uses_platform_edge:
+                    transaction.on_commit(lambda: request_dns_reconcile(infra_id))
 
-                _dev_mode = is_dev_mode(app_config.mode)
-                transaction.on_commit(lambda: ensure_certificate(
-                    infra, credentials=credentials, region=region,
-                    infra_is_mock=infra.is_mock, dev_mode=_dev_mode,
-                ))
+                    _dev_mode = is_dev_mode(app_config.mode)
+                    transaction.on_commit(lambda: ensure_certificate(
+                        infra, credentials=credentials, region=region,
+                        infra_is_mock=infra.is_mock, dev_mode=_dev_mode,
+                    ))
 
                 databases_payload = TerraformWorker._reconcile_databases(env, outputs)
 
@@ -890,7 +898,8 @@ class TerraformWorker(
             if dev_mode and not infra.is_mock:
                 raise ValueError("Refusing mock destroy against a real infrastructure")
 
-            request_and_await_dns_teardown(infra_id)
+            if adapter_for(infra.cloud_provider).uses_platform_edge:
+                request_and_await_dns_teardown(infra_id)
 
             try:
                 from api.services.custom_domain_service import CustomDomainService

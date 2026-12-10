@@ -1,14 +1,21 @@
 import re
 import uuid
+from typing import ClassVar
 
 from api.cloud_providers.adapters.base import (
     BindingMismatch,
     IdentityCallbackAdapter,
     IdentityError,
+    demo_suffix,
 )
 
 _RESOURCE_GROUP = re.compile(r"[-\w.()]{1,89}[-\w()]")
 _MAX_SECRET_LENGTH = 512
+_DB_HOST_SUFFIX = {
+    "postgres": "postgres.database.azure.com",
+    "mysql": "mysql.database.azure.com",
+    "redis": "redis.cache.windows.net",
+}
 
 
 def _uuid(value, field):
@@ -21,6 +28,7 @@ def _uuid(value, field):
 class AzureAdapter(IdentityCallbackAdapter):
     provider_id = "azure"
     policy_module_path = "api.cloud_providers.azure.policy_data"
+    engine_ports: ClassVar[dict] = {"postgres": 5432, "mysql": 3306, "redis": 6380}
 
     def normalize_code(self, raw) -> str:
         if not isinstance(raw, str) or not raw.strip():
@@ -51,3 +59,47 @@ class AzureAdapter(IdentityCallbackAdapter):
         if not isinstance(secret, str) or len(secret) > _MAX_SECRET_LENGTH:
             raise IdentityError("credentials.client_secret is invalid")
         return public, secret
+
+    def _resource_group(self, infra, name):
+        identity = infra.provider_identity or {}
+        return identity.get("resource_group") or f"{name}-rg"
+
+    def demo_names(self, infra, region, compute_type):
+        subscription = infra.code
+        name = f"lp-{demo_suffix(infra.id)}"
+        base = f"/subscriptions/{subscription}/resourceGroups/{self._resource_group(infra, name)}/providers"
+        if compute_type == "container_apps":
+            cluster = f"{base}/Microsoft.App/managedEnvironments/{name}-env"
+            endpoint = f"{name}-{demo_suffix(name, 8)}.{region}.azurecontainerapps.io"
+        else:
+            cluster = f"{base}/Microsoft.ContainerService/managedClusters/{name}"
+            endpoint = f"{name}.{region}.cloudapp.azure.com"
+        return {
+            "name": name,
+            "network": f"{base}/Microsoft.Network/virtualNetworks/{name}-vnet",
+            "cluster": cluster,
+            "registry": f"lp{demo_suffix(infra.id, 12)}.azurecr.io",
+            "endpoint": endpoint,
+        }
+
+    def demo_database_host(self, db, region, account_id, suffix):
+        return f"lp-{db.name}-{suffix}.{_DB_HOST_SUFFIX[db.engine]}"
+
+    def demo_secret_ref(self, db, region, account_id, suffix):
+        return f"https://lp{suffix}kv.vault.azure.net/secrets/launchpad-{db.name}"
+
+    def demo_stage_lines(self, infra, region, names):
+        lines = [
+            (
+                f"[MOCK] subscription {infra.code}: registering Microsoft.ContainerService, Microsoft.App, "
+                "Microsoft.ContainerRegistry and Microsoft.Network"
+            ),
+            f"[MOCK] creating resource group {self._resource_group(infra, names['name'])} in {region}",
+            f"[MOCK] creating virtual network {names['name']}-vnet",
+        ]
+        if infra.compute_type == "container_apps":
+            lines.append(f"[MOCK] creating Container Apps environment {names['name']}-env")
+        else:
+            lines.append(f"[MOCK] creating AKS cluster {names['name']} with the app routing add-on")
+        lines.append(f"[MOCK] creating container registry {names['registry']}")
+        return lines

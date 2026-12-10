@@ -5,6 +5,42 @@ from shared.enums.orchestrator import ComputeType
 class AwsAdapter(CloudProviderAdapter):
     provider_id = "aws"
     provisions_environment = True
+    uses_platform_edge = True
+
+    def database_refusal(self, infra, engine):
+        if infra.compute_type != ComputeType.ECS_FARGATE:
+            return (
+                "Managed databases are only available on ecs_fargate infrastructures. "
+                f"This infrastructure uses {infra.compute_type}."
+            )
+        return None
+
+    def database_options(self, engine):
+        from django.conf import settings
+
+        if engine not in settings.DATABASE_ENGINE_VERSIONS:
+            return None
+        return settings.DATABASE_ENGINE_VERSIONS[engine], settings.DATABASE_INSTANCE_CLASSES[engine]
+
+    def demo_authenticate(self, infra) -> None:
+        from api.cloud_providers.aws.authenticate import authenticate_infrastructure
+
+        authenticate_infrastructure(infra)
+
+    def demo_region(self, infra):
+        from api.mock.aws_fixtures import resolve_region
+
+        return resolve_region(infra)
+
+    def demo_environment_outputs(self, infra, region, compute_type) -> dict:
+        from api.mock.aws_fixtures import synthesize_environment_outputs
+
+        return synthesize_environment_outputs(infra, region, compute_type)
+
+    def demo_database_outputs(self, db, region, account_id) -> dict:
+        from api.mock.aws_fixtures import synthesize_database_outputs
+
+        return synthesize_database_outputs(db, region=region, account_id=account_id)
 
     def compute_enabled(self, compute_type) -> bool:
         from django.conf import settings

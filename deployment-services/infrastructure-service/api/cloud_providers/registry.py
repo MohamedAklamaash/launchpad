@@ -16,6 +16,7 @@ def provider_capabilities():
         compute_enabled=lambda compute_type: next(
             a for a in ADAPTERS.values() if compute_type in a.catalog.compute_ids()
         ).compute_enabled(compute_type),
+        database_options=lambda provider_id, engine: ADAPTERS[provider_id].database_options(engine),
     )
 
 
