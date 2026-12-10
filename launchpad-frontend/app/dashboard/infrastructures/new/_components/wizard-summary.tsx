@@ -1,0 +1,86 @@
+import { PreviewChip, ProviderMark } from '@/components/provider-mark';
+import { adapterFor, COMPUTE_REGISTRY } from '@/lib/providers';
+import type { CloudProvider, ComputeType } from '@/types/infrastructure';
+
+const KIND_LABEL = { containers: 'Serverless containers', kubernetes: 'Kubernetes cluster' } as const;
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-3 py-2">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-sm text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+function Unset() {
+  return <span className="text-faint">Not set</span>;
+}
+
+export function WizardSummary({
+  provider,
+  preview,
+  name,
+  code,
+  computeType,
+  regionLabel,
+  maxCpu,
+  maxMemory,
+}: {
+  provider: CloudProvider;
+  preview: boolean;
+  name: string;
+  code: string;
+  computeType: ComputeType;
+  regionLabel: string;
+  maxCpu: number;
+  maxMemory: number;
+}) {
+  const adapter = adapterFor(provider);
+  const compute = COMPUTE_REGISTRY[computeType];
+  return (
+    <aside aria-label="Summary" className="sticky top-6 space-y-4">
+      <div className="rounded-lg border border-border bg-card shadow-card">
+        <h2 className="border-b border-border px-4 py-2.5 text-sm font-medium text-foreground">Summary</h2>
+        <dl className="divide-y divide-border px-4">
+          <Row label="Cloud">
+            <span className="flex items-center gap-2">
+              <ProviderMark provider={provider} size={16} />
+              {adapter.label}
+              {preview && <PreviewChip />}
+            </span>
+          </Row>
+          <Row label="Name">{name.trim() ? <span className="block truncate">{name}</span> : <Unset />}</Row>
+          <Row label={adapter.idLabel}>{code.trim() ? <span className="data block truncate">{code}</span> : <Unset />}</Row>
+          <Row label="Compute">
+            {compute ? (
+              <>
+                {compute.label}
+                <span className="block text-xs text-muted-foreground">{KIND_LABEL[compute.kind]}</span>
+              </>
+            ) : (
+              <Unset />
+            )}
+          </Row>
+          <Row label="Limits">
+            <span className="data">
+              {maxCpu > 0 ? maxCpu : '–'} vCPU · {maxMemory > 0 ? maxMemory : '–'} GB
+            </span>
+          </Row>
+          <Row label="Region">{regionLabel ? <span className="data block truncate">{regionLabel}</span> : <Unset />}</Row>
+        </dl>
+      </div>
+      <div className="dot-grid rounded-lg border border-dashed border-border px-4 py-3.5 text-xs leading-relaxed text-muted-foreground">
+        <p className="font-medium text-foreground">What happens next</p>
+        <p className="mt-1">
+          You run one script in your {adapter.accountNoun}. It grants Launchpad a scoped role, and provisioning starts on its own
+          {compute?.provisionMinutes ? `, usually ${compute.provisionMinutes} minutes` : ''}.
+        </p>
+        <p className="mt-2">
+          Everything is created in your {adapter.accountNoun} and billed by {adapter.label}.
+          {compute && (compute.costs === 'actual' ? ' Costs are read back from your bill.' : ' Costs shown in Launchpad are estimates.')}
+        </p>
+      </div>
+    </aside>
+  );
+}
