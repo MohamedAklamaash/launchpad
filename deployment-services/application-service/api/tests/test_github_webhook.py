@@ -290,3 +290,142 @@ def test_unknown_app_and_unconfigured_app_look_like_a_bad_signature(mock_enqueue
     assert (unknown.status_code, unknown.data) == (forged.status_code, forged.data)
     assert (unconfigured.status_code, unconfigured.data) == (forged.status_code, forged.data)
     mock_enqueue.assert_not_called()
+
+
+def _raw_post(app_id, body, signature, event="push", delivery=None):
+    from api.views.application import application_github_webhook
+
+    headers = {"HTTP_X_GITHUB_EVENT": event}
+    if signature is not None:
+        headers["HTTP_X_HUB_SIGNATURE_256"] = signature
+    if delivery:
+        headers["HTTP_X_GITHUB_DELIVERY"] = delivery
+    req = APIRequestFactory().post(f"/api/v1/webhooks/github/{app_id}/", data=body,
+                                   content_type="application/json", **headers)
+    return application_github_webhook(req, app_id=str(app_id))
+
+
+def _sign(secret, body, algo=hashlib.sha256, prefix="sha256="):
+    return prefix + hmac.new(secret.encode(), body, algo).hexdigest()
+
+
+PUSH = json.dumps({"ref": "refs/heads/main", "after": "a" * 40}).encode()
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+@pytest.mark.parametrize("signature", [
+    None, "", "sha256=", "sha1=" + "0" * 40, "SHA256=" + "0" * 64, "sha256=" + "0" * 63,
+])
+def test_missing_or_malformed_signature_is_401_and_changes_nothing(mock_enqueue, app_row, fake_redis, signature):
+    from api.models.application import Application
+
+    app, _ = app_row
+    response = _raw_post(app.id, PUSH, signature)
+    assert response.status_code == 401
+    mock_enqueue.assert_not_called()
+    app = Application.objects.get(id=app.id)
+    assert app.project_commit_hash == "c"
+    assert app.last_webhook_at is None
+    assert fake_redis.keys == {}
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_sha1_signature_with_the_right_secret_is_still_401(mock_enqueue, app_row, fake_redis):
+    app, secret = app_row
+    response = _raw_post(app.id, PUSH, _sign(secret, PUSH, hashlib.sha1, "sha256="))
+    assert response.status_code == 401
+    mock_enqueue.assert_not_called()
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_a_valid_signature_over_a_different_body_is_rejected(mock_enqueue, app_row, fake_redis):
+    app, secret = app_row
+    tampered = json.dumps({"ref": "refs/heads/main", "after": "b" * 40}).encode()
+    response = _raw_post(app.id, tampered, _sign(secret, PUSH))
+    assert response.status_code == 401
+    mock_enqueue.assert_not_called()
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_another_apps_secret_does_not_open_this_app(mock_enqueue, app_row, fake_redis):
+    app, _ = app_row
+    response = _raw_post(app.id, PUSH, _sign("whsec-other-app", PUSH))
+    assert response.status_code == 401
+    mock_enqueue.assert_not_called()
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_rotating_the_secret_revokes_the_old_one(mock_enqueue, app_row, fake_redis):
+    from api.models.application import Application
+
+    app, old_secret = app_row
+    new_secret = Application.objects.get(id=app.id).issue_webhook_secret()
+
+    assert _raw_post(app.id, PUSH, _sign(old_secret, PUSH), delivery="r-1").status_code == 401
+    assert _raw_post(app.id, PUSH, _sign(new_secret, PUSH), delivery="r-2").status_code == 202
+    mock_enqueue.assert_called_once()
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+@pytest.mark.parametrize("replay_delivery", [None, "a-different-delivery-id"])
+def test_replaying_a_signed_push_with_a_changed_or_missing_delivery_id_does_not_redeploy(
+    mock_enqueue, app_row, fake_redis, replay_delivery,
+):
+    app, secret = app_row
+    signature = _sign(secret, PUSH)
+
+    first = _raw_post(app.id, PUSH, signature, delivery="orig-delivery")
+    replay = _raw_post(app.id, PUSH, signature, delivery=replay_delivery)
+
+    assert first.status_code == 202
+    assert replay.status_code == 200
+    assert replay.data["status"] == "duplicate"
+    mock_enqueue.assert_called_once()
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+def test_two_different_pushes_both_deploy(mock_enqueue, app_row, fake_redis):
+    app, secret = app_row
+    second = json.dumps({"ref": "refs/heads/main", "after": "b" * 40}).encode()
+    assert _raw_post(app.id, PUSH, _sign(secret, PUSH)).status_code == 202
+    assert _raw_post(app.id, second, _sign(secret, second)).status_code == 202
+    assert mock_enqueue.call_count == 2
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+@pytest.mark.parametrize("payload", [
+    {"ref": "refs/heads/feature", "after": "a" * 40},
+    {"ref": "refs/tags/v1", "after": "a" * 40},
+    {"ref": "refs/heads/main", "after": "0" * 40},
+    {"ref": "refs/heads/main", "after": "a" * 40, "deleted": True},
+])
+def test_signed_other_branch_tag_or_deletion_neither_deploys_nor_advances(mock_enqueue, app_row, fake_redis, payload):
+    from api.models.application import Application
+
+    app, secret = app_row
+    body = json.dumps(payload).encode()
+    response = _raw_post(app.id, body, _sign(secret, body))
+    assert response.status_code == 200
+    assert response.data["status"] == "ignored"
+    mock_enqueue.assert_not_called()
+    assert Application.objects.get(id=app.id).project_commit_hash == "c"
+    assert fake_redis.keys == {}
+
+
+@pytest.mark.django_db
+@patch("api.views.application.DeploymentQueue.enqueue_deployment")
+@pytest.mark.parametrize("event", ["ping", "delete", "create", "pull_request"])
+def test_signed_non_push_events_never_deploy(mock_enqueue, app_row, fake_redis, event):
+    app, secret = app_row
+    response = _raw_post(app.id, PUSH, _sign(secret, PUSH), event=event)
+    assert response.status_code == 200
+    assert response.data["status"] == ("pong" if event == "ping" else "ignored")
+    mock_enqueue.assert_not_called()

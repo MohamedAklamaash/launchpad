@@ -531,18 +531,16 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
             status=status.HTTP_200_OK,
         )
 
-    delivery_id = request.headers.get('X-GitHub-Delivery', '')
-    dedup_key = f"gh:webhook:delivery:{app_id}:{delivery_id}" if delivery_id else None
-    if dedup_key:
-        try:
-            first_seen = DeploymentQueue.get_redis().set(dedup_key, "1", nx=True, ex=3600)
-            if not first_seen:
-                return Response(
-                    {"status": "duplicate", "application_id": str(app_id)},
-                    status=status.HTTP_200_OK,
-                )
-        except Exception:
-            logger.warning(f"GitHub webhook dedup check failed for app {app_id}; proceeding")
+    dedup_key = f"gh:webhook:body:{app_id}:{hashlib.sha256(request.body).hexdigest()}"
+    try:
+        first_seen = DeploymentQueue.get_redis().set(dedup_key, "1", nx=True, ex=3600)
+        if not first_seen:
+            return Response(
+                {"status": "duplicate", "application_id": str(app_id)},
+                status=status.HTTP_200_OK,
+            )
+    except Exception:
+        logger.warning(f"GitHub webhook dedup check failed for app {app_id}; proceeding")
 
     pushed_sha = payload.get('after')
     if isinstance(pushed_sha, str) and re.fullmatch(r'[0-9a-f]{40}', pushed_sha):
@@ -571,8 +569,6 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
 
 
 def _release_dedup_key(dedup_key, app_id):
-    if not dedup_key:
-        return
     try:
         DeploymentQueue.get_redis().delete(dedup_key)
     except Exception:

@@ -164,3 +164,45 @@ test('backfill seals plaintext once, is idempotent, republishes no plaintext, lo
         logSpy.mock.restore();
     }
 });
+
+test('rotation runbook: backfill moves old-key rows to the new key; dropping the old key too early fails them closed', async () => {
+    const { parseGithubTokenKeys, sealGithubToken } = await import('@/utils/github-token-crypto');
+    const { randomBytes } = await import('node:crypto');
+    const key = () => randomBytes(32).toString('base64');
+    const [oldKey] = parseGithubTokenKeys(key(), 'production');
+    const [newKey] = parseGithubTokenKeys(key(), 'production');
+
+    const rotated = fakeUser(
+        { github: { token: sealGithubToken(PLAINTEXT, [oldKey!]) } },
+        '00000000-0000-0000-0000-000000000011',
+    );
+    const stranded = fakeUser(
+        { github: { token: sealGithubToken(PLAINTEXT, [oldKey!]) } },
+        '00000000-0000-0000-0000-000000000012',
+    );
+    let rows = [rotated];
+    const findAll = mock.method(User, 'findAll', async (q: { where: { id?: object } }) =>
+        q.where.id ? [] : rows,
+    );
+    const logSpy = mock.method(logger, 'error', () => undefined);
+    try {
+        const step = await backfillGithubTokens({ keys: [newKey!, oldKey!] });
+        assert.equal(step.resealed, 1);
+        assert.equal(step.failed, 0);
+        assert.ok(tokenOf(rotated.metadata).startsWith(`enc:v1:${newKey!.id}:`));
+        assert.deepEqual(openGithubToken(tokenOf(rotated.metadata), [newKey!]), {
+            token: PLAINTEXT,
+            needsReseal: false,
+        });
+
+        rows = [rotated, stranded];
+        const early = await backfillGithubTokens({ keys: [newKey!] });
+        assert.equal(early.alreadySealed, 1);
+        assert.equal(early.failed, 1);
+        assert.ok(tokenOf(stranded.metadata).startsWith(`enc:v1:${oldKey!.id}:`));
+        assert.equal(stranded.saves, 0);
+    } finally {
+        findAll.mock.restore();
+        logSpy.mock.restore();
+    }
+});

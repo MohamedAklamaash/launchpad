@@ -19,6 +19,7 @@ from api.services.org_authz import (
     require_token_org_capability,
 )
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from shared.enums.cloud_provider import CloudProvider
 from shared.enums.orchestrator import ComputeType
@@ -331,8 +332,8 @@ class InfrastructureService:
             if str(infra.user_id) != str(owner_id):
                 raise PermissionError("Only the infrastructure owner can remove users")
         try:
-            target_user = User.objects.get(id=target_user_id)
-        except User.DoesNotExist:
+            target_user = infra.invited_users.get(id=target_user_id)
+        except (User.DoesNotExist, ValueError, ValidationError):
             return False
         infra.invited_users.remove(target_user)
         try:
