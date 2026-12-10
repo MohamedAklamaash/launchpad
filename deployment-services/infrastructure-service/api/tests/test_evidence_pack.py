@@ -438,7 +438,10 @@ def test_budget_returns_429_once_exhausted(factory, make_infra, monkeypatch):
 
 
 def test_ec2_compute_reports_the_vm_layout_modules():
-    from api.services.evidence_pack import _compute_type_modules, instantiated_terraform_modules
+    from api.services.evidence_pack import (
+        _compute_type_modules,
+        instantiated_terraform_modules,
+    )
 
     assert _compute_type_modules("ec2") == {"vm_network", "vm_identity", "vm_registry", "ec2_docker"}
     assert {"vm_network", "vm_identity", "vm_registry", "ec2_docker"} <= instantiated_terraform_modules()
