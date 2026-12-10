@@ -91,6 +91,18 @@ case "$COMPUTE_TYPE" in
   *) _fail "LAUNCHPAD_COMPUTE_TYPE must be gke_autopilot or cloud_run (got '$COMPUTE_TYPE')." ;;
 esac
 
+_callback_url_ok() {
+  local url="$1" rest authority host port=""
+  case "$url" in https://?*) return 0 ;; esac
+  rest="${url#http://}"
+  [ "$rest" != "$url" ] || return 1
+  authority="${rest%%/*}"
+  host="${authority%%:*}"
+  [ "$host" = "$authority" ] || port="${authority#*:}"
+  case "$host" in localhost|127.0.0.1) ;; *) return 1 ;; esac
+  [ -z "$port" ] || [[ "$port" =~ ^[0-9]+$ ]]
+}
+
 CALLBACK_CONFIGURED=0
 if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDING_TOKEN:-}${LAUNCHPAD_API_KEY:-}" ]; then
   CALLBACK_CONFIGURED=1
@@ -98,10 +110,8 @@ if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDIN
   [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ] || _fail "LAUNCHPAD_CALLBACK_URL is missing. Copy the full command from the dashboard again."
   [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}${LAUNCHPAD_API_KEY:-}" ] \
     || _fail "Neither LAUNCHPAD_ONBOARDING_TOKEN nor LAUNCHPAD_API_KEY is set. Copy the full command from the dashboard again."
-  case "$LAUNCHPAD_CALLBACK_URL" in
-    https://*|http://localhost*|http://127.0.0.1*) ;;
-    *) _fail "LAUNCHPAD_CALLBACK_URL must be https (got '$LAUNCHPAD_CALLBACK_URL')." ;;
-  esac
+  _callback_url_ok "$LAUNCHPAD_CALLBACK_URL" \
+    || _fail "LAUNCHPAD_CALLBACK_URL must be https, or http://localhost / http://127.0.0.1 (got '$LAUNCHPAD_CALLBACK_URL')."
   command -v curl >/dev/null 2>&1 || _fail "curl is required to report back to Launchpad."
 fi
 
@@ -274,9 +284,11 @@ _post_callback() {
     printf '{"infra_id":"%s","provider":"gcp","account_id":"%s","caller_arn":"%s","script":"create_gcp_service_account.sh","policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$PROJECT_ID")" \
       "$(_json_escape "${ACTIVE_ACCOUNT:-mock}")" "$POLICY_VERSION" "$mock_json" > "$payload"
+    headers="$WORK_DIR/headers"
+    (umask 077; printf 'X-API-Key: %s\n' "$LAUNCHPAD_API_KEY" > "$headers")
     echo "Reporting the policy refresh to Launchpad..."
     code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 15 -X POST "$LAUNCHPAD_CALLBACK_URL" \
-      -H 'Content-Type: application/json' -H "X-API-Key: ${LAUNCHPAD_API_KEY}" -d @"$payload" || true)"
+      -H 'Content-Type: application/json' -H @"$headers" -d @"$payload" || true)"
   fi
   code="${code:-000}"
   body="$(cat "$resp" 2>/dev/null || true)"

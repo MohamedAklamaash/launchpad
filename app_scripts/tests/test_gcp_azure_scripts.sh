@@ -43,6 +43,7 @@ run_script() {
   set +e
   env PATH="$TMP_BIN:$PATH" TMPDIR="$STATE_DIR/tmp" FAKE_GCLOUD_STATE="$STATE_DIR/gcloud" \
     FAKE_AZ_STATE="$STATE_DIR/az" FAKE_CURL_LOG="$STATE_DIR/curl.log" LAUNCHPAD_RETRY_SLEEP=0 \
+    FAKE_CURL_ARGV_LOG="$STATE_DIR/curl-argv.log" FAKE_CURL_HEADERS_LOG="$STATE_DIR/curl-headers.log" \
     "$@" "$BASH_BIN" "$script" ${SCRIPT_ARGS:-} >"$STATE_DIR/last-run.log" 2>&1
   LAST_EXIT=$?
   set -e
@@ -319,6 +320,61 @@ test_truncated_download_runs_nothing() {
   teardown
 }
 
+test_azure_refuses_an_app_it_does_not_own() {
+  setup
+  run_azure FAKE_AZ_FOREIGN_APP=1
+  assert_exit_nonzero "azure: an existing app owned by someone else is refused"
+  assert_contains "$LAST_LOG" "not one of its owners" "azure: foreign app refusal is explained"
+  assert_not_contains "$(calls az)" "role assignment create" "azure: foreign app gets no role"
+  assert_not_contains "$(calls az)" "credential reset" "azure: foreign app gets no secret"
+  [ -f "$STATE_DIR/curl.log" ] && fail "azure: foreign app, no callback" || pass "azure: foreign app, no callback"
+  teardown
+  setup
+  run_azure FAKE_AZ_DUPLICATE_APP=1
+  assert_exit_nonzero "azure: duplicate display names are refused"
+  assert_not_contains "$(calls az)" "role assignment create" "azure: duplicate app gets no role"
+  teardown
+}
+
+test_refresh_api_key_never_on_the_curl_command_line() {
+  local script
+  for script in "$GCP_SH" "$AZURE_SH"; do
+    setup
+    run_script "$script" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+      LAUNCHPAD_API_KEY=lp_secretkey123 LAUNCHPAD_RESOURCE_GROUP=launchpad-demo \
+      LAUNCHPAD_COMPUTE_TYPE="$([ "$script" = "$GCP_SH" ] && echo gke_autopilot || echo aks)"
+    assert_exit_zero "$(basename "$script") refresh: succeeds"
+    assert_not_contains "$(cat "$STATE_DIR/curl-argv.log" 2>/dev/null)" "lp_secretkey123" \
+      "$(basename "$script") refresh: API key not in curl argv"
+    assert_contains "$(cat "$STATE_DIR/curl-headers.log" 2>/dev/null)" "X-API-Key: lp_secretkey123" \
+      "$(basename "$script") refresh: API key sent as a header"
+    assert_eq "$(ls -A "$STATE_DIR/tmp")" "" "$(basename "$script") refresh: header file removed"
+    teardown
+  done
+}
+
+test_callback_url_http_only_for_exact_localhost() {
+  local script url
+  for script in "$GCP_SH" "$AZURE_SH"; do
+    for url in "http://localhost.evil.example/cb" "http://localhost@evil.example/cb" \
+               "http://127.0.0.1.evil.example/cb" "http://localhost:80@evil.example/" "http://example.com/cb"; do
+      setup
+      run_script "$script" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$url" \
+        LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_RESOURCE_GROUP=launchpad-demo LAUNCHPAD_COMPUTE_TYPE=aks
+      assert_exit_nonzero "$(basename "$script"): refuses callback $url"
+      [ -f "$STATE_DIR/curl.log" ] && fail "$(basename "$script"): nothing sent to $url" \
+        || pass "$(basename "$script"): nothing sent to $url"
+      teardown
+    done
+    setup
+    run_script "$script" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="http://localhost:8000/api/cb" \
+      LAUNCHPAD_MOCK=1 LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_PROJECT_ID=demo-proj \
+      LAUNCHPAD_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555 LAUNCHPAD_RESOURCE_GROUP=launchpad-demo
+    assert_exit_zero "$(basename "$script"): http://localhost:port still allowed"
+    teardown
+  done
+}
+
 test_gcp_fresh_run_grants_exactly_the_policy
 test_gcp_rerun_is_idempotent
 test_gcp_rerun_removes_stale_roles
@@ -336,6 +392,9 @@ test_azure_mock_dry_run_and_refresh
 test_azure_container_apps_role
 test_dashboard_shaped_commands
 test_truncated_download_runs_nothing
+test_azure_refuses_an_app_it_does_not_own
+test_refresh_api_key_never_on_the_curl_command_line
+test_callback_url_http_only_for_exact_localhost
 
 if [ "$FAILURES" -ne 0 ]; then
   echo ""

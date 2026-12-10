@@ -5,6 +5,8 @@
 #   FAKE_AZ_SUBSCRIPTION          active subscription (default 11111111-2222-3333-4444-555555555555)
 #   FAKE_AZ_PROPAGATION_FAILS=N   first N role assignment creates fail with RoleDefinitionDoesNotExist
 #   FAKE_AZ_DENY=<text>           fail calls whose args contain <text> with AuthorizationFailed
+#   FAKE_AZ_FOREIGN_APP=1         an app with the script's display name exists, owned by someone else
+#   FAKE_AZ_DUPLICATE_APP=1       two apps share the script's display name
 set -u
 S="$FAKE_AZ_STATE"
 mkdir -p "$S/creds"
@@ -13,6 +15,7 @@ args="$*"
 SUB="$(cat "$S/current-sub" 2>/dev/null || echo "${FAKE_AZ_SUBSCRIPTION:-11111111-2222-3333-4444-555555555555}")"
 APP_ID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 SP_ID="99999999-8888-7777-6666-555555555555"
+ME_ID="12121212-3434-5656-7878-909090909090"
 if [ -n "${FAKE_AZ_DENY:-}" ] && [[ "$args" == *"$FAKE_AZ_DENY"* ]]; then
   echo "(AuthorizationFailed) The client does not have authorization to perform action" >&2
   exit 1
@@ -50,8 +53,12 @@ case "$1 $2" in
     esac ;;
   "ad app")
     case "$3" in
-      list) [ -f "$S/app" ] && echo "$APP_ID" ;;
+      list)
+        if [ "${FAKE_AZ_FOREIGN_APP:-0}" = 1 ] || [ "${FAKE_AZ_DUPLICATE_APP:-0}" = 1 ]; then echo "$APP_ID"; fi
+        if [ "${FAKE_AZ_DUPLICATE_APP:-0}" = 1 ]; then echo "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee"; fi
+        if [ "${FAKE_AZ_FOREIGN_APP:-0}" != 1 ] && [ "${FAKE_AZ_DUPLICATE_APP:-0}" != 1 ] && [ -f "$S/app" ]; then echo "$APP_ID"; fi ;;
       create) touch "$S/app"; echo "$APP_ID" ;;
+      owner) [ -f "$S/app" ] && [ "${FAKE_AZ_FOREIGN_APP:-0}" != 1 ] && echo "$ME_ID" ;;
       credential)
         case "$4" in
           list) cat "$S/creds/keys" 2>/dev/null || true ;;
@@ -60,6 +67,7 @@ case "$1 $2" in
                  echo "key-$n" >> "$S/creds/keys"; echo "S3cr3t+Value/$n=" ;;
         esac ;;
     esac ;;
+  "ad signed-in-user") echo "$ME_ID" ;;
   "ad sp")
     case "$3" in
       show) [ -f "$S/sp" ] && echo "$SP_ID" || exit 1 ;;
