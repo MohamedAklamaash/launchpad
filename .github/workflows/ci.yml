@@ -36,6 +36,13 @@ jobs:
           python deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/generate.py
           --check
 
+      # GCP and Azure onboarding grants: same version+hash discipline, and the generated
+      # regions in create_gcp_service_account.sh / create_azure_service_principal.sh and docs.
+      - name: GCP and Azure policy source-of-truth check
+        run: >-
+          python deployment-services/infrastructure-service/api/cloud_providers/cloud_policy_generate.py
+          --check
+
   test-onboarding-script:
     name: Onboarding script tests (create_aws_role.sh)
     runs-on: ubuntu-latest
