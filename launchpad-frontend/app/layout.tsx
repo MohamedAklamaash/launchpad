@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   title: { default: "Launchpad", template: "%s · Launchpad" },
   description: DESCRIPTION,
   openGraph: {
-    title: "Launchpad: deploy to your own AWS account",
+    title: "Launchpad: bring your own cloud",
     description: DESCRIPTION,
     siteName: "Launchpad",
     type: "website",

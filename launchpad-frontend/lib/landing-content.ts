@@ -61,7 +61,7 @@ export type Benefit = { title: string; body: string; proof?: readonly ProofTag[]
 export const BENEFITS: readonly Benefit[] = [
   {
     title: 'Your AWS, your data',
-    body: 'Apps, databases, secrets and logs run in your account, on your AWS bill. We never host them.',
+    body: 'Apps, databases, database credentials and app logs run in your account, on your AWS bill. We never host your apps.',
   },
   {
     title: 'Git push to deploy',
