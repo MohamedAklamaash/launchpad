@@ -70,6 +70,78 @@ explainer over redacted logs. No agent-generated IaC goes into customer accounts
   billing export only (A).
 - LLM-generated Terraform run under customer credentials.
 
+## VM compute kind: interface (2026-12-10, lp-mc-refresh with lp-mc-infra)
+
+This supersedes the "EC2 as a plain VM" non-goal, for demo mode first. A VM is a plain
+Docker host: one Linux VM per infrastructure, running the Docker engine and Caddy as the
+reverse proxy.
+
+**Catalog.**
+- A new kind `vm` (`VM = "vm"` in `shared/cloud_catalog.py`), next to `containers` and
+  `kubernetes`.
+- One compute entry per provider, because compute ids are unique across providers:
+
+  | Provider | Compute id | Label |
+  |---|---|---|
+  | AWS | `ec2` | EC2 (Docker host) |
+  | GCP | `gce` | Compute Engine (Docker host) |
+  | Azure | `azure_vm` | Azure VM (Docker host) |
+
+- `ComputeType` gains these values, with a choices-only migration in both Django services.
+
+**Gate.**
+- `VM_ENABLED` (default off), shaped like `EKS_ENABLED`. `compute_enabled` is true when the
+  flag is on, or in dev/demo mode.
+- The create call refuses a disabled compute type.
+- Real provisioning stays refused until the provider's provisioner declares `vm` (lp-mc-infra).
+
+**Environment outputs.** These reuse existing columns, so there is no schema change:
+
+| Column | VM meaning |
+|---|---|
+| `vpc_id` | the network |
+| `cluster_arn` | the VM resource id: EC2 instance ARN, GCE instance self link or Azure VM id |
+| `alb_dns` | the VM's public DNS name or IP (the endpoint) |
+| `ecr_repository_url` | the provider registry |
+| ALB, target group and ECS fields | null |
+
+**Host contract (real path, lp-mc-infra):**
+- The VM pulls from the provider registry with its instance identity (instance profile,
+  attached service account or managed identity). No static credentials live on the host.
+- Apps run as `docker run -d --name <slug> --restart unless-stopped -p 127.0.0.1:<host-port>:<port>`.
+- Caddy routes `/<slug>` to the app (path routing, like the shared load balancer). Host
+  routes for custom domains come later.
+- Deploy, logs and rollback commands go through a provider `VmChannel.run(infra, script)`:
+  - AWS: SSM Run Command.
+  - Azure: Run Command.
+  - GCE: lp-mc-infra picks (guest-agent metadata script or IAP SSH).
+  - Rollback re-runs the previous image digest.
+
+**Runtimes (application-service).**
+- `api/runtimes/registry.py` selects by compute **kind** first, then provider. `vm` maps to
+  one runtime for every provider:
+  - `VmDemoRuntime` (simulated) in demo mode, built by lp-mc-refresh;
+  - `VmRuntime(channel)` for the real path, built by lp-mc-infra.
+- AWS `ecs_fargate`/`eks` stay on the existing code.
+
+**URLs:** `http://<endpoint>/<slug>` until TLS lands (package 1b).
+
+**Logs, metrics and cost:**
+
+| | Demo | Real |
+|---|---|---|
+| Logs | the existing mock path | `docker logs` over the channel |
+| Metrics | synthetic | the provider agent (deferred) |
+| Cost | the mock report | an instance-hours estimate |
+
+**Split.**
+- **lp-mc-refresh:** catalog, enum and migrations, gate, demo outputs and provision lines per
+  adapter, `VmDemoRuntime` and the simulated deploy log lines (docker pull, run, proxy
+  route), frontend registry entries and wording, `docs/DEMO.md`, tests.
+- **lp-mc-infra:** `infra/{aws,gcp,azure}` vm modules and the layout key, the real
+  provisioner, `VmChannel` plus `VmRuntime`, and the policy grants (version bump and script
+  ref, see `CLAUDE.md`).
+
 ## Context and constraints: AWS coupling inventory (all V)
 
 | Area | Provider-specific | Generic |
