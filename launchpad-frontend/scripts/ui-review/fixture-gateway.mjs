@@ -705,7 +705,23 @@ route('GET', '/api/infrastructures/capabilities', ({ res, req }) => send(res, re
 route('POST', '/api/infrastructures/script-api-key', ({ res, req }) => send(res, req, 201, { api_key: `lpk_${hex('script-key', 40)}` }));
 route('GET', '/api/infrastructures', ({ res, req }) => send(res, req, 200, visibleInfras(req)));
 route('POST', '/api/infrastructures', ({ res, req, body }) => {
-  const created = { ...findInfra(IDS.infra.pending), id: randomUUID(), name: body.name || 'new-infra', created_at: iso(Date.now()), updated_at: iso(Date.now()) };
+  const base = findInfra(IDS.infra.pending);
+  const sameCloud = INFRAS.find((i) => i.cloud_provider === body.cloud_provider);
+  const created = {
+    ...base,
+    id: randomUUID(),
+    name: body.name || 'new-infra',
+    cloud_provider: body.cloud_provider ?? base.cloud_provider,
+    provider_status: sameCloud?.provider_status ?? base.provider_status,
+    compute_type: body.compute_type ?? base.compute_type,
+    code: body.code ?? base.code,
+    region: body.region ?? base.region,
+    metadata: { ...(base.metadata ?? {}), ...(body.metadata ?? {}) },
+    max_cpu: body.max_cpu ?? base.max_cpu,
+    max_memory: body.max_memory ?? base.max_memory,
+    created_at: iso(Date.now()),
+    updated_at: iso(Date.now()),
+  };
   send(res, req, 201, { ...created, onboarding_token: `lpo_${hex(created.id, 40)}` });
 });
 route('GET', '/api/infrastructures/:id', ({ res, req, p }) => {
