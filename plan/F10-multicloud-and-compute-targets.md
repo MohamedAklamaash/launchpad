@@ -257,6 +257,54 @@ Total: roughly 65–80 WD, plus real-account validation. Every package ships wit
 
 Package 11 runs continuously. Packages 10 and 12 are opportunistic.
 
+## VM compute kind (Docker host): interface between lp-mc-infra and lp-mc-refresh
+
+Owner request 2026-12-10: a plain Docker host per provider, added as one more registry entry,
+mock-verified and generic. This revises the "EC2 as a plain VM" non-goal: it ships as Preview,
+flag-gated and validate-only like the other non-AWS paths. The split:
+
+| Concern | Owner |
+|---|---|
+| `shared/cloud_catalog.py` entries, `/capabilities`, demo simulation (`demo_names`, stages), dashboard | lp-mc-refresh |
+| Terraform modules, layout data, real (flag-gated) adapters, goldens, CI | lp-mc-infra |
+| policy.json grants for the new compute ids (a `version` bump + script ref) | lp-rbac, after both land |
+
+**Registry.** A new kind `vm` (`VM = "vm"` next to `KUBERNETES` and `CONTAINERS`). Compute ids stay
+globally unique, because `provider_of_compute` depends on that:
+
+| Provider | Compute id | Label | Terraform module |
+|---|---|---|---|
+| aws | `ec2` | EC2 (Docker host) | `infra/aws/modules/ec2_docker` |
+| gcp | `gce` | Compute Engine (Docker host) | `infra/gcp/modules/gce_docker` |
+| azure | `azure_vm` | Azure VM (Docker host) | `infra/azure/modules/vm_docker` |
+
+**Module contract** (the same compute vocabulary as the other modules):
+- In: `name`, `region`, `scope`, `labels`, `network_id`, `subnet_id`, `workload_identity`.
+- Out: `cluster_id` (the provider's instance id) and `endpoint` (public IP or DNS name).
+- Cloud-init installs Docker and a Caddy reverse proxy on 80/443. Caddy reads
+  `/etc/launchpad/Caddyfile`; the deploy runtime (a later package) writes routes there.
+- No inbound SSH. Operator access: AWS uses SSM Session Manager (`AmazonSSMManagedInstanceCore`);
+  GCP uses OS Login plus the serial console; Azure uses Entra ID login plus Run Command.
+
+**Environment row.** Same keys as every other compute type, so simulation and real outputs agree:
+- `vpc_id`: network id;
+- `cluster_arn`: instance id (`i-…` on AWS, `projects/<p>/zones/<z>/instances/<n>` on GCP,
+  the ARM VM id on Azure);
+- `alb_dns`: the endpoint (EC2 public DNS, GCE IP, `<name>.<region>.cloudapp.azure.com`);
+- `ecr_repository_url`: the registry.
+
+**Databases.** The adapters decide:
+- AWS keeps its ecs_fargate-only rule, so `ec2` gets no databases yet.
+- GCP and Azure allow their engines on `gce`/`azure_vm` too. The VM reaches them over the same VPC/VNet.
+
+**Rendering.** The renderer picks a layout per compute type
+(`adapter.layout_for(compute_type)`). AWS gets a layout that covers only `ec2`, with small
+neutral AWS modules for its network, identity and registry roles; ECS/EKS keep the pinned AWS
+generator. The real path for any layout compute type is gated by `REAL_PROVISIONING_PROVIDERS`.
+
+**Not in this step:** deploying apps onto the VM (runtime adapter: docker over SSM / IAP / Run
+Command), and nuke parity.
+
 ## Corrections to the draft this file came from
 
 The draft was written against `eafad7f`. Re-verified on `main` at `f4c1b7f`:
