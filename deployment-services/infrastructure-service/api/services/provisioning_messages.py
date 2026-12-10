@@ -11,6 +11,18 @@ AZURE_NO_RESOURCE_GROUP = "Azure provisioning needs the resource group the onboa
 STATE_ACCOUNT_FAILED = "The Terraform state storage account failed to provision"
 STATE_ACCOUNT_TIMEOUT = "Timed out waiting for the Terraform state storage account"
 
+CLUSTER_NOT_IN_SCOPE = "The cluster is not inside the subscription and resource group Launchpad was connected to"
+CLUSTER_CREDENTIAL_UNREADABLE = "The cluster's user credential could not be read"
+NO_CLUSTER = "This infrastructure has no Kubernetes cluster yet"
+
+
+def no_cluster_access(label):
+    return f"{label} has no Kubernetes cluster access"
+
+
+def cluster_credential_failed(status):
+    return f"Reading the cluster's user credential failed (HTTP {status})"
+
 
 def no_credential(label):
     return f"{label} has no real provisioning credential"
@@ -50,6 +62,11 @@ MARKER_PATTERNS = (
     re.escape(AZURE_NO_RESOURCE_GROUP),
     re.escape(STATE_ACCOUNT_FAILED),
     re.escape(STATE_ACCOUNT_TIMEOUT),
+    re.escape(CLUSTER_NOT_IN_SCOPE),
+    re.escape(CLUSTER_CREDENTIAL_UNREADABLE),
+    re.escape(NO_CLUSTER),
+    _LABEL + r" has no Kubernetes cluster access",
+    r"Reading the cluster's user credential failed \(HTTP \d{3}\)",
     _LABEL + r" has no (?:real provisioning credential|Terraform state backend bootstrap)",
     r"Azure sign-in for the Launchpad service principal failed \(HTTP \d{3}\)",
     r"Creating the Terraform state backend failed: [A-Za-z]+(?: [a-z]+)? \(HTTP \d{3}\)",

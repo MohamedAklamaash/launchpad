@@ -59,6 +59,10 @@ infrastructures take the simulation path. Differences from AWS, on purpose:
      azurerm backend then authenticates with Entra ID (`use_azuread_auth`), which needs
      *Storage Blob Data Contributor* on that account.
    Each is a `version` bump and a `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` bump.
+   - Inside an AKS cluster: the service principal needs an *Azure Kubernetes Service RBAC*
+     role (e.g. Cluster Admin) on the cluster for the bearer that
+     `internal/infrastructures/cluster-access/` mints (`api/cloud_providers/azure/cluster_access.py`)
+     to be authorized. That is another role assignment v1 cannot make.
 3. Unconfirmed (needs a real run): whether AKS creates its node resource group with an
    RG-scoped principal, and the Container Apps subnet size (the module uses a /23).
 4. A first `apply` per compute type with and without each database engine, then `destroy`.

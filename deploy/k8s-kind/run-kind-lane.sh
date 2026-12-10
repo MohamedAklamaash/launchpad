@@ -57,7 +57,17 @@ for version in v1 v2; do
     kind load docker-image --name "$CLUSTER" "$IMAGE:$version" >/dev/null
 done
 
+echo "==> brokered-access identity (what infrastructure-service would mint for GKE/AKS)"
+kubectl create serviceaccount launchpad-broker-lane -n default >/dev/null
+kubectl create clusterrolebinding launchpad-broker-lane --clusterrole=cluster-admin \
+    --serviceaccount=default:launchpad-broker-lane >/dev/null
+LAUNCHPAD_KIND_BEARER="$(kubectl create token launchpad-broker-lane -n default --duration=1h)"
+LAUNCHPAD_KIND_SERVER="$(kubectl config view --raw -o jsonpath='{.clusters[0].cluster.server}')"
+LAUNCHPAD_KIND_CA="$(kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
+export LAUNCHPAD_KIND_BEARER LAUNCHPAD_KIND_SERVER LAUNCHPAD_KIND_CA
+
 echo "==> kind lane"
 cd "$repo/deployment-services/application-service"
 LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_KIND_INGRESS_URL="http://127.0.0.1:$HOST_PORT" \
-    LAUNCHPAD_KIND_IMAGE="$IMAGE" "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_k8s_kind_lane.py -rA
+    LAUNCHPAD_KIND_IMAGE="$IMAGE" "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider \
+    api/tests/test_k8s_kind_lane.py api/tests/test_k8s_kind_brokered_access.py -rA

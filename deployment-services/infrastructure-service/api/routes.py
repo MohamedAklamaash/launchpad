@@ -24,7 +24,10 @@ from api.views.infrastructure import (
     infrastructure_reprovision,
     infrastructure_update,
 )
-from api.views.infrastructure_internal import infrastructure_exit_status
+from api.views.infrastructure_internal import (
+    infrastructure_cluster_access,
+    infrastructure_exit_status,
+)
 from api.views.nuke import infrastructure_nuke
 from api.views.provisioning_logs import provisioning_logs
 from api.views.script_api_key import (
@@ -45,6 +48,7 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/custom-domains/<str:domain_id>/verify/', custom_domain_verify, name='custom-domain-verify'),
     path('internal/custom-domains/disable-for-application/', custom_domain_disable_for_application, name='custom-domain-disable-for-application'),
     path('internal/infrastructures/exit-status/', infrastructure_exit_status, name='infrastructure-exit-status'),
+    path('internal/infrastructures/cluster-access/', infrastructure_cluster_access, name='infrastructure-cluster-access'),
     path('infrastructures/<str:infra_id>/', infrastructure_detail, name='infrastructure-detail'),
     path('infrastructures/<str:infra_id>/update/', infrastructure_update, name='infrastructure-update'),
     path('infrastructures/<str:infra_id>/reprovision/', infrastructure_reprovision, name='infrastructure-reprovision'),

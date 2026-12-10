@@ -116,6 +116,20 @@ class AzureAdapter(IdentityCallbackAdapter):
         except StateBackendError as e:
             raise ProvisioningUnavailable(str(e)) from None
 
+    def cluster_access(self, infra, environment) -> dict:
+        from api.cloud_providers.azure.cluster_access import (
+            ClusterAccessError,
+            cluster_access,
+        )
+
+        credentials = self.provisioning_credentials(infra)
+        try:
+            return cluster_access(
+                credentials, cluster_id=environment.cluster_arn, resource_group=self.terraform_scope(infra),
+            )
+        except ClusterAccessError as e:
+            raise ProvisioningUnavailable(str(e)) from None
+
     def _resource_group(self, infra, name):
         identity = infra.provider_identity or {}
         return identity.get("resource_group") or f"{name}-rg"
