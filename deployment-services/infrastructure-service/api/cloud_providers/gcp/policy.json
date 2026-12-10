@@ -17,6 +17,13 @@
     "iam.serviceAccountUser is bound on the launchpad-runtime service account only, never project-wide, so the deployer can run workloads as that one account and impersonate nothing else.",
     "Changing any grant requires bumping version; generate.py binds each released version to a content hash."
   ],
+  "cannot": [
+    "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
+    "Cannot act as any service account except launchpad-runtime.",
+    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
+    "Cannot change firewall rules or touch other projects.",
+    "Holds no service account key: the script creates none."
+  ],
   "service_accounts": {
     "deployer": {
       "id": "launchpad-deployer",
