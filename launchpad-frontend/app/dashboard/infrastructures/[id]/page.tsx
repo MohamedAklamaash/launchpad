@@ -4,7 +4,10 @@ import { useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { buttonVariants } from '@/components/ui/button-variants';
 import Link from 'next/link';
-import { ArrowLeft, AppWindow } from 'lucide-react';
+import { AppWindow } from 'lucide-react';
+import { Breadcrumbs } from '@/components/ui/breadcrumbs';
+import { StatusTimeline } from '@/components/ui/status-timeline';
+import { infraTimeline } from './_lib/infra-timeline';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useAuthStore } from '@/lib/store/auth';
 import { useOrgRole } from '@/lib/use-org-role';
@@ -81,11 +84,11 @@ export default function InfrastructureDetailPage() {
     />
   );
 
+  const timeline = infraTimeline(infra);
+
   return (
     <div className="reveal space-y-6">
-      <button onClick={() => router.back()} className="flex items-center gap-1.5 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground">
-        <ArrowLeft className="size-3.5" /> Back
-      </button>
+      <Breadcrumbs items={[{ label: 'Infrastructure', href: '/dashboard/infrastructures' }, { label: infra.name }]} />
 
       <InfraHeader
         infra={infra}
@@ -96,6 +99,8 @@ export default function InfrastructureDetailPage() {
         onInvite={() => setInviteOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
+
+      {timeline && <StatusTimeline steps={timeline} label="Setup progress" />}
 
       <StatusBanners
         infra={infra}

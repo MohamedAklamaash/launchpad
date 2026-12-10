@@ -6,7 +6,12 @@ import Link from 'next/link';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ArrowLeft, PackageX } from 'lucide-react';
+import { PackageX } from 'lucide-react';
+import { Breadcrumbs } from '@/components/ui/breadcrumbs';
+import { StatusTimeline } from '@/components/ui/status-timeline';
+import { ProviderMark } from '@/components/provider-mark';
+import { providerOf } from '@/lib/cloud-providers';
+import { deployTimeline } from './_lib/deploy-timeline';
 import { Application } from '@/types/application';
 import { Infrastructure } from '@/types/infrastructure';
 import { applicationApi } from '@/lib/api/applications';
@@ -23,7 +28,7 @@ import { BuildLogs } from '@/components/build-logs';
 import { CustomDomainsPanel } from '@/components/custom-domains-panel';
 import { ActionBar } from './_components/action-bar';
 import { AppHeader } from './_components/app-header';
-import { ErrorBanner, ExitedBanner, InFlightBanner, SleepingBanner } from './_components/app-banners';
+import { ErrorBanner, ExitedBanner, SleepingBanner } from './_components/app-banners';
 import { DeleteDialog } from './_components/delete-dialog';
 import { EnvVarsPanel } from './_components/env-vars-panel';
 import { RepoResourcesPanels } from './_components/repo-resources-panels';
@@ -184,9 +189,15 @@ export default function ApplicationDetailPage() {
 
   return (
     <div className="reveal space-y-6">
-      <button onClick={() => router.back()} className="flex items-center gap-1.5 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground">
-        <ArrowLeft className="size-3.5" /> Back
-      </button>
+      <Breadcrumbs
+        items={[
+          { label: 'Applications', href: '/dashboard/applications' },
+          ...(infra
+            ? [{ label: <><ProviderMark provider={providerOf(infra)} size={12} />{infra.name}</>, href: `/dashboard/infrastructures/${infra.id}` }]
+            : []),
+          { label: app.name },
+        ]}
+      />
 
 
       <AppHeader app={app} displayStatus={displayStatus} canEdit={canEdit} onEdit={() => setEditOpen(true)} />
@@ -196,7 +207,9 @@ export default function ApplicationDetailPage() {
       {app.host_url && <UrlRow label="Host URL" url={app.host_url} placeholder={placeholderUrls} />}
       {app.deployment_url && <UrlRow label={app.host_url ? 'Path URL' : 'Live URL'} url={app.deployment_url} placeholder={placeholderUrls} />}
 
-      {POLLING_STATUSES.includes(app.status) && !app.is_sleeping && <InFlightBanner status={app.status} />}
+      {POLLING_STATUSES.includes(app.status) && !app.is_sleeping && (
+        <StatusTimeline steps={deployTimeline(app.status) ?? []} label="Deploy progress" />
+      )}
 
       {canSeeLogs && IN_PROGRESS_BUILD_STATUSES.includes(app.status) && (
         <BuildLogs appId={id} />
