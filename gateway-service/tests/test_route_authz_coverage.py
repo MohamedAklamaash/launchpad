@@ -83,6 +83,8 @@ DJANGO = {
             "internal", f"{INFRA_TESTS}/test_infrastructure_exit_status_internal.py::test_returns_404_for_unknown_infrastructure"),
         "api/v1/internal/infrastructures/cluster-access/": r(
             "internal", f"{INFRA_TESTS}/test_cluster_access.py::test_endpoint_needs_the_internal_token"),
+        "api/v1/internal/infrastructures/runtime-operation/": r(
+            "internal", f"{INFRA_TESTS}/test_runtime_operations.py::test_endpoint_needs_the_internal_token"),
         "api/v1/infrastructures/<str:infra_id>/": r(
             "authz", infra("test_view_detail_allowed_for_every_role"), infra("test_delete_infrastructure_matrix")),
         "api/v1/infrastructures/<str:infra_id>/update/": r("authz", infra("test_update_config_is_owner_only")),

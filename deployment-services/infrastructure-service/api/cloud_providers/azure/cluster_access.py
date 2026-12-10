@@ -16,9 +16,14 @@ from api.services import provisioning_messages as msg
 
 AKS_SERVER_APP_SCOPE = "6dae42f8-4368-4678-94ff-3960e28e3630/.default"
 CLUSTER_API_VERSION = "2024-05-01"
-_CLUSTER_ID = re.compile(
-    r"/subscriptions/(?P<subscription>[0-9a-f-]{36})/resourceGroups/(?P<resource_group>[-\w.()]{1,90})"
-    r"/providers/Microsoft\.ContainerService/managedClusters/(?P<name>[a-zA-Z0-9][-_a-zA-Z0-9]{0,62})"
+AUDIENCE_SCOPES = {
+    "arm": "https://management.azure.com/.default",
+    "loganalytics": "https://api.loganalytics.io/.default",
+    "aks": AKS_SERVER_APP_SCOPE,
+}
+_RESOURCE_ID = (
+    r"/subscriptions/(?P<subscription>[0-9a-f-]{{36}})/resourceGroups/(?P<resource_group>[-\w.()]{{1,90}})"
+    r"/providers/{kind}/(?P<name>[a-zA-Z0-9][-_a-zA-Z0-9]{{0,62}})"
 )
 
 
@@ -43,11 +48,24 @@ def _token(session, credentials, scope):
     return body["access_token"], int(body.get("expires_in", 3600))
 
 
-def parse_cluster_id(cluster_id, *, subscription_id, resource_group):
-    match = _CLUSTER_ID.fullmatch(str(cluster_id or ""))
+def parse_resource_id(resource_id, kind, *, subscription_id, resource_group):
+    pattern = _RESOURCE_ID.format(kind=re.escape(kind))
+    match = re.fullmatch(pattern, str(resource_id or ""))
     if not match or match["subscription"] != subscription_id or match["resource_group"] != resource_group:
         raise ClusterAccessError(msg.CLUSTER_NOT_IN_SCOPE)
     return match
+
+
+def parse_cluster_id(cluster_id, *, subscription_id, resource_group):
+    return parse_resource_id(cluster_id, "Microsoft.ContainerService/managedClusters",
+                             subscription_id=subscription_id, resource_group=resource_group)
+
+
+def token_for_audience(credentials, audience, *, session=None) -> str:
+    if audience not in AUDIENCE_SCOPES:
+        raise ClusterAccessError(f"unknown token audience {audience!r}")
+    token, _ = _token(session or requests, credentials, AUDIENCE_SCOPES[audience])
+    return token
 
 
 def _server_and_ca(kubeconfig_b64):

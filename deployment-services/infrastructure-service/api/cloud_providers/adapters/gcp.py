@@ -56,6 +56,25 @@ class GcpAdapter(IdentityCallbackAdapter):
 
         raise ProvisioningUnavailable(GCP_NO_CREDENTIAL)
 
+    def runtime_context(self, infra, environment) -> dict:
+        from api.cloud_providers.gcp.policy_data import service_account_ids
+        from api.cloud_providers.terraform_layout import resource_name
+
+        project, region = self.terraform_scope(infra), infra.region
+        return {
+            "project": project,
+            "region": region,
+            "runtime_sa": f"{service_account_ids()['runtime']}@{project}.iam.gserviceaccount.com",
+            "network": environment.vpc_id,
+            "subnetwork": f"projects/{project}/regions/{region}/subnetworks/{resource_name(infra.id)}-workloads",
+            "run_base": "https://run.googleapis.com",
+            "logging_base": "https://logging.googleapis.com",
+            "monitoring_base": "https://monitoring.googleapis.com",
+        }
+
+    def runtime_token(self, infra, audience) -> str:
+        return self.provisioning_credentials(infra)
+
     def cluster_access(self, infra, environment) -> dict:
         return self.provisioning_credentials(infra)
 

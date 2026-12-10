@@ -235,3 +235,27 @@ def _poll(operation, step, ctx, token_for, session, sleep, clock):
         if clock() >= deadline:
             raise RuntimeOperationError(f"{operation} did not finish in {poll['timeout_seconds']}s")
         sleep(poll["interval_seconds"])
+
+
+def operation_names(provider_id) -> list[str]:
+    return sorted(load_operations(provider_id))
+
+
+def execute(adapter, infra, environment, operation, params, *, session=None, sleep=time.sleep, clock=time.monotonic):
+    import requests
+
+    operations = load_operations(adapter.provider_id)
+    if operation not in operations:
+        raise RuntimeOperationError(f"{adapter.label} has no runtime operation {operation!r}")
+    spec = operations[operation]
+    clean = validate_params(spec["params"], params if isinstance(params, dict) else {})
+    ctx = operation_context(adapter.provider_id, adapter.runtime_context(infra, environment), clean)
+    tokens = {}
+
+    def token_for(audience):
+        if audience not in tokens:
+            tokens[audience] = adapter.runtime_token(infra, audience)
+        return tokens[audience]
+
+    return run_operation(operation, spec["steps"], ctx, token_for=token_for, session=session or requests.Session(),
+                         sleep=sleep, clock=clock)

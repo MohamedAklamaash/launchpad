@@ -23,6 +23,13 @@ def no_cluster_access(label):
 def cluster_credential_failed(status):
     return f"Reading the cluster's user credential failed (HTTP {status})"
 
+NO_REGISTRY = "This infrastructure has no container registry yet"
+NO_ENVIRONMENT = "This infrastructure has no active environment yet"
+
+
+def no_runtime(label):
+    return f"{label} has no serverless runtime for this infrastructure"
+
 
 def no_credential(label):
     return f"{label} has no real provisioning credential"
@@ -65,6 +72,9 @@ MARKER_PATTERNS = (
     re.escape(CLUSTER_NOT_IN_SCOPE),
     re.escape(CLUSTER_CREDENTIAL_UNREADABLE),
     re.escape(NO_CLUSTER),
+    re.escape(NO_REGISTRY),
+    re.escape(NO_ENVIRONMENT),
+    _LABEL + r" has no serverless runtime for this infrastructure",
     _LABEL + r" has no Kubernetes cluster access",
     r"Reading the cluster's user credential failed \(HTTP \d{3}\)",
     _LABEL + r" has no (?:real provisioning credential|Terraform state backend bootstrap)",

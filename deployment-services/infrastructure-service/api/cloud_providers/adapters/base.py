@@ -146,6 +146,16 @@ class CloudProviderAdapter:
 
         raise ProvisioningUnavailable(msg.no_cluster_access(self.label))
 
+    def runtime_context(self, infra, environment) -> dict:
+        from api.services import provisioning_messages as msg
+
+        raise ProvisioningUnavailable(msg.no_runtime(self.label))
+
+    def runtime_token(self, infra, audience) -> str:
+        from api.services import provisioning_messages as msg
+
+        raise ProvisioningUnavailable(msg.no_runtime(self.label))
+
     def terraform_scope(self, infra) -> str:
         raise NotImplementedError
 
