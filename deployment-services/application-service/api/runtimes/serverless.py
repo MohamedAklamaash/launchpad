@@ -1,0 +1,118 @@
+"""Real serverless-container runtime (Cloud Run, Container Apps), one class for every provider.
+
+Every provider call is an allowlisted operation run by infrastructure-service's broker
+(api/runtimes/broker.py); this side never holds a cloud credential and never builds a provider
+request. URLs, service references and revisions come from the provider's response, never
+fabricated. Preview, mock-verified, and selected only when the provider is listed in
+REAL_PROVISIONING_PROVIDERS (api/runtimes/registry.py).
+"""
+import logging
+
+from django.conf import settings
+from django.db import transaction
+from shared.errors.deploy_errors import sanitize_deploy_error
+
+from api.common.naming import app_slug
+from api.models.environment import Environment
+from api.runtimes import broker
+
+logger = logging.getLogger(__name__)
+
+REQUIRED_ENVIRONMENT_FIELDS = ("cluster_arn", "ecr_repository_url")
+CPU_CHOICES = (0.25, 0.5, 1, 2, 4)
+
+
+class RuntimeImageUnavailable(Exception):
+    pass
+
+
+def image_ref(registry_url: str, application, tag: str) -> str:
+    registry = registry_url.rstrip("/")
+    if "/" in registry:
+        return f"{registry}:{tag}"
+    return f"{registry}/{app_slug(application.name)}:{tag}"
+
+
+def _cpu(value) -> str:
+    cpu = min(CPU_CHOICES, key=lambda choice: abs(choice - float(value or 0.25)))
+    return f"{cpu:g}"
+
+
+class ServerlessRuntime:
+    def __init__(self, label):
+        self.label = label
+
+    def _environment(self, application):
+        environment = Environment.objects.filter(infrastructure=application.infrastructure, status="ACTIVE").first()
+        if environment is None:
+            raise ValueError("Infrastructure environment is not ACTIVE")
+        missing = [f for f in REQUIRED_ENVIRONMENT_FIELDS if not getattr(environment, f)]
+        if missing:
+            raise ValueError(f"Environment is missing required fields: {', '.join(missing)}")
+        return environment
+
+    def build_image(self, service, application, environment) -> tuple:
+        raise RuntimeImageUnavailable(
+            f"Building images into {self.label} registries is not available yet: the platform builder has no "
+            f"{self.label} push credential (F10, registry push credential)."
+        )
+
+    def _deploy_params(self, application, image, *, cpu, memory, port) -> dict:
+        envs = application.envs if isinstance(application.envs, dict) else {}
+        return {
+            "service": app_slug(application.name),
+            "image": image,
+            "port": int(port),
+            "cpu": _cpu(cpu),
+            "memory_mib": max(128, int(round(float(memory) * 1024))),
+            "max_instances": int(getattr(settings, "SERVERLESS_MAX_INSTANCES", 3)),
+            "env": {str(k): str(v) for k, v in envs.items()},
+            "secret_env": {},
+        }
+
+    def _apply(self, application, image, *, cpu, memory, port) -> dict:
+        application.status = "DEPLOYING"
+        application.save(update_fields=["status"])
+        return broker.run_operation(
+            application.infrastructure_id, "deploy",
+            self._deploy_params(application, image, cpu=cpu, memory=memory, port=port),
+        )
+
+    def _activate(self, application, result) -> str:
+        url, service_ref = result.get("url"), result.get("service_ref")
+        if not url:
+            raise ValueError(f"{self.label} reported no URL for {application.name}")
+        application.deployment_url = url
+        application.service_arn = service_ref
+        application.status = "ACTIVE"
+        application.error_message = None
+        application.save(update_fields=["deployment_url", "service_arn", "status", "error_message"])
+        return url
+
+    def deploy(self, service, application) -> str:
+        record = {"image_tag": None, "resolved_sha": None, "image_digest": None, "build_id": None, "build_task_id": None}
+        try:
+            environment = self._environment(application)
+            image, record = self.build_image(service, application, environment)
+            result = self._apply(application, image, cpu=application.alloted_cpu,
+                                 memory=application.alloted_memory, port=application.port)
+            with transaction.atomic():
+                url = self._activate(application, result)
+                service._record_deployment(application, status="SUCCEEDED", triggered_by="DEPLOY", **record)
+            logger.info(f"{self.label} application {application.name} deployed at {url}")
+            return url
+        except Exception as e:
+            application.status = "FAILED"
+            application.error_message = sanitize_deploy_error(e)
+            application.save(update_fields=["status", "error_message"])
+            if record.get("build_id"):
+                service._record_deployment(application, status="FAILED", triggered_by="DEPLOY", **record)
+            raise
+
+    def rollback(self, service, application, target) -> str:
+        environment = self._environment(application)
+        image = image_ref(environment.ecr_repository_url, application, target.image_tag)
+        result = self._apply(application, image, cpu=target.cpu, memory=target.memory, port=target.port)
+        application.alloted_cpu, application.alloted_memory, application.port = target.cpu, target.memory, target.port
+        application.save(update_fields=["alloted_cpu", "alloted_memory", "port"])
+        return self._activate(application, result)
