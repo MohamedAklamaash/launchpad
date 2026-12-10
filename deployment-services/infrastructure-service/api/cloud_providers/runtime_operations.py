@@ -1,0 +1,222 @@
+"""Allowlisted serverless-container runtime operations, rendered from per-provider template data.
+
+application-service asks for an operation by name (deploy, wait, rollback, sleep, wake, logs,
+metrics, domain); infrastructure-service renders the provider's request(s) from
+`<provider>/runtime_operations.json`, executes them with the provider credential it alone
+holds, and returns only the normalized fields the template names. The templates are the
+allowlist: no other call can be made, and app-service never sees a cloud credential.
+
+Template language (data, not code):
+- a string that is exactly "{key}" becomes the context value with its type (int, list, dict);
+- any other string is str.format'ed from the context;
+- {"$each": key, "as": template} maps over a dict context value ({key}/{value} per item);
+- {"$concat": [a, b, ...]} joins rendered lists.
+Values can never carry template sequences, and every parameter is validated against PARAMS.
+"""
+import json
+import re
+import time
+from pathlib import Path
+
+PROVIDERS_DIR = Path(__file__).resolve().parent
+
+_HOST = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+"
+PARAMS = {
+    "service": re.compile(r"[a-z]([a-z0-9-]{0,47}[a-z0-9])?"),
+    "image": re.compile(_HOST + r"(:\d+)?(/[a-z0-9._-]+)+(:[A-Za-z0-9._-]{1,128}|@sha256:[0-9a-f]{64})"),
+    "port": (1, 65535),
+    "cpu": re.compile(r"(0\.25|0\.5|1|2|4)"),
+    "memory_mib": (128, 16384),
+    "max_instances": (1, 100),
+    "env": "env",
+    "secret_env": "secret_env",
+    "revision": re.compile(r"[a-zA-Z0-9][a-zA-Z0-9/._-]{0,250}"),
+    "domain": re.compile(_HOST),
+    "lines": (1, 1000),
+    "since": re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"),
+    "until": re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"),
+}
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+_SECRET_REF = re.compile(r"[A-Za-z0-9/:._-]{1,512}")
+_TEMPLATE_SEQUENCE = re.compile(r"\$\{|%\{|\{\{")
+_PLACEHOLDER = re.compile(r"\{(\w+)\}")
+_UNSAFE_IN_URL = re.compile(r"[\s?#]|\.\.")
+
+
+class RuntimeOperationError(Exception):
+    pass
+
+
+def load_operations(provider_id) -> dict:
+    path = PROVIDERS_DIR / provider_id / "runtime_operations.json"
+    if not path.is_file():
+        return {}
+    return {k: v for k, v in json.loads(path.read_text()).items() if not k.startswith("_")}
+
+
+def _check_value(name, value):
+    if isinstance(value, str) and _TEMPLATE_SEQUENCE.search(value):
+        raise RuntimeOperationError(f"parameter {name} carries a template sequence")
+
+
+def validate_params(required, params) -> dict:
+    clean = {}
+    for name in required:
+        if name not in params:
+            raise RuntimeOperationError(f"missing parameter {name}")
+        value, rule = params[name], PARAMS[name]
+        if rule == "env":
+            if not isinstance(value, dict) or not all(
+                isinstance(k, str) and _ENV_NAME.fullmatch(k) and isinstance(v, str) and len(v) <= 32768
+                for k, v in value.items()
+            ):
+                raise RuntimeOperationError("invalid env")
+        elif rule == "secret_env":
+            if not isinstance(value, dict) or not all(
+                isinstance(k, str) and _ENV_NAME.fullmatch(k) and isinstance(v, str) and _SECRET_REF.fullmatch(v)
+                for k, v in value.items()
+            ):
+                raise RuntimeOperationError("invalid secret_env")
+        elif isinstance(rule, tuple):
+            if not isinstance(value, int) or isinstance(value, bool) or not rule[0] <= value <= rule[1]:
+                raise RuntimeOperationError(f"invalid {name}")
+        elif not isinstance(value, str) or not rule.fullmatch(value):
+            raise RuntimeOperationError(f"invalid {name}")
+        if isinstance(value, dict):
+            for k, v in value.items():
+                _check_value(f"{name}.{k}", v)
+        _check_value(name, value)
+        clean[name] = value
+    return clean
+
+
+def render(node, ctx):
+    if isinstance(node, str):
+        whole = _PLACEHOLDER.fullmatch(node)
+        if whole:
+            return ctx[whole.group(1)]
+        return node.format(**ctx)
+    if isinstance(node, list):
+        return [render(item, ctx) for item in node]
+    if isinstance(node, dict):
+        if "$each" in node:
+            source = ctx[node["$each"]]
+            return [render(node["as"], {**ctx, "key": k, "value": v}) for k, v in source.items()]
+        if "$concat" in node:
+            return [item for part in node["$concat"] for item in render(part, ctx)]
+        return {k: render(v, ctx) for k, v in node.items()}
+    return node
+
+
+def _render_url(template, ctx):
+    for key in _PLACEHOLDER.findall(template):
+        value = str(ctx[key])
+        if _UNSAFE_IN_URL.search(value) and not key.endswith("_base"):
+            raise RuntimeOperationError(f"{key} is not safe in a URL")
+    return template.format(**ctx)
+
+
+def render_request(step, ctx) -> dict:
+    request = {
+        "method": step["method"],
+        "url": _render_url(step["url"], ctx),
+        "audience": step["audience"],
+    }
+    if "query" in step:
+        request["query"] = {k: str(render(v, ctx)) for k, v in step["query"].items()}
+    if "body" in step:
+        request["body"] = render(step["body"], ctx)
+    return request
+
+
+def _dig(data, path):
+    for part in path.split(".") if path else []:
+        if isinstance(data, list):
+            data = data[int(part)] if part.isdigit() and int(part) < len(data) else None
+        elif isinstance(data, dict):
+            data = data.get(part)
+        else:
+            return None
+        if data is None:
+            return None
+    return data
+
+
+def normalize(spec, response) -> dict:
+    out = {}
+    for key, rule in spec.items():
+        if isinstance(rule, str):
+            out[key] = _dig(response, rule)
+            continue
+        value = _dig(response, rule["path"])
+        if "fields" in rule:
+            out[key] = [
+                {field: _dig(item, str(where)) for field, where in rule["fields"].items()}
+                for item in (value or [])
+            ]
+        elif value is not None and "format" in rule:
+            out[key] = rule["format"].format(value)
+        else:
+            out[key] = value
+    return out
+
+
+def _response_view(response):
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    return {"body": body if isinstance(body, dict) else {}, "headers": dict(response.headers or {})}
+
+
+def _error_code(view):
+    error = view["body"].get("error")
+    if isinstance(error, dict):
+        code = error.get("code") or error.get("status")
+        if isinstance(code, str | int) and re.fullmatch(r"[A-Za-z0-9_.]{1,64}", str(code)):
+            return str(code)
+    return "error"
+
+
+def run_operation(operation, steps, ctx, *, token_for, session, sleep=time.sleep, clock=time.monotonic) -> dict:
+    result = {}
+    for index, step in enumerate(steps):
+        step_ctx = {**ctx, **{k: v for k, v in result.items() if v is not None}}
+        if "poll" in step:
+            result.update(_poll(operation, step, step_ctx, token_for, session, sleep, clock))
+            continue
+        view = _send(operation, index, render_request(step, step_ctx), token_for, session, step.get("ok", [200, 201, 202]))
+        result.update(normalize(step.get("normalize", {}), view))
+    return {key: value for key, value in result.items() if key in _public_keys(steps)}
+
+
+def _public_keys(steps):
+    return {key for step in steps for key in step.get("normalize", {}) if not key.startswith("_")}
+
+
+def _send(operation, index, request, token_for, session, ok):
+    response = session.request(
+        request["method"], request["url"], params=request.get("query"), json=request.get("body"),
+        headers={"Authorization": f"Bearer {token_for(request['audience'])}"}, timeout=30,
+    )
+    view = _response_view(response)
+    if response.status_code not in ok:
+        raise RuntimeOperationError(
+            f"{operation} step {index + 1} failed: {_error_code(view)} (HTTP {response.status_code})"
+        )
+    return view
+
+
+def _poll(operation, step, ctx, token_for, session, sleep, clock):
+    poll = step["poll"]
+    deadline = clock() + poll["timeout_seconds"]
+    while True:
+        view = _send(operation, 0, render_request(step, ctx), token_for, session, step.get("ok", [200]))
+        state = _dig(view, poll["path"])
+        if state in poll.get("fail", []):
+            raise RuntimeOperationError(f"{operation} ended in state {state}")
+        if state in poll["done"]:
+            return normalize(step.get("normalize", {}), view)
+        if clock() >= deadline:
+            raise RuntimeOperationError(f"{operation} did not finish in {poll['timeout_seconds']}s")
+        sleep(poll["interval_seconds"])
