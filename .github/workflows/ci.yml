@@ -417,13 +417,17 @@ jobs:
       - name: Terraform fmt
         run: |
           terraform fmt -check -recursive deployment-services/infrastructure-service/infra/aws
+          terraform fmt -check -recursive deployment-services/infrastructure-service/infra/gcp
+          terraform fmt -check -recursive deployment-services/infrastructure-service/infra/azure
           terraform fmt -check -recursive infra/platform-dns
           terraform fmt -check -recursive infra/platform-builder
           terraform fmt -check -recursive infra/platform-templates
 
       - name: Terraform validate (modules)
         run: |
-          for module in deployment-services/infrastructure-service/infra/aws/modules/*/; do
+          # GCP and Azure (Preview) cannot be applied from CI or anywhere else yet: no
+          # account. validate is the only gate they have; see infra/gcp/README.md and infra/azure/README.md.
+          for module in deployment-services/infrastructure-service/infra/{aws,gcp,azure}/modules/*/; do
             echo "::group::${module}"
             terraform -chdir="${module}" init -backend=false -input=false
             terraform -chdir="${module}" validate
