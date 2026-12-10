@@ -351,9 +351,11 @@ encryption shipped.
   them; set up `PROMETHEUS_MULTIPROC_DIR` before relying on them.
 - RabbitMQ permissions are per queue and exchange, not per routing key: a compromised service
   could still publish a forged event onto a shared exchange.
-- A lost or malformed org removal event is dropped without a dead-letter queue (tracked from
-  the RBAC audit). Removal revokes the member's refresh tokens in auth-service, so the
-  access-token lifetime (`JWT_EXPIRES_IN=15m`) bounds the exposure.
+- An org event that a consumer cannot apply (malformed, unknown routing key, an organization
+  that never materialized, a non-transient database error) is moved to that consumer's
+  dead-letter queue, `<service>.org-events.dlq`, instead of being dropped. Inspect it with
+  `docker compose exec <service> python manage.py inspect_dlq --org-events` (application-,
+  infrastructure- and payment-service), then `--replay` once the cause is fixed or `--purge`.
 - Redis and Postgres/MySQL/Mongo credentials are per service, but all containers share the
   `internal` network.
 - No log shipping: `docker compose logs`, with rotation on disk (set per service in the compose file).

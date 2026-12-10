@@ -4,6 +4,8 @@ from collections.abc import Callable
 
 import pika
 
+from shared.resilience.dead_letter import declare_dead_letter_queue
+
 logger = logging.getLogger("resilience")
 
 
@@ -16,6 +18,7 @@ class ResilientPikaConsumer:
         routing_key: str,
         name: str = "consumer",
         prefetch_count: int = 1,
+        dead_letter_queue: bool = False,
     ):
         self.url = url
         self.exchange = exchange
@@ -23,6 +26,7 @@ class ResilientPikaConsumer:
         self.routing_key = routing_key
         self.name = name
         self.prefetch_count = prefetch_count
+        self.dead_letter_queue = dead_letter_queue
         self.connection: pika.BlockingConnection | None = None
         self.channel = None
         self._should_stop = False
@@ -68,8 +72,11 @@ class ResilientPikaConsumer:
             routing_key=self.routing_key,
         )
 
+        if self.dead_letter_queue:
+            declare_dead_letter_queue(self.channel, self.queue)
+
         self.channel.basic_qos(prefetch_count=self.prefetch_count)
-        
+
         self.channel.basic_consume(
             queue=self.queue,
             on_message_callback=callback,

@@ -2,12 +2,7 @@ from api.models.membership import Membership
 from api.models.organization import Organization
 from django.utils import timezone
 from shared.enums.org_role import OrgRole
-
-
-class PendingOrganization(Exception):
-    def __init__(self, organization_id):
-        self.organization_id = organization_id
-        super().__init__(f"organization not yet materialized: {organization_id}")
+from shared.messaging.org_events import PendingOrganization
 
 
 class OrganizationRepository:
