@@ -16,6 +16,7 @@
     "format": "prettier --check \"src/**/*.ts\"",
     "backfill:accounts": "tsx src/scripts/backfill-accounts.ts",
     "backfill:personal-orgs": "tsx src/scripts/backfill-personal-orgs.ts",
+    "backfill:github-tokens": "tsx src/scripts/backfill-github-tokens.ts",
     "reset:inviter-passwords": "tsx src/scripts/reset-inviter-passwords.ts"
   },
   "keywords": [],

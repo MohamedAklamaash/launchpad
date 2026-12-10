@@ -27,7 +27,7 @@ const STORED = [
   ['App configuration', 'Repository, branch, Dockerfile path, build context, CPU and memory.'],
   ['Member names and emails', 'For sign-in, organizations and invitations.'],
   ['Environment variables', 'Encrypted at rest with Fernet in Launchpad’s database.'],
-  ['Your GitHub token', 'From GitHub sign-in, with repo scope. Stored unencrypted in Launchpad’s database today. This is a known gap.'],
+  ['Your GitHub token', 'From GitHub sign-in, with repo scope. Encrypted at rest with AES-256-GCM in Launchpad’s database and decrypted only to fetch your repository.'],
   ['Deploy history and build logs', 'So you can roll back and read past builds.'],
 ];
 

@@ -4,6 +4,7 @@ import { logger } from '@/utils/logger';
 import { createServer } from 'node:http';
 import { closeDatabase, connectToDatabase } from '@/db/sequalize';
 import { initModels } from '@/db';
+import { githubTokenKeys } from '@/utils/github-token-crypto';
 import { closePublisher, InitPublisher } from '@/messaging/producer/user-created.message';
 import { startInfraConsumer, stopInfraConsumer } from '@/messaging/consumer/infra-created.consumer';
 import {
@@ -16,6 +17,9 @@ import {
 } from '@/service/organizations/org-event-outbox.service';
 
 const main = async () => {
+    // Fail closed before serving: a missing or malformed key must stop the boot, not the
+    // first GitHub login.
+    githubTokenKeys();
     await connectToDatabase();
     await initModels();
     await InitPublisher();

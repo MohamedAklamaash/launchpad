@@ -71,7 +71,7 @@ class AuthEventConsumer:
         if not user_id or not email:
             log.warning(
                 "auth event missing required fields — discarding",
-                extra={"correlation_id": correlation_id, "payload": payload},
+                extra={"correlation_id": correlation_id, "payload_keys": sorted(payload)},
             )
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
             return

@@ -70,10 +70,12 @@ Generate secrets, never reuse one across purposes:
 openssl rand -hex 32                                   # JWT_SECRET, INTERNAL_API_TOKEN, cursor secret
 openssl rand -base64 24 | tr -d '/+=\n'                # database / redis / rabbitmq passwords
 python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'   # APP_ENVS_ENCRYPTION_KEYS
+openssl rand -base64 32                                # GITHUB_TOKEN_ENCRYPTION_KEYS (same value in auth.env and application.env)
 ```
 
 Copy these into your password manager **the same day**: `APP_ENVS_ENCRYPTION_KEYS` (losing
-it makes every stored app env var unreadable), `JWT_SECRET`, `INTERNAL_API_TOKEN`, all data
+it makes every stored app env var unreadable), `GITHUB_TOKEN_ENCRYPTION_KEYS` (losing it makes
+stored GitHub tokens unreadable until each user signs in again), `JWT_SECRET`, `INTERNAL_API_TOKEN`, all data
 passwords, the platform keys, the DNS writer keys.
 
 `/opt/launchpad/backup.conf`: `BACKUP_AGE_RECIPIENT=<age public key>` and, optionally,
@@ -176,6 +178,13 @@ provenance of every image before it runs.
 Edit the value in `env/data.env` and the dependent service env, run `check-env.sh`, redeploy:
 `deploy.sh` re-applies Postgres, Redis and RabbitMQ credentials every run. MySQL's
 user is created on first init only; rotate it with `ALTER USER`. The Mongo user is re-applied every deploy.
+
+`GITHUB_TOKEN_ENCRYPTION_KEYS` (GitHub OAuth tokens, AES-256-GCM): prepend a new key
+(`openssl rand -base64 32`) in **both** `auth.env` and `application.env`, keeping the old one after
+it; redeploy; run `docker compose exec auth-service node dist/scripts/backfill-github-tokens.js`
+(reseals every row under the new key and republishes it to the mirrors; idempotent); then drop
+the old key and redeploy. The same command is the one-time backfill for rows written before
+encryption shipped.
 
 ## 8. Known gaps, accepted for v1
 

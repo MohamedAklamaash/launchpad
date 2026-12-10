@@ -57,6 +57,10 @@ const envSchema = z.object({
     GITHUB_TOKEN: z.string(),
     GITHUB_CLIENT_ID: z.string(),
     GITHUB_CLIENT_SECRET: z.string(),
+    // Comma list of base64 32-byte AES keys sealing users.metadata.github.token; the
+    // first encrypts, all decrypt. Required outside NODE_ENV development/test (parsed and
+    // enforced by utils/github-token-crypto.ts at boot). Same value as application-service.
+    GITHUB_TOKEN_ENCRYPTION_KEYS: z.string().optional(),
     // Optional: when unset, derived from GATEWAY_URL below. Override only for non-standard local setups.
     GITHUB_REDIRECT_URI: z.string().optional(),
 

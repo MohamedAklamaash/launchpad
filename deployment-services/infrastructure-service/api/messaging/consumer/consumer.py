@@ -60,7 +60,7 @@ class AuthEventConsumer:
         if not user_id or not email:
             logger.warning(
                 "AuthEventConsumer: received event with missing user_id/email — discarding",
-                extra={"payload": payload},
+                extra={"payload_keys": sorted(payload)},
             )
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
             return

@@ -42,7 +42,7 @@ const authHandler: MessageHandler = async (msg, channel) => {
 
         if (!event.payload.id || !event.payload.email) {
             logger.error(
-                { correlationId, payload: event.payload },
+                { correlationId, payload_keys: Object.keys(event.payload ?? {}).sort() },
                 'Auth event missing critical data (id or email)',
             );
             channel.nack(msg, false, false);

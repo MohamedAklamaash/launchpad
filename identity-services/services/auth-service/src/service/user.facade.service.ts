@@ -19,6 +19,8 @@ import { HttpError } from '@launchpad/common';
 import { logger } from '@/utils/logger';
 import { normalizeEmail } from '@/utils/account-id';
 import { toPublicMetadata } from '@/utils/public-metadata';
+import { githubTokenKeys, sealGithubToken } from '@/utils/github-token-crypto';
+import { resealUserGithubTokenQuietly } from '@/service/github-token-backfill.service';
 import {
     ensurePersonalOrganization,
     type PersonalOrgOwner,
@@ -51,6 +53,9 @@ export class UserFacadeService extends BaseService {
         if (!user) {
             throw new Error('User not found');
         }
+        // Lazy reseal: a legacy plaintext token (or one under an older key) is sealed on
+        // the next authenticated read, so rows the one-off backfill missed still converge.
+        await resealUserGithubTokenQuietly(user);
 
         return {
             id: user.id,
@@ -175,7 +180,8 @@ export class UserFacadeService extends BaseService {
 
             const githubMetadata = {
                 id: githubData.github_id,
-                token: githubData.token,
+                // Sealed before it reaches the row or the auth.user.registered event.
+                token: sealGithubToken(githubData.token, githubTokenKeys()),
                 profile_url: githubData.avatar_url,
                 email: githubData.email,
                 username: githubData.username,

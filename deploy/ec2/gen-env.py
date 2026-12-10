@@ -3,6 +3,7 @@
 
 Every secret that must be shared or must match between files is generated once and reused:
   - JWT_SECRET and INTERNAL_API_TOKEN are identical in every service that needs them
+  - GITHUB_TOKEN_ENCRYPTION_KEYS is one random AES-256 key, identical in auth.env and application.env
   - each service's database / RabbitMQ / Redis / Mongo password in its connection URL equals the
     one in data.env that the init scripts create the account with
 
@@ -31,6 +32,8 @@ HEX32 = {"JWT_SECRET", "INTERNAL_API_TOKEN", "JWT_REFRESH_SECRET", "RUNTIME_LOGS
 LONG = {"DJANGO_SECRET"}
 FERNET = {"APP_ENVS_ENCRYPTION_KEYS"}
 SHARED = {"JWT_SECRET", "INTERNAL_API_TOKEN"}
+# One AES-256 key written identically to auth.env and application.env.
+AES_SHARED = {"GITHUB_TOKEN_ENCRYPTION_KEYS"}
 
 DUMMY_AWS_ARN = "arn:aws:iam::123456789012:user/launchpad-platform"
 
@@ -75,6 +78,7 @@ def main() -> int:
             data_keys[k] = pw()
     shared = {k: secrets.token_hex(32) for k in SHARED}
     fixed = {k: secrets.token_hex(32) for k in HEX32 - SHARED}
+    aes = {k: base64.b64encode(os.urandom(32)).decode() for k in AES_SHARED}
     todo: list[tuple[str, str]] = []
 
     marker = re.compile(r"CHANGE_ME_([A-Za-z0-9_]+)")
@@ -88,6 +92,8 @@ def main() -> int:
             return shared[key]
         if key in fixed:
             return fixed[key]
+        if key in aes:
+            return aes[key]
         if key in LONG:
             return secrets.token_urlsafe(48)
         if key in FERNET:
