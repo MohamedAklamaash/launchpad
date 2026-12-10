@@ -15,6 +15,10 @@ import {
     startOutboxDispatcher,
     stopOutboxDispatcher,
 } from '@/service/organizations/org-event-outbox.service';
+import {
+    startOrgReconciler,
+    stopOrgReconciler,
+} from '@/service/organizations/org-reconcile.service';
 
 const main = async () => {
     githubTokenKeys();
@@ -22,7 +26,10 @@ const main = async () => {
     await initModels();
     await InitPublisher();
     await InitOrgEventsPublisher();
-    if (env.ORGS_ENABLED) startOutboxDispatcher();
+    if (env.ORGS_ENABLED) {
+        startOutboxDispatcher();
+        startOrgReconciler();
+    }
     await startInfraConsumer();
 
     const app = createApp();
@@ -30,6 +37,7 @@ const main = async () => {
 
     const shutdown = () => {
         stopOutboxDispatcher();
+        stopOrgReconciler();
         Promise.all([
             closeDatabase(),
             closePublisher(),
