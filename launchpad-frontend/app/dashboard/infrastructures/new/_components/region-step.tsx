@@ -18,6 +18,7 @@ export function RegionStep({ dropdown, selectedRegion, selectedRegionLabel, set 
         <button
           id="infra-region"
           type="button"
+          aria-haspopup="listbox"
           aria-expanded={dropdownOpen}
           onClick={() => { setDropdownOpen((o) => !o); setRegionSearch(''); }}
           className="flex h-8 w-full items-center justify-between rounded-md border border-input px-2.5 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
@@ -39,15 +40,16 @@ export function RegionStep({ dropdown, selectedRegion, selectedRegionLabel, set 
                 className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
               />
             </div>
-            <ul className="max-h-52 overflow-y-auto p-1">
-              {filteredRegions.length === 0 ? (
-                <li className="px-3 py-2 text-xs text-muted-foreground">No regions found</li>
-              ) : (
-                filteredRegions.map((r) => (
-                  <li key={r.value}>
+            {filteredRegions.length === 0 ? (
+              <p className="px-4 py-3 text-xs text-muted-foreground">No regions found</p>
+            ) : (
+              <ul role="listbox" aria-label="Regions" className="max-h-52 overflow-y-auto p-1">
+                {filteredRegions.map((r) => (
+                  <li key={r.value} role="presentation">
                     <button
                       type="button"
-                      aria-current={selectedRegion === r.value ? 'true' : undefined}
+                      role="option"
+                      aria-selected={selectedRegion === r.value}
                       onClick={() => { set('region', r.value); setDropdownOpen(false); }}
                       className={cn(
                         'flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
@@ -58,9 +60,9 @@ export function RegionStep({ dropdown, selectedRegion, selectedRegionLabel, set 
                       <span className="font-mono text-xs text-muted-foreground">{r.value}</span>
                     </button>
                   </li>
-                ))
-              )}
-            </ul>
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </div>

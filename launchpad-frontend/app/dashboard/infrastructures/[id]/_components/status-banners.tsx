@@ -3,9 +3,11 @@ import { Terminal, CloudCog, ShieldCheck } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
 import { adapterFor } from '@/lib/providers';
-import { provisionMinutes } from '@/lib/cloud-providers';
+import { computeEndpoint, provisionMinutes } from '@/lib/cloud-providers';
 import { Banner, Dot } from './banner';
 import type { PolicyState } from '../_lib/policy-state';
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 type StatusBannersProps = {
   infra: Infrastructure;
@@ -38,7 +40,8 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
       )}
       {infra.is_mock && (
         <Banner>
-          This is a mock infrastructure for development. No real cloud resources exist, and the endpoint link goes nowhere.
+          This is a simulated infrastructure. No real cloud resources exist, and its {lowerFirst(computeEndpoint(infra.compute_type).label)} and
+          app URLs are placeholders.
         </Banner>
       )}
 
