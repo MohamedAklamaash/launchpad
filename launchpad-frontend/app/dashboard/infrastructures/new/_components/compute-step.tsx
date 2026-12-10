@@ -1,18 +1,21 @@
 import { Input } from '@/components/ui/input';
+import { COMPUTE_META, type ProviderCompute } from '@/lib/cloud-providers';
 import { cn } from '@/lib/utils';
-import { ComputeType } from '@/types/infrastructure';
-import { COMPUTE_OPTIONS } from '../_lib/constants';
+import type { ComputeType } from '@/types/infrastructure';
 import { Field } from './field';
 
 type ComputeStepProps = {
   computeType: ComputeType;
+  options: ProviderCompute[];
   maxCpu: number;
   maxMemory: number;
-  enabledComputeTypes: ComputeType[];
   set: (k: string, v: string | number) => void;
 };
 
-export function ComputeStep({ computeType, maxCpu, maxMemory, enabledComputeTypes, set }: ComputeStepProps) {
+const KIND_LABEL = { containers: 'Containers', kubernetes: 'Kubernetes' } as const;
+
+export function ComputeStep({ computeType, options, maxCpu, maxMemory, set }: ComputeStepProps) {
+  const ordered = [...options].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'containers' ? -1 : 1));
   return (
     <div className="space-y-4">
       <div role="group" aria-labelledby="compute-label" className="space-y-1.5">
@@ -21,26 +24,25 @@ export function ComputeStep({ computeType, maxCpu, maxMemory, enabledComputeType
           <span className="text-xs text-muted-foreground">Can’t be changed later</span>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          {COMPUTE_OPTIONS.map((o) => {
-            const available = enabledComputeTypes.includes(o.value);
-            const selected = computeType === o.value;
+          {ordered.map((o) => {
+            const selected = computeType === o.id;
             return (
               <button
-                key={o.value}
+                key={o.id}
                 type="button"
-                disabled={!available}
+                disabled={!o.enabled}
                 aria-pressed={selected}
-                title={available ? undefined : `${o.label} is not enabled on this deployment`}
-                onClick={() => set('compute_type', o.value)}
+                onClick={() => set('compute_type', o.id)}
                 className={cn(
                   'rounded-md border px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60',
                   selected ? 'border-brand bg-brand-soft' : 'border-border hover:bg-muted/50',
-                  !available && 'cursor-not-allowed opacity-50 hover:bg-transparent',
+                  !o.enabled && 'cursor-not-allowed opacity-50 hover:bg-transparent',
                 )}
               >
+                <p className="text-xs text-muted-foreground">{KIND_LABEL[o.kind]}</p>
                 <p className={cn('text-sm font-medium', selected ? 'text-brand' : 'text-foreground')}>{o.label}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {available ? o.blurb : 'Not enabled on this deployment'}
+                  {o.enabled ? COMPUTE_META[o.id].blurb : 'Not enabled on this deployment'}
                 </p>
               </button>
             );

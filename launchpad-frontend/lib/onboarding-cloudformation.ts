@@ -1,4 +1,4 @@
-import { ComputeType } from "@/types/infrastructure";
+import { AwsComputeType } from "@/types/infrastructure";
 
 export const CFN_STACK_REGION = "us-east-1";
 
@@ -11,7 +11,7 @@ export function isCfnOnboardingEnabled(): boolean {
 const EXTERNAL_IDS_QUICK_CREATE_CAP = 20;
 const QUICK_CREATE_URL_LENGTH_CAP = 1800;
 
-const TEMPLATE_FILENAME: Record<ComputeType, string> = {
+const TEMPLATE_FILENAME: Record<AwsComputeType, string> = {
   ecs_fargate: "launchpad-deployment-role.ecs-fargate.template.json",
   eks: "launchpad-deployment-role.eks.template.json",
 };
@@ -76,14 +76,14 @@ export function getCfnOnboardingMisconfiguration(): string | null {
   return null;
 }
 
-export function resolveCfnTemplateUrl(computeType: ComputeType): string | null {
+export function resolveCfnTemplateUrl(computeType: AwsComputeType): string | null {
   const baseUrl = getBaseUrl();
   const ref = process.env.NEXT_PUBLIC_LAUNCHPAD_CFN_TEMPLATE_REF?.trim();
   if (!baseUrl || !ref) return null;
   return `${baseUrl}/${ref}/${TEMPLATE_FILENAME[computeType]}`;
 }
 
-export function widestComputeType(computeTypes: Iterable<ComputeType>): ComputeType {
+export function widestComputeType(computeTypes: Iterable<AwsComputeType>): AwsComputeType {
   for (const c of computeTypes) {
     if (c === "eks") return "eks";
   }
@@ -91,7 +91,7 @@ export function widestComputeType(computeTypes: Iterable<ComputeType>): ComputeT
 }
 
 export interface QuickCreateParams {
-  computeType: ComputeType;
+  computeType: AwsComputeType;
   externalIds: string[];
   platformAccountId: string;
   platformUser: string;

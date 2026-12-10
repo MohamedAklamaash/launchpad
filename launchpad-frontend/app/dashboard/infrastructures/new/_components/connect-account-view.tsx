@@ -7,6 +7,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { LaunchSequence } from '@/components/launch';
 import { InfrastructureCreateResponse } from '@/types/infrastructure';
+import { PROVIDER_META, providerOf } from '@/lib/cloud-providers';
 import { resolveOnboardingScript, getOnboardingMisconfiguration, buildBootstrapEnvExports } from '@/lib/onboarding-scripts';
 import {
   isCfnOnboardingEnabled,
@@ -24,6 +25,8 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
   const router = useRouter();
   const { copiedKey, copy } = useCopy();
   const connected = useConnectedPoll(createdInfra.id);
+  const provider = providerOf(createdInfra);
+  const meta = PROVIDER_META[provider];
 
   const bootstrapEnv = buildBootstrapEnvExports(
     createdInfra,
@@ -35,13 +38,13 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
   let bootstrapScript: ReturnType<typeof resolveOnboardingScript> | null = null;
   if (!onboardingMisconfig) {
     try {
-      bootstrapScript = resolveOnboardingScript('bootstrap', bootstrapEnv);
+      bootstrapScript = resolveOnboardingScript('bootstrap', bootstrapEnv, provider);
     } catch {
       bootstrapScript = null;
     }
   }
 
-  const cfnUiEnabled = isCfnOnboardingEnabled() && !createdInfra.is_mock;
+  const cfnUiEnabled = provider === 'aws' && isCfnOnboardingEnabled() && !createdInfra.is_mock;
 
   const {
     siblingsLoading,
@@ -73,22 +76,36 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
       <LaunchSequence current="connect" />
 
       <PageHeader
-        title="Connect your AWS account"
+        title={`Connect your ${meta.accountNoun}`}
         description={
           cfnUiEnabled ? (
             <>Finish onboarding account <span className="font-mono text-foreground">{createdInfra.code}</span> with the shell script or a CloudFormation stack. Provisioning starts on its own once either one finishes.</>
           ) : (
-            <>Run this command in a shell with AWS credentials for account <span className="font-mono text-foreground">{createdInfra.code}</span>. Provisioning starts on its own once the script finishes.</>
+            <>Run this command in {meta.credentialsHint} <span className="font-mono text-foreground">{createdInfra.code}</span>. {meta.cloudShell} already has the tools it needs. Provisioning starts on its own once the script finishes.</>
           )
         }
       />
 
+      {!connected && (
+        <div role="status" className="flex items-center gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
+          <span className="relative flex size-2.5 shrink-0" aria-hidden="true">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand/60 motion-reduce:hidden" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-brand" />
+          </span>
+          <p className="text-sm text-muted-foreground">
+            Waiting for the script to connect <span className="font-mono text-foreground">{createdInfra.code}</span>. This page updates on its own.
+          </p>
+        </div>
+      )}
+
       {connected && (
-        <div className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/10 p-4">
+        <div role="status" className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/10 p-4">
           <Check className="mt-0.5 size-4 shrink-0 text-success" />
           <div className="flex-1 space-y-1">
-            <p className="text-sm font-medium text-foreground">AWS account connected</p>
-            <p className="text-xs text-muted-foreground">Provisioning has started. It takes about 5-10 minutes on Fargate and 15-20 on EKS.</p>
+            <p className="text-sm font-medium text-foreground">{meta.accountNoun[0].toUpperCase() + meta.accountNoun.slice(1)} connected</p>
+            <p className="text-xs text-muted-foreground">
+              {provider === 'aws' ? 'Provisioning has started. It takes about 5-10 minutes on Fargate and 15-20 on EKS.' : 'Provisioning has started. The infrastructure page shows live progress.'}
+            </p>
           </div>
           <Button size="sm" onClick={() => router.push(`/dashboard/infrastructures/${createdInfra.id}`)}>View infrastructure</Button>
         </div>

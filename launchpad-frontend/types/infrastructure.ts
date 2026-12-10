@@ -1,6 +1,21 @@
 export type InfrastructureStatus = 'PENDING' | 'PROVISIONING' | 'ACTIVE' | 'UPDATING' | 'ERROR' | 'DESTROYING' | 'DESTROYED';
 
-export type ComputeType = 'ecs_fargate' | 'eks';
+export type CloudProvider = 'aws' | 'gcp' | 'azure';
+
+export type AwsComputeType = 'ecs_fargate' | 'eks';
+
+export type ComputeType = AwsComputeType | 'gke_autopilot' | 'cloud_run' | 'aks' | 'container_apps';
+
+export type ComputeKind = 'containers' | 'kubernetes';
+
+export type ProviderIdentity = {
+  account_id?: string;
+  project_id?: string;
+  service_account_email?: string;
+  tenant_id?: string;
+  subscription_id?: string;
+  client_id?: string;
+};
 
 export interface InvitedUserSummary {
   id: string;
@@ -12,7 +27,10 @@ export interface InvitedUserSummary {
 export interface Infrastructure {
   id: string;
   name: string;
-  cloud_provider: 'AWS';
+  cloud_provider: string;
+  region?: string | null;
+  provider_identity?: ProviderIdentity | null;
+  provider_status?: 'ga' | 'preview';
   max_cpu: number;
   max_memory: number;
   code: string;
@@ -54,7 +72,8 @@ export interface Environment {
 
 export interface InfrastructureCreate {
   name: string;
-  cloud_provider: 'aws';
+  cloud_provider: CloudProvider;
+  region?: string;
   max_cpu: number;
   max_memory: number;
   code: string;

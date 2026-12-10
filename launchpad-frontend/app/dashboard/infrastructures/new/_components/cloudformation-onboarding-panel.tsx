@@ -1,6 +1,6 @@
 import { ShieldAlert, CloudCog, ExternalLink, Loader2, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ComputeType, InfrastructureCreateResponse } from '@/types/infrastructure';
+import { AwsComputeType, InfrastructureCreateResponse } from '@/types/infrastructure';
 import {
   buildStackInfoUrl,
   resolveCfnTemplateUrl,
@@ -19,7 +19,7 @@ export function CloudFormationOnboardingPanel({
   onRetry: () => void;
   misconfig: string | null;
   quickCreate: QuickCreateLink | null;
-  recommendedComputeType: ComputeType;
+  recommendedComputeType: AwsComputeType;
   mergedExternalIds: string[];
   cfnStackName: string | null;
   copiedKey: string | null;

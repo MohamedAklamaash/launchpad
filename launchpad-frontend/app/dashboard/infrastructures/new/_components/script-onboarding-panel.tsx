@@ -2,6 +2,7 @@ import { ShieldAlert, Terminal, Copy, Check } from 'lucide-react';
 import { InfrastructureCreateResponse } from '@/types/infrastructure';
 import { ScriptSourceLinks } from '@/components/script-source-links';
 import { resolveOnboardingScript } from '@/lib/onboarding-scripts';
+import { PROVIDER_META, providerOf } from '@/lib/cloud-providers';
 
 export function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, bootstrapScript, copiedKey, copy }: {
   createdInfra: InfrastructureCreateResponse;
@@ -10,6 +11,7 @@ export function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, boots
   copiedKey: string | null;
   copy: (text: string, key: string) => void;
 }) {
+  const meta = PROVIDER_META[providerOf(createdInfra)];
   return (
     <>
       <div className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4">
@@ -20,7 +22,7 @@ export function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, boots
             Valid for 24 hours, single-use, and used up once setup succeeds. If you leave this page or it expires, open the
             infrastructure page and click Show setup command for a fresh token. On a laptop, start the command with a space
             or run <code className="font-mono">history -d</code> afterwards so the token stays out of your shell history;
-            CloudShell sessions are ephemeral.
+            {meta.cloudShell} sessions are ephemeral.
           </p>
         </div>
       </div>
@@ -32,11 +34,11 @@ export function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, boots
             <p className="text-sm font-medium text-foreground">Onboarding is misconfigured</p>
             <p className="text-xs text-muted-foreground">{onboardingMisconfig}</p>
             <p className="text-xs text-muted-foreground">
-              Your onboarding token and AWS account ID are still valid. Use them with a copy of the bootstrap script you fetch yourself.
+              Your onboarding token and {meta.idLabel} are still valid. Use them with a copy of the bootstrap script you fetch yourself.
             </p>
             <div className="mt-2 space-y-1.5">
               {[
-                { k: 'Account ID', v: createdInfra.code, copyable: false, key: '' },
+                { k: meta.idLabel, v: createdInfra.code, copyable: false, key: '' },
                 { k: 'Infra ID', v: createdInfra.id, copyable: false, key: '' },
                 { k: 'Onboarding token', v: createdInfra.onboarding_token, copyable: true, key: 'token' },
               ].map((row) => (
