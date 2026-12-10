@@ -1,0 +1,24 @@
+# Optional overlay: COMPOSE_FILE=docker-compose.prod.yml:prometheus/docker-compose.prometheus.yml
+# Needs METRICS_TOKEN in env/application.env and env/infrastructure.env, and the same value
+# in prometheus/metrics-token (mode 640, git-ignored). Publishes no port: reach the UI with
+#   docker compose exec prometheus wget -qO- 'http://localhost:9090/api/v1/query?query=up'
+# or an SSH tunnel to the container address.
+services:
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/metrics-token:/etc/prometheus/metrics-token:ro
+      - prometheus_data:/prometheus
+    networks: [internal]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+volumes:
+  prometheus_data:

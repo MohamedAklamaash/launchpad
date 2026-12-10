@@ -30,6 +30,7 @@ from api.views.infrastructure_internal import (
     infrastructure_runtime_operation,
 )
 from api.views.nuke import infrastructure_nuke
+from api.views.ops_metrics import ops_metrics_view
 from api.views.provisioning_logs import provisioning_logs
 from api.views.script_api_key import (
     infrastructure_policy_refresh_callback,
@@ -65,6 +66,7 @@ urlpatterns = [
     path('infrastructures/onboarding/callback/', infrastructure_onboarding_callback, name='infrastructure-onboarding-callback'),
     path('infrastructures/<str:infra_id>/users/<str:user_id>/', infrastructure_remove_user, name='infrastructure-remove-user'),
     path('healthz/', health, name='health'),
+    path('metrics/', ops_metrics_view, name='ops-metrics'),
     path('liveness/', liveness, name='liveness'),
     path('readiness/', readiness, name='readiness'),
     path('aws/regions/', list_aws_regions, name='aws-regions'),

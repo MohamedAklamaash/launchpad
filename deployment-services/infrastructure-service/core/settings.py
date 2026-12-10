@@ -209,6 +209,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 INTERNAL_AUTH_EXEMPT_PATHS = [
     "/health",
+    "/api/v1/metrics/",
     "/api/v1/healthz",
     "/api/v1/liveness",
     "/api/v1/readiness",

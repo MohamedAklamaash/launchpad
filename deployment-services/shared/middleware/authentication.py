@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 EXCLUDED_PREFIXES = ["/admin", "/static/", "/favicon.ico", "/health", "/api/v1/healthz", "/api/v1/liveness", "/api/v1/readiness", "/api/v1/docs", "/api/v1/schema", "/api/v1/webhooks/"]
 
 EXEMPT_EXACT_PATHS = [
+    "/api/v1/metrics/",
     "/api/v1/infrastructures/onboarding/callback/", "/api/v1/infrastructures/policy-refresh/callback/",
     "/api/v1/payments/webhook/", "/api/v1/payments/success/", "/api/v1/payments/cancel/",
     "/api/v1/internal/custom-domains/attach/", "/api/v1/internal/custom-domains/detach/",

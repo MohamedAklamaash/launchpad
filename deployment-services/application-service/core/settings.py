@@ -95,6 +95,7 @@ INTERNAL_AUTH_TOKEN=app_config.internal_api_token
 
 INTERNAL_AUTH_EXEMPT_PATHS = [
     "/health",
+    "/api/v1/metrics/",
     "/api/v1/healthz",
     "/api/v1/liveness",
     "/api/v1/readiness",

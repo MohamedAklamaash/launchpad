@@ -1,0 +1,24 @@
+# Scrapes Launchpad's operational gauges (launchpad_*) from application-service and
+# infrastructure-service. They are computed from Postgres, Redis and RabbitMQ on each scrape,
+# so every gunicorn worker returns the same numbers. Started by docker-compose.prometheus.yml
+# on the compose `internal` network; nothing here is published. RUNBOOK §8 has the steps.
+global:
+  scrape_interval: 60s
+  scrape_timeout: 15s
+
+scrape_configs:
+  - job_name: launchpad-application
+    metrics_path: /api/v1/metrics/
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/metrics-token
+    static_configs:
+      - targets: ["application-service:8002"]
+
+  - job_name: launchpad-infrastructure
+    metrics_path: /api/v1/metrics/
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/metrics-token
+    static_configs:
+      - targets: ["infrastructure-service:8003"]
