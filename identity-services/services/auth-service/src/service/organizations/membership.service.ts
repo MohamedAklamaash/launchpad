@@ -16,12 +16,6 @@ import { reportOwnerRoleAttempt } from './owner-attempt-signal';
 import { revokePendingInvitations } from './pending-invitation-revocation';
 import { enqueueMembershipChanged, enqueueMembershipRemoved } from './org-event-outbox.service';
 
-// Security review H3(b): RefreshToken.user_id is the legacy credential id (User.id or
-// InvitedUser.id), never an Account id — Membership only ever knows the account_id, so
-// revocation has to map backwards through both credential tables to find every refresh
-// token this account could use. Best effort within the caller's own transaction: if this
-// account is linked to no credential row yet (shouldn't happen for a real Membership, but
-// not impossible), this is a no-op rather than a failure that would roll back the caller.
 export const revokeRefreshTokens = async (
     accountId: string,
     transaction: Transaction,
@@ -48,9 +42,6 @@ export const revokeRefreshTokens = async (
     return credentials;
 };
 
-// A removed member must not be able to walk back in with an invitation issued before the
-// removal, so every pending invitation to one of their addresses dies with it. Each one
-// gets its own invitation.revoked audit row, the same as a manual revoke.
 const revokeAccessForRemovedAccount = async (
     organizationId: string,
     accountId: string,
@@ -77,14 +68,6 @@ export interface AddMemberInput {
     actorAccountId: string | null;
 }
 
-// Adds a non-owner member. Ownership is only ever set by createOrganization or
-// ownership-transfer.service.ts — never through this generic path, which is
-// the service-level half of the owner invariant (the partial unique index is the DB half).
-//
-// A removed account re-added to the same org revives its tombstoned row (bumping its
-// existing version) rather than creating a second one — the unique (organization_id,
-// account_id) index already means there is at most one row per pair regardless of
-// removed_at, so "re-add" and "revive" are the same operation.
 export const addMemberInTransaction = async (
     input: AddMemberInput,
     transaction: Transaction,
@@ -198,8 +181,6 @@ export const changeMemberRole = async (input: ChangeMemberRoleInput): Promise<Me
                 transaction,
             );
         }
-        // removed_at: null — a tombstoned row is not a current member; re-adding it is
-        // addMember's revive path, not a role change on something that no longer applies.
         const existing = await Membership.findOne({
             where: {
                 organization_id: input.organizationId,
@@ -256,11 +237,6 @@ export interface RemoveMemberInput {
     lockActorAsManager?: boolean;
 }
 
-// Tombstones (never hard-deletes) the row — see bumpMembershipVersionForRemoval. A hard
-// delete would leave no row to reject a stale org.membership.changed redelivered after
-// this removal, which could otherwise hand a removed member their role back (the
-// resurrection race this ticket closes). Re-adding the same account later is addMember's
-// revive path on this same row, never a second row.
 export const removeMember = async (input: RemoveMemberInput): Promise<void> => {
     assertOrgsEnabled();
 
@@ -284,10 +260,6 @@ export const removeMember = async (input: RemoveMemberInput): Promise<void> => {
         });
         if (!existing) throw new HttpError(404, 'Membership not found');
         if (existing.role === ORG_ROLE.OWNER) {
-            // Last-owner lockout, the removal-side counterpart to the partial unique
-            // index: that index stops a SECOND owner row from ever existing; this stops
-            // the ONLY owner from ever being removed. The owner leaves the role only
-            // through the reauth-gated ownership transfer.
             throw new HttpError(409, 'Cannot remove the organization owner');
         }
         assertOwnerForAdminChange(
@@ -305,10 +277,6 @@ export const removeMember = async (input: RemoveMemberInput): Promise<void> => {
             old_role: role,
             new_role: null,
         });
-        // Security review H3(b): forces a re-login rather than relying on cache
-        // eviction / the refresh-token re-validation in InvitedUserAuthService.refresh
-        // alone — the highest-consequence transition (actual removal) doesn't wait for
-        // the removed member's next refresh to notice.
         await revokeAccessForRemovedAccount(
             organization_id,
             account_id,

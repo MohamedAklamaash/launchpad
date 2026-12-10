@@ -10,11 +10,6 @@ import { backfillGithubTokens } from '@/service/github-token-backfill.service';
 import { githubTokenKeys } from '@/utils/github-token-crypto';
 import { logger } from '@/utils/logger';
 
-// One-off, idempotent: seals every legacy plaintext users.metadata.github.token (and moves
-// rows sealed under an older key onto the first GITHUB_TOKEN_ENCRYPTION_KEYS entry), then
-// re-emits auth.user.registered per GitHub user so every mirror replaces its plaintext
-// copy. Production image: `node dist/scripts/backfill-github-tokens.js`
-// (`--no-republish` reseals auth-service rows only).
 const main = async () => {
     const keys = githubTokenKeys();
     await sequelize.authenticate();

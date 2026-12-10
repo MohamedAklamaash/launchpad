@@ -16,8 +16,6 @@ const githubOf = (user: User): Github | null => {
     return github && typeof github === 'object' ? github : null;
 };
 
-// Seals users.metadata.github.token under the primary key when it is legacy plaintext or
-// sealed under an older key. Returns true when the row was rewritten. Never logs the value.
 export const resealUserGithubToken = async (
     user: User,
     keys: GithubTokenKey[] = githubTokenKeys(),
@@ -32,14 +30,12 @@ export const resealUserGithubToken = async (
         user.changed('metadata', true);
         await user.save({ fields: ['metadata'] });
     } catch (error) {
-        // Leave the in-memory row as it was so a failed write never half-applies.
         user.metadata = previous;
         throw error;
     }
     return true;
 };
 
-// Lazy path for request handlers: a failure must never break the read that triggered it.
 export const resealUserGithubTokenQuietly = async (user: User): Promise<void> => {
     try {
         await resealUserGithubToken(user);
@@ -77,13 +73,10 @@ export interface GithubTokenBackfillResult {
 export interface GithubTokenBackfillOptions {
     keys?: GithubTokenKey[];
     batchSize?: number;
-    // Re-emits auth.user.registered for every GitHub user so each mirror (user-service,
-    // application-, infrastructure- and payment-service) overwrites its plaintext copy.
     republish?: (payload: AuthUserRegisteredPayload) => void;
     flush?: () => Promise<void>;
 }
 
-// Idempotent: a second run reseals nothing and only republishes. Keyset-paginated by id.
 export const backfillGithubTokens = async (
     options: GithubTokenBackfillOptions = {},
 ): Promise<GithubTokenBackfillResult> => {

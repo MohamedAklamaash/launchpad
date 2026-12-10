@@ -1,13 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
-// At-rest encryption for the GitHub OAuth token in users.metadata.github.token.
-// Wire format, shared byte for byte with deployment-services/shared/crypto/github_token.py:
-//   enc:v1:<kid>:<base64url(nonce[12] | ciphertext | tag[16])>
-// AES-256-GCM, random 96-bit nonce, fixed AAD. kid is the first 8 hex chars of
-// sha256(key), so rotation needs no extra config: GITHUB_TOKEN_ENCRYPTION_KEYS is a
-// comma list, the first key encrypts and every key decrypts. A value without the
-// `enc:` prefix is a legacy plaintext row and is read as-is until resealed.
-
 export const SEALED_PREFIX = 'enc:v1:';
 const AAD = Buffer.from('launchpad:github-token:v1', 'utf8');
 const NONCE_BYTES = 12;
@@ -25,9 +17,6 @@ const keyId = (key: Buffer): string => createHash('sha256').update(key).digest('
 
 const toKey = (key: Buffer): GithubTokenKey => ({ id: keyId(key), key });
 
-// Derived from a public constant so no key-shaped literal is committed. Anyone can
-// recompute it, which is why it is used only for NODE_ENV development/test and refused
-// everywhere else.
 export const DEV_FALLBACK_KEY = createHash('sha256')
     .update('launchpad-dev-only-github-token-key')
     .digest();
@@ -91,7 +80,6 @@ export const sealGithubToken = (
 
 export interface OpenedGithubToken {
     token: string;
-    // True for a legacy plaintext value or one sealed under a non-primary key.
     needsReseal: boolean;
 }
 
@@ -128,8 +116,6 @@ export const openGithubToken = (value: string, keys: GithubTokenKey[]): OpenedGi
 
 let activeKeys: GithubTokenKey[] | undefined;
 
-// Process-wide keys, parsed once from the environment. Called at boot (index.ts) so a
-// missing or malformed key fails startup instead of the first GitHub login.
 export const githubTokenKeys = (): GithubTokenKey[] => {
     activeKeys ??= parseGithubTokenKeys(
         process.env.GITHUB_TOKEN_ENCRYPTION_KEYS,
@@ -140,9 +126,6 @@ export const githubTokenKeys = (): GithubTokenKey[] => {
 
 type GithubMetadata = { token?: unknown } & Record<string, unknown>;
 
-// Returns metadata.github with `token` sealed under the primary key. A value already
-// sealed under the primary key is kept; legacy plaintext or an older key is resealed.
-// `changed` tells the caller whether the row needs a write.
 export const sealGithubMetadata = <T extends GithubMetadata>(
     github: T,
     keys: GithubTokenKey[] = githubTokenKeys(),

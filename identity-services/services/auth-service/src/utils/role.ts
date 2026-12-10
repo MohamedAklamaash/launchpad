@@ -23,9 +23,6 @@ export interface RemovalAuthorization {
     error?: { status: number; message: string };
 }
 
-// A caller may remove a member only from infras the caller owns. An empty request means
-// "every org I own that this member belongs to" — never all of the member's orgs, which
-// would strip access to infras the caller does not control (and could delete their account).
 export const authorizeMemberRemoval = (
     ownedInfras: string[],
     targetRoles: Record<string, string>,

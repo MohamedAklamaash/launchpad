@@ -53,8 +53,6 @@ export class UserFacadeService extends BaseService {
         if (!user) {
             throw new Error('User not found');
         }
-        // Lazy reseal: a legacy plaintext token (or one under an older key) is sealed on
-        // the next authenticated read, so rows the one-off backfill missed still converge.
         await resealUserGithubTokenQuietly(user);
 
         return {
@@ -118,10 +116,6 @@ export class UserFacadeService extends BaseService {
         return { token, username, github_id: githubIdStr, avatar_url, email: resolvedEmail };
     }
 
-    // Only a row with no GitHub id on record (created before the id was stored) may be
-    // claimed by email. A row that already belongs to a different GitHub id is never
-    // handed to a new GitHub account that happens to hold the same verified email now;
-    // users.email is unique, so that case cannot get its own row and is refused.
     private async bindLegacyUserByEmail(
         githubData: GithubUserUpsertInput,
         email: string,
@@ -151,10 +145,6 @@ export class UserFacadeService extends BaseService {
         );
     }
 
-    // Runs after the signup/login transaction commits so the org is never created for an
-    // Account link that later rolled back. The owner comes only from the server-side
-    // users row and its linked Account, never from the GitHub payload or request. A
-    // failure must not block sign-in; the next login or the backfill retries.
     private async ensureOrgForLogin(owner: PersonalOrgOwner): Promise<void> {
         if (!env.ORGS_ENABLED) return;
         try {
@@ -180,7 +170,6 @@ export class UserFacadeService extends BaseService {
 
             const githubMetadata = {
                 id: githubData.github_id,
-                // Sealed before it reaches the row or the auth.user.registered event.
                 token: sealGithubToken(githubData.token, githubTokenKeys()),
                 profile_url: githubData.avatar_url,
                 email: githubData.email,
@@ -193,7 +182,6 @@ export class UserFacadeService extends BaseService {
                     github: githubMetadata,
                 };
                 user.profile_url = githubData.avatar_url;
-                // Backfill real email if stored email is the github.com placeholder
                 if (githubData.email && user.email.endsWith('@github.com')) {
                     user.email = githubData.email;
                 }
@@ -205,7 +193,7 @@ export class UserFacadeService extends BaseService {
                         profile_url: githubData.avatar_url,
                         email:
                             githubData.email ?? `${githubData.github_id}@users.noreply.github.com`,
-                        role: USER_ROLE.SUPER_ADMIN, // GitHub users are SUPER_ADMIN
+                        role: USER_ROLE.SUPER_ADMIN,
                         infra_id: [],
                         metadata: {
                             github: githubMetadata,
@@ -227,13 +215,6 @@ export class UserFacadeService extends BaseService {
                 invited_by: user.id,
             });
 
-            // Security review follow-up ("organic GitHub signups after the backfill
-            // have no Account-linking hook"): GitHub OAuth is itself the proof of
-            // email ownership, so every User row is verified by construction — link it
-            // to its deterministic Account the first time we see it with no link yet,
-            // on signup AND on every subsequent login, rather than only during a batch
-            // backfill run. Same collision guard as the OTP verify hook: never merges
-            // into an Account a different credential row already holds.
             const accountId =
                 user.account_id ??
                 (await linkAccountForVerifiedIdentity({

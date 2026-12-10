@@ -9,11 +9,6 @@ export interface InvitationAttributes {
     email: string;
     role: OrgRole;
     invited_by_account_id: string;
-    // SHA-256 hex digest of the plaintext token, never the plaintext itself — direct copy
-    // of Infrastructure.issue_onboarding_token's pattern (CLAUDE.md: "Onboarding token").
-    // The plaintext is random (crypto.randomBytes), returned exactly once by
-    // issueInvitation, and never derived from any id: an account id is a uuid5 of a
-    // normalized email, so it (or any other id) must never double as a bearer credential.
     token_hash: string;
     expires_at: Date;
     accepted_at: Date | null;

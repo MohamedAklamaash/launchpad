@@ -14,7 +14,6 @@ router.get('/readiness', async (_req: Request, res: Response) => {
     const checks: Record<string, { status: 'ok' | 'error'; detail?: string }> = {};
     let healthy = true;
 
-    // Check PostgreSQL
     try {
         await sequelize.authenticate();
         checks.database = { status: 'ok' };
@@ -24,14 +23,12 @@ router.get('/readiness', async (_req: Request, res: Response) => {
         logger.warn({ err }, 'Readiness: database check failed');
     }
 
-    // Check RabbitMQ publisher
     checks.rabbitmq_publisher = {
         status: userCreatedPublisher.isConnected() ? 'ok' : 'error',
         detail: userCreatedPublisher.isConnected() ? undefined : 'publisher not connected',
     };
     if (!userCreatedPublisher.isConnected()) healthy = false;
 
-    // Check RabbitMQ consumer
     checks.rabbitmq_consumer = {
         status: infraCreatedConsumer.isConnected() ? 'ok' : 'error',
         detail: infraCreatedConsumer.isConnected() ? undefined : 'consumer not connected',

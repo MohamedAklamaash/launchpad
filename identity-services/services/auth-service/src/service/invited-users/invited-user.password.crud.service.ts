@@ -16,25 +16,9 @@ import { userAuthenticationQueue } from '@/messaging/producer/user-created.messa
 import { OTP_PURPOSE } from '@/types/otp-purpose';
 
 export class PasswordService extends BaseService {
-    // Never returns the OTP, and never distinguishes "no such account" / "account has
-    // no infra" / "throttled" from success — the caller (ForgotPassword controller)
-    // responds identically either way, so this method's only observable effect for an
-    // unknown or throttled email is that no email gets sent. Doing that here (rather
-    // than in the controller) keeps the secret from ever crossing back over the HTTP
-    // boundary at all.
     public async requestPasswordReset(input: InvitedUserForgotPasswordInput): Promise<void> {
         const { email, infra_id } = input;
 
-        // Bounds how often a new code can be minted at all — separate from the
-        // guess-attempt cap below, which only bounds guesses against a code that
-        // already exists. Without this, nothing stops repeated calls from stockpiling
-        // outstanding codes (each one replacing the last, since createOTP dedupes by
-        // purpose) or spamming the target's inbox. Fails open on a Redis error: this
-        // runs inside ForgotPassword's fire-and-forget call, so an exception here would
-        // silently abort every reset request (not just throttled ones) for as long as
-        // Redis is unavailable — worse than the throttle it's meant to enforce, since
-        // the response is identical either way and an outage isn't something an
-        // attacker can trigger to their own advantage.
         try {
             if (await otpAttempts.shouldThrottleForgotPassword(email)) return;
         } catch (error) {
@@ -55,9 +39,6 @@ export class PasswordService extends BaseService {
                 transaction,
             );
 
-            // See inviter-user.crud.service.ts's equivalent call — the payload carries
-            // the OTP in plaintext, so it must not linger in Redis after the consumer
-            // has used it.
             await userAuthenticationQueue.add(
                 FORGOT_PASSWORD_EVENT,
                 {
@@ -77,12 +58,6 @@ export class PasswordService extends BaseService {
         const { email, otp } = input;
         const purpose = OTP_PURPOSE.PASSWORD_RESET;
 
-        // Same shape as InvitedUserAuthService.authenticateWithOTP: one atomic DB
-        // statement both claims the attempt slot and is the only place that decides
-        // whether `email` is a real account, so an unknown email and a known email run
-        // the same query with the same round trip. Any cap-triggered invalidation runs
-        // outside the transaction below so it can never be rolled back by the 429 it
-        // precedes.
         const claim = await otpAttempts.claimAttempt(email);
 
         if (claim && claim.attempts > MAX_OTP_ATTEMPTS) {
@@ -90,9 +65,6 @@ export class PasswordService extends BaseService {
             throw new HttpError(429, 'Too many attempts — request a new code');
         }
 
-        // H7 (R3 follow-up): an unknown email still runs the OTP lookup below, bound to
-        // a row id that can never exist, instead of short-circuiting before ever
-        // touching UserOTP.
         const lookupUserId = claim?.userId ?? NIL_INVITED_USER_ID;
 
         return sequelize.transaction(async (transaction) => {
@@ -112,7 +84,6 @@ export class PasswordService extends BaseService {
             await otpRecord.destroy({ transaction });
             await otpAttempts.resetAttempts(claim.userId);
 
-            // Return a short-lived reset token specifically for password reset
             return signAccessToken(
                 {
                     sub: claim.userId,

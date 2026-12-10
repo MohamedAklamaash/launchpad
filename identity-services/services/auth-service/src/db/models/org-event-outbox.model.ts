@@ -2,8 +2,6 @@ import { sequelize } from '@/db/sequalize';
 import { DataTypes, Model, type Optional } from 'sequelize';
 
 export interface OrgEventOutboxAttributes {
-    // Insertion order. Rows for the same membership are written under that membership's row
-    // lock, so seq order is commit order wherever order matters.
     seq: string;
     organization_id: string;
     routing_key: string;
@@ -17,9 +15,6 @@ export type OrgEventOutboxCreationAttributes = Optional<
     'seq' | 'created_at' | 'sent_at'
 >;
 
-// Transactional outbox for the org.events exchange: every state change that publishes an
-// event inserts one row here in the same transaction, and the dispatcher
-// (org-event-outbox.service.ts) publishes pending rows in seq order on a confirm channel.
 export class OrgEventOutbox extends Model<
     OrgEventOutboxAttributes,
     OrgEventOutboxCreationAttributes

@@ -15,12 +15,6 @@ export interface PersonalOrgBackfillResult {
     failed: number;
 }
 
-// Creates the personal Organization + owner Membership for every GitHub `User` with a
-// linked Account. `InvitedUser` rows are deliberately not read: infrastructure creation
-// is super_admin-only, invited roles are clamped below super_admin, and only GitHub
-// `User` rows are created as super_admin, so an invited user never owns an infra.
-// Re-runnable: an existing org is skipped, never modified. A per-user failure is
-// counted and logged without aborting the pass.
 export const backfillPersonalOrgs = async (
     options: EnsurePersonalOrgOptions = {},
 ): Promise<PersonalOrgBackfillResult> => {

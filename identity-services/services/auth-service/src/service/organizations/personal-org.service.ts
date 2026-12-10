@@ -11,8 +11,6 @@ import { enqueueOrgCreated } from './org-event-outbox.service';
 const ORG_NAME_MAX_LENGTH = 255;
 const FALLBACK_ORG_NAME = 'Personal';
 
-// Always a server-side `users` row: `id` seeds the deterministic org id and `account_id`
-// becomes the owner. Never populate either from request data.
 export interface PersonalOrgOwner {
     id: string;
     account_id: string | null;
@@ -39,10 +37,6 @@ const findOwnerMembership = (organizationId: string, accountId: string) =>
         },
     });
 
-// An Account linked to more than one credential row is reachable by every holder (the
-// token's account_id is all org authz looks at), so it must never own a personal org:
-// the second holder could be an InvitedUser whose password someone other than the
-// GitHub user chose.
 const isHeldByAnotherCredential = async (accountId: string, userId: string) => {
     const [otherUser, invitedUser] = await Promise.all([
         User.findOne({ where: { account_id: accountId, id: { [Op.ne]: userId } } }),
@@ -92,10 +86,6 @@ const classifyExisting = async (
     return 'exists';
 };
 
-// Ensures the personal Organization (id = uuid5(ORG_NAMESPACE, users.id)) and its owner
-// Membership exist for a linked GitHub user. Ownership is only ever written through
-// createOrganization, and an existing org is never modified: if it is owned by anyone
-// other than this user's own Account it is reported as a conflict and left alone.
 export const ensurePersonalOrganization = async (
     owner: PersonalOrgOwner,
     options: EnsurePersonalOrgOptions = {},

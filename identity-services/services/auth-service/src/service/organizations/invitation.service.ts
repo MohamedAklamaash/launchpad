@@ -10,9 +10,6 @@ import { recordAuditEvent } from './audit-log.service';
 import { reportOwnerRoleAttempt } from './owner-attempt-signal';
 import { revokePendingInvitations } from './pending-invitation-revocation';
 
-// Direct copy of Infrastructure.issue_onboarding_token's pattern (CLAUDE.md: "Onboarding
-// token" — single-use, SHA-256-hashed, plaintext returned exactly once). 32 random bytes
-// is the same entropy budget `secrets.token_urlsafe(32)` uses on the Python side.
 const INVITATION_TOKEN_BYTES = 32;
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -28,17 +25,9 @@ export interface IssueInvitationInput {
 
 export interface IssueInvitationResult {
     invitation: Invitation;
-    // Plaintext token — returned exactly once, by this call, and never again. A DB read
-    // of `invitations` can never recover it, only its hash.
     token: string;
 }
 
-// Security invariant (this file is the only place in the codebase that mints an
-// invitation token): the token is `crypto.randomBytes`, never derived from the invitee's
-// email or any account/organization id. An account id is a deterministic uuid5 of a
-// normalized email (src/utils/account-id.ts) — anyone who knows the email can recompute
-// it, so it must never double as a bearer credential, and neither can any other id this
-// service already treats as public-ish (organization id, membership id).
 export const issueInvitation = async (
     input: IssueInvitationInput,
 ): Promise<IssueInvitationResult> => {
@@ -56,8 +45,6 @@ export const issueInvitation = async (
 
     const email = normalizeEmail(input.email);
     const invitation = await sequelize.transaction(async (transaction) => {
-        // One live invitation per (org, email): a re-invite supersedes older ones, so a
-        // stale higher-role invitation cannot outlive the one that replaced it.
         await revokePendingInvitations(
             {
                 organizationId: input.organizationId,
@@ -77,10 +64,6 @@ export const issueInvitation = async (
             },
             { transaction },
         );
-        // target_account_id is null: the invitee has no Account row yet (that's created,
-        // if needed, by accept — ticket 6). The audit trail for "who got invited" lives on
-        // the Invitation row's own email column, not this table, which only has an id to
-        // point at (plan/F9-teams-and-orgs.md, Decision: Data model/Audit log).
         await recordAuditEvent(transaction, {
             organization_id: input.organizationId,
             actor_account_id: input.invitedByAccountId,
@@ -100,10 +83,6 @@ export const isRedeemable = (invitation: Invitation): boolean =>
     invitation.revoked_at === null &&
     invitation.expires_at.getTime() > Date.now();
 
-// Single-use check mirrors issue_onboarding_token's callback-side verification: unused
-// (never accepted or revoked) and not past its TTL. The accept flow passes its own
-// transaction so the row lock is held until the Membership write commits; without one
-// this is a plain read ("is this token currently redeemable").
 export const verifyInvitationToken = async (
     token: string,
     transaction?: Transaction,
@@ -116,8 +95,6 @@ export const verifyInvitationToken = async (
     return invitation;
 };
 
-// organizationId is required, not optional: an invitation id alone must never be enough to
-// revoke, or an admin of one org could revoke another org's invitation by id.
 export const revokeInvitation = async (
     invitationId: string,
     organizationId: string,

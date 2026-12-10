@@ -35,12 +35,6 @@ export const RegisterInvitedUser = async (req: Request, res: Response) => {
             super_user.id,
         );
 
-        // Never serialize the raw model — it carries password_hash and OTP linkage.
-        // The OTP is delivered by email; only echo it for local/e2e convenience — an
-        // allowlist of dev/test, not "anything that isn't production", since that would
-        // also echo it in a real deployed 'staging' environment.
-        // A row that already existed belongs to someone else's invitation history: its
-        // id, roles, infras and inviter must not be readable by whoever re-invites it.
         const body: Record<string, unknown> = preExisting
             ? { user: { email: user.email } }
             : {
@@ -128,12 +122,6 @@ const authenticateOTP = async (email: string, otp: string, res: Response, newPas
     return res.status(200).json(authRes);
 };
 
-// GET stays only because it's the link auth-email.template.ts puts in the verification
-// email (notification-service's user-event.consumer.ts builds
-// `${GATEWAY_SERVICE_URL}/auth/authenticate-with-otp?email=...&otp=...`) — a clickable
-// link has to be a GET. That still puts the OTP in the URL (access logs, browser
-// history, proxies), so the dashboard's own manual-entry form uses the POST variant
-// below instead; see AuthenticateOTPWithBody.
 export const AuthenticateOTP = async (req: Request, res: Response) => {
     try {
         const { email, otp } = req.query as { email: string; otp: string };
@@ -158,12 +146,6 @@ export const AuthenticateOTPWithBody = async (req: Request, res: Response) => {
     }
 };
 
-// Always responds the same way regardless of whether `email` belongs to an account —
-// requestPasswordReset itself never throws for an unknown email or returns the OTP, and
-// the response here doesn't wait for that work to finish, so a client can't distinguish
-// "known email, email queued" from "unknown email, nothing happened" by status, body, or
-// response time. Failures (DB down, queue unavailable) are logged, never surfaced to the
-// caller — surfacing them would itself be a side channel.
 export const ForgotPassword = async (req: Request, res: Response) => {
     const { email } = req.body;
     invitedUserFacade.forgotPassword({ email }).catch((error: unknown) => {
@@ -202,10 +184,6 @@ export const ResetPassword = async (req: Request, res: Response) => {
     }
 };
 
-// The caller may only change their own password. `oldPassword` still proves possession
-// of the current credential, but the account acted on comes from the verified access
-// token's `sub` — never from a body-supplied email, which would let any bearer of a
-// still-valid token (or a forged body on an unauthenticated call) target another account.
 export const UpdatePassword = async (req: Request, res: Response) => {
     try {
         const token = getAuthHeader(req);
@@ -247,11 +225,6 @@ export const RevokeRefreshToken = async (req: Request, res: Response) => {
     }
 };
 
-// F9 ticket 5. The caller's own id comes from a verified access token, never the body —
-// switchOrgService cross-checks it against the refresh token's own `sub` so both
-// credentials presented must agree on who is asking. Behind ORGS_ENABLED
-// (SwitchOrgService.switchOrg calls assertOrgsEnabled); with the flag off this 404s the
-// same way every other org.events-gated path does.
 export const SwitchOrg = async (req: Request, res: Response) => {
     try {
         const token = getAuthHeader(req);

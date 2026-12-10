@@ -14,8 +14,6 @@ export interface AuditPerson {
     email?: string;
 }
 
-// No token, hash, invitation email or other free text: an invitation event carries only its
-// action and role, and every person is an Account shown under the members-list rules.
 export interface AuditEventView {
     id: string;
     action: AuditAction;
@@ -58,8 +56,6 @@ const accountIdsIn = (rows: MembershipAuditEvent[]): string[] => {
     return [...ids];
 };
 
-// Account rows outlive membership, so an address is shown only for someone who is still an
-// active member of this org. A former member appears by id and sanitized name alone.
 const activeMemberIds = async (organizationId: string, ids: string[]): Promise<Set<string>> => {
     const active = await Membership.findAll({
         where: { organization_id: organizationId, account_id: { [Op.in]: ids }, removed_at: null },
@@ -99,10 +95,6 @@ const personFor = (people: Map<string, AuditPerson>, accountId: string | null) =
     return people.get(accountId) ?? { account_id: accountId, display_name: 'Member' };
 };
 
-// Owner and admin only (plan/F9 "Audit log"): the log names every actor and target in the
-// org, which is manager-level information. A non-member, a member of another org and a
-// missing org all get the 404 requireOrgManager produces. The path's organization id is
-// the only scope; no filter can widen it.
 export const listAuditEvents = async (
     caller: AccessTokenPayload,
     organizationId: string,

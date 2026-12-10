@@ -19,8 +19,6 @@ export const LoginWithGitHub = async (req: Request, res: Response) => {
     return res.redirect(url);
 };
 
-// Every failure lands on the dashboard login page with a fixed code, never a raw error
-// message (the frontend maps codes to copy in lib/login-error.ts).
 export type OAuthErrorCode =
     'access_denied' | 'oauth_state' | 'oauth_missing_code' | 'account_conflict' | 'oauth_failed';
 
@@ -32,11 +30,8 @@ export const GitHubCallback = async (req: Request, res: Response) => {
     const state = req.query.state as string | undefined;
     const cookieState = readOAuthStateCookie(req);
 
-    // The state (and the cookie carrying its counterpart) is single-use: clear it before
-    // doing anything else so a replayed callback URL can never validate twice.
     clearOAuthStateCookie(req, res);
 
-    // The user pressed Cancel on GitHub's consent screen.
     if (req.query.error === 'access_denied') return redirectToLogin(res, 'access_denied');
 
     if (!isOAuthStateValid(state, cookieState)) return redirectToLogin(res, 'oauth_state');
@@ -47,9 +42,6 @@ export const GitHubCallback = async (req: Request, res: Response) => {
         const githubData = await userService.handleCallback({ code });
         const authResponse = await userService.upsertUser(githubData);
 
-        // Tokens go in the fragment, not the query string: a fragment is never sent to
-        // any server (this one included, on the next navigation) and never appears in
-        // Referer headers or access logs the way a query string does.
         const tokenParams = new URLSearchParams({
             access_token: authResponse.accessToken,
             refresh_token: authResponse.refreshToken,

@@ -5,7 +5,7 @@ import { InvitedUser } from '@/db/models/invited-user.model';
 
 export interface PasswordSettingsAttributes {
     invited_user_id: string;
-    expires_at: Date; // we can let the admin user set the expiration of the password
+    expires_at: Date;
 }
 
 export class PasswordSettings extends Model<PasswordSettingsAttributes> {

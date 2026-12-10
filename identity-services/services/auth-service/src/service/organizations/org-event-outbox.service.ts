@@ -19,13 +19,8 @@ const BATCH_SIZE = 100;
 const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 const POLL_INTERVAL_MS = 500;
 const MAX_BACKOFF_MS = 30_000;
-// Only one dispatcher cluster-wide may publish at a time, or two replicas could interleave
-// rows and break per-membership order.
 const DISPATCHER_LOCK_KEY = 7_203_001;
 
-// Insert in the SAME transaction as the state change the event describes. If that
-// transaction rolls back, so does the event; if the process dies after commit, the row is
-// still pending and the dispatcher publishes it on its next run.
 const enqueue = (
     transaction: Transaction,
     routingKey: string,
@@ -68,8 +63,6 @@ export interface DrainResult {
 
 const assertBatchConfirmed = async (lossesBefore: number, bufferedBefore: number) => {
     await orgEventsPublisher.waitForConfirms();
-    // A channel lost mid-batch hides its in-flight messages from the replacement channel's
-    // waitForConfirms, and a publish that raced a disconnect was buffered, not sent.
     if (
         orgEventsPublisher.confirmChannelLossCount() !== lossesBefore ||
         orgEventsPublisher.bufferedWhileDisconnectedCount() !== bufferedBefore
@@ -78,10 +71,6 @@ const assertBatchConfirmed = async (lossesBefore: number, bufferedBefore: number
     }
 };
 
-// One dispatcher pass. Rows are marked sent only after the broker confirmed the whole batch,
-// inside the same transaction that holds the dispatcher lock, so a failure anywhere leaves
-// every row pending and the next pass re-publishes in the same order. Delivery is therefore
-// at-least-once; the mirrors drop a repeated or older version.
 export const drainOutbox = async (): Promise<DrainResult> => {
     if (!orgEventsPublisher.isConnected()) return { status: 'disconnected', published: 0 };
 
@@ -115,8 +104,6 @@ export const drainOutbox = async (): Promise<DrainResult> => {
     });
 };
 
-// Deletes rows sent more than `retentionDays` ago, in its own short transaction. Pending
-// rows are never touched.
 export const pruneSentOutboxRows = async (
     retentionDays: number = env.ORG_EVENT_OUTBOX_RETENTION_DAYS,
     now: Date = new Date(),
@@ -130,8 +117,6 @@ export const pruneSentOutboxRows = async (
 export const countPendingOutboxRows = (): Promise<number> =>
     OrgEventOutbox.count({ where: { sent_at: null } });
 
-// For one-shot scripts: keeps draining until nothing is pending or a pass fails. Returns
-// the number of rows still pending, so 0 means the broker confirmed everything.
 export const drainOutboxFully = async (maxPasses = 200): Promise<number> => {
     for (let pass = 0; pass < maxPasses; pass += 1) {
         try {

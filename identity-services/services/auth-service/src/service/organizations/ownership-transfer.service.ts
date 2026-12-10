@@ -77,8 +77,6 @@ const lockAndValidate = async (
     return { currentOwner, target };
 };
 
-// Demote strictly before promote: the partial unique index (one active owner per org) is
-// checked per statement, so promoting first would violate it inside the transaction.
 const swapOwner = async (
     input: TransferOwnershipInput,
     ownerAccountId: string,
@@ -116,8 +114,6 @@ const swapOwner = async (
     });
     await revokeRefreshTokens(ownerAccountId, transaction);
 
-    // Demote first in the outbox (seq order). The promote also names the account it
-    // displaces, so a mirror that never receives the demote still ends with one owner.
     await enqueueMembershipChanged(transaction, {
         organization_id: input.organizationId,
         account_id: ownerAccountId,
@@ -134,9 +130,6 @@ const swapOwner = async (
     });
 };
 
-// Order of checks: authorize (404 non-member / 403 non-owner), then reauth, then one
-// transaction that re-verifies everything under row locks. The pre-transaction owner check
-// only rejects early; the locked re-check inside swapOwner is the one that counts.
 export const transferOwnership = async (
     input: TransferOwnershipInput,
 ): Promise<TransferOwnershipResult> => {

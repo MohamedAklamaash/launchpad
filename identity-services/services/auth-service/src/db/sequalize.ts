@@ -30,7 +30,7 @@ export const sequelize = new Sequelize(
             min: env.DB_POOL_MIN,
             acquire: env.DB_POOL_ACQUIRE_MS,
             idle: env.DB_POOL_IDLE_MS,
-            evict: 1_000, // check for idle connections every 1s
+            evict: 1_000,
         },
     },
 );

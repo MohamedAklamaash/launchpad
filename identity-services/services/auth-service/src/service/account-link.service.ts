@@ -10,41 +10,16 @@ export type CredentialTable = 'users' | 'invited_users';
 export interface LinkAccountInput {
     email: string;
     displayName: string;
-    // Which table + row this credential belongs to — used both to perform the link and
-    // to exclude this exact row from the "is this account already someone else's"
-    // collision check below.
     table: CredentialTable;
     rowId: string;
     transaction: Transaction;
 }
 
-// Security review R2 (third bullet) + the "organic GitHub signups" follow-up: links a
-// just-verified credential row (an InvitedUser that completed OTP verification, or a
-// GitHub User on signup/login) to its deterministic Account — but ONLY when doing so
-// would not silently merge two DIFFERENT credential rows into one Account on a live
-// request path.
-//
-// That merge (two already-verified rows sharing a normalized email) is the backfill
-// script's own explicit, reviewed, logged decision (F9 ticket 1 Non-goals) — a human
-// looking at `backfillAccounts`'s collision log before it runs, not something a request
-// handler gets to decide silently on every login/verification. If this account id is
-// already linked to a different row than the one asking, this declines the link
-// entirely (leaving `account_id` null, same as "never linked at all") and logs it to
-// the same collision-review channel the backfill uses, rather than merging.
-//
-// Returns the account id now linked for this row, or `null` if it declined — the caller
-// must treat `null` exactly like "no account_id", never retry-merge on its own.
 export const linkAccountForVerifiedIdentity = async (
     input: LinkAccountInput,
 ): Promise<string | null> => {
     const accountId = accountIdForEmail(input.email);
 
-    // Serializes concurrent links for the same Account: without it, a User login and an
-    // InvitedUser verify can both pass the collision check below before either writes,
-    // and both link. A blanket unique(account_id) per table cannot express the rule
-    // because one Account may legitimately hold one User row and one InvitedUser row
-    // after manual review; this lock makes check-then-write atomic without forbidding that.
-    // Released automatically when the transaction ends.
     await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
         replacements: { key: `account-link:${accountId}` },
         transaction: input.transaction,

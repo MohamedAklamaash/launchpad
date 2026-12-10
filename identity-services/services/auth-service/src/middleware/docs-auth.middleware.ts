@@ -9,9 +9,6 @@ export const docsAuth = async (req: Request, res: Response, next: NextFunction) 
         return;
     }
     try {
-        // verifySessionToken (not the raw verifyAccessToken): a narrow-purpose token —
-        // currently PasswordService's 5-minute password_reset token — proves someone
-        // read one inbox, not that they should see internal API docs.
         const payload = verifySessionToken(auth.split(' ')[1]);
         const user = await User.findOne({ where: { user_name: payload.user_name } });
         if (!user) {
