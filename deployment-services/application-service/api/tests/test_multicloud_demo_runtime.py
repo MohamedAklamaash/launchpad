@@ -133,6 +133,23 @@ def test_a_real_preview_infrastructure_is_refused_readably(monkeypatch):
     app = _stack("azure", "aks", "eastus", "x", is_mock=False, code=AZURE_SUB)
     with pytest.raises(registry.PreviewRuntimeUnavailable, match="Azure is in Preview"):
         _deploy(app)
+    app.refresh_from_db()
+    assert app.status == "FAILED" and "Azure is in Preview" in app.error_message
+
+
+def test_a_refused_preview_deploy_is_acked_not_retried(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from api.management.commands import run_worker
+
+    ack, nack = MagicMock(), MagicMock()
+    monkeypatch.setattr("api.services.deployment_queue.DeploymentQueue.ack_job", ack)
+    monkeypatch.setattr("api.services.deployment_queue.DeploymentQueue.nack_job", nack)
+    monkeypatch.setattr(run_worker, "execute_deploy_job", MagicMock(
+        side_effect=registry.PreviewRuntimeUnavailable("GCP is in Preview")))
+    run_worker.settle_deploy_job("app-1", {"action": "deploy"})
+    ack.assert_called_once()
+    nack.assert_not_called()
 
 
 def test_aws_keeps_the_existing_code_path():

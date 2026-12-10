@@ -11,6 +11,7 @@ from aws.platform_builder import BuildError
 from django.core.management.base import BaseCommand
 from django.db import connections
 
+from api.runtimes.registry import PreviewRuntimeUnavailable
 from api.services.application_deployment_service import BuildLimitExceeded
 
 os.environ['DB_CONN_MAX_AGE'] = '0'
@@ -61,6 +62,9 @@ def settle_deploy_job(app_id, job):
         DeploymentQueue.ack_job(job)
     except (BuildError, SourceFetchError) as e:
         logger.warning(f"Deploy for {app_id} failed without retry: {e}")
+        DeploymentQueue.ack_job(job)
+    except PreviewRuntimeUnavailable as e:
+        logger.warning(f"Deploy for {app_id} refused: {e}")
         DeploymentQueue.ack_job(job)
     except Exception:
         logger.exception(f"Deployment failed for {app_id}")
