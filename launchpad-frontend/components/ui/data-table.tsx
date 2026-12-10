@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TONE_DOT, statusTone } from '@/components/ui/status-badge';
 import { cn } from '@/lib/utils';
 
 export type SortDir = 'asc' | 'desc';
@@ -121,9 +122,53 @@ export function RowLink({ href, children, className }: { href: string; children:
   );
 }
 
-export const TABLE_SHELL = 'overflow-hidden rounded-lg border border-border bg-card';
-export const ROW = 'relative border-b border-border transition-colors last:border-0 hover:bg-muted/40';
+export const TABLE_SHELL = 'overflow-hidden rounded-lg border border-border bg-card shadow-card';
+export const HEAD_ROW = 'border-b border-border bg-surface-1';
+export const ROW = 'relative border-b border-border transition-colors duration-(--duration-fast) last:border-0 hover:bg-surface-1';
 export const CELL = 'px-4 py-3 align-middle';
+
+export function StatusRail({ status }: { status?: string | null }) {
+  return <span aria-hidden="true" className={cn('absolute inset-y-2 left-0 w-0.5 rounded-r-full', TONE_DOT[statusTone(status)])} />;
+}
+
+export interface FilterOption {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  count?: number;
+}
+
+export function FilterToggle({
+  label,
+  options,
+  value,
+  onChange,
+  className,
+}: {
+  label: string;
+  options: FilterOption[];
+  value: string;
+  onChange: (id: string) => void;
+  className?: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className={cn('flex max-w-full flex-wrap gap-0.5 rounded-md border border-border bg-surface-1 p-0.5', className)}>
+      {options.map((o) => (
+        <button
+          key={o.id || 'all'}
+          type="button"
+          aria-pressed={value === o.id}
+          onClick={() => onChange(o.id)}
+          className="inline-flex h-6 items-center gap-1.5 rounded-sm px-2 text-xs text-muted-foreground outline-none transition-[color,background-color,box-shadow] duration-(--duration-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-raised"
+        >
+          {o.icon}
+          {o.label}
+          {o.count !== undefined && <span className="font-mono text-2xs tabular-nums text-faint">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function TableSkeleton({ rows = 4, label }: { rows?: number; label: string }) {
   return (

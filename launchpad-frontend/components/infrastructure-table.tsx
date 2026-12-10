@@ -8,11 +8,14 @@ import { RelativeTime } from '@/components/ui/relative-time';
 import { STATUS_RANK, StatusBadge } from '@/components/ui/status-badge';
 import {
   CELL,
+  FilterToggle,
+  HEAD_ROW,
   NoMatches,
   PlainHead,
   ROW,
   RowLink,
   SortableHead,
+  StatusRail,
   TABLE_SHELL,
   TableSearch,
   useTableControls,
@@ -42,20 +45,15 @@ export function InfrastructureTable({ items }: { items: Infrastructure[] }) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <TableSearch value={t.query} onChange={t.setQuery} label="Search infrastructure" placeholder="Search name, account, region" />
         {clouds.length > 1 && (
-          <div role="group" aria-label="Filter by cloud" className="flex flex-wrap gap-1">
-            {['', ...clouds].map((c) => (
-              <button
-                key={c || 'all'}
-                type="button"
-                aria-pressed={cloud === c}
-                onClick={() => setCloud(c)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:border-hairline-strong aria-pressed:bg-muted aria-pressed:text-foreground"
-              >
-                {c && <ProviderMark provider={providerOf({ cloud_provider: c })} size={14} />}
-                {c ? adapterFor(providerOf({ cloud_provider: c })).label : 'All clouds'}
-              </button>
-            ))}
-          </div>
+          <FilterToggle
+            label="Filter by cloud"
+            value={cloud}
+            onChange={setCloud}
+            options={[
+              { id: '', label: 'All clouds' },
+              ...clouds.map((c) => ({ id: c, label: adapterFor(c).label, icon: <ProviderMark provider={c} size={14} /> })),
+            ]}
+          />
         )}
       </div>
 
@@ -63,7 +61,7 @@ export function InfrastructureTable({ items }: { items: Infrastructure[] }) {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">Infrastructure, {t.visible.length} shown</caption>
-            <thead className="border-b border-border bg-surface-1">
+            <thead className={HEAD_ROW}>
               <tr>
                 <SortableHead label="Name" column="name" sort={t.sort} onSort={t.toggleSort} />
                 <PlainHead className="hidden md:table-cell">Cloud</PlainHead>
@@ -79,8 +77,9 @@ export function InfrastructureTable({ items }: { items: Infrastructure[] }) {
                 t.visible.map((infra) => (
                   <tr key={infra.id} className={ROW}>
                     <td className={CELL}>
+                      <StatusRail status={infra.status} />
                       <div className="flex min-w-0 items-center gap-3">
-                        <ProviderMark provider={providerOf(infra)} size={28} />
+                        <ProviderMark provider={providerOf(infra)} size={32} />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <RowLink href={`/dashboard/infrastructures/${infra.id}`} className="truncate">

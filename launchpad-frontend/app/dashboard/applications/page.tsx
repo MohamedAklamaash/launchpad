@@ -18,6 +18,9 @@ import {
   PlainHead,
   ROW,
   RowLink,
+  StatusRail,
+  FilterToggle,
+  HEAD_ROW,
   SortableHead,
   TABLE_SHELL,
   TableSearch,
@@ -26,7 +29,7 @@ import {
 } from '@/components/ui/data-table';
 import { applicationApi } from '@/lib/api/applications';
 import { infrastructureApi } from '@/lib/api/infrastructures';
-import { providerOf } from '@/lib/cloud-providers';
+import { computeLabel, providerOf } from '@/lib/cloud-providers';
 import { useOrgRole } from '@/lib/use-org-role';
 import type { ApplicationSummary } from '@/types/application';
 import type { Infrastructure } from '@/types/infrastructure';
@@ -220,27 +223,20 @@ function ApplicationsPageInner() {
                 ))}
               </SelectContent>
             </Select>
-            <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1 lg:ml-auto">
-              {STATUS_FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  aria-pressed={statusFilter === f.id}
-                  onClick={() => setStatusFilter(f.id)}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:border-hairline-strong aria-pressed:bg-muted aria-pressed:text-foreground"
-                >
-                  {f.label}
-                  <span className="tabular-nums text-muted-foreground">{counts[f.id]}</span>
-                </button>
-              ))}
-            </div>
+            <FilterToggle
+              label="Filter by status"
+              className="lg:ml-auto"
+              value={statusFilter}
+              onChange={(id) => setStatusFilter(id as typeof statusFilter)}
+              options={STATUS_FILTERS.map((f) => ({ id: f.id, label: f.label, count: counts[f.id] }))}
+            />
           </div>
 
           <div className={TABLE_SHELL}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <caption className="sr-only">Applications, {t.visible.length} shown</caption>
-                <thead className="border-b border-border bg-surface-1">
+                <thead className={HEAD_ROW}>
                   <tr>
                     <SortableHead label="Name" column="name" sort={t.sort} onSort={t.toggleSort} />
                     <SortableHead label="Infrastructure" column="infra" sort={t.sort} onSort={t.toggleSort} className="hidden md:table-cell" />
@@ -255,6 +251,7 @@ function ApplicationsPageInner() {
                     t.visible.map((app) => (
                       <tr key={app.id} className={ROW}>
                         <td className={CELL}>
+                          <StatusRail status={app.status} />
                           <div className="flex min-w-0 items-center gap-2">
                             <RowLink href={`/dashboard/applications/${app.id}`} className="truncate">
                               {app.name}
@@ -267,9 +264,10 @@ function ApplicationsPageInner() {
                           </p>
                         </td>
                         <td className={`${CELL} hidden md:table-cell`}>
-                          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                          <span className="inline-flex items-center gap-2 text-sm text-foreground/90">
                             <ProviderMark provider={providerOf(app.infra)} size={16} />
                             {app.infra.name}
+                            <span className="text-xs text-faint">{computeLabel(app.infra.compute_type)}</span>
                           </span>
                         </td>
                         <td className={`${CELL} hidden sm:table-cell`}>
