@@ -48,6 +48,7 @@ $C up -d --remove-orphans --wait --wait-timeout 300
 $C exec -T infrastructure-service python manage.py apply_dns_writer_grants >/dev/null
 
 echo "== demo seed"
+mkdir -p "$state" && chmod 700 "$state"
 DEMO_SIGNIN_FILE="$state/signin.txt" COMPOSE_FILE="$COMPOSE_FILE" "$deploy/demo/seed-demo.sh" || echo "seed exited non-zero (see above); continuing"
 
 echo "stack ready: $site"

@@ -20,6 +20,9 @@ export function BuildLogViewer({ scrollRef, onScroll, events, atBottom, newSince
       <div
         ref={scrollRef}
         onScroll={onScroll}
+        role="log"
+        aria-label="Build logs"
+        tabIndex={0}
         className="bg-surface-1 border border-border rounded-lg p-3 max-h-96 overflow-y-auto font-mono text-xs leading-relaxed"
       >
         {events.map((event) => (
