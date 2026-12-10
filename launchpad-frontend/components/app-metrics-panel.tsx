@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/live-logs/segmented';
 import { AUTO_REFRESH_MS, RANGES } from '@/components/metrics-panel/constants';
 import { describeError, MetricsError } from '@/components/metrics-panel/describe-error';
-import { MetricsCharts } from '@/components/metrics-panel/metrics-charts';
+import { LazyMetricsCharts } from '@/components/metrics-panel/lazy-metrics-charts';
 import { MetricsStats } from '@/components/metrics-panel/metrics-stats';
 
 interface Props {
@@ -143,7 +143,7 @@ export function AppMetricsPanel({ appId, infraId, isMock, cloudProvider }: Props
           <>
             <MetricsStats data={data} />
 
-            <MetricsCharts data={data} range={range} />
+            <LazyMetricsCharts data={data} range={range} />
           </>
         )}
       </div>
