@@ -392,6 +392,16 @@ def test_dev_mode_resolve_commit_sha_is_deterministic_without_http(app_row, dev_
     assert fake.calls == []
 
 
+def test_dev_mode_resolve_keeps_a_full_commit_sha_so_a_push_deploys_that_commit(app_row, dev_mode, monkeypatch):
+    fake = _FakeGithubClient(_FakeResponse(200, {"sha": VALID_SHA}))
+    monkeypatch.setattr(github_source, "_github_client", lambda: fake)
+    pushed = "1234567890abcdef1234567890abcdef12345678"
+
+    assert resolve_commit_sha(app_row, pushed) == pushed
+    assert resolve_commit_sha(app_row, "main") != pushed
+    assert fake.calls == []
+
+
 def test_dev_mode_fetch_source_tarball_writes_valid_tar_without_http(app_row, dev_mode, monkeypatch, tmp_path):
     fake = _FakeGithubClient(_FakeResponse(200))
     monkeypatch.setattr(github_source, "_github_client", lambda: fake)

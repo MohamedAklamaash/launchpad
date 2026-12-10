@@ -139,6 +139,8 @@ def _validate_sha(sha: str) -> None:
 
 
 def _mock_sha(application, ref: str | None) -> str:
+    if ref and _SHA_RE.fullmatch(ref):
+        return ref
     seed = f"{application.id}:{ref or getattr(application, 'project_branch', '') or ''}"
     return hashlib.sha256(seed.encode()).hexdigest()[:40]
 
