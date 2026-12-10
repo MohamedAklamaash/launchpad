@@ -29,8 +29,14 @@ LEGACY = {"demo_mode": True, "compute_types": [{"value": "ecs_fargate", "enabled
 
 
 class Fake:
-    def __init__(self, caps):
+    def __init__(self, caps, races=False):
         self.caps = caps
+        # races: the first infra create is 403 (org not propagated yet) and each app's first
+        # deploy FAILS (environment not mirrored yet), as on a real stack.
+        self.races = races
+        self.forbidden_once = races
+        self.retries = 0
+        self.attempts = {}
         self.calls = []
         self.orgs, self.infras, self.dbs, self.apps, self.deploys = [], {}, {}, {}, {}
         self.callbacks = []
@@ -78,6 +84,13 @@ def handler_for(fake):
             if p == "/infrastructures/" and method == "GET":
                 return self._send(200, list(fake.infras.values()))
             if p == "/infrastructures/" and method == "POST":
+                if fake.forbidden_once:
+                    fake.forbidden_once = False
+                    return self._send(403, {"error": "Unauthorized"})
+                if body["name"] == "acme-ops-in" and fake.races:
+                    return self._send(422, {"detail": [{"type": "missing", "loc": ["body", "x"],
+                                                        "msg": "Field required",
+                                                        "input": {"onboarding_token": "SECRET-TOKEN"}}]})
                 i = {"id": str(uuid.uuid4()), "name": body["name"], "cloud_provider": body["cloud_provider"],
                      "compute_type": body["compute_type"], "code": body["code"],
                      "is_cloud_authenticated": False, "current_policy_version": 9,
@@ -113,7 +126,18 @@ def handler_for(fake):
                 fake.apps.pop(parts[1])
                 return self._send(204)
             if parts[2:] == ["deploy"]:
-                fake.deploys[parts[1]].append({"id": str(uuid.uuid4())})
+                fake.attempts[parts[1]] = fake.attempts.get(parts[1], 0) + 1
+                if fake.races and fake.attempts[parts[1]] == 1:
+                    fake.apps[parts[1]]["status"] = "FAILED"
+                else:
+                    fake.deploys[parts[1]].append({"id": str(uuid.uuid4()), "status": "SUCCEEDED"})
+                    fake.apps[parts[1]]["status"] = "ACTIVE"
+                return self._send(202, {"status": "queued"})
+            if parts[2:] == ["retry"]:
+                if fake.apps[parts[1]]["status"] != "FAILED":
+                    return self._send(409, {"error": "Only a failed deployment can be retried"})
+                fake.retries += 1
+                fake.deploys[parts[1]].append({"id": str(uuid.uuid4()), "status": "SUCCEEDED"})
                 fake.apps[parts[1]]["status"] = "ACTIVE"
                 return self._send(202, {"status": "queued"})
             if parts[2:] == ["deployments"]:
@@ -145,7 +169,8 @@ def run(fake, purge=False):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     env = dict(os.environ, DEMO_API=f"http://127.0.0.1:{srv.server_port}/api",
                DEMO_ACCESS_TOKEN="user-access", DEMO_REFRESH_TOKEN="user-refresh",
-               DEMO_PURGE="1" if purge else "0", DEMO_PROVISION_TIMEOUT="20")
+               DEMO_PURGE="1" if purge else "0", DEMO_PROVISION_TIMEOUT="20",
+               DEMO_SETTLE_SECONDS="0", DEMO_PROPAGATION_TIMEOUT="10")
     out = subprocess.run([sys.executable, str(SEED)], env=env, capture_output=True, text=True, timeout=120)
     srv.shutdown()
     return out
@@ -209,6 +234,14 @@ check("unavailable providers are skipped, disabled compute is not chosen",
       r6.returncode == 0 and "skip  gcp" in r6.stdout
       and sorted((i["cloud_provider"], i["compute_type"]) for i in gated.infras.values())
       == [("aws", "eks"), ("azure", "container_apps")], r6.stdout)
+
+racy = Fake(MULTI, races=True)
+r7 = run(racy)
+check("a 403 while the new org propagates is retried", any(i["name"] == "acme-prod-us" for i in racy.infras.values()))
+check("a failed first deploy is retried once and ends ACTIVE",
+      racy.retries >= 1 and all(a["status"] == "ACTIVE" for a in racy.apps.values()), r7.stdout)
+check("echoed request input (onboarding token) never reaches the output",
+      "SECRET-TOKEN" not in r7.stdout + r7.stderr and "acme-ops-in infrastructure: HTTP 422" in r7.stdout, r7.stdout)
 
 prod = Fake({**LEGACY, "demo_mode": False})
 r5 = run(prod)

@@ -27,6 +27,10 @@ import uuid
 API = os.environ.get("DEMO_API", "http://127.0.0.1:8000/api")
 ORG_NAME = os.environ.get("DEMO_ORG_NAME", "Acme Robotics")
 PROVISION_TIMEOUT = int(os.environ.get("DEMO_PROVISION_TIMEOUT", "240"))
+# A new organization and a just-provisioned environment reach the other services through
+# events, a few seconds after the API that created them answers.
+SETTLE_SECONDS = float(os.environ.get("DEMO_SETTLE_SECONDS", "8"))
+PROPAGATION_TIMEOUT = float(os.environ.get("DEMO_PROPAGATION_TIMEOUT", "60"))
 
 # One infrastructure per cloud. compute is a preference list: the first one the deployment
 # offers wins, so the seed works before and after the multi-cloud capabilities land.
@@ -84,9 +88,21 @@ def log(msg):
     print(msg, flush=True)
 
 
+def _scrub(body):
+    """Validation errors echo the request (`input`), which can hold an onboarding token."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return body[:300]
+    if isinstance(data, dict) and isinstance(data.get("detail"), list):
+        data["detail"] = [{k: v for k, v in d.items() if k not in ("input", "ctx")} if isinstance(d, dict) else d
+                          for d in data["detail"]]
+    return json.dumps(data)[:300]
+
+
 class ApiError(Exception):
     def __init__(self, status, body):
-        super().__init__(f"HTTP {status}: {body[:300]}")
+        super().__init__(f"HTTP {status}: {_scrub(body)}")
         self.status = status
         self.body = body
 
@@ -216,6 +232,7 @@ def wait_active(c, infra_id, name):
             state = f"HTTP {e.status}"
         if state == "ACTIVE":
             log(f"ok    {name}: provisioned (ACTIVE)")
+            time.sleep(SETTLE_SECONDS)
             return True
         if state == "ERROR":
             break
@@ -233,7 +250,16 @@ def ensure_infra(c, plan, org_id, compute):
     code, identity = identity_for(plan["provider"], org_id)
     body = {"name": plan["name"], "cloud_provider": plan["provider"], "compute_type": compute,
             "region": plan["region"], "max_cpu": 8, "max_memory": 16, "code": code}
-    created = c.call("POST", "/infrastructures/", body)
+    deadline = time.time() + PROPAGATION_TIMEOUT
+    while True:
+        try:
+            created = c.call("POST", "/infrastructures/", body)
+            break
+        except ApiError as e:
+            # 403 until the services have consumed the new organization's events.
+            if e.status != 403 or time.time() > deadline:
+                raise
+            time.sleep(3)
     log(f"ok    {plan['name']}: created ({plan['provider']}, {compute}, {plan['region']})")
     connect(c, created, plan, code, identity)
     log(f"ok    {plan['name']}: connected (simulated {plan['provider']} onboarding script)")
@@ -272,24 +298,42 @@ def ensure_app(c, infra_id, infra_name, spec):
             "alloted_cpu": 0.5, "alloted_memory": 1, "envs": spec["envs"],
         })
         log(f"ok    {infra_name}/{spec['name']}: app created")
-    deployments = as_list(c.call("GET", f"/applications/{app['id']}/deployments"))
-    for n in range(len(deployments), 2):
+    label = f"{infra_name}/{spec['name']}"
+    done = len(deployments_of(c, app["id"]))
+    if done < 2 and (c.call("GET", f"/applications/{app['id']}") or {}).get("status") == "FAILED":
+        c.call("POST", f"/applications/{app['id']}/retry")   # a failed deploy from an earlier run
+        log(f"ok    {label}: retried the earlier failed deploy")
+        done = wait_deployment(c, app["id"], done, label)
+    while done < 2:
         c.call("POST", f"/applications/{app['id']}/deploy")
-        log(f"ok    {infra_name}/{spec['name']}: deploy {n + 1} queued")
-        wait_app(c, app["id"], f"{infra_name}/{spec['name']}")
+        log(f"ok    {label}: deploy {done + 1} queued")
+        done = wait_deployment(c, app["id"], done, label)
 
 
-def wait_app(c, app_id, label):
-    deadline = time.time() + PROVISION_TIMEOUT
-    status = "?"
-    while time.time() < deadline:
-        status = (c.call("GET", f"/applications/{app_id}") or {}).get("status", "?")
-        if status in ("ACTIVE", "FAILED"):
-            break
-        time.sleep(4)
-    if status != "ACTIVE":
-        raise RuntimeError(f"{label} ended {status}")
-    log(f"ok    {label}: ACTIVE")
+def deployments_of(c, app_id):
+    # Only successful deploys become deployment records.
+    return as_list(c.call("GET", f"/applications/{app_id}/deployments"))
+
+
+def wait_deployment(c, app_id, before, label):
+    """Wait until one more successful deployment exists. A deploy queued before the new
+    environment reached application-service fails; it is retried once after SETTLE_SECONDS."""
+    started = time.time()
+    retried = False
+    while time.time() < started + PROVISION_TIMEOUT:
+        count = len(deployments_of(c, app_id))
+        if count > before:
+            log(f"ok    {label}: deployment {count} succeeded")
+            return count
+        status = (c.call("GET", f"/applications/{app_id}") or {}).get("status")
+        if status == "FAILED" and time.time() - started >= SETTLE_SECONDS:
+            if retried:
+                raise RuntimeError(f"{label}: deploy failed after one retry")
+            c.call("POST", f"/applications/{app_id}/retry")
+            log(f"ok    {label}: deploy failed once, retried")
+            retried, started = True, time.time()
+        time.sleep(3)
+    raise RuntimeError(f"{label}: no new deployment within {PROVISION_TIMEOUT}s")
 
 
 def purge(c):
@@ -299,12 +343,18 @@ def purge(c):
             continue
         for app in as_list(c.call("GET", f"/applications/?infrastructure_id={infra['id']}")):
             step(f"delete app {app.get('name')}", lambda a=app: c.call("DELETE", f"/applications/{a['id']}"))
-        for db in as_list(c.call("GET", f"/infrastructures/{infra['id']}/databases/")):
-            step(f"delete database {db.get('name')}", lambda d=db: c.call(
-                "DELETE", f"/infrastructures/{infra['id']}/databases/{d['id']}", {"confirm_name": d["name"]}))
-        step(f"delete infrastructure {infra['name']}",
-             lambda i=infra: c.call("DELETE", f"/infrastructures/{i['id']}"))
-        log(f"ok    purged {infra['name']}")
+        dbs_path = f"/infrastructures/{infra['id']}/databases/"
+        for db in as_list(c.call("GET", dbs_path)):
+            if db.get("status") not in ("DELETING", "DELETED"):
+                step(f"delete database {db.get('name')}", lambda d=db: c.call(
+                    "DELETE", f"{dbs_path}{d['id']}", {"confirm_name": d["name"]}))
+        # Database deletion is asynchronous; the infrastructure refuses deletion until it is done.
+        deadline = time.time() + PROVISION_TIMEOUT
+        while [d for d in as_list(c.call("GET", dbs_path)) if d.get("status") != "DELETED"] and time.time() < deadline:
+            time.sleep(3)
+        if step(f"delete infrastructure {infra['name']}",
+                lambda i=infra: c.call("DELETE", f"/infrastructures/{i['id']}") or True):
+            log(f"ok    purged {infra['name']}")
 
 
 def main():
