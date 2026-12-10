@@ -7,7 +7,6 @@ from django.http import JsonResponse
 logger = logging.getLogger(__name__)
 
 class UserVerificationMiddleware:
-    """Verify that the JWT user exists in the local database."""
     def __init__(self, get_response):
         self.get_response = get_response
 
@@ -21,9 +20,6 @@ class UserVerificationMiddleware:
         try:
             req_user = User.objects.get(id=user_id)
             if settings.ORGS_ENABLED:
-                # Swapping in the DB row drops the JWT's claims. OrgPermissions.get_role
-                # reads org_id and account_id off request.user, so carry the
-                # signature-verified values over or every org check resolves to no role.
                 req_user.org_id = getattr(request.user, "org_id", None)
                 req_user.account_id = getattr(request.user, "account_id", None)
             request.user = req_user

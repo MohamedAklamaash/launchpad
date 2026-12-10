@@ -15,19 +15,10 @@ def _hex_resource_id(prefix: str, seed: str) -> str:
 
 
 def _hex_infra_id(prefix: str, infra_id: str, salt: str = "") -> str:
-    # Mirror infrastructure-service api/mock/aws_fixtures.py::_hex_id so the VpcId the deploy reads
-    # back for a target group matches the environment.vpc_id the provisioner recorded — otherwise
-    # every redeploy sees a VPC mismatch and needlessly deletes + recreates the target group.
     return f"{prefix}-{hashlib.md5(f'{infra_id}:{salt}'.encode()).hexdigest()[:17]}"
 
 
 def mock_eks_alb_dns(infra_id: str, region: str) -> str:
-    """The mock's own deterministic stand-in for the shared EKS group ALB's DNS name — see
-    MockClient.describe_load_balancers. Test fixtures that want EKSDeployer's B1 live check
-    (find the group ALB from Environment.alb_dns) to succeed against the mock must set
-    Environment.alb_dns to exactly this value; anything else (e.g. a fixed literal string
-    like "alb.example.com") makes the live check correctly fail closed to path mode, since
-    that is exactly what it's supposed to do when the ALB can't be found."""
     return f"mock-eks-alb-{_suffix(str(infra_id))}.{region}.elb.amazonaws.com"
 
 
@@ -71,22 +62,7 @@ class MockClient:
         self._deleted_services = deleted_services
         self._listener_rules = listener_rules
         self._listener_certificates = listener_certificates if listener_certificates is not None else {}
-        # H4: name -> {"arn", "vpc_id", "tags"} — shared across every MockClient built
-        # from the same MockSession, so a second create_target_group call for the same
-        # name (a redeploy, or a test simulating a foreign/orphaned target group) sees
-        # what a real elbv2 CreateTargetGroup would: DuplicateTargetGroupNameException,
-        # never a silent second success.
         self._target_groups = target_groups if target_groups is not None else {}
-        # service name -> deployments list, shared across every MockClient built from the
-        # same MockSession. Defaults to a single converged PRIMARY (see describe_services)
-        # unless a test overrides this to express an in-progress or stuck rollout — e.g. a
-        # PRIMARY that never converges next to an ACTIVE deployment still running the old
-        # task, the shape wait_for_service_stable (aws/ecs.py) must fail on rather than
-        # report stable (see the e2e-web incident it fixes). A PRIMARY dict may also carry
-        # its own "taskDefinition", left out of the default so most tests never trip the
-        # expected_task_definition_arn check — set it to something other than the
-        # application's own task_definition_arn to express a deploymentCircuitBreaker
-        # auto-rollback onto the previous task definition.
         self._service_deployments = service_deployments if service_deployments is not None else {}
         self.meta = _MockMeta(region)
         self.exceptions = _MockClientExceptions(service)
@@ -137,11 +113,6 @@ class MockClient:
 
     def create_service(self, **kwargs):
         name = kwargs.get("serviceName", "app-service")
-        # Real ECS CreateService validates every `loadBalancers` entry: a target group
-        # with no associated load balancer yet raises InvalidParameterException, and it
-        # is never health-checked either way — see
-        # ApplicationDeploymentService._create_ecs_service_with_routing, the fix this
-        # enforces against.
         for lb in kwargs.get("loadBalancers") or []:
             tg_arn = lb.get("targetGroupArn")
             if tg_arn and not self._target_group_load_balancer_arns(tg_arn):
@@ -149,17 +120,12 @@ class MockClient:
                     f"The target group with targetGroupArn {tg_arn} does not have an "
                     "associated load balancer"
                 )
-        # A create after a delete (the rollback recreate path) is a fresh, ACTIVE
-        # service — it must stop showing up as deleted to describe_services/update_service.
         self._deleted_services.discard(name)
         return {"service": {"serviceArn": self._arn(f"service/{name}"), "serviceName": name}}
 
     def update_service(self, **kwargs):
         service = str(kwargs.get("service", "app-service")).split("/")[-1]
         if service in self._deleted_services:
-            # Real ECS: UpdateService on a service that's been deleted (or never
-            # existed) raises ServiceNotFoundException — a rollback whose target service
-            # was removed (e.g. ApplicationRetryDeployView's cleanup job) must see this.
             raise self.exceptions.ServiceNotFoundException(
                 f"Service not found: {service}"
             )
@@ -174,10 +140,6 @@ class MockClient:
     def create_target_group(self, **kwargs):
         name = kwargs.get("Name", "tg")
         if name in self._target_groups:
-            # Real elbv2 behaviour this mock exists to reproduce (H4): CreateTargetGroup
-            # on a name that already exists raises, regardless of whether the caller's
-            # settings match — ALBClient.create_target_group's DuplicateTargetGroupNameException
-            # handler is what decides whether to adopt it.
             raise self.exceptions.DuplicateTargetGroupNameException(
                 f"A target group with the same name '{name}' already exists"
             )
@@ -224,10 +186,6 @@ class MockClient:
         return {"TargetGroups": groups}
 
     def _target_group_load_balancer_arns(self, target_group_arn: str) -> list:
-        """Real ALB populates a target group's LoadBalancerArns once some listener rule
-        on that load balancer forwards to it — modelled here by scanning every rule this
-        mock has created for a forward Action pointed at this target group, matching
-        real DescribeTargetGroups without tracking an explicit attach/detach step."""
         for rules in self._listener_rules.values():
             for rule in rules:
                 for action in rule.get("Actions", []):
@@ -256,13 +214,6 @@ class MockClient:
         return {"TargetGroups": [{"TargetGroupArn": kwargs.get("TargetGroupArn", "")}]}
 
     def describe_load_balancers(self, **kwargs):
-        # Real elbv2 has no way to filter DescribeLoadBalancers by DNS name (only by ARN
-        # or LB name) — the real EKSDeployer._find_group_alb_arn call this backs paginates
-        # ALL load balancers and matches DNSName client-side. The mock models exactly one
-        # LB (see mock_eks_alb_dns/mock_eks_alb_arn above), so a Marker/NextMarker page
-        # request always ends the scan immediately, and it's up to the caller/fixture to
-        # have set Environment.alb_dns to the matching mock DNS name if it wants the B1
-        # live check to succeed.
         if kwargs.get("Marker") or not self._infra_id:
             return {"LoadBalancers": []}
         return {"LoadBalancers": [{
@@ -272,26 +223,12 @@ class MockClient:
 
     def describe_listeners(self, **kwargs):
         lb_arn = kwargs.get("LoadBalancerArn", "alb")
-        # Port is load-bearing: get_listener_arn selects by it rather than taking the
-        # first listener, so a stub without it would strand every mock-mode deploy on
-        # "No listener found". Both :80 and :443 always exist in mock mode — real
-        # terraform only creates :443 once a certificate is ISSUED (modules/alb,
-        # enable_https), but mock provisioning never runs terraform at all (see
-        # infrastructure-service's TerraformWorker._mock_provision), so there is no
-        # equivalent "not yet applied" state to model here; the app-level tls_status/
-        # dns_synced/https_ready gate (api/common/host_url.py) is what actually decides
-        # whether a mock deploy attempts host mode.
         return {"Listeners": [
             {"ListenerArn": self._arn(f"listener/app/{_suffix(lb_arn)}/80"), "Port": 80},
             {"ListenerArn": self._arn(f"listener/app/{_suffix(lb_arn)}/443"), "Port": 443},
         ]}
 
     def describe_rules(self, **kwargs):
-        # Reflect rules created via create_rule so verify_target_group_attached and
-        # get_next_priority see the forward action they just wired up — a stateless
-        # mock would loop forever on "target group not in listener rules yet". Conditions
-        # are included so a caller (e.g. ensure_host_redirect_rule) can find an existing
-        # rule by its host-header condition, the same as real ALB's describe_rules does.
         listener_arn = kwargs.get("ListenerArn", "listener")
         default = {"RuleArn": self._arn("listener-rule/default"), "Priority": "default", "Actions": [], "Conditions": []}
         return {"Rules": self._listener_rules.get(listener_arn, []) + [default]}
@@ -318,9 +255,6 @@ class MockClient:
         return {"Certificates": list(self._listener_certificates.get(listener_arn, []))}
 
     def add_listener_certificates(self, **kwargs):
-        # Real ALB's SNI cap (25/listener) isn't modeled here — the mock never runs
-        # 25+ custom-domain claims, and the cap-exceeded path is exercised against the
-        # real ALBClient methods directly (test_alb_sni_certificates.py), not this mock.
         listener_arn = kwargs.get("ListenerArn", "listener")
         certs = self._listener_certificates.setdefault(listener_arn, [])
         for cert in kwargs.get("Certificates", []):
@@ -349,11 +283,6 @@ class MockClient:
         return {"TargetHealthDescriptions": [{"TargetHealth": {"State": "healthy"}}]}
 
     def describe_images(self, **kwargs):
-        # Mock images never expire — every tag or digest rollback might target is "found".
-        # Tests for the expired-tag rejection exercise ECRClient.image_exists directly
-        # against a fake client that raises ImageNotFoundException, the way real ECR would.
-        # A deterministic digest (derived from the tag, not random) so a test can assert the
-        # same digest was both recorded on a Deployment row and used to build an image ref.
         details = []
         for image_id in kwargs.get("imageIds") or []:
             tag, digest = image_id.get("imageTag"), image_id.get("imageDigest")
@@ -375,9 +304,6 @@ class MockClient:
         return {}
 
     def list_tasks(self, **kwargs):
-        # Deterministic per (cluster, service, desiredStatus) so isolation tests can
-        # assert two different apps' task ids (and therefore log streams) never collide,
-        # and so RUNNING/STOPPED each return a stable, distinct id across calls.
         cluster_name = str(kwargs.get("cluster", "cluster")).split("/")[-1]
         service_name = kwargs.get("serviceName", "")
         desired_status = kwargs.get("desiredStatus", "RUNNING")
@@ -391,8 +317,6 @@ class MockClient:
 
         arns = kwargs.get("tasks", [])
         now = datetime.now(timezone.utc)
-        # Later arns get an earlier stoppedAt, so a caller sorting by stoppedAt descending
-        # sees a deterministic, non-input-order result — proving the sort actually runs.
         return {
             "tasks": [
                 {"taskArn": arn, "stoppedAt": now - timedelta(seconds=index)}
@@ -410,20 +334,10 @@ class MockClient:
             base_ts = max(start_time, end_time - 2000)
             for offset, message in enumerate((
                 f"[mock] {stream} started",
-                # A GitGuardian-safe fake credential (not AWS-shaped) to prove the posture:
-                # the customer's own application logs are shown back to them unredacted.
                 "DATABASE_URL=postgres://app:mock-fake-password@db.internal:5432/app connected",
             )):
-                # Clamp into [start_time, end_time] rather than just adding the offset:
-                # a narrow or just-created-app window (endTime close to startTime) would
-                # otherwise silently drop the later lines instead of returning them at
-                # the boundary.
                 ts = min(end_time, base_ts + offset)
                 if start_time <= ts <= end_time:
-                    # eventId: CloudWatch always assigns one; the SSE tail loop's
-                    # watermark dedupe (runtime_logs_service._apply_watermark) keys off
-                    # it to avoid re-emitting a same-millisecond event on the next tick,
-                    # so the mock must carry one too.
                     event_id = hashlib.md5(f"{stream}:{ts}:{offset}".encode()).hexdigest()
                     events.append({
                         "logStreamName": stream, "timestamp": ts, "message": message,
@@ -432,10 +346,6 @@ class MockClient:
         return {"events": events[:limit]}
 
     def describe_subnets(self, **kwargs):
-        # Mirrors the terraform vpc module: two public subnets at cidrsubnet(vpc_cidr, 8, 0..1)
-        # and two private at +2..3, tagged Type=public/private. CidrBlock is included because
-        # the EKS ingress NetworkPolicy resolves the ALB's subnets through this call — a stub
-        # without it would let the mock path silently skip that peer.
         subnets = [
             {"SubnetId": _hex_resource_id("subnet", f"{self._account_id}-pub-a"),
              "CidrBlock": "10.0.0.0/24", "Tags": [{"Key": "Type", "Value": "public"}]},
@@ -472,7 +382,6 @@ class MockClient:
                 "name": name,
                 "arn": self._arn(f"cluster/{name}"),
                 "endpoint": f"https://{_suffix(name)}.mock.eks.{self._region}.amazonaws.com",
-                # base64 of "mock-ca" — shared/k8s/client.py b64-decodes this on the real path.
                 "certificateAuthority": {"data": "bW9jay1jYQ=="},
                 "status": "ACTIVE",
             }
@@ -512,7 +421,6 @@ class MockSession:
         self._listener_rules: dict = {}
         self._listener_certificates: dict = {}
         self._target_groups: dict = {}
-        # service name -> deployments list override — see MockClient.describe_services.
         self._service_deployments: dict = {}
 
     def client(self, service_name: str, **kwargs):

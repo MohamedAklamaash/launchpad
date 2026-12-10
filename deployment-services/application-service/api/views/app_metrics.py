@@ -123,9 +123,6 @@ def application_metrics(request: HttpRequest, app_id):
         response["X-Request-Id"] = request_id
         return _no_store(response)
 
-    # Budgeted before params are parsed — this endpoint costs an AssumeRole plus a
-    # CloudWatch call in the customer's own account on every cache miss, same rationale
-    # as runtime_logs.py.
     try:
         retry_after = customer_call_budget(
             request.user.id, RATE_LIMIT_BUCKET,

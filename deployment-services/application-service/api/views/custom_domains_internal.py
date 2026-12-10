@@ -1,24 +1,3 @@
-"""Internal-only endpoints for custom-domain ALB wiring (F1b part 3b).
-
-Attach/detach are called same-origin, machine-to-machine, by infrastructure-service —
-never exposed through the gateway, and never carrying a forwarded user JWT (unlike
-exit_inventory.py's export_inventory, which re-checks ownership against its own copy of
-Infrastructure because it forwards the caller's own token). infrastructure-service already
-did the owner check, the row-lock, the TXT check, and the ACM ISSUED check before calling
-attach/detach — this is purely "do the AWS side effect infrastructure-service's DB
-transaction is deciding on", authenticated only by X-INTERNAL-TOKEN (see
-shared/middleware/internal_auth.py) with no user context at all, the same way a RabbitMQ
-consumer wouldn't re-check user auth either. These exact paths are listed in
-shared/middleware/authentication.py's EXEMPT_EXACT_PATHS so JWTAuthMiddleware doesn't
-demand an Authorization header that will never be sent.
-
-`application_summary_for_custom_domains` is different: it DOES forward the caller's own
-JWT (same pattern as export_inventory) because it needs the human owner's identity to
-re-check application ownership — but returns only {id, infrastructure_id, status}, not the
-full application detail `GET /applications/{id}/` would (env vars, webhook secret shape,
-etc.) — infrastructure-service's claim flow has no legitimate use for any of that, and
-receiving it at all would be unnecessary secrets exposure (security review RECOMMENDED).
-"""
 from django.core.exceptions import ValidationError
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.utils import extend_schema
@@ -54,11 +33,6 @@ class CustomDomainAttachRequestSerializer(serializers.Serializer):
 class CustomDomainDetachRequestSerializer(serializers.Serializer):
     infrastructure_id = serializers.UUIDField()
     hostname = serializers.CharField(max_length=255)
-    # Asserted by infrastructure-service, the only service whose Infrastructure row
-    # carries dns_teardown_requested_at/exited_at — see
-    # custom_domain_routing._is_already_detached_error. Optional so a caller that
-    # predates this field still gets today's behavior (never treats AccessDenied as
-    # success).
     infra_tearing_down = serializers.BooleanField(required=False, default=False)
 
 
@@ -70,19 +44,12 @@ _ERROR_STATUS = {
 }
 
 
-# Machine-to-machine only: no user JWT is ever sent, so the default IsAuthenticated
-# permission turned every call into a 403 (seen on real AWS for the nuke call). The
-# trust boundary is X-INTERNAL-TOKEN, enforced by shared/middleware/internal_auth.py
-# on every /api/v1/internal/ path; the gateway exposes no route to them.
 @extend_schema(exclude=True)
 @csrf_exempt
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def custom_domain_attach(request):
-    """Internal only. Attaches `cert_arn` to the infra's 443 listener (subject to the SNI
-    cap) and creates the app's host-forward/host-redirect rules. Idempotent for a hostname
-    already attached to the same (infrastructure, application)."""
     body = CustomDomainAttachRequestSerializer(data=request.data)
     if not body.is_valid():
         return Response({"error": "Invalid request", "details": body.errors}, status=status.HTTP_400_BAD_REQUEST)
@@ -109,13 +76,6 @@ def custom_domain_attach(request):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def custom_domain_detach(request):
-    """Internal only. Idempotent — detaching a hostname with no CustomDomainRoute row for
-    this infrastructure is a 200, not a 404: infrastructure-service calls this on every
-    disable regardless of whether the attach ever actually succeeded. Scoped by
-    (infrastructure_id, hostname) — see detach_custom_domain's docstring for why hostname
-    alone is not safe. A genuine AWS-side failure is a 502, not a 200: the caller
-    (CustomDomainService._detach) treats anything but 200 as "not confirmed, retry" and
-    must never mark the row DISABLED on a detach that didn't actually happen."""
     body = CustomDomainDetachRequestSerializer(data=request.data)
     if not body.is_valid():
         return Response({"error": "Invalid request", "details": body.errors}, status=status.HTTP_400_BAD_REQUEST)
@@ -132,9 +92,6 @@ def custom_domain_detach(request):
 @extend_schema(exclude=True)
 @api_view(['GET'])
 def application_summary_for_custom_domains(request, app_id):
-    """Owner-only (re-checked against this service's own copy of Infrastructure, same as
-    every other application-scoped endpoint) — called by infrastructure-service's
-    custom-domain claim flow, never exposed through the gateway."""
     from api.services.application_service import ApplicationService
 
     try:

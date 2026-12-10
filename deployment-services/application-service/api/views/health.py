@@ -9,13 +9,11 @@ from api.services.deployment_queue import DeploymentQueue
 @csrf_exempt
 @require_http_methods(["GET"])
 def health_check(request):
-    """Basic health check endpoint"""
     return JsonResponse({'status': 'healthy', 'service': 'application-service'})
 
 @csrf_exempt
 @require_http_methods(["GET"])
 def readiness_check(request):
-    """Readiness check - verifies dependencies are available"""
     try:
         connection.ensure_connection()
         DeploymentQueue.redis_client.ping()
@@ -38,5 +36,4 @@ def readiness_check(request):
 @csrf_exempt
 @require_http_methods(["GET"])
 def liveness_check(request):
-    """Liveness check - verifies service is running"""
     return JsonResponse({'status': 'alive', 'service': 'application-service'})

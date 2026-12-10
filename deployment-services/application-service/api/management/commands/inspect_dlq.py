@@ -43,7 +43,6 @@ class Command(BaseCommand):
                     r.rpush(DeploymentQueue.QUEUE_NAME, json.dumps(job))
                     replayed += 1
                 except Exception as e:
-                    # Parse or push failed — put the original back on the DLQ, don't lose it
                     r.rpush(dlq, raw)
                     self.stderr.write(f"Failed to replay job, returned to DLQ: {e}")
                     break

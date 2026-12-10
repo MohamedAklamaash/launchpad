@@ -1,27 +1,3 @@
-"""H1 R1: repair Application.envs rows corrupted by an old (pre-H1) process overlapping
-with the encryption migration or a key rotation — see plan/H-hardening.md Release notes
-for the runbook this exists to back up when the stop-the-world window wasn't respected.
-
-Detects two shapes, per row, via a raw cursor (never the ORM, which would raise on read):
-
-  - JSON-quoted Fernet token: a real ciphertext token wrapped in JSON string quotes.
-    Django's stock `JSONField.from_db_value` silently returns invalid JSON as the raw
-    string instead of raising (`except json.JSONDecodeError: return value`), so old code
-    reading an already-migrated ciphertext column got the ciphertext back as a plain
-    `str`; a later `save()` re-serialized that `str` as a JSON string, wrapping it in
-    quotes. Repaired by unwrapping the quotes and re-rotating the now-bare token under the
-    newest key.
-  - Plaintext JSON: old code's PATCH handler wrote a real (unencrypted) dict into what is
-    now a ciphertext-only column. Repaired by encrypting it.
-
-A row that already decrypts cleanly under a configured key is left untouched and counted
-as `ok`. Anything else — a value that is neither valid ciphertext, a JSON-quoted token,
-nor a plain JSON object — is reported as `unrepairable` and never written to: this command
-never guesses at what a value might have meant.
-
-Same concurrency safety as `rotate_envs_encryption_key`: compare-and-swap writes
-(`UPDATE ... WHERE envs = <value this process just read>`), keyset-batched reads.
-"""
 import json
 
 from cryptography.fernet import InvalidToken
@@ -106,11 +82,6 @@ class Command(BaseCommand):
             return cursor.fetchall()
 
     def _classify(self, raw, multi) -> str:
-        # Checked before the "does it just decrypt" test, on purpose: a JSON-quoted token
-        # actually decrypts fine as-is (base64's lenient parsing discards the quotes), but
-        # that tolerance is an implementation detail of the decoder, not part of Fernet's
-        # contract — a quoted value is still a malformed column value and gets reported
-        # and repaired, never silently accepted because decrypt happened not to mind.
         if isinstance(raw, str) and looks_like_json_quoted_token(raw, multi):
             return "json_quoted"
 

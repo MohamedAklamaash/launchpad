@@ -10,10 +10,6 @@ def cluster_name_from_arn(cluster_arn: str) -> str:
 
 
 def assume_deploy_role(session, account_id: str, cluster_name: str, region: str, config=None):
-    """Chain into the namespace-scoped {cluster}-deploy role. The provisioner's cluster-admin
-    identity must never be the one that applies customer workloads. config overrides the STS
-    client's Config (used by the runtime-logs path to bound this call to its own deadline);
-    every other caller omits it and keeps the client's default timeouts."""
     response = session.client("sts", config=config).assume_role(
         RoleArn=f"arn:aws:iam::{account_id}:role/{cluster_name}-deploy",
         RoleSessionName=f"launchpad-deploy-{cluster_name}"[:64],
@@ -33,7 +29,6 @@ class EKSClient:
         self.client = session.client("eks", config=config)
 
     def describe_cluster(self, cluster_name: str) -> dict:
-        """Endpoint + CA are fetched fresh on every deploy and never persisted."""
         cluster = self.client.describe_cluster(name=cluster_name)["cluster"]
         return {
             "endpoint": cluster["endpoint"],

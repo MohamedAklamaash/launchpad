@@ -7,10 +7,6 @@ from api.services.deployment_queue import _pool
 
 logger = logging.getLogger(__name__)
 
-# Compare-and-act in a single round trip so we only ever delete/extend a lock we
-# still own. A plain get()-then-delete()/expire() is a TOCTOU: if our TTL lapsed
-# and another worker grabbed the lock between the two calls, we'd clobber theirs
-# and two workers would deploy the same app.
 _RELEASE_LUA = """
 if redis.call('get', KEYS[1]) == ARGV[1] then
     return redis.call('del', KEYS[1])
@@ -28,12 +24,8 @@ end
 
 
 class DeploymentLock:
-    """Distributed lock for application deployments"""
-
     def __init__(self):
         self.redis_client = redis.Redis(connection_pool=_pool)
-        # Initial TTL is 300s. The heartbeat thread renews it every 60s for the
-        # duration of the deploy, so long-running builds never expire the lock.
         self.lock_timeout = int(os.environ.get('DEPLOYMENT_LOCK_TIMEOUT', '300'))
         self._heartbeat_threads: dict = {}
         self._release_script = self.redis_client.register_script(_RELEASE_LUA)
@@ -64,7 +56,6 @@ class DeploymentLock:
         return self.redis_client.exists(f"deployment:lock:{app_id}") > 0
 
     def _start_heartbeat(self, app_id, worker_id):
-        """Renew lock TTL every 60s so long-running deploys don't expire."""
         import threading
         stop_event = threading.Event()
         self._heartbeat_threads[app_id] = stop_event
@@ -72,7 +63,6 @@ class DeploymentLock:
         def _renew():
             lock_key = f"deployment:lock:{app_id}"
             while not stop_event.wait(60):
-                # Atomically extend only if we still own it; stop the heartbeat if not.
                 if not self._renew_script(keys=[lock_key], args=[worker_id, self.lock_timeout]):
                     break
 

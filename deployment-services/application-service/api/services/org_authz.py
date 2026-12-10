@@ -1,23 +1,3 @@
-"""The one place application-service decides flag-on (ORGS_ENABLED) authorization.
-
-Every view-layer permission check routes through `require_org_capability`: the resource's
-organization must equal the token's `org_id` claim, the caller must hold an active
-Membership in that org, and the role must be allowed the capability by
-`shared.authz.org_matrix.MATRIX`. The request never supplies an org id; the only org inputs
-are stored columns and the signed token claim.
-
-Which column names a resource's org:
-  * Infrastructure: its own `organization_id`.
-  * Application: its infrastructure's `organization_id` (the infrastructure is the AssumeRole
-    boundary, so it is authoritative). The application's own column must agree. A NULL or
-    differing value is logged and the application is treated as not found.
-
-Error contract (same split `owner_only.py` established): `LookupError` for anything a
-non-member must not distinguish from a missing resource (wrong org, NULL org, no active
-membership, internal disagreement), `PermissionError` once membership is confirmed but the
-role is not allowed. The legacy `invited_users` M2M and `InfrastructureUserRole` are never
-consulted here.
-"""
 import logging
 import uuid
 
@@ -124,8 +104,6 @@ def get_app_with_capability(user, app_id, capability: Capability, *, defer_envs:
 
 
 def find_app_with_capability(user, app_id, capability: Capability, *, defer_envs: bool = False):
-    """`get_app_with_capability`, but a missing/out-of-scope app is None; an insufficient
-    role still raises PermissionError."""
     try:
         return get_app_with_capability(user, app_id, capability, defer_envs=defer_envs)
     except LookupError:
@@ -133,9 +111,6 @@ def find_app_with_capability(user, app_id, capability: Capability, *, defer_envs
 
 
 def apps_visible_in_infra(user, infra_id):
-    """Applications of an infrastructure the caller may view, as a queryset; empty when the
-    infrastructure is out of scope. Only rows whose own org agrees with the infrastructure's
-    are returned."""
     try:
         infra = get_infra_with_capability(user, infra_id, Capability.VIEW)
     except (LookupError, PermissionError):

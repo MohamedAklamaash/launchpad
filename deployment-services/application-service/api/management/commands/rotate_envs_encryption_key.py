@@ -1,26 +1,3 @@
-"""H1: move every Application.envs row onto the newest APP_ENVS_ENCRYPTION_KEYS entry.
-
-Run this after prepending a new key to APP_ENVS_ENCRYPTION_KEYS and before removing an
-old one — MultiFernet decrypts under any configured key, but only rotating (not simply
-adding a new key) actually gets old rows off the key being retired.
-
-Idempotent: a row already encrypted under the newest key is left untouched (checked with
-that key alone, not MultiFernet, so "already current" means current, not "decryptable by
-something"). Safe to re-run, including mid-rotation after a partial failure.
-
-Concurrency-safe by construction (R2, security review): rotates ciphertext directly with
-`MultiFernet.rotate()` — decrypt-then-re-encrypt of the same plaintext bytes under the
-newest key, never a decrypt-to-dict-then-json-re-encrypt round trip — and writes with a
-compare-and-swap (`UPDATE ... WHERE envs = <value this process just read>`). A real
-request can change an application's envs between this command's read and its write; a
-blind `Application.objects.filter(pk=...).update(envs=<what we decrypted>)` would silently
-overwrite that concurrent change with stale data (a lost update). The CAS instead affects
-zero rows when the value changed underneath it, which this command counts and reports
-rather than papering over — re-run to pick up whatever the CAS skipped.
-
-Reads and writes in fixed-size batches ordered by id (keyset pagination), not one
-`SELECT * FROM ...` fetching every row into memory at once.
-"""
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -102,8 +79,6 @@ class Command(BaseCommand):
             return False
 
     def _rotate_one(self, table, row_id, raw, multi, dry_run: bool) -> str:
-        """Returns "rotated", "changed_concurrently", or "failed" (doesn't decrypt under
-        any configured key — a job for `repair_envs_encryption`, not this command)."""
         token = raw.encode("ascii") if isinstance(raw, str) else raw
         try:
             new_token = multi.rotate(token)

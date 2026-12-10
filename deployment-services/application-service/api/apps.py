@@ -11,9 +11,6 @@ logger = logging.getLogger(__name__)
 
 
 def _wait_for_db(max_wait: int = 60, interval: int = 3) -> bool:
-    """
-        Consumer threads must not start until tables exists.
-    """
     from django.db import connections
     from django.db.utils import OperationalError, ProgrammingError
 
@@ -48,19 +45,6 @@ def _wait_for_db(max_wait: int = 60, interval: int = 3) -> bool:
 
 
 def _envs_decryption_canary() -> None:
-    """H1 security review (REC2): a wrong or missing APP_ENVS_ENCRYPTION_KEYS must fail
-    the process at startup, not surface as a 500 on the first request that touches an
-    Application row. Reads one row's raw envs column and tries to decrypt it.
-
-    Silently returns (does not crash) when there is nothing yet to verify: the table
-    doesn't exist (fresh install, or a `migrate` run that hasn't reached 0036 yet — that
-    run's own `ready()` call happens before its migrations apply), the table is reachable
-    but empty, or the value is plain JSON text rather than ciphertext
-    (`EnvsNotMigratedError` — a schema/data-state question, not a key question; verified
-    against real Postgres that a still-`jsonb` column reads through Django's connection as
-    JSON text, not a `dict`, so this is the branch that actually catches it in practice).
-    Anything else that fails to decrypt is exactly what this check exists to catch.
-    """
     from django.db import connection
     from django.db.utils import DatabaseError
 
@@ -98,7 +82,6 @@ class ApiConfig(AppConfig):
     name = "api"
 
     def ready(self):
-        """Start RabbitMQ consumers when the server starts."""
         from shared.mode import enforce_dev_mode_safety
 
         from api.common.envs.application import app_config

@@ -1,12 +1,3 @@
-"""H2 (hardening) RECOMMENDED 2 — see plan/H-hardening.md: recover from a bad or forged
-`infrastructure.exited` event on application-service's own read-model mirror, without
-touching the database directly (no raw SQL).
-
-Refuses unless infrastructure-service's own row (the source of truth for `exited_at`)
-confirms the infrastructure is NOT exited there — this command clears a WRONG mirror, it
-never overrides a real exit. Every outcome is logged: who ran it, which infrastructure,
-and (on a successful clear) what the stale value was.
-"""
 import getpass
 import logging
 import os
@@ -18,9 +9,6 @@ logger = logging.getLogger(__name__)
 
 
 def _operator_identity() -> str:
-    """Best-effort "who ran this" for the audit log line — a management command has no
-    authenticated user, so this is the closest available identity: the OS user and host
-    the operator's shell is actually running as."""
     user = os.environ.get("USER") or os.environ.get("USERNAME")
     if not user:
         try:

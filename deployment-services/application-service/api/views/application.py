@@ -33,9 +33,6 @@ logger = logging.getLogger(__name__)
 
 
 def _org_authorized_app(request, app_id, capability):
-    """Flag-on lookup for an app-scoped action: (app, None) when the caller may perform
-    `capability`, else (None, the 404/403 response). 404 covers a missing app, another
-    org's app and a non-member alike."""
     try:
         return get_app_with_capability(request.user, app_id, capability), None
     except LookupError:
@@ -45,13 +42,10 @@ def _org_authorized_app(request, app_id, capability):
 
 
 def _visible_envs(request, app):
-    """Env values are secrets. Under org roles a viewer sees the application but not them."""
     if orgs_enabled() and not has_app_capability(request.user, app, Capability.ENV_VARS):
         return {}
     return app.envs
 
-
-# ── Reusable inline serializers for Swagger ──────────────────────────────────
 
 class AppListItemSerializer(serializers.Serializer):
     id = serializers.UUIDField()
@@ -152,10 +146,7 @@ class ErrorSerializer(serializers.Serializer):
     error = serializers.CharField()
 
 
-# ── Views ─────────────────────────────────────────────────────────────────────
-
 class ApplicationListCreateView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.service = ApplicationService()
@@ -211,7 +202,6 @@ class ApplicationListCreateView(APIView):
 
 
 class ApplicationDetailDeleteView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.service = ApplicationService()
@@ -269,7 +259,6 @@ class ApplicationDetailDeleteView(APIView):
 
 
 class ApplicationUpdateView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.service = ApplicationService()
@@ -298,10 +287,6 @@ class ApplicationUpdateView(APIView):
         except PermissionError as e:
             return Response({"error": str(e)}, status=status.HTTP_403_FORBIDDEN)
         except EnvsDecryptionError:
-            # H1 security review (REC3): this is a server-side data/key problem, not a
-            # bad request — EnvsDecryptionError is a ValueError subclass, so it must be
-            # caught here, before the plain ValueError handler below turns it into a 400
-            # with the exception text in the response body.
             logger.error("envs decryption failed for application %s", pk)
             return Response({"error": "Internal server error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         except ValueError as e:
@@ -312,7 +297,6 @@ class ApplicationUpdateView(APIView):
 
 
 class ApplicationDeployView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.service = ApplicationService()
@@ -343,7 +327,6 @@ class ApplicationDeployView(APIView):
                 if not infra or not InfrastructurePermissions.can_update_application(infra, request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
             require_not_exited(infra)
-            # A manual deploy is an explicit override of whatever a prior rollback pinned.
             if app.auto_deploy_paused:
                 app.auto_deploy_paused = False
                 app.save(update_fields=['auto_deploy_paused'])
@@ -360,7 +343,6 @@ class ApplicationDeployView(APIView):
 
 
 class ApplicationRetryDeployView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.service = ApplicationService()
@@ -397,19 +379,16 @@ class ApplicationRetryDeployView(APIView):
                     status=status.HTTP_409_CONFLICT,
                 )
 
-            # A manual (re)deploy is an explicit override of whatever a prior rollback pinned.
             if app.auto_deploy_paused:
                 app.auto_deploy_paused = False
                 app.save(update_fields=['auto_deploy_paused'])
 
-            # Snapshot deployment handles before nulling them out
             service_arn = app.service_arn
             listener_rule_arn = app.listener_rule_arn
             target_group_arn = app.target_group_arn
             task_definition_arn = app.task_definition_arn
             runtime_refs = app.runtime_refs
 
-            # Reset DB state immediately
             app.status = 'CREATED'
             app.error_message = None
             app.service_arn = None
@@ -421,7 +400,6 @@ class ApplicationRetryDeployView(APIView):
                                     'task_definition_arn', 'target_group_arn', 'listener_rule_arn',
                                     'runtime_refs'])
 
-            # Enqueue cleanup first, then deployment — worker handles sequencing
             if any([service_arn, listener_rule_arn, target_group_arn, task_definition_arn, runtime_refs]):
                 DeploymentQueue.enqueue_cleanup(
                     app_id=pk,
@@ -444,7 +422,6 @@ class ApplicationRetryDeployView(APIView):
 
 
 class ApplicationSleepView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.sleep_service = ApplicationSleepService()
@@ -483,7 +460,6 @@ class ApplicationSleepView(APIView):
 
 
 class ApplicationWakeView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.sleep_service = ApplicationSleepService()
@@ -521,8 +497,6 @@ class ApplicationWakeView(APIView):
             logger.exception("Failed to wake application")
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-
-# ── Deployment history / rollback (owner-only) ───────────────────────────────
 
 class DeploymentListItemSerializer(serializers.Serializer):
     id = serializers.UUIDField()
@@ -578,7 +552,6 @@ def _rollback_error_response(e: Exception):
 
 
 class ApplicationDeploymentsView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         from api.services.rollback_service import RollbackService
@@ -606,7 +579,6 @@ class ApplicationDeploymentsView(APIView):
 
 
 class ApplicationRollbackPreviewView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         from api.services.rollback_service import RollbackService
@@ -630,7 +602,6 @@ class ApplicationRollbackPreviewView(APIView):
 
 
 class ApplicationRollbackView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         from api.services.rollback_service import RollbackService
@@ -663,7 +634,6 @@ class ApplicationRollbackView(APIView):
 
 
 class ApplicationResumeAutoDeployView(APIView):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         from api.services.rollback_service import RollbackService
@@ -684,8 +654,6 @@ class ApplicationResumeAutoDeployView(APIView):
         return Response({"message": "Auto-deploy resumed", "application_id": str(pk)})
 
 
-# ── GitHub webhook (unauthenticated; HMAC-verified) ──────────────────────────
-
 class WebhookSecretResponseSerializer(serializers.Serializer):
     webhook_url = serializers.CharField()
     secret = serializers.CharField(help_text="Shown only at issue/rotate time; not retrievable later")
@@ -696,8 +664,6 @@ class WebhookSecretResponseSerializer(serializers.Serializer):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def application_github_webhook(request, app_id: str):
-    # GitHub sends X-GitHub-Event and X-Hub-Signature-256: sha256=<hexdigest>.
-    # We verify the per-app HMAC before doing anything else — never trust the payload first.
     event_type = request.headers.get('X-GitHub-Event', '')
     signature_header = request.headers.get('X-Hub-Signature-256', '')
 
@@ -720,7 +686,6 @@ def application_github_webhook(request, app_id: str):
         hashlib.sha256,
     ).hexdigest()
 
-    # Constant-time compare avoids leaking the secret via timing side channels.
     if not hmac.compare_digest(signature_header, expected_signature):
         logger.warning(f"GitHub webhook signature mismatch for app {app_id}")
         return Response({"error": "Invalid signature"}, status=status.HTTP_401_UNAUTHORIZED)
@@ -746,15 +711,11 @@ def _is_branch_deletion(payload: dict) -> bool:
 
 
 def _handle_verified_delivery(request, app, app_id: str, event_type: str):
-    # GitHub sends a "ping" when the webhook is first configured; ack it without enqueuing.
     if event_type == 'ping':
         return Response({"status": "pong"}, status=status.HTTP_200_OK)
     if event_type != 'push':
         return Response({"status": "ignored", "event": event_type}, status=status.HTTP_200_OK)
 
-    # GitHub's default content type (application/x-www-form-urlencoded) wraps the JSON body in a
-    # `payload` form field; application/json sends it directly. Unwrap the form case so the ref
-    # check sees the real event instead of silently treating every push as branch-less.
     payload = request.data if isinstance(request.data, dict) else {}
     if 'ref' not in payload and 'payload' in payload:
         try:
@@ -765,13 +726,11 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
             logger.warning(f"GitHub webhook for app {app_id}: unparseable form payload")
             return Response({"error": "Invalid payload"}, status=status.HTTP_400_BAD_REQUEST)
 
-    # An app with no tracked branch has no deploy target — ignore rather than deploy every branch.
     if not app.project_branch:
         logger.info(f"GitHub webhook for app {app_id}: no tracked branch configured; ignoring push")
         return Response({"status": "ignored", "reason": "no tracked branch configured"},
                         status=status.HTTP_200_OK)
 
-    # Only redeploy when the push targets the branch this app actually tracks.
     pushed_ref = payload.get('ref', '')
     expected_ref = f"refs/heads/{app.project_branch}"
     if pushed_ref != expected_ref:
@@ -781,9 +740,6 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
             status=status.HTTP_200_OK,
         )
 
-    # H2: an exited infrastructure's role may already be gone — ack without deploying,
-    # the same shape as the auto_deploy_paused check below, rather than a 4xx/5xx GitHub
-    # would treat as a delivery failure and keep retrying.
     if app.infrastructure.exited_at is not None:
         logger.info(f"GitHub webhook for app {app_id}: infrastructure exited; acknowledging without deploying")
         return Response(
@@ -791,8 +747,6 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
             status=status.HTTP_200_OK,
         )
 
-    # Deleting a tracked branch sends a push whose `after` is all zeros; there is nothing
-    # to build, and advancing the commit would fail the running app.
     if _is_branch_deletion(payload):
         logger.info(f"GitHub webhook for app {app_id}: tracked branch deleted; ignoring push")
         return Response(
@@ -800,11 +754,6 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
             status=status.HTTP_200_OK,
         )
 
-    # GitHub redelivers the same push (manual replay, or its own retry on a slow
-    # response) with a stable X-GitHub-Delivery GUID. Without dedup each redelivery
-    # triggers another full deployment. SETNX keeps the first delivery and drops
-    # repeats within the TTL window; a Redis hiccup falls through to enqueue (we'd
-    # rather double-deploy than silently drop a real push).
     delivery_id = request.headers.get('X-GitHub-Delivery', '')
     dedup_key = f"gh:webhook:delivery:{app_id}:{delivery_id}" if delivery_id else None
     if dedup_key:
@@ -818,24 +767,13 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
         except Exception:
             logger.warning(f"GitHub webhook dedup check failed for app {app_id}; proceeding")
 
-    # Advance the tracked commit to the SHA that was actually pushed. Without this,
-    # project_commit_hash keeps whatever was set at app creation forever, so every
-    # webhook rebuild checks out the same commit and produces an image tag identical to
-    # the last one — which is why the per-commit tag was not addressable and rollback had
-    # nothing to roll back to. `update()` rather than save(): `app` was read before the
-    # dedup check and must not write back any other field.
     pushed_sha = payload.get('after')
     if isinstance(pushed_sha, str) and re.fullmatch(r'[0-9a-f]{40}', pushed_sha):
         Application.objects.filter(id=app_id).update(project_commit_hash=pushed_sha)
         logger.info(f"GitHub webhook for app {app_id}: advanced commit to {pushed_sha}")
     else:
-        # Not fatal — the build falls back to checking out the tracked branch.
         logger.warning(f"GitHub webhook for app {app_id}: no usable 'after' SHA in payload")
 
-    # A rollback pins the app to a known-good deploy; the next push must not silently undo
-    # it. The commit pointer above still advances, so a manual deploy (which clears the
-    # pin) or the first push after resuming builds the latest commit, not the pre-rollback
-    # one. Resuming alone does not deploy anything.
     if app.auto_deploy_paused:
         logger.info(f"GitHub webhook for app {app_id}: auto-deploy paused by a rollback; acknowledging without deploying")
         return Response(
@@ -856,8 +794,6 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
 
 
 def _release_dedup_key(dedup_key, app_id):
-    # Without this GitHub's Redeliver is answered `duplicate` for the rest of the TTL and
-    # the push is lost.
     if not dedup_key:
         return
     try:
@@ -890,12 +826,8 @@ def application_rotate_webhook_secret(request, app_id: str):
         if str(app.user_id) != str(request.user.id):
             return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
 
-    # Gateway is mounted at /api (see gateway-service/main.py), so the public URL we hand
-    # to GitHub uses /api/webhooks/... — NOT /api/v1/, which is the internal upstream path.
     public_base = getattr(settings, 'PUBLIC_GATEWAY_URL', '').rstrip('/')
     if not public_base:
-        # Without a public base we'd hand GitHub a relative /api/webhooks/... URL that
-        # silently never delivers. Fail loudly instead of issuing a dead webhook.
         logger.error("PUBLIC_GATEWAY_URL is not configured; cannot build a webhook URL")
         return Response({"error": "Webhook URL is not configured on the server"},
                         status=status.HTTP_500_INTERNAL_SERVER_ERROR)

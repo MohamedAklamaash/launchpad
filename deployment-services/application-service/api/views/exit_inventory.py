@@ -1,10 +1,3 @@
-"""Per-infrastructure application inventory for infrastructure-service's exit export
-(F6). Called same-origin, forwarding the caller's own JWT — this view re-checks ownership
-against this service's own copy of Infrastructure rather than trusting the caller, exactly
-like every other infra-scoped endpoint in this service (see infrastructure_validation.py).
-The X-INTERNAL-TOKEN requirement is the same one every other path already carries via
-InternalAuthMiddleware; nothing here is exempted from it.
-"""
 import uuid
 
 from django.core.exceptions import ValidationError

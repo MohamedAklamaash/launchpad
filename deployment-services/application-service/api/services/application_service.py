@@ -39,14 +39,13 @@ logger = logging.getLogger(__name__)
 
 
 class DeploymentInProgressError(Exception):
-    """Raised when an operation can't proceed because a deploy holds the app's lock."""
+    pass
 
 
 _CLUSTER_GONE_CODES = {"ResourceNotFoundException", "ClusterNotFoundException"}
 
 
 class ApplicationService:
-    """Primary service for managing applications with resource and auth checks."""
     def __init__(self):
         self.app_repo = ApplicationRepository()
         self.infra_repo = InfrastructureRepository()
@@ -67,10 +66,6 @@ class ApplicationService:
             base_url="https://api.github.com"
         )
     
-    # Only these keys of the request body reach Application.objects.create(**data).
-    # Everything else (ownership, status, ARNs, webhook secret, build/log identifiers,
-    # metadata, organization_id) is server-managed, so a new model column is never
-    # client-settable by default.
     _CLIENT_CREATE_FIELDS = frozenset({
         "name", "description", "infrastructure_id", "project_remote_url", "project_branch",
         "project_commit_hash", "dockerfile_path", "build_context", "port",
@@ -94,9 +89,6 @@ class ApplicationService:
         if not isinstance(ids, list):
             raise ValueError("attached_database_ids must be a list")  # noqa: TRY004
         from api.models.database import Database
-        # Same infra, and not already torn down — attaching a database from
-        # another tenant's infra or one mid/post-delete must fail loudly here,
-        # not surface as a broken deploy later.
         valid_ids = set(
             Database.objects.filter(
                 environment__infrastructure_id=infrastructure_id, id__in=ids,
@@ -124,18 +116,11 @@ class ApplicationService:
 
     @staticmethod
     def _reserve_slug(infra, name, exclude_application_id=None):
-        """Every Kubernetes object name derives from app_slug(name), which lowercases and
-        rewrites punctuation. The DB constraint is on `name`, so "MyApp" and "myapp" are
-        two rows that collapse onto one namespace and silently overwrite each other's
-        workload — across users, since an ADMIN may deploy onto someone else's infra.
-        Reject the collision here, under a row lock so two concurrent creates cannot race."""
         if not name:
             raise ValueError("Application name is required")
 
         infra_compute = getattr(infra, "compute_type", ComputeType.ECS_FARGATE)
         if infra_compute == ComputeType.EKS:
-            # Fail before the build rather than inside the deployer, which runs after the
-            # customer has already paid for an image that could never be deployed.
             slug = require_k8s_safe_slug(name)
         else:
             slug = app_slug(name)
@@ -155,8 +140,6 @@ class ApplicationService:
 
     @staticmethod
     def _validate_compute_shape(infra, cpu, memory):
-        """The create path builds the model directly, so serializer validation never runs.
-        Kubernetes accepts any positive request; only Fargate has a fixed CPU/memory matrix."""
         if cpu <= 0 or memory <= 0:
             raise ValueError("CPU and memory must be greater than zero")
         if getattr(infra, "compute_type", ComputeType.ECS_FARGATE) == ComputeType.EKS:
@@ -174,7 +157,6 @@ class ApplicationService:
 
     @transaction.atomic
     def create_application(self, user, data: dict):
-        """Create a new application after validating user authorization and infra capacity."""
         attached_ids = data.get("attached_database_ids")
         data = {k: v for k, v in data.items() if k in self._CLIENT_CREATE_FIELDS}
         infra_id = data.get("infrastructure_id")
@@ -185,9 +167,6 @@ class ApplicationService:
         if not infra:
             raise ValueError("Infrastructure not found")
 
-        # Check permissions (SUPER_ADMIN or ADMIN can create) BEFORE the exit check — a
-        # non-member must get PermissionError regardless of infra state, not a 409 that
-        # leaks whether an infra it has no access to has exited.
         if orgs_enabled():
             try:
                 require_org_capability(user, infra, Capability.DEPLOY)
@@ -245,12 +224,6 @@ class ApplicationService:
         return app
 
     def get_user_applications(self, user_id: str, infra_id: str, actor=None):
-        """List applications in an infra the caller is allowed to view.
-
-        Gate on membership first — the repo falls back to returning ALL apps in the infra
-        when the caller owns none, so without this a non-member could enumerate another
-        tenant's app names/ports by passing their infrastructure_id.
-        """
         if orgs_enabled():
             return apps_visible_in_infra(actor, infra_id)
         infra = self.infra_repo.get_infrastructure(infra_id)
@@ -259,7 +232,6 @@ class ApplicationService:
         return self.app_repo.get_all_for_user(user_id, infra_id)
 
     def get_application_details(self, user_id: str, app_id: str, actor=None):
-        """Get details of a specific application if user is authorized."""
         if orgs_enabled():
             return find_app_with_capability(actor, app_id, Capability.VIEW)
         app = self.app_repo.get_by_id(app_id)
@@ -271,9 +243,6 @@ class ApplicationService:
         return app
 
     def delete_application(self, user_id: str, app_id: str, actor=None):
-        """Delete application DB record immediately; enqueue AWS cleanup async."""
-        # H1 security review (REC2): deletion never reads envs — deferring it means an
-        # app whose envs value doesn't decrypt can still be deleted.
         if orgs_enabled():
             app = find_app_with_capability(actor, app_id, Capability.DELETE_APPLICATION, defer_envs=True)
             if not app:
@@ -290,9 +259,6 @@ class ApplicationService:
             if not InfrastructurePermissions.can_delete_application(infra, user_id):
                 raise PermissionError("You don't have permission to delete applications. Required role: SUPER_ADMIN or ADMIN")
 
-        # Serialize with any in-flight deploy. A running deploy holds this lock and calls
-        # application.save() repeatedly; deleting the row underneath it resurrects it (UUID PK →
-        # save() falls back to INSERT) and orphans the AWS resources the deploy is still creating.
         lock = DeploymentLock()
         lock_owner = f"delete-{uuid.uuid4().hex[:8]}"
         if not lock.acquire(app_id, lock_owner):
@@ -310,11 +276,6 @@ class ApplicationService:
 
             result = self.app_repo.delete(app_id)
         finally:
-            # Released as soon as the row is gone, not after the cleanup below. The lock only
-            # has to cover the row delete (a racing deploy's save() would resurrect it); held
-            # any longer, the worker that dequeues the cleanup job this enqueues finds the app
-            # still locked by this request — seen on real AWS: the job spent its retries in
-            # milliseconds, went to the DLQ, and the app's ECS service kept running.
             lock.release(app_id, lock_owner)
 
         if any([service_arn, listener_rule_arn, target_group_arn, task_definition_arn,
@@ -334,18 +295,6 @@ class ApplicationService:
             except Exception as e:
                 logger.error(f"Failed to enqueue cleanup for {app_id}: {e} — AWS resources may need manual cleanup")
 
-        # F1b part 3b: custom-domain ALB rules/SNI cert are this app's own resources
-        # too, but tracked in CustomDomainRoute (application-service's own record,
-        # keyed by application_id — see that model's docstring), not on Application
-        # itself, so this doesn't go through the Redis job queue above. Always
-        # attempted, even if the app never had a target group (a custom domain can't
-        # exist without one, but this must never depend on that invariant holding).
-        # infrastructure-service is notified unconditionally (security review
-        # RECOMMENDED) — not only when a route existed here — because a still-PENDING
-        # domain (claimed but never verified, so never attached in this service at
-        # all) also needs its ACM certificate cleaned up there, and this notification
-        # is the only signal that ever reaches infrastructure-service that the
-        # application is gone.
         try:
             from api.services.custom_domain_routing import (
                 detach_custom_domains_for_application,
@@ -364,25 +313,6 @@ class ApplicationService:
         return result
 
     def nuke_applications_for_infrastructure(self, infrastructure_id: str) -> dict:
-        """Force-delete every Application on this infrastructure, synchronously.
-
-        Called only by infrastructure-service's Nuke infrastructure worker over the
-        internal channel (api/views/nuke_internal.py) — no owner check here, the same
-        trust boundary custom_domains_internal.py documents: infrastructure-service
-        already verified ownership before calling this.
-
-        Deliberately synchronous, unlike `delete_application` (which deletes the row
-        and hands AWS cleanup to DeploymentQueue for an async worker to pick up): the
-        nuke worker's next step is a Terraform destroy of the same ECS cluster/ALB, and
-        needs every app's AWS resources (ECS service, listener rule, target group, task
-        definition) actually gone first, not merely queued. Calls
-        ApplicationCleanupService.cleanup_application directly instead.
-
-        Not gated by DeploymentLock the way delete_application is — a nuke intentionally
-        forces through even mid-deploy. An application whose cleanup step raises is
-        recorded in `errors` and left in place (still deletable on a retry of the nuke
-        run); every other application still gets processed.
-        """
         from api.common.naming import ecs_log_group_for
         from api.services.custom_domain_routing import (
             detach_custom_domains_for_application,
@@ -398,18 +328,11 @@ class ApplicationService:
             app_id = str(app.id)
             try:
                 if not app.runtime_refs:
-                    # ECS apps keep their log group around for debugging (see
-                    # ApplicationCleanupService._delete_log_group) — capture the name here so
-                    # the nuke worker's own "leftovers" step can delete it explicitly.
                     log_groups.append(ecs_log_group_for(app))
 
                 try:
                     self.cleanup_service.cleanup_application(app)
                 except ClientError as e:
-                    # A retried nuke runs after terraform already destroyed the cluster
-                    # (real AWS: EKS describe_cluster -> ResourceNotFoundException). With
-                    # the whole cluster gone there is nothing of this app's left to
-                    # remove; any other error still fails the app.
                     if e.response.get("Error", {}).get("Code") not in _CLUSTER_GONE_CODES:
                         raise
                     logger.info(f"Nuke: cluster for application {app_id} already gone; removing its record")
@@ -432,7 +355,6 @@ class ApplicationService:
         return {"deleted_count": deleted_count, "errors": errors, "log_groups": log_groups}
 
     def deploy_application(self, app_id: str):
-        """Deploy an application to AWS infrastructure."""
         app = self.app_repo.get_by_id(app_id)
         if not app:
             raise ValueError("Application not found")
@@ -441,12 +363,6 @@ class ApplicationService:
     
     @transaction.atomic
     def update_application(self, user_id: str, app_id: str, update_data: dict, actor=None):
-        """Update application configuration.
-
-        Transactional so `_reserve_slug`'s row lock is still held when the new name is
-        saved; otherwise two concurrent renames can each pass the collision scan and then
-        save names that collapse to the same slug — and so the same Kubernetes resources.
-        """
         if orgs_enabled():
             app = find_app_with_capability(actor, app_id, Capability.DEPLOY)
             if not app:
@@ -463,7 +379,6 @@ class ApplicationService:
             if not infra:
                 raise ValueError("Infrastructure not found")
 
-            # Permission check BEFORE the exit check — see create_application's comment.
             if not InfrastructurePermissions.can_update_application(infra, user_id):
                 raise PermissionError("You don't have permission to update applications. Required role: SUPER_ADMIN or ADMIN")
         require_not_exited(infra)
@@ -508,11 +423,8 @@ class ApplicationService:
             new_cpu = float(update_data.get('alloted_cpu', app.alloted_cpu))
             new_mem = float(update_data.get('alloted_memory', app.alloted_memory))
             
-            # Same rule as the create path: the Fargate matrix applies to ECS only,
-            # Kubernetes accepts any positive request.
             self._validate_compute_shape(infra, new_cpu, new_mem)
 
-            # Check infrastructure quota
             totals = self.app_repo.get_total_resources_for_infra(app.infrastructure_id)
             current_cpu = (totals.get("total_cpu") or 0) - app.alloted_cpu
             current_mem = (totals.get("total_memory") or 0) - app.alloted_memory

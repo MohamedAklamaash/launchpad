@@ -28,8 +28,6 @@ def infrastructure_validation(request, infra_id):
         infra = Infrastructure.objects.get(id=infra_id)
     except Infrastructure.DoesNotExist:
         return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
-    # A non-member must not learn another tenant's app count or deletability. 404 (not 403)
-    # so the endpoint never confirms an infra id the caller has no relationship to.
     if orgs_enabled():
         if not has_org_capability(request.user, infra, Capability.VIEW):
             return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)

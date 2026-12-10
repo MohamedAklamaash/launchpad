@@ -1,13 +1,3 @@
-"""Owner-only authorization ladder shared by the app-level read endpoints that reach into
-the customer's own AWS/Kubernetes account (runtime logs, per-app metrics): resolve the
-calling user's role on the application's infrastructure and find the environment/deployment
-it would read from, raising the same {LookupError, PermissionError, NotDeployedError}
-contract every such view maps to {404, 403, 409}.
-
-Extracted from runtime_logs_service.py (F2) so a second endpoint with the identical "owner
-only, app must exist and be deployed" shape doesn't duplicate the ladder — see
-app_metrics_service.py, the second caller.
-"""
 import uuid
 
 from shared.enums.orchestrator import ComputeType
@@ -20,15 +10,10 @@ from api.services.org_authz import Capability, get_app_with_capability, orgs_ena
 
 
 class NotDeployedError(Exception):
-    """The application has no active deployment to read from."""
+    pass
 
 
 def get_owner_authorized_app(user_id, app_id, actor=None) -> Application:
-    """LookupError for anything a non-member must not be able to distinguish from a
-    nonexistent app (bad id, missing row, no membership at all); PermissionError only
-    once membership is confirmed but the role isn't owner-level. With ORGS_ENABLED the
-    gate is the logs/metrics row of the org permission matrix instead (owner, admin,
-    developer), resolved from the caller's org role."""
     if orgs_enabled():
         return get_app_with_capability(actor, app_id, Capability.LOGS_METRICS)
     try:

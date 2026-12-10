@@ -9,7 +9,6 @@ from prometheus_client import (
     generate_latest,
 )
 
-# Deployment metrics
 deployment_counter = Counter(
     'deployments_total',
     'Total number of deployments',
@@ -36,5 +35,4 @@ deployment_failures = Counter(
 @csrf_exempt
 @require_http_methods(["GET"])
 def metrics_view(request):
-    """Prometheus metrics endpoint"""
     return HttpResponse(generate_latest(), content_type=CONTENT_TYPE_LATEST)
