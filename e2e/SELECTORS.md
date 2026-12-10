@@ -31,3 +31,34 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 |---|---|
 | Infra page title | `heading` level 1 = the infrastructure name |
 | Status | the text **Active** is visible once provisioned |
+
+## Databases (infrastructure page)
+| Thing | Role / name |
+|---|---|
+| Open the dialog | `button` **New database** (or **Create a database** in the empty state) |
+| Dialog | `dialog` named **New database**, textbox labelled **Name**, submit `button` **Create database** |
+| Row | a `listitem` containing the database name, with a `button` **Delete \<name\>** |
+| Delete | `dialog` named **Delete database**, textbox labelled **Database name**, `button` **Delete** |
+
+## Application page
+| Thing | Role / name |
+|---|---|
+| Deploy | `button` **Redeploy**; a toast containing **queued** |
+| History | a `region` named **Deployment history** (a section labelled by its heading), one `listitem` per deploy, newest first, each with `button`s **Build logs** and **Roll back** |
+| Logs | `log` named **Build logs** (in the build-log dialog) and `log` named **Runtime logs**; each line is a direct child element. Buttons **Load logs** and **Live** (exact) |
+| Rollback | the preview `dialog` with `button` **Confirm rollback**; afterwards `button` **Resume auto-deploy on push** |
+| Delete app | `button` **Delete** (exact) |
+
+## Organization
+| Thing | Role / name |
+|---|---|
+| Members page | `/dashboard/organizations/<id>/members` lists each member's user name |
+
+## Phone layout
+| Thing | Role / name |
+|---|---|
+| Menu | `button` **Open navigation** opens the same **Main** `navigation` |
+| Layout | no page-level horizontal scroll at 375 px |
+
+## Role gates
+`e2e/tests/roles.spec.ts` checks the controls above against `launchpad-frontend/lib/org-matrix.ts`. Change the matrix and the expectations follow. Rename a control and update the gate list there.
