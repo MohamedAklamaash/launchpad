@@ -29,7 +29,7 @@
     "Cannot read Secret Manager secrets, Cloud Storage data or your billing account, except on a Compute Engine (Docker host) infrastructure (last line).",
     "Cannot touch other projects.",
     "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.",
-    "On a Compute Engine (Docker host) infrastructure the grants reach the whole project: roles/compute.instanceAdmin.v1 and roles/compute.securityAdmin let Launchpad manage every VM, disk and firewall rule in the project. That is enough to read any disk, to run code on any VM and so act as its service account, and to share disk images and snapshots. Launchpad itself creates one VM, its disk and one firewall rule for ports 80 and 443. Give a Compute Engine infrastructure its own project."
+    "On a Compute Engine (Docker host) infrastructure the granted roles reach the whole project: roles/compute.instanceAdmin.v1 and roles/compute.securityAdmin cover every VM, disk and firewall rule in the project. That is enough to read any disk, to run code on any VM and so act as its service account, and to share disk images and snapshots. Launchpad itself creates one VM, its disk and one firewall rule for ports 80 and 443. Give a Compute Engine infrastructure its own project."
   ],
   "service_accounts": {
     "deployer": {
