@@ -20,7 +20,7 @@ export const applicationApi = {
   },
 
   get: async (id: string): Promise<Application> => {
-    const { data } = await apiClient.get(`/api/applications/${id}/`);
+    const { data } = await apiClient.get(`/api/applications/${id}`);
     return data;
   },
 
@@ -30,24 +30,24 @@ export const applicationApi = {
   },
 
   update: async (id: string, payload: ApplicationUpdate): Promise<Application> => {
-    const { data } = await apiClient.patch(`/api/applications/${id}/update/`, payload);
+    const { data } = await apiClient.patch(`/api/applications/${id}/update`, payload);
     return data;
   },
 
   delete: async (id: string): Promise<void> => {
-    await apiClient.delete(`/api/applications/${id}/`);
+    await apiClient.delete(`/api/applications/${id}`);
   },
 
   deploy: async (id: string): Promise<void> => {
-    await apiClient.post(`/api/applications/${id}/deploy/`);
+    await apiClient.post(`/api/applications/${id}/deploy`);
   },
 
   sleep: async (id: string): Promise<void> => {
-    await apiClient.post(`/api/applications/${id}/sleep/`);
+    await apiClient.post(`/api/applications/${id}/sleep`);
   },
 
   wake: async (id: string): Promise<void> => {
-    await apiClient.post(`/api/applications/${id}/wake/`);
+    await apiClient.post(`/api/applications/${id}/wake`);
   },
 
   rotateWebhookSecret: async (id: string): Promise<{ webhook_url: string; secret: string; instructions: string }> => {
