@@ -5,7 +5,7 @@ import threading
 import time
 
 from django.apps import AppConfig
-from shared.management_commands import is_non_serving_command
+from shared.management_commands import amqp_consumers_enabled, is_non_serving_command
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +64,10 @@ class ApiConfig(AppConfig):
         enforce_flag_off_safety()
 
         if is_non_serving_command(sys.argv):
+            return
+
+        if not amqp_consumers_enabled():
+            logger.info("AMQP_CONSUMERS_ENABLED is off — this process starts no consumer threads")
             return
 
         if os.environ.get("RUN_MAIN") != "true" and "runserver" in sys.argv:

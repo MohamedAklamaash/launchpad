@@ -5,7 +5,8 @@
 # `ports:` to anything but caddy. Docker bypasses ufw,
 # so the AWS Security Group is the real perimeter (80/443 open, SSH from the owner only).
 #
-# Interpolated variables (DOCKER_USERNAME, TAG, SITE_ADDRESS, ACME_EMAIL, WORKER_UID)
+# Interpolated variables (DOCKER_USERNAME, TAG, SITE_ADDRESS, ACME_EMAIL, WORKER_UID, and the
+# optional *_GUNICORN_* pool sizes)
 # come from /opt/launchpad/.env. Per-service secrets come from ./env/*.env.
 
 name: launchpad
@@ -169,14 +170,22 @@ services:
       postgres: { condition: service_healthy }
 
   # ───────────────────────── deployment services ─────────────────────────
-  # RUN_MAIN=true + --noreload is how the web process hosts its AMQP consumers
-  # (api/apps.py skips them under a bare `runserver --noreload`).
+  # Web services run gunicorn (gthread). Each open SSE log stream holds one thread, so each
+  # service serves at most workers x threads requests at once; tune with the *_GUNICORN_*
+  # variables in /opt/launchpad/.env. AMQP consumers run only in the *-worker containers,
+  # because every gunicorn worker process would otherwise start its own set (api/apps.py).
+  # stop_grace_period outlasts gunicorn's 30s graceful_timeout, so in-flight requests drain
+  # before Docker sends SIGKILL.
   application-service:
     <<: *django-web
     image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
     env_file: ./env/application.env
-    environment: { RUN_MAIN: "true" }
-    command: ["python", "manage.py", "runserver", "--noreload", "0.0.0.0:8002"]
+    environment:
+      AMQP_CONSUMERS_ENABLED: "false"
+      GUNICORN_WORKERS: ${APPLICATION_GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${APPLICATION_GUNICORN_THREADS:-32}
+    command: ["gunicorn", "-c", "shared/gunicorn_conf.py", "--bind", "0.0.0.0:8002", "core.wsgi:application"]
+    stop_grace_period: 40s
     networks: [internal]
     depends_on:
       application-migrate: { condition: service_completed_successfully }
@@ -204,8 +213,12 @@ services:
     <<: *django-web
     image: ${DOCKER_USERNAME}/launchpad-infrastructure-service:${TAG}
     env_file: ./env/infrastructure.env
-    environment: { RUN_MAIN: "true" }
-    command: ["python", "manage.py", "runserver", "--noreload", "0.0.0.0:8003"]
+    environment:
+      AMQP_CONSUMERS_ENABLED: "false"
+      GUNICORN_WORKERS: ${INFRASTRUCTURE_GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${INFRASTRUCTURE_GUNICORN_THREADS:-8}
+    command: ["gunicorn", "-c", "shared/gunicorn_conf.py", "--bind", "0.0.0.0:8003", "core.wsgi:application"]
+    stop_grace_period: 40s
     networks: [internal]
     depends_on:
       infrastructure-migrate: { condition: service_completed_successfully }
@@ -269,7 +282,11 @@ services:
     <<: *django-web
     image: ${DOCKER_USERNAME}/launchpad-payment-service:${TAG}
     env_file: ./env/payment.env
-    command: ["python", "manage.py", "runserver", "--noreload", "0.0.0.0:8004"]
+    environment:
+      GUNICORN_WORKERS: ${PAYMENT_GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${PAYMENT_GUNICORN_THREADS:-4}
+    command: ["gunicorn", "-c", "shared/gunicorn_conf.py", "--bind", "0.0.0.0:8004", "core.wsgi:application"]
+    stop_grace_period: 40s
     networks: [internal]
     depends_on:
       payment-migrate: { condition: service_completed_successfully }
