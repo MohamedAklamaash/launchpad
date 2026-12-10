@@ -57,7 +57,8 @@ export default function NewInfrastructurePage() {
   const selectProvider = (id: CloudProvider) => {
     if (id === formData.cloud_provider) return;
     const caps = providers.find((p) => p.id === id);
-    const firstCompute = caps?.compute.find((c) => c.enabled)?.id ?? formData.compute_type;
+    const enabled = caps?.compute.filter((c) => c.enabled) ?? [];
+    const firstCompute = (enabled.find((c) => c.id === caps?.defaultCompute) ?? enabled[0])?.id ?? formData.compute_type;
     const regionList = caps?.regions ?? [];
     const preferred = adapterFor(id).defaultRegion;
     const region = regionList.length === 0 || regionList.some((r) => r.value === preferred) ? preferred : regionList[0].value;
