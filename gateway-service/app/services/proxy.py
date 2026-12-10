@@ -5,6 +5,7 @@ from fastapi import Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.core.config import settings
+from app.services.upstream_headers import build_upstream_headers
 
 logger = logging.getLogger(__name__)
 
@@ -15,19 +16,8 @@ STREAM_RESPONSE_HEADERS = ("cache-control", "x-accel-buffering", "x-request-id")
 async def proxy_request(url: str, request: Request) -> Response:
     async with httpx.AsyncClient() as client:
         method = request.method
-        headers = dict(request.headers)
-        
-        headers["x-forwarded-for"] = request.client.host if request.client else "unknown"
-        headers["x-forwarded-proto"] = request.url.scheme
-        headers["x-forwarded-host"] = request.headers.get("host", "")
-        
-        headers.pop("host", None)
-        headers.pop("content-length", None)
-        headers.pop("connection", None)
-        headers.pop("x-internal-token", None)
-        headers.pop("X-INTERNAL-TOKEN", None)
-        headers["X-INTERNAL-TOKEN"] = settings.INTERNAL_API_TOKEN
-        
+        headers = build_upstream_headers(request)
+
         body = await request.body()
         
         try:
@@ -67,18 +57,8 @@ async def proxy_request(url: str, request: Request) -> Response:
 
 
 async def proxy_stream_request(url: str, request: Request) -> Response:
-    headers = dict(request.headers)
-    headers["x-forwarded-for"] = request.client.host if request.client else "unknown"
-    headers["x-forwarded-proto"] = request.url.scheme
-    headers["x-forwarded-host"] = request.headers.get("host", "")
-
-    headers.pop("host", None)
-    headers.pop("content-length", None)
-    headers.pop("connection", None)
+    headers = build_upstream_headers(request)
     headers.pop("accept-encoding", None)
-    headers.pop("x-internal-token", None)
-    headers.pop("X-INTERNAL-TOKEN", None)
-    headers["X-INTERNAL-TOKEN"] = settings.INTERNAL_API_TOKEN
 
     client = httpx.AsyncClient(timeout=STREAM_TIMEOUT)
     try:
