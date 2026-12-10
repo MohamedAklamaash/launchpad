@@ -49,9 +49,10 @@ function ActivationNote({ tagActivation, computeType }: { tagActivation: Infrast
 interface Props {
   infraId: string;
   connected: boolean;
+  cloudProvider?: string | null;
 }
 
-export function CostsPanel({ infraId, connected }: Props) {
+export function CostsPanel({ infraId, connected, cloudProvider }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [months, setMonths] = useState<1 | 2 | 3>(1);
   const [data, setData] = useState<InfrastructureCosts | null>(null);
@@ -195,6 +196,7 @@ export function CostsPanel({ infraId, connected }: Props) {
         open={refreshDialog.open}
         onOpenChange={(open) => setRefreshDialog({ open })}
         infraId={infraId}
+        cloudProvider={cloudProvider}
         deniedActions={refreshDialog.deniedActions}
       />
     </div>

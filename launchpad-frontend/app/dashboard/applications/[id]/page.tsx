@@ -259,8 +259,8 @@ export default function ApplicationDetailPage() {
       {canSeeLogs && infra && (
         <div className="space-y-3">
           <h2 className="text-sm font-medium text-foreground">Observability</h2>
-          <AppMetricsPanel appId={id} infraId={infra.id} computeType={infra.compute_type} isMock={infra.is_mock} />
-          <AppLiveLogs appId={id} infraId={infra.id} computeType={infra.compute_type} />
+          <AppMetricsPanel appId={id} infraId={infra.id} computeType={infra.compute_type} isMock={infra.is_mock} cloudProvider={infra.cloud_provider} />
+          <AppLiveLogs appId={id} infraId={infra.id} computeType={infra.compute_type} cloudProvider={infra.cloud_provider} />
         </div>
       )}
 

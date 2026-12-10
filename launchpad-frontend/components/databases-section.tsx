@@ -306,6 +306,7 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, environm
         open={refreshDialog.open}
         onOpenChange={(open) => setRefreshDialog({ open })}
         infraId={infraId}
+        cloudProvider={cloudProvider}
         deniedActions={refreshDialog.deniedActions}
       />
     </div>

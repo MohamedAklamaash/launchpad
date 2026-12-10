@@ -17,6 +17,12 @@ export const aws: ProviderAdapter = {
   defaultRegion: 'us-east-1',
   previewByDefault: false,
   features: { cloudFormation: true, evidencePack: true, exitExport: true, policyRefresh: true },
+  policy: {
+    noun: 'IAM policy',
+    resource: 'LaunchpadDeploymentPolicy',
+    principal: 'Launchpad’s role',
+    denial: 'AccessDenied',
+  },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/USER_ONBOARDING_GUIDE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md#revoking-access',
   connectedHint: 'Provisioning has started. It takes about 5-10 minutes on Fargate and 15-20 on EKS.',

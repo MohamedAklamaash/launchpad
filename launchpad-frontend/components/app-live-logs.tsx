@@ -24,9 +24,10 @@ interface Props {
   appId: string;
   infraId: string;
   computeType?: ComputeType;
+  cloudProvider?: string | null;
 }
 
-export function AppLiveLogs({ appId, infraId, computeType }: Props) {
+export function AppLiveLogs({ appId, infraId, computeType, cloudProvider }: Props) {
   const [container, setContainer] = useState<RuntimeLogContainer>('app');
   const [minutes, setMinutes] = useState(15);
   const [previous, setPrevious] = useState(false);
@@ -377,6 +378,7 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
         open={refreshDialog.open}
         onOpenChange={(open) => setRefreshDialog({ open })}
         infraId={infraId}
+        cloudProvider={cloudProvider}
       />
     </div>
   );

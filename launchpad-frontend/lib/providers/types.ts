@@ -38,6 +38,13 @@ export interface ProviderFeatures {
   policyRefresh: boolean;
 }
 
+export interface ProviderPolicyCopy {
+  noun: string;
+  resource: string;
+  principal: string;
+  denial: string;
+}
+
 export interface ProviderAdapter {
   id: CloudProvider;
   label: string;
@@ -55,6 +62,7 @@ export interface ProviderAdapter {
   defaultRegion: string;
   previewByDefault: boolean;
   features: ProviderFeatures;
+  policy: ProviderPolicyCopy;
   connectedHint: string;
   guideUrl: string;
   revokeUrl: string;

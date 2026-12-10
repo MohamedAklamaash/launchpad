@@ -16,6 +16,6 @@ export function cloudShellScriptEnv(
     `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
     `export LAUNCHPAD_REGION=${infra.region ?? ''}`,
   ];
-  if (credential.name === 'LAUNCHPAD_ONBOARDING_TOKEN' && infra.is_mock) lines.push('export LAUNCHPAD_MOCK=1');
+  if (infra.is_mock) lines.push('export LAUNCHPAD_MOCK=1');
   return lines;
 }

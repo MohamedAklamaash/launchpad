@@ -7,6 +7,7 @@ import { Check, Copy, KeyRound, ShieldAlert, Terminal } from 'lucide-react';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { buildRefreshEnvExports, getOnboardingMisconfiguration, resolveOnboardingScript } from '@/lib/onboarding-scripts';
 import { ScriptSourceLinks } from '@/components/script-source-links';
+import { adapterFor } from '@/lib/providers';
 import type { Infrastructure } from '@/types/infrastructure';
 import { toast } from 'sonner';
 
@@ -16,10 +17,11 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   infraId: string;
+  cloudProvider?: string | null;
   deniedActions?: string[];
 }
 
-export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions }: Props) {
+export function PolicyRefreshDialog({ open, onOpenChange, infraId, cloudProvider, deniedActions }: Props) {
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [platformPrincipal, setPlatformPrincipal] = useState<Infrastructure | null>(null);
   const [issuing, setIssuing] = useState(false);
@@ -57,6 +59,7 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
     onOpenChange(o);
   };
 
+  const adapter = adapterFor(platformPrincipal?.cloud_provider ?? cloudProvider);
   const onboardingMisconfig = getOnboardingMisconfiguration();
   let refreshScript: ReturnType<typeof resolveOnboardingScript> | null = null;
   if (apiKey && platformPrincipal && !onboardingMisconfig) {
@@ -68,6 +71,7 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
           apiKey,
           `${API_GATEWAY_URL}/api/infrastructures/policy-refresh/callback`,
         ),
+        platformPrincipal.cloud_provider,
       );
     } catch {
       refreshScript = null;
@@ -78,16 +82,16 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold">Refresh IAM policy</DialogTitle>
+          <DialogTitle className="text-base font-semibold">Refresh {adapter.policy.noun}</DialogTitle>
         </DialogHeader>
 
         {deniedActions && deniedActions.length > 0 && (
           <div className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4">
             <ShieldAlert className="size-4 text-warning shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <p className="text-sm font-medium text-foreground">Missing IAM permissions</p>
+              <p className="text-sm font-medium text-foreground">Missing permissions</p>
               <p className="text-xs text-muted-foreground">
-                Launchpad&apos;s role in your AWS account is missing: {deniedActions.join(', ')}. Run the refresh
+                {adapter.policy.principal} in your {adapter.accountNoun} is missing: {deniedActions.join(', ')}. Run the refresh
                 script below, then try again.
               </p>
             </div>
@@ -98,7 +102,7 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
               Generates a per-user API key and the refresh snippet. Re-running the script updates
-              LaunchpadDeploymentPolicy in place. Nothing is recreated.
+              {' '}{adapter.policy.resource} in place. Nothing is recreated.
             </p>
             <Button onClick={handleGenerateKey} disabled={issuing} className="w-full gap-1.5">
               <KeyRound className="size-3.5" /> {issuing ? 'Generating…' : 'Generate API key'}

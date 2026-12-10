@@ -17,9 +17,10 @@ interface Props {
   infraId: string;
   computeType?: ComputeType;
   isMock?: boolean;
+  cloudProvider?: string | null;
 }
 
-export function AppMetricsPanel({ appId, infraId, isMock }: Props) {
+export function AppMetricsPanel({ appId, infraId, isMock, cloudProvider }: Props) {
   const [range, setRange] = useState<AppMetricsRange>('1h');
   const [data, setData] = useState<AppMetricsResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -156,6 +157,7 @@ export function AppMetricsPanel({ appId, infraId, isMock }: Props) {
         open={refreshDialog.open}
         onOpenChange={(open) => setRefreshDialog({ open })}
         infraId={infraId}
+        cloudProvider={cloudProvider}
         deniedActions={refreshDialog.deniedActions}
       />
     </div>
