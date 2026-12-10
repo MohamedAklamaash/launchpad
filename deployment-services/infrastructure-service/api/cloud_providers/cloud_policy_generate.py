@@ -52,8 +52,54 @@ def _replace_region(text: str, comment: str, name: str, provider: str, body: str
     return text[: start + len(begin)] + "\n" + body.rstrip("\n") + "\n" + text[stop:]
 
 
+GCP_SCRIPT = REPO_ROOT / "app_scripts" / "create_gcp_service_account.sh"
+AZURE_SCRIPT = REPO_ROOT / "app_scripts" / "create_azure_service_principal.sh"
+
+
+def _gcp_script_region() -> str:
+    gcp = _load_policy_data("gcp")
+    raw = gcp.load()
+    lines = [
+        f"POLICY_VERSION={gcp.current_version()}",
+        f'DEPLOYER_SA_ID="{raw["service_accounts"]["deployer"]["id"]}"',
+        f'DEPLOYER_SA_NAME="{raw["service_accounts"]["deployer"]["display_name"]}"',
+        f'RUNTIME_SA_ID="{raw["service_accounts"]["runtime"]["id"]}"',
+        f'RUNTIME_SA_NAME="{raw["service_accounts"]["runtime"]["display_name"]}"',
+        f'REQUIRED_APIS="{" ".join(gcp.apis())}"',
+        f'DEPLOYER_ROLES_ON_RUNTIME_SA="{" ".join(gcp.deployer_roles_on_runtime_sa())}"',
+    ]
+    for compute_type in gcp.COMPUTE_TYPES:
+        key = compute_type.upper()
+        lines.append(f'DEPLOYER_ROLES_{key}="{" ".join(gcp.deployer_project_roles(compute_type))}"')
+        lines.append(f'RUNTIME_ROLES_{key}="{" ".join(gcp.runtime_project_roles(compute_type))}"')
+    return "\n".join(lines)
+
+
+def _azure_resource_providers(actions: list[str]) -> list[str]:
+    return sorted({action.split("/")[0] for action in actions if action.startswith("Microsoft.")} - {"Microsoft.Resources"})
+
+
+def _azure_script_region() -> str:
+    azure = _load_policy_data("azure")
+    lines = [
+        f"POLICY_VERSION={azure.current_version()}",
+        f'ROLE_NAME_PREFIX="{azure.role_name_prefix()}"',
+    ]
+    for compute_type in azure.COMPUTE_TYPES:
+        key = compute_type.upper()
+        lines.append(f'RESOURCE_PROVIDERS_{key}="{" ".join(_azure_resource_providers(azure.actions(compute_type)))}"')
+        lines.append(f"ROLE_DEFINITION_{key}=$(cat <<'JSON'")
+        lines.append(azure.document_json(compute_type))
+        lines.append("JSON")
+        lines.append(")")
+    return "\n".join(lines)
+
+
 def targets() -> list[tuple[Path, str, str, str, callable]]:
-    return []
+    return [
+        (GCP_SCRIPT, "#", "gcp-policy", "gcp", _gcp_script_region),
+        (AZURE_SCRIPT, "#", "azure-policy", "azure", _azure_script_region),
+    ]
 
 
 def _check_versions(provider: str, data) -> list[str]:

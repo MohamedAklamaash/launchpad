@@ -1,0 +1,316 @@
+#!/bin/bash
+# Exercises create_gcp_service_account.sh and create_azure_service_principal.sh against
+# stubbed `gcloud` (fake_gcloud.sh), `az` (fake_az.sh) and `curl` (fake_curl.sh): grants match
+# the policy data, reruns converge without duplicates, preflight failures change nothing, mock
+# and dry-run make no cloud changes, the callback payload is the contract shape, and the Azure
+# client secret reaches only the callback body.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+GCP_SH="$REPO_ROOT/app_scripts/create_gcp_service_account.sh"
+AZURE_SH="$REPO_ROOT/app_scripts/create_azure_service_principal.sh"
+CALLBACK_URL="https://launchpad.example/api/infrastructures/onboarding/callback"
+INFRA_ID="0193a5b2-7c41-7d3e-9f00-112233445566"
+BASH_BIN="$(command -v bash)"
+FAILURES=0
+
+pass() { echo "ok - $1"; }
+fail() { echo "FAIL - $1"; FAILURES=$((FAILURES + 1)); }
+assert_contains() {
+  case "$1" in *"$2"*) pass "$3" ;; *) fail "$3 (expected: $2)"; echo "--- actual ---"; echo "$1"; echo "---" ;; esac
+}
+assert_not_contains() {
+  case "$1" in *"$2"*) fail "$3 (did not expect: $2)"; echo "--- actual ---"; echo "$1"; echo "---" ;; *) pass "$3" ;; esac
+}
+assert_eq() { [ "$1" = "$2" ] && pass "$3" || fail "$3 (expected '$2', got '$1')"; }
+assert_exit_zero() { [ "$LAST_EXIT" = 0 ] && pass "$1" || { fail "$1 (exit $LAST_EXIT)"; echo "$LAST_LOG"; }; }
+assert_exit_nonzero() { [ "$LAST_EXIT" != 0 ] && pass "$1" || fail "$1 (exit 0)"; }
+
+setup() {
+  STATE_DIR="$(mktemp -d)"
+  TMP_BIN="$STATE_DIR/bin"
+  mkdir -p "$TMP_BIN" "$STATE_DIR/gcloud" "$STATE_DIR/az" "$STATE_DIR/tmp"
+  cp "$SCRIPT_DIR/fake_gcloud.sh" "$TMP_BIN/gcloud"
+  cp "$SCRIPT_DIR/fake_az.sh" "$TMP_BIN/az"
+  cp "$SCRIPT_DIR/fake_curl.sh" "$TMP_BIN/curl"
+  chmod +x "$TMP_BIN/gcloud" "$TMP_BIN/az" "$TMP_BIN/curl"
+}
+teardown() { rm -rf "$STATE_DIR"; }
+
+run_script() {
+  local script="$1"; shift
+  set +e
+  env PATH="$TMP_BIN:$PATH" TMPDIR="$STATE_DIR/tmp" FAKE_GCLOUD_STATE="$STATE_DIR/gcloud" \
+    FAKE_AZ_STATE="$STATE_DIR/az" FAKE_CURL_LOG="$STATE_DIR/curl.log" LAUNCHPAD_RETRY_SLEEP=0 \
+    "$@" "$BASH_BIN" "$script" ${SCRIPT_ARGS:-} >"$STATE_DIR/last-run.log" 2>&1
+  LAST_EXIT=$?
+  set -e
+  LAST_LOG="$(cat "$STATE_DIR/last-run.log")"
+}
+run_gcp() {
+  run_script "$GCP_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_COMPUTE_TYPE=gke_autopilot "$@"
+}
+run_azure() {
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_COMPUTE_TYPE=aks LAUNCHPAD_RESOURCE_GROUP=launchpad-demo "$@"
+}
+calls() { cat "$STATE_DIR/$1/calls.log" 2>/dev/null || true; }
+payload_field() { tail -1 "$STATE_DIR/curl.log" | python3 -c "import json,sys; d=json.load(sys.stdin); print(eval('d' + sys.argv[1]))" "$1"; }
+policy_roles() {
+  python3 - "$REPO_ROOT" "$@" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("p", sys.argv[1] + "/deployment-services/infrastructure-service/api/cloud_providers/gcp/policy_data.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print("\n".join(getattr(m, sys.argv[2])(sys.argv[3])))
+PY
+}
+GCP_DEPLOYER="launchpad-deployer@demo-proj.iam.gserviceaccount.com"
+GCP_RUNTIME="launchpad-runtime@demo-proj.iam.gserviceaccount.com"
+
+test_gcp_fresh_run_grants_exactly_the_policy() {
+  setup
+  run_gcp
+  assert_exit_zero "gcp: fresh run succeeds"
+  assert_contains "$(calls gcloud)" "services enable artifactregistry.googleapis.com" "gcp: enables the policy's APIs"
+  [ -f "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER" ] && [ -f "$STATE_DIR/gcloud/sa/$GCP_RUNTIME" ] \
+    && pass "gcp: creates both service accounts" || fail "gcp: service accounts missing"
+  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" \
+    "$(policy_roles deployer_project_roles gke_autopilot)" "gcp: deployer has exactly the gke_autopilot roles"
+  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_RUNTIME")" \
+    "$(policy_roles runtime_project_roles gke_autopilot)" "gcp: runtime has exactly its roles"
+  assert_eq "$(cat "$STATE_DIR/gcloud/sa-bindings")" \
+    "$GCP_RUNTIME serviceAccount:$GCP_DEPLOYER roles/iam.serviceAccountUser" "gcp: actAs only on the runtime account"
+  assert_not_contains "$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" "serviceAccountUser" \
+    "gcp: no project-wide actAs"
+  assert_eq "$(payload_field "['provider']")" "gcp" "gcp: callback provider"
+  assert_eq "$(payload_field "['account_id']")" "demo-proj" "gcp: callback account_id is the project"
+  assert_eq "$(payload_field "['identity']['service_account_email']")" "$GCP_DEPLOYER" "gcp: callback identity email"
+  assert_eq "$(payload_field "['identity']['project_number']")" "123456789012" "gcp: callback project number"
+  assert_eq "$(payload_field "['policy_version']")" "1" "gcp: callback policy_version"
+  assert_eq "$(payload_field "['mock']")" "False" "gcp: callback mock=false"
+  assert_contains "$LAST_LOG" "To undo later" "gcp: prints undo instructions"
+  teardown
+}
+
+test_gcp_rerun_is_idempotent() {
+  setup
+  run_gcp
+  : > "$STATE_DIR/gcloud/calls.log"
+  run_gcp
+  assert_exit_zero "gcp: rerun succeeds"
+  assert_not_contains "$(calls gcloud)" "service-accounts create" "gcp: rerun creates no service account"
+  assert_not_contains "$(calls gcloud)" "projects add-iam-policy-binding" "gcp: rerun adds no duplicate role"
+  teardown
+}
+
+test_gcp_rerun_removes_stale_roles() {
+  setup
+  run_gcp
+  echo "roles/editor" >> "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER"
+  run_gcp
+  assert_not_contains "$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" "roles/editor" \
+    "gcp: a role outside the policy is removed"
+  assert_contains "$LAST_LOG" "removing roles/editor" "gcp: says what it removed"
+  teardown
+}
+
+test_gcp_cloud_run_roles() {
+  setup
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
+  local roles; roles="$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")"
+  assert_contains "$roles" "roles/run.admin" "gcp cloud_run: run.admin granted"
+  assert_not_contains "$roles" "roles/container.admin" "gcp cloud_run: no GKE admin"
+  teardown
+}
+
+test_gcp_preflight_failures_change_nothing() {
+  setup
+  run_gcp FAKE_GCLOUD_LOGGED_OUT=1
+  assert_exit_nonzero "gcp: signed-out gcloud fails"
+  assert_contains "$LAST_LOG" "gcloud auth login" "gcp: tells you to sign in"
+  assert_not_contains "$(calls gcloud)" "services enable" "gcp: signed out changes nothing"
+  run_gcp LAUNCHPAD_EXPECTED_PROJECT_ID=other-proj
+  assert_exit_nonzero "gcp: wrong project fails"
+  assert_contains "$LAST_LOG" "created for project 'other-proj'" "gcp: names both projects"
+  assert_not_contains "$(calls gcloud)" "services enable" "gcp: wrong project changes nothing"
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=eks
+  assert_exit_nonzero "gcp: unknown compute type fails"
+  assert_contains "$LAST_LOG" "gke_autopilot or cloud_run" "gcp: lists valid compute types"
+  teardown
+}
+
+test_gcp_permission_denied_is_readable() {
+  setup
+  run_gcp FAKE_GCLOUD_DENY=add-iam-policy-binding
+  assert_exit_nonzero "gcp: permission denied fails"
+  assert_contains "$LAST_LOG" "You need Owner on the project" "gcp: explains the missing permission"
+  assert_contains "$LAST_LOG" "run the same command again" "gcp: says rerunning is safe"
+  [ -f "$STATE_DIR/curl.log" ] && fail "gcp: no callback after a failure" || pass "gcp: no callback after a failure"
+  teardown
+}
+
+test_gcp_mock_and_dry_run() {
+  setup
+  run_gcp LAUNCHPAD_MOCK=1 LAUNCHPAD_PROJECT_ID=demo-proj
+  assert_exit_zero "gcp mock: succeeds"
+  assert_eq "$(calls gcloud)" "" "gcp mock: no gcloud calls"
+  assert_eq "$(payload_field "['mock']")" "True" "gcp mock: callback mock=true"
+  rm -f "$STATE_DIR/curl.log"
+  SCRIPT_ARGS="--dry-run" run_gcp
+  assert_exit_zero "gcp dry run: succeeds"
+  assert_not_contains "$(calls gcloud)" "services enable" "gcp dry run: enables nothing"
+  assert_not_contains "$(calls gcloud)" "add-iam-policy-binding" "gcp dry run: grants nothing"
+  assert_contains "$LAST_LOG" "would run: gcloud projects add-iam-policy-binding" "gcp dry run: shows the grants"
+  [ -f "$STATE_DIR/curl.log" ] && fail "gcp dry run: no callback" || pass "gcp dry run: no callback"
+  teardown
+}
+
+test_gcp_callback_failure_is_explained() {
+  setup
+  run_gcp FAKE_CURL_CODE=409 FAKE_CURL_BODY='{"error":"This infrastructure was created in demo mode and never existed in AWS.","code":"demo_infrastructure"}'
+  assert_exit_nonzero "gcp: rejected callback fails"
+  assert_contains "$LAST_LOG" "created in demo mode" "gcp: shows the server's reason"
+  assert_not_contains "$LAST_LOG" "Launchpad is connected" "gcp: no success banner"
+  teardown
+}
+
+azure_secret_seen_outside_callback() {
+  grep -rlF 'S3cr3t+Value' "$STATE_DIR/last-run.log" "$STATE_DIR/az/calls.log" "$STATE_DIR/tmp" 2>/dev/null || true
+}
+
+test_azure_fresh_run() {
+  setup
+  run_azure
+  assert_exit_zero "azure: fresh run succeeds"
+  [ -f "$STATE_DIR/az/group" ] && pass "azure: creates the resource group" || fail "azure: resource group missing"
+  local scope="/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/launchpad-demo"
+  assert_eq "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["AssignableScopes"])' "$STATE_DIR/az/role.json")" \
+    "['$scope']" "azure: role assignable only to the resource group"
+  assert_eq "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["Name"])' "$STATE_DIR/az/role.json")" \
+    "Launchpad Deployer launchpad-demo 11111111" "azure: role name scoped to group and subscription"
+  assert_not_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.Authorization" "azure: role cannot assign roles"
+  assert_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.ContainerService/managedClusters/*" "azure aks: AKS actions present"
+  assert_eq "$(cat "$STATE_DIR/az/assignment")" "$scope" "azure: role assigned at the resource group"
+  assert_eq "$(payload_field "['identity']['client_id']")" "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" "azure: callback client id"
+  assert_eq "$(payload_field "['identity']['resource_group']")" "launchpad-demo" "azure: callback resource group"
+  assert_eq "$(payload_field "['account_id']")" "11111111-2222-3333-4444-555555555555" "azure: account_id is the subscription"
+  assert_eq "$(payload_field "['credentials']['client_secret']")" "S3cr3t+Value/1=" "azure: secret only in callback credentials"
+  assert_not_contains "$(payload_field "['identity']")" "S3cr3t" "azure: secret not in identity"
+  assert_eq "$(azure_secret_seen_outside_callback)" "" "azure: secret never in output, CLI args or leftover files"
+  assert_eq "$(ls -A "$STATE_DIR/tmp")" "" "azure: private work dir removed"
+  teardown
+}
+
+test_azure_rerun_converges_and_rotates_the_secret() {
+  setup
+  run_azure
+  : > "$STATE_DIR/az/calls.log"
+  run_azure
+  assert_exit_zero "azure: rerun succeeds"
+  assert_eq "$(cat "$STATE_DIR/az/role-ops")" "$(printf 'create\nupdate')" "azure: rerun updates the role in place"
+  assert_not_contains "$(calls az)" "ad app create" "azure: rerun creates no second app"
+  assert_not_contains "$(calls az)" "role assignment create" "azure: rerun assigns nothing twice"
+  assert_eq "$(cat "$STATE_DIR/az/creds/deleted")" "key-1" "azure: previous Launchpad secret revoked"
+  assert_eq "$(payload_field "['credentials']['client_secret']")" "S3cr3t+Value/2=" "azure: new secret sent"
+  teardown
+}
+
+test_azure_waits_for_propagation() {
+  setup
+  run_azure FAKE_AZ_PROPAGATION_FAILS=2
+  assert_exit_zero "azure: succeeds after propagation delay"
+  assert_contains "$LAST_LOG" "still propagating" "azure: explains the wait"
+  teardown
+}
+
+test_azure_preflight_failures_change_nothing() {
+  setup
+  run_azure FAKE_AZ_LOGGED_OUT=1
+  assert_exit_nonzero "azure: signed-out az fails"
+  assert_contains "$LAST_LOG" "az login" "azure: tells you to sign in"
+  run_azure LAUNCHPAD_EXPECTED_SUBSCRIPTION_ID=99999999-0000-0000-0000-000000000000
+  assert_exit_nonzero "azure: wrong subscription fails"
+  assert_contains "$LAST_LOG" "Nothing was changed" "azure: says nothing changed"
+  run_azure LAUNCHPAD_RESOURCE_GROUP='bad name;rm'
+  assert_exit_nonzero "azure: invalid resource group name fails"
+  assert_not_contains "$(calls az)" "group create" "azure: preflight failures create nothing"
+  assert_not_contains "$(calls az)" "credential reset" "azure: preflight failures mint no secret"
+  teardown
+}
+
+test_azure_permission_denied_is_readable() {
+  setup
+  run_azure FAKE_AZ_DENY="role definition create"
+  assert_exit_nonzero "azure: authorization failure fails"
+  assert_contains "$LAST_LOG" "You need Owner" "azure: explains the missing permission"
+  teardown
+}
+
+test_azure_mock_dry_run_and_refresh() {
+  setup
+  run_azure LAUNCHPAD_MOCK=1 LAUNCHPAD_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555
+  assert_exit_zero "azure mock: succeeds"
+  assert_eq "$(calls az)" "" "azure mock: no az calls"
+  assert_eq "$(payload_field "['mock']")" "True" "azure mock: callback mock=true"
+  assert_not_contains "$(tail -1 "$STATE_DIR/curl.log")" "credentials" "azure mock: no credentials sent"
+  rm -f "$STATE_DIR/curl.log"
+  SCRIPT_ARGS="--dry-run" run_azure
+  assert_exit_zero "azure dry run: succeeds"
+  assert_not_contains "$(calls az)" "group create" "azure dry run: creates nothing"
+  assert_not_contains "$(calls az)" "credential reset" "azure dry run: mints no secret"
+  [ -f "$STATE_DIR/curl.log" ] && fail "azure dry run: no callback" || pass "azure dry run: no callback"
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_API_KEY=lp_key LAUNCHPAD_RESOURCE_GROUP=launchpad-demo
+  assert_exit_zero "azure refresh: succeeds"
+  assert_not_contains "$(calls az)" "credential reset" "azure refresh: mints no secret"
+  assert_eq "$(payload_field "['script']")" "create_azure_service_principal.sh" "azure refresh: policy-refresh payload"
+  teardown
+}
+
+test_azure_container_apps_role() {
+  setup
+  run_azure LAUNCHPAD_COMPUTE_TYPE=container_apps
+  assert_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.App/containerApps/*" "azure container_apps: Container Apps actions"
+  assert_not_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.ContainerService" "azure container_apps: no AKS actions"
+  teardown
+}
+
+test_truncated_download_runs_nothing() {
+  setup
+  local script
+  for script in "$GCP_SH" "$AZURE_SH"; do
+    head -c "$(( $(wc -c < "$script") * 2 / 3 ))" "$script" > "$STATE_DIR/cut.sh"
+    run_script "$STATE_DIR/cut.sh" LAUNCHPAD_MOCK=1 LAUNCHPAD_PROJECT_ID=demo-proj \
+      LAUNCHPAD_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555
+    assert_exit_nonzero "$(basename "$script"): cut-off download fails"
+    assert_not_contains "$LAST_LOG" "Launchpad:" "$(basename "$script"): cut-off download runs nothing"
+  done
+  teardown
+}
+
+test_gcp_fresh_run_grants_exactly_the_policy
+test_gcp_rerun_is_idempotent
+test_gcp_rerun_removes_stale_roles
+test_gcp_cloud_run_roles
+test_gcp_preflight_failures_change_nothing
+test_gcp_permission_denied_is_readable
+test_gcp_mock_and_dry_run
+test_gcp_callback_failure_is_explained
+test_azure_fresh_run
+test_azure_rerun_converges_and_rotates_the_secret
+test_azure_waits_for_propagation
+test_azure_preflight_failures_change_nothing
+test_azure_permission_denied_is_readable
+test_azure_mock_dry_run_and_refresh
+test_azure_container_apps_role
+test_truncated_download_runs_nothing
+
+if [ "$FAILURES" -ne 0 ]; then
+  echo ""
+  echo "$FAILURES assertion(s) failed."
+  exit 1
+fi
+echo ""
+echo "All assertions passed."
