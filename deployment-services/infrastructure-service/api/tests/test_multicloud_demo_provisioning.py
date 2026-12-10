@@ -249,9 +249,28 @@ def test_capabilities_list_database_options_per_provider(settings):
     providers = {p["id"]: p for p in provider_capabilities()}
     gcp_pg = next(d for d in providers["gcp"]["databases"] if d["engine"] == "postgres")
     assert gcp_pg == {"engine": "postgres", "label": "Cloud SQL for PostgreSQL", "versions": ["16", "15"],
-                      "instance_classes": ["db-custom-1-3840", "db-f1-micro", "db-g1-small"]}
+                      "instance_classes": ["db-f1-micro", "db-g1-small", "db-custom-1-3840"]}
     aws_pg = next(d for d in providers["aws"]["databases"] if d["engine"] == "postgres")
-    assert aws_pg["versions"] == sorted(settings.DATABASE_ENGINE_VERSIONS["postgres"], reverse=True)
-    assert set(aws_pg["instance_classes"]) == settings.DATABASE_INSTANCE_CLASSES["postgres"]
+    assert aws_pg["versions"] == list(settings.DATABASE_ENGINE_VERSIONS["postgres"])
+    assert aws_pg["instance_classes"] == list(settings.DATABASE_INSTANCE_CLASSES["postgres"])
     azure_redis = next(d for d in providers["azure"]["databases"] if d["engine"] == "redis")
     assert azure_redis["versions"] == ["6"] and azure_redis["instance_classes"] == ["C0", "C1"]
+
+
+def test_capabilities_keep_authored_option_order_so_the_default_is_the_smallest(settings):
+    """The dashboard preselects the first version and instance class. Sorting them put
+    db.r6g.large / cache.r6g.large / db-custom-1-3840 first, so switching engine in the
+    create dialog defaulted to the largest class. Found by the mc-regress Floci run."""
+    from api.cloud_providers.registry import provider_capabilities
+
+    settings.DEMO_MODE = True
+    first = {(p["id"], d["engine"]): (d["versions"][0], d["instance_classes"][0])
+             for p in provider_capabilities() for d in p["databases"]}
+    assert first[("aws", "postgres")] == ("17", "db.t3.micro")
+    assert first[("aws", "mysql")] == ("8.4", "db.t3.micro")
+    assert first[("aws", "redis")] == ("7.1", "cache.t3.micro")
+    assert first[("aws", "docdb")] == ("5.0.0", "db.t3.medium")
+    assert first[("gcp", "postgres")] == ("16", "db-f1-micro")
+    assert first[("gcp", "redis")] == ("7.2", "BASIC_M1")
+    assert first[("azure", "mysql")] == ("8.0.21", "B_Standard_B1ms")
+    assert first[("azure", "redis")] == ("6", "C0")
