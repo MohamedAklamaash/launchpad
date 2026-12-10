@@ -28,6 +28,8 @@ class Infrastructure(models.Model):
     )
     max_cpu = models.FloatField()
     max_memory = models.FloatField()
+    region = models.CharField(max_length=32, null=True, blank=True)
+    provider_identity = models.JSONField(null=True, blank=True)
     is_cloud_authenticated = models.BooleanField(default=False)
     is_mock = models.BooleanField(default=False, editable=False)
     code = models.TextField(null=True, blank=True)

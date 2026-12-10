@@ -92,6 +92,8 @@ class InfraEventConsumer:
                         "is_mock": payload.get("is_mock", False),
                         "metadata": payload.get("metadata"),
                         "organization_id": payload.get("organization_id"),
+                        "region": payload.get("region"),
+                        "provider_identity": payload.get("provider_identity"),
                     }
                 )
 
