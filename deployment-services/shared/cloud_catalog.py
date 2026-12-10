@@ -1,5 +1,3 @@
-import re
-import uuid
 from dataclasses import dataclass, field
 
 KUBERNETES = "kubernetes"
@@ -40,9 +38,6 @@ AWS_REGIONS = [
     {"value": "sa-east-1",      "label": "South America (São Paulo)"},
 ]
 
-_GCP_PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
-
-
 @dataclass(frozen=True)
 class Compute:
     id: str
@@ -60,9 +55,6 @@ class Provider:
     databases: tuple
     onboarding_script: str
     onboarding_shell: str
-    code_label: str
-    identity_fields: tuple
-    binding_field: str
     default_compute: str
     metadata: dict = field(default_factory=dict)
 
@@ -74,25 +66,6 @@ class Provider:
 
     def kind_of(self, compute_type):
         return next((c.kind for c in self.compute if c.id == compute_type), None)
-
-    def normalize_code(self, raw):
-        if not isinstance(raw, str) or not raw.strip():
-            raise ValueError(f"{self.code_label} is required in the 'code' field for {self.label} infrastructure.")
-        value = raw.strip()
-        if self.id == "gcp":
-            value = value.lower()
-            if not _GCP_PROJECT_ID.fullmatch(value):
-                raise ValueError(
-                    "GCP project ID must be 6-30 characters: lowercase letters, digits and hyphens, "
-                    "starting with a letter."
-                )
-            return value
-        if self.id == "azure":
-            try:
-                return str(uuid.UUID(value))
-            except ValueError:
-                raise ValueError("Azure subscription ID must be a UUID.") from None
-        return value
 
 
 PROVIDERS = {
@@ -109,7 +82,6 @@ PROVIDERS = {
             ("docdb", "MongoDB (DocumentDB)"),
         ),
         onboarding_script="create_aws_role.sh", onboarding_shell="bash",
-        code_label="AWS Account ID", identity_fields=("account_id",), binding_field="account_id",
         default_compute="ecs_fargate",
     ),
     "gcp": Provider(
@@ -128,9 +100,7 @@ PROVIDERS = {
             ("mysql", "Cloud SQL for MySQL"),
             ("redis", "Memorystore for Redis"),
         ),
-        onboarding_script="create_gcp_service_account.sh", onboarding_shell="cloud-shell",
-        code_label="GCP project ID", identity_fields=("project_id", "service_account_email"),
-        binding_field="project_id", default_compute="cloud_run",
+        onboarding_script="create_gcp_service_account.sh", onboarding_shell="cloud-shell", default_compute="cloud_run",
     ),
     "azure": Provider(
         id="azure", label="Azure", status=PREVIEW,
@@ -148,13 +118,12 @@ PROVIDERS = {
             ("mysql", "Azure Database for MySQL"),
             ("redis", "Azure Cache for Redis"),
         ),
-        onboarding_script="create_azure_service_principal.sh", onboarding_shell="cloud-shell",
-        code_label="Azure subscription ID", identity_fields=("tenant_id", "subscription_id", "client_id"),
-        binding_field="subscription_id", default_compute="container_apps",
+        onboarding_script="create_azure_service_principal.sh", onboarding_shell="cloud-shell", default_compute="container_apps",
     ),
 }
 
 PROVIDER_IDS = tuple(PROVIDERS)
+DEFAULT_PROVIDER = "aws"
 
 
 def get_provider(provider_id):

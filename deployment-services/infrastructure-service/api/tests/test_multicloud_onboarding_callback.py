@@ -221,9 +221,9 @@ def test_an_aws_infrastructure_rejects_a_non_aws_provider_claim(producer):
 
 
 def test_reported_policy_version_never_exceeds_the_providers_current_version(producer):
-    from api.services.provider_policy import current_policy_version
+    from api.cloud_providers.registry import adapter_for
 
     infra, token = _infra("gcp", PROJECT)
     assert _post(infra, token, **_gcp_body(), policy_version=10_000).status_code == 202
-    ceiling = current_policy_version("gcp")
+    ceiling = adapter_for("gcp").current_policy_version()
     assert _fresh(infra).policy_version == ceiling

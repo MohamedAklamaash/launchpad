@@ -1,22 +1,17 @@
 from typing import Any
 
-from api.cloud_providers.aws.platform_principal import platform_account_and_user
+from api.cloud_providers.registry import adapter_for
 from api.models.infrastructure import Infrastructure
-from api.services.provider_policy import current_policy_version, required_policy_version
 from api.types.infrastructure import InfrastructureResponse
 from django.conf import settings
-from shared.cloud_catalog import GA, get_provider
-from shared.enums.cloud_provider import CloudProvider
+from shared.cloud_catalog import GA
 
 
 class InfrastructureSerializer:
     @staticmethod
     def serialize_instance(instance: Infrastructure) -> dict[str, Any]:
-        if instance.cloud_provider == CloudProvider.AWS:
-            platform_account_id, platform_user = platform_account_and_user()
-        else:
-            platform_account_id, platform_user = None, None
-        provider = get_provider(instance.cloud_provider)
+        adapter = adapter_for(instance.cloud_provider)
+        platform_account_id, platform_user = adapter.platform_principal() if adapter else (None, None)
         invited_users_details = [] if settings.ORGS_ENABLED else [
             {
                 'id': str(u.id),
@@ -49,8 +44,8 @@ class InfrastructureSerializer:
             status=status,
             is_mock=instance.is_mock,
             policy_version=instance.policy_version,
-            current_policy_version=current_policy_version(instance.cloud_provider),
-            required_policy_version=required_policy_version(instance.cloud_provider, instance.compute_type),
+            current_policy_version=adapter.current_policy_version() if adapter else None,
+            required_policy_version=adapter.required_policy_version(instance.compute_type) if adapter else None,
             policy_refresh_required=instance.policy_refresh_required(),
             exited_at=instance.exited_at,
             platform_account_id=platform_account_id,
@@ -59,7 +54,7 @@ class InfrastructureSerializer:
             cfn_stack_name=instance.cfn_stack_name,
             region=instance.region,
             provider_identity=instance.provider_identity,
-            provider_status=provider.status if provider else GA,
+            provider_status=adapter.catalog.status if adapter else GA,
         )
         return response.to_dict()
 
