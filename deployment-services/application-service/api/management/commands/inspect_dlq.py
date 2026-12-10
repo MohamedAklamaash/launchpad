@@ -9,12 +9,27 @@ logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
-    help = 'Inspect and optionally replay jobs from the deployment DLQ'
+    help = 'Inspect and optionally replay jobs from the deployment DLQ, or (--org-events) the org.events DLQ'
 
     def add_arguments(self, parser):
         parser.add_argument('--replay', action='store_true', help='Move all DLQ jobs back to the main queue')
+        parser.add_argument('--org-events', action='store_true',
+                            help='Act on the org.events dead-letter queue instead of the deployment DLQ')
+        parser.add_argument('--purge', action='store_true', help='With --org-events: drop every dead letter')
+        parser.add_argument('--limit', type=int, default=50, help='With --org-events: messages to list or replay')
 
     def handle(self, *args, **options):
+        if options['org_events']:
+            from shared.messaging.dead_letters import run_dead_letter_command
+
+            from api.common.envs.application import app_config
+            from api.messaging.consumers.org_events import OrgEventConsumer
+
+            run_dead_letter_command(
+                app_config.rabbitmq_url, OrgEventConsumer.QUEUE_NAME, write=self.stdout.write,
+                do_replay=options['replay'], do_purge=options['purge'], limit=options['limit'],
+            )
+            return
         r = DeploymentQueue.get_redis()
         dlq = DeploymentQueue.DLQ_NAME
         depth = r.llen(dlq)

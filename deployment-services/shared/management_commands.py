@@ -9,6 +9,7 @@ NON_SERVING_COMMANDS = frozenset(
         "shell",
         "test",
         "apply_dns_writer_grants",
+        "inspect_dlq",
     }
 )
 

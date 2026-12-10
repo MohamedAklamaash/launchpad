@@ -30,6 +30,16 @@ def _deliver(consumer, routing_key, payload):
     return ch
 
 
+DLQ = "infrastructure-service.org-events.dlq"
+
+
+def _assert_dead_lettered(ch):
+    ch.basic_nack.assert_not_called()
+    ch.basic_publish.assert_called_once()
+    assert ch.basic_publish.call_args.kwargs["exchange"] == DLQ
+    ch.basic_ack.assert_called_once_with(delivery_tag=1)
+
+
 @pytest.mark.django_db
 def test_org_created_materializes_organization_and_owner_membership(consumer):
     from api.models.membership import Membership
@@ -68,7 +78,7 @@ def test_membership_changed_before_org_created_retries_then_gives_up(consumer):
     assert total_delay <= 10
 
     ch_final = _deliver(consumer, "org.membership.changed", payload)
-    ch_final.basic_ack.assert_called_once_with(delivery_tag=1)
+    _assert_dead_lettered(ch_final)
     ch_final.connection.sleep.assert_not_called()
 
     from api.models.membership import Membership
@@ -292,7 +302,7 @@ def test_membership_removed_before_org_created_retries_then_gives_up(consumer):
         ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=True)
 
     ch_final = _deliver(consumer, "org.membership.removed", payload)
-    ch_final.basic_ack.assert_called_once_with(delivery_tag=1)
+    _assert_dead_lettered(ch_final)
 
 
 @pytest.mark.django_db
@@ -316,29 +326,29 @@ def test_invitation_accepted_applies_the_same_way_as_membership_changed(consumer
 
 
 @pytest.mark.django_db
-def test_missing_organization_id_is_discarded(consumer):
+def test_missing_organization_id_is_dead_lettered(consumer):
     ch = _deliver(consumer, "org.membership.changed", {"account_id": str(uuid.uuid4()), "role": "admin", "version": 1})
-    ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=False)
+    _assert_dead_lettered(ch)
 
 
 @pytest.mark.django_db
-def test_missing_version_is_discarded(consumer):
+def test_missing_version_is_dead_lettered(consumer):
     ch = _deliver(consumer, "org.created", {
         "organization_id": str(uuid.uuid4()), "owner_account_id": str(uuid.uuid4()),
     })
-    ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=False)
+    _assert_dead_lettered(ch)
 
 
 @pytest.mark.django_db
-def test_unrecognized_role_is_discarded(consumer):
+def test_unrecognized_role_is_dead_lettered(consumer):
     ch = _deliver(consumer, "org.membership.changed", {
         "organization_id": str(uuid.uuid4()), "account_id": str(uuid.uuid4()),
         "role": "superuser", "version": 1,
     })
-    ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=False)
+    _assert_dead_lettered(ch)
 
 
-def test_malformed_json_is_discarded():
+def test_malformed_json_is_dead_lettered():
     from api.messaging.consumer.org_consumer import OrgEventConsumer
     c = OrgEventConsumer.__new__(OrgEventConsumer)
     c._retry_counts = {}
@@ -346,7 +356,7 @@ def test_malformed_json_is_discarded():
     method = SimpleNamespace(delivery_tag=1, routing_key="org.created")
     properties = SimpleNamespace(correlation_id="cid")
     c.callback(ch, method, properties, b"not json")
-    ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=False)
+    _assert_dead_lettered(ch)
 
 
 # ── ORGS_ENABLED gating ─────────────────────────────────────────────────────────────────
@@ -665,14 +675,14 @@ def test_promote_evicts_the_displaced_owners_cached_role(consumer, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_a_non_integer_previous_owner_version_is_discarded(consumer):
+def test_a_non_integer_previous_owner_version_is_dead_lettered(consumer):
     org_id, old_owner, new_owner = _transfer_setup(consumer)
     payload = _promote_payload(org_id, old_owner, new_owner)
     payload["previous_owner_version"] = "2"
 
     ch = _deliver(consumer, "org.membership.changed", payload)
 
-    ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=False)
+    _assert_dead_lettered(ch)
     assert _active_owners(org_id) == {old_owner}
 
 
