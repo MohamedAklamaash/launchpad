@@ -151,6 +151,13 @@ platform_vars() {
 if [ "$deploy_env" != production ]; then
     [ "${LAUNCHPAD_TEST_HOST:-0}" = 1 ] \
         || bad ".env DEPLOY_ENV=$deploy_env is for disposable test hosts only (deploy with LAUNCHPAD_TEST_HOST=1), or set DEPLOY_ENV=production"
+    # Only two profiles exist; a typo such as "prod" would silently drop the production guard.
+    [ "$deploy_env" = demo ] || bad ".env DEPLOY_ENV must be production or demo (got '$deploy_env')"
+    # Demo is MODE=dev in both Django services (every cloud call simulated, set-demo-mode.sh) or
+    # MODE=prod in both (the Floci emulator lane). A mix half-mocks a deploy.
+    ma="$(val "$dir/application.env" MODE)"; mi="$(val "$dir/infrastructure.env" MODE)"
+    [ "${ma,,}" = "${mi,,}" ] \
+        || bad "application.env MODE ($ma) and infrastructure.env MODE ($mi) must match in demo (set-demo-mode.sh sets both to dev)"
 else
     for f in application.env infrastructure.env dns-writer.env; do
         m="$(val "$dir/$f" MODE)"

@@ -229,6 +229,40 @@ anything restarts. Either flip it as above, or keep it a declared demo host: `DE
 in `.env` and `LAUNCHPAD_TEST_HOST=1 ./deploy.sh <sha>`. Rollback to demo mode: copy the backup's
 `.env` and `env/` back and deploy with `LAUNCHPAD_TEST_HOST=1` after setting `DEPLOY_ENV=demo`.
 
+## 4d. Demo profile (owner demos on a declared test host)
+
+Demo mode simulates every cloud call: onboarding scripts run with `LAUNCHPAD_MOCK=1`, and
+provisioning, deploys, build and runtime logs, metrics and costs are generated. The dashboard
+shows the demo banner. Nothing touches a real AWS, GCP or Azure account. It is `DEPLOY_ENV=demo`
+plus `MODE=dev` in the Django services, and it needs `LAUNCHPAD_TEST_HOST=1` at every step.
+
+**Flip to demo:**
+
+```bash
+cd /opt/launchpad
+sudo LAUNCHPAD_TEST_HOST=1 ./set-demo-mode.sh   # backs up .env + env/ to /root/launchpad-env-backup-<ts>,
+                                                # sets DEPLOY_ENV=demo and MODE=dev, keeps platform values,
+                                                # runs check-env.sh (restores on failure)
+sudo LAUNCHPAD_TEST_HOST=1 ./deploy.sh <release sha>
+sudo demo/seed-demo.sh                          # the demo organization; see docs/DEMO.md
+```
+
+**Back to production:**
+
+```bash
+sudo demo/seed-demo.sh --purge                  # deletes the seeded demo infrastructures and apps
+sudo ./set-real-mode.sh                         # DEPLOY_ENV=production, MODE=prod
+sudo ./deploy.sh <release sha>                  # without LAUNCHPAD_TEST_HOST
+```
+
+Demo infrastructures left behind after the flip back are refused on every action (409
+`demo_infrastructure`, §4c). Deleting one removes only its database rows.
+
+`check-env.sh` accepts only `DEPLOY_ENV=production` or `demo`; a typo such as `prod` would
+otherwise drop the production guard. In demo, application.env and infrastructure.env must agree
+on `MODE`: both `dev` (simulated) or both `prod` (the Floci emulator lane,
+`docs/LOCAL_AWS_EMULATOR.md`).
+
 ## 5. Checks `smoke.sh` cannot do (do them once, then after risky changes)
 
 - Log in with GitHub, create an org, invite someone: the email arrives with an

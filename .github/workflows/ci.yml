@@ -240,6 +240,9 @@ jobs:
       - name: Production stack refuses mock AWS; set-real-mode.sh flips a demo host safely
         run: bash deploy/ec2/tests/test_production_guard.sh
 
+      - name: set-demo-mode.sh flips to the demo profile and back; check-env.sh demo rules
+        run: bash deploy/ec2/tests/test_demo_mode.sh
+
       - name: Platform IAM policy template renders to valid JSON
         run: |
           deploy/ec2/aws/render-platform-policy.sh 123456789012 203.0.113.7 | python3 -m json.tool > /dev/null
@@ -279,7 +282,7 @@ jobs:
             lib.sh deploy.sh backup.sh smoke.sh check-env.sh counts.sh restore.sh doctor.sh \
             init/postgres-roles.sh init/rabbitmq-init.sh \
             init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh \
-            set-real-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh tests/deploy-rollback.sh
+            set-real-mode.sh set-demo-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh tests/test_demo_mode.sh tests/deploy-rollback.sh
 
   test-gateway:
     name: Tests (gateway-service)
