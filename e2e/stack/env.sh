@@ -8,7 +8,7 @@ export COMPOSE_PROJECT_NAME=lp-e2e
 export COMPOSE_FILE="docker-compose.prod.yml:$repo/e2e/stack/compose.e2e.yml"
 E2E_UID="$(id -u)"
 E2E_GID="$(id -g)"
-export E2E_DIR="$repo/e2e" E2E_UID E2E_GID
+export E2E_REPO="$repo" E2E_UID E2E_GID
 export E2E_BROWSER_IP=172.31.89.3 LAUNCHPAD_TEST_HOST=1
 export E2E_WORKERS="${E2E_WORKERS:-2}"
 C="docker compose"
