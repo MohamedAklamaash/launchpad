@@ -3,12 +3,13 @@
 **Status: Preview.** The Azure onboarding script and role are tested against a stubbed `az`,
 and the Azure flow runs end to end in Launchpad's demo mode. They have not yet been run
 against a real Azure subscription by the Launchpad team. AWS is the verified provider.
+Outside demo deployments Azure cannot be selected.
 
 ## What happens
 
 You run one script in Azure Cloud Shell. It connects **one resource group** to Launchpad:
-Launchpad can create and manage resources inside that group and nowhere else. Your apps,
-databases and images live in your subscription and are billed to it.
+the role lets Launchpad manage resources inside that group and nowhere else. Real
+provisioning and deploys are not enabled yet; on demo deployments they are simulated.
 
 The script:
 

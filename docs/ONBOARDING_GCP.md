@@ -3,12 +3,16 @@
 **Status: Preview.** The GCP onboarding script and policy are tested against a stubbed
 `gcloud`, and the GCP flow runs end to end in Launchpad's demo mode. They have not yet been
 run against a real Google Cloud project by the Launchpad team. AWS is the verified provider.
+Launchpad cannot yet provision or deploy in a real project, and outside demo deployments
+Google Cloud cannot be selected.
 
 ## What happens
 
 You run one script in your own project, in Cloud Shell. It sets up two service accounts that
-Launchpad uses, grants them a fixed list of roles, and tells Launchpad the project is ready.
-Your apps, databases and images then live in **your** project and are billed to it.
+Launchpad will use once keyless access (Workload Identity Federation) ships, grants them a fixed
+list of roles, and tells Launchpad the project is ready. Today Launchpad stores no credential and
+cannot act in your project. Once real provisioning ships, your apps, databases and images will
+live in **your** project and be billed to it.
 
 | Service account | Who uses it | For what |
 |---|---|---|
@@ -103,7 +107,7 @@ Policy version **1**.
 - Cannot act as any service account except launchpad-runtime.
 - Cannot read Secret Manager secrets, Cloud Storage data or your billing account.
 - Cannot change firewall rules or touch other projects.
-- Holds no service account key: the script creates none.
+- Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.
 <!-- END GENERATED -->
 
 ## Credentials
@@ -111,6 +115,7 @@ Policy version **1**.
 The script creates **no service account key**. In this preview the connection records your
 project and the `launchpad-deployer` account. Keyless access through Workload Identity
 Federation, where no long-lived credential exists anywhere, is the next step on the roadmap.
+Until it ships Launchpad holds no credential for your project and cannot act in it.
 
 ## If something goes wrong
 

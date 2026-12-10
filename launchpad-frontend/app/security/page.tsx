@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   title: 'Security & permissions',
   alternates: { canonical: '/security' },
   description:
-    'Every permission Launchpad has in your AWS account, Google Cloud project or Azure subscription, what lives where, what Launchpad stores, how to leave, and how to report a security issue.',
+    'Every permission Launchpad has in your AWS account and what the Google Cloud and Azure (Preview) scripts grant, what lives where, what Launchpad stores, how to leave, and how to report a security issue.',
 };
 
 const STORED = [
@@ -35,7 +35,7 @@ const STORED = [
 ];
 
 const NOT_STORED = [
-  'Long-lived keys to your AWS account. Launchpad only ever holds temporary STS sessions for it. On Google Cloud the script creates no service account key; on Azure (Preview) the one exception is the sealed client secret listed above.',
+  'Long-lived keys to your AWS account. Launchpad only ever holds temporary STS sessions for it. On Google Cloud (Preview) Launchpad stores no credential at all yet, so it cannot act in your project; on Azure (Preview) the one exception is the sealed client secret listed above.',
   'Database passwords. Terraform generates them into Secrets Manager in your account (they are also in the Terraform state there), and ECS tasks reference them by ARN. Launchpad has no code path that reads them back.',
   'Your source code after a build. The tarball is deleted from Launchpad’s bucket when the build ends.',
 ];

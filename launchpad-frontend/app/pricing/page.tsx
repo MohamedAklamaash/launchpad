@@ -28,7 +28,7 @@ export default function PricingPage() {
         <section aria-labelledby="aws-bill" className="mt-14 max-w-2xl rounded-lg border border-border bg-card p-6">
           <h2 id="aws-bill" className="text-lg font-semibold tracking-tight text-foreground">What you do pay: your own cloud bill</h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            Everything Launchpad builds runs in your own cloud account, so AWS, Google Cloud or Azure bills you directly, at their prices. Launchpad does not resell cloud capacity.
+            Everything Launchpad builds runs in your own AWS account, so AWS bills you directly, at its prices. Google Cloud and Azure are in Preview and create no real resources yet. Launchpad does not resell cloud capacity.
           </p>
           <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
             <li>On AWS, a NAT gateway and an Application Load Balancer are billed from the moment an infrastructure is provisioned, even with nothing deployed.</li>

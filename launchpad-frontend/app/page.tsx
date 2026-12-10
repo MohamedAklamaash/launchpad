@@ -34,7 +34,7 @@ function Hero() {
           Deploy to your own cloud account.
         </h1>
         <p className="reveal reveal-2 mt-6 max-w-xl text-lg text-muted-foreground sm:text-xl">
-          Push to GitHub and Launchpad ships it into your AWS account, Google Cloud project or Azure subscription. We never host your apps.
+          Push to GitHub and Launchpad ships it into your own AWS account. Google Cloud and Azure are in Preview. We never host your apps.
         </p>
         <div className="reveal reveal-3 mt-10 flex flex-wrap items-center gap-3">
           <Link href="/login" className={cn(buttonVariants({ size: 'lg' }), 'lift-sm')}>

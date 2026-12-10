@@ -48,7 +48,7 @@ export function CloudPolicySections() {
       <h2 id="other-clouds" className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">Google Cloud and Azure</h2>
       <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
         Both are in Preview: the onboarding scripts are tested with stubbed gcloud and az command-line tools and provisioning is
-        simulated; neither has run against a real project or subscription yet. Launchpad holds no platform keys for either cloud. The lists below are generated from the same policy
+        simulated; neither has run against a real project or subscription yet, and outside demo deployments neither can be connected. Launchpad stores no credential for Google Cloud and one sealed, one-year client secret for Azure. The lists below are generated from the same policy
         data the scripts apply.
       </p>
       <div className="mt-8 grid gap-10 lg:grid-cols-2">
@@ -57,7 +57,7 @@ export function CloudPolicySections() {
             <ProviderMark provider="gcp" size={22} /> Google Cloud <PreviewChip />
           </h3>
           <p className="text-sm text-muted-foreground">
-            The script creates a Launchpad service account in your project and grants it these roles there (policy v{GCP_POLICY.version}).
+            The script creates a Launchpad service account in your project and grants it these roles there (policy v{GCP_POLICY.version}). They are project-wide predefined roles, not limited to resources Launchpad creates.
             Your apps run as a separate service account, <code className="font-mono text-xs">{GCP_POLICY.actAsOnlyOn}</code>, and that is
             the only one Launchpad can act as.
           </p>

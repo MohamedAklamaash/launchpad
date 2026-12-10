@@ -247,7 +247,7 @@ export const GCP_POLICY = {
     "Cannot act as any service account except launchpad-runtime.",
     "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
     "Cannot change firewall rules or touch other projects.",
-    "Holds no service account key: the script creates none."
+    "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships."
   ]
 } as const;
 // END GENERATED

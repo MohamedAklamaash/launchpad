@@ -52,7 +52,7 @@ export const azure: ProviderAdapter = {
   },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md#disconnect',
-  connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
+  connectedHint: 'Simulated provisioning has started (Preview). The infrastructure page shows live progress.',
   shortLabel: 'AZ',
   mark: { fill: '#0067b8', ink: '#ffffff' },
   compute: {
