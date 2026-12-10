@@ -7,5 +7,5 @@ output "port" {
 }
 
 output "secret_ref" {
-  value = "${google_secret_manager_secret.credentials.id}/versions/latest"
+  value = google_secret_manager_secret.credentials.id
 }

@@ -3,7 +3,9 @@
     "Azure Container Apps (Microsoft.App 2024-03-01) operations the broker may run; the templates are the allowlist. Rendered by api/cloud_providers/runtime_operations.py.",
     "Mock-verified only (no subscription). Tokens: 'arm' = https://management.azure.com/.default, 'loganalytics' = https://api.loganalytics.io/.default, both minted for the Launchpad service principal.",
     "Context from AzureAdapter.runtime_context: subscription, resource_group, region, environment_id (the managed environment), registry, identity_id (the workloads identity), app_id, arm_base, loganalytics_base.",
-    "Image pull uses the workloads identity, which needs AcrPull on the registry (a listed v1 grant gap). U: customDomains binding without a certificate (bindingType Disabled) before a managed certificate is issued."
+    "Image pull uses the workloads identity, which needs AcrPull on the registry (a listed v1 grant gap). U: customDomains binding without a certificate (bindingType Disabled) before a managed certificate is issued.",
+    "U: Container Apps accepts only fixed cpu/memory pairs (0.25/0.5Gi, 0.5/1Gi, 1/2Gi, 2/4Gi); application-service must send a valid pair.",
+    "Secrets: the env value is the whole credential JSON the database module stores (engine, host, port, username, password). Composing a connection URL from it is a runtime follow-up."
   ],
   "$context": {
     "app_id": "/subscriptions/{subscription}/resourceGroups/{resource_group}/providers/Microsoft.App/containerApps/{service}"
@@ -69,8 +71,8 @@
                   "name": "{service}",
                   "image": "{image}",
                   "resources": {
-                    "cpu": "{cpu}",
-                    "memory": "{memory_mib}Mi"
+                    "cpu": "{cpu:number}",
+                    "memory": "{memory_gib}Gi"
                   },
                   "env": {
                     "$concat": [

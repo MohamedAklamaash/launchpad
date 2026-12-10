@@ -108,7 +108,7 @@ class GcpAdapter(IdentityCallbackAdapter):
         return f"10.{octets[0] % 64 + 64}.{octets[1]}.{max(octets[2], 2)}"
 
     def demo_secret_ref(self, db, region, account_id, suffix):
-        return f"projects/{account_id}/secrets/launchpad-{db.name}-{suffix}/versions/latest"
+        return f"projects/{account_id}/secrets/launchpad-{db.name}-{suffix}"
 
     def demo_stage_lines(self, infra, region, names):
         lines = [

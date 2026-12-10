@@ -40,6 +40,7 @@ _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _SECRET_REF = re.compile(r"[A-Za-z0-9/:._-]{1,512}")
 _TEMPLATE_SEQUENCE = re.compile(r"\$\{|%\{|\{\{")
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
+_TYPED_PLACEHOLDER = re.compile(r"\{(\w+)(?::(number))?\}")
 _UNSAFE_IN_URL = re.compile(r"[\s?#]|\.\.")
 
 
@@ -61,6 +62,8 @@ def load_context_templates(provider_id) -> dict:
 
 def operation_context(provider_id, base, params) -> dict:
     ctx = {**base, **params}
+    if "memory_mib" in params:
+        ctx["memory_gib"] = f"{params['memory_mib'] / 1024:g}"
     for key, template in load_context_templates(provider_id).items():
         ctx[key] = _render_url(template, ctx)
     return ctx
@@ -104,9 +107,10 @@ def validate_params(required, params) -> dict:
 
 def render(node, ctx):
     if isinstance(node, str):
-        whole = _PLACEHOLDER.fullmatch(node)
+        whole = _TYPED_PLACEHOLDER.fullmatch(node)
         if whole:
-            return ctx[whole.group(1)]
+            value = ctx[whole.group(1)]
+            return float(value) if whole.group(2) == "number" else value
         return node.format(**ctx)
     if isinstance(node, list):
         return [render(item, ctx) for item in node]
