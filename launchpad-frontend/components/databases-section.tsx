@@ -179,7 +179,7 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
           {databases.map((db) => (
             <li key={db.id} className="space-y-1.5 px-4 py-3">
               <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                   <DatabaseIcon className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate text-sm font-medium text-foreground">{db.name}</span>
                   <span className="font-mono text-xs text-muted-foreground">
@@ -226,7 +226,7 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
             <div className="space-y-1.5">
               <Label htmlFor="db-name">Name</Label>
               <Input id="db-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="primary-db" pattern="^[a-z][a-z0-9-]{2,30}$" required className="font-mono" />
+                placeholder="primary-db" pattern="[a-z][a-z0-9\-]{2,30}" title="3 to 31 characters: lowercase letters, digits and hyphens, starting with a letter" required className="font-mono" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="db-engine">Engine</Label>

@@ -268,9 +268,9 @@ function MemberRow({
   return (
     <div className="flex items-center gap-4 px-5 py-3.5">
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-foreground truncate">
-          {member.display_name}
-          {self && <span className="ml-2 font-mono text-xs text-brand">You</span>}
+        <p className="flex min-w-0 items-baseline text-sm font-medium text-foreground">
+          <span className="truncate">{member.display_name}</span>
+          {self && <span className="ml-2 shrink-0 font-mono text-xs text-brand">You</span>}
         </p>
         {member.email && <p className="text-xs text-muted-foreground truncate">{member.email}</p>}
       </div>

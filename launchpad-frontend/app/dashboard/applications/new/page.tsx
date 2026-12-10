@@ -66,7 +66,7 @@ function NewApplicationPageInner() {
   const checks = {
     infra: form.infrastructure_id.trim().length > 0,
     name: /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(form.name),
-    url: /^https?:\/\/.+/.test(form.project_remote_url.trim()),
+    url: GITHUB_REPO_URL.test(form.project_remote_url.trim()),
     port: form.port >= 1024 && form.port <= 65535,
     cpu: isEks
       ? form.alloted_cpu >= EKS_CPU_MIN && form.alloted_cpu <= EKS_CPU_MAX
@@ -130,7 +130,7 @@ function NewApplicationPageInner() {
       router.push(`/dashboard/applications/${app.id}`);
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: string } } };
-      toast.error(error.response?.data?.error || 'Could not deploy the application.');
+      toast.error(readableCreateError(error.response?.data?.error || 'Could not deploy the application.'));
     } finally {
       setLoading(false);
     }
@@ -173,7 +173,7 @@ function NewApplicationPageInner() {
                   </Field>
                   <Field id="app-app-name" label="App Name" hint="lowercase, hyphens only">
                     <Input id="app-app-name" value={form.name} onChange={(e) => set('name', e.target.value.toLowerCase())}
-                      placeholder="my-app" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" required className="font-mono" />
+                      placeholder="my-app" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" required className="font-mono" />
                   </Field>
                   <Field id="app-description" label="Description">
                     <Textarea id="app-description" value={form.description} onChange={(e) => set('description', e.target.value)}
@@ -185,7 +185,7 @@ function NewApplicationPageInner() {
 
               {step === 1 && (
                 <div className="space-y-4">
-                  <Field id="app-github-url" label="GitHub URL">
+                  <Field id="app-github-url" label="GitHub URL" hint="https://github.com/owner/repo">
                     <Input id="app-github-url" value={form.project_remote_url} onChange={(e) => set('project_remote_url', e.target.value)}
                       placeholder="https://github.com/user/repo" required className="font-mono" />
                   </Field>
@@ -298,6 +298,31 @@ function NewApplicationPageInner() {
     </div>
   );
 }
+
+// The server prefixes validation errors with the serializer field ("envs: Cannot set
+// reserved variable: PORT"); show the label the form uses for that field instead.
+const FIELD_LABELS: Record<string, string> = {
+  infrastructure_id: 'Infrastructure',
+  name: 'App name',
+  project_remote_url: 'GitHub URL',
+  project_branch: 'Branch',
+  dockerfile_path: 'Dockerfile',
+  build_context: 'Build context',
+  port: 'Port',
+  alloted_cpu: 'CPU',
+  alloted_memory: 'Memory',
+  envs: 'Environment variables',
+};
+
+function readableCreateError(message: string): string {
+  const match = /^([a-z_]+): ([\s\S]+)$/.exec(message);
+  const label = match && FIELD_LABELS[match[1]];
+  return label ? `${label}: ${match[2]}` : message;
+}
+
+// Mirrors what the builder can fetch (aws/github_source.py parse_owner_repo): an https or
+// scp-style GitHub remote with an owner and a repo.
+const GITHUB_REPO_URL = /^(https:\/\/github\.com\/|git@github\.com:)[^/\s]+\/[^/\s]+/i;
 
 export default function NewApplicationPage() {
   return (

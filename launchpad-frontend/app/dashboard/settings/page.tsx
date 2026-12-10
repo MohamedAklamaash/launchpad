@@ -336,14 +336,22 @@ export default function SettingsPage() {
                           {user.email}
                         </p>
                       </div>
-                      <span
-                        className={`ml-auto shrink-0 text-xs px-2 py-0.5 rounded-md border ${ROLE_STYLES[user.role] ?? ROLE_STYLES.guest}`}
-                      >
-                        {roleLabel(user.role)}
-                      </span>
+                      {ORGS_ENABLED ? (
+                        orgRole.org && (
+                          <span className="ml-auto shrink-0 text-xs px-2 py-0.5 rounded-md border border-border bg-surface-1 text-muted-foreground">
+                            {ROLE_LABEL[orgRole.org.role]}
+                          </span>
+                        )
+                      ) : (
+                        <span
+                          className={`ml-auto shrink-0 text-xs px-2 py-0.5 rounded-md border ${ROLE_STYLES[user.role] ?? ROLE_STYLES.guest}`}
+                        >
+                          {roleLabel(user.role)}
+                        </span>
+                      )}
                     </div>
 
-                    <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
+                    <div className={`mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border ${canSeeOrg && !ORGS_ENABLED ? "sm:grid-cols-3" : ""}`}>
                       <Stat
                         icon={Server}
                         tint="text-muted-foreground"
@@ -356,7 +364,7 @@ export default function SettingsPage() {
                         label="Applications"
                         value={appCount}
                       />
-                      {canSeeOrg && (
+                      {canSeeOrg && !ORGS_ENABLED && (
                         <Stat
                           icon={Users}
                           tint="text-muted-foreground"

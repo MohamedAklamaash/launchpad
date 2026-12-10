@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Server } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/layout/page-header';
@@ -15,14 +16,30 @@ import { toast } from 'sonner';
 export default function InfrastructuresPage() {
   const [infrastructures, setInfrastructures] = useState<Infrastructure[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed list must not fall through to "No AWS accounts yet": that tells an owner
+  // whose accounts are fine (they are offline, or the API blipped) that they have none.
+  const [loadFailed, setLoadFailed] = useState(false);
   const canCreate = useOrgRole().allow('create_infrastructure', true);
 
-  useEffect(() => {
+  const fetchList = useCallback(() => {
     infrastructureApi.list()
       .then(setInfrastructures)
-      .catch((e) => toast.error(e.response?.data?.error || 'Failed to load', { id: 'infra-list-load' }))
+      .catch((e) => {
+        setLoadFailed(true);
+        toast.error(e.response?.data?.error || 'Failed to load', { id: 'infra-list-load' });
+      })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    fetchList();
+  }, [fetchList]);
+
+  const retry = () => {
+    setLoading(true);
+    setLoadFailed(false);
+    fetchList();
+  };
 
   const addAccount = (
     <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>
@@ -41,6 +58,13 @@ export default function InfrastructuresPage() {
 
       {loading ? (
         <InfrastructureListSkeleton />
+      ) : loadFailed ? (
+        <EmptyState
+          icon={Server}
+          title="Could not load your AWS accounts"
+          description="Check your connection and try again."
+          action={<Button variant="outline" onClick={retry}>Try again</Button>}
+        />
       ) : infrastructures.length === 0 ? (
         canCreate ? (
           <EmptyState

@@ -13,6 +13,7 @@ import { useAuthStore } from '@/lib/store/auth';
 import { authApi } from '@/lib/api/auth';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { postLoginPath, rememberNext, safeNextPath } from '@/lib/post-login';
+import { credentialsErrorMessage, loginErrorMessage } from '@/lib/login-error';
 import { toast } from 'sonner';
 
 type CredsStep = 'login' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
@@ -39,10 +40,8 @@ function LoginPageInner() {
 
   useEffect(() => {
     if (isAuthenticated) router.push(ORGS_ENABLED ? postLoginPath(safeNextPath(searchParams.get('next'))) : '/dashboard');
-    const error = searchParams.get('error');
-    if (error) {
-      toast.error(error === 'access_denied' ? 'GitHub sign-in was cancelled.' : decodeURIComponent(error));
-    }
+    const error = loginErrorMessage(searchParams.get('error'));
+    if (error) toast.error(error, { id: 'login-error' });
     if (ORGS_ENABLED && searchParams.get('reason') === 'reauth') {
       toast.info('Sign in again to confirm this change.', { id: 'reauth-notice' });
     }
@@ -65,7 +64,7 @@ function LoginPageInner() {
       } else if (msg.toLowerCase().includes('password reset required')) {
         setResetRequired(true);
       } else {
-        toast.error(msg || 'Wrong email or password.');
+        toast.error(credentialsErrorMessage(msg));
       }
     } finally {
       setLoading(false);

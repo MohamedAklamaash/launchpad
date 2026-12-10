@@ -325,6 +325,7 @@ export function AppMetricsPanel({ appId, infraId }: Props) {
             size="sm"
             variant="outline"
             className="h-7 gap-1.5"
+            aria-label="Refresh metrics"
             disabled={loading}
             onClick={() => {
               pauseAutoRefreshRef.current = false;
