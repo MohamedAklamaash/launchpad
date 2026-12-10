@@ -34,7 +34,7 @@ E2E_HOST=user@host E2E_WORKERS=1 e2e/stack/run-remote.sh
 5. It copies `playwright-report/` and `test-results/` back to the laptop.
 6. It tears everything down, unless you set `E2E_KEEP=1`.
 
-The stack serves `https://launchpad.internal`, a hostname that only exists on its Docker network.
+The stack serves `https://launchpad.home.arpa`, a hostname that only exists on its Docker network.
 Caddy issues its certificate from Caddy's local CA. The runner trusts that root, so the onboarding
 scripts' HTTPS-only callback check passes unchanged. Browser contexts accept the self-signed chain.
 

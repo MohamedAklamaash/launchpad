@@ -1,14 +1,14 @@
 # Applied on top of deploy/ec2/docker-compose.prod.yml by e2e/stack/up.sh (project lp-e2e).
 # The real edge (Caddy + CSP headers) fronts a frontend built from this checkout; nothing publishes
 # host ports. The browser and the Playwright runner sit on the same edge network, so every party
-# resolves the site as https://launchpad.internal (Caddy issues .internal certificates from its own CA).
+# resolves the site as https://launchpad.home.arpa (Caddy issues .home.arpa certificates from its own CA).
 services:
   caddy:
     ports: !reset []
     networks:
       edge:
         ipv4_address: ${CADDY_IP:?}
-        aliases: [launchpad.internal]
+        aliases: [launchpad.home.arpa]
 
   frontend:
     image: lp-e2e/frontend:local
@@ -33,7 +33,7 @@ services:
     environment:
       HOME: /tmp
       CI: "1"
-      E2E_BASE_URL: https://launchpad.internal
+      E2E_BASE_URL: https://launchpad.home.arpa
       E2E_IGNORE_HTTPS_ERRORS: "1"
       NODE_EXTRA_CA_CERTS: /repo/e2e/.state/caddy-root.crt
       E2E_CDP_URL: http://${E2E_BROWSER_IP}:9222
