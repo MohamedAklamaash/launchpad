@@ -46,3 +46,9 @@ export function StatusBadge({ status, className }: { status?: string | null; cla
     </span>
   );
 }
+
+const TONE_RANK: Record<Tone, number> = { destructive: 0, brand: 1, warning: 2, success: 3, muted: 4 };
+
+export const STATUS_RANK: Record<string, number> = Object.fromEntries(
+  Object.entries(TONE).map(([status, { tone }]) => [status, TONE_RANK[tone]]),
+);

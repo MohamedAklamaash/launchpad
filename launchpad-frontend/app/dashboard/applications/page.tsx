@@ -1,26 +1,59 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { Plus, Rocket, Server } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
-import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/layout/page-header';
 import { EmptyState } from '@/components/ui/empty-state';
-import { StatusBadge } from '@/components/ui/status-badge';
-import { Skeleton } from '@/components/ui/skeleton';
+import { STATUS_RANK, StatusBadge } from '@/components/ui/status-badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Rocket, ChevronRight, Server } from 'lucide-react';
-import { ApplicationSummary } from '@/types/application';
-import { Infrastructure } from '@/types/infrastructure';
+import { ProviderMark } from '@/components/provider-mark';
+import {
+  CELL,
+  NoMatches,
+  PlainHead,
+  ROW,
+  RowLink,
+  SortableHead,
+  TABLE_SHELL,
+  TableSearch,
+  TableSkeleton,
+  useTableControls,
+} from '@/components/ui/data-table';
 import { applicationApi } from '@/lib/api/applications';
-import { useOrgRole } from '@/lib/use-org-role';
 import { infrastructureApi } from '@/lib/api/infrastructures';
-import { toast } from 'sonner';
-import { Suspense } from 'react';
+import { providerOf } from '@/lib/cloud-providers';
+import { useOrgRole } from '@/lib/use-org-role';
+import type { ApplicationSummary } from '@/types/application';
+import type { Infrastructure } from '@/types/infrastructure';
 
-const IN_FLIGHT_STATUSES = ['CREATED', 'BUILDING', 'PUSHING_IMAGE', 'DEPLOYING'];
+const IN_FLIGHT = ['CREATED', 'BUILDING', 'PUSHING_IMAGE', 'DEPLOYING'];
+const POLL_MS = 5000;
+const ALL = 'all';
+
+type Row = ApplicationSummary & { infra: Infrastructure };
+type Key = 'name' | 'infra' | 'status';
+type StatusFilter = 'all' | 'active' | 'building' | 'sleeping' | 'failed';
+
+const STATUS_FILTERS: { id: StatusFilter; label: string; match: (s: string) => boolean }[] = [
+  { id: 'all', label: 'All', match: () => true },
+  { id: 'active', label: 'Active', match: (s) => s === 'ACTIVE' },
+  { id: 'building', label: 'Building', match: (s) => IN_FLIGHT.includes(s) },
+  { id: 'sleeping', label: 'Sleeping', match: (s) => s === 'SLEEPING' },
+  { id: 'failed', label: 'Failed', match: (s) => s === 'FAILED' },
+];
+
+const COMPARE: Record<Key, (a: Row, b: Row) => number> = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  infra: (a, b) => a.infra.name.localeCompare(b.infra.name) || a.name.localeCompare(b.name),
+  status: (a, b) => (STATUS_RANK[a.status] ?? 99) - (STATUS_RANK[b.status] ?? 99) || a.name.localeCompare(b.name),
+};
+
+const searchText = (r: Row) => `${r.name} ${r.infra.name} ${r.status}`;
 
 export default function ApplicationsPage() {
   return (
@@ -36,88 +69,84 @@ function ApplicationsPageInner() {
   const canCreateInfra = orgRole.allow('create_infrastructure', true);
   const router = useRouter();
   const searchParams = useSearchParams();
+  const infraFilter = searchParams.get('infra') || ALL;
+
   const [infrastructures, setInfrastructures] = useState<Infrastructure[]>([]);
-  const [selectedInfra, setSelectedInfra] = useState<string>(searchParams.get('infra') || '');
-  const [apps, setApps] = useState<ApplicationSummary[]>([]);
-  const [appsLoadedFor, setAppsLoadedFor] = useState<string | null>(null);
-  const [infraState, setInfraState] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [appsFailed, setAppsFailed] = useState(false);
-  const [appsAttempt, setAppsAttempt] = useState(0);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const inFlight = useRef(false);
 
-  const loadInfrastructures = useCallback(() => {
-    infrastructureApi.list()
+  const fetchAll = useCallback(async (): Promise<{ infras: Infrastructure[]; rows: Row[] }> => {
+    const infras = await infrastructureApi.list();
+    const lists = await Promise.all(
+      infras.map((infra) =>
+        applicationApi
+          .list(infra.id)
+          .then((apps) => apps.map((app) => ({ ...app, infra })))
+          .catch(() => [] as Row[]),
+      ),
+    );
+    return { infras, rows: lists.flat() };
+  }, []);
+
+  const apply = useCallback((data: { infras: Infrastructure[]; rows: Row[] }) => {
+    setInfrastructures(data.infras);
+    setRows(data.rows);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    fetchAll()
       .then((data) => {
-        setInfrastructures(data);
-        setInfraState('ready');
-        if (!searchParams.get('infra') && data.length > 0) {
-          setSelectedInfra(data[0].id);
-          router.replace(`/dashboard/applications?infra=${data[0].id}`);
-        }
+        if (!live) return;
+        apply(data);
+        setState('ready');
       })
-      .catch((e) => {
-        setInfraState('failed');
-        toast.error(e.response?.data?.error || 'Could not load your infrastructure', { id: 'apps-infra-load' });
+      .catch((e: { response?: { data?: { error?: string } } }) => {
+        if (!live) return;
+        setState('failed');
+        toast.error(e.response?.data?.error || 'Could not load applications', { id: 'apps-load' });
       });
-  }, [router, searchParams]);
-
-  useEffect(() => {
-    loadInfrastructures();
-  }, [loadInfrastructures]);
-
-  const retry = () => {
-    if (infraState === 'failed') {
-      setInfraState('loading');
-      loadInfrastructures();
-    } else {
-      setAppsFailed(false);
-      setAppsLoadedFor(null);
-      setAppsAttempt((n) => n + 1);
-    }
-  };
-
-  const handleInfraChange = (id: string) => {
-    setSelectedInfra(id);
-    router.replace(`/dashboard/applications?infra=${id}`);
-  };
-
-  const hasInFlight = useRef(false);
-  useEffect(() => {
-    hasInFlight.current = apps.some((a) => IN_FLIGHT_STATUSES.includes(a.status));
-  }, [apps]);
-
-  useEffect(() => {
-    if (!selectedInfra) return;
-    let isActive = true;
-    const fetchApps = async (showLoading: boolean) => {
-      try {
-        const data = await applicationApi.list(selectedInfra);
-        if (isActive) {
-          setApps(data);
-          setAppsFailed(false);
-        }
-      } catch (err: unknown) {
-        if (isActive && showLoading) {
-          const error = err as { response?: { data?: { error?: string } } };
-          setAppsFailed(true);
-          toast.error(error.response?.data?.error || 'Could not load applications', { id: 'apps-load' });
-        }
-      } finally {
-        if (isActive && showLoading) setAppsLoadedFor(selectedInfra);
-      }
-    };
-    fetchApps(true);
     const interval = setInterval(() => {
-      if (hasInFlight.current) fetchApps(false);
-    }, 5000);
-    return () => { isActive = false; clearInterval(interval); };
-  }, [selectedInfra, appsAttempt]);
+      if (inFlight.current && !document.hidden) fetchAll().then((data) => live && apply(data)).catch(() => {});
+    }, POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(interval);
+    };
+  }, [fetchAll, apply, attempt]);
 
-  const loading = !!selectedInfra && appsLoadedFor !== selectedInfra;
-  const deployHref = `/dashboard/applications/new${selectedInfra ? `?infra=${selectedInfra}` : ''}`;
-  const active = apps.filter((a) => a.status === 'ACTIVE').length;
-  const building = apps.filter((a) => ['BUILDING', 'DEPLOYING', 'PUSHING_IMAGE', 'CREATED'].includes(a.status)).length;
-  const sleeping = apps.filter((a) => a.status === 'SLEEPING').length;
+  useEffect(() => {
+    inFlight.current = rows.some((r) => IN_FLIGHT.includes(r.status));
+  }, [rows]);
 
+  const scoped = useMemo(() => {
+    const match = STATUS_FILTERS.find((f) => f.id === statusFilter)!.match;
+    return rows.filter((r) => (infraFilter === ALL || r.infra.id === infraFilter) && match(r.status));
+  }, [rows, infraFilter, statusFilter]);
+
+  const t = useTableControls<Row, Key>(scoped, { searchText, compare: COMPARE, initial: { key: 'name', dir: 'asc' } });
+
+  const setInfraFilter = (id: string) => {
+    router.replace(id === ALL ? '/dashboard/applications' : `/dashboard/applications?infra=${id}`);
+  };
+  const clearFilters = () => {
+    t.setQuery('');
+    setStatusFilter('all');
+    setInfraFilter(ALL);
+  };
+  const retry = () => {
+    setState('loading');
+    setAttempt((n) => n + 1);
+  };
+
+  const counts = Object.fromEntries(
+    STATUS_FILTERS.map((f) => [f.id, rows.filter((r) => (infraFilter === ALL || r.infra.id === infraFilter) && f.match(r.status)).length]),
+  ) as Record<StatusFilter, number>;
+  const hasReadyInfra = infrastructures.some((i) => i.status === 'ACTIVE');
+  const deployHref = `/dashboard/applications/new${infraFilter !== ALL ? `?infra=${infraFilter}` : ''}`;
   const deployButton = (
     <Link href={deployHref} className={buttonVariants()}>
       <Plus className="size-4" />
@@ -126,73 +155,29 @@ function ApplicationsPageInner() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Applications"
         description="Services running in your cloud accounts."
-        actions={canDeploy && infrastructures.length > 0 ? deployButton : undefined}
+        actions={canDeploy && hasReadyInfra ? deployButton : undefined}
       />
 
-      {infrastructures.length > 0 && (
-        <div className="max-w-xs space-y-1.5">
-          <Label htmlFor="app-infra">Infrastructure</Label>
-          <Select value={selectedInfra} onValueChange={(v) => v && handleInfraChange(v)}>
-            <SelectTrigger id="app-infra" className="w-full">
-              <SelectValue placeholder="Select infrastructure">
-                {infrastructures.find((i) => i.id === selectedInfra)?.name}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {infrastructures.map((i) => (
-                <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {!loading && !appsFailed && apps.length > 0 && (
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4">
-          {[
-            { label: 'Applications', value: apps.length },
-            { label: 'Active', value: active },
-            { label: 'Building', value: building },
-            { label: 'Sleeping', value: sleeping },
-          ].map((stat) => (
-            <div key={stat.label} className="bg-card px-4 py-3">
-              <p className="text-xs text-muted-foreground">{stat.label}</p>
-              <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-foreground">{stat.value}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {infraState === 'failed' || (appsFailed && !loading) ? (
+      {state === 'failed' ? (
         <EmptyState
           icon={Rocket}
-          title={infraState === 'failed' ? 'Could not load your infrastructure' : 'Could not load applications'}
+          title="Could not load applications"
           description="Check your connection and try again."
           action={<Button variant="outline" onClick={retry}>Try again</Button>}
         />
-      ) : loading || infraState === 'loading' ? (
-        <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card" role="status" aria-busy="true" aria-label="Loading applications">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-4 px-4 py-3">
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-4 w-36" />
-                <Skeleton className="h-3 w-56 max-w-full" />
-              </div>
-              <Skeleton className="h-4 w-16" />
-            </div>
-          ))}
-        </div>
+      ) : state === 'loading' ? (
+        <TableSkeleton label="Loading applications" />
       ) : infrastructures.length === 0 ? (
         <EmptyState
           icon={Server}
           title="No infrastructure yet"
           description={
             canCreateInfra
-              ? 'Applications deploy into one of your cloud accounts. Connect one first, then come back here to deploy.'
+              ? 'Applications deploy into a connected cloud account. Add one first, then come back here to deploy.'
               : 'Applications deploy into a connected cloud account. An owner or admin needs to add one or give you access.'
           }
           action={
@@ -204,37 +189,103 @@ function ApplicationsPageInner() {
             ) : undefined
           }
         />
-      ) : apps.length === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyState
           icon={Rocket}
           title="No applications yet"
           description={
             canDeploy
-              ? 'Connect a GitHub repository and Launchpad builds and deploys it to this account.'
-              : 'Applications deployed to this account will show up here.'
+              ? 'Connect a GitHub repository and Launchpad builds and deploys it into your cloud.'
+              : 'Applications deployed to your infrastructure will show up here.'
           }
-          action={canDeploy ? deployButton : undefined}
+          action={canDeploy && hasReadyInfra ? deployButton : undefined}
         />
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-          {apps.map((app) => (
-            <li key={app.id}>
-              <Link
-                href={`/dashboard/applications/${app.id}`}
-                className="group flex items-center gap-4 px-4 py-3 outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-foreground">{app.name}</p>
-                  <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                    {app.cpu} vCPU · {app.memory} GB · :{app.port}
-                  </p>
-                </div>
-                <StatusBadge status={app.status} />
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-3">
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <TableSearch value={t.query} onChange={t.setQuery} label="Search applications" placeholder="Search apps" />
+            <Select value={infraFilter} onValueChange={(v) => v && setInfraFilter(v)}>
+              <SelectTrigger aria-label="Filter by infrastructure" className="w-full sm:w-56">
+                <SelectValue>
+                  {infraFilter === ALL ? 'All infrastructure' : infrastructures.find((i) => i.id === infraFilter)?.name}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All infrastructure</SelectItem>
+                {infrastructures.map((i) => (
+                  <SelectItem key={i.id} value={i.id}>
+                    <ProviderMark provider={providerOf(i)} size={14} />
+                    {i.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1 lg:ml-auto">
+              {STATUS_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={statusFilter === f.id}
+                  onClick={() => setStatusFilter(f.id)}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:border-hairline-strong aria-pressed:bg-muted aria-pressed:text-foreground"
+                >
+                  {f.label}
+                  <span className="tabular-nums text-muted-foreground">{counts[f.id]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={TABLE_SHELL}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <caption className="sr-only">Applications, {t.visible.length} shown</caption>
+                <thead className="border-b border-border bg-surface-1">
+                  <tr>
+                    <SortableHead label="Name" column="name" sort={t.sort} onSort={t.toggleSort} />
+                    <SortableHead label="Infrastructure" column="infra" sort={t.sort} onSort={t.toggleSort} className="hidden md:table-cell" />
+                    <SortableHead label="Status" column="status" sort={t.sort} onSort={t.toggleSort} className="hidden sm:table-cell" />
+                    <PlainHead className="hidden lg:table-cell">Resources</PlainHead>
+                  </tr>
+                </thead>
+                <tbody>
+                  {t.visible.length === 0 ? (
+                    <NoMatches colSpan={4} onClear={clearFilters} />
+                  ) : (
+                    t.visible.map((app) => (
+                      <tr key={app.id} className={ROW}>
+                        <td className={CELL}>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <RowLink href={`/dashboard/applications/${app.id}`} className="truncate">
+                              {app.name}
+                            </RowLink>
+                            <StatusBadge status={app.status} className="sm:hidden" />
+                          </div>
+                          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground md:hidden">
+                            <ProviderMark provider={providerOf(app.infra)} size={12} />
+                            {app.infra.name}
+                          </p>
+                        </td>
+                        <td className={`${CELL} hidden md:table-cell`}>
+                          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                            <ProviderMark provider={providerOf(app.infra)} size={16} />
+                            {app.infra.name}
+                          </span>
+                        </td>
+                        <td className={`${CELL} hidden sm:table-cell`}>
+                          <StatusBadge status={app.status} />
+                        </td>
+                        <td className={`${CELL} hidden whitespace-nowrap font-mono text-xs text-muted-foreground lg:table-cell`}>
+                          {app.cpu} vCPU · {app.memory} GB · :{app.port}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

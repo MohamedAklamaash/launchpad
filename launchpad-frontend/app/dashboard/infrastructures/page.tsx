@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/layout/page-header';
-import { InfrastructureList, InfrastructureListSkeleton } from '@/components/infrastructure-list';
+import { InfrastructureTable } from '@/components/infrastructure-table';
+import { TableSkeleton } from '@/components/ui/data-table';
 import { Infrastructure } from '@/types/infrastructure';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { useOrgRole } from '@/lib/use-org-role';
@@ -55,7 +56,7 @@ export default function InfrastructuresPage() {
       />
 
       {loading ? (
-        <InfrastructureListSkeleton />
+        <TableSkeleton label="Loading infrastructure" />
       ) : loadFailed ? (
         <EmptyState
           icon={Server}
@@ -79,7 +80,7 @@ export default function InfrastructuresPage() {
           />
         )
       ) : (
-        <InfrastructureList items={infrastructures} />
+        <InfrastructureTable items={infrastructures} />
       )}
     </div>
   );
