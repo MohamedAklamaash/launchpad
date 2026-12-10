@@ -14,10 +14,18 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const DESCRIPTION =
+  "Deploy apps to your own AWS account on ECS Fargate. Launchpad builds and ships from GitHub; the infrastructure and the AWS bill stay yours.";
+
 export const metadata: Metadata = {
-  title: { default: "Launchpad", template: "%s · Launchpad" },
-  description:
-    "Deploy apps to your own AWS account on ECS Fargate or EKS. Launchpad runs the builds and the rollouts; the infrastructure and the bill stay yours.",
+  title: { default: "Launchpad: deploy to your own AWS account", template: "%s · Launchpad" },
+  description: DESCRIPTION,
+  openGraph: {
+    title: "Launchpad: deploy to your own AWS account",
+    description: DESCRIPTION,
+    siteName: "Launchpad",
+    type: "website",
+  },
 };
 
 export const viewport: Viewport = {
