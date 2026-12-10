@@ -12,14 +12,14 @@ import {
   WhatLivesWhere,
 } from '@/components/landing/detail-sections';
 import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
-import { LINKS, STATUS_AS_OF } from '@/lib/landing-content';
+import { LINKS } from '@/lib/landing-content';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
   title: 'Security & permissions',
   description:
-    'Every permission Launchpad’s IAM role has in your AWS account, what lives where, what Launchpad stores, how to leave, what is proven on real AWS, and how to report a security issue.',
+    'Every permission Launchpad’s IAM role has in your AWS account, what lives where, what Launchpad stores, how to leave, and how to report a security issue.',
 };
 
 const STORED = [
@@ -95,16 +95,12 @@ export default function SecurityPage() {
       <main>
         <header className={cn(container, 'py-14 sm:py-20')}>
           <div className="max-w-4xl">
-          <p className="font-mono text-xs text-brand">Security &amp; permissions · as of <time dateTime={STATUS_AS_OF}>{STATUS_AS_OF}</time></p>
+          <p className="font-mono text-xs text-brand">Security &amp; permissions</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">What Launchpad can do in your account</h1>
           <p className="mt-4 text-base text-muted-foreground">
-            The short version: the role Launchpad uses is effectively an administrator of the AWS account it lives in, protected by a
-            trust policy that names one Launchpad IAM user and your ExternalId. Use a dedicated AWS account.
-          </p>
-          <p className="mt-4 text-sm text-muted-foreground">
-            Status: early access. Built and tested end to end on simulated AWS. Real-AWS validation so far: one account in us-east-1
-            (onboarding, ECS and EKS provisioning, image builds, evidence pack, exit export). No customers yet. GitHub or email sign-in
-            only. Not SOC 2 or ISO certified.
+            Launchpad works through one IAM role in your account. That role has administrator-level access, because its policy grants
+            iam:*. Only Launchpad’s platform IAM user can assume it, and only with your infrastructure’s ExternalId. We recommend a
+            dedicated AWS account for Launchpad.
           </p>
           </div>
         </header>

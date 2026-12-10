@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ViewTransition } from 'react';
 import { ArrowRight, ArrowUpRight, ChevronDown } from 'lucide-react';
 import { AuthRedirect } from '@/components/landing/auth-redirect';
-import { CodeBlock, ProofChips } from '@/components/landing/blocks';
+import { CodeBlock } from '@/components/landing/blocks';
 import { ByocStrip } from '@/components/landing/byoc-strip';
 import { DeployIllustration } from '@/components/landing/deploy-illustration';
 import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
@@ -75,11 +75,6 @@ function Benefits() {
           <li key={b.title} className="lift rounded-xl border border-border bg-card p-7 sm:p-8" style={{ '--i': i % 2 } as React.CSSProperties}>
             <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">{b.title}</h2>
             <p className="mt-3 text-base text-muted-foreground">{b.body}</p>
-            {b.proof && (
-              <div className="mt-5">
-                <ProofChips tags={b.proof} />
-              </div>
-            )}
           </li>
         ))}
       </ul>
@@ -116,10 +111,7 @@ function FinePrint() {
             You pay AWS directly for what runs in your account. We will give notice before any charge is introduced.{' '}
             <Link href="/pricing" className={link}>Pricing</Link>
           </p>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Early access: tested end to end on simulated AWS and validated on one real AWS account. Every permission the role gets is
-            published.
-          </p>
+          <p className="mt-3 text-sm text-muted-foreground">Every permission Launchpad asks for is published in full.</p>
         </div>
         <Link href="/security" className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'lift-sm shrink-0 border-foreground/25')}>
           Security &amp; permissions

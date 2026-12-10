@@ -1,7 +1,7 @@
 import { Check, Minus } from 'lucide-react';
 import { CopyButton } from '@/components/landing/copy-button';
 import { IAM_POLICY_SUMMARY } from '@/lib/iam-policy-summary';
-import { PROOF_TAGS, ROLE_NAMES, ROLE_ROWS, type ProofTag } from '@/lib/landing-content';
+import { ROLE_NAMES, ROLE_ROWS } from '@/lib/landing-content';
 import { cn } from '@/lib/utils';
 
 export function CodeBlock({ title, code, className }: { title: string; code: string; className?: string }) {
@@ -18,21 +18,9 @@ export function CodeBlock({ title, code, className }: { title: string; code: str
   );
 }
 
-const PROOF_STYLE: Record<ProofTag, string> = {
-  real: 'border-success/40 text-success',
-  simulated: 'border-brand/40 text-brand',
-  beta: 'border-warning/45 text-warning',
-};
-
-export function ProofChips({ tags }: { tags: readonly ProofTag[] }) {
+export function BetaBadge() {
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Proof level">
-      {tags.map((t) => (
-        <li key={t} className={cn('chip rounded-sm border px-1.5 py-px font-mono text-[0.6875rem] leading-4', PROOF_STYLE[t])}>
-          {PROOF_TAGS[t]}
-        </li>
-      ))}
-    </ul>
+    <span className="rounded-sm border border-warning/45 px-1.5 py-px font-mono text-[0.6875rem] leading-4 text-warning">Beta</span>
   );
 }
 

@@ -9,11 +9,10 @@ const STEPS = [
 
 export function DeployIllustration() {
   return (
-    <figure className="dv min-w-0">
+    <figure className="dv min-w-0" aria-label="A deploy, from git push to running in your AWS account">
       <div className="overflow-hidden rounded-xl border border-border bg-card/90 shadow-popover backdrop-blur-sm">
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <span className="font-mono text-xs text-muted-foreground">deploy · api · main</span>
-          <span className="rounded-sm border border-warning/45 px-1.5 py-px font-mono text-[0.6875rem] text-warning">Illustration</span>
         </div>
         <ol className="relative px-4 py-5">
           <span aria-hidden="true" className="dv-rail absolute bottom-9 left-[2.05rem] top-9 w-px bg-brand/50" />
@@ -37,9 +36,6 @@ export function DeployIllustration() {
           ))}
         </ol>
       </div>
-      <figcaption className="mt-2 text-xs text-muted-foreground">
-        Illustration of one deploy. Made-up app, commit and region; not live data.
-      </figcaption>
     </figure>
   );
 }

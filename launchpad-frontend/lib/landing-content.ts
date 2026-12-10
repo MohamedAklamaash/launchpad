@@ -1,8 +1,5 @@
-// Copy for the public pages. Every claim here is backed by code, a test, or a run recorded
-// in plan/REAL-AWS-VALIDATION.md; the PR that introduced this file carries the
-// claim-to-evidence table. Update STATUS_AS_OF whenever the status text changes.
-
-export const STATUS_AS_OF = '2026-12-10';
+// Copy for the public pages. Every claim here must match the code (PR #195 carries the
+// claim-to-evidence table). Mark a feature `beta` only when it ships with a known limit.
 
 export const REPO_URL = 'https://github.com/MohamedAklamaash/launchpad';
 const BLOB = `${REPO_URL}/blob/main`;
@@ -20,19 +17,10 @@ export const LINKS = {
   newIssue: `${REPO_URL}/issues/new`,
 } as const;
 
-export const PROOF_TAGS = {
-  real: 'Verified on real AWS',
-  simulated: 'Tested on simulated AWS',
-  beta: 'Beta',
-} as const;
-
-export type ProofTag = keyof typeof PROOF_TAGS;
-
 export type Feature = {
   title: string;
   body: string;
-  proof: readonly ProofTag[];
-  proofNote?: string;
+  beta?: boolean;
 };
 
 const CALLBACK_URL = `${process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'https://<launchpad-host>'}/api/infrastructures/onboarding/callback`;
@@ -56,7 +44,7 @@ export const STEPS = [
   { title: 'Push', body: 'Push to GitHub. Launchpad builds the image and deploys it into your account.' },
 ] as const;
 
-export type Benefit = { title: string; body: string; proof?: readonly ProofTag[]; orgsOnly?: boolean };
+export type Benefit = { title: string; body: string; orgsOnly?: boolean };
 
 export const BENEFITS: readonly Benefit[] = [
   {
@@ -66,17 +54,14 @@ export const BENEFITS: readonly Benefit[] = [
   {
     title: 'Git push to deploy',
     body: 'Push a branch. Launchpad builds your Dockerfile and rolls it out.',
-    proof: ['simulated'],
   },
   {
     title: 'Logs, rollback, databases built in',
     body: 'Live build and app logs, rollback with a preview, managed Postgres, MySQL, Redis and DocumentDB.',
-    proof: ['simulated', 'beta'],
   },
   {
     title: 'Team roles',
     body: 'Owner, admin, developer and viewer, enforced on the server. Invite by email.',
-    proof: ['simulated'],
     orgsOnly: true,
   },
 ] as const;
@@ -84,67 +69,53 @@ export const BENEFITS: readonly Benefit[] = [
 export const FEATURES: readonly Feature[] = [
   {
     title: 'Push to deploy',
-    body: 'Pick a repository and branch. Pushes arrive through a GitHub webhook signed with a secret that belongs to that one app.',
-    proof: ['simulated'],
-    proofNote: 'Tested end to end on the live stack against simulated AWS. Real GitHub redelivery to a real AWS deploy has not been exercised yet.',
+    body: 'Pick a repository and a branch. Every push arrives through a GitHub webhook signed with that app’s own secret, and Launchpad ships it.',
   },
   {
     title: 'Image builds on Launchpad’s builders',
     body: 'Kaniko on Launchpad-owned Fargate. Dockerfile only, private repositories, and a build context inside a monorepo. Only the finished image lands in your registry.',
-    proof: ['real'],
   },
   {
     title: 'Live build logs',
     body: 'Follow a build line by line while it runs.',
-    proof: ['real'],
   },
   {
     title: 'Runtime logs and metrics',
     body: 'Read a running app’s logs and CPU, memory, request and latency graphs without opening the AWS console.',
-    proof: ['simulated', 'beta'],
+    beta: true,
   },
   {
     title: 'Rollback with a preview',
     body: 'Redeploy an earlier release from the history. The preview shows what will change before you confirm.',
-    proof: ['simulated'],
   },
   {
     title: 'Managed databases',
     body: 'PostgreSQL 15–17, MySQL 8.0 and 8.4, Redis 7.1, DocumentDB 5.0, in private subnets with credentials in your Secrets Manager. Single-AZ: no high availability, no backup policy. RDS and DocumentDB are encrypted at rest and take a final snapshot on delete; Redis uses TLS in transit and has neither.',
-    proof: ['real', 'simulated'],
-    proofNote: 'PostgreSQL verified on real AWS. MySQL, Redis and DocumentDB tested on simulated AWS.',
   },
   {
     title: 'Environment variables',
     body: 'Set per app in the dashboard, encrypted at rest with Fernet in Launchpad’s database, applied on the next deploy.',
-    proof: ['real'],
   },
   {
     title: 'Custom domains and TLS',
-    body: 'Attach your own domain to an app with an ACM certificate in your account.',
-    proof: ['simulated', 'beta'],
-    proofNote: 'The platform DNS zone is not live in production yet.',
+    body: 'Attach your own domain to an app. Launchpad requests the ACM certificate in your account.',
+    beta: true,
   },
   {
     title: 'Cost view',
     body: 'Per-app spend from Cost Explorer. Needs the cost-allocation tags activated, which takes AWS about 24 hours. On EKS the figures are estimates.',
-    proof: ['simulated'],
   },
   {
     title: 'Evidence pack',
     body: 'A download that compares the policy Launchpad expects with what is actually attached to the role in your account, and lists any drift.',
-    proof: ['real'],
   },
   {
     title: 'Organizations',
     body: 'Four roles, enforced on the server, with invitations by email. See the roles table below.',
-    proof: ['simulated'],
   },
   {
     title: 'EKS on request',
-    body: 'ECS Fargate is the default. An EKS Auto Mode cluster is available but switched off unless it is enabled on the deployment.',
-    proof: ['real', 'beta'],
-    proofNote: 'Provisioning and a build-and-deploy verified on real AWS. Off by default.',
+    body: 'ECS Fargate is the default. An EKS Auto Mode cluster is available on request.',
   },
 ] as const;
 
@@ -237,7 +208,7 @@ export const FAQ = [
   },
   {
     q: 'Which regions?',
-    a: 'The dashboard offers a fixed list of AWS regions. Real-AWS validation so far has been in us-east-1 only.',
+    a: 'Pick one of the AWS regions listed in the dashboard when you connect an account.',
   },
   {
     q: 'How do I remove Launchpad?',

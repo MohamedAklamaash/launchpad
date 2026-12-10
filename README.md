@@ -67,8 +67,8 @@ dedicated AWS account. The full policy is in [docs/IAM_POLICIES.md](docs/IAM_POL
   revocation steps, for the owner.
 - **Organizations** with owner, admin, developer and viewer roles.
 
-The public `/security` page tags each feature with how it was proven (real AWS, simulated
-AWS, or beta); see `launchpad-frontend/lib/landing-content.ts`.
+The public `/security` page lists every feature and marks the ones in beta; see
+`launchpad-frontend/lib/landing-content.ts`.
 
 ## Getting Started
 
