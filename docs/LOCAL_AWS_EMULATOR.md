@@ -96,9 +96,44 @@ To get a token without auth-service, seed the `User`, `Organization` (id
   still succeeds; the HTTPS listener never arrives.
 - **The ALB DNS name does not resolve.** Floci serves listeners on its own address; send
   `Host: <alb dns name>` to `floci:80`.
+- **IAM action prefix for the tagging API**: Floci checks `tagging:GetResources`, while IAM
+  and `policy.json` use `tag:GetResources`. Nuke's leftovers step is denied unless you add a
+  test-only inline policy granting `tagging:GetResources` to `LaunchpadDeploymentRole`.
+- **No ECS/ALB CloudWatch metrics**: the app page's metrics stay empty.
+- **EKS is unsafe on a shared host**: Floci (2.6.0 and main) publishes each cluster's
+  privileged k3s API server on every host interface (`0.0.0.0:6500+`) with no bind-address
+  setting, and Docker-published ports bypass the host firewall. Running k3s in another
+  container's network namespace avoids the port but k3s then fails to find its node IP. The
+  EKS path is untested.
 - Not checked: NAT egress, security-group filtering
-  (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_ENABLED`), EKS, CloudFormation quick-create,
-  and full IAM parity. A pass here does not prove `policy.json` is sufficient on AWS.
+  (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_ENABLED`), CloudFormation quick-create, and
+  full IAM parity. A pass here does not prove `policy.json` is sufficient on AWS.
+
+## Driving the dashboard against the test stack
+
+- **Build the frontend yourself.** The published `launchpad-frontend` image bakes in the
+  production gateway URL, so the throwaway dashboard would call the live API. Build from the
+  repo with `--build-arg BASE_REGISTRY=docker.io/library` and
+  `--build-arg NEXT_PUBLIC_API_GATEWAY_URL=http://localhost:18080`, and set
+  `SITE_ADDRESS=http://localhost:18080` in `.env` and that origin in place of the production
+  one in `env/*.env`.
+- **No host ports.** Reach Caddy with `ssh -L 127.0.0.1:18080:<caddy container ip>:18080`
+  from your machine. Webhooks sent from inside Docker need `Host: localhost:18080`, or Caddy
+  answers an empty 200 itself.
+- **Mail.** Point `MAIL_HOST` at a Mailpit container on the internal network serving implicit
+  TLS on 465 (`MP_SMTP_BIND_ADDR=0.0.0.0:465`, `MP_SMTP_TLS_CERT/KEY=sans:<host>`,
+  `MP_SMTP_REQUIRE_TLS=true`, `MP_SMTP_AUTH_ACCEPT_ANY=true`) and set
+  `NODE_TLS_REJECT_UNAUTHORIZED=0` on notification-service only; the transport always uses
+  port 465.
+- **Sign-in without GitHub.** Call `UserFacadeService.upsertUser` inside the auth container
+  after `InitPublisher()` (or the Django services never get the user: "User Synchronization
+  Required"), then open `/auth/callback#access_token=…&refresh_token=…`, as the OAuth
+  callback would. Deploys then fail at "GitHub API returned status 401" (the token is fake)
+  until the builder is stubbed.
+- **Deploying from the UI.** Mount a `sitecustomize.py` into the application worker
+  (`PYTHONPATH=/stub:/app`) that replaces the three builder methods above with ones returning
+  a pre-pushed image's sha and digest, so Retry, Redeploy, rollback and signed webhooks all
+  run through the real worker.
 
 ## Teardown
 
