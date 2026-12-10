@@ -43,7 +43,7 @@ from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from shared.aws.app_security_group import get_or_create_app_security_group
+from shared.aws.app_security_group import app_security_group_name, get_or_create_app_security_group
 from shared.aws.cost_tags import TAG_INFRA_KEY
 from shared.enums.orchestrator import ComputeType
 from shared.mode import is_dev_mode
@@ -1375,13 +1375,21 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
         except Exception as e:
             logger.warning(f"ENI pre-clean failed (non-fatal): {e}")
 
+        ec2 = boto3.client("ec2", **boto_kwargs)
+        try:
+            app_sg_id = TerraformWorker._find_app_security_group(ec2, infra)
+        except Exception as e:
+            app_sg_id = None
+            logger.warning(f"App security group lookup failed (non-fatal): {e}")
+
         # 3. Remove inbound rules in OTHER security groups that reference our SGs as source.
         try:
-            ec2 = boto3.client("ec2", **boto_kwargs)
             our_sgs = ec2.describe_security_groups(
                 Filters=[{"Name": "tag:InfraID", "Values": [str(infra_id)]}]
             )["SecurityGroups"]
             our_sg_ids = {sg["GroupId"] for sg in our_sgs}
+            if app_sg_id:
+                our_sg_ids.add(app_sg_id)
 
             for sg_id in our_sg_ids:
                 referencing = ec2.describe_security_groups(
@@ -1403,7 +1411,33 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
         except Exception as e:
             logger.warning(f"Cross-SG rule cleanup failed (non-fatal): {e}")
 
+        # 4. Delete the app security group. Both services create it with boto3, outside
+        # terraform state, and AWS refuses to delete a VPC that still holds it, so without
+        # this the VPC destroy retries on DependencyViolation until terraform times out.
+        if app_sg_id:
+            try:
+                ec2.delete_security_group(GroupId=app_sg_id)
+                logger.info(f"Deleted app security group {app_sg_id}")
+            except Exception as e:
+                logger.warning(f"App security group delete failed (non-fatal): {e}")
+
         return eks_reap_logs
+
+    @staticmethod
+    def _find_app_security_group(ec2, infra) -> str | None:
+        """Only inside this infra's own VPC: the name alone is a customer-writable string."""
+        vpc_id = (
+            Environment.objects.filter(infrastructure_id=infra.id)
+            .exclude(vpc_id__isnull=True).exclude(vpc_id="")
+            .values_list("vpc_id", flat=True).first()
+        )
+        if not vpc_id:
+            return None
+        found = ec2.describe_security_groups(Filters=[
+            {"Name": "vpc-id", "Values": [vpc_id]},
+            {"Name": "group-name", "Values": [app_security_group_name(str(infra.id))]},
+        ])["SecurityGroups"]
+        return found[0]["GroupId"] if found else None
 
     @staticmethod
     def destroy(infra_id: str, nuke: bool = False):
