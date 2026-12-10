@@ -99,7 +99,8 @@ export function CloudPolicySections() {
           </h3>
           <p className="text-sm text-muted-foreground">
             The script creates one namespace and a <code className="font-mono text-xs">{BYO_POLICY.serviceAccount}</code> ServiceAccount
-            with a Role that covers that namespace only (policy v{BYO_POLICY.version}). No ClusterRole, no access to Secrets.
+            with a Role that covers that namespace only (policy v{BYO_POLICY.version}). No ClusterRole and no API access to Secrets; the
+            namespace must be new, because a Deployment can mount any Secret in its own namespace.
           </p>
           <GrantList
             label="Role rules in your namespace"
