@@ -1,0 +1,510 @@
+{
+  "calls": [
+    [
+      "broker",
+      "00000000-0000-0000-0000-00000000000c"
+    ],
+    [
+      "k8s-config",
+      "https://lp-golden.hcp.westeurope.azmk8s.io:443",
+      {
+        "authorization": "Bearer"
+      },
+      "golden-aks-bearer",
+      true,
+      "-----BEGIN CERTIFICATE-----\ngolden-target\n-----END CERTIFICATE-----\n"
+    ],
+    [
+      "k8s",
+      "CoreV1Api",
+      "create_namespace",
+      [
+        {
+          "metadata": {
+            "labels": {
+              "app.kubernetes.io/managed-by": "launchpad",
+              "pod-security.kubernetes.io/enforce": "baseline"
+            },
+            "name": "app-golden-app"
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "CoreV1Api",
+      "create_namespaced_resource_quota",
+      [
+        "app-golden-app",
+        {
+          "metadata": {
+            "name": "launchpad-quota"
+          },
+          "spec": {
+            "hard": {
+              "limits.cpu": "1200m",
+              "limits.memory": "2304Mi",
+              "pods": "4",
+              "requests.cpu": "1200m",
+              "requests.memory": "2304Mi"
+            }
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "CoreV1Api",
+      "create_namespaced_limit_range",
+      [
+        "app-golden-app",
+        {
+          "metadata": {
+            "name": "launchpad-limits"
+          },
+          "spec": {
+            "limits": [
+              {
+                "default": {
+                  "cpu": "500m",
+                  "memory": "1024Mi"
+                },
+                "defaultRequest": {
+                  "cpu": "500m",
+                  "memory": "1024Mi"
+                },
+                "type": "Container"
+              }
+            ]
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "NetworkingV1Api",
+      "create_namespaced_network_policy",
+      [
+        "app-golden-app",
+        {
+          "metadata": {
+            "name": "default-deny-ingress"
+          },
+          "spec": {
+            "podSelector": {},
+            "policyTypes": [
+              "Ingress"
+            ]
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "NetworkingV1Api",
+      "create_namespaced_network_policy",
+      [
+        "app-golden-app",
+        {
+          "metadata": {
+            "name": "allow-serving-port"
+          },
+          "spec": {
+            "ingress": [
+              {
+                "from": [
+                  {
+                    "namespaceSelector": {
+                      "matchLabels": {
+                        "kubernetes.io/metadata.name": "app-golden-app"
+                      }
+                    }
+                  },
+                  {
+                    "namespaceSelector": {
+                      "matchLabels": {
+                        "kubernetes.io/metadata.name": "app-routing-system"
+                      }
+                    }
+                  }
+                ],
+                "ports": [
+                  {
+                    "port": 18080,
+                    "protocol": "TCP"
+                  }
+                ]
+              }
+            ],
+            "podSelector": {
+              "matchLabels": {
+                "app": "golden-app"
+              }
+            },
+            "policyTypes": [
+              "Ingress"
+            ]
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "NetworkingV1Api",
+      "create_namespaced_network_policy",
+      [
+        "app-golden-app",
+        {
+          "metadata": {
+            "name": "allow-egress"
+          },
+          "spec": {
+            "egress": [
+              {}
+            ],
+            "podSelector": {},
+            "policyTypes": [
+              "Egress"
+            ]
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "CoreV1Api",
+      "create_namespaced_config_map",
+      [
+        "app-golden-app",
+        {
+          "data": {
+            "nginx.conf": "\nevents {\n    worker_connections 1024;\n}\nhttp {\n    include /etc/nginx/mime.types;\n    default_type application/octet-stream;\n\n    proxy_connect_timeout 60s;\n    proxy_send_timeout 300s;\n    proxy_read_timeout 300s;\n    client_max_body_size 100m;\n\n    access_log /dev/stdout;\n    error_log /dev/stderr info;\n\n    upstream backend {\n        server 127.0.0.1:8080 max_fails=3 fail_timeout=30s;\n    }\n\n    server {\n        listen 18080;\n\n        # Relative Location on nginx's own redirects (/golden-app -> /golden-app/). An\n        # absolute one bakes in nginx's own listen port and scheme: on EKS that's the\n        # sidecar's unreachable port 18080, and behind a TLS ALB listener it downgrades\n        # the client to http.\n        absolute_redirect off;\n\n        # ALB health check\n        location = / {\n            access_log off;\n            return 200 \"healthy\\n\";\n            add_header Content-Type text/plain;\n        }\n\n        # Redirect /app-name to /app-name/\n        location = /golden-app {\n            return 301 /golden-app/;\n        }\n\n        # Strip prefix and proxy to backend\n        location /golden-app/ {\n            rewrite ^/golden-app/(.*)$ /$1 break;\n            proxy_pass http://backend;\n            proxy_set_header Host $host;\n            proxy_set_header X-Real-IP $remote_addr;\n            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n            proxy_set_header X-Forwarded-Proto $scheme;\n            proxy_set_header X-Forwarded-Prefix /golden-app;\n            proxy_http_version 1.1;\n            # WebSocket support\n            proxy_set_header Upgrade $http_upgrade;\n            proxy_set_header Connection $connection_upgrade;\n            proxy_buffering off;\n            # Return 503 (not 502) when backend is down so ALB marks target unhealthy\n            proxy_next_upstream error timeout http_502 http_503;\n            proxy_next_upstream_tries 1;\n            proxy_intercept_errors on;\n            error_page 502 503 504 =503 /healthz_down;\n        }\n\n        location = /healthz_down {\n            internal;\n            return 503 \"service unavailable\n\";\n            add_header Content-Type text/plain;\n        }\n    }\n\n    # WebSocket connection upgrade map\n    map $http_upgrade $connection_upgrade {\n        default upgrade;\n        ''      close;\n    }\n}\n"
+          },
+          "metadata": {
+            "name": "golden-app-nginx"
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "AppsV1Api",
+      "create_namespaced_deployment",
+      [
+        "app-golden-app",
+        {
+          "metadata": {
+            "labels": {
+              "app": "golden-app"
+            },
+            "name": "golden-app"
+          },
+          "spec": {
+            "replicas": 1,
+            "selector": {
+              "matchLabels": {
+                "app": "golden-app"
+              }
+            },
+            "template": {
+              "metadata": {
+                "annotations": {
+                  "launchpad.dev/nginx-config-sha256": "1b6f5852a6f97eb48793fac981d11dc6683d673f39108fbb7200af114ba1b4a6"
+                },
+                "labels": {
+                  "app": "golden-app"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "containers": [
+                  {
+                    "env": [
+                      {
+                        "name": "FOO",
+                        "value": "bar"
+                      },
+                      {
+                        "name": "PORT",
+                        "value": "8080"
+                      },
+                      {
+                        "name": "ROOT_PATH",
+                        "value": "/golden-app"
+                      },
+                      {
+                        "name": "UVICORN_ROOT_PATH",
+                        "value": "/golden-app"
+                      },
+                      {
+                        "name": "FORWARDED_ALLOW_IPS",
+                        "value": "*"
+                      },
+                      {
+                        "name": "HOSTNAME",
+                        "value": "0.0.0.0"
+                      },
+                      {
+                        "name": "HOST",
+                        "value": "0.0.0.0"
+                      }
+                    ],
+                    "image": "lpgolden.azurecr.io:golden",
+                    "name": "golden-app-app",
+                    "ports": [
+                      {
+                        "containerPort": 8080
+                      }
+                    ],
+                    "resources": {
+                      "limits": {
+                        "cpu": "500m",
+                        "memory": "1024Mi"
+                      },
+                      "requests": {
+                        "cpu": "500m",
+                        "memory": "1024Mi"
+                      }
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "command": [
+                      "nginx",
+                      "-g",
+                      "daemon off; pid /tmp/nginx.pid;"
+                    ],
+                    "image": "public.ecr.aws/nginx/nginx@sha256:8f755514b13901f9dc92627c363552ecfedc2e7e13fa36471e5bf0d4188cf21c",
+                    "name": "golden-app-nginx",
+                    "ports": [
+                      {
+                        "containerPort": 18080
+                      }
+                    ],
+                    "readinessProbe": {
+                      "httpGet": {
+                        "path": "/",
+                        "port": 18080
+                      },
+                      "initialDelaySeconds": 5,
+                      "periodSeconds": 10
+                    },
+                    "resources": {
+                      "limits": {
+                        "cpu": "100m",
+                        "memory": "128Mi"
+                      },
+                      "requests": {
+                        "cpu": "100m",
+                        "memory": "128Mi"
+                      }
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      },
+                      "runAsGroup": 101,
+                      "runAsNonRoot": true,
+                      "runAsUser": 101
+                    },
+                    "volumeMounts": [
+                      {
+                        "mountPath": "/etc/nginx/nginx.conf",
+                        "name": "nginx-config",
+                        "subPath": "nginx.conf"
+                      },
+                      {
+                        "mountPath": "/var/cache/nginx",
+                        "name": "nginx-cache"
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "configMap": {
+                      "name": "golden-app-nginx"
+                    },
+                    "name": "nginx-config"
+                  },
+                  {
+                    "emptyDir": {},
+                    "name": "nginx-cache"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "CoreV1Api",
+      "create_namespaced_service",
+      [
+        "app-golden-app",
+        {
+          "metadata": {
+            "name": "golden-app"
+          },
+          "spec": {
+            "ports": [
+              {
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 18080
+              }
+            ],
+            "selector": {
+              "app": "golden-app"
+            },
+            "type": "ClusterIP"
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "NetworkingV1Api",
+      "create_namespaced_ingress",
+      [
+        "app-golden-app",
+        {
+          "metadata": {
+            "annotations": {},
+            "name": "golden-app"
+          },
+          "spec": {
+            "ingressClassName": "webapprouting.kubernetes.azure.com",
+            "rules": [
+              {
+                "http": {
+                  "paths": [
+                    {
+                      "backend": {
+                        "service": {
+                          "name": "golden-app",
+                          "port": {
+                            "number": 80
+                          }
+                        }
+                      },
+                      "path": "/golden-app",
+                      "pathType": "Prefix"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "AppsV1Api",
+      "read_namespaced_deployment",
+      [
+        "golden-app",
+        "app-golden-app"
+      ],
+      {}
+    ],
+    [
+      "k8s",
+      "NetworkingV1Api",
+      "read_namespaced_ingress",
+      [
+        "golden-app",
+        "app-golden-app"
+      ],
+      {}
+    ],
+    [
+      "k8s-close"
+    ]
+  ],
+  "created_resources": [
+    [
+      "k8s_object",
+      {
+        "kind": "namespace",
+        "name": "app-golden-app",
+        "namespace": "app-golden-app"
+      }
+    ],
+    [
+      "k8s_object",
+      {
+        "kind": "configmap",
+        "name": "golden-app-nginx",
+        "namespace": "app-golden-app"
+      }
+    ],
+    [
+      "k8s_object",
+      {
+        "kind": "deployment",
+        "name": "golden-app",
+        "namespace": "app-golden-app"
+      }
+    ],
+    [
+      "k8s_object",
+      {
+        "kind": "service",
+        "name": "golden-app",
+        "namespace": "app-golden-app"
+      }
+    ],
+    [
+      "k8s_object",
+      {
+        "kind": "ingress",
+        "name": "golden-app",
+        "namespace": "app-golden-app"
+      }
+    ]
+  ],
+  "refs": {
+    "configmap": "golden-app-nginx",
+    "deployment": "golden-app",
+    "host_ingress": "golden-app-host",
+    "ingress": "golden-app",
+    "namespace": "app-golden-app",
+    "public_address": "20.31.4.5",
+    "runtime": "kubernetes",
+    "service": "golden-app"
+  },
+  "runtime_refs": {
+    "configmap": "golden-app-nginx",
+    "deployment": "golden-app",
+    "host_ingress": "golden-app-host",
+    "ingress": "golden-app",
+    "namespace": "app-golden-app",
+    "public_address": "20.31.4.5",
+    "runtime": "kubernetes",
+    "service": "golden-app"
+  }
+}
