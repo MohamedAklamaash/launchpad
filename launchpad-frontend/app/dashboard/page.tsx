@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { Plus, Rocket, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -60,15 +60,11 @@ export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
   const { state, infrastructures, apps, activity, retry } = useOverviewData();
   const { providers } = useProviders();
-  const [newAccount, setNewAccount] = useState(false);
+  const [newAccount] = useState(() => isNewAccount(useAuthStore.getState().user?.created_at, Date.now()));
 
   const orgRole = useOrgRole();
   const canCreateInfra = orgRole.allow('create_infrastructure', user?.role === 'super_admin');
   const canDeploy = orgRole.allow('deploy', true);
-
-  useEffect(() => {
-    setNewAccount(isNewAccount(useAuthStore.getState().user?.created_at, Date.now()));
-  }, []);
 
   const count = infrastructures.length;
   const active = infrastructures.filter((i) => i.status === 'ACTIVE').length;
