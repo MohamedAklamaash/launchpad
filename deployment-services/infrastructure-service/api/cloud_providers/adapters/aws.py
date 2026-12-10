@@ -1,0 +1,80 @@
+from api.cloud_providers.adapters.base import CloudProviderAdapter, OnboardingRejected
+from shared.enums.orchestrator import ComputeType
+
+
+class AwsAdapter(CloudProviderAdapter):
+    provider_id = "aws"
+    provisions_environment = True
+
+    def compute_enabled(self, compute_type) -> bool:
+        from django.conf import settings
+
+        if compute_type == ComputeType.EKS:
+            return bool(settings.EKS_ENABLED)
+        return True
+
+    def normalize_code(self, raw) -> str:
+        from api.services.infrastructure import normalize_account_id
+
+        if not raw:
+            raise ValueError("AWS Account ID is required in the 'code' field for AWS infrastructure.")
+        return normalize_account_id(raw)
+
+    def resolve_region(self, region, metadata):
+        if region is not None and region not in self.catalog.region_ids():
+            raise ValueError(
+                f"Invalid region for {self.label}. Must be one of: {', '.join(self.catalog.region_ids())}."
+            )
+        metadata_region = metadata.get("aws_region") if isinstance(metadata, dict) else None
+        if region is None:
+            return (metadata_region if isinstance(metadata_region, str) else None), metadata
+        if metadata_region not in (None, region):
+            raise ValueError("region and metadata.aws_region must match.")
+        return region, {**(metadata if isinstance(metadata, dict) else {}), "aws_region": region}
+
+    def check_platform_ready(self) -> None:
+        from api.common.envs.application import require_platform_aws_configured
+        from shared.errors.exception import HttpError
+        from shared.mode import PlatformAwsNotConfigured
+
+        try:
+            require_platform_aws_configured()
+        except PlatformAwsNotConfigured as e:
+            raise HttpError(str(e), status_code=503) from None
+
+    def platform_principal(self):
+        from api.cloud_providers.aws.platform_principal import platform_account_and_user
+
+        return platform_account_and_user()
+
+    def policy_module(self):
+        from api.cloud_providers.aws import iam_policy
+
+        return iam_policy
+
+    def current_policy_version(self):
+        return self.policy_module().version()
+
+    def refuse_provisioning(self, infra):
+        from api.views.aws_availability import aws_unavailable_response
+
+        refused = aws_unavailable_response(infra)
+        return OnboardingRejected.from_response(refused) if refused is not None else None
+
+    def complete_onboarding(self, data, infra) -> dict:
+        from api.models.infrastructure import Infrastructure
+        from api.services.infrastructure import InfrastructureService
+        from api.views.aws_availability import (
+            aws_unavailable_response,
+            mock_script_rejection,
+        )
+
+        if str(data.get("provider") or self.provider_id).lower() != self.provider_id:
+            raise OnboardingRejected(400, {"error": "provider does not match this infrastructure"})
+        refused = mock_script_rejection(data) or aws_unavailable_response(infra)
+        if refused is not None:
+            raise OnboardingRejected.from_response(refused)
+        service = InfrastructureService()
+        service.claim_and_authenticate(infra)
+        version = Infrastructure.parse_reported_policy_version(data.get("policy_version"))
+        return service.finish_onboarding(infra, policy_version=version)

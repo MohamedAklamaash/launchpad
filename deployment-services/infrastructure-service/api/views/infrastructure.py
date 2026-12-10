@@ -9,7 +9,6 @@ from api.services.org_authz import (
     get_infra_with_capability,
     orgs_enabled,
 )
-from api.views.aws_availability import aws_unavailable_response, mock_script_rejection
 from django.http import HttpRequest
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -204,16 +203,19 @@ def infrastructure_reprovision(request: HttpRequest, infra_id):
             {'error': 'This infrastructure has exited and can no longer be reprovisioned'},
             status=status.HTTP_409_CONFLICT,
         )
+    from api.cloud_providers.registry import adapter_for
+    from api.models.infrastructure import Infrastructure as InfraModel
+    target = InfraModel.objects.get(id=infra_id)
     if not infra.get('is_cloud_authenticated'):
         return Response(
-            {'error': 'Infrastructure is not onboarded yet. Run the AWS onboarding script to create '
-                      'the deployment role; provisioning starts automatically once it succeeds.'},
+            {'error': f'Infrastructure is not onboarded yet. Run the {adapter_for(target.cloud_provider).label} '
+                      'onboarding script to create the deployment role; provisioning starts automatically once '
+                      'it succeeds.'},
             status=status.HTTP_409_CONFLICT,
         )
-    from api.models.infrastructure import Infrastructure as InfraModel
-    refused = aws_unavailable_response(InfraModel.objects.get(id=infra_id))
+    refused = adapter_for(target.cloud_provider).refuse_provisioning(target)
     if refused is not None:
-        return refused
+        return Response(refused.body, status=refused.status_code)
     try:
         env = Environment.objects.get(infrastructure_id=infra_id)
         if env.status in ('PROVISIONING', 'DESTROYING'):
@@ -334,6 +336,8 @@ def _check_onboarding_token(infra, provided_token):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def infrastructure_onboarding_callback(request: HttpRequest):
+    from api.cloud_providers.adapters.base import BindingMismatch, OnboardingRejected
+    from api.cloud_providers.registry import adapter_for
     from api.models.infrastructure import Infrastructure as InfraModel
     from api.services.onboarding import (
         OnboardingAssumeRoleFailed,
@@ -341,7 +345,6 @@ def infrastructure_onboarding_callback(request: HttpRequest):
         OnboardingFinishFailed,
         OnboardingTokenClaimFailed,
     )
-    from shared.enums.cloud_provider import CloudProvider
 
     infra_id = request.data.get('infra_id')
     account_id = request.data.get('account_id')
@@ -374,18 +377,15 @@ def infrastructure_onboarding_callback(request: HttpRequest):
     if str(infra.code) != str(account_id):
         return _unknown_infra_or_account_response()
 
-    if infra.cloud_provider != CloudProvider.AWS:
-        return _preview_provider_onboarding(request, infra)
-    if str(request.data.get('provider') or CloudProvider.AWS).lower() != CloudProvider.AWS:
-        return Response({'error': 'provider does not match this infrastructure'},
-                        status=status.HTTP_400_BAD_REQUEST)
-
-    refused = mock_script_rejection(request.data) or aws_unavailable_response(infra)
-    if refused is not None:
-        return refused
-
+    adapter = adapter_for(infra.cloud_provider)
+    if adapter is None:
+        return Response({'error': 'Not an AWS infrastructure'}, status=status.HTTP_400_BAD_REQUEST)
     try:
-        infrastructure_service.claim_and_authenticate(infra)
+        result = adapter.complete_onboarding(request.data, infra)
+    except OnboardingRejected as e:
+        return Response(e.body, status=e.status_code)
+    except BindingMismatch:
+        return _unknown_infra_or_account_response()
     except OnboardingTokenClaimFailed:
         return Response({'error': 'Onboarding token already used'}, status=status.HTTP_403_FORBIDDEN)
     except OnboardingAssumeRoleValueError as e:
@@ -398,67 +398,9 @@ def infrastructure_onboarding_callback(request: HttpRequest):
         )
         response['Retry-After'] = '30'
         return response
-
-    reported_version = InfraModel.parse_reported_policy_version(request.data.get('policy_version'))
-    try:
-        result = infrastructure_service.finish_onboarding(infra, policy_version=reported_version)
     except OnboardingFinishFailed:
         return Response({'error': 'Internal error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    status_code = status.HTTP_200_OK if result['status'] == 'already_queued' else status.HTTP_202_ACCEPTED
-    return Response(result, status=status_code)
-
-
-def _preview_provider_onboarding(request, infra):
-    from api.models.infrastructure import Infrastructure as InfraModel
-    from api.services.onboarding import OnboardingFinishFailed
-    from api.services.provider_availability import provider_available
-    from api.services.provider_onboarding import (
-        ProviderBindingMismatch,
-        ProviderIdentityError,
-        claim_provider_onboarding,
-        provider_label,
-        seal_provider_credential,
-        validate_identity,
-    )
-
-    claimed_provider = str(request.data.get('provider') or '').lower()
-    if not claimed_provider:
-        return Response({'error': 'Not an AWS infrastructure'}, status=status.HTTP_400_BAD_REQUEST)
-    if claimed_provider != infra.cloud_provider:
-        return Response({'error': 'provider does not match this infrastructure'},
-                        status=status.HTTP_400_BAD_REQUEST)
-    refused = mock_script_rejection(request.data)
-    if refused is not None:
-        return refused
-    if not provider_available(infra.cloud_provider):
-        return Response(
-            {'error': f'{provider_label(infra.cloud_provider)} is in Preview and is only available on demo '
-                      'deployments for now.', 'code': 'provider_preview_unavailable'},
-            status=status.HTTP_409_CONFLICT,
-        )
-    try:
-        identity, secret = validate_identity(
-            infra.cloud_provider, infra.code, request.data.get('identity'), request.data.get('credentials'),
-            is_mock=infra.is_mock,
-        )
-    except ProviderBindingMismatch:
-        return _unknown_infra_or_account_response()
-    except ProviderIdentityError as e:
-        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-
-    sealed = seal_provider_credential(secret) if secret else None
-    if not claim_provider_onboarding(infra, identity, sealed):
-        return Response({'error': 'Onboarding token already used'}, status=status.HTTP_403_FORBIDDEN)
-    infra.refresh_from_db()
-
-    reported_version = InfraModel.parse_reported_policy_version(
-        request.data.get('policy_version'), infra.cloud_provider,
-    )
-    try:
-        result = infrastructure_service.finish_onboarding(infra, policy_version=reported_version)
-    except OnboardingFinishFailed:
-        return Response({'error': 'Internal error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     status_code = status.HTTP_200_OK if result['status'] == 'already_queued' else status.HTTP_202_ACCEPTED
     return Response(result, status=status_code)
 

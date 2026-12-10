@@ -4,7 +4,8 @@ import os
 import re
 import uuid
 
-from api.common.envs.application import app_config, require_platform_aws_configured
+from api.cloud_providers.registry import adapter_for
+from api.common.envs.application import app_config
 from api.models.environment import Environment
 from api.repositories.infrastructure import InfrastructureRepository
 from api.serializers.infrastructure import InfrastructureSerializer
@@ -18,15 +19,13 @@ from api.services.org_authz import (
     orgs_enabled,
     require_token_org_capability,
 )
-from api.services.provider_availability import provider_available
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from shared.cloud_catalog import PROVIDER_IDS, get_provider
-from shared.enums.cloud_provider import CloudProvider
+from shared.cloud_catalog import PROVIDER_IDS
 from shared.enums.orchestrator import ComputeType
 from shared.errors.exception import HttpError
-from shared.mode import PlatformAwsNotConfigured, is_dev_mode
+from shared.mode import is_dev_mode
 from shared.resilience.circuit_breaker import CircuitBreaker
 from shared.utils.org_id import personal_org_id
 
@@ -135,27 +134,6 @@ class InfrastructureService:
                 details="Only an owner or admin of the active organization can create an infrastructure.",
             ) from None
 
-    @staticmethod
-    def _resolve_region(provider, infra_data):
-        raw = infra_data.pop("region", None)
-        region = str(raw).strip() if raw not in (None, "") else None
-        if region is not None and region not in provider.region_ids():
-            raise ValueError(f"Invalid region for {provider.label}. Must be one of: {', '.join(provider.region_ids())}.")
-        if provider.id != CloudProvider.AWS:
-            if region is None:
-                raise ValueError(
-                    f"region is required for {provider.label}. Must be one of: {', '.join(provider.region_ids())}."
-                )
-            return region
-        metadata = infra_data.get("metadata")
-        metadata_region = metadata.get("aws_region") if isinstance(metadata, dict) else None
-        if region is None:
-            return metadata_region if isinstance(metadata_region, str) else None
-        if metadata_region not in (None, region):
-            raise ValueError("region and metadata.aws_region must match.")
-        infra_data["metadata"] = {**(metadata if isinstance(metadata, dict) else {}), "aws_region": region}
-        return region
-
     def create_infrastructure(self, user_id, infra_data, actor=None):
         correlation_id = str(uuid.uuid4())
 
@@ -165,38 +143,31 @@ class InfrastructureService:
         infra_data = {k: v for k, v in infra_data.items() if k in ALLOWED_CREATE_FIELDS}
         infra_data["max_cpu"] = validate_infra_resource_ceiling(infra_data.get("max_cpu"), field_name="max_cpu")
         infra_data["max_memory"] = validate_infra_resource_ceiling(infra_data.get("max_memory"), field_name="max_memory")
-        provider = get_provider(infra_data.get("cloud_provider"))
+        adapter = adapter_for(infra_data.get("cloud_provider"))
         compute_type = infra_data.pop("compute_type", None)
         if compute_type is not None:
             compute_type = str(compute_type).lower()
-            allowed = provider.compute_ids() if provider else ComputeType.values
+            allowed = adapter.catalog.compute_ids() if adapter else ComputeType.values
             if compute_type not in allowed:
                 raise ValueError(f"Invalid compute_type. Must be one of: {', '.join(allowed)}.")
-            if compute_type == ComputeType.EKS and not settings.EKS_ENABLED:
+            if adapter is not None and not adapter.compute_enabled(compute_type):
                 raise ValueError("EKS support is not enabled on this platform.")
             infra_data["compute_type"] = compute_type
-        if provider is None:
+        if adapter is None:
             raise ValueError(f"cloud_provider must be one of: {', '.join(PROVIDER_IDS)}.")
-        if not provider_available(provider.id):
-            raise ValueError(
-                f"{provider.label} is in Preview and is only available on demo deployments for now."
-            )
-        infra_data["cloud_provider"] = provider.id
-        if provider.id != CloudProvider.AWS and "compute_type" not in infra_data:
-            infra_data["compute_type"] = provider.default_compute
-        infra_data["region"] = self._resolve_region(provider, infra_data)
+        if not adapter.available():
+            raise ValueError(f"{adapter.label} is in Preview and is only available on demo deployments for now.")
+        infra_data["cloud_provider"] = adapter.provider_id
+        infra_data.setdefault("compute_type", adapter.catalog.default_compute)
+        raw_region = infra_data.pop("region", None)
+        region = str(raw_region).strip() if raw_region not in (None, "") else None
+        infra_data["region"], metadata = adapter.resolve_region(region, infra_data.get("metadata"))
+        if metadata is not None:
+            infra_data["metadata"] = metadata
         if isinstance(infra_data.get("metadata"), dict):
             infra_data["metadata"] = validate_infra_metadata(infra_data["metadata"])
-        if provider.id == CloudProvider.AWS:
-            if not infra_data.get("code"):
-                raise ValueError("AWS Account ID is required in the 'code' field for AWS infrastructure.")
-            infra_data["code"] = normalize_account_id(infra_data["code"])
-            try:
-                require_platform_aws_configured()
-            except PlatformAwsNotConfigured as e:
-                raise HttpError(str(e), status_code=503) from None
-        else:
-            infra_data["code"] = provider.normalize_code(infra_data.get("code"))
+        infra_data["code"] = adapter.normalize_code(infra_data.get("code"))
+        adapter.check_platform_ready()
 
         dev_mode = is_dev_mode(app_config.mode)
         infra_data.pop("is_mock", None)
@@ -308,7 +279,7 @@ class InfrastructureService:
         if app_count > 0:
             raise ValueError(f"Cannot delete infrastructure. {app_count} application(s) still exist. Delete all applications first.")
 
-        if infra.cloud_provider == CloudProvider.AWS:
+        if adapter_for(infra.cloud_provider).provisions_environment:
             try:
                 env = Environment.objects.get(infrastructure_id=infra_id)
 

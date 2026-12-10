@@ -88,23 +88,18 @@ class Infrastructure(models.Model):
 
     @staticmethod
     def parse_reported_policy_version(raw, cloud_provider="aws") -> int | None:
-        from api.services.provider_policy import current_policy_version
+        from api.cloud_providers.registry import adapter_for
 
-        try:
-            value = int(str(raw).strip())
-        except (TypeError, ValueError):
-            return None
-        if value < 1:
-            return None
-        ceiling = current_policy_version(cloud_provider)
-        return min(value, ceiling) if ceiling is not None else None
+        adapter = adapter_for(cloud_provider)
+        return adapter.parse_reported_policy_version(raw) if adapter else None
 
     def policy_refresh_required(self) -> bool:
-        from api.services.provider_policy import required_policy_version
+        from api.cloud_providers.registry import adapter_for
 
         if self.policy_version is None:
             return True
-        required = required_policy_version(self.cloud_provider, self.compute_type)
+        adapter = adapter_for(self.cloud_provider)
+        required = adapter.required_policy_version(self.compute_type) if adapter else None
         return required is not None and self.policy_version < required
 
     def issue_onboarding_token(self) -> str:

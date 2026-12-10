@@ -1,6 +1,7 @@
 import logging
 import uuid
 
+from api.cloud_providers.registry import adapter_for
 from api.views.aws_availability import mock_script_rejection
 from django.conf import settings
 from django.db import models
@@ -12,6 +13,7 @@ from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from shared.cloud_catalog import DEFAULT_PROVIDER
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +42,9 @@ def _record_event(request: HttpRequest, key, infra, refused_infrastructure_id=No
         script=str(request.data.get('script') or 'create_aws_role.sh')[:64],
         role_name=str(request.data.get('role_name') or '')[:128],
         policy_arn=str(request.data.get('policy_arn') or ''),
-        policy_version=Infrastructure.parse_reported_policy_version(request.data.get('policy_version')),
+        policy_version=Infrastructure.parse_reported_policy_version(
+            request.data.get('policy_version'), infra.cloud_provider if infra is not None else DEFAULT_PROVIDER,
+        ),
     )
     ScriptApiKey.objects.filter(pk=key.pk).update(last_used_at=timezone.now())
     return event
@@ -159,11 +163,16 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
             else:
                 infra = Infrastructure.objects.filter(id=infra_id, user=key.user).first()
 
-    if infra is not None and infra.code and str(infra.code) != str(account_id):
-        return Response({'error': 'account_id does not match this infrastructure\'s AWS account'},
-                        status=status.HTTP_400_BAD_REQUEST)
+    adapter = adapter_for(infra.cloud_provider if infra is not None else DEFAULT_PROVIDER)
+    if infra is not None:
+        if str(request.data.get('provider') or adapter.provider_id).lower() != adapter.provider_id:
+            return Response({'error': 'provider does not match this infrastructure'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if infra.code and not adapter.binding_matches(infra, account_id):
+            return Response({'error': f'account_id does not match this infrastructure\'s {adapter.label} account'},
+                            status=status.HTTP_400_BAD_REQUEST)
 
-    reported_version = Infrastructure.parse_reported_policy_version(request.data.get('policy_version'))
+    reported_version = adapter.parse_reported_policy_version(request.data.get('policy_version'))
     event = _record_event(request, key, infra)
     if infra is not None and reported_version is not None:
         Infrastructure.objects.filter(
