@@ -9,21 +9,14 @@ import { logger } from '@/utils/logger';
 
 const router = Router();
 
-/**
- * GET /liveness
- */
 router.get('/liveness', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok', service: 'user-service' });
 });
 
-/**
- * GET /readiness
- */
 router.get('/readiness', async (_req: Request, res: Response) => {
     const checks: Record<string, { status: 'ok' | 'error'; detail?: string }> = {};
     let healthy = true;
 
-    // Check Database
     try {
         await sequelize.authenticate();
         checks.database = { status: 'ok' };
@@ -33,7 +26,6 @@ router.get('/readiness', async (_req: Request, res: Response) => {
         logger.warn({ err }, 'Readiness: database check failed');
     }
 
-    // Check RabbitMQ components
     checks.rabbitmq_publisher = {
         status: userCreatedPublisher.isConnected() ? 'ok' : 'error',
         detail: userCreatedPublisher.isConnected() ? undefined : 'publisher not connected',
@@ -58,9 +50,6 @@ router.get('/readiness', async (_req: Request, res: Response) => {
     });
 });
 
-/**
- * GET /healthz
- */
 router.get('/healthz', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok' });
 });

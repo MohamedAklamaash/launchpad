@@ -14,7 +14,6 @@ import { env } from '@/config/env';
 import { logger } from '@/utils/logger';
 import { userService } from '@/service/user.service';
 
-// Publisher for user.created events (if needed by other services)
 export const userCreatedPublisher = new ResilientAmqpPublisher({
     url: env.RABBITMQ_URL,
     exchange: AUTH_EVENT_EXCHANGE,
@@ -24,7 +23,6 @@ export const userCreatedPublisher = new ResilientAmqpPublisher({
     name: 'user-service-publisher',
 });
 
-// Consumer for auth events (user registration)
 const authHandler: MessageHandler = async (msg, channel) => {
     const correlationId =
         (msg.properties.correlationId as string | undefined) ?? crypto.randomUUID();
@@ -76,7 +74,6 @@ export const authConsumer = new ResilientAmqpConsumer({
     name: 'user-auth-consumer',
 });
 
-// Consumer for infra events
 const infraHandler: MessageHandler = async (msg, channel) => {
     const correlationId =
         (msg.properties.correlationId as string | undefined) ?? crypto.randomUUID();
@@ -97,7 +94,6 @@ const infraHandler: MessageHandler = async (msg, channel) => {
             { correlationId, err: error },
             'Failed to process infra event — nacking to dead-letter',
         );
-        // FIXED: was channel.ack(msg) — that silently swallowed failures
         channel.nack(msg, false, false);
     }
 };
