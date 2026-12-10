@@ -1,3 +1,4 @@
+import hashlib
 import re
 
 from api.cloud_providers.adapters.base import (
@@ -6,6 +7,7 @@ from api.cloud_providers.adapters.base import (
     IdentityError,
     demo_suffix,
 )
+from api.cloud_providers.gcp.terraform import LAYOUT
 
 _PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 _RUN_REGION_CODES = {"us-central1": "uc", "europe-west1": "ew", "asia-south1": "el"}
@@ -17,6 +19,7 @@ _SERVICE_ACCOUNT = re.compile(
 class GcpAdapter(IdentityCallbackAdapter):
     provider_id = "gcp"
     policy_module_path = "api.cloud_providers.gcp.policy_data"
+    terraform_layout = LAYOUT
 
     def normalize_code(self, raw) -> str:
         if not isinstance(raw, str) or not raw.strip():
@@ -47,6 +50,12 @@ class GcpAdapter(IdentityCallbackAdapter):
             public["project_number"] = str(number)
         return public, None
 
+    def terraform_scope(self, infra) -> str:
+        return self.normalize_code(infra.code)
+
+    def terraform_identity(self, infra) -> dict:
+        project = self.terraform_scope(infra)
+        return {"state_bucket": f"lp-tfstate-{hashlib.sha256(project.encode()).hexdigest()[:20]}"}
 
     def demo_names(self, infra, region, compute_type):
         project = infra.code

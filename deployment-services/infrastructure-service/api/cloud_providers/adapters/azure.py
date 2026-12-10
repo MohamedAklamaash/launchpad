@@ -1,3 +1,4 @@
+import hashlib
 import re
 import uuid
 from typing import ClassVar
@@ -8,6 +9,7 @@ from api.cloud_providers.adapters.base import (
     IdentityError,
     demo_suffix,
 )
+from api.cloud_providers.azure.terraform import LAYOUT
 
 _RESOURCE_GROUP = re.compile(r"[-\w.()]{1,89}[-\w()]")
 _MAX_SECRET_LENGTH = 512
@@ -28,6 +30,7 @@ def _uuid(value, field):
 class AzureAdapter(IdentityCallbackAdapter):
     provider_id = "azure"
     policy_module_path = "api.cloud_providers.azure.policy_data"
+    terraform_layout = LAYOUT
     engine_ports: ClassVar[dict] = {"postgres": 5432, "mysql": 3306, "redis": 6380}
 
     def normalize_code(self, raw) -> str:
@@ -59,6 +62,23 @@ class AzureAdapter(IdentityCallbackAdapter):
         if not isinstance(secret, str) or len(secret) > _MAX_SECRET_LENGTH:
             raise IdentityError("credentials.client_secret is invalid")
         return public, secret
+
+    def terraform_scope(self, infra) -> str:
+        resource_group = (infra.provider_identity or {}).get("resource_group")
+        if not isinstance(resource_group, str) or not _RESOURCE_GROUP.fullmatch(resource_group):
+            raise ValueError("Azure provisioning needs the resource group the onboarding script scoped Launchpad to")
+        return resource_group
+
+    def terraform_identity(self, infra) -> dict:
+        identity = infra.provider_identity or {}
+        subscription = self.normalize_code(infra.code)
+        scope = self.terraform_scope(infra)
+        digest = hashlib.sha256(f"{subscription}/{scope}".encode()).hexdigest()
+        return {
+            "subscription_id": subscription,
+            "tenant_id": _uuid(identity.get("tenant_id"), "tenant_id"),
+            "state_account": f"lptf{digest[:20]}",
+        }
 
     def _resource_group(self, infra, name):
         identity = infra.provider_identity or {}
