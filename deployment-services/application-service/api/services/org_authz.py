@@ -116,7 +116,10 @@ def get_app_with_capability(user, app_id, capability: Capability, *, defer_envs:
     app = qs.first()
     if app is None:
         raise LookupError("Application not found")
-    require_app_capability(user, app, capability)
+    try:
+        require_app_capability(user, app, capability)
+    except LookupError:
+        raise LookupError("Application not found") from None
     return app
 
 

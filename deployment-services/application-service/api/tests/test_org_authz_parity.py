@@ -37,6 +37,13 @@ def world(orgs_off, schema_db):
     return infra, app, people
 
 
+def _retry_failed(factory, user, app):
+    from api.views import application
+
+    type(app).objects.filter(pk=app.pk).update(status="FAILED")
+    return call_class_view(factory, application.ApplicationRetryDeployView, user, "post", pk=app.id)
+
+
 def _sites():
     from api.views import (
         app_metrics,
@@ -51,7 +58,7 @@ def _sites():
     return {
         "detail": lambda f, u, app, infra: call_class_view(f, application.ApplicationDetailDeleteView, u, "get", pk=app.id),
         "deploy": lambda f, u, app, infra: call_class_view(f, application.ApplicationDeployView, u, "post", pk=app.id),
-        "retry": lambda f, u, app, infra: call_class_view(f, application.ApplicationRetryDeployView, u, "post", pk=app.id),
+        "retry": lambda f, u, app, infra: _retry_failed(f, u, app),
         "update": lambda f, u, app, infra: call_class_view(
             f, application.ApplicationUpdateView, u, "patch", data={"description": "d"}, pk=app.id),
         "update_envs": lambda f, u, app, infra: call_class_view(

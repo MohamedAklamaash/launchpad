@@ -1,3 +1,4 @@
+import json
 import re
 
 from django.conf import settings
@@ -24,6 +25,26 @@ dns_label_validator = RegexValidator(
     regex=r'^[a-z0-9]([-a-z0-9]*[a-z0-9])?$',
     message='Name must be lowercase alphanumeric with hyphens, start and end with alphanumeric'
 )
+
+RESERVED_ENV_KEYS = frozenset({'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'PORT'})
+ENV_KEY_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+
+
+def validate_envs_mapping(value):
+    if not isinstance(value, dict):
+        raise serializers.ValidationError("Environment variables must be a dictionary")
+
+    if len(json.dumps(value)) > 4096:
+        raise serializers.ValidationError("Environment variables too large (max 4KB)")
+
+    for key in value:
+        if key in RESERVED_ENV_KEYS:
+            raise serializers.ValidationError(f"Cannot set reserved variable: {key}")
+        if not ENV_KEY_PATTERN.match(key):
+            raise serializers.ValidationError(f"Invalid environment variable name: {key}")
+
+    return value
+
 
 class ApplicationCreateSerializer(serializers.Serializer):
     name = serializers.CharField(
@@ -75,27 +96,8 @@ class ApplicationCreateSerializer(serializers.Serializer):
         return value
     
     def validate_envs(self, value):
-        """Validate environment variables"""
-        if not isinstance(value, dict):
-            raise serializers.ValidationError("Environment variables must be a dictionary")
-        
-        # Check size
-        import json
-        if len(json.dumps(value)) > 4096:
-            raise serializers.ValidationError("Environment variables too large (max 4KB)")
-        
-        # Check for reserved keys
-        reserved = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'PORT']
-        for key in value:
-            if key in reserved:
-                raise serializers.ValidationError(f"Cannot set reserved variable: {key}")
-            
-            # Validate key format
-            if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', key):
-                raise serializers.ValidationError(f"Invalid environment variable name: {key}")
-        
-        return value
-    
+        return validate_envs_mapping(value)
+
     def validate(self, data):
         """Cross-field validation"""
         cpu = data.get('alloted_cpu', 0.25)
@@ -129,21 +131,8 @@ class ApplicationCreateSerializer(serializers.Serializer):
 
 
 class ApplicationUpdateSerializer(serializers.Serializer):
-    description = serializers.CharField(max_length=500, required=False)
+    description = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)
     envs = serializers.JSONField(required=False)
-    
+
     def validate_envs(self, value):
-        """Validate environment variables"""
-        if not isinstance(value, dict):
-            raise serializers.ValidationError("Environment variables must be a dictionary")
-        
-        import json
-        if len(json.dumps(value)) > 4096:
-            raise serializers.ValidationError("Environment variables too large (max 4KB)")
-        
-        reserved = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN']
-        for key in value:
-            if key in reserved:
-                raise serializers.ValidationError(f"Cannot set reserved variable: {key}")
-        
-        return value
+        return validate_envs_mapping(value)

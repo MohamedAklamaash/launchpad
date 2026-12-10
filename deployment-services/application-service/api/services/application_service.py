@@ -15,7 +15,11 @@ from api.models.infrastructure import Infrastructure
 from api.repositories.application import ApplicationRepository
 from api.repositories.infrastructure import InfrastructureRepository
 from api.repositories.user import UserRepository
-from api.serializers.application import FARGATE_CPU_MEMORY
+from api.serializers.application import (
+    FARGATE_CPU_MEMORY,
+    ApplicationCreateSerializer,
+    ApplicationUpdateSerializer,
+)
 from api.services.application_cleanup_service import ApplicationCleanupService
 from api.services.application_deployment_service import ApplicationDeploymentService
 from api.services.deployment_lock import DeploymentLock
@@ -107,6 +111,18 @@ class ApplicationService:
         return list(requested_ids)
 
     @staticmethod
+    def _validate_payload(serializer_class, data, skip_fields=(), **context):
+        serializer = serializer_class(data=data, context=context)
+        for field in skip_fields:
+            del serializer.fields[field]
+        if serializer.is_valid():
+            return
+        field, errors = next(iter(serializer.errors.items()))
+        message = errors[0] if isinstance(errors, list) else errors
+        label = "" if field == "non_field_errors" else f"{field}: "
+        raise ValueError(f"{label}{message}")
+
+    @staticmethod
     def _reserve_slug(infra, name, exclude_application_id=None):
         """Every Kubernetes object name derives from app_slug(name), which lowercases and
         rewrites punctuation. The DB constraint is on `name`, so "MyApp" and "myapp" are
@@ -180,6 +196,9 @@ class ApplicationService:
         elif not InfrastructurePermissions.can_create_application(infra, user.id):
             raise PermissionError("You don't have permission to create applications. Required role: SUPER_ADMIN or ADMIN")
         require_not_exited(infra)
+        self._validate_payload(
+            ApplicationCreateSerializer, data, skip_fields=("name",), compute_type=infra.compute_type,
+        )
 
         requested_cpu = float(data.get("alloted_cpu", 0))
         requested_mem = float(data.get("alloted_memory", 0))
@@ -258,11 +277,11 @@ class ApplicationService:
         if orgs_enabled():
             app = find_app_with_capability(actor, app_id, Capability.DELETE_APPLICATION, defer_envs=True)
             if not app:
-                raise PermissionError("Application not found")
+                raise LookupError("Application not found")
         else:
             app = self.app_repo.get_by_id(app_id, defer_envs=True)
             if not app:
-                raise PermissionError("Application not found")
+                raise LookupError("Application not found")
 
             infra = self.infra_repo.get_infrastructure(app.infrastructure_id)
             if not infra:
@@ -431,14 +450,14 @@ class ApplicationService:
         if orgs_enabled():
             app = find_app_with_capability(actor, app_id, Capability.DEPLOY)
             if not app:
-                raise PermissionError("Application not found")
+                return None
             infra = app.infrastructure
             if 'envs' in update_data:
                 require_app_capability(actor, app, Capability.ENV_VARS)
         else:
             app = self.app_repo.get_by_id(app_id)
             if not app:
-                raise PermissionError("Application not found")
+                return None
 
             infra = self.infra_repo.get_infrastructure(app.infrastructure_id)
             if not infra:
@@ -448,6 +467,10 @@ class ApplicationService:
             if not InfrastructurePermissions.can_update_application(infra, user_id):
                 raise PermissionError("You don't have permission to update applications. Required role: SUPER_ADMIN or ADMIN")
         require_not_exited(infra)
+        self._validate_payload(
+            ApplicationUpdateSerializer,
+            {k: update_data[k] for k in ("description", "envs") if k in update_data},
+        )
 
         update_fields = []
 

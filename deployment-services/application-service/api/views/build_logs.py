@@ -33,7 +33,8 @@ from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, renderer_classes
+from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from shared.errors.exception import HttpError
 from shared.ratelimit.budget import (
@@ -43,6 +44,7 @@ from shared.ratelimit.budget import (
 )
 from shared.sse.framing import SSE_CONTENT_TYPE, SSE_HEADERS
 from shared.sse.framing import event as sse_event
+from shared.sse.renderers import EventStreamErrorRenderer
 
 from api.services.build_logs_audit import record_access
 from api.services.build_logs_cursor import InvalidCursor, decode_cursor, encode_cursor
@@ -487,6 +489,7 @@ def _handle_stream(request: HttpRequest, app_id, deployment_id):
 )
 @csrf_exempt
 @api_view(["GET"])
+@renderer_classes([JSONRenderer, EventStreamErrorRenderer])
 def build_logs_stream(request: HttpRequest, app_id, deployment_id):
     return _handle_stream(request, app_id, deployment_id)
 
@@ -513,5 +516,6 @@ def build_logs_stream(request: HttpRequest, app_id, deployment_id):
 )
 @csrf_exempt
 @api_view(["GET"])
+@renderer_classes([JSONRenderer, EventStreamErrorRenderer])
 def current_build_logs_stream(request: HttpRequest, app_id):
     return _handle_stream(request, app_id, None)

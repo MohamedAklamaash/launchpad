@@ -211,16 +211,20 @@ def factory():
     return APIRequestFactory()
 
 
-def _open_deployment(factory, user, app_id, deployment_id, last_event_id=None):
-    request = factory.get(f"/api/v1/applications/{app_id}/deployments/{deployment_id}/build-logs/stream/")
+def _open_deployment(factory, user, app_id, deployment_id, last_event_id=None, accept=None):
+    extra = {"HTTP_ACCEPT": accept} if accept else {}
+    request = factory.get(
+        f"/api/v1/applications/{app_id}/deployments/{deployment_id}/build-logs/stream/", **extra
+    )
     if last_event_id:
         request.META["HTTP_LAST_EVENT_ID"] = last_event_id
     force_authenticate(request, user=user)
     return build_logs_stream(request, app_id=app_id, deployment_id=deployment_id)
 
 
-def _open_current(factory, user, app_id, last_event_id=None):
-    request = factory.get(f"/api/v1/applications/{app_id}/build-logs/current/stream/")
+def _open_current(factory, user, app_id, last_event_id=None, accept=None):
+    extra = {"HTTP_ACCEPT": accept} if accept else {}
+    request = factory.get(f"/api/v1/applications/{app_id}/build-logs/current/stream/", **extra)
     if last_event_id:
         request.META["HTTP_LAST_EVENT_ID"] = last_event_id
     force_authenticate(request, user=user)
@@ -299,6 +303,36 @@ def test_owner_opens_stream_with_sse_headers(factory, make_app, harness):
     assert resp["Cache-Control"] == "no-cache, no-store"
     assert resp["X-Accel-Buffering"] == "no"
     resp.close()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("accept", ["text/event-stream", "*/*"])
+def test_deployment_stream_opens_for_any_accept_header(factory, make_app, harness, accept):
+    stack = make_app()
+    deployment = _record_deployment(stack)
+    harness.logs.get_log_events.side_effect = [_stream_response([]), _stream_response([])]
+
+    resp = _open_deployment(factory, stack.owner, str(stack.app.id), str(deployment.id), accept=accept)
+
+    assert resp.status_code == 200
+    assert resp["Content-Type"] == "text/event-stream"
+    resp.close()
+
+
+@pytest.mark.django_db
+def test_errors_with_event_stream_accept_are_json_bodies_not_406(factory, make_app, make_user, harness):
+    stack = make_app()
+    deployment = _record_deployment(stack)
+
+    by_id = _open_deployment(
+        factory, make_user(), str(stack.app.id), str(deployment.id), accept="text/event-stream"
+    )
+    current = _open_current(factory, make_user(), str(stack.app.id), accept="text/event-stream")
+
+    for resp in (by_id, current):
+        resp.render()
+        assert resp.status_code == 404
+        assert isinstance(json.loads(resp.content), dict)
 
 
 @pytest.mark.django_db

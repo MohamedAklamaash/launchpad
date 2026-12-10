@@ -114,6 +114,19 @@ def test_create_requires_active_environment(factory, make_infra_env):
     assert "ACTIVE" in resp.data["error"]
 
 
+def test_create_on_an_exited_infrastructure_is_a_409_and_creates_nothing(factory, make_infra_env):
+    from api.models.database import Database
+    from api.views.database import database_list_create
+    from django.utils import timezone
+
+    owner, infra, _env = make_infra_env()
+    type(infra).objects.filter(pk=infra.pk).update(exited_at=timezone.now())
+    resp = _create(factory, database_list_create, owner, str(infra.id), **VALID_CREATE)
+    assert resp.status_code == 409
+    assert resp.data["code"] == "infrastructure_exited"
+    assert not Database.objects.exists()
+
+
 def test_create_rejects_invalid_name(factory, make_infra_env):
     from api.views.database import database_list_create
 

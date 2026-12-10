@@ -18,7 +18,11 @@ from shared.enums.orchestrator import ComputeType
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["DatabaseService", "PolicyRefreshRequiredError"]
+__all__ = ["DatabaseService", "InfrastructureExitedError", "PolicyRefreshRequiredError"]
+
+
+class InfrastructureExitedError(Exception):
+    pass
 
 
 def _require_valid_uuid(value, not_found_message):
@@ -90,6 +94,9 @@ class DatabaseService:
     def create_database(self, user_id, infra_id, data: dict, actor=None) -> Database:
         env, infra = self._get_environment_or_raise(user_id, infra_id, actor, Capability.DATABASES)
         self._require_owner(user_id, infra)
+
+        if infra.exited_at is not None:
+            raise InfrastructureExitedError("This infrastructure has exited and can no longer create databases.")
 
         if env.status != 'ACTIVE':
             raise ValueError(f"Environment must be ACTIVE to create a database (currently {env.status})")

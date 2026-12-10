@@ -245,13 +245,15 @@ class ApplicationDetailDeleteView(APIView):
     @extend_schema(
         summary="Delete an application",
         parameters=[OpenApiParameter("pk", OpenApiTypes.UUID, OpenApiParameter.PATH, description="Application UUID")],
-        responses={204: None, 403: ErrorSerializer, 400: ErrorSerializer},
+        responses={204: None, 403: ErrorSerializer, 404: ErrorSerializer, 400: ErrorSerializer},
     )
     def delete(self, request, pk=None):
         from api.services.application_service import DeploymentInProgressError
         try:
             self.service.delete_application(request.user.id, pk, actor=request.user)
             return Response(status=status.HTTP_204_NO_CONTENT)
+        except LookupError as e:
+            return Response({"error": str(e)}, status=status.HTTP_404_NOT_FOUND)
         except PermissionError as e:
             return Response({"error": str(e)}, status=status.HTTP_403_FORBIDDEN)
         except DeploymentInProgressError as e:
@@ -362,7 +364,7 @@ class ApplicationRetryDeployView(APIView):
         description="No request body. Cleans up partial AWS resources, resets status to CREATED, then re-queues for deployment.",
         parameters=[OpenApiParameter("pk", OpenApiTypes.UUID, OpenApiParameter.PATH, description="Application UUID")],
         request=None,
-        responses={202: QueuedResponseSerializer, 403: ErrorSerializer, 404: ErrorSerializer, 500: ErrorSerializer},
+        responses={202: QueuedResponseSerializer, 403: ErrorSerializer, 404: ErrorSerializer, 409: ErrorSerializer, 500: ErrorSerializer},
     )
     def post(self, request, pk=None):
         try:
@@ -383,6 +385,11 @@ class ApplicationRetryDeployView(APIView):
                 if not infra or not InfrastructurePermissions.can_update_application(infra, request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
             require_not_exited(infra)
+            if app.status != 'FAILED':
+                return Response(
+                    {"error": f"Only a failed deployment can be retried (application status is {app.status})"},
+                    status=status.HTTP_409_CONFLICT,
+                )
 
             # A manual (re)deploy is an explicit override of whatever a prior rollback pinned.
             if app.auto_deploy_paused:

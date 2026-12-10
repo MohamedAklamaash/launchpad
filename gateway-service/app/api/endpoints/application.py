@@ -17,10 +17,10 @@ class AppCreateBody(BaseModel):
     project_commit_hash: str | None = Field(default=None, example="abc1234")
     dockerfile_path: str | None = Field(default="Dockerfile", example="Dockerfile")
     port: int | None = Field(default=8080, example=8080)
-    alloted_cpu: float | None = Field(default=0.25, example=0.25,
-                                          description="CPU in vCPU (ECS Fargate must be one of: 0.25, 0.5, 1.0, 2.0, 4.0)")
-    alloted_memory: float | None = Field(default=0.5, example=0.5,
-                                          description="Memory in GB (ECS Fargate: 0.5-2.0 GB depending on CPU tier)")
+    alloted_cpu: float | None = Field(default=None, example=0.25,
+                                          description="Required by the service, no default applied. CPU in vCPU (ECS Fargate must be one of: 0.25, 0.5, 1.0, 2.0, 4.0)")
+    alloted_memory: float | None = Field(default=None, example=0.5,
+                                          description="Required by the service, no default applied. Memory in GB (ECS Fargate: 0.5-2.0 GB depending on CPU tier)")
     envs: dict[str, str] | None = Field(default=None, example={"NODE_ENV": "production"})
 
 class AppCreateResponse(BaseModel):
