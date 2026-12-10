@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { api, intoOrg } from './api.ts';
+import { ApiError, api, intoOrg } from './api.ts';
 import { CAPABILITIES_FILE, SESSION_COUNT_FILE, STATE_DIR, env, memberFile, rawMembers, rawSessions, sessionFile } from './env.ts';
 
 async function prepare() {
@@ -13,7 +13,9 @@ async function prepare() {
 
   for (const m of rawMembers()) {
     if (m.invitation_token) {
-      await api('/invitations/accept', { token: m.access_token, body: { token: m.invitation_token } });
+      await api('/invitations/accept', { token: m.access_token, body: { token: m.invitation_token } }).catch((e) => {
+        if (!(e instanceof ApiError && e.status === 409)) throw e;
+      });
     }
     const pair = await intoOrg(m, env.orgName());
     writeFileSync(memberFile(m.role), JSON.stringify(pair), { mode: 0o600 });
