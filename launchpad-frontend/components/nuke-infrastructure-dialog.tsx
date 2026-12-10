@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AlertTriangle, Check, CircleAlert, Flame, Loader2, XCircle } from 'lucide-react';
+import { adapterFor } from '@/lib/providers';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { NukeStatus, NukeStepStatus } from '@/types/infrastructure';
 import { toast } from 'sonner';
@@ -17,6 +18,7 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   infraId: string;
   infraName: string;
+  cloudProvider?: string | null;
   onNuked: () => void;
 }
 
@@ -28,7 +30,8 @@ const STEP_ICON: Record<NukeStepStatus, React.ReactNode> = {
   policy_refresh_required: <CircleAlert className="size-3.5 text-warning shrink-0" />,
 };
 
-export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraName, onNuked }: Props) {
+export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraName, cloudProvider, onNuked }: Props) {
+  const accountNoun = adapterFor(cloudProvider).accountNoun;
   const [confirmText, setConfirmText] = useState('');
   const [starting, setStarting] = useState(false);
   const [status, setStatus] = useState<NukeStatus | null>(null);
@@ -117,8 +120,8 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
               <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4">
                 <li>Every application on this infrastructure, unlike Delete, this does not refuse when apps exist.</li>
                 <li>Every database, with <span className="text-foreground">no final snapshot</span>, including any snapshot left by an earlier database delete.</li>
-                <li>Custom domains, certificates, logs, and all Terraform-managed AWS resources.</li>
-                <li>The shared deployment role and Terraform state, but only if this is the last Launchpad infrastructure in this AWS account; otherwise they&rsquo;re kept and reported.</li>
+                <li>Custom domains, certificates, logs, and all Terraform-managed cloud resources.</li>
+                <li>The shared deployment role and Terraform state, but only if this is the last Launchpad infrastructure in this {accountNoun}; otherwise they&rsquo;re kept and reported.</li>
               </ul>
               <p className="text-xs text-destructive/90">This cannot be undone.</p>
             </div>

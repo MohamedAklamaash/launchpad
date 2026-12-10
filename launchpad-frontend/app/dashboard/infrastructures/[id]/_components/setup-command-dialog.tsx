@@ -9,16 +9,18 @@ import { Copy, Check } from 'lucide-react';
 import { ScriptSourceLinks } from '@/components/script-source-links';
 import { SetupCommand } from '../_lib/use-setup-command';
 import { Banner } from './banner';
+import { adapterFor } from '@/lib/providers';
 
 type SetupCommandDialogProps = {
   setupCommand: SetupCommand | null;
   copied: boolean;
   infraCode: string;
+  cloudProvider?: string | null;
   onClose: () => void;
   onCopy: () => void;
 };
 
-export function SetupCommandDialog({ setupCommand, copied, infraCode, onClose, onCopy }: SetupCommandDialogProps) {
+export function SetupCommandDialog({ setupCommand, copied, infraCode, cloudProvider, onClose, onCopy }: SetupCommandDialogProps) {
   return (
     <Dialog open={!!setupCommand} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-lg">
@@ -31,7 +33,7 @@ export function SetupCommandDialog({ setupCommand, copied, infraCode, onClose, o
           <div className="space-y-3">
             <Banner tone="warning">
               <p className="text-xs">
-                This creates a new one-time token, valid for 24 hours, and any earlier token for this infrastructure stops working. On a laptop, start the command with a space or run <code className="font-mono">history -d</code> afterwards so it stays out of your shell history. Run the command in a shell with AWS credentials for account <span className="font-mono">{infraCode}</span>.
+                This creates a new one-time token, valid for 24 hours, and any earlier token for this infrastructure stops working. On a laptop, start the command with a space or run <code className="font-mono">history -d</code> afterwards so it stays out of your shell history. Run the command in {adapterFor(cloudProvider).credentialsHint} <span className="font-mono">{infraCode}</span>.
               </p>
             </Banner>
             <div className="relative">

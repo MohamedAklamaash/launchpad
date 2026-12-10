@@ -30,6 +30,7 @@ import { InfrastructureLoadingSkeleton } from './_components/loading-skeleton';
 import { InfraHeader } from './_components/infra-header';
 import { StatusBanners } from './_components/status-banners';
 import { InfraSummary } from './_components/infra-summary';
+import { ConnectionPanel } from './_components/connection-panel';
 import { ApplicationsSection } from './_components/applications-section';
 import { SettingsSheet } from './_components/settings-sheet';
 import { isCfnManaged } from './_components/settings-permissions-group';
@@ -117,6 +118,8 @@ export default function InfrastructureDetailPage() {
 
       <InfraSummary infra={infra} />
 
+      <ConnectionPanel infra={infra} isOwner={isOwner} />
+
       <ApplicationsSection infra={infra} infraId={id} apps={apps} canDeploy={canDeploy} />
 
       <DatabasesSection infraId={id} cloudProvider={infra.cloud_provider} computeType={infra.compute_type} environmentActive={infra.status === 'ACTIVE'} canManage={canManageDatabases} />
@@ -164,6 +167,7 @@ export default function InfrastructureDetailPage() {
         onOpenChange={setNukeOpen}
         infraId={id}
         infraName={infra.name}
+        cloudProvider={infra.cloud_provider}
         onNuked={handleNuked}
       />
 
@@ -171,6 +175,7 @@ export default function InfrastructureDetailPage() {
         setupCommand={setup.setupCommand}
         copied={setup.setupCommandCopied}
         infraCode={infra.code}
+        cloudProvider={infra.cloud_provider}
         onClose={setup.closeSetupCommand}
         onCopy={setup.copySetupCommand}
       />

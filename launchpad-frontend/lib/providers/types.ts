@@ -1,4 +1,4 @@
-import type { CloudProvider, ComputeKind, ComputeType } from '@/types/infrastructure';
+import type { CloudProvider, ComputeKind, ComputeType, ProviderIdentity } from '@/types/infrastructure';
 
 export type OnboardingVariant = 'bootstrap' | 'refresh';
 
@@ -45,6 +45,17 @@ export interface ProviderPolicyCopy {
   denial: string;
 }
 
+export interface ConnectionSource {
+  code: string;
+  provider_identity?: ProviderIdentity | null;
+}
+
+export interface ProviderDisconnect {
+  note: string;
+  script?: { file: string; env: (infra: ConnectionSource) => string[] };
+  commands?: (infra: ConnectionSource) => string[];
+}
+
 export interface ProviderAdapter {
   id: CloudProvider;
   label: string;
@@ -63,6 +74,8 @@ export interface ProviderAdapter {
   previewByDefault: boolean;
   features: ProviderFeatures;
   policy: ProviderPolicyCopy;
+  identityFields: { key: keyof ProviderIdentity; label: string }[];
+  disconnect: ProviderDisconnect;
   connectedHint: string;
   guideUrl: string;
   revokeUrl: string;

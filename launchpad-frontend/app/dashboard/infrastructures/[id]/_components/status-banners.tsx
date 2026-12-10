@@ -38,7 +38,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
       )}
       {infra.is_mock && (
         <Banner>
-          This is a mock infrastructure for development. No real cloud resources exist, and the load balancer link goes nowhere.
+          This is a mock infrastructure for development. No real cloud resources exist, and the endpoint link goes nowhere.
         </Banner>
       )}
 

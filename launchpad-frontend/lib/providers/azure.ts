@@ -26,6 +26,24 @@ export const azure: ProviderAdapter = {
     principal: 'Launchpad’s service principal',
     denial: 'AuthorizationFailed',
   },
+  identityFields: [
+    { key: 'tenant_id', label: 'Tenant ID' },
+    { key: 'subscription_id', label: 'Subscription ID' },
+    { key: 'resource_group', label: 'Resource group' },
+    { key: 'client_id', label: 'Client ID' },
+  ],
+  disconnect: {
+    note: 'Destroy this infrastructure first, while Launchpad still has access to clean up. Deleting the app registration also deletes its service principal, secret and role assignment. The resource group and what is in it stay.',
+    commands: (infra) => {
+      const id = infra.provider_identity ?? {};
+      const sub = id.subscription_id ?? infra.code;
+      const rg = id.resource_group ?? '<resource group>';
+      return [
+        `az ad app delete --id ${id.client_id ?? '<client id>'}`,
+        `az role definition delete --name "Launchpad Deployer ${rg} ${sub.slice(0, 8)}" \\\n  --scope /subscriptions/${sub}/resourceGroups/${rg}`,
+      ];
+    },
+  },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md#disconnect',
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
