@@ -384,9 +384,10 @@ Secrets Manager. They are single-AZ with no high availability and no backup poli
 configured. Deleting a PostgreSQL, MySQL or DocumentDB database takes a final snapshot
 (Redis does not, and deleting the whole infrastructure skips snapshots).
 
-**What does it cost?** Launchpad's pricing is not set yet. AWS bills you directly for the
-resources in your account; the NAT gateway and load balancer are billed even with nothing
-deployed.
+**What does it cost?** Launchpad is free during this period: no tiers, no payment details.
+AWS bills you directly for the resources in your account; the NAT gateway and load balancer
+are billed even with nothing deployed. If a charge is ever introduced, we will give notice
+before it begins.
 
 ---
 

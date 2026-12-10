@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
   title: 'Pricing',
-  description: 'Launchpad pricing is not set yet. Your AWS bill is yours, paid to AWS directly.',
+  description: 'Launchpad is free during this period. You pay AWS directly for the resources in your account. We will give notice before any charge is introduced.',
 };
 
 export default function PricingPage() {
@@ -18,14 +18,15 @@ export default function PricingPage() {
       <main className={cn(container, 'py-14 sm:py-20')}>
         <div className="max-w-2xl">
           <p className="font-mono text-xs text-brand">Pricing · as of <time dateTime={STATUS_AS_OF}>{STATUS_AS_OF}</time></p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Pricing is not set yet.</h1>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Launchpad is free during this period.</h1>
           <p className="mt-4 text-base text-muted-foreground">
-            Launchpad is in early access and nothing is charged for it today. We will announce pricing and give notice before any charge begins.
+            There are no plans, tiers or payment details to enter. This is not a promise that it stays free: if we ever introduce a charge, we
+            will give notice before it begins.
           </p>
         </div>
 
         <section aria-labelledby="aws-bill" className="mt-14 max-w-2xl rounded-lg border border-border bg-card p-6">
-          <h2 id="aws-bill" className="text-lg font-semibold tracking-tight text-foreground">The one thing that is decided: your AWS bill is yours</h2>
+          <h2 id="aws-bill" className="text-lg font-semibold tracking-tight text-foreground">What you do pay: your own AWS bill</h2>
           <p className="mt-3 text-sm text-muted-foreground">
             Everything Launchpad builds runs in your AWS account, so AWS bills you directly, at AWS prices. Launchpad does not resell AWS.
           </p>
