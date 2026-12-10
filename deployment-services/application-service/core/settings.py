@@ -6,6 +6,7 @@ from api.common.envs.application import PLATFORM_AWS_ENV_VARS, app_config
 from api.common.envs.database import db_config
 from shared.flags import flag_default_on
 from shared.mode import enforce_production_guards, is_dev_mode
+from shared.sse.process_slots import default_stream_cap
 
 from core.allowed_hosts_config import get_allowed_hosts
 
@@ -128,6 +129,10 @@ LOG_STREAM_MAX_CONCURRENT_PER_USER = int(os.environ.get('LOG_STREAM_MAX_CONCURRE
 LOG_STREAM_MAX_DURATION_SECONDS = int(os.environ.get('LOG_STREAM_MAX_DURATION_SECONDS', '600'))
 LOG_STREAM_TICK_SECONDS = float(os.environ.get('LOG_STREAM_TICK_SECONDS', '2'))
 LOG_STREAM_HEARTBEAT_SECONDS = int(os.environ.get('LOG_STREAM_HEARTBEAT_SECONDS', '15'))
+LOG_STREAM_MAX_PER_PROCESS = int(os.environ.get(
+    'LOG_STREAM_MAX_PER_PROCESS',
+    str(default_stream_cap(int(os.environ.get('GUNICORN_THREADS', '8')))),
+))
 
 def _origin_only(raw: str) -> str:
     from urllib.parse import urlparse

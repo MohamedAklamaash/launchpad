@@ -19,6 +19,7 @@ from shared.ratelimit.budget import (
 )
 from shared.sse.framing import SSE_CONTENT_TYPE, SSE_HEADERS
 from shared.sse.framing import event as sse_event
+from shared.sse.process_slots import STREAM_SLOTS, SlotReleasingStream
 from shared.sse.renderers import EventStreamErrorRenderer
 
 from api.services.build_logs_audit import record_access
@@ -394,6 +395,16 @@ def _handle_stream(request: HttpRequest, app_id, deployment_id):
         except InvalidCursor:
             tokens = {}
 
+    if not STREAM_SLOTS.try_acquire(settings.LOG_STREAM_MAX_PER_PROCESS):
+        release_concurrency_slot(slot_key)
+        logger.warning("log stream refused: this worker holds its maximum of open streams",
+                       extra={"request_id": request_id})
+        return _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            {"error": "Too many open log streams on this server, retry shortly"},
+            headers={"Retry-After": "5"},
+        )
+
     record_access(
         request_id=request_id, user_id=user_id, app_id=app_id, deployment_id=deployment_id,
         infra_id=ctx.app.infrastructure_id, status_code=status.HTTP_200_OK,
@@ -401,10 +412,10 @@ def _handle_stream(request: HttpRequest, app_id, deployment_id):
     )
 
     response = StreamingHttpResponse(
-        _build_stream_generator(
+        SlotReleasingStream(_build_stream_generator(
             ctx, app_id=app_id, deployment_id=deployment_id, user_id=user_id, request_id=request_id,
             slot_key=slot_key, request_started=started, tokens=tokens,
-        ),
+        ), STREAM_SLOTS.release),
         content_type=SSE_CONTENT_TYPE,
     )
     response["X-Request-Id"] = request_id

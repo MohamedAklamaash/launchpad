@@ -60,3 +60,10 @@ def orgs_off(settings, fake_role_cache, no_side_effects):
 @pytest.fixture
 def factory():
     return APIRequestFactory()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_process_stream_slots(monkeypatch):
+    from shared.sse.process_slots import STREAM_SLOTS
+
+    monkeypatch.setattr(STREAM_SLOTS, "_open", 0)

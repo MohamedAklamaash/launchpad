@@ -251,13 +251,13 @@ encryption shipped.
 
 ## 8. Known gaps, accepted for v1
 
-- The Django web services run gunicorn with gthread workers. An open SSE log stream still
-  holds one thread for up to 10 minutes. application-service has 2 workers × 32 threads, and
-  a user may hold 3 streams. When every thread is held by a stream, new requests, including
-  the healthcheck, wait for a thread. In a local test, 54 streams left the pool responsive,
-  and 34 streams in a 32-thread pool stalled `/health`. Raise `APPLICATION_GUNICORN_THREADS`
-  in `/opt/launchpad/.env` if many users tail logs at once. A permanent fix is a global cap
-  on streams or an async worker.
+- The Django web services run gunicorn with gthread workers. An open SSE log stream holds
+  one thread for up to 10 minutes. Each application-service worker refuses a new stream (503,
+  `Retry-After: 5`) once it holds `LOG_STREAM_MAX_PER_PROCESS` of them: by default its
+  `GUNICORN_THREADS` minus a quarter (at least 4), so 24 of 32. That keeps threads free for
+  ordinary requests and the healthcheck; without it, 34 streams on a 32-thread pool stalled
+  `/health` in a local test. More concurrent streams need more threads
+  (`APPLICATION_GUNICORN_THREADS` in `/opt/launchpad/.env`) or an async worker.
 - The AMQP consumers run only in the `*-worker` containers (`AMQP_CONSUMERS_ENABLED=false`
   on the web services). If a worker container is down, its events wait in their durable
   queues until it is back.
