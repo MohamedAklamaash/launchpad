@@ -15,10 +15,10 @@ against `main` at `9c8743d`; `ROADMAP.md` is the original document and its claim
 | [F4](F4-cost-tagging.md) | Cost attribution | **done** (mock-verified; see REAL-AWS-VALIDATION) | nothing |
 | [F5](F5-evidence-pack.md) | Compliance pack | **done** (mock-verified; see REAL-AWS-VALIDATION) | nothing |
 | [F6](F6-exit-export.md) | Exit export | **done** (mock-verified; see REAL-AWS-VALIDATION) | nothing |
-| [H](H-hardening.md) | Hardening follow-ups (H1–H7) | **in progress** — H1–H7 done (mock-verified) | nothing |
+| [H](H-hardening.md) | Hardening follow-ups (H1–H7) | **done** — H1–H7 (mock-verified) | nothing |
 | [F7](F7-platform-builder.md) | Platform-side image builds (fixes customer accounts with CodeBuild quota 0) | **done, real-AWS verified** (tickets 2–9, #129–#136); ticket 10 + retirement shipped together — `PLATFORM_BUILD_ENABLED` removed, it is the only build path, legacy CodeBuild cleanup (Nuke/exit-export) kept, `policy.json` v8 narrows `codebuild:*` | nothing |
 | [F8](F8-cloudformation-onboarding.md) | One-click CloudFormation onboarding, offered alongside `create_aws_role.sh` | **in progress** — tickets 1–7 merged (#147, #148, #152, #153, #155–#159). Remaining: ticket 8, real-AWS validation, then ticket 9 (flip on) | ticket 8 needs a clean AWS account with no existing `LaunchpadDeploymentRole`; ticket 9 follows ticket 8 |
-| [F9](F9-teams-and-orgs.md) | Organizations with members and roles (owner/admin/developer/viewer, replacing single-owner-plus-flat-invite) | **in progress** — tickets 1–5 merged (#146, #149, #151, #154, #160), ticket 6 (invitations), 7 (permission-matrix enforcement) and personal-org creation merged, ticket 8 (ownership transfer, last-owner rules, policy-refresh owner check) merged, ticket 13 (org and member management HTTP surface) and ticket 10 (frontend) merged, ticket 11 (audit log HTTP surface, observability, create-then-switch retry) merged, ticket 12 (cutover: `ORGS_ENABLED` on by default, rollout in the plan's *Cutover checklist*) in review, plus the auth-service security-review hardening PR (recycled-email GitHub binding, per-email invite rate limit, account-link advisory lock; see the plan's *Rollout notes*). `ORGS_ENABLED=false` remains the rollback. Ticket 9 is partly done: `organization_id` is `NOT NULL` on infrastructure, database and application rows; `Billing` and the org-aware budget wait on payments. Owner decisions: Stripe/payments consolidation is deferred, and there is one global limit with no per-org tiers | nothing |
+| [F9](F9-teams-and-orgs.md) | Organizations with members and roles (owner/admin/developer/viewer, replacing single-owner-plus-flat-invite) | **in progress** — tickets 1–5 merged (#146, #149, #151, #154, #160), ticket 6 (invitations), 7 (permission-matrix enforcement) and personal-org creation merged, ticket 8 (ownership transfer, last-owner rules, policy-refresh owner check) merged, ticket 13 (org and member management HTTP surface) and ticket 10 (frontend) merged, ticket 11 (audit log HTTP surface, observability, create-then-switch retry) merged, ticket 12 (cutover: `ORGS_ENABLED` on by default, rollout in the plan's *Cutover checklist*) merged (#174), plus the auth-service security-review hardening PR (recycled-email GitHub binding, per-email invite rate limit, account-link advisory lock; see the plan's *Rollout notes*). `ORGS_ENABLED=false` remains the rollback. Ticket 9 is partly done: `organization_id` is `NOT NULL` on infrastructure, database and application rows (#178); `Billing` and the org-aware budget wait on payments. Owner decisions: Stripe/payments consolidation is deferred, and there is one global limit with no per-org tiers | nothing |
 
 ## Recommended order
 
@@ -36,7 +36,9 @@ against `main` at `9c8743d`; `ROADMAP.md` is the original document and its claim
 
 ## Mock first, real AWS later
 
-No real AWS account is available yet. Every feature is built against the existing mock
+Real AWS has been exercised in recorded runs (Run 1 in
+[`REAL-AWS-VALIDATION.md`](REAL-AWS-VALIDATION.md), and F7's builder verification), not
+continuously. Every feature is built against the existing mock
 seams (`is_mock` infrastructures, `LAUNCHPAD_MOCK`, botocore `Stubber`) and appends the
 claims only real AWS can settle to [`REAL-AWS-VALIDATION.md`](REAL-AWS-VALIDATION.md).
 "Done" in the status table means done against mocks until that checklist is ticked.
@@ -108,5 +110,5 @@ carve-out could not be built as specified — the gateway does not verify JWTs, 
 is exact-match, and exempt meant *zero* limit on endpoints that AssumeRole into a customer
 account — so F0 replaced it instead.
 
-- `Application.envs` is stored in plaintext. F3 and F6 are designed around that (H7, H6)
-  rather than fixing it; encrypting it at rest is not scheduled by any feature.
+None open here (host-level gaps are in `deploy/ec2/RUNBOOK.md` §8). `Application.envs`, once listed here as plaintext, is encrypted at rest since
+H1 (#94, Fernet under `APP_ENVS_ENCRYPTION_KEYS`), and the GitHub OAuth token since #197.

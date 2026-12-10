@@ -110,8 +110,11 @@ library but no UI renders it, so there is no live snippet to fix; the manual ins
   STS call (session build always assumes fresh).
 - `notification.py:29-38` still resolves the recipient as the globally-first `super_admin`,
   so infra notifications can be delivered cross-tenant. Pre-existing; more sensitive now that
-  EKS error strings can carry a live cluster endpoint.
+  EKS error strings can carry a live cluster endpoint. *Since resolved:* `notification.py`
+  now resolves the recipient from the infrastructure owner's user id (`_resolve_recipient`).
 - GitHub token plaintext fallback at `aws/codebuild.py:128` reaches CodeBuild logs. Pre-existing.
+  *Since resolved:* F7 removed the CodeBuild build path (`codebuild.py` is gone) and #197
+  encrypts the token at rest.
 
 ## Suggested Phase 4 commit message
 

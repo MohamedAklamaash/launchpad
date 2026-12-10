@@ -48,6 +48,9 @@ limit 1 so containers cannot reach instance metadata either.
 
 ## 2. The instance (APPROVAL, about $65/month)
 
+This section describes direct mode. In tunnel mode (§4b) the Security Group opens no web
+ports and there is no A record.
+
 - Ubuntu 24.04 LTS, amd64, `t3a.large` (2 vCPU, 8 GB), 50 GB gp3 **encrypted**, an Elastic IP.
 - Security Group: 80 and 443 from anywhere; 22 from your IP only (or use SSM Session Manager).
 - Metadata options: IMDSv2 **required**, hop limit **1**. No instance profile.
@@ -78,6 +81,9 @@ openssl rand -base64 24 | tr -d '/+=\n'                # database / redis / rabb
 python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'   # APP_ENVS_ENCRYPTION_KEYS
 openssl rand -base64 32                                # GITHUB_TOKEN_ENCRYPTION_KEYS (same value in auth.env and application.env)
 ```
+
+`auth.env` keeps `JWT_EXPIRES_IN=15m` and `JWT_REFRESH_EXPIRES_IN=30d` from the template;
+`check-env.sh` refuses an access lifetime over 1h or not shorter than the refresh lifetime.
 
 Copy these into your password manager **the same day**: `APP_ENVS_ENCRYPTION_KEYS` (losing
 it makes every stored app env var unreadable), `GITHUB_TOKEN_ENCRYPTION_KEYS` (losing it makes
@@ -202,7 +208,8 @@ encryption shipped.
 - RabbitMQ permissions are per queue and exchange, not per routing key: a compromised service
   could still publish a forged event onto a shared exchange.
 - A lost or malformed org removal event is dropped without a dead-letter queue (tracked from
-  the RBAC audit); `JWT_EXPIRES_IN=7d` bounds the exposure.
+  the RBAC audit). Removal revokes the member's refresh tokens in auth-service, so the
+  access-token lifetime (`JWT_EXPIRES_IN=15m`) bounds the exposure.
 - Redis and Postgres/MySQL/Mongo credentials are per service, but all containers share the
   `internal` network.
 - No log shipping: `docker compose logs`, with rotation on disk (set per service in the compose file).

@@ -11,8 +11,8 @@ cross-account IAM AssumeRole (`LaunchpadDeploymentRole`, ExternalId = infrastruc
 | `deployment-services/infrastructure-service/` | Django/DRF | Customer AWS account onboarding (`Infrastructure` model, onboarding tokens, STS AssumeRole in `api/cloud_providers/aws/authenticate.py`), environment provisioning queue. `Infrastructure.compute_type` picks the compute target: `ecs_fargate` (default) or `eks` — set at create, immutable after, `eks` gated by `EKS_ENABLED`. Customer-account Terraform lives in `infra/aws/` *inside this service* (modules: vpc, ecs, ecr, alb, iam, security, secrets, eks). |
 | `deployment-services/application-service/` | Django/DRF | Application CRUD, GitHub webhooks (per-app HMAC secret), deployments build on Launchpad's own platform infrastructure (`aws/platform_builder.py`, `infra/platform-builder/`) and push/deploy via ECS/ECR (`aws/` clients); EKS infras deploy via the Kubernetes API instead of ECS. |
 | `deployment-services/shared/` | Python | Cross-service middleware: `middleware/authentication.py` (JWT), `middleware/internal_auth.py` (`X-INTERNAL-TOKEN`), AMQP resilience helpers. |
-| `identity-services/` | pnpm TS monorepo | `services/auth-service` (issues/verifies JWTs), `services/user-service`, `services/notification-service` (Resend email), `packages/common`. |
-| `payment-service/` | Django/DRF | Stripe billing. |
+| `identity-services/` | pnpm TS monorepo | `services/auth-service` (issues/verifies JWTs), `services/user-service`, `services/notification-service` (email over SMTP with nodemailer; `deploy/ec2` defaults to Resend), `packages/common`. |
+| `payment-service/` | Django/DRF | Stripe billing, dormant: Launchpad is free for now and payments are deferred. |
 | `launchpad-frontend/` | Next.js (app router) | Dashboard. Onboarding script snippets generated in `lib/onboarding-scripts.ts`. |
 | `app_scripts/` | bash | Customer-run onboarding script (`create_aws_role.sh`) — one idempotent script for both first-time bootstrap and later policy refresh; picks the callback by which credential is injected (`MODE=dev` sets `LAUNCHPAD_MOCK=1` to skip AWS entirely). Its IAM policy heredoc is **generated** — see *IAM policy source of truth*. |
 | `infra/.docker/` | docker compose | Local dev stack: Postgres, MySQL, Mongo, Redis, RabbitMQ, Prometheus/Grafana. Ports come from `.env`; `docker-compose.override.yml` is applied automatically. |
@@ -34,6 +34,8 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
 - **Service-to-service:** gateway injects `X-INTERNAL-TOKEN`; enforced by `shared/middleware/internal_auth.py` with per-service exempt paths/prefixes in each `core/settings.py`.
 - **Onboarding token:** single-use, SHA-256-hashed token on `Infrastructure` (`issue_onboarding_token()`), burned by the onboarding callback.
 - **Organizations (F9):** `ORGS_ENABLED` defaults on in auth-service, the three Django services and the frontend (`NEXT_PUBLIC_ORGS_ENABLED`, on unless `false`); roles come from org Membership, not `invited_users`. Rollout order and rollback caveats: `plan/F9-teams-and-orgs.md` *Cutover checklist*.
+- **Token lifetimes:** 15-minute access JWT, 30-day refresh token (`JWT_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN`); refresh tokens rotate on use.
+- **GitHub OAuth token:** sealed at rest with AES-256-GCM (`enc:v1:` prefix) under `GITHUB_TOKEN_ENCRYPTION_KEYS`, the same key list in auth-service and application-service; the only reader is `application-service/aws/github_source.py`. Rotation and backfill: `deploy/ec2/RUNBOOK.md` §7.
 - **GitHub webhooks:** per-app secret, validated with `hmac.compare_digest` on `X-Hub-Signature-256`.
 
 ## Roadmap
@@ -101,7 +103,7 @@ Each Python service has an `env.example`. Identity services: `pnpm install` at `
 ## Production deploy (single EC2)
 
 `deploy/ec2/` holds the compose stack, Caddyfile, per-service credential init scripts, deploy/backup/smoke
-scripts and `RUNBOOK.md` (human steps, approval gates, known gaps). Only Caddy publishes ports; the dashboard
+scripts and `RUNBOOK.md` (human steps, approval gates, known gaps). Only Caddy publishes ports (none in Cloudflare Tunnel mode, `EDGE_MODE=tunnel`); the dashboard
 and API share one origin (`launchpad1.aklamaash.me`) and the platform zone `launchpad.aklamaash.me` is only
 for customer app hostnames. Releases are cut with `workflow_dispatch` (`services=all`) so every image shares
 one SHA; the frontend bakes `NEXT_PUBLIC_*` in at build time, so the repo variable `PUBLIC_GATEWAY_URL` must
@@ -115,7 +117,7 @@ exist. Real env files live only on the host (`deploy/ec2/env/*.env` is git-ignor
 - terraform: `terraform fmt -check -recursive` over `deployment-services/infrastructure-service/infra/aws`, then `init -backend=false && validate` per module (no plan/apply — CI has no AWS credentials).
 - identity-services: `pnpm install --frozen-lockfile`, `pnpm --filter @launchpad/common build`, `pnpm format` (prettier --check), `pnpm lint`, `pnpm -r --workspace-root=false exec tsc --noEmit`.
 - frontend: lint + typecheck.
-- deploy-config: `deploy/ec2` compose renders with the example env files, only `caddy` publishes ports, Caddyfile validates, scripts are executable and shellcheck-clean.
+- deploy-config: `deploy/ec2` compose renders with the example env files in direct and tunnel mode, only `caddy` publishes ports (nothing in tunnel mode), Caddyfile validates, scripts are executable and shellcheck-clean.
 
 Run the matching commands locally before pushing; prettier failures are the most common CI break in identity-services.
 
