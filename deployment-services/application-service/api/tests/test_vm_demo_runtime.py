@@ -94,9 +94,23 @@ def test_a_real_vm_infrastructure_is_refused_readably(monkeypatch):
     assert app.status == "FAILED"
 
 
+@pytest.mark.parametrize("compute", ["ec2", "gce", "azure_vm"])
 @pytest.mark.parametrize("cpu,memory", [(0.3, 0.7), (3, 5)])
-def test_vm_apps_size_by_range_not_the_fargate_ladder(cpu, memory):
-    from api.serializers.application import ApplicationCreateSerializer
+def test_vm_apps_size_by_range_not_the_fargate_ladder(compute, cpu, memory):
+    from types import SimpleNamespace
 
+    from api.serializers.application import ApplicationCreateSerializer
+    from api.services.application_service import ApplicationService
+
+    ApplicationService._validate_compute_shape(SimpleNamespace(compute_type=compute), cpu, memory)
     data = {"alloted_cpu": cpu, "alloted_memory": memory}
-    assert ApplicationCreateSerializer(context={"compute_type": "ec2"}).validate(data) == data
+    assert ApplicationCreateSerializer(context={"compute_type": compute}).validate(data) == data
+
+
+def test_fargate_keeps_the_ladder():
+    from types import SimpleNamespace
+
+    from api.services.application_service import ApplicationService
+
+    with pytest.raises(ValueError, match="Invalid CPU value"):
+        ApplicationService._validate_compute_shape(SimpleNamespace(compute_type="ecs_fargate"), 0.3, 0.7)
