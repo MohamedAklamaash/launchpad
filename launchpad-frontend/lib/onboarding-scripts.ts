@@ -1,21 +1,10 @@
-import type { CloudProvider } from "@/types/infrastructure";
+import { adapterFor, type OnboardingVariant, type ScriptEnvSource } from "@/lib/providers";
+
+export type { OnboardingVariant };
 
 const DEFAULT_SCRIPT_REPO = "MohamedAklamaash/launchpad";
 
 const DEFAULT_LOCAL_PATH = "./app_scripts";
-
-const SCRIPT_FILE: Record<CloudProvider, string> = {
-  aws: "create_aws_role.sh",
-  gcp: "create_gcp_service_account.sh",
-  azure: "create_azure_service_principal.sh",
-};
-
-function providerKey(raw: string | null | undefined): CloudProvider {
-  const p = (raw ?? "").toLowerCase();
-  return p === "gcp" || p === "azure" ? p : "aws";
-}
-
-export type OnboardingVariant = "bootstrap" | "refresh";
 
 export interface ResolvedScript {
   label: string;
@@ -122,70 +111,16 @@ function buildInspectFirstInvocation(envExports: string[], file: string): string
   ].join("\n");
 }
 
-export interface BootstrapEnvSource {
-  id: string;
-  code: string;
-  compute_type: string;
-  platform_account_id: string | null;
-  platform_user: string | null;
-  is_mock?: boolean;
-  cloud_provider?: string | null;
-  region?: string | null;
-}
+export type BootstrapEnvSource = ScriptEnvSource & { cloud_provider?: string | null };
 
-function providerExports(infra: { id: string; code: string; compute_type: string; cloud_provider?: string | null; region?: string | null }, provider: CloudProvider): string[] {
-  const idLine =
-    provider === "gcp"
-      ? `export LAUNCHPAD_GCP_PROJECT_ID=${infra.code}`
-      : `export LAUNCHPAD_AZURE_SUBSCRIPTION_ID=${infra.code}`;
-  return [
-    `export LAUNCHPAD_PROVIDER=${provider}`,
-    idLine,
-    `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
-    `export LAUNCHPAD_REGION=${infra.region ?? ""}`,
-  ];
-}
+export type RefreshEnvSource = BootstrapEnvSource;
 
 export function buildBootstrapEnvExports(
   infra: BootstrapEnvSource,
   onboardingToken: string,
   callbackUrl: string,
 ): string[] {
-  const provider = providerKey(infra.cloud_provider);
-  if (provider !== "aws") {
-    const exports = [
-      `export LAUNCHPAD_INFRA_ID=${infra.id}`,
-      `export LAUNCHPAD_CALLBACK_URL=${callbackUrl}`,
-      `export LAUNCHPAD_ONBOARDING_TOKEN=${onboardingToken}`,
-      ...providerExports(infra, provider),
-    ];
-    if (infra.is_mock) exports.push(`export LAUNCHPAD_MOCK=1`);
-    return exports;
-  }
-  const exports = [
-    `export LAUNCHPAD_INFRA_ID=${infra.id}`,
-    `export LAUNCHPAD_CALLBACK_URL=${callbackUrl}`,
-    `export LAUNCHPAD_ONBOARDING_TOKEN=${onboardingToken}`,
-    `export LAUNCHPAD_EXTERNAL_ID=${infra.id}`,
-    `export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`,
-    `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
-    `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`,
-    `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`,
-  ];
-  if (infra.is_mock) {
-    exports.push(`export LAUNCHPAD_MOCK=1`, `export LAUNCHPAD_ACCOUNT_ID=${infra.code}`);
-  }
-  return exports;
-}
-
-export interface RefreshEnvSource {
-  id: string;
-  code: string;
-  compute_type: string;
-  platform_account_id: string | null;
-  platform_user: string | null;
-  cloud_provider?: string | null;
-  region?: string | null;
+  return adapterFor(infra.cloud_provider).onboarding.bootstrapEnv(infra, onboardingToken, callbackUrl);
 }
 
 export function buildRefreshEnvExports(
@@ -193,75 +128,17 @@ export function buildRefreshEnvExports(
   apiKey: string,
   callbackUrl: string,
 ): string[] {
-  const provider = providerKey(infra.cloud_provider);
-  if (provider !== "aws") {
-    return [
-      `export LAUNCHPAD_INFRA_ID=${infra.id}`,
-      `export LAUNCHPAD_CALLBACK_URL=${callbackUrl}`,
-      `export LAUNCHPAD_API_KEY=${apiKey}`,
-      ...providerExports(infra, provider),
-    ];
-  }
-  return [
-    `export LAUNCHPAD_INFRA_ID=${infra.id}`,
-    `export LAUNCHPAD_CALLBACK_URL=${callbackUrl}`,
-    `export LAUNCHPAD_API_KEY=${apiKey}`,
-    `export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`,
-    `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
-    `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`,
-    `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`,
-  ];
+  return adapterFor(infra.cloud_provider).onboarding.refreshEnv(infra, apiKey, callbackUrl);
 }
-
-const PROVIDER_SCRIPT_META: Record<"gcp" | "azure", Record<OnboardingVariant, { label: string; description: string }>> = {
-  gcp: {
-    bootstrap: {
-      label: "Bootstrap script",
-      description:
-        "Creates a Launchpad service account in your GCP project, grants it the roles Launchpad needs there, and notifies Launchpad when ready.",
-    },
-    refresh: {
-      label: "Refresh roles script",
-      description:
-        "Re-applies the latest role grants to the Launchpad service account in your GCP project. Re-run this if deployments fail with a permission error.",
-    },
-  },
-  azure: {
-    bootstrap: {
-      label: "Bootstrap script",
-      description:
-        "Creates a Launchpad service principal with a custom role scoped to one resource group in your Azure subscription, and notifies Launchpad when ready.",
-    },
-    refresh: {
-      label: "Refresh role script",
-      description:
-        "Re-applies the latest custom role definition to the Launchpad service principal. Re-run this if deployments fail with an authorization error.",
-    },
-  },
-};
 
 export function resolveOnboardingScript(
   variant: OnboardingVariant,
   envExports: string[] = [],
-  cloudProvider: string | null = "aws",
+  cloudProvider: string | null = null,
 ): ResolvedScript {
   const local = isLocalEnvironment();
   const base = local ? DEFAULT_LOCAL_PATH : resolveRemoteBaseUrl();
-  const provider = providerKey(cloudProvider);
-  const file = SCRIPT_FILE[provider];
-
-  const meta: Record<OnboardingVariant, { label: string; description: string }> = provider !== "aws" ? PROVIDER_SCRIPT_META[provider] : {
-    bootstrap: {
-      label: "Bootstrap script",
-      description:
-        "Creates LaunchpadDeploymentRole in your AWS account and notifies Launchpad when ready.",
-    },
-    refresh: {
-      label: "Refresh policy script",
-      description:
-        "Re-applies the latest LaunchpadDeploymentPolicy and refreshes the trust policy in your AWS account. Re-run this if deployments fail with an AccessDenied error after onboarding.",
-    },
-  };
+  const { script: file, meta } = adapterFor(cloudProvider).onboarding;
 
   return {
     label: meta[variant].label,

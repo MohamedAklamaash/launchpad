@@ -24,7 +24,7 @@ export function ExitExportDialog({ open, onOpenChange, infraName, downloading, o
         <p className="text-sm text-muted-foreground">
           Downloads a handover archive for <span className="font-mono text-foreground">{infraName}</span>: inventory and ARNs,
           revocation instructions, a Terraform bundle, redacted task definitions or Kubernetes manifests, the CI buildspec,
-          and a list of GitHub webhooks to remove. Every environment value is redacted, and nothing is changed in your AWS account.
+          and a list of GitHub webhooks to remove. Every environment value is redacted, and nothing is changed in your cloud account.
         </p>
         <p className="text-xs text-muted-foreground">
           This needs a sign-in from the last 10 minutes. If yours is older, you are signed out on every device and asked to

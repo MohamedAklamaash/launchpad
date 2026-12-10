@@ -8,6 +8,7 @@ import {
 import { Download } from 'lucide-react';
 import { Infrastructure, InvitedUserSummary } from '@/types/infrastructure';
 import { useOrgRole } from '@/lib/use-org-role';
+import { adapterFor } from '@/lib/providers';
 import { PolicyState } from '../_lib/policy-state';
 import { SettingsGroup, SettingsRow } from './settings-primitives';
 import { DetailsGroup } from './settings-details-group';
@@ -46,6 +47,7 @@ export function SettingsSheet({
   onRefreshCfn, onRefreshPolicy, downloadingEvidence, onDownloadEvidence, onExportExit,
   removingUserId, onRemoveUser, onCompleteExit, onDelete, onNuke,
 }: SettingsSheetProps) {
+  const features = adapterFor(infra.cloud_provider).features;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full overflow-y-auto sm:w-[480px] sm:max-w-[640px]">
@@ -65,7 +67,7 @@ export function SettingsSheet({
             onRename={onRename}
           />
 
-          {isOwner && infra.is_cloud_authenticated && (
+          {isOwner && infra.is_cloud_authenticated && features.policyRefresh && (
             <AwsPermissionsGroup
               infra={infra}
               policyState={policyState}
@@ -74,7 +76,7 @@ export function SettingsSheet({
             />
           )}
 
-          {isOwner && (
+          {isOwner && features.evidencePack && (
             <SettingsGroup title="Evidence">
               <SettingsRow
                 title="Evidence pack"
@@ -88,7 +90,7 @@ export function SettingsSheet({
             </SettingsGroup>
           )}
 
-          {isOwner && !infra.exited_at && (
+          {isOwner && !infra.exited_at && features.exitExport && (
             <SettingsGroup title="Continuity">
               <SettingsRow
                 title="Exit export"

@@ -1,0 +1,63 @@
+import type { CloudProvider, ComputeKind, ComputeType } from '@/types/infrastructure';
+
+export type OnboardingVariant = 'bootstrap' | 'refresh';
+
+export interface ScriptEnvSource {
+  id: string;
+  code: string;
+  compute_type: string;
+  region?: string | null;
+  platform_account_id?: string | null;
+  platform_user?: string | null;
+  is_mock?: boolean;
+}
+
+export interface ComputeDescriptor {
+  label: string;
+  kind: ComputeKind;
+  blurb: string;
+  endpointLabel: string;
+  endpointScheme: 'http' | 'https';
+  provisionMinutes?: string;
+  sizing: 'ladder' | 'range';
+  costs: 'actual' | 'estimate';
+}
+
+export interface ProviderFeatures {
+  cloudFormation: boolean;
+  evidencePack: boolean;
+  exitExport: boolean;
+  policyRefresh: boolean;
+}
+
+export interface ProviderAdapter {
+  id: CloudProvider;
+  label: string;
+  blurb: string;
+  accountNoun: string;
+  idLabel: string;
+  idHint: string;
+  idPlaceholder: string;
+  idError: string;
+  idPattern: RegExp;
+  idMaxLength: number;
+  idInputMode: 'numeric' | 'text';
+  cloudShell: string;
+  credentialsHint: string;
+  defaultRegion: string;
+  previewByDefault: boolean;
+  features: ProviderFeatures;
+  connectedHint: string;
+  guideUrl: string;
+  revokeUrl: string;
+  mark: { fill: string; ink: string; text: string; size: number };
+  compute: Partial<Record<ComputeType, ComputeDescriptor>>;
+  defaultDatabases: { engine: string; label: string }[];
+  createExtras: (region: string) => { metadata?: Record<string, string> };
+  onboarding: {
+    script: string;
+    meta: Record<OnboardingVariant, { label: string; description: string }>;
+    bootstrapEnv: (infra: ScriptEnvSource, token: string, callbackUrl: string) => string[];
+    refreshEnv: (infra: ScriptEnvSource, apiKey: string, callbackUrl: string) => string[];
+  };
+}

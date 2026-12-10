@@ -3,6 +3,8 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/utils';
 import { RefreshCw, UserPlus, Settings } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
+import { ProviderBadge } from '@/components/provider-mark';
+import { isPreview, providerOf } from '@/lib/cloud-providers';
 
 type InfraHeaderProps = {
   infra: Infrastructure;
@@ -21,6 +23,7 @@ export function InfraHeader({ infra, canReprovision, reprovisioning, onReprovisi
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">{infra.name}</h1>
           <StatusBadge status={infra.status} />
+          <ProviderBadge provider={providerOf(infra)} preview={isPreview(infra)} />
           {infra.is_mock && (
             <span className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">Mock</span>
           )}

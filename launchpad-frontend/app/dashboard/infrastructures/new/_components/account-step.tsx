@@ -1,5 +1,5 @@
 import { Input } from '@/components/ui/input';
-import { PROVIDER_META } from '@/lib/cloud-providers';
+import { adapterFor } from '@/lib/providers';
 import type { CloudProvider } from '@/types/infrastructure';
 import { Field, fieldErrorId } from './field';
 
@@ -16,7 +16,7 @@ export function AccountStep({
   codeInvalid: boolean;
   set: (k: string, v: string | number) => void;
 }) {
-  const m = PROVIDER_META[provider];
+  const m = adapterFor(provider);
   return (
     <div className="space-y-4">
       <Field id="infra-name" label="Name" hint="For example production or staging">
@@ -28,8 +28,8 @@ export function AccountStep({
           value={code}
           onChange={(e) => set('code', e.target.value.trim())}
           placeholder={m.idPlaceholder}
-          maxLength={provider === 'aws' ? 12 : provider === 'gcp' ? 30 : 36}
-          inputMode={provider === 'aws' ? 'numeric' : 'text'}
+          maxLength={m.idMaxLength}
+          inputMode={m.idInputMode}
           autoComplete="off"
           spellCheck={false}
           className="font-mono"

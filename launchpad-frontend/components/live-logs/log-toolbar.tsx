@@ -6,6 +6,7 @@ import { Copy, Download, RefreshCw, Search } from 'lucide-react';
 import { RuntimeLogContainer } from '@/types/application';
 import { ComputeType } from '@/types/infrastructure';
 import { WINDOW_OPTIONS } from './constants';
+import { computeKind } from '@/lib/cloud-providers';
 
 interface Props {
   container: RuntimeLogContainer;
@@ -79,7 +80,7 @@ export function LogToolbar({
         ))}
       </div>
 
-      {computeType === 'eks' && (
+      {computeType && computeKind(computeType) === 'kubernetes' && (
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground/80 select-none cursor-pointer">
           <input
             type="checkbox"

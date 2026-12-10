@@ -2,7 +2,7 @@ import { ShieldAlert, Terminal, Copy, Check } from 'lucide-react';
 import { InfrastructureCreateResponse } from '@/types/infrastructure';
 import { ScriptSourceLinks } from '@/components/script-source-links';
 import { resolveOnboardingScript } from '@/lib/onboarding-scripts';
-import { PROVIDER_META, providerOf } from '@/lib/cloud-providers';
+import { adapterFor } from '@/lib/providers';
 
 export function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, bootstrapScript, copiedKey, copy }: {
   createdInfra: InfrastructureCreateResponse;
@@ -11,7 +11,7 @@ export function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, boots
   copiedKey: string | null;
   copy: (text: string, key: string) => void;
 }) {
-  const meta = PROVIDER_META[providerOf(createdInfra)];
+  const meta = adapterFor(createdInfra.cloud_provider);
   return (
     <>
       <div className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4">

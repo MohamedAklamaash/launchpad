@@ -1,5 +1,5 @@
 import { Input } from '@/components/ui/input';
-import { COMPUTE_META, type ProviderCompute } from '@/lib/cloud-providers';
+import { computeBlurb, type ProviderCompute } from '@/lib/cloud-providers';
 import { cn } from '@/lib/utils';
 import type { ComputeType } from '@/types/infrastructure';
 import { Field } from './field';
@@ -42,7 +42,7 @@ export function ComputeStep({ computeType, options, maxCpu, maxMemory, set }: Co
                 <p className="text-xs text-muted-foreground">{KIND_LABEL[o.kind]}</p>
                 <p className={cn('text-sm font-medium', selected ? 'text-brand' : 'text-foreground')}>{o.label}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {o.enabled ? COMPUTE_META[o.id].blurb : 'Not enabled on this deployment'}
+                  {o.enabled ? computeBlurb(o.id) : 'Not enabled on this deployment'}
                 </p>
               </button>
             );

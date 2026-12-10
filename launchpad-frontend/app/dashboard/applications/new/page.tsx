@@ -11,6 +11,7 @@ import { ArrowLeft, ArrowRight, Server } from 'lucide-react';
 import { applicationApi } from '@/lib/api/applications';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { Infrastructure } from '@/types/infrastructure';
+import { computeSizing } from '@/lib/cloud-providers';
 import { toast } from 'sonner';
 import { EnvironmentStep } from './_components/environment-step';
 import { GeneralStep } from './_components/general-step';
@@ -54,7 +55,7 @@ function NewApplicationPageInner() {
   const set = (k: string, v: string | number) => setForm((p) => ({ ...p, [k]: v }));
 
   const selectedInfra = infrastructures.find((i) => i.id === form.infrastructure_id);
-  const isEks = selectedInfra?.compute_type === 'eks';
+  const isEks = !!selectedInfra && computeSizing(selectedInfra.compute_type) === 'range';
 
   const checks = {
     infra: form.infrastructure_id.trim().length > 0,
@@ -89,14 +90,14 @@ function NewApplicationPageInner() {
           set('infrastructure_id', '');
         }
       })
-      .catch(() => toast.error('Could not load your AWS accounts', { id: 'app-new-infra-load' }));
+      .catch(() => toast.error('Could not load your infrastructure', { id: 'app-new-infra-load' }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount only, matching every other effect in this file; infraId is read from the initial URL and does not need to re-trigger this fetch.
   }, []);
 
   const selectInfra = (id: string) => {
     set('infrastructure_id', id);
     const infra = infrastructures.find((i) => i.id === id);
-    if (infra?.compute_type === 'eks') return;
+    if (infra && computeSizing(infra.compute_type) === 'range') return;
     const ladder = CPU_MEMORY_MAP[form.alloted_cpu];
     if (!ladder) {
       set('alloted_cpu', 0.25);
@@ -142,15 +143,15 @@ function NewApplicationPageInner() {
         {infraTotal !== null && infrastructures.length === 0 ? (
           <EmptyState
             icon={Server}
-            title={infraTotal === 0 ? 'Add an AWS account first' : 'No AWS account is ready yet'}
+            title={infraTotal === 0 ? 'Connect a cloud account first' : 'No infrastructure is ready yet'}
             description={
               infraTotal === 0
-                ? 'Applications deploy into one of your AWS accounts. Connect one, then come back to deploy.'
-                : 'Applications can deploy once an AWS account finishes setup. Check its progress on the Infrastructure page.'
+                ? 'Applications deploy into one of your cloud accounts. Connect one, then come back to deploy.'
+                : 'Applications can deploy once an infrastructure finishes setup. Check its progress on the Infrastructure page.'
             }
             action={
               infraTotal === 0 ? (
-                <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>Add AWS account</Link>
+                <Link href="/dashboard/infrastructures/new" className={buttonVariants()}>New infrastructure</Link>
               ) : (
                 <Link href="/dashboard/infrastructures" className={buttonVariants({ variant: 'outline' })}>View infrastructure</Link>
               )

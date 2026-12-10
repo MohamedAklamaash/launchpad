@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { AppCost, ComputeType, InfrastructureCosts } from '@/types/infrastructure';
 import { PolicyRefreshDialog } from '@/components/policy-refresh-dialog';
+import { computeCosts, computeLabel } from '@/lib/cloud-providers';
 
 const MONTH_OPTIONS = [1, 2, 3] as const;
 const RETRY_DELAY_MS = 2000;
@@ -30,8 +31,8 @@ function SourceBadge({ source }: { source: AppCost['source'] }) {
 }
 
 function ActivationNote({ tagActivation, computeType }: { tagActivation: InfrastructureCosts['tag_activation']; computeType: ComputeType }) {
-  if (computeType === 'eks') {
-    return <p className="text-xs text-muted-foreground">Estimated from each app&apos;s allotted CPU/memory, EKS costs cannot be read from Cost Explorer directly.</p>;
+  if (computeCosts(computeType) === 'estimate') {
+    return <p className="text-xs text-muted-foreground">Estimated from each app&apos;s allotted CPU and memory. {computeLabel(computeType)} costs can&apos;t be read per app from the provider&apos;s billing data directly.</p>;
   }
   if (tagActivation.activated === false) {
     return (

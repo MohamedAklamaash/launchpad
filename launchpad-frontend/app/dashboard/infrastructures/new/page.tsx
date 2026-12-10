@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/page-header';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { infrastructureApi, AwsRegion } from '@/lib/api/infrastructures';
-import { PROVIDER_META } from '@/lib/cloud-providers';
+import { adapterFor, DEFAULT_PROVIDER } from '@/lib/providers';
 import { useProviders } from '@/lib/use-providers';
 import { CloudProvider, ComputeType, InfrastructureCreate, InfrastructureCreateResponse } from '@/types/infrastructure';
 import { toast } from 'sonner';
@@ -19,35 +19,34 @@ import { RegionStep } from './_components/region-step';
 import { ComputeStep } from './_components/compute-step';
 import { ConnectAccountView } from './_components/connect-account-view';
 
-const DEFAULT_REGION: Record<CloudProvider, string> = { aws: 'us-east-1', gcp: 'us-central1', azure: 'eastus' };
-
 export default function NewInfrastructurePage() {
   const router = useRouter();
   const { providers } = useProviders();
   const [loading, setLoading] = useState(false);
-  const [awsRegions, setAwsRegions] = useState<AwsRegion[]>([]);
+  const [fallbackRegions, setFallbackRegions] = useState<AwsRegion[]>([]);
   const [createdInfra, setCreatedInfra] = useState<InfrastructureCreateResponse | null>(null);
   const [step, setStep] = useState(0);
 
   const [formData, setFormData] = useState({
-    cloud_provider: 'aws' as CloudProvider,
+    cloud_provider: DEFAULT_PROVIDER as CloudProvider,
     name: '',
     code: '',
     compute_type: 'ecs_fargate' as ComputeType,
-    region: DEFAULT_REGION.aws,
+    region: adapterFor(DEFAULT_PROVIDER).defaultRegion,
     max_cpu: 4,
     max_memory: 8,
   });
 
-  useEffect(() => {
-    infrastructureApi.listRegions().then(setAwsRegions).catch(() => { });
-  }, []);
-
   const provider = providers.find((p) => p.id === formData.cloud_provider) ?? providers[0];
-  const meta = PROVIDER_META[formData.cloud_provider];
+  const legacyRegions = !!provider?.regionsFromLegacyEndpoint;
+
+  useEffect(() => {
+    if (legacyRegions) infrastructureApi.listRegions().then(setFallbackRegions).catch(() => { });
+  }, [legacyRegions]);
+  const meta = adapterFor(formData.cloud_provider);
   const regions = useMemo(
-    () => (formData.cloud_provider === 'aws' && (provider?.regions.length ?? 0) === 0 ? awsRegions : provider?.regions ?? []),
-    [formData.cloud_provider, provider, awsRegions],
+    () => (legacyRegions ? fallbackRegions : provider?.regions ?? []),
+    [legacyRegions, provider, fallbackRegions],
   );
   const regionDropdown = useRegionDropdown(regions);
   const steps = wizardSteps(formData.cloud_provider);
@@ -59,7 +58,8 @@ export default function NewInfrastructurePage() {
     const caps = providers.find((p) => p.id === id);
     const firstCompute = caps?.compute.find((c) => c.enabled)?.id ?? formData.compute_type;
     const regionList = caps?.regions ?? [];
-    const region = regionList.some((r) => r.value === DEFAULT_REGION[id]) || regionList.length === 0 ? DEFAULT_REGION[id] : regionList[0].value;
+    const preferred = adapterFor(id).defaultRegion;
+    const region = regionList.length === 0 || regionList.some((r) => r.value === preferred) ? preferred : regionList[0].value;
     setFormData((p) => ({ ...p, cloud_provider: id, code: '', compute_type: firstCompute, region }));
   };
 
@@ -101,7 +101,7 @@ export default function NewInfrastructurePage() {
         region: formData.region,
         max_cpu: formData.max_cpu,
         max_memory: formData.max_memory,
-        ...(formData.cloud_provider === 'aws' ? { metadata: { aws_region: formData.region } } : {}),
+        ...meta.createExtras(formData.region),
       };
       const infra = await infrastructureApi.create(payload);
       setCreatedInfra(infra);

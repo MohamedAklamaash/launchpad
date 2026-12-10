@@ -2,6 +2,8 @@ import { Input } from '@/components/ui/input';
 import { Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Infrastructure } from '@/types/infrastructure';
+import { adapterFor } from '@/lib/providers';
+import { computeLabel, isPreview, regionOf } from '@/lib/cloud-providers';
 import { SettingsGroup } from './settings-primitives';
 
 type DetailsGroupProps = {
@@ -21,8 +23,10 @@ export function DetailsGroup({ infra, isOwner, editingName, setEditingName, infr
       <div className="divide-y divide-border rounded-lg border border-border bg-surface-1">
         {[
           { label: 'ID', value: infra.id, mono: true },
-          { label: 'Provider', value: infra.cloud_provider },
-          { label: 'Region', value: infra.metadata?.aws_region ?? 'Not set', mono: true },
+          { label: 'Provider', value: `${adapterFor(infra.cloud_provider).label}${isPreview(infra) ? ' (Preview)' : ''}` },
+          { label: adapterFor(infra.cloud_provider).idLabel, value: infra.code, mono: true },
+          { label: 'Compute', value: computeLabel(infra.compute_type) },
+          { label: 'Region', value: regionOf(infra) ?? 'Not set', mono: true },
           { label: 'Status', value: infra.status },
           { label: 'Max CPU', value: `${infra.max_cpu} vCPU` },
           { label: 'Max memory', value: `${infra.max_memory} GB` },

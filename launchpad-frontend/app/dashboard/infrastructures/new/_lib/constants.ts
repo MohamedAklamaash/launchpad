@@ -1,10 +1,10 @@
 import type { CloudProvider } from '@/types/infrastructure';
-import { PROVIDER_META } from '@/lib/cloud-providers';
+import { adapterFor } from '@/lib/providers';
 
 export const API_GATEWAY_URL = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'http://localhost:8000';
 
 export function wizardSteps(provider: CloudProvider) {
-  const m = PROVIDER_META[provider];
+  const m = adapterFor(provider);
   return [
     { title: 'Provider', blurb: 'Pick the cloud your apps will run in. Everything Launchpad builds lives in your own account there.' },
     { title: 'Account', blurb: `Name this infrastructure and enter the ${m.idLabel.toLowerCase()} of the ${m.accountNoun} it will live in.` },

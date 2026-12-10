@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { LaunchSequence } from '@/components/launch';
 import { InfrastructureCreateResponse } from '@/types/infrastructure';
-import { PROVIDER_META, providerOf } from '@/lib/cloud-providers';
+import { adapterFor } from '@/lib/providers';
 import { resolveOnboardingScript, getOnboardingMisconfiguration, buildBootstrapEnvExports } from '@/lib/onboarding-scripts';
 import {
   isCfnOnboardingEnabled,
@@ -25,8 +25,7 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
   const router = useRouter();
   const { copiedKey, copy } = useCopy();
   const connected = useConnectedPoll(createdInfra.id);
-  const provider = providerOf(createdInfra);
-  const meta = PROVIDER_META[provider];
+  const meta = adapterFor(createdInfra.cloud_provider);
 
   const bootstrapEnv = buildBootstrapEnvExports(
     createdInfra,
@@ -38,13 +37,13 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
   let bootstrapScript: ReturnType<typeof resolveOnboardingScript> | null = null;
   if (!onboardingMisconfig) {
     try {
-      bootstrapScript = resolveOnboardingScript('bootstrap', bootstrapEnv, provider);
+      bootstrapScript = resolveOnboardingScript('bootstrap', bootstrapEnv, meta.id);
     } catch {
       bootstrapScript = null;
     }
   }
 
-  const cfnUiEnabled = provider === 'aws' && isCfnOnboardingEnabled() && !createdInfra.is_mock;
+  const cfnUiEnabled = meta.features.cloudFormation && isCfnOnboardingEnabled() && !createdInfra.is_mock;
 
   const {
     siblingsLoading,
@@ -104,7 +103,7 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
           <div className="flex-1 space-y-1">
             <p className="text-sm font-medium text-foreground">{meta.accountNoun[0].toUpperCase() + meta.accountNoun.slice(1)} connected</p>
             <p className="text-xs text-muted-foreground">
-              {provider === 'aws' ? 'Provisioning has started. It takes about 5-10 minutes on Fargate and 15-20 on EKS.' : 'Provisioning has started. The infrastructure page shows live progress.'}
+              {meta.connectedHint}
             </p>
           </div>
           <Button size="sm" onClick={() => router.push(`/dashboard/infrastructures/${createdInfra.id}`)}>View infrastructure</Button>

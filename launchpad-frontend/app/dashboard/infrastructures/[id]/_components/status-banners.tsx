@@ -2,6 +2,8 @@ import { Button } from '@/components/ui/button';
 import { Terminal, CloudCog } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
+import { adapterFor } from '@/lib/providers';
+import { provisionMinutes } from '@/lib/cloud-providers';
 import { Banner, Dot } from './banner';
 
 type StatusBannersProps = {
@@ -19,7 +21,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
     <>
       {infra.is_mock && (
         <Banner>
-          This is a mock infrastructure for development. No real AWS resources exist, and the load balancer link goes nowhere.
+          This is a mock infrastructure for development. No real cloud resources exist, and the load balancer link goes nowhere.
         </Banner>
       )}
 
@@ -29,7 +31,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
             <Dot tone="brand" pulse />
             <div className="space-y-2.5">
               <p>
-                Waiting for the setup script to run in AWS account <span className="font-mono">{infra.code}</span>.
+                Waiting for the setup script to run in {adapterFor(infra.cloud_provider).accountNoun} <span className="font-mono">{infra.code}</span>.
                 Provisioning starts on its own once it finishes.
               </p>
               {isOwner && (
@@ -37,7 +39,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
                   <Button variant="outline" size="sm" onClick={onShowSetupCommand} disabled={reissuingToken}>
                     <Terminal className="size-3.5" /> {reissuingToken ? 'Preparing…' : 'Show setup command'}
                   </Button>
-                  {isCfnOnboardingEnabled() && !infra.is_mock && (
+                  {adapterFor(infra.cloud_provider).features.cloudFormation && isCfnOnboardingEnabled() && !infra.is_mock && (
                     <Button variant="outline" size="sm" onClick={onCfnVerify} disabled={verifyingCfn}>
                       <CloudCog className="size-3.5" /> {verifyingCfn ? 'Verifying…' : 'Verify connection'}
                     </Button>
@@ -61,8 +63,8 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
           <div className="flex items-start gap-3">
             <Dot tone="brand" pulse />
             <p>
-              Terraform is building your AWS infrastructure.
-              {!infra.is_mock && ` This usually takes ${infra.compute_type === 'eks' ? '15 to 20' : '5 to 10'} minutes. The provisioning logs below show live progress.`}
+              Launchpad is building your cloud infrastructure.
+              {!infra.is_mock && provisionMinutes(infra.compute_type) && ` This usually takes ${provisionMinutes(infra.compute_type)} minutes.`}{' '}The provisioning logs below show live progress.
             </p>
           </div>
         </Banner>
@@ -79,7 +81,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
         <Banner tone="warning">
           <div className="flex items-start gap-3">
             <Dot tone="warning" pulse />
-            <p>Terraform is destroying the AWS resources for this infrastructure.</p>
+            <p>Launchpad is destroying the cloud resources for this infrastructure.</p>
           </div>
         </Banner>
       )}
