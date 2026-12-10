@@ -110,11 +110,12 @@ def parse_owner_repo(remote_url: str) -> tuple[str, str]:
 
 
 def get_github_token_for_application(application) -> str | None:
-    """Mirrors the lookup `application_deployment_service.py::_trigger_build` already
-    does (`application.user.metadata['github']['token']`) — duplicated here rather than
-    imported to avoid a circular import between this module and the deploy service; the
-    slice that wires this module in is the natural place to fold both call sites onto
-    one helper."""
+    """The owner's GitHub OAuth token, opened from the sealed value auth-service stores in
+    `User.metadata['github']['token']` (shared/crypto/github_token.py). This is the only
+    reader of the token anywhere, so it is also where a legacy plaintext value, or one
+    sealed under an older key, is resealed under the primary key (lazy re-encrypt). A
+    value that cannot be opened returns None: ciphertext is never sent to GitHub as a
+    credential, and neither the stored value nor the token is ever logged."""
     try:
         user = application.user
     except Exception as e:
@@ -122,9 +123,39 @@ def get_github_token_for_application(application) -> str | None:
         return None
 
     metadata = getattr(user, "metadata", None)
-    if metadata and "github" in metadata:
-        return metadata["github"].get("token")
-    return None
+    github = metadata.get("github") if isinstance(metadata, dict) else None
+    stored = github.get("token") if isinstance(github, dict) else None
+    if not stored or not isinstance(stored, str):
+        return None
+
+    from django.conf import settings
+    from shared.crypto.github_token import GithubTokenCryptoError, open_token
+
+    keys = settings.GITHUB_TOKEN_ENCRYPTION_KEYS
+    try:
+        token, needs_reseal = open_token(stored, keys)
+    except GithubTokenCryptoError as e:
+        logger.warning(
+            "Stored GitHub token for user %s cannot be opened (%s); fetching without it",
+            getattr(user, "id", None), e,
+        )
+        return None
+    if needs_reseal:
+        _reseal_github_token(user, metadata, github, token, keys)
+    return token
+
+
+def _reseal_github_token(user, metadata, github, token, keys) -> None:
+    from shared.crypto.github_token import seal
+
+    try:
+        user.metadata = {**metadata, "github": {**github, "token": seal(token, keys)}}
+        user.save(update_fields=["metadata"])
+    except Exception as e:
+        logger.warning(
+            "Could not reseal the stored GitHub token for user %s: %s",
+            getattr(user, "id", None), type(e).__name__,
+        )
 
 
 def _auth_headers(token: str | None) -> dict[str, str]:

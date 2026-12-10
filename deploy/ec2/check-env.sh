@@ -43,6 +43,18 @@ same JWT_SECRET auth.env user.env notification.env application.env infrastructur
 same INTERNAL_API_TOKEN gateway.env auth.env user.env notification.env application.env infrastructure.env payment.env
 same PLATFORM_BASE_DOMAIN application.env infrastructure.env dns-writer.env
 same EXIT_EXPORT_REAUTH_MAX_AGE_SECONDS auth.env infrastructure.env
+same GITHUB_TOKEN_ENCRYPTION_KEYS auth.env application.env
+
+# GitHub token seal: comma list, each entry standard base64 of exactly 32 bytes. Checked
+# without printing the value.
+val "$dir/auth.env" GITHUB_TOKEN_ENCRYPTION_KEYS | python3 -c '
+import base64, binascii, sys
+raw = sys.stdin.read().strip()
+try:
+    ok = bool(raw) and all(len(base64.b64decode(k.strip(), validate=True)) == 32 for k in raw.split(","))
+except (binascii.Error, ValueError):
+    ok = False
+sys.exit(0 if ok else 1)' || bad "auth.env GITHUB_TOKEN_ENCRYPTION_KEYS must be base64 32-byte keys (comma list)"
 
 # Each service's own DB password must match the one the postgres roles are created with.
 pwmatch() { # env-file key data-key

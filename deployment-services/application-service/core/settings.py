@@ -373,6 +373,16 @@ APP_ENVS_ENCRYPTION_KEYS = _load_envs_encryption_keys(
     os.environ.get('APP_ENVS_ENCRYPTION_KEYS', ''), is_dev_mode(app_config.mode),
 )
 
+# Opens the GitHub OAuth token auth-service seals into User.metadata['github']['token']
+# (shared/crypto/github_token.py). Must hold the same keys as auth-service's
+# GITHUB_TOKEN_ENCRYPTION_KEYS: comma list of base64 32-byte keys, first encrypts, all
+# decrypt. Required outside MODE=dev, where a fixed public dev key is the fallback.
+from shared.crypto.github_token import load_keys as _load_github_token_keys
+
+GITHUB_TOKEN_ENCRYPTION_KEYS = _load_github_token_keys(
+    os.environ.get('GITHUB_TOKEN_ENCRYPTION_KEYS', ''), is_dev_mode(app_config.mode),
+)
+
 # F7 ticket 5 (aws/platform_builder.py): the platform builder's own cluster/task
 # definition/network, in the platform account (infra/platform-builder/), reached through
 # a dedicated builder-launcher IAM role the worker assumes into — never the worker's own

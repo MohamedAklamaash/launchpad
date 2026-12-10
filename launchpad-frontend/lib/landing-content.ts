@@ -221,7 +221,7 @@ export const COMPARISON = {
 export const FAQ = [
   {
     q: 'Where do my secrets live?',
-    a: 'Environment variables are encrypted with Fernet in Launchpad’s database and written into your task definitions at deploy time. Database credentials stay in your account: Secrets Manager (and Terraform state), referenced by ARN from the task definition. The GitHub token from sign-in has repo scope and is currently stored unencrypted in Launchpad’s database. That is a known gap.',
+    a: 'Environment variables are encrypted with Fernet in Launchpad’s database and written into your task definitions at deploy time. Database credentials stay in your account: Secrets Manager (and Terraform state), referenced by ARN from the task definition. The GitHub token from sign-in has repo scope and is encrypted at rest with AES-256-GCM in Launchpad’s database.',
   },
   {
     q: 'What happens if Launchpad goes down?',

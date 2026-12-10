@@ -113,3 +113,12 @@ PLATFORM_BUILD_MAX_PER_USER_PER_HOUR = int(os.environ.get('PLATFORM_BUILD_MAX_PE
 from cryptography.fernet import Fernet as _Fernet
 
 APP_ENVS_ENCRYPTION_KEYS = (_Fernet.generate_key().decode(),)
+
+# Same idea for the GitHub token seal: a fresh random key per run, never a literal.
+import base64 as _base64
+
+from shared.crypto.github_token import (
+    load_keys as _load_github_token_keys,
+)
+
+GITHUB_TOKEN_ENCRYPTION_KEYS = _load_github_token_keys(_base64.b64encode(os.urandom(32)).decode(), is_dev=False)
