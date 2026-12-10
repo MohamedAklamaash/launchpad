@@ -78,3 +78,15 @@ def test_changing_a_released_grant_without_a_bump_fails(tmp_path, monkeypatch, p
     policy.write_text(json.dumps(raw))
     assert cloud_policy_generate.run(write=True) == 0
     assert cloud_policy_generate.run(write=False) == 0
+
+
+def test_providers_are_discovered_from_their_folders():
+    assert cloud_policy_generate.discover_providers() == ("azure", "gcp")
+
+
+@pytest.mark.parametrize("provider", ["gcp", "azure"])
+def test_policy_compute_types_must_match_the_catalog(monkeypatch, provider):
+    data, _render = cloud_policy_generate._provider_modules(provider)
+    assert cloud_policy_generate._check_catalog(provider, data) == []
+    monkeypatch.setattr(data, "COMPUTE_TYPES", data.COMPUTE_TYPES[:1])
+    assert "differ from the catalog" in cloud_policy_generate._check_catalog(provider, data)[0]

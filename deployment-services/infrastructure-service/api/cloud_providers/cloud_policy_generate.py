@@ -1,12 +1,16 @@
-"""Version gate and generated regions for the GCP and Azure onboarding policies.
+"""Version gate and generated regions for the non-AWS onboarding policies.
 
     python .../cloud_providers/cloud_policy_generate.py --check   # CI gate
     python .../cloud_providers/cloud_policy_generate.py --write   # after editing a policy.json
 
-Each provider's policy.json is the single source of truth. A released version is bound to a
-hash of its effective grants; changing a grant without bumping "version" fails. Regions between
-BEGIN GENERATED / END GENERATED markers in the onboarding scripts and docs are rendered from the
-data and must not be hand-edited. Stdlib only, no Django: CI runs this without a settings module.
+Generic over providers: every folder next to this file that holds policy.json, policy_data.py
+and render.py is a provider (AWS keeps its own generator in aws/iam_policy/). The provider's
+onboarding script and compute types come from the platform catalog (shared/cloud_catalog.py),
+so a policy whose compute types drift from the catalog fails here. Each released version is
+bound to a hash of its effective grants; changing a grant without bumping "version" fails.
+Regions between BEGIN GENERATED / END GENERATED markers in the onboarding scripts, the
+onboarding docs and the frontend /security summary are rendered from the data and must not be
+hand-edited. Stdlib only, no Django: CI runs this without a settings module.
 """
 
 import argparse
@@ -17,14 +21,37 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[3]
-PROVIDERS = ("gcp", "azure")
+CATALOG_PATH = REPO_ROOT / "deployment-services" / "shared" / "cloud_catalog.py"
+FRONTEND_SUMMARY = Path("launchpad-frontend/lib/cloud-policy-summary.ts")
 
 
-def _load_policy_data(provider: str):
-    spec = importlib.util.spec_from_file_location(f"_{provider}_policy_data", HERE / provider / "policy_data.py")
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def discover_providers() -> tuple[str, ...]:
+    return tuple(sorted(d.name for d in HERE.iterdir() if (d / "render.py").is_file()))
+
+
+PROVIDERS = discover_providers()
+
+
+def _provider_modules(provider: str):
+    data = _load(f"_{provider}_policy_data", HERE / provider / "policy_data.py")
+    render = _load(f"_{provider}_render", HERE / provider / "render.py")
+    return data, render
+
+
+def _catalog():
+    return _load("_launchpad_cloud_catalog", CATALOG_PATH)
+
+
+def _helpers():
+    return _load("_launchpad_policy_render", Path(__file__).resolve().parent / "policy_render.py")
 
 
 def _source_hint(provider: str) -> str:
@@ -32,9 +59,10 @@ def _source_hint(provider: str) -> str:
 
 
 def _markers(comment: str, name: str, provider: str) -> tuple[str, str]:
+    hint = _source_hint(provider)
     if comment == "<!--":
-        return (f"<!-- BEGIN GENERATED: {name} — source: {_source_hint(provider)} -->", "<!-- END GENERATED -->")
-    return (f"# BEGIN GENERATED: {name} — source: {_source_hint(provider)}", "# END GENERATED")
+        return (f"<!-- BEGIN GENERATED: {name} — source: {hint} -->", "<!-- END GENERATED -->")
+    return (f"{comment} BEGIN GENERATED: {name} — source: {hint}", f"{comment} END GENERATED")
 
 
 class DriftError(Exception):
@@ -52,54 +80,43 @@ def _replace_region(text: str, comment: str, name: str, provider: str, body: str
     return text[: start + len(begin)] + "\n" + body.rstrip("\n") + "\n" + text[stop:]
 
 
-GCP_SCRIPT = REPO_ROOT / "app_scripts" / "create_gcp_service_account.sh"
-AZURE_SCRIPT = REPO_ROOT / "app_scripts" / "create_azure_service_principal.sh"
-
-
-def _gcp_script_region() -> str:
-    gcp = _load_policy_data("gcp")
-    raw = gcp.load()
-    lines = [
-        f"POLICY_VERSION={gcp.current_version()}",
-        f'DEPLOYER_SA_ID="{raw["service_accounts"]["deployer"]["id"]}"',
-        f'DEPLOYER_SA_NAME="{raw["service_accounts"]["deployer"]["display_name"]}"',
-        f'RUNTIME_SA_ID="{raw["service_accounts"]["runtime"]["id"]}"',
-        f'RUNTIME_SA_NAME="{raw["service_accounts"]["runtime"]["display_name"]}"',
-        f'REQUIRED_APIS="{" ".join(gcp.apis())}"',
-        f'DEPLOYER_ROLES_ON_RUNTIME_SA="{" ".join(gcp.deployer_roles_on_runtime_sa())}"',
-    ]
-    for compute_type in gcp.COMPUTE_TYPES:
-        key = compute_type.upper()
-        lines.append(f'DEPLOYER_ROLES_{key}="{" ".join(gcp.deployer_project_roles(compute_type))}"')
-        lines.append(f'RUNTIME_ROLES_{key}="{" ".join(gcp.runtime_project_roles(compute_type))}"')
-    return "\n".join(lines)
-
-
-def _azure_resource_providers(actions: list[str]) -> list[str]:
-    return sorted({action.split("/")[0] for action in actions if action.startswith("Microsoft.")} - {"Microsoft.Resources"})
-
-
-def _azure_script_region() -> str:
-    azure = _load_policy_data("azure")
-    lines = [
-        f"POLICY_VERSION={azure.current_version()}",
-        f'ROLE_NAME_PREFIX="{azure.role_name_prefix()}"',
-    ]
-    for compute_type in azure.COMPUTE_TYPES:
-        key = compute_type.upper()
-        lines.append(f'RESOURCE_PROVIDERS_{key}="{" ".join(_azure_resource_providers(azure.actions(compute_type)))}"')
-        lines.append(f"ROLE_DEFINITION_{key}=$(cat <<'JSON'")
-        lines.append(azure.document_json(compute_type))
-        lines.append("JSON")
-        lines.append(")")
-    return "\n".join(lines)
+def _compute_labels(catalog) -> dict[str, str]:
+    return {c.id: c.label for p in catalog.PROVIDERS.values() for c in p.compute}
 
 
 def targets() -> list[tuple[Path, str, str, str, callable]]:
-    return [
-        (GCP_SCRIPT, "#", "gcp-policy", "gcp", _gcp_script_region),
-        (AZURE_SCRIPT, "#", "azure-policy", "azure", _azure_script_region),
-    ]
+    catalog = _catalog()
+    helpers = _helpers()
+    labels = _compute_labels(catalog)
+    out = []
+    summaries = []
+    for provider in PROVIDERS:
+        data, render = _provider_modules(provider)
+        script = Path("app_scripts") / catalog.PROVIDERS[provider].onboarding_script
+        out.append((script, "#", f"{provider}-policy", provider,
+                    lambda d=data, r=render: r.script_region(d, helpers)))
+        out.append((render.DOC, "<!--", f"{provider}-permissions", provider,
+                    lambda d=data, r=render: r.doc_region(d, helpers, labels)))
+        summaries.append((provider, data, render))
+
+    def frontend_region() -> str:
+        return "\n\n".join(
+            f"export const {provider.upper()}_POLICY = {helpers.ts_value(render.summary(data, helpers))} as const;"
+            for provider, data, render in summaries
+        )
+
+    out.append((FRONTEND_SUMMARY, "//", "cloud-policy-summary", "{" + ",".join(PROVIDERS) + "}", frontend_region))
+    return [(REPO_ROOT / path, comment, name, provider, fn) for path, comment, name, provider, fn in out]
+
+
+def _check_catalog(provider: str, data) -> list[str]:
+    entry = _catalog().PROVIDERS.get(provider)
+    if entry is None:
+        return [f"{provider}: no such provider in shared/cloud_catalog.py"]
+    if tuple(sorted(entry.compute_ids())) != tuple(sorted(data.COMPUTE_TYPES)):
+        return [(f"{provider}: policy compute types {sorted(data.COMPUTE_TYPES)} differ from the catalog's "
+                 f"{sorted(entry.compute_ids())}; every catalog compute type needs grants")]
+    return []
 
 
 def _check_versions(provider: str, data) -> list[str]:
@@ -145,12 +162,13 @@ def _render() -> dict[Path, str]:
 
 
 def run(write: bool) -> int:
-    modules = {provider: _load_policy_data(provider) for provider in PROVIDERS}
+    modules = {provider: _provider_modules(provider)[0] for provider in PROVIDERS}
     try:
         if write:
             for provider, data in modules.items():
                 _record(provider, data)
-        errors = [e for provider, data in modules.items() for e in _check_versions(provider, data)]
+        errors = [e for provider, data in modules.items() for e in _check_catalog(provider, data)]
+        errors += [e for provider, data in modules.items() for e in _check_versions(provider, data)]
         rendered = _render()
     except DriftError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

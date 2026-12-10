@@ -1,0 +1,253 @@
+// What the GCP and Azure onboarding scripts grant Launchpad, for the /security page.
+// Generated from the policy data by cloud_policy_generate.py --write; CI fails if it drifts.
+// BEGIN GENERATED: cloud-policy-summary — source: deployment-services/infrastructure-service/api/cloud_providers/{azure,gcp}/policy.json
+export const AZURE_POLICY = {
+  "version": 1,
+  "scope": "one resource group",
+  "actions": [
+    {
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/read",
+      "why": "Read the resource group itself.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Resources/deployments/*",
+      "why": "Run the ARM deployments that create resources in this resource group.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Network/virtualNetworks/*",
+      "why": "Create the virtual network and subnets.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Network/networkSecurityGroups/*",
+      "why": "Network security groups for those subnets.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Network/publicIPAddresses/*",
+      "why": "The public IP your apps are reached on.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Network/privateDnsZones/*",
+      "why": "Private DNS so apps reach databases over private addresses.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Network/privateEndpoints/*",
+      "why": "Private endpoints for databases.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.ContainerRegistry/registries/*",
+      "why": "Private image registry for your apps.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/*",
+      "why": "The managed identity your apps run as.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.OperationalInsights/workspaces/*",
+      "why": "Log Analytics workspace for runtime logs.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Insights/diagnosticSettings/*",
+      "why": "Send resource logs to that workspace.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Insights/metrics/read",
+      "why": "Read your apps' metrics. Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Insights/metricDefinitions/read",
+      "why": "List the metrics available. Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/*",
+      "why": "Azure Database for PostgreSQL servers you add.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.DBforMySQL/flexibleServers/*",
+      "why": "Azure Database for MySQL servers you add.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Cache/redis/*",
+      "why": "Azure Cache for Redis instances you add.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.CostManagement/*/read",
+      "why": "Show this resource group's cost in the dashboard. Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.ContainerService/managedClusters/*",
+      "why": "Create the AKS cluster and deploy your apps into it.",
+      "computeTypes": [
+        "aks"
+      ]
+    },
+    {
+      "action": "Microsoft.App/managedEnvironments/*",
+      "why": "The Container Apps environment.",
+      "computeTypes": [
+        "container_apps"
+      ]
+    },
+    {
+      "action": "Microsoft.App/containerApps/*",
+      "why": "Create and update the container apps that run your apps.",
+      "computeTypes": [
+        "container_apps"
+      ]
+    }
+  ],
+  "cannot": [
+    "Cannot reach anything outside the one resource group you connect.",
+    "Cannot assign roles or change access: the role has no Microsoft.Authorization action.",
+    "Cannot read Key Vault secrets or storage account data.",
+    "Cannot make subscription-level changes.",
+    "Holds one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script."
+  ]
+} as const;
+
+export const GCP_POLICY = {
+  "version": 1,
+  "apis": [
+    {
+      "api": "artifactregistry.googleapis.com",
+      "why": "Private image registry for your apps."
+    },
+    {
+      "api": "cloudresourcemanager.googleapis.com",
+      "why": "Read project metadata and apply the role bindings below."
+    },
+    {
+      "api": "compute.googleapis.com",
+      "why": "VPC network, subnets, Cloud NAT and load balancers."
+    },
+    {
+      "api": "iam.googleapis.com",
+      "why": "The two service accounts this script creates."
+    },
+    {
+      "api": "logging.googleapis.com",
+      "why": "Runtime logs in the dashboard."
+    },
+    {
+      "api": "monitoring.googleapis.com",
+      "why": "Metrics in the dashboard."
+    },
+    {
+      "api": "redis.googleapis.com",
+      "why": "Memorystore for Redis databases."
+    },
+    {
+      "api": "servicenetworking.googleapis.com",
+      "why": "Private IP connectivity for Cloud SQL and Memorystore."
+    },
+    {
+      "api": "sqladmin.googleapis.com",
+      "why": "Cloud SQL for PostgreSQL and MySQL databases."
+    }
+  ],
+  "deployerRoles": [
+    {
+      "role": "roles/artifactregistry.admin",
+      "why": "Create the app image repository and push built images.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/cloudsql.admin",
+      "why": "Create, resize and delete the Cloud SQL databases you add.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/compute.networkAdmin",
+      "why": "Create the VPC, subnets, Cloud NAT and load balancers. Cannot change firewall rules.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/logging.viewer",
+      "why": "Read your apps' logs for the dashboard. Read only.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/monitoring.viewer",
+      "why": "Read your apps' metrics for the dashboard. Read only.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/redis.admin",
+      "why": "Create, resize and delete the Memorystore databases you add.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/servicenetworking.networksAdmin",
+      "why": "Peer the VPC with Google services so databases get private IPs.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/container.admin",
+      "why": "Create the GKE Autopilot cluster and deploy your apps into it.",
+      "computeTypes": [
+        "gke_autopilot"
+      ]
+    },
+    {
+      "role": "roles/run.admin",
+      "why": "Create and update the Cloud Run services that run your apps.",
+      "computeTypes": [
+        "cloud_run"
+      ]
+    }
+  ],
+  "runtimeRoles": [
+    {
+      "role": "roles/artifactregistry.reader",
+      "why": "Pull your app images.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/cloudsql.client",
+      "why": "Connect your apps to their Cloud SQL databases.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/logging.logWriter",
+      "why": "Write your apps' logs.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/monitoring.metricWriter",
+      "why": "Write your apps' metrics.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/container.defaultNodeServiceAccount",
+      "why": "Autopilot nodes run as launchpad-runtime.",
+      "computeTypes": [
+        "gke_autopilot"
+      ]
+    }
+  ],
+  "actAsOnlyOn": "launchpad-runtime",
+  "cannot": [
+    "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
+    "Cannot act as any service account except launchpad-runtime.",
+    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
+    "Cannot change firewall rules or touch other projects.",
+    "Holds no service account key: the script creates none."
+  ]
+} as const;
+// END GENERATED
