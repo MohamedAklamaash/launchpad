@@ -61,6 +61,44 @@ export async function revokeCurrentUserSessions(): Promise<void> {
   }
 }
 
+let refreshInFlight: Promise<string> | null = null;
+
+async function rotateTokens(): Promise<string> {
+  const refreshToken = localStorage.getItem('refresh_token');
+  if (!refreshToken) throw new Error('No refresh token');
+  try {
+    const res = await axios.post(`${API_GATEWAY}/api/auth/refresh`, { token: refreshToken });
+    const data: { access_token?: string; accessToken?: string; refresh_token?: string; refreshToken?: string } = res.data;
+    const newAccess = data.access_token || data.accessToken;
+    const newRefresh = data.refresh_token || data.refreshToken;
+    if (!newAccess || !newRefresh) throw new Error('Refresh failed');
+    localStorage.setItem('access_token', newAccess);
+    localStorage.setItem('refresh_token', newRefresh);
+    return newAccess;
+  } catch (err) {
+    const rotatedElsewhere = await tokenRotatedElsewhere(refreshToken);
+    if (rotatedElsewhere) return rotatedElsewhere;
+    throw err;
+  }
+}
+
+async function tokenRotatedElsewhere(usedRefreshToken: string): Promise<string | null> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const current = localStorage.getItem('refresh_token');
+    const access = localStorage.getItem('access_token');
+    if (current && current !== usedRefreshToken && access) return access;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return null;
+}
+
+function refreshAccessToken(): Promise<string> {
+  refreshInFlight ??= rotateTokens().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -89,19 +127,7 @@ apiClient.interceptors.response.use(
       originalRequest._retry = true;
 
       try {
-        const refreshToken = localStorage.getItem('refresh_token');
-        if (!refreshToken) {
-          throw new Error('No refresh token');
-        }
-
-        const res = await axios.post(`${API_GATEWAY}/api/auth/refresh`, { token: refreshToken });
-        const data: { access_token?: string; accessToken?: string; refresh_token?: string; refreshToken?: string } = res.data;
-        const newAccess = data.access_token || data.accessToken;
-        const newRefresh = data.refresh_token || data.refreshToken;
-        if (!newAccess || !newRefresh) throw new Error('Refresh failed');
-        localStorage.setItem('access_token', newAccess);
-        localStorage.setItem('refresh_token', newRefresh);
-
+        const newAccess = await refreshAccessToken();
         originalRequest.headers.Authorization = `Bearer ${newAccess}`;
         return apiClient(originalRequest);
       } catch (refreshError) {
