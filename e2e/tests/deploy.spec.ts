@@ -19,7 +19,7 @@ interface Deployment {
   rollback_addressable: boolean;
 }
 
-async function appOn(page: Page, providerId: string): Promise<App | undefined> {
+async function activeAppOn(page: Page, providerId: string): Promise<App | undefined> {
   const infras = await pageApi<Infra[]>(page, '/infrastructures/');
   for (const infra of infras.filter((i) => i.cloud_provider === providerId && i.status === 'ACTIVE')) {
     const apps = await pageApi<App[]>(page, `/applications/?infrastructure_id=${infra.id}`);
@@ -27,6 +27,16 @@ async function appOn(page: Page, providerId: string): Promise<App | undefined> {
     if (active) return active;
   }
   return undefined;
+}
+
+// Another journey may have a deploy in flight; give it time to settle before giving up.
+async function appOn(page: Page, providerId: string): Promise<App | undefined> {
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    const app = await activeAppOn(page, providerId);
+    if (app || Date.now() > deadline) return app;
+    await page.waitForTimeout(3_000);
+  }
 }
 
 async function waitForActive(page: Page, appId: string) {

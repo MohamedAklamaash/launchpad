@@ -77,16 +77,13 @@ for (const role of ['viewer', 'developer'] as const) {
       await expectAccessible(page, `${role} dashboard`);
     });
 
-    test('the API enforces the same deploy rule', async ({ asMember }) => {
+    test('the API refuses a deploy the role may not make', async ({ asMember, guard }) => {
+      test.skip(roleCan(role, 'deploy'), `${role} may deploy; the deploy journeys cover the allowed path`);
       const page = await asMember(role);
       await page.goto('/dashboard');
       const app = await firstApp(page);
-      const attempt = pageApi(page, `/applications/${app.id}/deploy/`, { method: 'POST' });
-      if (roleCan(role, 'deploy')) {
-        await attempt;
-      } else {
-        await expect(attempt).rejects.toThrow(/^(403|404) /);
-      }
+      guard.allow(/the server responded with a status of 403/);
+      await expect(pageApi(page, `/applications/${app.id}/deploy/`, { method: 'POST' })).rejects.toThrow(/^403 /);
     });
   });
 }
