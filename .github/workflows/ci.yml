@@ -241,6 +241,25 @@ jobs:
       - name: RabbitMQ init grants the infrastructure user its exited-events queue
         run: bash deploy/ec2/tests/rabbitmq-permissions.sh
 
+      - name: deploy.sh pulls before pinning and rolls a failed release back
+        run: bash deploy/ec2/tests/deploy-rollback.sh
+
+      - name: doctor.sh and restore.sh fail cleanly without a stack
+        working-directory: deploy/ec2
+        run: |
+          set +e
+          out="$(SITE_ADDRESS=example.invalid BACKUP_DIR="$RUNNER_TEMP/none" ./doctor.sh 2>&1)"; rc=$?
+          set -e
+          echo "$out"
+          test "$rc" = 1
+          ! grep -qE 'line [0-9]+:|unbound variable|command not found|syntax error' <<<"$out"
+          grep -q '^WARN  no containers for this compose project' <<<"$out"
+          mkdir -p "$RUNNER_TEMP/bk" && touch "$RUNNER_TEMP/key"
+          set +e
+          RESTORE_PROJECT=launchpad ./restore.sh "$RUNNER_TEMP/bk" "$RUNNER_TEMP/key"; rc=$?
+          set -e
+          test "$rc" = 2
+
       - name: Scripts are valid and executable
         run: |
           cd deploy/ec2
@@ -250,9 +269,10 @@ jobs:
             test "$mode" = "100755" || { echo "$f must be committed executable (git update-index --chmod=+x)"; exit 1; }
           done
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -x -S warning \
-            lib.sh deploy.sh backup.sh smoke.sh check-env.sh init/postgres-roles.sh init/rabbitmq-init.sh \
+            lib.sh deploy.sh backup.sh smoke.sh check-env.sh counts.sh restore.sh doctor.sh \
+            init/postgres-roles.sh init/rabbitmq-init.sh \
             init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh \
-            set-real-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh
+            set-real-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh tests/deploy-rollback.sh
 
   test-gateway:
     name: Tests (gateway-service)

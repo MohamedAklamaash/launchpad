@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Release the stack at a given image tag. Idempotent: re-running the same tag is a no-op
-# pull and a no-op migrate. Rollback is `deploy.sh <previous-tag>`.
+# pull and a no-op migrate. Manual rollback is `deploy.sh <previous-tag>`.
 #
 #   sudo /opt/launchpad/deploy.sh <release-sha>
+#
+# If the new release fails after its services were recreated (unhealthy stack, dns grants or
+# smoke), every service goes back to the previous tag and smoke runs again, so the stack is
+# never left half on each release. This relies on the migrations rule: migrations stay
+# backward-compatible, so the previous release runs on the schema the new one migrated to (an
+# older `manage.py migrate` ignores migrations it does not know). ROLLBACK_ON_FAILURE=0 leaves
+# the failed release in place for debugging.
 #
 # Layout on the host: /opt/launchpad/{docker-compose.prod.yml,Caddyfile,init/,env/,.env,
 # deploy.sh,backup.sh,smoke.sh,check-env.sh,releases/}
@@ -39,10 +46,13 @@ else
     echo "no running postgres (first install): nothing to back up"
 fi
 
-echo "== 3/7 pin tag $TAG_NEW and pull"
+echo "== 3/7 pull $TAG_NEW"
 prev="$(grep -E '^TAG=' .env | cut -d= -f2- || true)"
-sed -i "s|^TAG=.*|TAG=$TAG_NEW|" .env
-$C pull --quiet
+case "$prev" in CHANGE_ME*|latest|"$TAG_NEW") prev_ok=0 ;; *) prev_ok=1 ;; esac
+[ -n "$prev" ] || prev_ok=0
+# The shell value wins over .env for compose interpolation; .env moves only once the images
+# are here, so a failed pull leaves .env naming what actually runs.
+TAG="$TAG_NEW" $C pull --quiet
 
 if [ "${VERIFY_ATTESTATION:-0}" = 1 ]; then
     command -v gh >/dev/null || { echo "VERIFY_ATTESTATION=1 needs the gh CLI" >&2; exit 2; }
@@ -59,18 +69,42 @@ $C exec -T postgres bash /opt/launchpad/postgres-roles.sh
 $C exec -T rabbitmq sh /opt/launchpad/rabbitmq-init.sh
 $C exec -T mongo sh /opt/launchpad/mongo-user.sh
 
-echo "== 5/7 bring up the stack (migrations run as one-shots first)"
-if ! $C up -d --remove-orphans --wait --wait-timeout 300; then
-    echo "stack did not become healthy; previous tag was '${prev:-none}'. Not rolling back automatically." >&2
-    $C ps >&2
+failed_release() { # reason
+    local reason="$1"
+    echo "!! release $TAG_NEW FAILED: $reason" >&2
+    printf '%s %s\n' "$(date -u +%FT%TZ)" "$reason" > "releases/$TAG_NEW.failed"
+    if [ "${ROLLBACK_ON_FAILURE:-1}" != 1 ]; then
+        echo "!! ROLLBACK_ON_FAILURE=0: the stack is left on $TAG_NEW as it is. Roll back with: deploy.sh ${prev:-<previous sha>}" >&2
+        $C ps >&2
+        exit 1
+    fi
+    if [ "$prev_ok" != 1 ]; then
+        echo "!! no previous release to return to (previous TAG='${prev:-none}'); the stack is left as it is:" >&2
+        $C ps >&2
+        exit 1
+    fi
+    echo "!! rolling every service back to $prev" >&2
+    sed -i "s|^TAG=.*|TAG=$prev|" .env
+    if $C up -d --remove-orphans --wait --wait-timeout 300 && ./smoke.sh; then
+        echo "!! ROLLED BACK: $TAG_NEW failed ($reason); every service runs $prev again and smoke passes." >&2
+        echo "!! The pre-deploy backup is the newest *-predeploy directory under ${BACKUP_DIR:-/var/backups/launchpad}." >&2
+    else
+        echo "!! ROLLBACK TO $prev ALSO FAILED. Stack state:" >&2
+        $C ps >&2
+        echo "!! Next: check \`$C logs <service>\`; if data is damaged, restore from the newest *-predeploy backup with restore.sh (RUNBOOK §6b)." >&2
+    fi
     exit 1
-fi
+}
+
+echo "== 5/7 bring up the stack (migrations run as one-shots first)"
+sed -i "s|^TAG=.*|TAG=$TAG_NEW|" .env
+$C up -d --remove-orphans --wait --wait-timeout 300 || failed_release "stack did not become healthy"
 
 echo "== 6/7 dns_writer grants"
-$C exec -T infrastructure-service python manage.py apply_dns_writer_grants
+$C exec -T infrastructure-service python manage.py apply_dns_writer_grants || failed_release "dns_writer grants failed"
 
 echo "== 7/7 smoke tests"
-./smoke.sh
+./smoke.sh || failed_release "smoke tests failed"
 
 $C images --format json > "releases/$TAG_NEW.json"
 echo "released $TAG_NEW (previous: ${prev:-none}); digests in releases/$TAG_NEW.json"

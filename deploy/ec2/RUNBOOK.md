@@ -92,7 +92,25 @@ passwords, the platform keys, the DNS writer keys.
 
 `/opt/launchpad/backup.conf`: `BACKUP_AGE_RECIPIENT=<age public key>` and, optionally,
 `BACKUP_S3_URI=s3://<bucket with Object Lock>/launchpad` with a **write-only** credential.
-Cron (root): `0 3 * * * /opt/launchpad/backup.sh >> /var/log/launchpad-backup.log 2>&1`.
+Schedule it with the systemd timer in `systemd/` (nightly 03:00 UTC, catches up after downtime):
+
+```bash
+sudo install -m 644 /opt/launchpad/systemd/launchpad-*.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now launchpad-backup.timer launchpad-doctor.timer
+systemctl list-timers 'launchpad-*'
+```
+
+Without systemd (a container host), use root cron instead:
+`0 3 * * * /opt/launchpad/backup.sh >> /var/log/launchpad-backup.log 2>&1` and
+`7 * * * * /opt/launchpad/doctor.sh >> /var/log/launchpad-doctor.log 2>&1`.
+Each backup also records per-table counts (`COUNTS.tsv.age`) for the restore drill. Backups keep
+the 14 newest directories (nightly and pre-deploy together).
+
+`sudo /opt/launchpad/doctor.sh` prints one OK/WARN line per check: disk, memory and swap,
+stopped/unhealthy/restarting containers, container and `/var/log/launchpad-*.log` sizes,
+certificate days left, the cloudflared connector (tunnel mode), last backup age and schedule,
+and whether the last deploy failed. It exits 1 on any WARN.
 
 Easiest: `python3 gen-env.py` (in `/opt/launchpad`) generates every secret consistently and lists
 what you still have to supply. Run `./check-env.sh` until it prints `env OK`.
@@ -225,16 +243,49 @@ in `.env` and `LAUNCHPAD_TEST_HOST=1 ./deploy.sh <sha>`. Rollback to demo mode: 
 - **APPROVAL, real AWS:** create an infra from the dashboard in a throwaway account, run the
   script, confirm the callback, provisioning, an app hostname CNAME written by the DNS writer,
   and a deploy through the platform builder. Destroy everything afterwards.
-- Restore drill: decrypt last night's dumps (`age -d -i <key>`) into throwaway containers and
-  compare table counts.
+- Restore drill (monthly, and after changing a datastore version): see §6b.
 - Rollback drill: `deploy.sh <previous-sha>`, then `deploy.sh <sha>`; smoke passes both times.
 
 ## 6. Updating
 
 `deploy.sh <sha>` again. It is idempotent. Migrations must stay backward-compatible, so a
 rollback is just the previous tag; only a non-compatible migration needs the pre-deploy dump.
+An older release's `manage.py migrate` ignores migrations it does not know, so it runs cleanly on
+the newer schema.
+
+`deploy.sh` pulls the new images before it changes `.env`, so a failed pull changes nothing. If
+the release fails after its services were recreated (stack unhealthy, dns grants, or smoke), it
+puts every service back on the previous tag, re-runs smoke, prints `ROLLED BACK: <new> failed
+(<reason>)` and exits 1; `releases/<sha>.failed` records the reason. With no previous tag (first
+install) it stops and shows `docker compose ps`. `ROLLBACK_ON_FAILURE=0` leaves a failed release
+in place for debugging and prints the manual `deploy.sh <previous>` command.
 Set `VERIFY_ATTESTATION=1 GITHUB_OWNER=<owner>` (needs the `gh` CLI) to verify the build
 provenance of every image before it runs.
+
+## 6b. Restore drill
+
+`restore.sh <backup dir> <age identity file>` checks `SHA256SUMS`, decrypts the dumps into
+throwaway `lprestore-*` containers (own network and volumes, no compose, never the live project),
+compares every table and collection count with the counts recorded at backup time, and removes
+everything on exit (`KEEP=1` keeps it for inspection). Exit 0 means every count matches.
+
+Run it off the host: the private age key belongs in your password manager, and three extra
+datastores need about 2.5 GB of RAM.
+
+```bash
+scp -r root@<host>:/var/backups/launchpad/<newest> ./drill/
+./deploy/ec2/restore.sh ./drill/<newest> ~/age-key.txt   # identity file from the password manager
+```
+
+On a busy host a few rows can land between a dump and its count, so a volatile table (audit
+events, webhook state) can differ by a few rows; anything else is a failed drill.
+
+Restoring into the live stack is not scripted and needs the owner. The dumps replay onto
+**empty** servers (`pg_dumpall` and `mysqldump` do not drop existing data, so loading them over
+live data duplicates rows). It means stopping the stack, starting the datastores on fresh, empty
+volumes, loading the dumps the way `restore.sh` does, then `deploy.sh <current sha>`, which
+re-applies the per-service credentials and runs smoke. Keep the old volumes until the restored
+data has passed the count check; never `docker compose down -v` them first.
 
 ## 7. Rotating
 
