@@ -10,9 +10,6 @@ interface EmailOptions {
     cta?: Cta;
 }
 
-// Bulletproof brand shell for every transactional email. Deep-space canvas, azure launch accent,
-// one dark card, mono "Mission Control" chrome to match the dashboard. Table-based with inline
-// styles and no SVG/webfonts/JS so it renders the same in Gmail, Apple Mail and Outlook.
 export const renderEmail = (opts: EmailOptions): string => {
     const {
         preheader,
@@ -25,8 +22,6 @@ export const renderEmail = (opts: EmailOptions): string => {
     } = opts;
     const year = new Date().getFullYear();
 
-    // Padding on the <td>, not the <a>: Outlook's Word engine drops top/bottom padding on an
-    // inline anchor, which would collapse the button to text height. bgcolor guards the washout.
     const ctaHtml = cta
         ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:30px 0 0;">
              <tr><td bgcolor="#2e8fe6" style="border-radius:10px;background:#2e8fe6;padding:13px 32px;text-align:center;">

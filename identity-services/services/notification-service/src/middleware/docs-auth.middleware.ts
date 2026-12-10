@@ -5,10 +5,6 @@ import { ConnectMongoDB } from '@/db';
 
 export const docsAuth = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        // resolveCaller (not a bare jwt.verify): pins the algorithm and rejects a
-        // narrow-purpose token — currently auth-service's 5-minute password_reset
-        // token — the same way every data route in this service now does. Proving you
-        // read one inbox shouldn't also grant access to internal API docs.
         const payload = resolveCaller(req);
         const client = await ConnectMongoDB();
         const user = await client

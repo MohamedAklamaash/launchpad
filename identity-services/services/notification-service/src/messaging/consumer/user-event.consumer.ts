@@ -39,9 +39,6 @@ export const userEventsWorker = new Worker(
                     );
                 }
 
-                // encodeURIComponent both — an unencoded '+', '&', or '#' in an email
-                // address would otherwise break the query string (truncating or
-                // misparsing the otp param) or get silently mangled by an email client.
                 const authUrl = `${env.GATEWAY_SERVICE_URL}/auth/authenticate-with-otp?email=${encodeURIComponent(email)}&otp=${encodeURIComponent(otp)}`;
                 const emailHtml = getAuthEmailTemplate(authUrl, user_name);
 
@@ -119,8 +116,6 @@ export const userEventsWorker = new Worker(
             }
 
             case ORG_INVITATION_EMAIL_EVENT: {
-                // The job carries a bearer token. Log the job id only: never the payload,
-                // the token, the link, or the recipient.
                 const invitation = job.data as Partial<OrgInvitationEmailJob>;
                 const acceptUrl =
                     invitation.token && env.DASHBOARD_URL
@@ -163,7 +158,6 @@ export const userEventsWorker = new Worker(
     },
 );
 
-// Required: surface failures — previously all job failures were silently swallowed
 userEventsWorker.on('failed', (job, err) => {
     logger.error(
         {

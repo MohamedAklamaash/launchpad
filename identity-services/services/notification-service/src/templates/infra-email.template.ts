@@ -21,9 +21,6 @@ export const ALL_INFRA_EVENTS: InfraEvent[] = [
     'database_delete_failure',
 ];
 
-// infra/database names and the user's display name are all customer-supplied and land
-// directly in this HTML email — escape before interpolating, or a crafted name becomes
-// stored HTML injection into the recipient's inbox.
 const escapeHtml = (value: string): string =>
     value
         .replace(/&/g, '&amp;')
@@ -126,9 +123,6 @@ export const getInfraEmailSubject = (
     );
 };
 
-// Raw terraform / boto3 error text leaks AWS account ids, ARNs, IAM role names, state-backend
-// paths and stack traces — none of which belongs in a customer's inbox. Map the raw string to a
-// safe, actionable summary and NEVER echo the original. The full log stays behind the dashboard.
 const ERROR_SUMMARIES: { test: RegExp; message: string }[] = [
     {
         test: /access\s?entr(y|ies)|\beks\b[\s\S]*(access\s?denied|not\s?authorized|unauthorized|forbidden)|(access\s?denied|not\s?authorized|unauthorized|forbidden)[\s\S]*\beks\b/i,
@@ -232,10 +226,6 @@ const FAILURE_EVENTS = new Set<InfraEvent>([
     'database_delete_failure',
 ]);
 
-// A nuke of the last CloudFormation-onboarded infra in an account succeeds with one
-// step left for the customer: deleting the stack (the platform never deletes it — it
-// would strip its own permissions mid-delete). The URL embeds the customer-chosen stack
-// name, so only an https AWS console URL is ever rendered as a link.
 const AWS_CONSOLE_URL = /^https:\/\/([a-z0-9-]+\.)?console\.aws\.amazon\.com\/[^\s"'<>]*$/;
 
 export const safeConsoleUrl = (url?: string): string | undefined =>

@@ -3,9 +3,6 @@ import { renderEmail } from './layout';
 
 export { sanitizeDisplayName };
 
-// The organization name and the inviter's display name are customer-supplied and land
-// directly in this HTML email. renderEmail interpolates its inputs verbatim, so every
-// value is escaped here before it gets there.
 const escapeHtml = (value: string): string =>
     value
         .replace(/&/g, '&amp;')
@@ -25,10 +22,6 @@ export const getInvitationSubject = (organizationName: string): string => {
     return `You've been invited to join ${name} on Launchpad`;
 };
 
-// DASHBOARD_URL is configured with a path (".../dashboard"), so only its origin is used.
-// The token rides in the URL fragment: browsers never send a fragment to any server, so
-// it stays out of the dashboard's and the gateway's access logs and out of Referer headers.
-// Returns undefined for anything that is not a plain http(s) URL.
 export const buildInvitationAcceptUrl = (
     dashboardUrl: string,
     token: string,

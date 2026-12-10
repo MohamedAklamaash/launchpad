@@ -13,7 +13,6 @@ router.get('/readiness', async (_req: Request, res: Response) => {
     const checks: Record<string, { status: 'ok' | 'error'; detail?: string }> = {};
     let healthy = true;
 
-    // Check MongoDB
     try {
         const client = await ConnectMongoDB();
         await client?.db().admin().ping();
@@ -24,7 +23,6 @@ router.get('/readiness', async (_req: Request, res: Response) => {
         logger.warn({ err }, 'Readiness: mongodb check failed');
     }
 
-    // Check BullMQ / Redis
     const redisStatus = userEventsWorker.isRunning() ? 'ok' : 'error';
     checks.redis_worker = {
         status: redisStatus,
