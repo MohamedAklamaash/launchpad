@@ -664,7 +664,7 @@ class TerraformWorker(
                     is_mock=infra.is_mock,
                     metadata=infra.metadata,
                     dns_label=infra.dns_label,
-                    organization_id=infra.organization_id,
+                    organization_id=infra.organization_id, region=infra.region, provider_identity=infra.provider_identity,
                     correlation_id=None
                 ))
 

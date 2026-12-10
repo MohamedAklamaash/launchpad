@@ -61,6 +61,8 @@ class InfraEventProducer:
         dns_label=None,
         organization_id=None,
         correlation_id=None,
+        region=None,
+        provider_identity=None,
     ):
         cid = correlation_id or str(uuid.uuid4())
         event = {
@@ -85,6 +87,8 @@ class InfraEventProducer:
                     if k not in ("aws_access_key_id", "aws_secret_access_key", "aws_session_token")
                 },
                 "status": "active",
+                "region": region,
+                "provider_identity": provider_identity,
             },
             "occurred_at": datetime.now(timezone.utc).isoformat(),
             "metadata": {"version": 1, "correlation_id": cid},

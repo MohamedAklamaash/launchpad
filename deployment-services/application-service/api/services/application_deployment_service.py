@@ -32,6 +32,7 @@ from api.common.naming import target_group_name as _target_group_name
 from api.k8s.deployer import EKSDeployer
 from api.models import Application, Environment
 from api.repositories.infrastructure import InfrastructureRepository
+from api.runtimes.registry import select_runtime
 from api.services.deployment_build_budget import (
     BuildLimitExceeded,
     DeploymentBuildBudgetMixin,
@@ -61,6 +62,9 @@ class ApplicationDeploymentService(
         self.infra_repo = InfrastructureRepository()
     
     def deploy_application(self, application: Application):
+        runtime = select_runtime(application)
+        if runtime is not None:
+            return runtime.deploy(self, application)
         created_resources = []
         session = None
         image_tag = None
@@ -613,6 +617,9 @@ class ApplicationDeploymentService(
                     raise
 
     def rollback_application(self, application: Application, target) -> str:
+        runtime = select_runtime(application)
+        if runtime is not None:
+            return self._rollback_with_runtime(runtime, application, target)
         created_resources = []
         session = None
         environment = None
@@ -658,6 +665,22 @@ class ApplicationDeploymentService(
             rolled_back_from=target, image_digest=target.image_digest,
         )
         logger.info(f"Application {application.name} rolled back to deployment {target.id}")
+        return deployment_url
+
+    def _rollback_with_runtime(self, runtime, application: Application, target) -> str:
+        record = {
+            'image_tag': target.image_tag, 'resolved_sha': target.commit_sha, 'triggered_by': 'ROLLBACK',
+            'tag_source': target.tag_source, 'rolled_back_from': target, 'image_digest': target.image_digest,
+        }
+        try:
+            deployment_url = runtime.rollback(self, application, target)
+        except Exception as e:
+            application.status = 'FAILED'
+            application.error_message = sanitize_deploy_error(e)
+            application.save(update_fields=['status', 'error_message'])
+            self._record_deployment(application, status='FAILED', **record)
+            raise
+        self._record_deployment(application, status='SUCCEEDED', **record)
         return deployment_url
 
     def _rollback_ecs(self, session, application: Application, environment: Environment, target,

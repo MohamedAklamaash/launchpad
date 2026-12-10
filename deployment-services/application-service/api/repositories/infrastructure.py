@@ -79,6 +79,10 @@ class InfrastructureRepository:
             defaults["compute_type"] = infra_data["compute_type"]
         if "metadata" in infra_data:
             defaults["metadata"] = infra_data["metadata"]
+        if infra_data.get("region"):
+            defaults["region"] = infra_data["region"]
+        if infra_data.get("provider_identity") is not None:
+            defaults["provider_identity"] = infra_data["provider_identity"]
         if "code" in infra_data:
             defaults["code"] = infra_data["code"]
         if "is_cloud_authenticated" in infra_data:
