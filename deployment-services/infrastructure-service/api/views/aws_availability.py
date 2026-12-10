@@ -31,12 +31,19 @@ def mock_script_rejection(data) -> Response | None:
     return None
 
 
-def aws_unavailable_response(infra) -> Response | None:
+def demo_infrastructure_rejection(infra) -> Response | None:
     if getattr(infra, "is_mock", False) and not is_dev_mode(app_config.mode):
         return Response(
             {"error": DEMO_INFRASTRUCTURE_MESSAGE, "code": "demo_infrastructure"},
             status=status.HTTP_409_CONFLICT,
         )
+    return None
+
+
+def aws_unavailable_response(infra) -> Response | None:
+    refused = demo_infrastructure_rejection(infra)
+    if refused is not None:
+        return refused
     if not platform_aws_configured(PLATFORM_AWS_ENV_VARS):
         return Response(
             {"error": PLATFORM_AWS_NOT_CONFIGURED_MESSAGE, "code": "platform_aws_not_configured"},

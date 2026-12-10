@@ -29,6 +29,7 @@ class CloudProviderAdapter:
     provider_id = None
     policy_module_path = None
     provisions_environment = False
+    real_provisioning = False
     uses_platform_edge = False
 
     @property
@@ -90,6 +91,11 @@ class CloudProviderAdapter:
         return str(infra.code) == str(account_id)
 
     def refuse_provisioning(self, infra):
+        from api.views.aws_availability import demo_infrastructure_rejection
+
+        refused = demo_infrastructure_rejection(infra)
+        if refused is not None:
+            return OnboardingRejected.from_response(refused)
         if not self.available():
             return OnboardingRejected(409, {
                 "error": f"{self.label} is in Preview and is only available on demo deployments for now.",

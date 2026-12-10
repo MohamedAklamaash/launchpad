@@ -165,10 +165,12 @@ def test_azure_secret_is_sealed_with_its_own_aad_and_never_echoed_or_logged(prod
     assert SECRET not in str(producer.mock_calls)
 
 
-def test_azure_needs_a_secret_unless_the_infrastructure_is_a_demo_mock(producer):
+def test_azure_needs_a_secret_unless_the_infrastructure_is_a_demo_mock(producer, monkeypatch):
     real, token = _infra("azure", SUBSCRIPTION, compute="aks")
     assert _post(real, token, **_azure_body(secret=None)).status_code == 400
     assert _fresh(real).onboarding_token_used_at is None
+
+    monkeypatch.setattr("api.views.aws_availability.is_dev_mode", lambda _mode: True)
 
     demo, demo_token = _infra("azure", SUBSCRIPTION, compute="aks", is_mock=True)
     assert _post(demo, demo_token, **_azure_body(secret=None)).status_code == 202
