@@ -17,7 +17,6 @@ export const databaseApi = {
     return data;
   },
 
-  // Typed-name confirmation enforced server-side too — confirmName must equal the database's name.
   delete: async (infraId: string, databaseId: string, confirmName: string): Promise<ManagedDatabase> => {
     const { data } = await apiClient.delete(`/api/infrastructures/${infraId}/databases/${databaseId}`, {
       data: { confirm_name: confirmName },

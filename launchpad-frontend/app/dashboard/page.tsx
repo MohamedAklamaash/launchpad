@@ -32,7 +32,6 @@ function Stat({ label, value, unit }: { label: string; value: number | null; uni
   );
 }
 
-// An account created in the last hour is a first visit: "Welcome", not "Welcome back".
 const NEW_ACCOUNT_MS = 60 * 60 * 1000;
 
 function isNewAccount(createdAt: string | undefined, now: number): boolean {
@@ -45,7 +44,6 @@ export default function DashboardPage() {
   const [infrastructures, setInfrastructures] = useState<Infrastructure[]>([]);
   const [apps, setApps] = useState<Application[] | null>(null);
   const [loading, setLoading] = useState(true);
-  // Kept apart from "no accounts": an offline or failed load must not read as an empty org.
   const [loadFailed, setLoadFailed] = useState(false);
   const [newAccount, setNewAccount] = useState(false);
 

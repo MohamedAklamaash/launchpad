@@ -1,31 +1,6 @@
-/**
- * Minimal SSE client over `fetch`, not `EventSource`: the backend's stream endpoints
- * require a bearer token (gateway-service passes `Authorization` straight through,
- * never verifying it itself, see root CLAUDE.md), and `EventSource` has no way to send
- * a custom header. `fetch` plus manual `ReadableStream` parsing is the trade-off.
- *
- * A connection reconnects itself with backoff on a transport failure (network error,
- * non-2xx open, or the body stream ending without an `event: end` frame), carrying
- * `Last-Event-ID` so the server can resume from the watermark the last frame reported.
- * After `MAX_CONSECUTIVE_FAILURES` of those, or immediately on an open failure whose
- * status will never succeed by retrying (401/403/404/409), it gives up and calls
- * `onFallback` once. The caller is expected to fall back to its existing polling,
- * exactly as if SSE had never been tried.
- *
- * A clean `event: end` from the server (hard stream duration, or a completed build) is
- * not treated as a failure: it calls `onEnd` and stops without retrying. Whether to
- * reconnect afterwards (runtime logs, which the server always ends eventually) or stay
- * stopped (build logs, once `build_finished`) is a decision specific to each caller, not
- * something this module can know.
- */
-
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
-// Statuses a retry can never turn into a success: the caller's existing polling path
-// (which already knows how to render each of these) takes over immediately instead of
-// burning a backoff cycle first. 401 included so the next SSE attempt benefits from
-// apiClient's own token-refresh interceptor running on the fallback's first poll.
 const PERMANENT_FAILURE_STATUSES = new Set([400, 401, 403, 404, 409]);
 
 export interface SSEHttpError {
@@ -37,8 +12,6 @@ export interface SSEHttpError {
 }
 
 export interface SSEHandlers {
-  /** `id` is the frame's `id:` field, if present. Callers that want to resume across
-   * an `onEnd` reconnect should remember the most recent one and pass it back in. */
   onEvent: (data: unknown, eventType: string | null, id: string | null) => void;
   onEnd?: (reason: string | undefined) => void;
   onFallback: (lastError?: SSEHttpError) => void;
@@ -65,7 +38,7 @@ function parseFrame(raw: string): { event: string | null; id: string | null; dat
   let id: string | null = null;
   const dataLines: string[] = [];
   for (const line of raw.split('\n')) {
-    if (line === '' || line.startsWith(':')) continue; // heartbeat/comment line
+    if (line === '' || line.startsWith(':')) continue;
     if (line.startsWith('event:')) eventType = line.slice('event:'.length).trim();
     else if (line.startsWith('id:')) id = line.slice('id:'.length).trim();
     else if (line.startsWith('data:')) dataLines.push(line.slice('data:'.length).trim());
@@ -127,9 +100,6 @@ export function connectSSE(
       } catch {
         data = undefined;
       }
-      // The effect's cleanup can call close() while this await was in flight (it does
-      // not abort a response whose headers already arrived), so re-check before acting
-      // on a connection the caller has already torn down.
       if (closed) return;
       const httpError: SSEHttpError = {
         response: { status: response.status, data, headers: Object.fromEntries(response.headers.entries()) },
@@ -180,12 +150,8 @@ export function connectSSE(
 
     if (closed) return;
     if (endedCleanly) {
-      // A clean server-initiated end stops here. Reconnecting (or not) is the
-      // caller's call, made from its `onEnd` handler, not this module's.
       return;
     }
-    // The body ended without an `event: end` frame: an upstream/network drop rather
-    // than a graceful close. Same backoff-then-fallback path as an open failure.
     fail();
   }
 

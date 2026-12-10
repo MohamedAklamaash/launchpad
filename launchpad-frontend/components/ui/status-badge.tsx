@@ -37,7 +37,6 @@ const TEXT: Record<Tone, string> = {
 };
 
 export function StatusBadge({ status, className }: { status?: string | null; className?: string }) {
-  // Some list endpoints omit status; render nothing rather than a bare dot.
   if (!status) return null;
   const s = TONE[status] ?? { tone: 'muted' as Tone, label: status };
   return (

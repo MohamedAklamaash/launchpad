@@ -23,8 +23,6 @@ function AuthenticateWithOtpInner() {
   const email = searchParams.get('email');
   const otp = searchParams.get('otp');
 
-  // With orgs on, the link opens a form so the invited user can choose a password before
-  // the code is spent. With orgs off it verifies immediately, as it always has.
   const submit = (newPassword?: string) => {
     if (!email || !otp) return;
     setSubmitting(true);

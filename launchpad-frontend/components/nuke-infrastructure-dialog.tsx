@@ -17,7 +17,6 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   infraId: string;
   infraName: string;
-  /** Called once a run reaches COMPLETED — the infrastructure row is gone server-side. */
   onNuked: () => void;
 }
 
@@ -41,13 +40,9 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
       const next = await infrastructureApi.getNukeStatus(infraId);
       setStatus(next);
     } catch {
-      // A transient poll failure keeps the last known state on screen; the interval retries.
     }
   }, [infraId]);
 
-  // On open, a run may already exist for this infra — e.g. the owner navigated away
-  // mid-run, or is reopening after an earlier failure — in which case the progress
-  // view (with Retry, if it failed) is what they need, not the confirm form again.
   useEffect(() => {
     if (!open) {
       setConfirmText('');
@@ -60,15 +55,13 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
     setCheckingExisting(true);
     infrastructureApi.getNukeStatus(infraId)
       .then((existing) => { if (!cancelled) setStatus(existing); })
-      .catch(() => { /* 404: no run yet, stay on the confirm form */ })
+      .catch(() => {})
       .finally(() => { if (!cancelled) setCheckingExisting(false); });
     return () => { cancelled = true; };
   }, [open, infraId]);
 
   useEffect(() => {
     if (!open) return;
-    // No run yet means the confirm form is showing: there is nothing to poll, and a
-    // GET here would only answer 404 every few seconds until the owner types the name.
     if (status?.status === 'PENDING' || status?.status === 'RUNNING') {
       const interval = setInterval(poll, POLL_MS);
       return () => clearInterval(interval);

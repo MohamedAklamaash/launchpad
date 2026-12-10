@@ -16,8 +16,6 @@ import { toast } from 'sonner';
 export default function InfrastructuresPage() {
   const [infrastructures, setInfrastructures] = useState<Infrastructure[]>([]);
   const [loading, setLoading] = useState(true);
-  // A failed list must not fall through to "No AWS accounts yet": that tells an owner
-  // whose accounts are fine (they are offline, or the API blipped) that they have none.
   const [loadFailed, setLoadFailed] = useState(false);
   const canCreate = useOrgRole().allow('create_infrastructure', true);
 

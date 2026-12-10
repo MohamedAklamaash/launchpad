@@ -1,0 +1,58 @@
+"use client";
+
+import { Users } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { OrgSecurityContact } from "@/components/org-security-contact";
+import { ROLE_LABEL } from "@/lib/org-matrix";
+import { useOrgRole } from "@/lib/use-org-role";
+
+export function OrganizationTab({
+  orgRole,
+}: {
+  orgRole: ReturnType<typeof useOrgRole>;
+}) {
+  return (
+    <section className="space-y-3">
+      <h2 className="text-sm font-medium text-foreground">Organization</h2>
+      <div className="space-y-4 rounded-lg border border-border bg-card p-5">
+        {orgRole.org ? (
+          <>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground truncate">
+                  {orgRole.org.name}
+                </p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {orgRole.org.is_personal ? "Personal" : "Team"}{" "}
+                  organization
+                </p>
+              </div>
+              <span className="text-xs px-1.5 py-0.5 rounded-md border border-border bg-surface-1 text-muted-foreground">
+                {ROLE_LABEL[orgRole.org.role]}
+              </span>
+            </div>
+            <Link
+              href={`/dashboard/organizations/${orgRole.org.id}/members`}
+              className="inline-flex"
+            >
+              <Button variant="outline" size="sm" className="gap-1.5">
+                <Users className="size-3.5" /> Manage members and name
+              </Button>
+            </Link>
+            <OrgSecurityContact
+              orgId={orgRole.org.id}
+              myRole={orgRole.org.role}
+            />
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {orgRole.loading
+              ? "Loading organization…"
+              : "No active organization. Pick one from the switcher in the header."}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}

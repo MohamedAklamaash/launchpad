@@ -36,12 +36,10 @@ export function EnvEditor({ envs, onChange, hideTitle }: Props) {
 
   const handlePaste = (e: React.ClipboardEvent) => {
     const text = e.clipboardData.getData('text');
-    // Only bulk-parse if it looks like a .env file (has KEY=VALUE lines)
     if (!text.includes('=')) return;
     const parsed = parseEnvText(text);
     if (parsed.length < 2) return;
     e.preventDefault();
-    // Merge: keep existing rows that aren't overridden, append new ones
     const map = new Map(envs.filter(([k]) => k));
     for (const [k, v] of parsed) map.set(k, v);
     onChange(Array.from(map.entries()));

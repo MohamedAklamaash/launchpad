@@ -1,0 +1,64 @@
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import { ComputeType } from '@/types/infrastructure';
+import { COMPUTE_OPTIONS } from '../_lib/constants';
+import { Field } from './field';
+
+type ComputeStepProps = {
+  computeType: ComputeType;
+  maxCpu: number;
+  maxMemory: number;
+  enabledComputeTypes: ComputeType[];
+  set: (k: string, v: string | number) => void;
+};
+
+export function ComputeStep({ computeType, maxCpu, maxMemory, enabledComputeTypes, set }: ComputeStepProps) {
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-labelledby="compute-label" className="space-y-1.5">
+        <div className="flex items-baseline justify-between">
+          <span id="compute-label" className="text-xs font-medium text-foreground/90">Compute target</span>
+          <span className="text-xs text-muted-foreground">Can’t be changed later</span>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {COMPUTE_OPTIONS.map((o) => {
+            const available = enabledComputeTypes.includes(o.value);
+            const selected = computeType === o.value;
+            return (
+              <button
+                key={o.value}
+                type="button"
+                disabled={!available}
+                aria-pressed={selected}
+                title={available ? undefined : `${o.label} is not enabled on this deployment`}
+                onClick={() => set('compute_type', o.value)}
+                className={cn(
+                  'rounded-md border px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60',
+                  selected ? 'border-brand bg-brand-soft' : 'border-border hover:bg-muted/50',
+                  !available && 'cursor-not-allowed opacity-50 hover:bg-transparent',
+                )}
+              >
+                <p className={cn('text-sm font-medium', selected ? 'text-brand' : 'text-foreground')}>{o.label}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {available ? o.blurb : 'Not enabled on this deployment'}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="infra-cpu" label="Max CPU" hint="vCPU">
+          <Input id="infra-cpu" type="number" step="0.25" min={0.25} value={Number.isNaN(maxCpu) ? '' : maxCpu}
+            onChange={(e) => set('max_cpu', e.target.value === '' ? NaN : parseFloat(e.target.value))}
+            className="font-mono" />
+        </Field>
+        <Field id="infra-mem" label="Max memory" hint="GB">
+          <Input id="infra-mem" type="number" step="0.5" min={0.5} value={Number.isNaN(maxMemory) ? '' : maxMemory}
+            onChange={(e) => set('max_memory', e.target.value === '' ? NaN : parseFloat(e.target.value))}
+            className="font-mono" />
+        </Field>
+      </div>
+    </div>
+  );
+}

@@ -13,7 +13,6 @@ export interface ManagedDatabase {
   status: DatabaseStatus;
   host: string | null;
   port: number | null;
-  // AWS Secrets Manager ARN only — never a credential value.
   secret_arn: string | null;
   error_message: string | null;
   created_at: string;

@@ -1,77 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, Hammer, Lock } from 'lucide-react';
+import { Hammer, Lock } from 'lucide-react';
 import { applicationApi } from '@/lib/api/applications';
 import { connectSSE, SSEConnection } from '@/lib/sse';
 import { BuildLogEvent } from '@/types/application';
-
-// Mirrors app-live-logs.tsx's cadence reasoning: settings.RATE_BUDGET_BUILD_LOGS_* budgets
-// 40 calls/60s per user — 4s (15/min) leaves headroom for a second tab or a manual retry
-// without tripping 429, while still feeling live while a build is in progress.
-const LIVE_POLL_MS = 4_000;
-const MAX_BACKOFF_MS = 60_000;
-const BUFFER_CAP = 4000;
-const SCROLL_BOTTOM_THRESHOLD = 48;
-
-interface SeqEvent extends BuildLogEvent {
-  seq: number;
-  key: string;
-}
-
-interface LogError {
-  status: number | null;
-  message: string;
-}
-
-function describeError(e: unknown): LogError {
-  const err = e as { response?: { status?: number; data?: { error?: string; code?: string }; headers?: Record<string, string> } };
-  const resp = err.response;
-  const status = resp?.status ?? null;
-  const code = resp?.data?.code;
-
-  switch (status) {
-    case 403:
-      return { status, message: 'Only the infrastructure owner can view build logs.' };
-    case 404:
-      return { status, message: 'No build logs available.' };
-    case 409:
-      return {
-        status,
-        message: code === 'legacy_build'
-          ? 'This deployment used the pre-platform build path, no build logs are available.'
-          : (resp?.data?.error || 'Build logs are not available for this deployment.'),
-      };
-    case 429: {
-      const retryAfter = resp?.headers?.['retry-after'];
-      const seconds = retryAfter ? parseInt(retryAfter, 10) : NaN;
-      return {
-        status,
-        message: Number.isFinite(seconds) ? `Too many requests. Retrying in ${seconds}s.` : 'Too many requests. Retrying shortly.',
-      };
-    }
-    case 502:
-    case 503:
-      return { status, message: 'Build log service is temporarily unavailable. Try again shortly.' };
-    default:
-      return { status, message: resp?.data?.error || 'Failed to load build logs.' };
-  }
-}
-
-function formatTimestamp(ts: string): string {
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return ts;
-  return d.toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
+import { BUFFER_CAP, LIVE_POLL_MS, MAX_BACKOFF_MS, SCROLL_BOTTOM_THRESHOLD } from '@/components/build-log-parts/constants';
+import { describeError } from '@/components/build-log-parts/describe-error';
+import { BuildLogViewer } from '@/components/build-log-parts/build-log-viewer';
+import { LogError, SeqEvent } from '@/components/build-log-parts/types';
 
 interface Props {
   appId: string;
-  /** Omit to tail the in-progress build (`/build-logs/current`); pass once a Deployment
-   * row exists (deploy finished) to read its own completed build's full log. */
   deploymentId?: string;
-  /** Called once the in-progress tail 404s — the attempt finished, so the caller should
-   * stop showing this panel (deployment history will have the row with its own
-   * "Build logs" action once it refreshes). No-op in deploymentId mode. */
   onFinished?: () => void;
 }
 
@@ -82,9 +23,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
   const [loading, setLoading] = useState(true);
   const [atBottom, setAtBottom] = useState(true);
   const [newSinceScroll, setNewSinceScroll] = useState(0);
-  // SSE is tried first; see app-live-logs.tsx's identically-named state for why a
-  // repeatedly-failing stream flips this to false and hands off to the polling effect
-  // below instead of this component trying to recover on its own.
   const [sseActive, setSseActive] = useState(true);
 
   const seqRef = useRef(0);
@@ -135,10 +73,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
     } catch (e: unknown) {
       const info = describeError(e);
       if (info.status === 400 && cursorRef.current) {
-        // A cursor handed over from a falling-back SSE connection (or a stale poll
-        // cursor) that the JSON endpoint now rejects, same shape as a build id moving
-        // on underneath it. Restart from the head rather than staying wedged on a
-        // cursor that will never validate again.
         cursorRef.current = null;
       }
       if (info.status === 429) {
@@ -172,11 +106,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
     };
   }, [complete, sseActive, fetchTick]);
 
-  // SSE live tail: one long-lived connection instead of a 4s poll. `build_finished` is
-  // terminal: the build has stopped, so nothing further will ever arrive on either
-  // stream, and this stops rather than reconnecting. A hard 10-minute duration
-  // reconnects with the last frame's cursor; any other end reason falls back to
-  // polling, same reasoning as app-live-logs.tsx's runtime-logs stream.
   useEffect(() => {
     if (complete || !sseActive) return;
     let cancelled = false;
@@ -184,10 +113,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
 
     const markLoaded = () => setLoading(false);
 
-    // The JSON endpoint's pagination cursor and the SSE watermark cursor are the same
-    // signed token for build logs (both wrap build_logs_cursor's per-container forward
-    // tokens), so handing it to the poll loop resumes exactly where the stream left off
-    // instead of re-reading from the start.
     const fallBackToPolling = () => {
       if (sseLastEventIdRef.current) cursorRef.current = sseLastEventIdRef.current;
       setSseActive(false);
@@ -218,13 +143,9 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
               return;
             }
             if (reason === 'max_duration') {
-              // Expected and benign: the server always ends a stream by this point.
               open();
               return;
             }
-            // Any other reason (an upstream hiccup the server already gave up on) hands
-            // off to polling rather than hot-looping open/fail/open against the
-            // backend's per-user budget, same reasoning as app-live-logs.tsx.
             fallBackToPolling();
           },
           onFallback: () => {
@@ -266,8 +187,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
     }
   }, [events]);
 
-  // Build output is unredacted-beyond-rendering-safety platform/customer content — keep
-  // it in memory only, never persisted, and drop it as soon as the panel goes away.
   useEffect(() => () => setEvents([]), []);
 
   const isForbidden = error?.status === 403;
@@ -308,32 +227,14 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
           )}
 
           {events.length > 0 && (
-            <div className="relative">
-              <div
-                ref={scrollRef}
-                onScroll={handleScroll}
-                className="bg-surface-1 border border-border rounded-lg p-3 max-h-96 overflow-y-auto font-mono text-xs leading-relaxed"
-              >
-                {events.map((event) => (
-                  <div key={event.seq} className="whitespace-pre-wrap break-all text-foreground/90">
-                    <span className="text-muted-foreground">{formatTimestamp(event.timestamp)}</span>{' '}
-                    <span className="text-muted-foreground text-xs">[{event.container}]</span>{' '}
-                    {event.message}
-                  </div>
-                ))}
-              </div>
-
-              {!atBottom && (
-                <button
-                  type="button"
-                  onClick={jumpToLatest}
-                  className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-brand text-primary-foreground px-3 py-1.5 text-xs font-medium shadow-popover hover:opacity-90 transition-opacity"
-                >
-                  <ArrowDownToLine className="size-3" />
-                  Jump to latest{newSinceScroll > 0 ? ` (${newSinceScroll})` : ''}
-                </button>
-              )}
-            </div>
+            <BuildLogViewer
+              scrollRef={scrollRef}
+              onScroll={handleScroll}
+              events={events}
+              atBottom={atBottom}
+              newSinceScroll={newSinceScroll}
+              onJumpToLatest={jumpToLatest}
+            />
           )}
         </>
       )}

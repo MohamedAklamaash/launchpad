@@ -16,7 +16,6 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   infraId: string;
-  /** Denied actions from a 422 policy_refresh_required response, if this was triggered by one. */
   deniedActions?: string[];
 }
 
@@ -30,8 +29,6 @@ export function PolicyRefreshDialog({ open, onOpenChange, infraId, deniedActions
   const handleGenerateKey = async () => {
     setIssuing(true);
     try {
-      // Read-only fetch before the key issue: issuing revokes any prior key, so a
-      // failure here must not burn one.
       const infra = await infrastructureApi.get(infraId);
       const { api_key } = await infrastructureApi.issueScriptApiKey();
       setPlatformPrincipal(infra);

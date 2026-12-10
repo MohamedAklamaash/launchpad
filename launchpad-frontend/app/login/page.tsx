@@ -5,8 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Github, ArrowLeft } from 'lucide-react';
+import { Github } from 'lucide-react';
 import { LogoMark } from '@/components/logo-mark';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useAuthStore } from '@/lib/store/auth';
@@ -16,6 +15,9 @@ import { postLoginPath, rememberNext, safeNextPath } from '@/lib/post-login';
 import { credentialsErrorMessage, loginErrorMessage } from '@/lib/login-error';
 import { ACCEPT_PATH } from '@/lib/invite-token';
 import { toast } from 'sonner';
+import { BackToLogin } from './_components/back-to-login';
+import { Field } from './_components/field';
+import { StepShell } from './_components/step-shell';
 
 type CredsStep = 'login' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
 
@@ -27,8 +29,6 @@ function LoginPageInner() {
 
   const prefillEmail = searchParams.get('email') || '';
   const nextParam = ORGS_ENABLED ? safeNextPath(searchParams.get('next')) : null;
-  // The accept page sends a signed-out invitee here with next=/invitations/accept; the
-  // token itself waits in sessionStorage and is redeemed right after sign-in.
   const invitationWaiting = nextParam === ACCEPT_PATH;
   const afterLogin = () => (ORGS_ENABLED ? postLoginPath(nextParam) : '/dashboard');
 
@@ -283,35 +283,6 @@ function LoginPageInner() {
         Your apps run in your own AWS account.
       </footer>
     </div>
-  );
-}
-
-function StepShell({ title, description, children }: { title: string; description?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section>
-      <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
-      {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
-      <div className="mt-6">{children}</div>
-    </section>
-  );
-}
-
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
-  );
-}
-
-function BackToLogin({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick}
-      className="inline-flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
-      <ArrowLeft className="size-3.5" /> Back to sign in
-    </button>
   );
 }
 

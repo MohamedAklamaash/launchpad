@@ -8,7 +8,6 @@ export interface Organization {
   is_personal: boolean;
 }
 
-// A viewer's list has no account_id or email; managers get both.
 export interface OrgMember {
   id: string;
   account_id?: string;

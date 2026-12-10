@@ -1,6 +1,3 @@
-// Copy for the public pages. Every claim here must match the code (PR #195 carries the
-// claim-to-evidence table). Mark a feature `beta` only when it ships with a known limit.
-
 export const REPO_URL = 'https://github.com/MohamedAklamaash/launchpad';
 const BLOB = `${REPO_URL}/blob/main`;
 
@@ -25,7 +22,6 @@ export type Feature = {
 
 const CALLBACK_URL = `${process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'https://<launchpad-host>'}/api/infrastructures/onboarding/callback`;
 
-// Same variables, in the same order, as buildBootstrapEnvExports in lib/onboarding-scripts.ts.
 export const ONBOARDING_COMMAND = [
   'export LAUNCHPAD_INFRA_ID=<infra-id>',
   `export LAUNCHPAD_CALLBACK_URL=${CALLBACK_URL}`,
@@ -128,7 +124,6 @@ const OWNER_ADMIN_DEV = ['Owner', 'Admin', 'Developer'] as const;
 const OWNER_ADMIN = ['Owner', 'Admin'] as const;
 const OWNER = ['Owner'] as const;
 
-// Mirrors deployment-services/shared/authz/org_matrix.py.
 export const ROLE_ROWS: readonly RoleRow[] = [
   { capability: 'See infrastructures, apps and deploys', roles: ALL },
   { capability: 'Deploy and roll back', roles: OWNER_ADMIN_DEV },

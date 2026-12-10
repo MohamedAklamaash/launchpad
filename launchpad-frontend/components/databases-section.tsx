@@ -15,7 +15,6 @@ import { databaseApi } from '@/lib/api/databases';
 import { DatabaseCreate, DatabaseEngine, ManagedDatabase } from '@/types/database';
 import { PolicyRefreshDialog } from '@/components/policy-refresh-dialog';
 
-// Mirrors infrastructure-service's core/settings.py allowlists — keep in sync.
 const ENGINE_OPTIONS: { value: DatabaseEngine; label: string }[] = [
   { value: 'postgres', label: 'PostgreSQL' },
   { value: 'mysql', label: 'MySQL' },
@@ -70,16 +69,11 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
       const data = await databaseApi.list(infraId);
       setDatabases(data);
     } catch {
-      // Silent — the section stays showing whatever it last had rather than flashing an error
-      // banner on every poll tick.
     } finally {
       setLoading(false);
     }
   };
 
-  // Assigned in an effect, not during render: React treats a ref write during render as a
-  // bug (the component can miss the update), and newer eslint-plugin-react-hooks errors on
-  // it. The poll below only reads .current every 5s, so updating it after paint is fine.
   const hasInFlight = useRef(false);
   useEffect(() => {
     hasInFlight.current = databases.some((d) => IN_FLIGHT.includes(d.status));

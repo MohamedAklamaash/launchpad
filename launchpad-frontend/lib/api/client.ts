@@ -12,7 +12,6 @@ export const apiClient: AxiosInstance = axios.create({
   },
 });
 
-// Add token to requests
 apiClient.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
     const token = localStorage.getItem('access_token');
@@ -23,9 +22,6 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-// A blob-response request (evidence pack, exit export) gets its error body back as a
-// Blob too, so the usual `err.response?.data?.code` read is undefined — read the blob's
-// text and parse it to recover the server's actual error code.
 async function extractErrorCode(error: unknown): Promise<string | undefined> {
   const data = (error as { response?: { data?: unknown } })?.response?.data;
   if (data instanceof Blob) {
@@ -41,8 +37,6 @@ async function extractErrorCode(error: unknown): Promise<string | undefined> {
 
 const REAUTH_REQUIRED_CODE = 'reauth_required';
 
-// With orgs on, a forced login returns the user to the page they were on (a plain path,
-// see post-login.ts). With orgs off it stays the bare /login it has always been.
 function loginRedirectUrl(reason?: 'reauth'): string {
   if (!ORGS_ENABLED) return '/login';
   const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -53,16 +47,6 @@ function loginRedirectUrl(reason?: 'reauth'): string {
   return reason && url !== '/login' ? `${url}&reason=${reason}` : url;
 }
 
-// Best-effort: revoke every refresh token for the current user before forcing a re-login.
-// A stale-auth_time 401 means whatever refresh token is sitting in this browser (or one
-// stolen from it) can no longer silently mint a fresh session for a sensitive action —
-// closing that door here, not just locally clearing storage, is the point of revoking
-// server-side rather than merely discarding the local copy.
-//
-// /api/auth/revoke only ever revokes the caller's own sessions — it derives the userId
-// from a verified credential, never from a request body — so this call authenticates
-// with whatever of the access/refresh token pair is still in local storage rather than
-// naming a target user.
 export async function revokeCurrentUserSessions(): Promise<void> {
   try {
     const accessToken = localStorage.getItem('access_token');
@@ -74,22 +58,15 @@ export async function revokeCurrentUserSessions(): Promise<void> {
       accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : undefined,
     );
   } catch {
-    // Never block the redirect on this — an unreachable auth-service must not trap the
-    // user on the current page instead of sending them to re-login.
   }
 }
 
-// Handle token refresh on 401
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
 
     if (error.response?.status === 401 && (await extractErrorCode(error)) === REAUTH_REQUIRED_CODE) {
-      // A silent refresh only proves the caller still holds a valid refresh token, not
-      // that they recently authenticated — the whole point of this code. Force a real
-      // re-login instead of transparently minting a fresh access token and retrying, the
-      // way an ordinary expired-token 401 does below.
       await revokeCurrentUserSessions();
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');

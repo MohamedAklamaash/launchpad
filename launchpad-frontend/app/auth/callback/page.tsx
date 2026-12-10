@@ -15,9 +15,6 @@ function AuthCallbackInner() {
   const handledRef = useRef(false);
 
   useEffect(() => {
-    // The tokens live only in the URL fragment, which this effect clears after its first
-    // read. React StrictMode re-invokes effects once in dev, and that second run would
-    // see an already-cleared fragment and misreport "missing tokens" — guard against it.
     if (handledRef.current) return;
     handledRef.current = true;
 
@@ -29,13 +26,9 @@ function AuthCallbackInner() {
         return;
       }
 
-      // Tokens arrive in the URL fragment, not the query string, so they're never sent
-      // to any server or logged in a Referer header. useSearchParams only sees the query
-      // string, so the fragment is read directly off window.location.
       const hashParams = new URLSearchParams(window.location.hash.slice(1));
       const accessToken = hashParams.get('access_token');
       const refreshToken = hashParams.get('refresh_token');
-      // Scrub the tokens out of the visible URL/history now that they've been read.
       window.history.replaceState(null, '', window.location.pathname);
 
       if (accessToken && refreshToken) {

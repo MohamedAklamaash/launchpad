@@ -1,7 +1,5 @@
 import type { OrgRole } from '@/types/organization';
 
-// Mirror of MATRIX in deployment-services/shared/authz/org_matrix.py. The backend enforces
-// it; this only decides what the UI shows. Keep the two in step.
 export type Capability =
   | 'create_infrastructure'
   | 'delete_infrastructure'
