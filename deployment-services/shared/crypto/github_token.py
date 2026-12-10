@@ -61,17 +61,17 @@ def is_sealed(value) -> bool:
     return isinstance(value, str) and value.startswith("enc:")
 
 
-def seal(plaintext: str, keys, nonce: bytes | None = None) -> str:
+def seal(plaintext: str, keys, nonce: bytes | None = None, aad: bytes = _AAD) -> str:
     if not keys:
         raise GithubTokenCryptoError("no GitHub token encryption key configured")
     primary = keys[0]
     nonce = nonce if nonce is not None else os.urandom(_NONCE_BYTES)
-    blob = nonce + AESGCM(primary.key).encrypt(nonce, plaintext.encode("utf-8"), _AAD)
+    blob = nonce + AESGCM(primary.key).encrypt(nonce, plaintext.encode("utf-8"), aad)
     payload = base64.urlsafe_b64encode(blob).rstrip(b"=").decode("ascii")
     return f"{SEALED_PREFIX}{primary.id}:{payload}"
 
 
-def open_token(value: str, keys) -> tuple[str, bool]:
+def open_token(value: str, keys, aad: bytes = _AAD) -> tuple[str, bool]:
     if not is_sealed(value):
         return value, True
     if not value.startswith(SEALED_PREFIX):
@@ -90,7 +90,7 @@ def open_token(value: str, keys) -> tuple[str, bool]:
     if len(blob) < _NONCE_BYTES + _TAG_BYTES:
         raise GithubTokenCryptoError("malformed sealed GitHub token")
     try:
-        plaintext = AESGCM(match.key).decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], _AAD)
+        plaintext = AESGCM(match.key).decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], aad)
     except InvalidTag:
         raise GithubTokenCryptoError("sealed GitHub token failed authentication") from None
     return plaintext.decode("utf-8"), match is not keys[0]
