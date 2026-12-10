@@ -49,6 +49,7 @@ class Infrastructure(models.Model):
     metadata = models.JSONField(null=True, blank=True)
     region = models.CharField(max_length=32, null=True, blank=True)
     provider_identity = models.JSONField(null=True, blank=True)
+    provider_credential = models.TextField(null=True, blank=True, editable=False)
     dns_label = models.CharField(max_length=16, unique=True, null=True, blank=True, editable=False)
     invited_users = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
@@ -86,8 +87,8 @@ class Infrastructure(models.Model):
         return hashlib.sha256(plaintext.encode()).hexdigest()
 
     @staticmethod
-    def parse_reported_policy_version(raw) -> int | None:
-        from api.cloud_providers.aws import iam_policy
+    def parse_reported_policy_version(raw, cloud_provider="aws") -> int | None:
+        from api.services.provider_policy import current_policy_version
 
         try:
             value = int(str(raw).strip())
@@ -95,7 +96,8 @@ class Infrastructure(models.Model):
             return None
         if value < 1:
             return None
-        return min(value, iam_policy.version())
+        ceiling = current_policy_version(cloud_provider)
+        return min(value, ceiling) if ceiling is not None else None
 
     def policy_refresh_required(self) -> bool:
         from api.services.provider_policy import required_policy_version

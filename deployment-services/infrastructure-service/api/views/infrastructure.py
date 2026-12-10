@@ -375,7 +375,9 @@ def infrastructure_onboarding_callback(request: HttpRequest):
         return _unknown_infra_or_account_response()
 
     if infra.cloud_provider != CloudProvider.AWS:
-        return Response({'error': 'Not an AWS infrastructure'},
+        return _preview_provider_onboarding(request, infra)
+    if str(request.data.get('provider') or CloudProvider.AWS).lower() != CloudProvider.AWS:
+        return Response({'error': 'provider does not match this infrastructure'},
                         status=status.HTTP_400_BAD_REQUEST)
 
     refused = mock_script_rejection(request.data) or aws_unavailable_response(infra)
@@ -403,6 +405,60 @@ def infrastructure_onboarding_callback(request: HttpRequest):
     except OnboardingFinishFailed:
         return Response({'error': 'Internal error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    status_code = status.HTTP_200_OK if result['status'] == 'already_queued' else status.HTTP_202_ACCEPTED
+    return Response(result, status=status_code)
+
+
+def _preview_provider_onboarding(request, infra):
+    from api.models.infrastructure import Infrastructure as InfraModel
+    from api.services.onboarding import OnboardingFinishFailed
+    from api.services.provider_availability import provider_available
+    from api.services.provider_onboarding import (
+        ProviderBindingMismatch,
+        ProviderIdentityError,
+        claim_provider_onboarding,
+        provider_label,
+        seal_provider_credential,
+        validate_identity,
+    )
+
+    claimed_provider = str(request.data.get('provider') or '').lower()
+    if not claimed_provider:
+        return Response({'error': 'Not an AWS infrastructure'}, status=status.HTTP_400_BAD_REQUEST)
+    if claimed_provider != infra.cloud_provider:
+        return Response({'error': 'provider does not match this infrastructure'},
+                        status=status.HTTP_400_BAD_REQUEST)
+    refused = mock_script_rejection(request.data)
+    if refused is not None:
+        return refused
+    if not provider_available(infra.cloud_provider):
+        return Response(
+            {'error': f'{provider_label(infra.cloud_provider)} is in Preview and is only available on demo '
+                      'deployments for now.', 'code': 'provider_preview_unavailable'},
+            status=status.HTTP_409_CONFLICT,
+        )
+    try:
+        identity, secret = validate_identity(
+            infra.cloud_provider, infra.code, request.data.get('identity'), request.data.get('credentials'),
+            is_mock=infra.is_mock,
+        )
+    except ProviderBindingMismatch:
+        return _unknown_infra_or_account_response()
+    except ProviderIdentityError as e:
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    sealed = seal_provider_credential(secret) if secret else None
+    if not claim_provider_onboarding(infra, identity, sealed):
+        return Response({'error': 'Onboarding token already used'}, status=status.HTTP_403_FORBIDDEN)
+    infra.refresh_from_db()
+
+    reported_version = InfraModel.parse_reported_policy_version(
+        request.data.get('policy_version'), infra.cloud_provider,
+    )
+    try:
+        result = infrastructure_service.finish_onboarding(infra, policy_version=reported_version)
+    except OnboardingFinishFailed:
+        return Response({'error': 'Internal error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     status_code = status.HTTP_200_OK if result['status'] == 'already_queued' else status.HTTP_202_ACCEPTED
     return Response(result, status=status_code)
 
