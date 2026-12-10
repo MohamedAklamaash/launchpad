@@ -195,7 +195,10 @@ IDENTITY = {
     "POST /api/auth/reset-password": r("public", why="authenticated by the scoped reset token in the body"),
     "POST /api/auth/update-password": r(
         "self", ts("controllers/invited-user.controller.update-password.test.ts", "a password_reset token cannot be used")),
-    "POST /api/auth/refresh": r("gap", why="refresh-token exchange; no route-level test"),
+    "POST /api/auth/refresh": r(
+        "token", ts("service/invited-users/refresh-token-lifecycle.test.ts",
+                    "rotation: the old refresh token is single-use"),
+        ts("service/invited-users/refresh-token-lifecycle.test.ts", "refresh after org removal")),
     "POST /api/auth/revoke": r(
         "self", ts("controllers/invited-user.controller.revoke.test.ts", "a caller can revoke their own sessions")),
     "POST /api/auth/switch-org": r(
@@ -349,3 +352,80 @@ def test_entry_is_justified(label, entry):
             assert re.search(rf"^def {re.escape(name)}\(", text, re.MULTILINE), f"{label}: {file} has no test {name}"
         else:
             assert name in text, f"{label}: {file} does not contain {name!r}"
+
+
+TENANT_ISOLATION = {
+    "infrastructure-service": f"{INFRA_TESTS}/test_tenant_isolation_all_routes.py",
+    "application-service": f"{APP_TESTS}/test_tenant_isolation_all_routes.py",
+}
+ALL_ROLES = {"owner", "admin", "developer", "viewer"}
+
+
+def _module(file):
+    return ast.parse((ROOT / file).read_text())
+
+
+def _roles_definition(file, tree):
+    """Source of the ROLES list a test module uses, following one `from x import ROLES`."""
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "ROLES" for t in node.targets):
+            return ast.unparse(node.value)
+        if isinstance(node, ast.ImportFrom) and any(a.name == "ROLES" for a in node.names) and node.module:
+            service_root = Path(file).parents[2]
+            source = ROOT / service_root / (node.module.replace(".", "/") + ".py")
+            if source.is_file():
+                return _roles_definition(str(source.relative_to(ROOT)), ast.parse(source.read_text()))
+    return None
+
+
+def _runs_for_every_role(file, name):
+    """True when test `name` in `file` is parametrized over all four org roles."""
+    tree = _module(file)
+    roles = _roles_definition(file, tree)
+    func = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name), None)
+    if func is None:
+        return False
+    for dec in func.decorator_list:
+        if not (isinstance(dec, ast.Call) and ast.unparse(dec.func).endswith("parametrize") and len(dec.args) >= 2):
+            continue
+        if not (isinstance(dec.args[0], ast.Constant) and dec.args[0].value == "role"):
+            continue
+        values = dec.args[1]
+        if isinstance(values, ast.Name) and values.id == "ROLES" and roles and "OrgRole" in roles:
+            return True
+        if isinstance(values, ast.List) and {getattr(e, "value", None) for e in values.elts} >= ALL_ROLES:
+            return True
+    return False
+
+
+@pytest.mark.parametrize("label,entry", [e for e in _entries() if e[1]["kind"] == "authz" and not e[0].startswith("gateway ")],
+                         ids=[e[0] for e in _entries() if e[1]["kind"] == "authz" and not e[0].startswith("gateway ")])
+def test_every_authz_route_is_tested_for_every_role(label, entry):
+    py_refs = [ref.partition("::") for ref in entry["refs"] if ref.partition("::")[0].endswith(".py")]
+    assert any(_runs_for_every_role(file, name) for file, _, name in py_refs), (
+        f"{label}: no referenced test is parametrized over all four org roles")
+
+
+def _route_names(service):
+    names = {}
+    _, api = (ROOT / p for p in SERVICE_URLCONFS[service])
+    core = ROOT / SERVICE_URLCONFS[service][0]
+    mount = next(route for route, is_include in _path_calls(ast.parse(core.read_text())) if is_include)
+    for node in ast.walk(ast.parse(api.read_text())):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "path" and node.args:
+            name = next((k.value.value for k in node.keywords if k.arg == "name"), None)
+            if name:
+                names[name] = mount + node.args[0].value
+    return names
+
+
+@pytest.mark.parametrize("service", sorted(TENANT_ISOLATION))
+def test_no_authz_route_is_exempt_from_the_tenant_isolation_walk(service):
+    tree = _module(TENANT_ISOLATION[service])
+    exempt = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                  and any(getattr(t, "id", None) == "NOT_TENANT_SCOPED" for t in n.targets))
+    names = _route_names(service)
+    unknown = sorted(set(exempt) - set(names))
+    assert not unknown, f"{service}: NOT_TENANT_SCOPED names no such route: {unknown}"
+    leaked = sorted(f"{n} ({names[n]})" for n in exempt if DJANGO[service][names[n]]["kind"] == "authz")
+    assert not leaked, f"{service}: authz routes exempted from the tenant-isolation walk: {leaked}"

@@ -74,7 +74,10 @@ def get_infra_with_capability(user, infra_id, capability: Capability) -> Infrast
     infra = Infrastructure.objects.filter(id=infra_id).first()
     if infra is None:
         raise LookupError("Infrastructure not found")
-    require_org_capability(user, infra, capability)
+    try:
+        require_org_capability(user, infra, capability)
+    except LookupError:
+        raise LookupError("Infrastructure not found") from None
     return infra
 
 
