@@ -57,7 +57,7 @@ labels. Numbers that change in place (costs, counts, durations) get `tabular`.
 ## Colour
 
 Defined in OKLCH. Every text pairing below is checked against WCAG AA (4.5:1 for body
-text) in both themes; the numbers are recorded in the PR that set them (#TBD, tokens PR).
+text) in both themes; the numbers are recorded in the PR that set them (#272).
 
 | Token | Light | Dark | Meaning |
 |---|---|---|---|
@@ -123,16 +123,19 @@ The building blocks, in `launchpad-frontend/components`:
 | `layout/sidebar`, `layout/header` | app shell: 240px sidebar (org switcher, nav with an accent rail on the active item), 48px header (mobile menu, theme, account) |
 | `layout/page-header` | every dashboard page: `title`, `description`, `meta` (badges), `actions` |
 | `ui/button` | `default` is ink. `outline` for secondary, `ghost` for toolbars, `destructive` (soft red) for delete. One `default` per view |
-| `ui/status-badge` | the only way to show a lifecycle status. Dot plus label; in-progress states pulse |
+| `ui/status-badge` | the only way to show a lifecycle status. Dot plus label; in-progress states pulse. `statusTone(status)` and `TONE_DOT` expose the same tone map for other signals |
+| `StatusRail` (`ui/data-table`) | 2px status-tone rail on the leading edge of a row or card (lists, overview cards, detail sections). Always paired with a `StatusBadge` in the same row |
+| `FilterToggle` (`ui/data-table`) | segmented filter: `role=group` + `aria-pressed` buttons, optional registry icon and count |
 | `provider-mark`, `infra-meta` | provider mark, provider / compute / region line, Preview chip. Registry-driven |
 | `ui/card`, `.panel`, `.panel-inset` | surfaces. Prefer a bordered list over a grid of cards |
-| `ui/data-table` | lists of infrastructures and applications: sortable, searchable |
+| `ui/data-table` | lists of infrastructures and applications: sortable, searchable; `HEAD_ROW`, `ROW`, `CELL` class constants |
 | `ui/empty-state` | every empty list: what it is, why it is empty, one action. Dotted backdrop (`.dot-grid`) |
 | `ui/skeleton` | loading, at final size. No spinners for page loads |
 | `.data` | mono key/value data: ids, regions, ARNs, SHAs |
 
 Status timelines (`ui/status-timeline`, from #263) and breadcrumbs (`ui/breadcrumbs`) take
-these tokens as-is.
+these tokens as-is. Wizards put a live summary rail beside the steps at `lg+`
+(`infrastructures/new/_components/wizard-summary.tsx`), built only from registry fields.
 
 ## Multi-cloud information design
 
@@ -165,6 +168,14 @@ Don't:
 - Add a second UI library, icon set or animation library. Icons are Lucide.
 - Load anything from a third-party origin at runtime (fonts, scripts, images) outside
   what the CSP in `deploy/ec2/Caddyfile` already allows.
+
+## Verifying a UI PR
+
+The review harness used for the redesign (a zero-dependency fixture gateway with AWS, Google
+Cloud and Azure infrastructures, plus a Playwright + axe runner that injects the production
+CSP) is not in the repo; it lives on the test host under `~/lp-redo/shots`. Any equivalent is
+fine as long as it covers the checklist below. Keep accessible names and `data-testid`
+attributes stable: the Playwright regression suite locates by role and test id.
 
 ## Review checklist for a UI PR
 
