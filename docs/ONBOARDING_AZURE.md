@@ -12,7 +12,9 @@ databases and images live in your subscription and are billed to it.
 
 The script:
 
-1. Creates the resource group if it does not exist.
+1. Creates the resource group if it does not exist. By default it is named
+   `launchpad-<last part of your infrastructure id>`; set `LAUNCHPAD_RESOURCE_GROUP` to use an
+   existing group instead.
 2. Registers the Azure resource providers Launchpad needs.
 3. Creates a custom role, `Launchpad Deployer <resource group> <subscription prefix>`, that can
    only be assigned on that resource group.
@@ -39,8 +41,7 @@ The command looks like this (the dashboard fills in the values):
 
 ```bash
 export LAUNCHPAD_INFRA_ID=<infrastructure id>
-export LAUNCHPAD_EXPECTED_SUBSCRIPTION_ID=<your subscription id>
-export LAUNCHPAD_RESOURCE_GROUP=launchpad
+export LAUNCHPAD_AZURE_SUBSCRIPTION_ID=<your subscription id>
 export LAUNCHPAD_REGION=eastus
 export LAUNCHPAD_COMPUTE_TYPE=container_apps     # or aks
 export LAUNCHPAD_CALLBACK_URL=https://<launchpad>/api/infrastructures/onboarding/callback

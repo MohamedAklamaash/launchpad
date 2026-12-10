@@ -36,7 +36,7 @@ The command looks like this (the dashboard fills in the values):
 
 ```bash
 export LAUNCHPAD_INFRA_ID=<infrastructure id>
-export LAUNCHPAD_EXPECTED_PROJECT_ID=<your project id>
+export LAUNCHPAD_GCP_PROJECT_ID=<your project id>
 export LAUNCHPAD_COMPUTE_TYPE=cloud_run          # or gke_autopilot
 export LAUNCHPAD_CALLBACK_URL=https://<launchpad>/api/infrastructures/onboarding/callback
 export LAUNCHPAD_ONBOARDING_TOKEN=<one-time token>
