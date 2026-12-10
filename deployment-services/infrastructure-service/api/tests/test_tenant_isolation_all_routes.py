@@ -33,6 +33,7 @@ NOT_TENANT_SCOPED = {
     "custom-domain-disable-for-application": "internal S2S, X-INTERNAL-TOKEN only",
     "infrastructure-exit-status": "internal S2S, X-INTERNAL-TOKEN only",
     "infrastructure-cluster-access": "internal S2S, X-INTERNAL-TOKEN only (application-service K8s targets)",
+    "infrastructure-runtime-operation": "internal S2S, X-INTERNAL-TOKEN only (application-service serverless runtimes)",
     "health": "health probe",
     "liveness": "health probe",
     "readiness": "health probe",

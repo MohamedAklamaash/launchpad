@@ -1,0 +1,21 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:cloud-platform",
+      "body": {
+        "scaling": {
+          "manualInstanceCount": 0,
+          "scalingMode": "MANUAL"
+        }
+      },
+      "method": "PATCH",
+      "query": {
+        "updateMask": "scaling"
+      },
+      "url": "https://run.googleapis.com/v2/projects/acme-prod-123/locations/us-central1/services/shop-api"
+    }
+  ],
+  "result": {
+    "state": "SLEEPING"
+  }
+}

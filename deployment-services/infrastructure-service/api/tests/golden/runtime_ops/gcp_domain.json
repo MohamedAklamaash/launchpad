@@ -1,0 +1,30 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:cloud-platform",
+      "body": {
+        "apiVersion": "domains.cloudrun.com/v1",
+        "kind": "DomainMapping",
+        "metadata": {
+          "name": "shop.example.com",
+          "namespace": "acme-prod-123"
+        },
+        "spec": {
+          "routeName": "shop-api"
+        }
+      },
+      "method": "POST",
+      "query": null,
+      "url": "https://us-central1-run.googleapis.com/apis/domains.cloudrun.com/v1/namespaces/acme-prod-123/domainmappings"
+    }
+  ],
+  "result": {
+    "records": [
+      {
+        "name": "shop",
+        "type": "CNAME",
+        "value": "ghs.googlehosted.com."
+      }
+    ]
+  }
+}

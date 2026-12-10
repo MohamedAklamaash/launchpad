@@ -1,0 +1,32 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:cloud-platform",
+      "body": {
+        "traffic": [
+          {
+            "percent": 100,
+            "revision": "shop-api-00002-abc",
+            "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION"
+          }
+        ]
+      },
+      "method": "PATCH",
+      "query": {
+        "updateMask": "traffic"
+      },
+      "url": "https://run.googleapis.com/v2/projects/acme-prod-123/locations/us-central1/services/shop-api"
+    },
+    {
+      "authorization": "Bearer token:cloud-platform",
+      "body": null,
+      "method": "GET",
+      "query": null,
+      "url": "https://run.googleapis.com/v2/projects/acme-prod-123/locations/us-central1/operations/op-1"
+    }
+  ],
+  "result": {
+    "revision": "shop-api-00002-abc",
+    "url": "https://shop-api-x7k2p9q4ma-uc.a.run.app"
+  }
+}

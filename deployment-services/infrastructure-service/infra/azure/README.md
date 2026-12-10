@@ -55,6 +55,21 @@ infrastructures take the simulation path. Differences from AWS, on purpose:
 - no nuke parity (F10 defers it); Cloud SQL keeps `deletion_protection = true`, so destroying
   an infrastructure that still has a Cloud SQL database fails until that is lifted.
 
+## Serverless runtime: Container Apps operations
+
+application-service runs Container Apps deploy, rollback, stop/start, logs, metrics and custom-domain binding through
+the internal `runtime-operation` broker. The broker renders `api/cloud_providers/azure/runtime_operations.json`, pinned
+by `api/tests/golden/runtime_ops/azure_*.json`.
+
+Beyond `Microsoft.App/containerApps/*` (v1), a real run needs grants v1 lacks:
+- AcrPull for the workloads identity, already listed above;
+- *Log Analytics Reader* on the environment's workspace for the `api.loganalytics.io` log query;
+- `Microsoft.KeyVault` secret read for the identity when apps reference database secrets.
+
+Unverified until a real run:
+- the accepted cpu/memory pairs;
+- binding a custom domain with `bindingType: Disabled` before a managed certificate exists.
+
 ## What real validation needs
 
 1. An Azure subscription and a run of the onboarding script (it creates the resource group,

@@ -1,0 +1,351 @@
+{
+  "_doc": [
+    "Azure Container Apps (Microsoft.App 2024-03-01) operations the broker may run; the templates are the allowlist. Rendered by api/cloud_providers/runtime_operations.py.",
+    "Mock-verified only (no subscription). Tokens: 'arm' = https://management.azure.com/.default, 'loganalytics' = https://api.loganalytics.io/.default, both minted for the Launchpad service principal.",
+    "Context from AzureAdapter.runtime_context: subscription, resource_group, region, environment_id (the managed environment), registry, identity_id (the workloads identity), app_id, arm_base, loganalytics_base.",
+    "Image pull uses the workloads identity, which needs AcrPull on the registry (a listed v1 grant gap). U: customDomains binding without a certificate (bindingType Disabled) before a managed certificate is issued.",
+    "U: Container Apps accepts only fixed cpu/memory pairs (0.25/0.5Gi, 0.5/1Gi, 1/2Gi, 2/4Gi); application-service must send a valid pair.",
+    "Secrets: the env value is the whole credential JSON the database module stores (engine, host, port, username, password). Composing a connection URL from it is a runtime follow-up."
+  ],
+  "$context": {
+    "app_id": "/subscriptions/{subscription}/resourceGroups/{resource_group}/providers/Microsoft.App/containerApps/{service}"
+  },
+  "deploy": {
+    "params": [
+      "service",
+      "image",
+      "port",
+      "cpu",
+      "memory_mib",
+      "max_instances",
+      "env",
+      "secret_env"
+    ],
+    "steps": [
+      {
+        "method": "PUT",
+        "url": "{arm_base}{app_id}",
+        "audience": "arm",
+        "query": {
+          "api-version": "2024-03-01"
+        },
+        "body": {
+          "location": "{region}",
+          "tags": {
+            "managed-by": "launchpad"
+          },
+          "identity": {
+            "type": "UserAssigned",
+            "userAssignedIdentities": {
+              "{identity_id}": {}
+            }
+          },
+          "properties": {
+            "managedEnvironmentId": "{environment_id}",
+            "configuration": {
+              "activeRevisionsMode": "Multiple",
+              "ingress": {
+                "external": true,
+                "targetPort": "{port}",
+                "transport": "auto",
+                "allowInsecure": false
+              },
+              "registries": [
+                {
+                  "server": "{registry}",
+                  "identity": "{identity_id}"
+                }
+              ],
+              "secrets": {
+                "$each": "secret_env",
+                "as": {
+                  "name": "{key}",
+                  "keyVaultUrl": "{value}",
+                  "identity": "{identity_id}"
+                }
+              }
+            },
+            "template": {
+              "containers": [
+                {
+                  "name": "{service}",
+                  "image": "{image}",
+                  "resources": {
+                    "cpu": "{cpu:number}",
+                    "memory": "{memory_gib}Gi"
+                  },
+                  "env": {
+                    "$concat": [
+                      {
+                        "$each": "env",
+                        "as": {
+                          "name": "{key}",
+                          "value": "{value}"
+                        }
+                      },
+                      {
+                        "$each": "secret_env",
+                        "as": {
+                          "name": "{key}",
+                          "secretRef": "{key}"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "scale": {
+                "minReplicas": 0,
+                "maxReplicas": "{max_instances}"
+              }
+            }
+          }
+        },
+        "ok": [
+          200,
+          201
+        ]
+      },
+      {
+        "method": "GET",
+        "url": "{arm_base}{app_id}",
+        "audience": "arm",
+        "query": {
+          "api-version": "2024-03-01"
+        },
+        "poll": {
+          "path": "body.properties.provisioningState",
+          "done": [
+            "Succeeded"
+          ],
+          "fail": [
+            "Failed",
+            "Canceled"
+          ],
+          "interval_seconds": 5,
+          "timeout_seconds": 900
+        },
+        "normalize": {
+          "url": {
+            "path": "body.properties.configuration.ingress.fqdn",
+            "format": "https://{}"
+          },
+          "revision": "body.properties.latestRevisionName",
+          "service_ref": "body.id"
+        }
+      }
+    ]
+  },
+  "rollback": {
+    "params": [
+      "service",
+      "revision"
+    ],
+    "steps": [
+      {
+        "method": "PATCH",
+        "url": "{arm_base}{app_id}",
+        "audience": "arm",
+        "query": {
+          "api-version": "2024-03-01"
+        },
+        "body": {
+          "properties": {
+            "configuration": {
+              "ingress": {
+                "traffic": [
+                  {
+                    "revisionName": "{revision}",
+                    "weight": 100
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "ok": [
+          200,
+          202
+        ]
+      },
+      {
+        "method": "GET",
+        "url": "{arm_base}{app_id}",
+        "audience": "arm",
+        "query": {
+          "api-version": "2024-03-01"
+        },
+        "poll": {
+          "path": "body.properties.provisioningState",
+          "done": [
+            "Succeeded"
+          ],
+          "fail": [
+            "Failed",
+            "Canceled"
+          ],
+          "interval_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "normalize": {
+          "url": {
+            "path": "body.properties.configuration.ingress.fqdn",
+            "format": "https://{}"
+          },
+          "revision": "body.properties.configuration.ingress.traffic.0.revisionName"
+        }
+      }
+    ]
+  },
+  "sleep": {
+    "params": [
+      "service"
+    ],
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{arm_base}{app_id}/stop",
+        "audience": "arm",
+        "query": {
+          "api-version": "2024-03-01"
+        },
+        "ok": [
+          200,
+          202
+        ],
+        "normalize": {
+          "state": {
+            "const": "SLEEPING"
+          }
+        }
+      }
+    ]
+  },
+  "wake": {
+    "params": [
+      "service"
+    ],
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{arm_base}{app_id}/start",
+        "audience": "arm",
+        "query": {
+          "api-version": "2024-03-01"
+        },
+        "ok": [
+          200,
+          202
+        ],
+        "normalize": {
+          "state": {
+            "const": "RUNNING"
+          }
+        }
+      }
+    ]
+  },
+  "logs": {
+    "params": [
+      "service",
+      "lines"
+    ],
+    "steps": [
+      {
+        "method": "GET",
+        "url": "{arm_base}{environment_id}",
+        "audience": "arm",
+        "query": {
+          "api-version": "2024-03-01"
+        },
+        "normalize": {
+          "_workspace": "body.properties.appLogsConfiguration.logAnalyticsConfiguration.customerId"
+        }
+      },
+      {
+        "method": "POST",
+        "url": "{loganalytics_base}/v1/workspaces/{_workspace}/query",
+        "audience": "loganalytics",
+        "body": {
+          "query": "ContainerAppConsoleLogs_CL | where ContainerAppName_s == '{service}' | project TimeGenerated, Log_s | top {lines} by TimeGenerated desc"
+        },
+        "normalize": {
+          "entries": {
+            "path": "body.tables.0.rows",
+            "fields": {
+              "timestamp": "0",
+              "message": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "metrics": {
+    "params": [
+      "service",
+      "since",
+      "until"
+    ],
+    "steps": [
+      {
+        "method": "GET",
+        "url": "{arm_base}{app_id}/providers/Microsoft.Insights/metrics",
+        "audience": "arm",
+        "query": {
+          "api-version": "2023-10-01",
+          "metricnames": "Requests",
+          "aggregation": "Total",
+          "interval": "PT5M",
+          "timespan": "{since}/{until}"
+        },
+        "normalize": {
+          "points": {
+            "path": "body.value.0.timeseries.0.data",
+            "fields": {
+              "timestamp": "timeStamp",
+              "value": "total"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "domain": {
+    "params": [
+      "service",
+      "domain"
+    ],
+    "steps": [
+      {
+        "method": "PATCH",
+        "url": "{arm_base}{app_id}",
+        "audience": "arm",
+        "query": {
+          "api-version": "2024-03-01"
+        },
+        "body": {
+          "properties": {
+            "configuration": {
+              "ingress": {
+                "customDomains": [
+                  {
+                    "name": "{domain}",
+                    "bindingType": "Disabled"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "ok": [
+          200,
+          202
+        ],
+        "normalize": {
+          "verification_id": "body.properties.customDomainVerificationId"
+        }
+      }
+    ]
+  }
+}

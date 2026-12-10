@@ -1,0 +1,102 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:arm",
+      "body": {
+        "identity": {
+          "type": "UserAssigned",
+          "userAssignedIdentities": {
+            "/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.ManagedIdentity/userAssignedIdentities/lp-b02f4af344f8-workloads": {}
+          }
+        },
+        "location": "westeurope",
+        "properties": {
+          "configuration": {
+            "activeRevisionsMode": "Multiple",
+            "ingress": {
+              "allowInsecure": false,
+              "external": true,
+              "targetPort": 8080,
+              "transport": "auto"
+            },
+            "registries": [
+              {
+                "identity": "/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.ManagedIdentity/userAssignedIdentities/lp-b02f4af344f8-workloads",
+                "server": "lpb02f4af344f8.azurecr.io"
+              }
+            ],
+            "secrets": [
+              {
+                "identity": "/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.ManagedIdentity/userAssignedIdentities/lp-b02f4af344f8-workloads",
+                "keyVaultUrl": "https://lp-b02f4af344f8-kv.vault.azure.net/secrets/lp-db-credentials",
+                "name": "DATABASE_URL"
+              }
+            ]
+          },
+          "managedEnvironmentId": "/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.App/managedEnvironments/lp-b02f4af344f8-env",
+          "template": {
+            "containers": [
+              {
+                "env": [
+                  {
+                    "name": "NODE_ENV",
+                    "value": "production"
+                  },
+                  {
+                    "name": "GREETING",
+                    "value": "hello"
+                  },
+                  {
+                    "name": "DATABASE_URL",
+                    "secretRef": "DATABASE_URL"
+                  }
+                ],
+                "image": "lpb02f4af344f8.azurecr.io/shop-api:3f9a2c1",
+                "name": "shop-api",
+                "resources": {
+                  "cpu": 0.5,
+                  "memory": "1Gi"
+                }
+              }
+            ],
+            "scale": {
+              "maxReplicas": 3,
+              "minReplicas": 0
+            }
+          }
+        },
+        "tags": {
+          "managed-by": "launchpad"
+        }
+      },
+      "method": "PUT",
+      "query": {
+        "api-version": "2024-03-01"
+      },
+      "url": "https://management.azure.com/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.App/containerApps/shop-api"
+    },
+    {
+      "authorization": "Bearer token:arm",
+      "body": null,
+      "method": "GET",
+      "query": {
+        "api-version": "2024-03-01"
+      },
+      "url": "https://management.azure.com/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.App/containerApps/shop-api"
+    },
+    {
+      "authorization": "Bearer token:arm",
+      "body": null,
+      "method": "GET",
+      "query": {
+        "api-version": "2024-03-01"
+      },
+      "url": "https://management.azure.com/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.App/containerApps/shop-api"
+    }
+  ],
+  "result": {
+    "revision": "shop-api--rev3",
+    "service_ref": "/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.App/containerApps/shop-api",
+    "url": "https://shop-api.happyhill-1a2b3c4d.westeurope.azurecontainerapps.io"
+  }
+}

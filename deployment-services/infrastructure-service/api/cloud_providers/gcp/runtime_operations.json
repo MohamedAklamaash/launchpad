@@ -1,0 +1,321 @@
+{
+  "_doc": [
+    "Cloud Run (Admin API v2) operations the broker may run; the templates are the allowlist. Rendered by api/cloud_providers/runtime_operations.py.",
+    "Mock-verified only: GCP onboarding stores no credential yet, so execution refuses; rendering is pinned by golden tests.",
+    "Context from GcpAdapter.runtime_context: project, region, runtime_sa, network, subnetwork, run_base, logging_base, monitoring_base.",
+    "U (unverified against a live project): sleep/wake via scaling.scalingMode MANUAL with manualInstanceCount 0; domain mappings are a Cloud Run preview feature (F10).",
+    "Secrets: secret_env values are Secret Manager secret names (projects/<p>/secrets/<s>, what cloud_sql/memorystore output as secret_ref); the value is the whole credential JSON. Composing a connection URL from it is a runtime follow-up."
+  ],
+  "deploy": {
+    "params": [
+      "service",
+      "image",
+      "port",
+      "cpu",
+      "memory_mib",
+      "max_instances",
+      "env",
+      "secret_env"
+    ],
+    "steps": [
+      {
+        "method": "PATCH",
+        "url": "{run_base}/v2/projects/{project}/locations/{region}/services/{service}",
+        "audience": "cloud-platform",
+        "query": {
+          "allowMissing": "true"
+        },
+        "body": {
+          "labels": {
+            "managed-by": "launchpad"
+          },
+          "ingress": "INGRESS_TRAFFIC_ALL",
+          "template": {
+            "serviceAccount": "{runtime_sa}",
+            "scaling": {
+              "minInstanceCount": 0,
+              "maxInstanceCount": "{max_instances}"
+            },
+            "vpcAccess": {
+              "networkInterfaces": [
+                {
+                  "network": "{network}",
+                  "subnetwork": "{subnetwork}"
+                }
+              ],
+              "egress": "PRIVATE_RANGES_ONLY"
+            },
+            "containers": [
+              {
+                "image": "{image}",
+                "ports": [
+                  {
+                    "containerPort": "{port}"
+                  }
+                ],
+                "resources": {
+                  "limits": {
+                    "cpu": "{cpu}",
+                    "memory": "{memory_mib}Mi"
+                  }
+                },
+                "env": {
+                  "$concat": [
+                    {
+                      "$each": "env",
+                      "as": {
+                        "name": "{key}",
+                        "value": "{value}"
+                      }
+                    },
+                    {
+                      "$each": "secret_env",
+                      "as": {
+                        "name": "{key}",
+                        "valueSource": {
+                          "secretKeyRef": {
+                            "secret": "{value}",
+                            "version": "latest"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "normalize": {
+          "_operation": "body.name"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "{run_base}/v2/{_operation}",
+        "audience": "cloud-platform",
+        "poll": {
+          "path": "body.done",
+          "done": [
+            true
+          ],
+          "interval_seconds": 5,
+          "timeout_seconds": 900
+        },
+        "normalize": {
+          "url": "body.response.uri",
+          "revision": "body.response.latestReadyRevision",
+          "service_ref": "body.response.name"
+        }
+      },
+      {
+        "method": "POST",
+        "url": "{run_base}/v2/projects/{project}/locations/{region}/services/{service}:setIamPolicy",
+        "audience": "cloud-platform",
+        "body": {
+          "policy": {
+            "bindings": [
+              {
+                "role": "roles/run.invoker",
+                "members": [
+                  "allUsers"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "rollback": {
+    "params": [
+      "service",
+      "revision"
+    ],
+    "steps": [
+      {
+        "method": "PATCH",
+        "url": "{run_base}/v2/projects/{project}/locations/{region}/services/{service}",
+        "audience": "cloud-platform",
+        "query": {
+          "updateMask": "traffic"
+        },
+        "body": {
+          "traffic": [
+            {
+              "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+              "revision": "{revision}",
+              "percent": 100
+            }
+          ]
+        },
+        "normalize": {
+          "_operation": "body.name"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "{run_base}/v2/{_operation}",
+        "audience": "cloud-platform",
+        "poll": {
+          "path": "body.done",
+          "done": [
+            true
+          ],
+          "interval_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "normalize": {
+          "url": "body.response.uri",
+          "revision": "body.response.traffic.0.revision"
+        }
+      }
+    ]
+  },
+  "sleep": {
+    "params": [
+      "service"
+    ],
+    "steps": [
+      {
+        "method": "PATCH",
+        "url": "{run_base}/v2/projects/{project}/locations/{region}/services/{service}",
+        "audience": "cloud-platform",
+        "query": {
+          "updateMask": "scaling"
+        },
+        "body": {
+          "scaling": {
+            "scalingMode": "MANUAL",
+            "manualInstanceCount": 0
+          }
+        },
+        "normalize": {
+          "state": {
+            "const": "SLEEPING"
+          }
+        }
+      }
+    ]
+  },
+  "wake": {
+    "params": [
+      "service"
+    ],
+    "steps": [
+      {
+        "method": "PATCH",
+        "url": "{run_base}/v2/projects/{project}/locations/{region}/services/{service}",
+        "audience": "cloud-platform",
+        "query": {
+          "updateMask": "scaling"
+        },
+        "body": {
+          "scaling": {
+            "scalingMode": "AUTOMATIC",
+            "minInstanceCount": 0
+          }
+        },
+        "normalize": {
+          "state": {
+            "const": "RUNNING"
+          }
+        }
+      }
+    ]
+  },
+  "logs": {
+    "params": [
+      "service",
+      "lines"
+    ],
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{logging_base}/v2/entries:list",
+        "audience": "cloud-platform",
+        "body": {
+          "resourceNames": [
+            "projects/{project}"
+          ],
+          "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"{service}\"",
+          "orderBy": "timestamp desc",
+          "pageSize": "{lines}"
+        },
+        "normalize": {
+          "entries": {
+            "path": "body.entries",
+            "fields": {
+              "timestamp": "timestamp",
+              "message": "textPayload"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "metrics": {
+    "params": [
+      "service",
+      "since",
+      "until"
+    ],
+    "steps": [
+      {
+        "method": "GET",
+        "url": "{monitoring_base}/v3/projects/{project}/timeSeries",
+        "audience": "cloud-platform",
+        "query": {
+          "filter": "metric.type=\"run.googleapis.com/request_count\" AND resource.labels.service_name=\"{service}\"",
+          "interval.startTime": "{since}",
+          "interval.endTime": "{until}",
+          "aggregation.alignmentPeriod": "300s",
+          "aggregation.perSeriesAligner": "ALIGN_SUM"
+        },
+        "normalize": {
+          "points": {
+            "path": "body.timeSeries.0.points",
+            "fields": {
+              "timestamp": "interval.endTime",
+              "value": "value.int64Value"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "domain": {
+    "params": [
+      "service",
+      "domain"
+    ],
+    "steps": [
+      {
+        "method": "POST",
+        "url": "https://{region}-run.googleapis.com/apis/domains.cloudrun.com/v1/namespaces/{project}/domainmappings",
+        "audience": "cloud-platform",
+        "body": {
+          "apiVersion": "domains.cloudrun.com/v1",
+          "kind": "DomainMapping",
+          "metadata": {
+            "name": "{domain}",
+            "namespace": "{project}"
+          },
+          "spec": {
+            "routeName": "{service}"
+          }
+        },
+        "normalize": {
+          "records": {
+            "path": "body.status.resourceRecords",
+            "fields": {
+              "type": "type",
+              "name": "name",
+              "value": "rrdata"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

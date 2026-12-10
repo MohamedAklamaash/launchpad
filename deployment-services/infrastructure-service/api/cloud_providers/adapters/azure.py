@@ -138,6 +138,48 @@ class AzureAdapter(IdentityCallbackAdapter):
         except StateBackendError as e:
             raise ProvisioningUnavailable(str(e)) from None
 
+    def runtime_context(self, infra, environment) -> dict:
+        from api.cloud_providers.azure.cluster_access import (
+            ClusterAccessError,
+            parse_resource_id,
+        )
+        from api.cloud_providers.terraform_layout import resource_name
+        from api.services import provisioning_messages as msg
+
+        subscription, resource_group = self.normalize_code(infra.code), self.terraform_scope(infra)
+        try:
+            parse_resource_id(environment.cluster_arn, "Microsoft.App/managedEnvironments",
+                              subscription_id=subscription, resource_group=resource_group)
+        except ClusterAccessError as e:
+            raise ProvisioningUnavailable(str(e)) from None
+        registry = str(environment.ecr_repository_url or "")
+        if not re.fullmatch(r"[a-z0-9]{5,50}\.azurecr\.io", registry):
+            raise ProvisioningUnavailable(msg.NO_REGISTRY)
+        return {
+            "subscription": subscription,
+            "resource_group": resource_group,
+            "region": infra.region,
+            "environment_id": environment.cluster_arn,
+            "registry": registry,
+            "identity_id": (
+                f"/subscriptions/{subscription}/resourceGroups/{resource_group}/providers/"
+                f"Microsoft.ManagedIdentity/userAssignedIdentities/{resource_name(infra.id)}-workloads"
+            ),
+            "arm_base": "https://management.azure.com",
+            "loganalytics_base": "https://api.loganalytics.io",
+        }
+
+    def runtime_token(self, infra, audience) -> str:
+        from api.cloud_providers.azure.cluster_access import (
+            ClusterAccessError,
+            token_for_audience,
+        )
+
+        try:
+            return token_for_audience(self.provisioning_credentials(infra), audience)
+        except ClusterAccessError as e:
+            raise ProvisioningUnavailable(str(e)) from None
+
     def cluster_access(self, infra, environment) -> dict:
         from api.cloud_providers.azure.cluster_access import (
             ClusterAccessError,

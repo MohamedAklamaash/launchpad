@@ -1,0 +1,106 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:cloud-platform",
+      "body": {
+        "ingress": "INGRESS_TRAFFIC_ALL",
+        "labels": {
+          "managed-by": "launchpad"
+        },
+        "template": {
+          "containers": [
+            {
+              "env": [
+                {
+                  "name": "NODE_ENV",
+                  "value": "production"
+                },
+                {
+                  "name": "GREETING",
+                  "value": "hello"
+                },
+                {
+                  "name": "DATABASE_URL",
+                  "valueSource": {
+                    "secretKeyRef": {
+                      "secret": "projects/acme-prod-123/secrets/lp-db-credentials",
+                      "version": "latest"
+                    }
+                  }
+                }
+              ],
+              "image": "us-central1-docker.pkg.dev/acme-prod-123/lp-b02f4af344f8/shop-api:3f9a2c1",
+              "ports": [
+                {
+                  "containerPort": 8080
+                }
+              ],
+              "resources": {
+                "limits": {
+                  "cpu": "0.5",
+                  "memory": "1024Mi"
+                }
+              }
+            }
+          ],
+          "scaling": {
+            "maxInstanceCount": 3,
+            "minInstanceCount": 0
+          },
+          "serviceAccount": "launchpad-runtime@acme-prod-123.iam.gserviceaccount.com",
+          "vpcAccess": {
+            "egress": "PRIVATE_RANGES_ONLY",
+            "networkInterfaces": [
+              {
+                "network": "projects/acme-prod-123/global/networks/lp-b02f4af344f8-vpc",
+                "subnetwork": "projects/acme-prod-123/regions/us-central1/subnetworks/lp-b02f4af344f8-workloads"
+              }
+            ]
+          }
+        }
+      },
+      "method": "PATCH",
+      "query": {
+        "allowMissing": "true"
+      },
+      "url": "https://run.googleapis.com/v2/projects/acme-prod-123/locations/us-central1/services/shop-api"
+    },
+    {
+      "authorization": "Bearer token:cloud-platform",
+      "body": null,
+      "method": "GET",
+      "query": null,
+      "url": "https://run.googleapis.com/v2/projects/acme-prod-123/locations/us-central1/operations/op-1"
+    },
+    {
+      "authorization": "Bearer token:cloud-platform",
+      "body": null,
+      "method": "GET",
+      "query": null,
+      "url": "https://run.googleapis.com/v2/projects/acme-prod-123/locations/us-central1/operations/op-1"
+    },
+    {
+      "authorization": "Bearer token:cloud-platform",
+      "body": {
+        "policy": {
+          "bindings": [
+            {
+              "members": [
+                "allUsers"
+              ],
+              "role": "roles/run.invoker"
+            }
+          ]
+        }
+      },
+      "method": "POST",
+      "query": null,
+      "url": "https://run.googleapis.com/v2/projects/acme-prod-123/locations/us-central1/services/shop-api:setIamPolicy"
+    }
+  ],
+  "result": {
+    "revision": "projects/acme-prod-123/locations/us-central1/services/shop-api/revisions/shop-api-00003-xyz",
+    "service_ref": "projects/acme-prod-123/locations/us-central1/services/shop-api",
+    "url": "https://shop-api-x7k2p9q4ma-uc.a.run.app"
+  }
+}

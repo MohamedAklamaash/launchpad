@@ -74,3 +74,47 @@ def infrastructure_cluster_access(request):
         return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
     return Response({key: access[key] for key in ("endpoint", "ca_data", "token", "expires_at")},
                     status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
+
+
+class RuntimeOperationSerializer(serializers.Serializer):
+    infrastructure_id = serializers.UUIDField()
+    operation = serializers.RegexField(r"^[a-z_]{1,32}$")
+    params = serializers.DictField(required=False, default=dict)
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@csrf_exempt
+def infrastructure_runtime_operation(request):
+    """Runs one allowlisted serverless-container operation (Cloud Run, Container Apps) for
+    application-service. Internal only: X-INTERNAL-TOKEN, never routed by the gateway. The
+    provider credential stays here; the response carries only the operation's normalized fields.
+    """
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.registry import adapter_for
+    from api.cloud_providers.runtime_operations import RuntimeOperationError, execute
+    from api.models.environment import Environment
+    from api.services import provisioning_messages as msg
+    from shared.cloud_catalog import CONTAINERS, compute_kind
+
+    body = RuntimeOperationSerializer(data=request.data)
+    if not body.is_valid():
+        return Response({"error": "Invalid request", "details": body.errors}, status=status.HTTP_400_BAD_REQUEST)
+    infra = Infrastructure.objects.filter(id=body.validated_data["infrastructure_id"]).first()
+    adapter = adapter_for(infra.cloud_provider) if infra is not None else None
+    if (
+        infra is None or adapter is None or infra.is_mock or infra.exited_at is not None
+        or adapter.layout_for(infra.compute_type) is None or compute_kind(infra.compute_type) != CONTAINERS
+    ):
+        return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
+    if not adapter.provisions_for_real(infra.compute_type):
+        return Response({"error": msg.real_provisioning_off(adapter.label)}, status=status.HTTP_409_CONFLICT)
+    environment = Environment.objects.filter(infrastructure_id=infra.id, status="ACTIVE").first()
+    if environment is None:
+        return Response({"error": msg.NO_ENVIRONMENT}, status=status.HTTP_409_CONFLICT)
+    try:
+        result = execute(adapter, infra, environment, body.validated_data["operation"], body.validated_data["params"])
+    except (ProvisioningUnavailable, RuntimeOperationError, ValueError) as e:
+        return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
+    return Response(result, status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
