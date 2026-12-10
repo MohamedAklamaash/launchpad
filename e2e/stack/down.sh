@@ -4,6 +4,6 @@
 set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 cd "$deploy" && $C --profile runner down -v --remove-orphans
-docker image rm -f lp-e2e/frontend:local >/dev/null 2>&1
+docker image rm -f lp-e2e/frontend:local lp-e2e/runner:local >/dev/null 2>&1
 docker image prune -f --filter label=lp-e2e.owner=lp-e2e >/dev/null
 rm -rf "$state"

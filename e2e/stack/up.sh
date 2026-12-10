@@ -31,6 +31,8 @@ docker build -q --label lp-e2e.owner=lp-e2e -t lp-e2e/frontend:local \
     --build-arg NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF="${E2E_SCRIPT_REF:-main}" \
     "$repo/launchpad-frontend" >/dev/null
 
+docker build -q --label lp-e2e.owner=lp-e2e -t lp-e2e/runner:local -f "$repo/e2e/stack/runner.Dockerfile" "$repo/e2e/stack" >/dev/null
+
 echo "== pull backend images (:latest is published on every push to main)"
 mapfile -t pullable < <($C config --services | grep -vxE 'frontend|runner')
 $C pull --quiet "${pullable[@]}"

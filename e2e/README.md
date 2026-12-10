@@ -1,0 +1,71 @@
+# Browser regression suite
+
+Playwright tests that walk the `docs/DEMO.md` click path and the core journeys against a
+demo-mode Launchpad (`DEPLOY_ENV=demo`). They run in a real browser and drive the real UI
+through the real edge (Caddy with production CSP headers).
+
+Every page the suite opens is checked three ways, and any failure fails the test:
+- no `console.error`;
+- no uncaught exception;
+- no CSP violation.
+
+Pages also get an axe-core WCAG 2.1 AA check.
+
+The suite finds elements by role and accessible name; [SELECTORS.md](SELECTORS.md) lists the
+names it relies on.
+
+## Run it on the test host (the normal way)
+
+```bash
+e2e/stack/run-remote.sh                     # whole suite
+e2e/stack/run-remote.sh -g wizard           # anything playwright test accepts
+E2E_KEEP=1 e2e/stack/run-remote.sh          # leave the stack up for another run
+E2E_HOST=user@host E2E_WORKERS=1 e2e/stack/run-remote.sh
+```
+
+`run-remote.sh` does the whole cycle:
+1. It syncs this checkout (`deploy/`, `e2e/`, `launchpad-frontend/`) to `~/lp-e2e/repo` on the host.
+2. `e2e/stack/up.sh` brings up compose project `lp-e2e`:
+   - `deploy/ec2`'s production compose, with the backend images pulled at `:latest` (published on every push to `main`);
+   - the frontend built from your checkout;
+   - a headless Chrome and a Playwright runner on the edge network.
+3. It runs the demo seed.
+4. `test.sh` mints one sign-in per worker and runs the suite inside the stack.
+5. It copies `playwright-report/` and `test-results/` back to the laptop.
+6. It tears everything down, unless you set `E2E_KEEP=1`.
+
+Nothing heavy runs on the laptop. The stack refuses to start with less than 6 GB free on the
+host (`E2E_MIN_FREE_GB`). It publishes no host ports.
+
+On the host itself:
+- `e2e/stack/up.sh` brings the stack up;
+- `e2e/stack/test.sh [args]` runs the suite;
+- `e2e/stack/down.sh` removes the containers, volumes, networks and the two locally built
+  images. It leaves the shared `:latest` images alone.
+
+## Point it at any URL
+
+The target must be a demo-mode deployment. The suite creates infrastructures, databases and
+deploys, and it runs onboarding commands only when they are demo (`LAUNCHPAD_MOCK=1`) commands.
+
+```bash
+cd e2e && pnpm install
+pnpm exec playwright install chromium            # or set E2E_CDP_URL to an existing Chrome
+E2E_BASE_URL=https://demo.example.com \
+E2E_SIGNIN_URL='https://demo.example.com/auth/callback#access_token=…&refresh_token=…' \
+pnpm test --workers=1
+```
+
+- `E2E_SIGNIN_URL` is the link `deploy/ec2/demo/seed-demo.sh` writes. It holds one session, so
+  run with one worker. For more workers, set `E2E_RAW_SESSIONS_FILE` to a JSON array of
+  `{access_token, refresh_token}` pairs instead, one per worker.
+- Sessions are switched into `E2E_ORG_NAME` (default `Acme Robotics`) before the run.
+- `E2E_API_URL` overrides where the test process itself calls the API. It defaults to
+  `E2E_BASE_URL`.
+- The onboarding step runs the command with `bash` and `curl` on the machine running the tests.
+
+## CI
+
+The full suite needs the whole backend: about 15 services and 6 to 8 GB of images. That makes it
+a manual or nightly lane, not a per-PR job. Per PR, CI only typechecks the suite and lists its
+tests (`pnpm typecheck && pnpm list-tests`), which catches broken specs cheaply.

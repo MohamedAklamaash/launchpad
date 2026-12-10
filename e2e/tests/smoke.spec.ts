@@ -1,4 +1,4 @@
-import { test, expect, expectAccessible } from '../support/fixtures';
+import { test, expect, expectAccessible } from '../support/fixtures.ts';
 
 const PAGES = [
   { path: '/dashboard', heading: /welcome|overview/i },

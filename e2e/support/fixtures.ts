@@ -1,7 +1,7 @@
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { writeFileSync } from 'node:fs';
-import { SESSION_COUNT_FILE, env, readJson, sessionFile, type TokenPair } from './env';
+import { SESSION_COUNT_FILE, env, readJson, sessionFile, type TokenPair } from './env.ts';
 
 interface Guarded {
   problems: string[];

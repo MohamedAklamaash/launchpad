@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { api, intoOrg } from './api';
-import { CAPABILITIES_FILE, SESSION_COUNT_FILE, STATE_DIR, env, rawSessions, sessionFile } from './env';
+import { api, intoOrg } from './api.ts';
+import { CAPABILITIES_FILE, SESSION_COUNT_FILE, STATE_DIR, env, rawSessions, sessionFile } from './env.ts';
 
-export default async function globalSetup() {
+async function prepare() {
   mkdirSync(STATE_DIR, { recursive: true });
   const sessions = [];
   for (const pair of rawSessions()) sessions.push(await intoOrg(pair, env.orgName()));
@@ -11,3 +11,5 @@ export default async function globalSetup() {
   const capabilities = await api('/infrastructures/capabilities', { token: sessions[0].access_token });
   writeFileSync(CAPABILITIES_FILE, JSON.stringify(capabilities, null, 2));
 }
+
+await prepare();

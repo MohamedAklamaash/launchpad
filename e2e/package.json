@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test",
-    "list": "playwright test --list",
+    "prepare-run": "node support/prepare.ts",
+    "test": "node support/prepare.ts && playwright test",
+    "list-tests": "E2E_LIST_ONLY=1 playwright test --list",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

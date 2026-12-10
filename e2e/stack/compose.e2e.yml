@@ -24,7 +24,8 @@ services:
 
   runner:
     profiles: [runner]
-    image: ${E2E_NODE_IMAGE:-node:22-alpine}
+    image: lp-e2e/runner:local
+    pull_policy: never
     user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
     working_dir: /e2e
     volumes:
@@ -37,4 +38,4 @@ services:
       E2E_RAW_SESSIONS_FILE: /e2e/.state/raw-sessions.json
       E2E_WORKERS: ${E2E_WORKERS:-2}
     networks: [edge]
-    entrypoint: ["sh", "-c", "corepack pnpm install --frozen-lockfile >/dev/null && exec corepack pnpm exec playwright test \"$$@\"", "--"]
+    entrypoint: ["sh", "-c", "corepack pnpm install --frozen-lockfile >/dev/null && exec corepack pnpm test \"$$@\"", "--"]

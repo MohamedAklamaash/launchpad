@@ -1,8 +1,10 @@
-import { env, type TokenPair } from './env';
+import { env, type TokenPair } from './env.ts';
 
 export class ApiError extends Error {
-  constructor(public status: number, public path: string, public body: string) {
+  status: number;
+  constructor(status: number, path: string, body: string) {
     super(`${status} on ${path}: ${body.slice(0, 300)}`);
+    this.status = status;
   }
 }
 
