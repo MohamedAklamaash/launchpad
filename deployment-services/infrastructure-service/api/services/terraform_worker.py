@@ -43,7 +43,10 @@ from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from shared.aws.app_security_group import app_security_group_name, get_or_create_app_security_group
+from shared.aws.app_security_group import (
+    app_security_group_name,
+    get_or_create_app_security_group,
+)
 from shared.aws.cost_tags import TAG_INFRA_KEY
 from shared.enums.orchestrator import ComputeType
 from shared.mode import is_dev_mode
