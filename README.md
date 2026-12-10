@@ -14,6 +14,9 @@ your account. The resources and the AWS bill are yours.
 **Status:** early access. Built and tested end to end on simulated AWS; validated on one
 real AWS account in us-east-1. No customers yet. Not SOC 2 or ISO certified.
 
+**Cost:** Launchpad is free during this period (no tiers, no payment details). You pay AWS
+directly for what runs in your account. We will give notice before any charge is introduced.
+
 ## How it works
 
 1. **Run one script in your AWS account.** `app_scripts/create_aws_role.sh` creates
@@ -64,8 +67,8 @@ dedicated AWS account. The full policy is in [docs/IAM_POLICIES.md](docs/IAM_POL
   revocation steps, for the owner.
 - **Organizations** with owner, admin, developer and viewer roles.
 
-The public landing page tags each feature with how it was proven (real AWS, simulated AWS,
-or beta); see `launchpad-frontend/lib/landing-content.ts`.
+The public `/security` page tags each feature with how it was proven (real AWS, simulated
+AWS, or beta); see `launchpad-frontend/lib/landing-content.ts`.
 
 ## Getting Started
 

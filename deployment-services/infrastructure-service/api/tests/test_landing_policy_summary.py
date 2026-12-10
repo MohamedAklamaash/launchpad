@@ -24,6 +24,6 @@ def test_public_policy_summary_matches_policy_json_version():
     assert int(match.group(1)) == policy["version"], (
         f"policy.json is at version {policy['version']} but the public permission summary in "
         f"launchpad-frontend/lib/iam-policy-summary.ts says {match.group(1)}. Update the summary's "
-        "groups to describe the new policy (it renders on / and /security), then set its "
+        "groups to describe the new policy (it renders on /security), then set its "
         "policyVersion to match. Bump nothing else."
     )

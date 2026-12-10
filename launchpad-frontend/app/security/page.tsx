@@ -1,16 +1,25 @@
 import type { Metadata } from 'next';
 import { ViewTransition } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import { PolicyGroups, TrustPolicy } from '@/components/landing/blocks';
+import {
+  Comparison,
+  Faq,
+  Features,
+  Fit,
+  Leaving,
+  Permissions,
+  Roles,
+  WhatLivesWhere,
+} from '@/components/landing/detail-sections';
 import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
-import { IAM_POLICY_SUMMARY } from '@/lib/iam-policy-summary';
 import { LINKS, STATUS_AS_OF } from '@/lib/landing-content';
+import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
-  title: 'Security',
+  title: 'Security & permissions',
   description:
-    'What Launchpad’s IAM role can do in your AWS account, what Launchpad stores, how credentials work, what we do not have yet, and how to report a vulnerability.',
+    'Every permission Launchpad’s IAM role has in your AWS account, what lives where, what Launchpad stores, how to leave, what is proven on real AWS, and how to report a security issue.',
 };
 
 const STORED = [
@@ -83,34 +92,27 @@ export default function SecurityPage() {
     <div className="landing min-h-dvh bg-background text-foreground">
       <SiteHeader />
       <ViewTransition>
-      <main className={cn(container, 'py-14 sm:py-20')}>
-        <header className="max-w-3xl">
-          <p className="font-mono text-xs text-brand">Security · as of <time dateTime={STATUS_AS_OF}>{STATUS_AS_OF}</time></p>
+      <main>
+        <header className={cn(container, 'py-14 sm:py-20')}>
+          <div className="max-w-4xl">
+          <p className="font-mono text-xs text-brand">Security &amp; permissions · as of <time dateTime={STATUS_AS_OF}>{STATUS_AS_OF}</time></p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">What Launchpad can do in your account</h1>
           <p className="mt-4 text-base text-muted-foreground">
             The short version: the role Launchpad uses is effectively an administrator of the AWS account it lives in, protected by a
             trust policy that names one Launchpad IAM user and your ExternalId. Use a dedicated AWS account.
           </p>
-        </header>
-
-        <section aria-labelledby="role" className="mt-16">
-          <h2 id="role" className={h2}>The role and its policy (v{IAM_POLICY_SUMMARY.policyVersion})</h2>
-          <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
-            This is every statement in {IAM_POLICY_SUMMARY.policyName}. The JSON in the repository is the source of truth; the script
-            installs exactly that. It changes in your account only when you re-run the refresh command.
+          <p className="mt-4 text-sm text-muted-foreground">
+            Status: early access. Built and tested end to end on simulated AWS. Real-AWS validation so far: one account in us-east-1
+            (onboarding, ECS and EKS provisioning, image builds, evidence pack, exit export). No customers yet. GitHub or email sign-in
+            only. Not SOC 2 or ISO certified.
           </p>
-          <div className="mt-6 grid gap-6">
-            <TrustPolicy />
-            <PolicyGroups />
           </div>
-          <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            <Ext href={LINKS.policyJson}>policy.json</Ext>
-            <Ext href={LINKS.iamDoc}>IAM_POLICIES.md</Ext>
-            <Ext href={LINKS.script}>create_aws_role.sh</Ext>
-          </p>
-        </section>
-
-        <section aria-labelledby="stored" className="mt-16 grid gap-10 lg:grid-cols-2">
+        </header>
+        <Permissions />
+        <WhatLivesWhere />
+        <section aria-label="Data and credentials" className="border-t border-border py-20 sm:py-24">
+          <div className={container}>
+        <section aria-labelledby="stored" className="grid gap-10 lg:grid-cols-2">
           <div>
             <h2 id="stored" className={h2}>What Launchpad stores</h2>
             <dl className="mt-5 divide-y divide-border rounded-lg border border-border">
@@ -170,14 +172,40 @@ export default function SecurityPage() {
         <section aria-labelledby="report" className="mt-16 max-w-3xl">
           <h2 id="report" className={h2}>Reporting a vulnerability</h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            Please do not post details in a public issue. Private reporting is not set up yet: open an issue titled “Security contact
-            request” with no details, and the maintainer will arrange a private channel. SECURITY.md has the details.
+            There is no security email and no private advisory channel. Where a report goes depends on what it is about.
           </p>
+          <dl className="mt-5 divide-y divide-border rounded-lg border border-border">
+            <div className="px-5 py-4">
+              <dt className="text-sm font-medium text-foreground">Something in your organization</dt>
+              <dd className="mt-1 text-sm text-muted-foreground">
+                Who has access, members and roles, an invitation you did not expect, a member account you think is compromised: tell
+                your organization’s owner. That is the person who created the organization, or whoever ownership was later transferred
+                to. Members can see who it is under Settings → Organization. The owner can remove members, change roles and revoke
+                invitations (admins can too, for developers and viewers). Nobody at Launchpad handles these reports for you.
+              </dd>
+            </div>
+            <div className="px-5 py-4">
+              <dt className="text-sm font-medium text-foreground">A bug in Launchpad itself</dt>
+              <dd className="mt-1 text-sm text-muted-foreground">
+                A flaw in the platform, the onboarding script or the IAM policy is not something an organization owner can fix, and
+                there is no dedicated platform security channel yet. Open a GitHub issue titled “Security contact request” with no
+                details, and the maintainer will arrange a private way to receive them. Please do not post details publicly.
+              </dd>
+            </div>
+          </dl>
           <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
             <Ext href={LINKS.newIssue}>Open an issue</Ext>
             <Ext href={LINKS.securityPolicy}>SECURITY.md</Ext>
           </p>
         </section>
+          </div>
+        </section>
+        <Leaving />
+        <Features />
+        {ORGS_ENABLED && <Roles />}
+        <Fit />
+        <Comparison />
+        <Faq />
       </main>
       </ViewTransition>
       <SiteFooter />

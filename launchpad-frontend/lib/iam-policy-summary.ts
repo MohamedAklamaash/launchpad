@@ -1,4 +1,4 @@
-// Human-readable summary of LaunchpadDeploymentPolicy, shown on / and /security.
+// Human-readable summary of LaunchpadDeploymentPolicy, shown on /security.
 // Source: deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json
 // api/tests/test_landing_policy_summary.py fails when policyVersion drifts from that file.
 

@@ -18,6 +18,7 @@ import Link from "next/link";
 import { ORGS_ENABLED } from "@/lib/orgs-enabled";
 import { useOrgRole } from "@/lib/use-org-role";
 import { ROLE_LABEL } from "@/lib/org-matrix";
+import { OrgSecurityContact } from "@/components/org-security-contact";
 import { useAuthStore } from "@/lib/store/auth";
 import { infrastructureApi } from "@/lib/api/infrastructures";
 import { applicationApi } from "@/lib/api/applications";
@@ -415,6 +416,10 @@ export default function SettingsPage() {
                             <Users className="size-3.5" /> Manage members and name
                           </Button>
                         </Link>
+                        <OrgSecurityContact
+                          orgId={orgRole.org.id}
+                          myRole={orgRole.org.role}
+                        />
                       </>
                     ) : (
                       <p className="text-sm text-muted-foreground">
@@ -509,8 +514,8 @@ export default function SettingsPage() {
                   <h2 className="text-sm font-medium text-foreground">Billing</h2>
                   <EmptyState
                     icon={CreditCard}
-                    title="Billing is not turned on yet."
-                    description="Nothing is charged for Launchpad today."
+                    title="Launchpad is free during this period."
+                    description="There is no plan or payment method to set up. AWS bills you directly for the resources in your account. We will give notice before any charge is introduced."
                   />
                 </section>
               )}
