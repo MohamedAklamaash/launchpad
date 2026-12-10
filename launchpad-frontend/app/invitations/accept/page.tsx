@@ -28,8 +28,6 @@ type View =
   | { kind: 'joined-no-switch' }
   | { kind: 'retry'; message: string };
 
-// Best effort: the dashboard load that follows shows "You joined <org> as <role>". A failed
-// org lookup only drops the name, never the redirect.
 async function flashJoined(organizationId: string, role: string): Promise<void> {
   const roleLabel = ROLE_LABEL[role as OrgRole]?.toLowerCase() ?? role;
   let name: string | undefined;
@@ -68,19 +66,15 @@ function AcceptInvitation() {
         clearInviteToken(sessionStorage);
         setView({ kind: 'already-member', message: apiErrorMessage(err, 'You are already a member of this organization.') });
       } else {
-        // Token stays in sessionStorage so Retry (or a reload) can use it.
         setView({ kind: 'retry', message: apiErrorMessage(err, 'Could not reach the server. Try again.') });
       }
     }
   };
 
   useEffect(() => {
-    // StrictMode runs effects twice in dev and the second run would find the fragment
-    // already scrubbed.
     if (started.current) return;
     started.current = true;
 
-    // First statement that touches the token: read it and scrub it from the URL.
     const fromUrl = takeTokenFromUrl(window);
     if (fromUrl) stashInviteToken(sessionStorage, fromUrl);
     const token = fromUrl ?? readStashedInviteToken(sessionStorage);
@@ -91,7 +85,6 @@ function AcceptInvitation() {
     }
 
     if (!localStorage.getItem('access_token')) {
-      // The token stays in sessionStorage. Only the plain path travels through login.
       router.replace(loginUrlWithNext(ACCEPT_PATH));
       return;
     }

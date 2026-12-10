@@ -88,14 +88,9 @@ function NewApplicationPageInner() {
 
   useEffect(() => {
     infrastructureApi.list()
-      // H2: an exited infrastructure refuses application-create with a 409 — never offer
-      // it as a target here.
       .then((data) => {
         const eligible = data.filter((i) => i.status === 'ACTIVE' && !i.exited_at);
         setInfrastructures(eligible);
-        // A pre-filled ?infra= query param (deep link) may point at one filtered out above
-        // (exited since the link was shared) — clear it so the form can't be submitted
-        // against a target the picker never showed as an option.
         if (infraId && !eligible.some((i) => i.id === infraId)) {
           set('infrastructure_id', '');
         }
@@ -299,8 +294,6 @@ function NewApplicationPageInner() {
   );
 }
 
-// The server prefixes validation errors with the serializer field ("envs: Cannot set
-// reserved variable: PORT"); show the label the form uses for that field instead.
 const FIELD_LABELS: Record<string, string> = {
   infrastructure_id: 'Infrastructure',
   name: 'App name',
@@ -320,8 +313,6 @@ function readableCreateError(message: string): string {
   return label ? `${label}: ${match[2]}` : message;
 }
 
-// Mirrors what the builder can fetch (aws/github_source.py parse_owner_repo): an https or
-// scp-style GitHub remote with an owner and a repo.
 const GITHUB_REPO_URL = /^(https:\/\/github\.com\/|git@github\.com:)[^/\s]+\/[^/\s]+/i;
 
 export default function NewApplicationPage() {

@@ -28,9 +28,6 @@ const RANGES: { value: AppMetricsRange; label: string }[] = [
 const AUTO_REFRESH_MS = 30_000;
 const CHART_HEIGHT = 190;
 
-// Machine reason codes the metrics API can put in `unavailable` -> a friendly note.
-// An unrecognized future code still renders (with the raw code appended) rather than
-// silently showing nothing.
 const UNAVAILABLE_REASONS: Record<string, string> = {
   eks_container_insights_pending: "Container Insights hasn't reported data for this app yet, it can take a few minutes after deploy.",
 };
@@ -42,8 +39,6 @@ function unavailableMessage(code: string): string {
 interface MetricsError {
   kind: 'not_deployed' | 'policy' | 'unavailable' | 'not_found' | 'error';
   message: string;
-  /** 409/404/422 are stable outcomes for the current app state — auto-refresh backs off
-   *  until the user retries. 503/network hiccups are transient — keep polling through them. */
   pauseAutoRefresh: boolean;
 }
 
@@ -76,8 +71,6 @@ function describeError(e: unknown): { error: MetricsError; deniedActions?: strin
   }
   return { error: { kind: 'error', message: serverMessage || 'Failed to load metrics.', pauseAutoRefresh: false } };
 }
-
-// ── chart plumbing ──────────────────────────────────────────────────────────
 
 interface LineSpec {
   key: string;
@@ -173,8 +166,6 @@ function MetricChart({ title, unit, lines, range, yDomain, unavailableReason, al
               minTickGap={32}
             />
             <YAxis
-              // Every series here is non-negative; 'auto' let a flat line (e.g. 1 healthy
-              // target) pad below zero to -1.
               domain={yDomain ?? [0, 'auto']}
               allowDecimals={allowDecimals}
               tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
@@ -206,8 +197,6 @@ function MetricChart({ title, unit, lines, range, yDomain, unavailableReason, al
   );
 }
 
-// ── stat cards ───────────────────────────────────────────────────────────────
-
 function lastValue(points: MetricPoint[] | undefined): number | null {
   if (!points || points.length === 0) return null;
   return points[points.length - 1].v;
@@ -226,7 +215,6 @@ interface Props {
   appId: string;
   infraId: string;
   computeType?: ComputeType;
-  /** Mock (dev-mode) infrastructures return generated numbers, not CloudWatch data. */
   isMock?: boolean;
 }
 
@@ -262,8 +250,6 @@ export function AppMetricsPanel({ appId, infraId, isMock }: Props) {
     load();
   }, [load]);
 
-  // Auto-refresh every 30s; pauses while the tab is hidden or after a stable error
-  // (not_deployed/not_found/policy_refresh_required) until the user retries manually.
   useEffect(() => {
     const id = setInterval(() => {
       if (document.visibilityState === 'hidden') return;

@@ -11,16 +11,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 interface Props {
   appId: string;
   appStatus: string;
-  /** Changes whenever the app row changes, so a deploy that started and finished between
-   * two polls (status ACTIVE both times) still refreshes the list. */
   refreshKey?: string;
   canRollback: boolean;
-  /** The list is behind the rollback capability; without it the server only answers 403,
-   * so the call is skipped rather than made for a guaranteed refusal. */
   canList: boolean;
   onRolledBack: () => void;
-  /** Fires once the list call settles, so the parent can gate other owner-only affordances
-   * (e.g. Resume auto-deploy) on the same access check instead of a separate role guess. */
   onAccessChange?: (hasAccess: boolean) => void;
 }
 
@@ -38,8 +32,6 @@ export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, c
       })
       .catch((e: unknown) => {
         const error = e as { response?: { data?: { error?: string } } };
-        // Owner-only endpoint: an invited viewer gets 403 here. Fail quiet rather than
-        // toast an error for a view that simply isn't theirs to see.
         if (error.response) {
           setDeployments([]);
           onAccessChange?.(false);
@@ -48,9 +40,6 @@ export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, c
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appId]);
 
-  // Re-fetch whenever the app's status changes — a rollback runs on the deploy worker, so
-  // the new history row only exists once that finishes, which shows up here as the app
-  // cycling through DEPLOYING (or BUILDING for a normal deploy) back to ACTIVE/FAILED.
   useEffect(() => {
     if (canList) refresh();
     else onAccessChange?.(false);

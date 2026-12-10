@@ -10,8 +10,6 @@ interface OrgState {
   load: (force?: boolean) => Promise<void>;
 }
 
-// The org list is fetched once per page load and shared by the switcher and every
-// role-gated page. Callers pass force after a create or rename.
 export const useOrgStore = create<OrgState>((set, get) => ({
   orgs: [],
   status: 'idle',

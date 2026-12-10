@@ -44,8 +44,6 @@ export default function NewInfrastructurePage() {
   const [loading, setLoading] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [regions, setRegions] = useState<AwsRegion[]>([]);
-  // Fails closed: EKS stays unavailable until the server says it is enabled, so a failed
-  // capabilities call can never surface a target that create would reject with a 400.
   const [enabledComputeTypes, setEnabledComputeTypes] = useState<ComputeType[]>(['ecs_fargate']);
   const [regionSearch, setRegionSearch] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -166,22 +164,12 @@ export default function NewInfrastructurePage() {
     }
   }
 
-  // CFN onboarding is unavailable for mock (dev-mode) infras — the backend's
-  // CfnOnboardingMockUnsupported 400 matches this. Hide the whole tab rather than let
-  // a customer pick it and hit an error immediately.
   const cfnUiEnabled = isCfnOnboardingEnabled() && !!createdInfra && !createdInfra.is_mock;
 
   const [accountSiblings, setAccountSiblings] = useState<Infrastructure[] | null>(null);
   const [siblingsLoading, setSiblingsLoading] = useState(false);
   const [siblingsError, setSiblingsError] = useState(false);
 
-  // Which AWS account states this target account is in: fresh (no authenticated infra
-  // yet — this is the only lookup that can see), already has a CFN-managed sibling
-  // (second infra joining an existing stack, plan §5's customer-driven copy/paste flow),
-  // or already has a script-managed sibling (CFN tab disabled — plan §2's exclusivity
-  // rule). Scoped to infras this user can see via `list()`; a sibling owned by a
-  // different user sharing the same AWS account is invisible to this check — see the
-  // PR description for why that's a real gap, not a corner we cut for convenience.
   const loadSiblings = useCallback(async () => {
     if (!createdInfra) return;
     setSiblingsLoading(true);
@@ -202,23 +190,12 @@ export default function NewInfrastructurePage() {
     if (cfnUiEnabled) loadSiblings();
   }, [cfnUiEnabled, loadSiblings]);
 
-  // `onboarding_method` is undefined until the backend serializer exposes it (see
-  // Infrastructure['onboarding_method']'s doc comment) — every sibling falls back to
-  // 'script', the model's own default, which is also the conservative read: without
-  // that field no sibling can ever actually be recognized as CFN-managed yet.
   const cfnSiblings = (accountSiblings ?? []).filter((s) => s.onboarding_method === 'cloudformation');
   const scriptSiblings = (accountSiblings ?? []).filter((s) => (s.onboarding_method ?? 'script') === 'script');
   const cfnAccountState: 'fresh' | 'cfn_sibling' | 'script_sibling' =
     cfnSiblings.length > 0 ? 'cfn_sibling' : scriptSiblings.length > 0 ? 'script_sibling' : 'fresh';
-  // `accountSiblings` is null before the list() call resolves — until then
-  // `cfnAccountState` defaults to 'fresh', which must never be treated as "confirmed
-  // fresh" (it would briefly show a quick-create link for what turns out to be a
-  // script-managed account). The tab stays disabled until this is true.
   const siblingsResolved = accountSiblings !== null || siblingsError;
 
-  // Never just this infra's own compute_type — run every sibling (if any) through the
-  // same widest-compute-type computation the backend uses, so a narrower account never
-  // gets recommended a template that would downgrade a wider sibling. See plan §5a.
   const recommendedComputeType: ComputeType = createdInfra
     ? widestComputeType([createdInfra.compute_type, ...cfnSiblings.map((s) => s.compute_type)])
     : 'ecs_fargate';
@@ -554,8 +531,6 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
   );
 }
 
-// The existing (pre-F8) bootstrap-script content, unchanged, just extracted so it can
-// render either standalone (flag off) or inside the Script tab (flag on).
 function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, bootstrapScript, copiedKey, copy }: {
   createdInfra: InfrastructureCreateResponse;
   onboardingMisconfig: string | null;
@@ -628,13 +603,6 @@ function ScriptOnboardingPanel({ createdInfra, onboardingMisconfig, bootstrapScr
   );
 }
 
-// F8 ticket 5: the CloudFormation sibling to ScriptOnboardingPanel. Covers the three
-// account states plan/F8-cloudformation-onboarding.md §5/§5a describe. The caller
-// disables the whole tab for 'script_sibling', but `Tabs` is uncontrolled — a disabled
-// trigger doesn't retroactively move the customer off an already-active panel, and the
-// state can flip to 'script_sibling' *after* the tab was opened (the fresh-until-resolved
-// default while `list()` is in flight, or a Retry after an error). The explicit guard
-// below is the actual backstop; the disabled trigger is just the common-case UX.
 function CloudFormationOnboardingPanel({
   createdInfra, accountState, siblingsLoading, siblingsError, onRetry, misconfig,
   quickCreate, recommendedComputeType, mergedExternalIds, cfnStackName, copiedKey, copy,

@@ -7,7 +7,6 @@ import type { OrgMember, OrgRole } from '@/types/organization';
 
 type State = { orgId: string; owner: OrgMember | null; failed: boolean };
 
-// auth-service masks an email-like display name to this for viewers (member-view.ts).
 const MASKED_NAME = 'Member';
 
 function OwnerLine({ owner, viewer }: { owner: OrgMember; viewer: boolean }) {
@@ -38,8 +37,6 @@ function OwnerLine({ owner, viewer }: { owner: OrgMember; viewer: boolean }) {
   );
 }
 
-// Security reports for an organization go to its owner. Reuses the members list, which the
-// server scopes to the caller's own organization and strips emails from for viewers.
 export function OrgSecurityContact({ orgId, myRole }: { orgId: string; myRole: OrgRole }) {
   const [state, setState] = useState<State | null>(null);
 

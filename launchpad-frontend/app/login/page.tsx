@@ -27,8 +27,6 @@ function LoginPageInner() {
 
   const prefillEmail = searchParams.get('email') || '';
   const nextParam = ORGS_ENABLED ? safeNextPath(searchParams.get('next')) : null;
-  // The accept page sends a signed-out invitee here with next=/invitations/accept; the
-  // token itself waits in sessionStorage and is redeemed right after sign-in.
   const invitationWaiting = nextParam === ACCEPT_PATH;
   const afterLogin = () => (ORGS_ENABLED ? postLoginPath(nextParam) : '/dashboard');
 

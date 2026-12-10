@@ -11,8 +11,6 @@ const IN_FLIGHT: InfrastructureStatus[] = ['PROVISIONING', 'UPDATING', 'DESTROYI
 const POLL_MS = 10_000;
 const RETRY_DELAY_MS = 2000;
 
-// Network hiccups (gateway restart, LB drain) and 502/503/504 are worth one quiet
-// retry before bothering the owner; anything else (403, 404) is not.
 function isTransient(error: unknown): boolean {
   const status = (error as { response?: { status?: number } })?.response?.status;
   return status === undefined || [502, 503, 504].includes(status);
@@ -21,9 +19,6 @@ function isTransient(error: unknown): boolean {
 interface Props {
   infraId: string;
   status: InfrastructureStatus;
-  /** False while the customer hasn't finished the onboarding script yet (no AssumeRole,
-   * no Terraform run, so there is genuinely nothing to show) — render that explanation
-   * instead of attempting a fetch that would just come back empty. */
   connected: boolean;
 }
 
@@ -48,7 +43,6 @@ export function ProvisioningLogsPanel({ infraId, status, connected }: Props) {
           setLoading(false);
           return;
         } catch {
-          // Falls through — still failing after the quiet retry.
         }
       }
       setFailed(true);
@@ -57,8 +51,6 @@ export function ProvisioningLogsPanel({ infraId, status, connected }: Props) {
     }
   }, [infraId, connected]);
 
-  // The page's status can flip to terminal up to 5s before the last log tail is written;
-  // keep polling until the logs endpoint itself reports the run finished.
   const live = IN_FLIGHT.includes(status) || (!failed && data !== null && IN_FLIGHT.includes(data.status));
 
   useEffect(() => {

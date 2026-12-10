@@ -106,9 +106,6 @@ function SettingsRow({ title, description, action, tone, highlight }: { title: s
   );
 }
 
-// A blob-response request (evidence pack, exit export) gets its error body back as a
-// Blob too, so the usual `err.response?.data?.error` read is undefined — read the blob's
-// text and parse it to recover the server's actual message (e.g. a 429's retry-later text).
 async function extractBlobErrorMessage(error: unknown, fallback = 'Failed to download evidence pack'): Promise<string> {
   const data = (error as { response?: { data?: unknown } })?.response?.data;
   if (data instanceof Blob) {
@@ -116,14 +113,11 @@ async function extractBlobErrorMessage(error: unknown, fallback = 'Failed to dow
       const parsed = JSON.parse(await data.text()) as { error?: string };
       if (parsed.error) return parsed.error;
     } catch {
-      // Not JSON (or empty) — fall through to the generic message below.
     }
   }
   return fallback;
 }
 
-// A 429 carries Retry-After in seconds; say when the next attempt can succeed instead of
-// leaving the owner to guess what "recently" means.
 function retryAfterHint(error: unknown): string {
   const res = (error as { response?: { status?: number; headers?: Record<string, string> } })?.response;
   if (res?.status !== 429) return '';
@@ -170,7 +164,6 @@ export default function InfrastructureDetailPage() {
   const [completeExitOpen, setCompleteExitOpen] = useState(false);
   const [completingExit, setCompletingExit] = useState(false);
 
-  // Invite dialog
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteForm, setInviteForm] = useState({ email: '', password: '', user_name: '', role: 'user' as 'admin' | 'user' | 'guest' });
   const [inviting, setInviting] = useState(false);
@@ -196,8 +189,6 @@ export default function InfrastructureDetailPage() {
     }
   }, [id]);
 
-  // Owner-only controls (nuke, exit, delete, setup command, evidence pack, rename,
-  // provisioning logs). With orgs on the matrix decides; with them off, the original check.
   const legacyIsOwner = isSuperAdmin && infra?.user_id === user?.id;
   const isOwner = orgRole.allow('manage_infrastructure', legacyIsOwner);
   const canSeeCosts = orgRole.allow('costs', legacyIsOwner);
@@ -212,14 +203,6 @@ export default function InfrastructureDetailPage() {
     return () => { cancelled = true; };
   }, [id, isOwner, infra?.status]);
 
-  // Three distinct states, and they must not be collapsed. "Never recorded" is not the
-  // same as "behind": accounts onboarded before policy versioning report no version, and
-  // showing them an out-of-date warning would be a false alarm on a policy they already
-  // hold. `undefined` (rather than null) means the backend predates this field, so fall
-  // back to the passive copy instead of rendering "Policy vundefined". Compared against
-  // required_policy_version, not current_policy_version: the latter is the global
-  // latest and can be ahead of what this infra's compute_type has ever needed, e.g. an
-  // EKS-only bump doesn't make an ECS account stale.
   const policyState = ((): { kind: 'unknown' | 'unrecorded' | 'stale' | 'current'; title: string; detail: string } => {
     const applied = infra?.policy_version;
     const required = infra?.required_policy_version;
@@ -251,8 +234,6 @@ export default function InfrastructureDetailPage() {
     };
   })();
 
-  // Apps table has its own in-flight statuses (build/deploy/wake) distinct from the
-  // infra's own PENDING/PROVISIONING — either one in flight should keep this page live.
   const appsInFlight = apps.some((a) => APP_IN_FLIGHT_STATUSES.includes(a.status));
 
   useEffect(() => {
@@ -355,8 +336,6 @@ export default function InfrastructureDetailPage() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      // Revoking immediately can race the browser's download handoff in some
-      // browsers; defer it a tick past that.
       setTimeout(() => window.URL.revokeObjectURL(url), 1000);
     } catch (error: unknown) {
       toast.error(await extractBlobErrorMessage(error));
@@ -379,8 +358,6 @@ export default function InfrastructureDetailPage() {
       setTimeout(() => window.URL.revokeObjectURL(url), 1000);
       setExitExportOpen(false);
     } catch (error: unknown) {
-      // A reauth_required 401 already triggers a redirect to /login via the axios
-      // interceptor; this toast is a best-effort message in the moment before that lands.
       toast.error(withHint(await extractBlobErrorMessage(error, 'Failed to download exit export'), retryAfterHint(error)));
     } finally {
       setDownloadingExitExport(false);
@@ -392,9 +369,6 @@ export default function InfrastructureDetailPage() {
     try {
       const { status: httpStatus } = await infrastructureApi.completeExit(id);
       if (httpStatus === 202) {
-        // Not final: the teardown request was published but not yet confirmed, and
-        // exited_at is deliberately left unset server-side. Keep the dialog open so the
-        // owner can retry rather than implying the exit already completed.
         toast.info('DNS teardown is still running. Retry to finish the exit.');
         return;
       }
@@ -414,9 +388,6 @@ export default function InfrastructureDetailPage() {
     }
   };
 
-  // The onboarding token is shown exactly once, at create time — the detail page never
-  // has it. Mint a fresh one (rejected once onboarded) so an owner who lost or never
-  // copied it can still get a working setup command without deleting/recreating the infra.
   const handleShowSetupCommand = async () => {
     setReissuingToken(true);
     try {
@@ -441,11 +412,6 @@ export default function InfrastructureDetailPage() {
     }
   };
 
-  // GUI-path equivalent of the script callback: claims the onboarding token, AssumeRoles
-  // into the customer's account, and confirms the CFN quick-create stack actually ran.
-  // Nothing persists "this infra chose CFN" before this succeeds, so the script's
-  // "Show setup command" button stays visible alongside this one — see
-  // plan/F8-cloudformation-onboarding.md §4.
   const handleCfnVerify = async () => {
     setVerifyingCfn(true);
     try {
@@ -755,10 +721,6 @@ export default function InfrastructureDetailPage() {
             </SettingsGroup>
 
             {isOwner && infra.is_cloud_authenticated && (() => {
-              // Branch between the script and CFN refresh flows by how this account was
-              // onboarded. `onboarding_method` is undefined until the backend serializer
-              // exposes it (see Infrastructure['onboarding_method']'s doc comment) — treat
-              // that the same as the model's own 'script' default.
               const isCfnManaged = isCfnOnboardingEnabled() && infra.onboarding_method === 'cloudformation';
               return (
                 <SettingsGroup title="AWS permissions">
@@ -818,8 +780,6 @@ export default function InfrastructureDetailPage() {
               </SettingsGroup>
             )}
 
-            {/* With orgs on, access comes from org membership; invited_users is the pre-F9
-                per-infrastructure list and is always empty or stale, so it is not shown. */}
             {orgRole.enabled ? (
               orgRole.org && (
                 <SettingsGroup title="Access">

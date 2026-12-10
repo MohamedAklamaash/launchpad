@@ -14,8 +14,6 @@ const AUTO_REFRESH_MAX_DURATION_MS = 10 * 60 * 1000;
 
 interface Props {
   appId: string;
-  /** "Previous instance" only applies to Kubernetes; hidden when this is 'ecs_fargate' or
-   * not yet known (avoids briefly showing a control the backend would 400 on). */
   computeType?: ComputeType;
 }
 
@@ -112,8 +110,6 @@ export function RuntimeLogsPanel({ appId, computeType }: Props) {
     resetQuery();
   };
 
-  // Auto-refresh: user-opt-in only, capped at once per 10s, stops when the tab
-  // is hidden or after 10 minutes. Never faster and never unattended beyond that.
   useEffect(() => {
     if (!autoRefresh) {
       autoRefreshStartRef.current = null;
@@ -140,8 +136,6 @@ export function RuntimeLogsPanel({ appId, computeType }: Props) {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [autoRefresh]);
 
-  // Log content is unredacted customer output — keep it in memory only, never
-  // persisted, and drop it as soon as the panel goes away.
   useEffect(() => () => setEvents([]), []);
 
   const isForbidden = error?.status === 403;

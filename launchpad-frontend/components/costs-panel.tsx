@@ -14,16 +14,11 @@ const RETRY_DELAY_MS = 2000;
 const fmt = (amount: number, currency: string) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
 
-// Network hiccups and a 503 from Cost Explorer being briefly unavailable are worth one
-// quiet retry before showing anything alarming; anything else is a real error.
 function isTransient(error: unknown): boolean {
   const status = (error as { response?: { status?: number } })?.response?.status;
   return status === undefined || [502, 503, 504].includes(status);
 }
 
-// EKS carries source="estimate" on every figure (no split cost allocation data exists for a
-// Kubernetes pod); ECS carries source="actual" everywhere. Labelling reads off the response,
-// never off compute_type, so a future mixed-source response still renders correctly.
 function SourceBadge({ source }: { source: AppCost['source'] }) {
   if (source === 'actual') return null;
   const label = source === 'estimate' ? 'Estimate' : 'Mock';
@@ -52,8 +47,6 @@ function ActivationNote({ tagActivation, computeType }: { tagActivation: Infrast
 
 interface Props {
   infraId: string;
-  /** False while the customer hasn't finished the onboarding script yet — the costs
-   * endpoint would always 409 infrastructure_not_connected, so skip the request. */
   connected: boolean;
 }
 

@@ -1,6 +1,3 @@
-// Reads which org the session is scoped to, and which Account it belongs to, out of the
-// access token payload. These are selectors for the UI only. The role is never read from
-// the token: it comes from GET /organizations, and the backend re-derives it per request.
 export interface SessionClaims {
   orgId?: string;
   accountId?: string;

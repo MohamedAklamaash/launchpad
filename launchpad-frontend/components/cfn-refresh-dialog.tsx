@@ -11,7 +11,6 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   infraId: string;
-  /** Denied actions from a 422 policy_refresh_required response, if this was triggered by one. */
   deniedActions?: string[];
 }
 
@@ -19,19 +18,6 @@ interface ApiErrorShape {
   response?: { status?: number; headers?: Record<string, string>; data?: { error?: string; retry_after_seconds?: number } };
 }
 
-/**
- * CloudFormation sibling to PolicyRefreshDialog. Unlike the script path (which hands the
- * customer a snippet to run), refresh here is a single backend call
- * (`cloudformation:CreateChangeSet`) that returns a console link — the customer reviews
- * and executes the change set themselves, same "customer always applies the widening"
- * posture as the script. See plan/F8-cloudformation-onboarding.md §5.
- *
- * CreateChangeSet is mutating (it leaves a named change set behind in the customer's
- * account, and burns one of the F0 rate-budget's 10-per-300s slots), so it only fires on
- * an explicit click — never from an effect on open — mirroring how
- * PolicyRefreshDialog's handleGenerateKey gates issueScriptApiKey (which revokes prior
- * keys) behind a button rather than firing it automatically.
- */
 export function CfnRefreshDialog({ open, onOpenChange, infraId, deniedActions }: Props) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<CfnRefreshResponse | null>(null);

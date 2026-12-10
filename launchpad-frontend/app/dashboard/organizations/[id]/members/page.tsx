@@ -497,8 +497,6 @@ function ConfirmDialog({
   );
 }
 
-// Two steps: pick the new owner, then confirm. A stale login answers 401 reauth_required,
-// which the API client turns into a sign-in that returns to this page (see client.ts).
 function TransferDialog({
   open,
   onOpenChange,

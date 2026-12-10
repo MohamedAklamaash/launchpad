@@ -214,9 +214,6 @@ export default function SettingsPage() {
         );
         return;
       }
-      // Remove infra-side membership first, then clear the auth-side (which may delete the
-      // account on the last org) ONLY for the infras that succeeded — so the two systems never
-      // diverge and any failure leaves the member visible to retry.
       const results = await Promise.allSettled(
         scopedInfraIds.map((id) =>
           infrastructureApi.removeUser(id, removeTarget.id).then(() => id),

@@ -13,15 +13,8 @@ import { RuntimeLogContainer, RuntimeLogEvent } from '@/types/application';
 import { ComputeType } from '@/types/infrastructure';
 import { toast } from 'sonner';
 
-// Live tail cadence. The endpoint budgets 30 calls/60s per user across every app/tab
-// (shared/ratelimit; settings.RATE_BUDGET_RUNTIME_LOGS_*) — 5s (12/min) leaves headroom
-// for a manual refresh, a cursor drain, or a second tab open without tripping 429.
 const LIVE_POLL_MS = 5_000;
 const MAX_BACKOFF_MS = 60_000;
-// A live tick only asks for the last minute; if that minute alone is >100 events
-// (filter_log_events' page size) we drain a couple of follow-up pages rather than only
-// ever showing the oldest 100 of a busy minute — bounded so one noisy app can't turn a
-// single tick into an unbounded chain of calls.
 const MAX_LIVE_DRAINS = 2;
 const BUFFER_CAP = 2000;
 const WINDOW_OPTIONS = [15, 30, 60];
@@ -39,10 +32,6 @@ interface LogError {
   policyRefresh?: boolean;
 }
 
-// AWS error codes that mean "the deployment role is missing a permission" rather than a
-// transient upstream hiccup — surfaced by the logs endpoint as 502 {code}. Routed to the
-// same policy-refresh flow the costs panel uses for its 422, since this endpoint doesn't
-// have a dedicated policy_refresh_required status of its own today.
 const ACCESS_DENIED_CODES = new Set(['AccessDenied', 'AccessDeniedException', 'UnauthorizedOperation', 'Forbidden']);
 
 function describeError(e: unknown): LogError {
@@ -141,11 +130,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
   const [atBottom, setAtBottom] = useState(true);
   const [newSinceScroll, setNewSinceScroll] = useState(0);
   const [refreshDialog, setRefreshDialog] = useState<{ open: boolean }>({ open: false });
-  // SSE is tried first for live tailing; a stream that keeps failing to open or drops
-  // repeatedly (lib/sse.ts's own backoff gives up after a few attempts) flips this to
-  // false, and the polling effect below, otherwise skipped while SSE is in play, takes
-  // over exactly as if SSE had never been tried. Reset to true each time Live is turned
-  // back on, so a later retry always gets a fresh SSE attempt.
   const [sseActive, setSseActive] = useState(true);
 
   const seqRef = useRef(0);
@@ -172,10 +156,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
     setSseActive(true);
   }, []);
 
-  // Dedupe on (timestamp, message) — the same key across two calls (e.g. the same
-  // minute re-requested during live tailing) is dropped rather than shown twice. Caps
-  // at BUFFER_CAP, dropping the oldest and forgetting their keys so the dedupe set can't
-  // grow without bound over a long-running tail.
   const ingest = useCallback((newEvents: RuntimeLogEvent[]) => {
     if (newEvents.length === 0) return;
     const seen = seenKeysRef.current;
@@ -199,10 +179,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
     if (!atBottomRef.current) setNewSinceScroll((n) => n + appended.length);
   }, []);
 
-  // Browse mode: a single window fetch, or a cursor follow-up ("Load more"). Cursor
-  // pagination pages through the *fixed window* the initial request captured — CloudWatch's
-  // nextToken never reaches past that window's end, so this can never itself tail forward;
-  // "Load more" is for draining a backlog bigger than one page, not for following new output.
   const fetchLogs = useCallback(async (cursor?: string) => {
     setLoading(true);
     setError(null);
@@ -216,7 +192,7 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
       setHasLoaded(true);
     } catch (e: unknown) {
       const info = describeError(e);
-      if (info.status === 400 && cursor) setNextCursor(null); // stale/expired cursor
+      if (info.status === 400 && cursor) setNextCursor(null);
       if (info.policyRefresh) setRefreshDialog({ open: true });
       setError(info);
     } finally {
@@ -224,10 +200,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
     }
   }, [appId, container, minutes, previous, ingest]);
 
-  // Live mode: the endpoint has no forward-tailing primitive, so each tick just re-asks
-  // for the last minute and relies on `ingest`'s dedupe to only append what's new. If that
-  // minute alone paginates (busy app), follow up to MAX_LIVE_DRAINS pages so a burst
-  // doesn't get stuck showing only its oldest 100 lines.
   const fetchLiveTick = useCallback(async () => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
@@ -266,11 +238,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
     }
   }, [appId, container, previous, ingest]);
 
-  // Polling fallback. The EKS "previous instance" checkbox has no SSE equivalent (the
-  // stream endpoint only ever tails the current instance, see runtime_logs.py's
-  // RuntimeLogsStreamQuerySerializer), so that combination skips SSE and lands here
-  // directly rather than wasting a round trip on a 400 first; every other combination
-  // only reaches here once SSE has given up (`sseActive` false below).
   const usingSSE = sseActive && !previous;
 
   useEffect(() => {
@@ -292,12 +259,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
     };
   }, [live, usingSSE, fetchLiveTick]);
 
-  // SSE live tail: one long-lived connection instead of a 5s poll. The server's own
-  // `end` reason decides what happens next (see the `onEnd` handler below): a hard
-  // 10-minute duration just opens a fresh connection with the last frame's id so the
-  // server resumes the watermark, visible to the user as nothing more than a connection
-  // blip, while any other end reason, or repeated open/drop failures, hands off to the
-  // polling effect above via `sseActive`.
   useEffect(() => {
     if (!live || !usingSSE) return;
     let cancelled = false;
@@ -306,10 +267,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
     const open = () => {
       if (cancelled) return;
       if (document.visibilityState === 'hidden') {
-        // Mirrors the polling path's own hidden-tab skip, but a stream can't be
-        // "skipped" per tick: close it outright and reopen on visibilitychange below,
-        // so a backgrounded tab doesn't pin one of this user's 3 concurrent-stream slots
-        // for no reason.
         connection = null;
         return;
       }
@@ -329,16 +286,9 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
           onEnd: (reason) => {
             if (cancelled) return;
             if (reason === 'max_duration') {
-              // Expected and benign: the server always ends a stream by this point.
               open();
               return;
             }
-            // Any other reason (an upstream hiccup the server already gave up on) is
-            // treated as a failure rather than reconnected immediately: hammering the
-            // backend's per-user budget with instant reopen/fail/reopen loops would
-            // just burn through it and 429 within seconds. The polling fallback below
-            // already knows how to show a 502/AccessDenied error and the policy-refresh
-            // dialog, so hand off to it instead.
             setSseActive(false);
           },
           onFallback: () => {
@@ -392,8 +342,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
     });
   };
 
-  // Pause auto-scroll once the user scrolls away from the bottom; resume (and clear the
-  // "new lines" counter) once they scroll back down or hit Jump to latest.
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -417,8 +365,6 @@ export function AppLiveLogs({ appId, infraId, computeType }: Props) {
     }
   }, [events]);
 
-  // Log content is unredacted customer output — keep it in memory only, never
-  // persisted, and drop it as soon as the panel goes away.
   useEffect(() => () => setEvents([]), []);
 
   const filterLower = filter.trim().toLowerCase();

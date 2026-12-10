@@ -55,9 +55,6 @@ function ApplicationsPageInner() {
     router.replace(`/dashboard/applications?infra=${id}`);
   };
 
-  // Assigned in an effect, not during render (see databases-section.tsx for the same
-  // pattern): the poll below only reads .current, so updating it after paint is fine and
-  // keeps setState out of the render path.
   const hasInFlight = useRef(false);
   useEffect(() => {
     hasInFlight.current = apps.some((a) => IN_FLIGHT_STATUSES.includes(a.status));
@@ -73,8 +70,6 @@ function ApplicationsPageInner() {
         const data = await applicationApi.list(selectedInfra);
         if (isActive) setApps(data);
       } catch (err: unknown) {
-        // Silent on background poll ticks — only the initial load surfaces an error toast,
-        // otherwise a transient gateway blip during polling would spam the user every 5s.
         if (isActive && showLoading) {
           const error = err as { response?: { data?: { error?: string } } };
           toast.error(error.response?.data?.error || 'Failed to load applications');

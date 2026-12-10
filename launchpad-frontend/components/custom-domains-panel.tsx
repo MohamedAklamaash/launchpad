@@ -25,8 +25,6 @@ const STATUS_BADGE: Record<CustomDomain['status'], { variant: 'default' | 'secon
   DISABLED: { variant: 'destructive', label: 'Disabled' },
 };
 
-// A plain ASCII hostname with at least one dot. The server is the real check (it also
-// accepts IDNs); this only keeps an obvious typo from coming back as an IDNA codec error.
 const HOSTNAME_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/i;
 
 function CopyField({ record, warn }: { record: DnsRecord; warn?: string }) {

@@ -30,12 +30,7 @@ import { CustomDomainsPanel } from '@/components/custom-domains-panel';
 
 const POLLING_STATUSES = ['CREATED', 'BUILDING', 'PUSHING_IMAGE', 'DEPLOYING'];
 const ACTIVE_POLL_MS = 3000;
-// A push webhook can start a deploy while this page sits on an idle status, so it keeps
-// a slow refresh going to pick up the new status, history row and webhook delivery.
 const IDLE_POLL_MS = 15000;
-// Narrower than POLLING_STATUSES: CREATED has no build yet (queued on a budget slot) and
-// DEPLOYING means the build already finished — only these two states have a build worth
-// tailing live (F7 ticket 8).
 const IN_PROGRESS_BUILD_STATUSES = ['BUILDING', 'PUSHING_IMAGE'];
 
 const IN_FLIGHT_HINT: Record<string, string> = {
@@ -98,8 +93,6 @@ export default function ApplicationDetailPage() {
   const [infra, setInfra] = useState<Infrastructure | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
-  // Distinguishes which action is in flight so the button that was actually clicked can
-  // say "Sleeping…"/"Waking…" instead of every button in the row claiming the same state.
   const [pendingAction, setPendingAction] = useState<'deploy' | 'sleep' | 'wake' | 'retry' | 'delete' | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -114,17 +107,11 @@ export default function ApplicationDetailPage() {
   const user = useAuthStore((s) => s.user);
   const orgRole = useOrgRole();
   const legacyCanEdit = user?.role === 'super_admin' || user?.role === 'admin';
-  // With orgs on, each control follows the org-role matrix; with them off these all
-  // collapse to the checks this page always had.
   const canEdit = orgRole.allow('deploy', legacyCanEdit);
   const canEditEnvs = orgRole.allow('env_vars', legacyCanEdit);
   const canRollbackRole = orgRole.allow('rollback', legacyCanEdit);
   const canDeployNow = orgRole.allow('deploy', true);
   const canDeleteApp = orgRole.allow('delete_application', true);
-  // Runtime logs are gated on ownership of THIS application's infrastructure, not the
-  // global JWT role — an infra owner isn't necessarily super_admin platform-wide, and a
-  // platform super_admin viewing someone else's infra isn't its owner. The backend
-  // enforces this regardless; this only decides whether to show the panel at all.
   const legacyIsOwner = !!infra && !!user && infra.user_id === user.id;
   const canSeeLogs = orgRole.allow('logs_metrics', legacyIsOwner);
   const canManageDomains = orgRole.allow('custom_domains', legacyIsOwner);
@@ -136,8 +123,6 @@ export default function ApplicationDetailPage() {
       return data;
     } catch (e: unknown) {
       const error = e as { response?: { data?: { error?: string } } };
-      // Fixed id: a failing 3s poll (e.g. gateway restart) must replace the same toast
-      // rather than stack a new one every tick.
       toast.error(error.response?.data?.error || 'Failed to load application', { id: 'app-load' });
     } finally {
       setLoading(false);

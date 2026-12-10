@@ -12,9 +12,6 @@ export interface OrgRoleState {
   loading: boolean;
   org: Organization | null;
   role: OrgRole | null;
-  // Pass the pre-F9 check as `legacy`. With the flag off the legacy answer is returned
-  // untouched; with it on, only the matrix decides, and an unknown role (still loading,
-  // unverified credential, empty list) answers no.
   allow: (capability: Capability, legacy: boolean) => boolean;
 }
 
@@ -22,7 +19,6 @@ export const NO_PERMISSION_HINT = 'Your role in this organization does not allow
 
 export function pickActiveOrg(orgs: Organization[], orgId: string | undefined): Organization | null {
   if (orgId) return orgs.find((o) => o.id === orgId) ?? null;
-  // A token without org_id means the caller's personal org.
   return orgs.find((o) => o.is_personal && o.role === 'owner') ?? null;
 }
 

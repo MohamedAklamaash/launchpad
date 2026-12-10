@@ -6,9 +6,6 @@ import { applicationApi } from '@/lib/api/applications';
 import { connectSSE, SSEConnection } from '@/lib/sse';
 import { BuildLogEvent } from '@/types/application';
 
-// Mirrors app-live-logs.tsx's cadence reasoning: settings.RATE_BUDGET_BUILD_LOGS_* budgets
-// 40 calls/60s per user — 4s (15/min) leaves headroom for a second tab or a manual retry
-// without tripping 429, while still feeling live while a build is in progress.
 const LIVE_POLL_MS = 4_000;
 const MAX_BACKOFF_MS = 60_000;
 const BUFFER_CAP = 4000;
@@ -66,12 +63,7 @@ function formatTimestamp(ts: string): string {
 
 interface Props {
   appId: string;
-  /** Omit to tail the in-progress build (`/build-logs/current`); pass once a Deployment
-   * row exists (deploy finished) to read its own completed build's full log. */
   deploymentId?: string;
-  /** Called once the in-progress tail 404s — the attempt finished, so the caller should
-   * stop showing this panel (deployment history will have the row with its own
-   * "Build logs" action once it refreshes). No-op in deploymentId mode. */
   onFinished?: () => void;
 }
 
@@ -82,9 +74,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
   const [loading, setLoading] = useState(true);
   const [atBottom, setAtBottom] = useState(true);
   const [newSinceScroll, setNewSinceScroll] = useState(0);
-  // SSE is tried first; see app-live-logs.tsx's identically-named state for why a
-  // repeatedly-failing stream flips this to false and hands off to the polling effect
-  // below instead of this component trying to recover on its own.
   const [sseActive, setSseActive] = useState(true);
 
   const seqRef = useRef(0);
@@ -135,10 +124,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
     } catch (e: unknown) {
       const info = describeError(e);
       if (info.status === 400 && cursorRef.current) {
-        // A cursor handed over from a falling-back SSE connection (or a stale poll
-        // cursor) that the JSON endpoint now rejects, same shape as a build id moving
-        // on underneath it. Restart from the head rather than staying wedged on a
-        // cursor that will never validate again.
         cursorRef.current = null;
       }
       if (info.status === 429) {
@@ -172,11 +157,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
     };
   }, [complete, sseActive, fetchTick]);
 
-  // SSE live tail: one long-lived connection instead of a 4s poll. `build_finished` is
-  // terminal: the build has stopped, so nothing further will ever arrive on either
-  // stream, and this stops rather than reconnecting. A hard 10-minute duration
-  // reconnects with the last frame's cursor; any other end reason falls back to
-  // polling, same reasoning as app-live-logs.tsx's runtime-logs stream.
   useEffect(() => {
     if (complete || !sseActive) return;
     let cancelled = false;
@@ -184,10 +164,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
 
     const markLoaded = () => setLoading(false);
 
-    // The JSON endpoint's pagination cursor and the SSE watermark cursor are the same
-    // signed token for build logs (both wrap build_logs_cursor's per-container forward
-    // tokens), so handing it to the poll loop resumes exactly where the stream left off
-    // instead of re-reading from the start.
     const fallBackToPolling = () => {
       if (sseLastEventIdRef.current) cursorRef.current = sseLastEventIdRef.current;
       setSseActive(false);
@@ -218,13 +194,9 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
               return;
             }
             if (reason === 'max_duration') {
-              // Expected and benign: the server always ends a stream by this point.
               open();
               return;
             }
-            // Any other reason (an upstream hiccup the server already gave up on) hands
-            // off to polling rather than hot-looping open/fail/open against the
-            // backend's per-user budget, same reasoning as app-live-logs.tsx.
             fallBackToPolling();
           },
           onFallback: () => {
@@ -266,8 +238,6 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
     }
   }, [events]);
 
-  // Build output is unredacted-beyond-rendering-safety platform/customer content — keep
-  // it in memory only, never persisted, and drop it as soon as the panel goes away.
   useEffect(() => () => setEvents([]), []);
 
   const isForbidden = error?.status === 403;
