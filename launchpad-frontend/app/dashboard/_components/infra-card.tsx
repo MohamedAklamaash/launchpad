@@ -4,22 +4,24 @@ import { InfraMeta } from '@/components/infra-meta';
 import { ProviderMark } from '@/components/provider-mark';
 import { MockChip } from '@/components/ui/mock-chip';
 import { Skeleton } from '@/components/ui/skeleton';
-import { StatusBadge } from '@/components/ui/status-badge';
+import { StatusBadge, TONE_DOT, statusTone } from '@/components/ui/status-badge';
 import { providerOf } from '@/lib/cloud-providers';
+import { cn } from '@/lib/utils';
 import type { Infrastructure } from '@/types/infrastructure';
 
 const CARD =
-  'group flex min-h-36 flex-col rounded-lg border border-border bg-card p-4 outline-none transition-[border-color,translate] duration-(--duration-base) ease-(--ease-out-expo) hover:border-hairline-strong focus-visible:ring-2 focus-visible:ring-ring/60 motion-safe:hover:-translate-y-px';
+  'group relative flex min-h-36 flex-col overflow-hidden rounded-lg border border-border bg-card p-4 outline-none transition-[border-color,translate] duration-(--duration-base) ease-(--ease-out-expo) hover:border-hairline-strong focus-visible:ring-2 focus-visible:ring-ring/60 motion-safe:hover:-translate-y-px';
 
 export function InfraCard({ infra, appCount }: { infra: Infrastructure; appCount: number | null }) {
   const waiting = infra.status === 'PENDING' && !infra.is_cloud_authenticated;
   return (
     <Link href={`/dashboard/infrastructures/${infra.id}`} className={CARD}>
+      <span aria-hidden="true" className={cn('absolute inset-y-0 left-0 w-0.5 opacity-80', TONE_DOT[statusTone(infra.status)])} />
       <div className="flex items-start gap-3">
         <ProviderMark provider={providerOf(infra)} size={32} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h3 className="truncate text-sm font-medium text-foreground">{infra.name}</h3>
+            <h3 className="truncate font-display text-[0.9375rem] font-semibold text-foreground">{infra.name}</h3>
             {infra.is_mock && <MockChip />}
           </div>
           <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{infra.code}</p>
