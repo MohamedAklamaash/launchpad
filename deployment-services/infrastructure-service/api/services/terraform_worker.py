@@ -401,11 +401,9 @@ class TerraformWorker(
                 TerraformWorker._mock_provision(infra_id, infra)
                 return
 
-            adapter = adapter_for(infra.cloud_provider)
-            if adapter.layout_for(infra.compute_type) is not None:
-                from api.services.layout_provisioner import LayoutProvisioner
-
-                LayoutProvisioner(adapter).provision(infra, retry_count)
+            provisioner = adapter_for(infra.cloud_provider).provisioner_for(infra.compute_type)
+            if provisioner is not None:
+                provisioner.provision(infra, retry_count)
                 return
 
             with transaction.atomic():
@@ -942,11 +940,9 @@ class TerraformWorker(
                     )
                 return
 
-            adapter = adapter_for(infra.cloud_provider)
-            if adapter.layout_for(infra.compute_type) is not None:
-                from api.services.layout_provisioner import LayoutProvisioner
-
-                LayoutProvisioner(adapter).destroy(infra)
+            provisioner = adapter_for(infra.cloud_provider).provisioner_for(infra.compute_type)
+            if provisioner is not None:
+                provisioner.destroy(infra)
                 return
 
             region = metadata.get("aws_region", "us-west-2")

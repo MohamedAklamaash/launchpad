@@ -5,13 +5,27 @@ import re
 import tempfile
 from contextlib import contextmanager
 
+import urllib3
 from kubernetes import client as kubernetes_client
 
 from shared.mode import is_dev_mode
 
 logger = logging.getLogger(__name__)
 
-_SECRET_RE = re.compile(r"k8s-aws-v1\.[A-Za-z0-9_=-]+|X-Amz-Signature=[0-9a-fA-F]+")
+_SECRET_RE = re.compile(
+    r"k8s-aws-v1\.[A-Za-z0-9_=-]+|X-Amz-Signature=[0-9a-fA-F]+"
+    r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"
+)
+CONNECT_TIMEOUT_SECONDS = 5
+READ_TIMEOUT_SECONDS = 60
+API_RETRIES = 1
+
+
+def _bound_timeouts(api_client) -> None:
+    """The client sets no socket timeout by default, so a hung API server would stall a worker."""
+    pool = getattr(getattr(api_client, "rest_client", None), "pool_manager", None)
+    if pool is not None:
+        pool.connection_pool_kw["timeout"] = urllib3.Timeout(connect=CONNECT_TIMEOUT_SECONDS, read=READ_TIMEOUT_SECONDS)
 
 
 class TokenRedactionFilter(logging.Filter):
@@ -44,7 +58,8 @@ def _enforce_mock_real_gate(infrastructure, mode) -> None:
 
 
 @contextmanager
-def k8s_api_client(infrastructure, mode, *, endpoint: str, ca_data: str, token: str, token_provider=None):
+def k8s_api_client(infrastructure, mode, *, endpoint: str, ca_data: str, token: str, token_provider=None,
+                   tls_server_name: str | None = None):
     _enforce_mock_real_gate(infrastructure, mode)
     install_redaction_filter()
 
@@ -56,6 +71,10 @@ def k8s_api_client(infrastructure, mode, *, endpoint: str, ca_data: str, token: 
         configuration = kubernetes_client.Configuration()
         configuration.host = endpoint
         configuration.ssl_ca_cert = ca_path
+        configuration.verify_ssl = True
+        configuration.retries = API_RETRIES
+        if tls_server_name:
+            configuration.tls_server_name = tls_server_name
         configuration.api_key = {"authorization": token}
         configuration.api_key_prefix = {"authorization": "Bearer"}
         if token_provider is not None:
@@ -65,6 +84,7 @@ def k8s_api_client(infrastructure, mode, *, endpoint: str, ca_data: str, token: 
         configuration.debug = False
 
         api_client = kubernetes_client.ApiClient(configuration)
+        _bound_timeouts(api_client)
         try:
             yield api_client
         finally:
@@ -80,6 +100,7 @@ def kubeconfig_api_client(infrastructure, mode, *, config_file: str, context: st
     _enforce_mock_real_gate(infrastructure, mode)
     install_redaction_filter()
     api_client = kubernetes_config.new_client_from_config(config_file=config_file, context=context)
+    _bound_timeouts(api_client)
     try:
         yield api_client
     finally:

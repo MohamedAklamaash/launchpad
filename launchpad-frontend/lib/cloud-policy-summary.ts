@@ -1,6 +1,6 @@
 // What the GCP and Azure onboarding scripts grant Launchpad, for the /security page.
 // Generated from the policy data by cloud_policy_generate.py --write; CI fails if it drifts.
-// BEGIN GENERATED: cloud-policy-summary — source: deployment-services/infrastructure-service/api/cloud_providers/{azure,gcp}/policy.json
+// BEGIN GENERATED: cloud-policy-summary — source: deployment-services/infrastructure-service/api/cloud_providers/{azure,byo,gcp}/policy.json
 export const AZURE_POLICY = {
   "version": 2,
   "scope": "one resource group",
@@ -139,6 +139,93 @@ export const AZURE_POLICY = {
     "Cannot read Key Vault secrets or storage account data.",
     "Cannot make subscription-level changes.",
     "Holds one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script."
+  ]
+} as const;
+
+export const BYO_POLICY = {
+  "version": 1,
+  "serviceAccount": "launchpad-deployer",
+  "rules": [
+    {
+      "group": "apps",
+      "resources": [
+        "deployments"
+      ],
+      "verbs": [
+        "create",
+        "delete",
+        "get",
+        "patch"
+      ],
+      "why": "Run each app as a Deployment, roll it out, roll it back and delete it."
+    },
+    {
+      "group": "core",
+      "resources": [
+        "configmaps",
+        "services"
+      ],
+      "verbs": [
+        "create",
+        "delete",
+        "get",
+        "patch"
+      ],
+      "why": "The routing sidecar's config and the Service in front of each app."
+    },
+    {
+      "group": "networking.k8s.io",
+      "resources": [
+        "ingresses"
+      ],
+      "verbs": [
+        "create",
+        "delete",
+        "get",
+        "patch"
+      ],
+      "why": "Route traffic from your ingress controller to each app and read its public address."
+    },
+    {
+      "group": "networking.k8s.io",
+      "resources": [
+        "networkpolicies"
+      ],
+      "verbs": [
+        "create",
+        "delete",
+        "get"
+      ],
+      "why": "Deny ingress by default and admit only each app's serving port; remove an app's policy when it is deleted."
+    },
+    {
+      "group": "core",
+      "resources": [
+        "events",
+        "pods"
+      ],
+      "verbs": [
+        "get",
+        "list"
+      ],
+      "why": "Explain a failed rollout (pod state and events) and find pods for logs."
+    },
+    {
+      "group": "core",
+      "resources": [
+        "pods/log"
+      ],
+      "verbs": [
+        "get"
+      ],
+      "why": "Show runtime logs in the dashboard."
+    }
+  ],
+  "cannot": [
+    "Cannot touch any namespace except the one the script created, or create, list or delete namespaces.",
+    "Cannot read, create or change Secrets, including the registry pull secret and its own token.",
+    "Cannot create Roles, RoleBindings, ClusterRoles or anything else that grants access.",
+    "Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources."
   ]
 } as const;
 

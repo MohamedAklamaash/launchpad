@@ -36,6 +36,7 @@ PLAN = {
     "gcp": {"compute": "cloud_run", "region": "europe-west1", "code": "xp-tenant-a-1", "engine": "postgres"},
     "azure": {"compute": "container_apps", "region": "eastus", "code": "0b7f3c1e-5d2a-4c3b-9e8f-0a1b2c3d4e5f",
               "engine": "mysql"},
+    "byo": {"compute": "byo_k8s", "region": None, "code": "xp-cluster-a", "engine": None},
 }
 
 
@@ -50,6 +51,9 @@ def _identity(provider):
     if provider == "azure":
         return {"tenant_id": str(uuid.uuid4()), "subscription_id": code, "client_id": str(uuid.uuid4()),
                 "resource_group": "launchpad-xp"}
+    if provider == "byo":
+        return {"server": f"https://{code}.k8s.mock.invalid", "namespace": "launchpad",
+                "service_account": "launchpad-deployer", "cluster_uid": str(uuid.uuid4()), "ingress_class": "nginx"}
     return {"account_id": code}
 
 
@@ -228,7 +232,19 @@ def test_another_tenant_sees_and_changes_nothing(tenants, provider):
     assert row.name == f"xp-{provider}" and row.exited_at is None
 
 
-@pytest.mark.parametrize("provider", list(PLAN))
+def test_a_provider_without_databases_refuses_every_engine(tenants):
+    a, _ = tenants
+    status, infra = _create(a, "byo")
+    assert _callback(a, infra, "byo")[0] in (200, 202)
+    _active(infra["id"])
+    for engine in ("postgres", "mysql", "redis", "docdb"):
+        status, _ = a.call("POST", f"/infrastructures/{infra['id']}/databases/", {
+            "name": "nodb", "engine": engine, "engine_version": "16", "instance_class": "db.t3.micro",
+            "allocated_storage": 20})
+        assert status == 400, f"byo accepted engine {engine}"
+
+
+@pytest.mark.parametrize("provider", [p for p in PLAN if PLAN[p]["engine"]])
 def test_database_engines_follow_the_provider_catalog(tenants, provider):
     a, _ = tenants
     status, infra = _create(a, provider)

@@ -85,7 +85,7 @@ def test_changing_a_released_grant_without_a_bump_fails(tmp_path, monkeypatch, p
 
 
 def test_providers_are_discovered_from_their_folders():
-    assert cloud_policy_generate.discover_providers() == ("azure", "gcp")
+    assert cloud_policy_generate.discover_providers() == ("azure", "byo", "gcp")
 
 
 @pytest.mark.parametrize("provider", ["gcp", "azure"])

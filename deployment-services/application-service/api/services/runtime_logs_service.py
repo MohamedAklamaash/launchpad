@@ -9,7 +9,6 @@ from aws.session import create_boto3_session, gate_mismatch
 from botocore.config import Config
 from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutError
 from kubernetes.client.rest import ApiException
-from shared.enums.orchestrator import ComputeType
 
 from api.common.naming import (
     app_slug,
@@ -17,7 +16,12 @@ from api.common.naming import (
     ecs_task_family_for,
     require_k8s_safe_slug,
 )
-from api.k8s.deployer import cluster_name_from_arn, k8s_apis, namespace_for
+from api.k8s.deployer import k8s_apis
+from api.k8s.targets import (
+    app_namespace,
+    needs_platform_session,
+    runs_on_kubernetes_objects,
+)
 from api.services.owner_only import (
     NotDeployedError,
     get_deployed_environment,
@@ -125,7 +129,7 @@ class RuntimeLogsService:
 
         app = get_owner_authorized_app(user_id, app_id, actor)
         infra = app.infrastructure
-        is_eks = infra.compute_type == ComputeType.EKS
+        is_eks = runs_on_kubernetes_objects(app)
 
         from api.runtimes.registry import real_runtime_for
         runtime = real_runtime_for(infra)
@@ -147,7 +151,8 @@ class RuntimeLogsService:
         env = get_deployed_environment(app, infra)
 
         deadline = time.monotonic() + CALL_DEADLINE_SECONDS
-        session = create_boto3_session(infra, config=_budget_config(deadline))
+        needs_session = not is_eks or needs_platform_session(infra)
+        session = create_boto3_session(infra, config=_budget_config(deadline)) if needs_session else None
 
         if is_eks:
             return self._tail_eks(session, app, env, infra, container, minutes, previous, deadline)
@@ -251,7 +256,7 @@ class RuntimeLogsService:
 
     def _tail_eks(self, session, app, env, infra, container, minutes, previous, deadline) -> LogsResult:
         slug = require_k8s_safe_slug(app.name)
-        namespace = namespace_for(slug)
+        namespace = app_namespace(app, slug)
         container_name = f"{slug}-app" if container == "app" else f"{slug}-nginx"
         window_seconds = _clamp_minutes(minutes) * 60
         end_ms = _now_ms()
@@ -260,9 +265,7 @@ class RuntimeLogsService:
         events: list = []
         total_bytes = 0
         truncated = False
-        with k8s_apis(
-            session, infra, cluster_name_from_arn(env.cluster_arn), config=_budget_config(deadline),
-        ) as apis:
+        with k8s_apis(session, infra, None, config=_budget_config(deadline), environment=env) as apis:
             self._check_deadline(deadline)
             try:
                 pods = apis.core.list_namespaced_pod(
@@ -308,7 +311,7 @@ class RuntimeLogsService:
 
         app = get_owner_authorized_app(user_id, app_id, actor)
         infra = app.infrastructure
-        is_eks = infra.compute_type == ComputeType.EKS
+        is_eks = runs_on_kubernetes_objects(app)
 
         from api.runtimes.registry import real_runtime_for
         runtime = real_runtime_for(infra)
@@ -325,17 +328,18 @@ class RuntimeLogsService:
         env = get_deployed_environment(app, infra)
 
         deadline = time.monotonic() + CALL_DEADLINE_SECONDS
-        session = create_boto3_session(infra, config=_budget_config(deadline))
+        needs_session = not is_eks or needs_platform_session(infra)
+        session = create_boto3_session(infra, config=_budget_config(deadline)) if needs_session else None
 
         ctx = StreamContext(
             app=app, infra=infra, container=container, is_eks=is_eks, compute_type=infra.compute_type,
         )
         if is_eks:
             slug = require_k8s_safe_slug(app.name)
-            ctx.namespace = namespace_for(slug)
+            ctx.namespace = app_namespace(app, slug)
             ctx.pod_label = slug
             ctx.container_name = f"{slug}-app" if container == "app" else f"{slug}-nginx"
-            cm = k8s_apis(session, infra, cluster_name_from_arn(env.cluster_arn), config=_budget_config(deadline))
+            cm = k8s_apis(session, infra, None, config=_budget_config(deadline), environment=env)
             try:
                 ctx.k8s = cm.__enter__()
             except ApiException as e:

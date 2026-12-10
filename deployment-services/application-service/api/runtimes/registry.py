@@ -1,16 +1,19 @@
 from django.conf import settings
-from shared.cloud_catalog import CONTAINERS, PROVIDER_IDS, VM, compute_kind
+from shared.cloud_catalog import CONTAINERS, KUBERNETES, PROVIDER_IDS, VM, compute_kind
 from shared.mode import is_dev_mode
 
 from api.runtimes.azure import AzureDemoRuntime
+from api.runtimes.byo import ByoKubernetesDemoRuntime
 from api.runtimes.gcp import GcpDemoRuntime
+from api.runtimes.kubernetes import BrokeredKubernetesRuntime
 from api.runtimes.serverless import ServerlessRuntime
 from api.runtimes.vm import VmDemoRuntime
 
 # None means the provider's deploy, rollback, logs and metrics run on the existing
 # application-service code (ECS/EKS); anything else is a runtime chosen here.
-PROVIDER_RUNTIMES = {"aws": None, "gcp": GcpDemoRuntime(), "azure": AzureDemoRuntime()}
-
+PROVIDER_RUNTIMES = {
+    "aws": None, "gcp": GcpDemoRuntime(), "azure": AzureDemoRuntime(), "byo": ByoKubernetesDemoRuntime(),
+}
 # A compute kind that runs the same way on every provider takes precedence over the provider.
 KIND_RUNTIMES = {VM: VmDemoRuntime()}
 
@@ -20,6 +23,7 @@ KIND_RUNTIMES = {VM: VmDemoRuntime()}
 REAL_RUNTIMES = {
     (CONTAINERS, "gcp"): ServerlessRuntime("Google Cloud"),
     (CONTAINERS, "azure"): ServerlessRuntime("Azure"),
+    (KUBERNETES, "byo"): BrokeredKubernetesRuntime(),
 }
 
 

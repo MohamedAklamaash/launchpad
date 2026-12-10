@@ -153,6 +153,13 @@ PROVIDERS = {
             "redis": {"versions": ("6",), "instance_classes": ("C0", "C1")},
         },
     ),
+    "byo": Provider(
+        id="byo", label="Your Kubernetes cluster", status=PREVIEW, regions=[],
+        compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES),),
+        databases=(),
+        onboarding_script="create_k8s_service_account.sh", onboarding_shell="bash",
+        default_compute="byo_k8s",
+    ),
 }
 
 PROVIDER_IDS = tuple(PROVIDERS)

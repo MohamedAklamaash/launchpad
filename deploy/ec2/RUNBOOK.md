@@ -334,6 +334,15 @@ it; redeploy; run `docker compose exec auth-service node dist/scripts/backfill-g
 the old key and redeploy. The same command is the one-time backfill for rows written before
 encryption shipped.
 
+`PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` (`infrastructure.env` only; seals customer credentials: an
+Azure client secret, a bring-your-own Kubernetes ServiceAccount token and registry password): same
+key format. `gen-env.py` generates it; `check-env.sh` requires it once `REAL_PROVISIONING_PROVIDERS`
+lists a provider (`byo` turns on bring-your-own Kubernetes; list it in both `infrastructure.env`
+and `application.env`), and infrastructure-service refuses to start with such a list and no valid key. To rotate, prepend a new key and keep the old one after
+it: sealed rows stay readable. There is no reseal command yet, so keep every old key in the list
+(known gap). Losing every key makes the stored credentials unreadable, and an onboarded
+infrastructure cannot re-onboard: its owner would have to create a new one.
+
 ## 8. Known gaps, accepted for v1
 
 - The Django web services run gunicorn with gthread workers. An open SSE log stream holds

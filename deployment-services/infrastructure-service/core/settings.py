@@ -11,7 +11,9 @@ from api.common.envs.application import (
 from api.common.envs.database import DatabaseConfig
 from api.validators import validate_eks_public_access_cidrs
 from core.allowed_hosts_config import get_allowed_hosts
+from shared.crypto.github_token import load_keys as load_credential_keys
 from shared.flags import flag_default_on
+from shared.k8s.endpoint import allow_private_endpoints as allow_private_k8s_endpoints
 from shared.mode import enforce_production_guards, is_dev_mode
 
 
@@ -246,6 +248,12 @@ if EKS_ENABLED and not is_dev_mode(app_config.mode):
             f"EKS_ENABLED=true requires a valid EKS_PUBLIC_ACCESS_CIDRS (got "
             f"{os.environ.get('EKS_PUBLIC_ACCESS_CIDRS', '')!r}): {exc}"
         ) from exc
+
+# A real Preview path stores a sealed customer credential (Azure client secret, bring-your-own
+# Kubernetes token), so listing any provider outside MODE=dev needs PROVIDER_CREDENTIAL_ENCRYPTION_KEYS.
+if REAL_PROVISIONING_PROVIDERS and not is_dev_mode(app_config.mode):
+    load_credential_keys(os.environ.get("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", ""), is_dev=False)
+allow_private_k8s_endpoints()
 
 CFN_ONBOARDING_ENABLED = os.environ.get('CFN_ONBOARDING_ENABLED', 'False').lower() == 'true'
 

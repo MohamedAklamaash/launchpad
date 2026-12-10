@@ -118,8 +118,15 @@ def test_fargate_keeps_the_ladder():
 
 def test_compute_type_migration_matches_the_enum():
     import importlib
+    from pathlib import Path
 
     from shared.enums.orchestrator import ComputeType
 
-    migration = importlib.import_module("api.migrations.0050_vm_compute_types").Migration
-    assert migration.operations[0].field.choices == ComputeType.choices
+    names = sorted(p.stem for p in (Path(__file__).resolve().parents[1] / "migrations").glob("0*.py"))
+    latest = [
+        op.field.choices
+        for name in names
+        for op in importlib.import_module(f"api.migrations.{name}").Migration.operations
+        if getattr(op, "name", None) == "compute_type" and getattr(op, "field", None) is not None
+    ][-1]
+    assert latest == ComputeType.choices

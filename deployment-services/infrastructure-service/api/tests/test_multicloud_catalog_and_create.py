@@ -34,7 +34,7 @@ AZURE_BODY = {"name": "az-infra", "cloud_provider": "azure", "code": AZURE_SUB.u
 # ── catalog ───────────────────────────────────────────────────────────────────────
 
 def test_catalog_matches_the_contract_enums():
-    assert list(PROVIDERS) == ["aws", "gcp", "azure"]
+    assert list(PROVIDERS) == ["aws", "gcp", "azure", "byo"]
     assert PROVIDERS["aws"].compute_ids() == ["ecs_fargate", "eks", "ec2"]
     assert PROVIDERS["gcp"].compute_ids() == ["gke_autopilot", "cloud_run", "gce"]
     assert PROVIDERS["azure"].compute_ids() == ["aks", "container_apps", "azure_vm"]
@@ -43,13 +43,16 @@ def test_catalog_matches_the_contract_enums():
     assert database_engines("aws") == ["postgres", "mysql", "redis", "docdb"]
     assert database_engines("gcp") == ["postgres", "mysql", "redis"]
     assert database_engines("azure") == ["postgres", "mysql", "redis"]
+    assert PROVIDERS["byo"].compute_ids() == ["byo_k8s"] and PROVIDERS["byo"].region_ids() == []
+    assert database_engines("byo") == []
     assert {p.onboarding_script for p in PROVIDERS.values()} == {
-        "create_aws_role.sh", "create_gcp_service_account.sh", "create_azure_service_principal.sh"}
+        "create_aws_role.sh", "create_gcp_service_account.sh", "create_azure_service_principal.sh",
+        "create_k8s_service_account.sh"}
 
 
 @pytest.mark.parametrize("compute,kind", [
     ("ecs_fargate", CONTAINERS), ("cloud_run", CONTAINERS), ("container_apps", CONTAINERS),
-    ("eks", KUBERNETES), ("gke_autopilot", KUBERNETES), ("aks", KUBERNETES),
+    ("eks", KUBERNETES), ("gke_autopilot", KUBERNETES), ("aks", KUBERNETES), ("byo_k8s", KUBERNETES),
 ])
 def test_every_compute_type_has_a_kind(compute, kind):
     assert compute_kind(compute) == kind
@@ -71,7 +74,7 @@ def test_capabilities_shape_is_the_contract_shape():
     assert set(gcp) == {"id", "label", "status", "available", "regions", "compute", "databases",
                         "default_compute", "onboarding"}
     assert {p["id"]: p["default_compute"] for p in providers} == {
-        "aws": "ecs_fargate", "gcp": "cloud_run", "azure": "container_apps"}
+        "aws": "ecs_fargate", "gcp": "cloud_run", "azure": "container_apps", "byo": "byo_k8s"}
     assert gcp["status"] == "preview"
     assert gcp["onboarding"] == {"script": "create_gcp_service_account.sh", "shell": "cloud-shell"}
     assert gcp["compute"][0] == {"id": "gke_autopilot", "label": "GKE Autopilot (Kubernetes)",
@@ -89,12 +92,13 @@ def test_capabilities_endpoint_lists_all_providers_and_gates_preview_ones_to_dem
 
     settings.DEMO_MODE = demo
     settings.EKS_ENABLED = False
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset()
     data = list_capabilities(APIRequestFactory().get("/x/")).data
 
     available = {p["id"]: p["available"] for p in data["providers"]}
-    assert available == {"aws": True, "gcp": demo, "azure": demo}
+    assert available == {"aws": True, "gcp": demo, "azure": demo, "byo": demo}
     statuses = {p["id"]: p["status"] for p in data["providers"]}
-    assert statuses == {"aws": "ga", "gcp": "preview", "azure": "preview"}
+    assert statuses == {"aws": "ga", "gcp": "preview", "azure": "preview", "byo": "preview"}
     aws = next(p for p in data["providers"] if p["id"] == "aws")
     assert {c["id"]: c["enabled"] for c in aws["compute"]} == {"ecs_fargate": True, "eks": False, "ec2": demo}
     assert [c["value"] for c in data["compute_types"]] == ["ecs_fargate", "eks"]
@@ -148,7 +152,7 @@ def test_aws_region_from_metadata_fills_the_region_column(factory, creator):
     ({**AWS_BODY, "region": "eu-west-1", "metadata": {"aws_region": "us-east-2"}}, "must match"),
     ({**AWS_BODY, "region": "mars-1"}, "Invalid region for AWS"),
     ({**AWS_BODY, "compute_type": "gke_autopilot"}, "Invalid compute_type. Must be one of: ecs_fargate, eks, ec2."),
-    ({**AWS_BODY, "cloud_provider": "digital_ocean"}, "cloud_provider must be one of: aws, gcp, azure."),
+    ({**AWS_BODY, "cloud_provider": "digital_ocean"}, "cloud_provider must be one of: aws, gcp, azure, byo."),
 ])
 def test_aws_invalid_combinations_are_400(factory, creator, body, message):
     resp = _create(factory, creator, body)

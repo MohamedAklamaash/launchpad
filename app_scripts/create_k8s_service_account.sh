@@ -1,0 +1,487 @@
+#!/bin/bash
+set -euo pipefail
+
+########################################
+# USAGE
+########################################
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  cat <<'USAGE'
+Usage: create_k8s_service_account.sh [--dry-run] [--mock]
+
+Connects one Kubernetes cluster you run to Launchpad. Run it anywhere `kubectl` reaches the
+cluster as someone who can create a namespace, a ServiceAccount, a Role and a RoleBinding.
+
+Safe to run repeatedly. Every run converges the cluster to the current Launchpad policy:
+  - creates one namespace for your Launchpad apps (default: launchpad)
+  - creates the launchpad-deployer ServiceAccount in it, with a Role that covers that one
+    namespace only (no ClusterRole, no access to Secrets, no other namespace)
+  - creates a token for that ServiceAccount, and, if you name a registry, the pull secret your
+    apps' images are pulled with
+  - reports the API server address, its CA and the token to Launchpad (onboarding token), or
+    the applied policy version (script API key, for a refresh)
+
+The token is sent only in the body of the HTTPS request to Launchpad, which stores it
+encrypted. It is never printed and never passed on a command line.
+
+Options:
+  --dry-run   Show the manifests without applying them. No callback.
+  --mock      Demo mode: no kubectl calls at all; reports a simulated cluster. Only a demo
+              Launchpad accepts it; production refuses mock runs.
+
+Environment variables (the dashboard's command sets the first five for you):
+  LAUNCHPAD_INFRA_ID              Infrastructure id. Required for the callback.
+  LAUNCHPAD_CALLBACK_URL          Launchpad callback URL. Required for the callback.
+  LAUNCHPAD_ONBOARDING_TOKEN      Single-use token for the first connection.
+  LAUNCHPAD_API_KEY               Script API key, for a policy refresh after the first connection.
+  LAUNCHPAD_CLUSTER_ID            The cluster name the infrastructure was created with.
+  LAUNCHPAD_COMPUTE_TYPE          "byo_k8s" (the only value).
+  LAUNCHPAD_K8S_CONTEXT           kubectl context to use. Default: the current context.
+  LAUNCHPAD_NAMESPACE             Namespace for your apps. Default: launchpad.
+  LAUNCHPAD_API_SERVER            https:// address Launchpad should use for the API server, if it
+                                  differs from the one in your kubeconfig (for example a public
+                                  load balancer in front of a private endpoint).
+  LAUNCHPAD_INGRESS_CLASS         IngressClass for your apps. Default: the cluster's default class.
+  LAUNCHPAD_INGRESS_NAMESPACE     Namespace your ingress controller runs in. Set it if your CNI
+                                  enforces NetworkPolicy, so app pods admit traffic from it.
+  LAUNCHPAD_REGISTRY              Registry path your images are pushed to and pulled from,
+                                  e.g. ghcr.io/acme/launchpad. Needed before your first deploy.
+  LAUNCHPAD_REGISTRY_USERNAME     Registry user with push and pull access.
+  LAUNCHPAD_REGISTRY_PASSWORD     Its password or access token (stored encrypted by Launchpad).
+  LAUNCHPAD_DRY_RUN=1             Same as --dry-run.
+  LAUNCHPAD_MOCK=1                Same as --mock.
+
+To undo (removes Launchpad's access; replace NAMESPACE, default launchpad):
+  Keep your apps running, remove only the access:
+    kubectl -n NAMESPACE delete rolebinding,role launchpad-deployer
+    kubectl -n NAMESPACE delete secret launchpad-deployer-token launchpad-registry --ignore-not-found
+    kubectl -n NAMESPACE delete serviceaccount launchpad-deployer
+  Remove everything Launchpad deployed as well:
+    kubectl delete namespace NAMESPACE
+  Deleting the token Secret revokes the token immediately.
+USAGE
+  exit 0
+fi
+
+# BEGIN GENERATED: byo-policy — source: deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json
+POLICY_VERSION=1
+DEFAULT_NAMESPACE="launchpad"
+SERVICE_ACCOUNT="launchpad-deployer"
+ROLE_NAME="launchpad-deployer"
+TOKEN_SECRET="launchpad-deployer-token"
+PULL_SECRET="launchpad-registry"
+ROLE_RULES=$(cat <<'RULES'
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["create", "delete", "get", "patch"]
+- apiGroups: [""]
+  resources: ["configmaps", "services"]
+  verbs: ["create", "delete", "get", "patch"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["ingresses"]
+  verbs: ["create", "delete", "get", "patch"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["networkpolicies"]
+  verbs: ["create", "delete", "get"]
+- apiGroups: [""]
+  resources: ["events", "pods"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get"]
+RULES
+)
+# END GENERATED
+
+# The whole script lives in main, called on the last line, so a download cut off mid-stream
+# (`curl | bash`) fails to parse and runs nothing.
+main() {
+
+DRY_RUN="${LAUNCHPAD_DRY_RUN:-0}"
+MOCK_MODE="${LAUNCHPAD_MOCK:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --mock) MOCK_MODE=1 ;;
+    *) _fail "Unknown option: $arg (try --help)" ;;
+  esac
+done
+
+COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-byo_k8s}"
+[ "$COMPUTE_TYPE" = "byo_k8s" ] || _fail "LAUNCHPAD_COMPUTE_TYPE must be byo_k8s (got '$COMPUTE_TYPE')."
+NAMESPACE="${LAUNCHPAD_NAMESPACE:-$DEFAULT_NAMESPACE}"
+_dns_label "$NAMESPACE" || _fail "LAUNCHPAD_NAMESPACE must be a DNS label: lowercase letters, digits and '-', at most 63 (got '$NAMESPACE')."
+case "$NAMESPACE" in
+  kube-*|default) _fail "LAUNCHPAD_NAMESPACE must be a namespace of its own, not '$NAMESPACE'." ;;
+esac
+CLUSTER_ID="${LAUNCHPAD_CLUSTER_ID:-}"
+INGRESS_NAMESPACE="${LAUNCHPAD_INGRESS_NAMESPACE:-}"
+[ -z "$INGRESS_NAMESPACE" ] || _dns_label "$INGRESS_NAMESPACE" \
+  || _fail "LAUNCHPAD_INGRESS_NAMESPACE must be a DNS label (got '$INGRESS_NAMESPACE')."
+REGISTRY="${LAUNCHPAD_REGISTRY:-}"
+if [ -n "$REGISTRY" ]; then
+  [[ "$REGISTRY" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+$ ]] \
+    || _fail "LAUNCHPAD_REGISTRY must look like registry.example.com/org/path (got '$REGISTRY')."
+  [ -n "${LAUNCHPAD_REGISTRY_USERNAME:-}" ] && [ -n "${LAUNCHPAD_REGISTRY_PASSWORD:-}" ] \
+    || _fail "LAUNCHPAD_REGISTRY needs LAUNCHPAD_REGISTRY_USERNAME and LAUNCHPAD_REGISTRY_PASSWORD (push and pull access)."
+fi
+
+_callback_url_ok() {
+  local url="$1" rest authority host port=""
+  case "$url" in https://?*) return 0 ;; esac
+  rest="${url#http://}"
+  [ "$rest" != "$url" ] || return 1
+  authority="${rest%%/*}"
+  host="${authority%%:*}"
+  [ "$host" = "$authority" ] || port="${authority#*:}"
+  case "$host" in localhost|127.0.0.1) ;; *) return 1 ;; esac
+  [ -z "$port" ] || [[ "$port" =~ ^[0-9]+$ ]]
+}
+
+CALLBACK_CONFIGURED=0
+if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDING_TOKEN:-}${LAUNCHPAD_API_KEY:-}" ]; then
+  CALLBACK_CONFIGURED=1
+  [ -n "${LAUNCHPAD_INFRA_ID:-}" ] || _fail "LAUNCHPAD_INFRA_ID is missing. Copy the full command from the dashboard again."
+  [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ] || _fail "LAUNCHPAD_CALLBACK_URL is missing. Copy the full command from the dashboard again."
+  [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}${LAUNCHPAD_API_KEY:-}" ] \
+    || _fail "Neither LAUNCHPAD_ONBOARDING_TOKEN nor LAUNCHPAD_API_KEY is set. Copy the full command from the dashboard again."
+  [ -n "$CLUSTER_ID" ] || _fail "LAUNCHPAD_CLUSTER_ID is missing. Copy the full command from the dashboard again."
+  _callback_url_ok "$LAUNCHPAD_CALLBACK_URL" \
+    || _fail "LAUNCHPAD_CALLBACK_URL must be https, or http://localhost / http://127.0.0.1 (got '$LAUNCHPAD_CALLBACK_URL')."
+  command -v curl >/dev/null 2>&1 || _fail "curl is required to report back to Launchpad."
+fi
+
+KUBECTL=(kubectl)
+[ -z "${LAUNCHPAD_K8S_CONTEXT:-}" ] || KUBECTL+=(--context "$LAUNCHPAD_K8S_CONTEXT")
+
+if [ "$MOCK_MODE" = "1" ]; then
+  CONTEXT="mock"
+  SERVER="https://${CLUSTER_ID:-cluster}.k8s.mock.invalid"
+  CLUSTER_UID="00000000-0000-0000-0000-000000000000"
+  INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-nginx}"
+  CALLER="mock"
+else
+  command -v kubectl >/dev/null 2>&1 || _fail "kubectl is not installed or not on PATH."
+  CONTEXT="${LAUNCHPAD_K8S_CONTEXT:-$(kubectl config current-context 2>/dev/null || true)}"
+  [ -n "$CONTEXT" ] || _fail "kubectl has no current context. Run: kubectl config use-context YOUR_CLUSTER (or set LAUNCHPAD_K8S_CONTEXT)."
+  CALLER="kubectl-context:$CONTEXT"
+  CLUSTER_UID="$("${KUBECTL[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
+  [ -n "$CLUSTER_UID" ] || _fail "Cannot reach the cluster of context '$CONTEXT' (kubectl get namespace kube-system failed). Check the context and your credentials."
+  for check in "create namespaces" "create roles -n $NAMESPACE" "create rolebindings -n $NAMESPACE" "create serviceaccounts -n $NAMESPACE" "create secrets -n $NAMESPACE"; do
+    # shellcheck disable=SC2086
+    [ "$("${KUBECTL[@]}" auth can-i $check 2>/dev/null || true)" = "yes" ] \
+      || _fail "Your kubectl user cannot '$check' in context '$CONTEXT'. Nothing was changed. Run this as a cluster admin."
+  done
+  SERVER="${LAUNCHPAD_API_SERVER:-$("${KUBECTL[@]}" config view --minify --raw -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)}"
+  INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-$(_default_ingress_class)}"
+  [ -n "$INGRESS_CLASS" ] || _fail "No default IngressClass found. Install an ingress controller, or set LAUNCHPAD_INGRESS_CLASS to the class your apps should use."
+  [ -n "$INGRESS_NAMESPACE" ] || INGRESS_NAMESPACE="$(_ingress_controller_namespace)"
+fi
+case "$SERVER" in
+  https://?*) ;;
+  *) _fail "The API server address must be https:// (got '$SERVER'). Set LAUNCHPAD_API_SERVER to the address Launchpad should use." ;;
+esac
+_dns_subdomain "$INGRESS_CLASS" || _fail "LAUNCHPAD_INGRESS_CLASS must be an IngressClass name (got '$INGRESS_CLASS')."
+
+echo "Launchpad: connect Kubernetes cluster"
+echo "  Context:          $CONTEXT"
+echo "  API server:       $SERVER"
+echo "  Namespace:        $NAMESPACE"
+echo "  ServiceAccount:   $SERVICE_ACCOUNT"
+echo "  Ingress class:    $INGRESS_CLASS"
+echo "  Ingress traffic:  ${INGRESS_NAMESPACE:-not detected (set LAUNCHPAD_INGRESS_NAMESPACE if your CNI enforces NetworkPolicy)}"
+echo "  Registry:         ${REGISTRY:-none yet (set LAUNCHPAD_REGISTRY before your first deploy)}"
+echo "  Policy version:   $POLICY_VERSION"
+[ "$MOCK_MODE" = "1" ] && echo "  Mode:             MOCK (demo; no kubectl calls)"
+[ "$DRY_RUN" = "1" ] && echo "  Mode:             DRY RUN (no changes, no callback)"
+echo ""
+
+WORK_DIR="$(umask 077; mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+TOKEN=""
+CA_DATA=""
+if [ "$MOCK_MODE" != "1" ]; then
+  _step "Namespace, ServiceAccount, Role and RoleBinding"
+  _manifests > "$WORK_DIR/access.yaml"
+  _apply "$WORK_DIR/access.yaml"
+  if [ -n "$REGISTRY" ]; then
+    _step "Registry pull secret $PULL_SECRET"
+    _pull_secret_manifest > "$WORK_DIR/pull-secret.yaml"
+    _apply "$WORK_DIR/pull-secret.yaml" "(Secret $PULL_SECRET, contents hidden)"
+  fi
+  if [ "$DRY_RUN" != "1" ]; then
+    _step "Token for $SERVICE_ACCOUNT"
+    _read_token
+  fi
+fi
+
+if [ "$DRY_RUN" = "1" ]; then
+  echo ""
+  echo "Dry run finished. Nothing was changed and Launchpad was not contacted."
+  exit 0
+fi
+if [ "$CALLBACK_CONFIGURED" != "1" ]; then
+  _print_done
+  echo "LAUNCHPAD_INFRA_ID and LAUNCHPAD_CALLBACK_URL are not set, so Launchpad was not told."
+  echo "Run the command from the dashboard to finish connecting."
+  exit 0
+fi
+_post_callback
+}
+
+########################################
+# HELPERS
+########################################
+
+_fail() {
+  echo "" >&2
+  echo "ERROR: $*" >&2
+  echo "Launchpad setup did not finish. Nothing after this point was changed." >&2
+  exit 1
+}
+
+_step() {
+  echo "==> $*"
+}
+
+_dns_label() {
+  [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]
+}
+
+_dns_subdomain() {
+  [[ "$1" =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ ]]
+}
+
+_default_ingress_class() {
+  local classes default
+  classes="$("${KUBECTL[@]}" get ingressclass -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.annotations.ingressclass\.kubernetes\.io/is-default-class}{"\n"}{end}' 2>/dev/null || true)"
+  default="$(awk '$2 == "true" { print $1; exit }' <<<"$classes")"
+  if [ -z "$default" ] && [ "$(grep -c . <<<"$classes" || true)" = "1" ]; then
+    default="$(awk '{ print $1 }' <<<"$classes")"
+  fi
+  printf '%s' "$default"
+}
+
+# Where well-known ingress controllers run, by IngressClass .spec.controller. App pods get a
+# default-deny NetworkPolicy that admits this namespace on the serving port.
+_ingress_controller_namespace() {
+  local controller namespace
+  controller="$("${KUBECTL[@]}" get ingressclass "$INGRESS_CLASS" -o jsonpath='{.spec.controller}' 2>/dev/null || true)"
+  case "$controller" in
+    k8s.io/ingress-nginx) namespace=ingress-nginx ;;
+    traefik.io/ingress-controller) namespace=traefik ;;
+    webapprouting.kubernetes.azure.com/nginx) namespace=app-routing-system ;;
+    haproxy.org/ingress-controller/haproxy) namespace=haproxy-controller ;;
+    *) return 0 ;;
+  esac
+  "${KUBECTL[@]}" get namespace "$namespace" >/dev/null 2>&1 && printf '%s' "$namespace"
+  return 0
+}
+
+_manifests() {
+  cat <<YAML
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: $NAMESPACE
+  labels:
+    app.kubernetes.io/managed-by: launchpad
+    pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: $SERVICE_ACCOUNT
+  namespace: $NAMESPACE
+  labels:
+    app.kubernetes.io/managed-by: launchpad
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: $ROLE_NAME
+  namespace: $NAMESPACE
+  labels:
+    app.kubernetes.io/managed-by: launchpad
+    launchpad.dev/policy-version: "$POLICY_VERSION"
+rules:
+$ROLE_RULES
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: $ROLE_NAME
+  namespace: $NAMESPACE
+  labels:
+    app.kubernetes.io/managed-by: launchpad
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: $ROLE_NAME
+subjects:
+  - kind: ServiceAccount
+    name: $SERVICE_ACCOUNT
+    namespace: $NAMESPACE
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: $TOKEN_SECRET
+  namespace: $NAMESPACE
+  labels:
+    app.kubernetes.io/managed-by: launchpad
+  annotations:
+    kubernetes.io/service-account.name: $SERVICE_ACCOUNT
+type: kubernetes.io/service-account-token
+YAML
+}
+
+_b64() {
+  base64 | tr -d '\n'
+}
+
+_pull_secret_manifest() {
+  local host="${REGISTRY%%/*}" auth config
+  auth="$(printf '%s:%s' "$LAUNCHPAD_REGISTRY_USERNAME" "$LAUNCHPAD_REGISTRY_PASSWORD" | _b64)"
+  config="$(printf '{"auths":{"%s":{"auth":"%s"}}}' "$host" "$auth" | _b64)"
+  cat <<YAML
+apiVersion: v1
+kind: Secret
+metadata:
+  name: $PULL_SECRET
+  namespace: $NAMESPACE
+  labels:
+    app.kubernetes.io/managed-by: launchpad
+type: kubernetes.io/dockerconfigjson
+data:
+  .dockerconfigjson: $config
+YAML
+}
+
+_apply() {
+  local file="$1" shown="${2:-}"
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "    would apply:"
+    if [ -n "$shown" ]; then
+      echo "      $shown"
+    else
+      sed 's/^/      /' "$file"
+    fi
+    return 0
+  fi
+  local out
+  if ! out="$("${KUBECTL[@]}" apply -f - < "$file" 2>&1)"; then
+    echo "" >&2
+    echo "ERROR: kubectl apply failed:" >&2
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+    case "$out" in
+      *Forbidden*|*forbidden*) echo "Run this as a cluster admin (it creates a namespace, a Role and a RoleBinding)." >&2 ;;
+    esac
+    echo "Everything done so far is safe to keep; fix the cause and run the same command again." >&2
+    exit 1
+  fi
+  printf '%s\n' "$out" | sed 's/^/    /'
+}
+
+_read_token() {
+  local attempt
+  for attempt in $(seq 1 30); do
+    TOKEN="$("${KUBECTL[@]}" -n "$NAMESPACE" get secret "$TOKEN_SECRET" -o jsonpath='{.data.token}' 2>/dev/null || true)"
+    CA_DATA="$("${KUBECTL[@]}" -n "$NAMESPACE" get secret "$TOKEN_SECRET" -o jsonpath='{.data.ca\.crt}' 2>/dev/null || true)"
+    [ -n "$TOKEN" ] && [ -n "$CA_DATA" ] && break
+    [ "$attempt" = 30 ] && _fail "The cluster did not issue a token for $SERVICE_ACCOUNT within 30 seconds (Secret $NAMESPACE/$TOKEN_SECRET has no token). Check that the token controller is running."
+    sleep "${LAUNCHPAD_RETRY_SLEEP:-1}"
+  done
+  TOKEN="$(printf '%s' "$TOKEN" | base64 -d 2>/dev/null || true)"
+  [ -n "$TOKEN" ] || _fail "Secret $NAMESPACE/$TOKEN_SECRET holds a token that is not base64."
+  echo "    token issued (not shown)"
+}
+
+_print_done() {
+  echo ""
+  echo "Done. Namespace $NAMESPACE is set up for Launchpad (policy v$POLICY_VERSION)."
+  echo "To undo later: kubectl -n $NAMESPACE delete rolebinding,role launchpad-deployer, then the"
+  echo "token Secret and the ServiceAccount (see --help). Deleting the token Secret revokes the token."
+  echo ""
+}
+
+_json_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+_json_or_null() {
+  if [ -n "$1" ]; then printf '"%s"' "$(_json_escape "$1")"; else printf 'null'; fi
+}
+
+_post_callback() {
+  local resp payload code body mock_json=false kind headers
+  [ "$MOCK_MODE" = "1" ] && mock_json=true
+  payload="$WORK_DIR/payload.json"
+  resp="$WORK_DIR/response"
+  if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
+    kind="onboarding"
+    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
+      "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" \
+      "$(_json_escape "$CLUSTER_ID")" "$(_json_escape "$SERVER")" "$(_json_escape "$CA_DATA")" \
+      "$(_json_escape "$NAMESPACE")" "$(_json_escape "$SERVICE_ACCOUNT")" "$(_json_escape "$CLUSTER_UID")" \
+      "$(_json_escape "$INGRESS_CLASS")" "$(_json_or_null "$INGRESS_NAMESPACE")" "$(_json_or_null "$REGISTRY")" \
+      "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
+      "$(_json_or_null "${LAUNCHPAD_REGISTRY_PASSWORD:-}")" "$POLICY_VERSION" "$mock_json" > "$payload")
+    echo "Reporting the connection to Launchpad..."
+    code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 60 -X POST "$LAUNCHPAD_CALLBACK_URL" \
+      -H 'Content-Type: application/json' -d @"$payload" || true)"
+  else
+    kind="policy-refresh"
+    printf '{"infra_id":"%s","provider":"byo","account_id":"%s","caller_arn":"%s","script":"create_k8s_service_account.sh","policy_version":%s,"mock":%s}' \
+      "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$CLUSTER_ID")" \
+      "$(_json_escape "$CALLER")" "$POLICY_VERSION" "$mock_json" > "$payload"
+    headers="$WORK_DIR/headers"
+    (umask 077; printf 'X-API-Key: %s\n' "$LAUNCHPAD_API_KEY" > "$headers")
+    echo "Reporting the policy refresh to Launchpad..."
+    code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 15 -X POST "$LAUNCHPAD_CALLBACK_URL" \
+      -H 'Content-Type: application/json' -H @"$headers" -d @"$payload" || true)"
+  fi
+  code="${code:-000}"
+  body="$(cat "$resp" 2>/dev/null || true)"
+  echo "Callback HTTP status: $code"
+  case "$code" in
+    200|201|202)
+      _print_done
+      if [ "$kind" = "onboarding" ]; then
+        echo "Launchpad is connected. Go back to the dashboard: it checks the cluster and moves on by itself."
+      else
+        echo "Refresh recorded. Deploys can continue."
+      fi
+      return 0
+      ;;
+  esac
+  _explain_callback_failure "$kind" "$code" "$body"
+  exit 1
+}
+
+_explain_callback_failure() {
+  local kind="$1" code="$2" body="$3" message
+  message="$(printf '%s' "$body" | sed -n 's/.*"error"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  echo "" >&2
+  echo "ERROR: Launchpad did not accept the $kind callback (HTTP $code)." >&2
+  [ "$MOCK_MODE" = "1" ] || echo "       The namespace, ServiceAccount and Role are in place; only the report to Launchpad failed." >&2
+  case "$code" in
+    000) echo "       Could not reach $LAUNCHPAD_CALLBACK_URL. Check your connection and run the same command again." >&2 ;;
+    429) echo "       Too many attempts. Wait a few minutes, then run the same command again." >&2 ;;
+    *)
+      if [ -n "$message" ]; then
+        echo "       $message" >&2
+      else
+        echo "       Response: $body" >&2
+      fi
+      case "$body" in
+        *expired*|*"already used"*|*"Invalid onboarding token"*)
+          echo "       Open the infrastructure in the dashboard, click Show setup command, and run the new command." >&2 ;;
+      esac
+      ;;
+  esac
+}
+
+main "$@"

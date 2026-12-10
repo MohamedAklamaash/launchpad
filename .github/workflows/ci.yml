@@ -67,6 +67,18 @@ jobs:
           app_scripts/create_gcp_service_account.sh app_scripts/create_azure_service_principal.sh
           app_scripts/tests/test_gcp_azure_scripts.sh app_scripts/tests/fake_gcloud.sh app_scripts/tests/fake_az.sh
 
+      # create_k8s_service_account.sh against stubbed `kubectl` / `curl`: the Role is exactly
+      # byo/policy.json and namespace-scoped, idempotent reruns, preflight refusals change nothing,
+      # mock and dry-run, and the token and registry password reaching only the callback body.
+      - name: Kubernetes onboarding script tests
+        run: bash app_scripts/tests/test_k8s_service_account_script.sh
+
+      - name: Kubernetes script is shellcheck-clean
+        run: >-
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
+          app_scripts/create_k8s_service_account.sh app_scripts/tests/test_k8s_service_account_script.sh
+          app_scripts/tests/fake_kubectl.sh
+
   check-cfn-template:
     name: CFN template lint
     runs-on: ubuntu-latest

@@ -11,6 +11,7 @@ class ComputeType(models.TextChoices):
     EC2 = "ec2"
     GCE = "gce"
     AZURE_VM = "azure_vm"
+    BYO_K8S = "byo_k8s"
 
 
 class OnboardingMethod(models.TextChoices):

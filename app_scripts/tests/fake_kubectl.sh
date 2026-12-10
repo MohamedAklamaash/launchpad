@@ -1,0 +1,59 @@
+#!/bin/bash
+# Stand-in `kubectl` for test_k8s_service_account_script.sh. Not shipped to customers.
+#
+# FAKE_KUBECTL_STATE            directory: calls.log (argv per call), applied.yaml (every apply's stdin)
+# FAKE_KUBECTL_DENY             substring of an `auth can-i` check to answer "no" to
+# FAKE_KUBECTL_INGRESS_CLASSES  `name default-flag` lines for `get ingressclass` (default: "nginx true")
+# FAKE_KUBECTL_INGRESS_CONTROLLER  .spec.controller of a named IngressClass (default k8s.io/ingress-nginx)
+# FAKE_KUBECTL_SERVER           kubeconfig server (default https://k8s.acme.example:6443)
+# FAKE_KUBECTL_UNREACHABLE=1    every cluster call fails
+# FAKE_KUBECTL_NO_TOKEN=1       the token Secret never gets a token
+set -e
+state="${FAKE_KUBECTL_STATE:?}"
+printf '%s\n' "$*" >> "$state/calls.log"
+
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --context|-n) shift ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+set -- "${args[@]}"
+
+if [ "$1 $2" = "config current-context" ]; then echo "kind-acme"; exit 0; fi
+if [ "$1 $2" = "config view" ]; then printf '%s' "${FAKE_KUBECTL_SERVER:-https://k8s.acme.example:6443}"; exit 0; fi
+[ "${FAKE_KUBECTL_UNREACHABLE:-0}" = 1 ] && { echo "Unable to connect to the server" >&2; exit 1; }
+
+case "$1" in
+  auth)
+    shift 2
+    case "$*" in *"${FAKE_KUBECTL_DENY:-<none>}"*) echo no ;; *) echo yes ;; esac
+    ;;
+  get)
+    case "$2" in
+      namespace) printf '5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a' ;;
+      ingressclass)
+        if [ "${3:-}" = "-o" ]; then
+          printf '%s\n' "${FAKE_KUBECTL_INGRESS_CLASSES-nginx true}"
+        else
+          printf '%s' "${FAKE_KUBECTL_INGRESS_CONTROLLER-k8s.io/ingress-nginx}"
+        fi
+        ;;
+      secret)
+        [ "${FAKE_KUBECTL_NO_TOKEN:-0}" = 1 ] && exit 0
+        case "$*" in
+          *'.data.token'*) printf '%s' "$(printf 'eyJhbGciOiJSUzI1NiJ9.fake-sa-token.sig-never-printed' | base64 | tr -d '\n')" ;;
+          *'.data.ca'*) printf 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg==' ;;
+        esac
+        ;;
+    esac
+    ;;
+  apply)
+    cat >> "$state/applied.yaml"
+    echo "---" >> "$state/applied.yaml"
+    echo "applied"
+    ;;
+  *) echo "fake kubectl: unexpected call: $*" >&2; exit 3 ;;
+esac

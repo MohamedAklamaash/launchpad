@@ -45,23 +45,32 @@ SIDECAR_RESOURCES = {"cpu": f"{SIDECAR_CPU_MILLI}m", "memory": f"{SIDECAR_MEMORY
 ROLLOUT_TIMEOUT_SECONDS = 600
 ROLLOUT_POLL_INTERVAL_SECONDS = 10
 MAX_FAILURE_MESSAGE_CHARS = 4000
-ORDERED_DELETE_KINDS = ("ingress", "service", "deployment", "configmap", "namespace")
+ORDERED_DELETE_KINDS = ("ingress", "service", "deployment", "configmap", "networkpolicy", "namespace")
 
 
 def namespace_for(slug: str) -> str:
     return f"app-{slug}"
 
 
-def runtime_refs_for(slug: str, runtime: str = "eks") -> dict:
-    return {
+def serving_policy_name(slug: str, owns_namespace: bool) -> str:
+    return "allow-serving-port" if owns_namespace else f"{slug}-allow-serving"
+
+
+def runtime_refs_for(slug: str, runtime: str = "eks", *, namespace: str | None = None,
+                     owns_namespace: bool = True) -> dict:
+    refs = {
         "runtime": runtime,
-        "namespace": namespace_for(slug),
+        "namespace": namespace or namespace_for(slug),
         "configmap": f"{slug}-nginx",
         "deployment": slug,
         "service": slug,
         "ingress": slug,
         "host_ingress": f"{slug}-host",
     }
+    if not owns_namespace:
+        refs["namespace_owned"] = False
+        refs["networkpolicy"] = serving_policy_name(slug, owns_namespace)
+    return refs
 
 
 @contextmanager
@@ -98,6 +107,8 @@ def delete_runtime_resources(session, infrastructure, environment, refs: dict):
             delete_object(apis, {"kind": "ingress", "namespace": refs.get("namespace"), "name": host_ingress_name})
         for kind in ORDERED_DELETE_KINDS:
             name = refs.get(kind)
+            if kind == "namespace" and refs.get("namespace_owned") is False:
+                continue
             if name:
                 delete_object(apis, {"kind": kind, "namespace": refs.get("namespace"), "name": name})
 
@@ -110,6 +121,7 @@ def delete_object(apis, ref: dict):
         "service": lambda: apis.core.delete_namespaced_service(name, namespace),
         "deployment": lambda: apis.apps.delete_namespaced_deployment(name, namespace),
         "configmap": lambda: apis.core.delete_namespaced_config_map(name, namespace),
+        "networkpolicy": lambda: apis.networking.delete_namespaced_network_policy(name, namespace),
         "namespace": lambda: apis.core.delete_namespace(name),
     }
     if kind not in deleters:
@@ -148,10 +160,10 @@ class K8sDeployer:
         self.infrastructure = application.infrastructure
         self.environment = environment
         self.slug = require_k8s_safe_slug(application.name)
-        self.namespace = namespace_for(self.slug)
         self.target = ClusterTarget.for_infrastructure(
             session, self.infrastructure, environment, slug_for_logs=self.slug,
         )
+        self.namespace = self.target.namespace_for(self.slug)
         self.cluster_name = self.target.cluster_name
         self.host_mode, self.app_hostname, self.host_reason = self._resolve_host_routing()
 
@@ -187,7 +199,8 @@ class K8sDeployer:
                 )
                 self.host_mode, self.app_hostname, self.host_reason = False, None, live_reason
 
-        refs = runtime_refs_for(self.slug, self.target.runtime_ref)
+        refs = runtime_refs_for(self.slug, self.target.runtime_ref, namespace=self.namespace,
+                                owns_namespace=self.target.owns_namespace)
         self.application.runtime_refs = refs
         self.application.save(update_fields=["runtime_refs"])
         with self._apis() as apis:
@@ -230,7 +243,10 @@ class K8sDeployer:
             logger.info(f"{kind} {name} already exists in {self.namespace}")
             return None
 
-    def _ensure_namespace(self, apis) -> str:
+    def _ensure_namespace(self, apis) -> str | None:
+        if not self.target.owns_namespace:
+            self._create_network_policies(apis)
+            return None
         namespace = k8s.V1Namespace(
             metadata=k8s.V1ObjectMeta(
                 name=self.namespace,
@@ -289,7 +305,7 @@ class K8sDeployer:
                 spec=k8s.V1NetworkPolicySpec(pod_selector=k8s.V1LabelSelector(), policy_types=["Ingress"]),
             ),
             k8s.V1NetworkPolicy(
-                metadata=k8s.V1ObjectMeta(name="allow-serving-port"),
+                metadata=k8s.V1ObjectMeta(name=serving_policy_name(self.slug, self.target.owns_namespace)),
                 spec=k8s.V1NetworkPolicySpec(
                     pod_selector=k8s.V1LabelSelector(match_labels={"app": self.slug}),
                     policy_types=["Ingress"],
@@ -468,6 +484,9 @@ class K8sDeployer:
                     ),
                     spec=k8s.V1PodSpec(
                         automount_service_account_token=False,
+                        image_pull_secrets=[
+                            k8s.V1LocalObjectReference(name=name) for name in self.target.image_pull_secrets
+                        ] or None,
                         containers=[app_container, nginx_container],
                         volumes=[
                             k8s.V1Volume(

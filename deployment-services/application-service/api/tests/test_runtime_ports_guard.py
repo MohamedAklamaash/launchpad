@@ -21,7 +21,6 @@ COMPUTE_BRANCH_ALLOWED = {
     "serializers/application.py": 1, "services/app_metrics_service.py": 1,
     "services/application_deployment_service.py": 1, "services/application_service.py": 4,
     "services/deployment_eks.py": 1, "services/exit_inventory.py": 1, "services/owner_only.py": 1,
-    "services/runtime_logs_service.py": 2,
 }
 
 

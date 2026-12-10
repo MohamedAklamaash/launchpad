@@ -4,6 +4,8 @@
 Every secret that must be shared or must match between files is generated once and reused:
   - JWT_SECRET and INTERNAL_API_TOKEN are identical in every service that needs them
   - GITHUB_TOKEN_ENCRYPTION_KEYS is one random AES-256 key, identical in auth.env and application.env
+  - PROVIDER_CREDENTIAL_ENCRYPTION_KEYS is one random AES-256 key (infrastructure.env only): it seals
+    customer cloud/cluster credentials (Azure client secret, bring-your-own Kubernetes token)
   - each service's database / RabbitMQ / Redis / Mongo password in its connection URL equals the
     one in data.env that the init scripts create the account with
 
@@ -33,8 +35,8 @@ HEX32 = {"JWT_SECRET", "INTERNAL_API_TOKEN", "JWT_REFRESH_SECRET", "RUNTIME_LOGS
 LONG = {"DJANGO_SECRET"}
 FERNET = {"APP_ENVS_ENCRYPTION_KEYS"}
 SHARED = {"JWT_SECRET", "INTERNAL_API_TOKEN"}
-# One AES-256 key written identically to auth.env and application.env.
-AES_SHARED = {"GITHUB_TOKEN_ENCRYPTION_KEYS"}
+# AES-256 keys (base64 of 32 bytes): one per name, written identically wherever the name appears.
+AES_SHARED = {"GITHUB_TOKEN_ENCRYPTION_KEYS", "PROVIDER_CREDENTIAL_ENCRYPTION_KEYS"}
 
 DUMMY_AWS_ARN = "arn:aws:iam::123456789012:user/launchpad-platform"
 
