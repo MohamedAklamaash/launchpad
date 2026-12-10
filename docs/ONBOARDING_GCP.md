@@ -75,15 +75,15 @@ Policy version **2**.
 |---|---|---|
 | `roles/artifactregistry.admin` | all | Create the app image repository and push built images. |
 | `roles/cloudsql.admin` | all | Create, resize and delete the Cloud SQL databases you add. |
-| `roles/compute.networkAdmin` | all | Create the VPC, subnets, Cloud NAT and load balancers. Cannot change firewall rules. |
+| `roles/compute.networkAdmin` | all | Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules. |
 | `roles/logging.viewer` | all | Read your apps' logs for the dashboard. Read only. |
 | `roles/monitoring.viewer` | all | Read your apps' metrics for the dashboard. Read only. |
 | `roles/redis.admin` | all | Create, resize and delete the Memorystore databases you add. |
 | `roles/servicenetworking.networksAdmin` | all | Peer the VPC with Google services so databases get private IPs. |
 | `roles/container.admin` | GKE Autopilot (Kubernetes) | Create the GKE Autopilot cluster and deploy your apps into it. |
 | `roles/run.admin` | Cloud Run | Create and update the Cloud Run services that run your apps. |
-| `roles/compute.instanceAdmin.v1` | Compute Engine (Docker host) | Create the Docker host VM, its boot disk and its static external IP. |
-| `roles/compute.securityAdmin` | Compute Engine (Docker host) | Create the one firewall rule that opens ports 80 and 443 to the VM. |
+| `roles/compute.instanceAdmin.v1` | Compute Engine (Docker host) | Create the Docker host VM and its boot disk. Project-wide: it covers every VM and disk in the project. |
+| `roles/compute.securityAdmin` | Compute Engine (Docker host) | Create the one firewall rule that opens ports 80 and 443 to the VM. Project-wide: it covers every firewall rule in the project. |
 
 **Granted to `launchpad-deployer` on the `launchpad-runtime` service account only**
 
@@ -101,11 +101,12 @@ Policy version **2**.
 
 **What Launchpad cannot do**
 
-- Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.
-- Cannot act as any service account except launchpad-runtime.
-- Cannot read Secret Manager secrets, Cloud Storage data or your billing account.
-- Cannot change firewall rules or touch other projects.
+- Cannot grant itself or anyone else more access, except on a Compute Engine (Docker host) infrastructure (last line): no Project IAM Admin, Owner or Editor role.
+- Cannot act as any service account except launchpad-runtime, except on a Compute Engine (Docker host) infrastructure (last line).
+- Cannot read Secret Manager secrets, Cloud Storage data or your billing account, except on a Compute Engine (Docker host) infrastructure (last line).
+- Cannot touch other projects.
 - Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.
+- On a Compute Engine (Docker host) infrastructure the grants reach the whole project: roles/compute.instanceAdmin.v1 and roles/compute.securityAdmin let Launchpad manage every VM, disk and firewall rule in the project. That is enough to read any disk, to run code on any VM and so act as its service account, and to share disk images and snapshots. Launchpad itself creates one VM, its disk and one firewall rule for ports 80 and 443. Give a Compute Engine infrastructure its own project.
 <!-- END GENERATED -->
 
 ## Credentials

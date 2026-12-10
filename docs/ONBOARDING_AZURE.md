@@ -83,7 +83,7 @@ Policy version **2**. Custom role `Launchpad Deployer <resource group> <subscrip
 | `Microsoft.ContainerService/managedClusters/*` | AKS (Kubernetes) | Create the AKS cluster and deploy your apps into it. |
 | `Microsoft.App/managedEnvironments/*` | Azure Container Apps | The Container Apps environment. |
 | `Microsoft.App/containerApps/*` | Azure Container Apps | Create and update the container apps that run your apps. |
-| `Microsoft.Compute/virtualMachines/*` | Azure VM (Docker host) | Create the Docker host VM, its Entra ID login extension and Run Command for deploys. |
+| `Microsoft.Compute/virtualMachines/*` | Azure VM (Docker host) | Create the Docker host VM, its Entra ID login extension and Run Command for deploys. Run Command runs code on the VM, so Launchpad can act as the VM's managed identity. |
 | `Microsoft.Compute/disks/*` | Azure VM (Docker host) | The VM's OS disk. |
 | `Microsoft.Network/networkInterfaces/*` | Azure VM (Docker host) | The VM's network interface. |
 

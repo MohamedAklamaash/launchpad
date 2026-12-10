@@ -122,7 +122,7 @@
     "azure_vm": [
       {
         "action": "Microsoft.Compute/virtualMachines/*",
-        "why": "Create the Docker host VM, its Entra ID login extension and Run Command for deploys."
+        "why": "Create the Docker host VM, its Entra ID login extension and Run Command for deploys. Run Command runs code on the VM, so Launchpad can act as the VM's managed identity."
       },
       {
         "action": "Microsoft.Compute/disks/*",

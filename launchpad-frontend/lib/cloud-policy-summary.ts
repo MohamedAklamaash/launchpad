@@ -113,7 +113,7 @@ export const AZURE_POLICY = {
     },
     {
       "action": "Microsoft.Compute/virtualMachines/*",
-      "why": "Create the Docker host VM, its Entra ID login extension and Run Command for deploys.",
+      "why": "Create the Docker host VM, its Entra ID login extension and Run Command for deploys. Run Command runs code on the VM, so Launchpad can act as the VM's managed identity.",
       "computeTypes": [
         "azure_vm"
       ]
@@ -195,7 +195,7 @@ export const GCP_POLICY = {
     },
     {
       "role": "roles/compute.networkAdmin",
-      "why": "Create the VPC, subnets, Cloud NAT and load balancers. Cannot change firewall rules.",
+      "why": "Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules.",
       "computeTypes": []
     },
     {
@@ -234,14 +234,14 @@ export const GCP_POLICY = {
     },
     {
       "role": "roles/compute.instanceAdmin.v1",
-      "why": "Create the Docker host VM, its boot disk and its static external IP.",
+      "why": "Create the Docker host VM and its boot disk. Project-wide: it covers every VM and disk in the project.",
       "computeTypes": [
         "gce"
       ]
     },
     {
       "role": "roles/compute.securityAdmin",
-      "why": "Create the one firewall rule that opens ports 80 and 443 to the VM.",
+      "why": "Create the one firewall rule that opens ports 80 and 443 to the VM. Project-wide: it covers every firewall rule in the project.",
       "computeTypes": [
         "gce"
       ]
@@ -278,11 +278,12 @@ export const GCP_POLICY = {
   ],
   "actAsOnlyOn": "launchpad-runtime",
   "cannot": [
-    "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
-    "Cannot act as any service account except launchpad-runtime.",
-    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
-    "Cannot change firewall rules or touch other projects.",
-    "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships."
+    "Cannot grant itself or anyone else more access, except on a Compute Engine (Docker host) infrastructure (last line): no Project IAM Admin, Owner or Editor role.",
+    "Cannot act as any service account except launchpad-runtime, except on a Compute Engine (Docker host) infrastructure (last line).",
+    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account, except on a Compute Engine (Docker host) infrastructure (last line).",
+    "Cannot touch other projects.",
+    "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.",
+    "On a Compute Engine (Docker host) infrastructure the grants reach the whole project: roles/compute.instanceAdmin.v1 and roles/compute.securityAdmin let Launchpad manage every VM, disk and firewall rule in the project. That is enough to read any disk, to run code on any VM and so act as its service account, and to share disk images and snapshots. Launchpad itself creates one VM, its disk and one firewall rule for ports 80 and 443. Give a Compute Engine infrastructure its own project."
   ]
 } as const;
 // END GENERATED
