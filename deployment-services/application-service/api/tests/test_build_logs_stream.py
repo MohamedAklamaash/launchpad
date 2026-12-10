@@ -520,3 +520,27 @@ def test_concurrency_cap_rejects_a_second_stream_until_the_first_releases(
 
     third = _open_deployment(factory, stack.owner, str(stack.app.id), str(deployment.id))
     assert third.status_code == 200
+
+
+@pytest.mark.django_db
+def test_current_build_stream_ends_with_access_revoked(factory, make_app, make_user, harness, settings, monkeypatch):
+    settings.LOG_STREAM_TICK_SECONDS = 0
+    settings.LOG_STREAM_HEARTBEAT_SECONDS = 0
+    settings.LOG_STREAM_AUTHZ_RECHECK_SECONDS = 0
+    stack = make_app()
+    stack.app.status = "BUILDING"
+    stack.app.build_id = "build-1"
+    stack.app.build_task_id = "task-1"
+    stack.app.save(update_fields=["status", "build_id", "build_task_id"])
+    monkeypatch.setattr(
+        build_logs_view_mod.build_logs_service, "tail_stream", lambda ctx, tokens: ([], tokens, True),
+    )
+
+    resp = _open_current(factory, stack.owner, str(stack.app.id))
+    assert _parse_frame(_pull(resp))["event"] == "heartbeat"
+
+    stack.infra.user = make_user()
+    stack.infra.save(update_fields=["user"])
+
+    assert _parse_frame(_pull(resp))["data"] == {"reason": "access_revoked"}
+    resp.close()

@@ -613,3 +613,122 @@ def test_late_arriving_event_from_another_task_is_not_lost(factory, make_stack, 
 
     events2, _ = runtime_logs_view_mod.runtime_logs_service.tail_stream(ctx, watermark1)
     assert [e["message"] for e in events2] == ["first, arrived late"]
+
+
+# ── periodic re-authorization and the platform-wide cap ─────────────────────
+
+def _next_end(resp, limit=6):
+    for _ in range(limit):
+        frame = _parse_frame(_pull(resp))
+        if frame["event"] == "end":
+            return frame
+    return None
+
+
+@pytest.mark.django_db
+def test_stream_ends_with_access_revoked_once_the_user_loses_access(
+    factory, make_stack, make_user, settings, monkeypatch,
+):
+    settings.LOG_STREAM_TICK_SECONDS = 0
+    settings.LOG_STREAM_HEARTBEAT_SECONDS = 0
+    settings.LOG_STREAM_AUTHZ_RECHECK_SECONDS = 0
+    released = []
+    monkeypatch.setattr("api.views.runtime_logs.release_concurrency_slot", lambda key: released.append(key))
+    stack = make_stack()
+
+    resp = _open(factory, stack.owner, str(stack.app.id))
+    assert resp.status_code == 200
+    assert _parse_frame(_pull(resp))["event"] in {"heartbeat", "message"}
+
+    stack.infra.user = make_user()
+    stack.infra.save(update_fields=["user"])
+
+    frame = _next_end(resp)
+    assert frame == {"event": "end", "id": None, "data": {"reason": "access_revoked"}}
+    with pytest.raises(StopIteration):
+        _pull(resp)
+    resp.close()
+    assert f"log_streams:{stack.owner.id}" in released
+    assert "log_streams:global" in released
+
+
+@pytest.mark.django_db
+def test_access_is_not_rechecked_before_the_interval(factory, make_stack, make_user, settings):
+    settings.LOG_STREAM_TICK_SECONDS = 0
+    settings.LOG_STREAM_HEARTBEAT_SECONDS = 0
+    settings.LOG_STREAM_AUTHZ_RECHECK_SECONDS = 3600
+    stack = make_stack()
+
+    resp = _open(factory, stack.owner, str(stack.app.id))
+    _pull(resp)
+    stack.infra.user = make_user()
+    stack.infra.save(update_fields=["user"])
+
+    assert _next_end(resp, limit=4) is None
+    resp.close()
+
+
+@pytest.mark.django_db
+def test_stream_ends_with_token_expired_when_the_access_token_lapses(factory, make_stack, settings):
+    import time as time_mod
+
+    settings.LOG_STREAM_TICK_SECONDS = 0
+    settings.LOG_STREAM_HEARTBEAT_SECONDS = 0
+    stack = make_stack()
+
+    stack.owner.payload = {"exp": int(time_mod.time()) + 3600}
+    live = _open(factory, stack.owner, str(stack.app.id))
+    assert _next_end(live, limit=4) is None
+    live.close()
+
+    stack.owner.payload = {"exp": int(time_mod.time()) - 1}
+    lapsed = _open(factory, stack.owner, str(stack.app.id))
+    assert lapsed.status_code == 200
+    assert _parse_frame(_pull(lapsed))["data"] == {"reason": "token_expired"}
+    lapsed.close()
+
+
+@pytest.mark.django_db
+def test_global_cap_refuses_a_stream_from_any_user_until_one_closes(
+    factory, make_stack, fake_redis, settings, monkeypatch,
+):
+    from shared.ratelimit.budget import (
+        acquire_concurrency_slot,
+        release_concurrency_slot,
+    )
+
+    monkeypatch.setattr("api.views.runtime_logs.acquire_concurrency_slot", acquire_concurrency_slot)
+    monkeypatch.setattr("api.views.runtime_logs.release_concurrency_slot", release_concurrency_slot)
+    settings.LOG_STREAM_MAX_GLOBAL = 1
+    first_stack, second_stack = make_stack(), make_stack()
+
+    first = _open(factory, first_stack.owner, str(first_stack.app.id))
+    assert first.status_code == 200
+    _pull(first)
+
+    refused = _open(factory, second_stack.owner, str(second_stack.app.id))
+    assert refused.status_code == 503
+    assert refused["Retry-After"] == "5"
+    assert refused.data == {"error": "Too many open log streams on this server, retry shortly"}
+    assert fake_redis.counts.get(f"concurrency:log_streams:{second_stack.owner.id}") is None
+
+    first.close()
+    assert "concurrency:log_streams:global" not in fake_redis.counts
+
+    again = _open(factory, second_stack.owner, str(second_stack.app.id))
+    assert again.status_code == 200
+    again.close()
+
+
+@pytest.mark.django_db
+def test_global_cap_of_zero_disables_it(factory, make_stack, fake_redis, settings, monkeypatch):
+    from shared.ratelimit.budget import acquire_concurrency_slot
+
+    monkeypatch.setattr("api.views.runtime_logs.acquire_concurrency_slot", acquire_concurrency_slot)
+    settings.LOG_STREAM_MAX_GLOBAL = 0
+    stack = make_stack()
+
+    resp = _open(factory, stack.owner, str(stack.app.id))
+    assert resp.status_code == 200
+    assert "concurrency:log_streams:global" not in fake_redis.counts
+    resp.close()
