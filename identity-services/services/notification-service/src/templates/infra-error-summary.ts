@@ -2,7 +2,7 @@ const ERROR_SUMMARIES: { test: RegExp; message: string }[] = [
     {
         test: /access\s?entr(y|ies)|\beks\b[\s\S]*(access\s?denied|not\s?authorized|unauthorized|forbidden)|(access\s?denied|not\s?authorized|unauthorized|forbidden)[\s\S]*\beks\b/i,
         message:
-            'Launchpad could not access the Kubernetes cluster in your AWS account. Re-run the onboarding script to refresh the deployment role, then retry.',
+            'Launchpad could not access the Kubernetes cluster in your cloud account. Re-run the onboarding script to refresh the deployment role, then retry.',
     },
     {
         test: /kubernetes\s?api|k8s\s?api|unable\s?to\s?connect\s?to\s?the\s?server|\.eks\.amazonaws\.com|api\s?server[\s\S]*(unreachable|refused|timed?\s?out)/i,
@@ -22,12 +22,12 @@ const ERROR_SUMMARIES: { test: RegExp; message: string }[] = [
     {
         test: /nodepool|node\s?pool|nodeclass|karpenter|failedscheduling|unschedulable|\bnodes?\b[\s\S]*(capacity|insufficient)|insufficient[\s\S]*\bnodes?\b/i,
         message:
-            'AWS could not provide compute capacity for the cluster nodes. Retry, optionally in a different region.',
+            'Your cloud provider could not provide compute capacity for the cluster nodes. Retry, optionally in a different region.',
     },
     {
         test: /dbinstancealreadyexists|dbclusteralreadyexistsfault|replicationgroupalreadyexists/i,
         message:
-            'A database with this name already exists in your account from a previous run. Delete it manually in AWS, or retry with a different name.',
+            'A database with this name already exists in your account from a previous run. Delete it manually in your cloud console, or retry with a different name.',
     },
     {
         test: /storagetypenotsupported|storagequotaexceeded|provisionedthroughputexceeded/i,
@@ -42,7 +42,7 @@ const ERROR_SUMMARIES: { test: RegExp; message: string }[] = [
     {
         test: /insufficientcacheclustercapacity|insufficientdbinstancecapacity|insufficientstorageclustercapacity/i,
         message:
-            'AWS did not have capacity for this database’s instance size in your account’s region. Retry with a smaller instance class, or a different region.',
+            'Your cloud provider did not have capacity for this database’s instance size in your account’s region. Retry with a smaller instance class, or a different region.',
     },
     {
         test: /secretsmanager.*(resourceexistsexception|invalidrequestexception)|scheduled\s?for\s?deletion/i,
@@ -52,22 +52,22 @@ const ERROR_SUMMARIES: { test: RegExp; message: string }[] = [
     {
         test: /access\s?denied|not\s?authorized|unauthorized|assume\s?role|forbidden|\biam\b|permission/i,
         message:
-            'Launchpad could not access your AWS account. Re-run the onboarding script to refresh the deployment role, then retry.',
+            'Launchpad could not access your cloud account. Re-run the onboarding script to refresh the deployment role, then retry.',
     },
     {
         test: /expired|invalidclienttokenid|signature|credential|\btoken\b/i,
         message:
-            'Your AWS credentials have expired. Re-run the onboarding script to refresh them, then retry.',
+            "Launchpad's credentials for your cloud account have expired. Re-run the onboarding script to refresh them, then retry.",
     },
     {
         test: /\blimit\b|quota|throttl|toomanyrequests/i,
         message:
-            'An AWS service limit was reached in your account. Request a limit increase for the affected service, then retry.',
+            'A cloud service quota was reached in your account. Request a limit increase for the affected service, then retry.',
     },
     {
         test: /timed?\s?out|timeout|deadline/i,
         message:
-            'The operation timed out before AWS finished. This is usually temporary — retry from the dashboard.',
+            'The operation timed out before your cloud provider finished. This is usually temporary — retry from the dashboard.',
     },
     {
         test: /already\s?exists|duplicate|conflict|in\s?use/i,
@@ -82,7 +82,7 @@ const ERROR_SUMMARIES: { test: RegExp; message: string }[] = [
     {
         test: /insufficient|capacity|unavailable/i,
         message:
-            'AWS did not have capacity for the requested resources. Retry, optionally in a different region.',
+            'Your cloud provider did not have capacity for the requested resources. Retry, optionally in a different region.',
     },
 ];
 

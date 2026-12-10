@@ -42,7 +42,7 @@ export const EVENT_LABELS: Record<
         title: 'Environment torn down',
         color: '#60a5fa',
         label: 'Destroyed',
-        intro: 'has been torn down. All associated AWS resources were removed from your account.',
+        intro: 'has been torn down. All associated cloud resources were removed from your account.',
     },
     destroy_failure: {
         eyebrow: 'Environment · Teardown',
