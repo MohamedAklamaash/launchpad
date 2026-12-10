@@ -8,6 +8,7 @@
           "scalingMode": "AUTOMATIC"
         }
       },
+      "form": null,
       "method": "PATCH",
       "query": {
         "updateMask": "scaling"

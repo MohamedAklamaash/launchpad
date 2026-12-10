@@ -65,7 +65,8 @@ def operation_context(provider_id, base, params) -> dict:
     if "memory_mib" in params:
         ctx["memory_gib"] = f"{params['memory_mib'] / 1024:g}"
     for key, template in load_context_templates(provider_id).items():
-        ctx[key] = _render_url(template, ctx)
+        if all(name in ctx for name in _PLACEHOLDER.findall(template)):
+            ctx[key] = _render_url(template, ctx)
     return ctx
 
 
@@ -142,6 +143,8 @@ def render_request(step, ctx) -> dict:
         request["query"] = {k: str(render(v, ctx)) for k, v in step["query"].items()}
     if "body" in step:
         request["body"] = render(step["body"], ctx)
+    if "form" in step:
+        request["form"] = {k: str(render(v, ctx)) for k, v in step["form"].items()}
     return request
 
 
@@ -158,7 +161,7 @@ def _dig(data, path):
     return data
 
 
-def normalize(spec, response) -> dict:
+def normalize(spec, response, ctx=None) -> dict:
     out = {}
     for key, rule in spec.items():
         if isinstance(rule, str):
@@ -166,6 +169,9 @@ def normalize(spec, response) -> dict:
             continue
         if "const" in rule:
             out[key] = rule["const"]
+            continue
+        if "context" in rule:
+            out[key] = (ctx or {}).get(rule["context"])
             continue
         value = _dig(response, rule["path"])
         if "fields" in rule:
@@ -201,11 +207,13 @@ def run_operation(operation, steps, ctx, *, token_for, session, sleep=time.sleep
     result = {}
     for index, step in enumerate(steps):
         step_ctx = {**ctx, **{k: v for k, v in result.items() if v is not None}}
+        for audience in step.get("tokens_in_body", []):
+            step_ctx[f"token_{audience}"] = token_for(audience)
         if "poll" in step:
             result.update(_poll(operation, step, step_ctx, token_for, session, sleep, clock))
             continue
         view = _send(operation, index, render_request(step, step_ctx), token_for, session, step.get("ok", [200, 201, 202]))
-        result.update(normalize(step.get("normalize", {}), view))
+        result.update(normalize(step.get("normalize", {}), view, step_ctx))
     return {key: value for key, value in result.items() if key in _public_keys(steps)}
 
 
@@ -214,9 +222,10 @@ def _public_keys(steps):
 
 
 def _send(operation, index, request, token_for, session, ok):
+    headers = {"Authorization": f"Bearer {token_for(request['audience'])}"} if request["audience"] else {}
     response = session.request(
         request["method"], request["url"], params=request.get("query"), json=request.get("body"),
-        headers={"Authorization": f"Bearer {token_for(request['audience'])}"}, timeout=30,
+        data=request.get("form"), headers=headers, timeout=30,
     )
     view = _response_view(response)
     if response.status_code not in ok:
@@ -235,10 +244,18 @@ def _poll(operation, step, ctx, token_for, session, sleep, clock):
         if state in poll.get("fail", []):
             raise RuntimeOperationError(f"{operation} ended in state {state}")
         if state in poll["done"]:
-            return normalize(step.get("normalize", {}), view)
+            return normalize(step.get("normalize", {}), view, ctx)
         if clock() >= deadline:
             raise RuntimeOperationError(f"{operation} did not finish in {poll['timeout_seconds']}s")
         sleep(poll["interval_seconds"])
+
+
+DEFAULT_KINDS = ("containers",)
+
+
+def operation_kinds(provider_id, operation) -> tuple:
+    spec = load_operations(provider_id).get(operation)
+    return tuple(spec.get("kinds", DEFAULT_KINDS)) if spec else DEFAULT_KINDS
 
 
 def operation_names(provider_id) -> list[str]:

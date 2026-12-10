@@ -157,6 +157,7 @@ class AzureAdapter(IdentityCallbackAdapter):
             raise ProvisioningUnavailable(msg.NO_REGISTRY)
         return {
             "subscription": subscription,
+            "tenant": _uuid((infra.provider_identity or {}).get("tenant_id"), "tenant_id"),
             "resource_group": resource_group,
             "region": infra.region,
             "environment_id": environment.cluster_arn,

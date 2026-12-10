@@ -73,6 +73,12 @@ Unverified until a real run:
 - `scaling.scalingMode: MANUAL` with `manualInstanceCount: 0` as sleep;
 - domain mappings, which are a Cloud Run preview feature.
 
+## Image push (none yet)
+
+There is no GCP `registry_login`. The only GCP token Launchpad could mint is the deployer service account's
+`cloud-platform` token, and giving it to application-service for a docker push would hand over the deployer's
+whole power. A push-only identity (an `artifactregistry.writer` service account, impersonated) has to exist first.
+
 ## What real validation needs
 
 1. A GCP project with billing, and a credential. GCP onboarding today returns identity only

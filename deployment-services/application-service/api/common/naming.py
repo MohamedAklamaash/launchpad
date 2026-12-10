@@ -67,3 +67,12 @@ def require_k8s_safe_slug(name: str) -> str:
             f"{MAX_K8S_SLUG_LENGTH} lowercase alphanumeric characters or hyphens"
         )
     return slug
+
+
+def image_ref(registry_url: str, application_name: str, tag: str) -> str:
+    """Image reference in an infrastructure's registry. A URL that already names a repository
+    (ECR, Artifact Registry) gets the tag; a bare registry host (ACR) gets a per-app repository."""
+    registry = registry_url.rstrip("/")
+    if "/" in registry:
+        return f"{registry}:{tag}"
+    return f"{registry}/{app_slug(application_name)}:{tag}"

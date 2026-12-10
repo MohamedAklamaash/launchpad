@@ -5,7 +5,9 @@
     "Context from AzureAdapter.runtime_context: subscription, resource_group, region, environment_id (the managed environment), registry, identity_id (the workloads identity), app_id, arm_base, loganalytics_base.",
     "Image pull uses the workloads identity, which needs AcrPull on the registry (a listed v1 grant gap). U: customDomains binding without a certificate (bindingType Disabled) before a managed certificate is issued.",
     "U: Container Apps accepts only fixed cpu/memory pairs (0.25/0.5Gi, 0.5/1Gi, 1/2Gi, 2/4Gi); application-service must send a valid pair.",
-    "Secrets: the env value is the whole credential JSON the database module stores (engine, host, port, username, password). Composing a connection URL from it is a runtime follow-up."
+    "Secrets: the env value is the whole credential JSON the database module stores (engine, host, port, username, password). Composing a connection URL from it is a runtime follow-up.",
+    "registry_login returns a registry-scoped ACR refresh token (about 3 hours) for the platform builder's docker config; it needs AcrPush on the registry for the service principal (a listed grant gap). The ARM token goes only in the exchange body, to the customer's own *.azurecr.io registry.",
+    "Operations serve compute kind 'containers' unless they list 'kinds'."
   ],
   "$context": {
     "app_id": "/subscriptions/{subscription}/resourceGroups/{resource_group}/providers/Microsoft.App/containerApps/{service}"
@@ -344,6 +346,42 @@
         ],
         "normalize": {
           "verification_id": "body.properties.customDomainVerificationId"
+        }
+      }
+    ]
+  },
+  "registry_login": {
+    "kinds": [
+      "containers",
+      "kubernetes",
+      "vm"
+    ],
+    "params": [],
+    "steps": [
+      {
+        "method": "POST",
+        "url": "https://{registry}/oauth2/exchange",
+        "audience": null,
+        "tokens_in_body": [
+          "arm"
+        ],
+        "form": {
+          "grant_type": "access_token",
+          "service": "{registry}",
+          "tenant": "{tenant}",
+          "access_token": "{token_arm}"
+        },
+        "normalize": {
+          "registry": {
+            "context": "registry"
+          },
+          "username": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          },
+          "password": "body.refresh_token",
+          "expires_in": {
+            "const": 10800
+          }
         }
       }
     ]

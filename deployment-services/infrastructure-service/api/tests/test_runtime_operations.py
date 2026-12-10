@@ -105,6 +105,7 @@ CANNED = {
     ("azure", "metrics"): [(200, {"value": [{"timeseries": [{"data": [
         {"timeStamp": "2026-12-10T00:05:00Z", "total": 42.0}]}]}]})],
     ("azure", "domain"): [(200, AZ_APP)],
+    ("azure", "registry_login"): [(200, {"refresh_token": "fake"})],
 }
 
 
@@ -113,9 +114,9 @@ class FakeSession:
         self.responses = list(responses)
         self.requests = []
 
-    def request(self, method, url, params=None, json=None, headers=None, timeout=None):
-        self.requests.append({"method": method, "url": url, "query": params, "body": json,
-                              "authorization": headers["Authorization"]})
+    def request(self, method, url, params=None, json=None, data=None, headers=None, timeout=None):
+        self.requests.append({"method": method, "url": url, "query": params, "body": json, "form": data,
+                              "authorization": (headers or {}).get("Authorization")})
         status, body = self.responses.pop(0)
         return SimpleNamespace(status_code=status, json=lambda: body, headers={})
 
@@ -197,10 +198,24 @@ def test_operation_requests_and_results_are_pinned(provider, compute, operation)
     _check(f"{provider}_{operation}", recording)
 
 
-def test_both_providers_offer_the_same_operations():
-    assert ro.operation_names("gcp") == ro.operation_names("azure") == [
-        "deploy", "domain", "logs", "metrics", "rollback", "sleep", "wake",
-    ]
+RUNTIME_OPERATIONS = ["deploy", "domain", "logs", "metrics", "rollback", "sleep", "wake"]
+
+
+def test_both_providers_offer_the_same_runtime_operations():
+    assert ro.operation_names("gcp") == RUNTIME_OPERATIONS
+    assert ro.operation_names("azure") == sorted([*RUNTIME_OPERATIONS, "registry_login"])
+
+
+def test_registry_login_sends_the_arm_token_only_in_the_exchange_body_to_the_customers_registry():
+    recording = _run("azure", "container_apps", "registry_login")
+    [request] = recording["requests"]
+    assert request["url"] == "https://lpb02f4af344f8.azurecr.io/oauth2/exchange"
+    assert request["authorization"] is None
+    assert request["form"] == {"grant_type": "access_token", "service": "lpb02f4af344f8.azurecr.io",
+                               "tenant": TENANT, "access_token": "token:arm"}
+    assert recording["result"] == {"registry": "lpb02f4af344f8.azurecr.io",
+                                   "username": "00000000-0000-0000-0000-000000000000",
+                                   "password": "fake", "expires_in": 10800}
 
 
 def test_deploy_results_carry_provider_urls():
@@ -328,3 +343,12 @@ def test_messages_survive_log_redaction():
                  "This infrastructure has no container registry yet",
                  "Azure has no serverless runtime for this infrastructure"):
         assert redact_provisioning_text(text).text == text
+
+
+def test_registry_login_serves_every_compute_kind_but_runtime_operations_only_containers():
+    assert ro.operation_kinds("azure", "registry_login") == ("containers", "kubernetes", "vm")
+    assert ro.operation_kinds("azure", "deploy") == ("containers",)
+    infra, _ = _infra("azure", "aks")
+    assert _post(infra, operation="deploy").status_code == 404
+    response = _post(infra, operation="registry_login")
+    assert response.status_code != 404

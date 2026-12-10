@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import boto3
 from api.common.envs.application import app_config, require_platform_aws_configured
-from api.common.naming import app_slug
+from api.common.naming import app_slug, image_ref
 from botocore.config import Config
 from botocore.exceptions import ClientError
 from shared.mode import is_dev_mode
@@ -25,6 +25,7 @@ from aws.github_source import (
     upload_source_for_build,
 )
 from aws.platform_builder_credentials import mint_push_credential
+from aws.registry_push import push_credential_for
 from aws.session import gate_mismatch, get_boto3_config
 
 logger = logging.getLogger(__name__)
@@ -311,7 +312,7 @@ def start_build(application, infrastructure, sha: str) -> BuildHandle:
 
     _environment, repository_name = _resolve_repository(infrastructure)
     image_tag = f"{app_slug(application.name)}-{sha}"
-    destination = f"{_environment.ecr_repository_url}:{image_tag}"
+    destination = image_ref(_environment.ecr_repository_url, application.name, image_tag)
 
     if is_dev_mode(app_config.mode):
         return _mock_build_handle(application, infrastructure, sha, repository_name, image_tag, destination)
@@ -331,7 +332,7 @@ def start_build(application, infrastructure, sha: str) -> BuildHandle:
             source_key = source_object_key(build_id)
             upload_source_for_build(tarball_path, build_id, s3_client=session.client("s3", config=get_boto3_config()))
 
-            credential = mint_push_credential(infrastructure, repository_name)
+            credential = push_credential_for(infrastructure, _environment, repository_name, native=mint_push_credential)
             docker_config_key = docker_config_object_key(build_id)
             session.client("s3", config=get_boto3_config()).put_object(
                 Bucket=bucket,

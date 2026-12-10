@@ -16,6 +16,7 @@
           }
         }
       },
+      "form": null,
       "method": "PATCH",
       "query": {
         "api-version": "2024-03-01"

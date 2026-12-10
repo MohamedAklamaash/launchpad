@@ -63,6 +63,8 @@ by `api/tests/golden/runtime_ops/azure_*.json`.
 
 Beyond `Microsoft.App/containerApps/*` (v1), a real run needs grants v1 lacks:
 - AcrPull for the workloads identity, already listed above;
+- AcrPush on the registry for the Launchpad service principal: the platform builder pushes images with the ACR
+  refresh token that the broker's `registry_login` exchanges for the principal's ARM token;
 - *Log Analytics Reader* on the environment's workspace for the `api.loganalytics.io` log query;
 - `Microsoft.KeyVault` secret read for the identity when apps reference database secrets.
 
