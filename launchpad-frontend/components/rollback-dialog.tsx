@@ -58,36 +58,36 @@ export function RollbackDialog({ open, onOpenChange, appId, deployment, onRolled
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold flex items-center gap-2">
-            <History className="size-4 text-brand" /> Roll back deployment
+          <DialogTitle className="flex items-center gap-2">
+            <History className="size-4 text-muted-foreground" /> Roll back deployment
           </DialogTitle>
         </DialogHeader>
 
         {loading || !preview ? (
-          <div className="h-32 rounded-lg border border-border bg-card animate-pulse" />
+          <div role="status" aria-busy="true" aria-label="Loading rollback preview" className="h-32 animate-pulse rounded-md border border-border bg-surface-1" />
         ) : (
           <div className="space-y-4">
-            <div className="rounded-lg border border-border bg-card p-4 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Image</span>
-                <code className="text-xs font-mono text-foreground break-all text-right">{preview.image_tag}</code>
+            <dl className="divide-y divide-border rounded-md border border-border bg-surface-1 px-4">
+              <div className="flex items-baseline justify-between gap-4 py-2.5">
+                <dt className="text-xs text-muted-foreground">Image</dt>
+                <dd><code className="data break-all text-right">{preview.image_tag}</code></dd>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Resources</span>
-                <span className="text-xs font-mono text-foreground">
+              <div className="flex items-baseline justify-between gap-4 py-2.5">
+                <dt className="text-xs text-muted-foreground">Resources</dt>
+                <dd className="data">
                   {preview.cpu} vCPU · {preview.memory} GB · port {preview.port}
-                </span>
+                </dd>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Deployed</span>
-                <span className="text-xs font-mono text-foreground">
+              <div className="flex items-baseline justify-between gap-4 py-2.5">
+                <dt className="text-xs text-muted-foreground">Deployed</dt>
+                <dd className="data">
                   {new Date(preview.deployed_at).toLocaleString()}
-                </span>
+                </dd>
               </div>
-            </div>
+            </dl>
 
             {(preview.added_keys.length > 0 || preview.removed_keys.length > 0 || preview.values_changed) ? (
-              <div className="rounded-lg border border-warning/30 bg-warning/10 p-4 space-y-2">
+              <div className="rounded-md border border-warning/30 bg-warning-soft p-4 space-y-2">
                 <div className="flex items-start gap-2">
                   <ShieldAlert className="size-4 text-warning shrink-0 mt-0.5" />
                   <p className="text-xs font-medium text-foreground">Environment config has changed since this deploy</p>

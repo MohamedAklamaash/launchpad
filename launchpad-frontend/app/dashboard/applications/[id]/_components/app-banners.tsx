@@ -1,9 +1,9 @@
-import { AlertTriangle, Moon } from 'lucide-react';
+import { AlertTriangle, CircleAlert, Moon } from 'lucide-react';
 import { Application } from '@/types/application';
 
 export function ExitedBanner() {
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3">
+    <div className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
       <div>
         <p className="text-sm font-medium text-foreground">Infrastructure exited</p>
@@ -27,9 +27,12 @@ export function SleepingBanner() {
 
 export function ErrorBanner({ app }: { app: Application }) {
   return (
-    <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3">
-      <p className="mb-1 text-sm font-medium text-foreground">{app.status === 'FAILED' ? 'Last deploy failed' : 'Error'}</p>
-      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{app.error_message}</pre>
+    <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive-soft px-4 py-3">
+      <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+      <div className="min-w-0 flex-1">
+        <p className="mb-1.5 text-sm font-medium text-foreground">{app.status === 'FAILED' ? 'Last deploy failed' : 'Error'}</p>
+        <pre className="data max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-card px-3 py-2 text-muted-foreground">{app.error_message}</pre>
+      </div>
     </div>
   );
 }

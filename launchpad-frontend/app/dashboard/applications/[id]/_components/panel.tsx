@@ -1,11 +1,11 @@
-export function Panel({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
+export function Panel({ title, aside, children, className }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className="rounded-lg border border-border bg-card p-4">
-      <div className="mb-3 flex items-center justify-between gap-3">
+    <section className={`overflow-hidden rounded-lg border border-border bg-card ${className ?? ''}`}>
+      <div className="flex min-h-10 items-center justify-between gap-3 border-b border-border px-4 py-2">
         <h2 className="text-sm font-medium text-foreground">{title}</h2>
         {aside}
       </div>
-      {children}
+      <div className="p-4">{children}</div>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { Moon, PlayCircle, RefreshCw, Sun, Trash2 } from 'lucide-react';
+import { Moon, Pencil, PlayCircle, RefreshCw, Sun, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Application } from '@/types/application';
 import { applicationApi } from '@/lib/api/applications';
@@ -13,10 +13,12 @@ interface Props {
   canRollbackRole: boolean;
   hasRollbackAccess: boolean;
   canDeleteApp: boolean;
+  canEdit: boolean;
   actionLoading: boolean;
   pendingAction: PendingAction;
   onAction: (fn: () => Promise<void>, successMsg: string, key?: PendingAction) => Promise<void>;
   onDelete: () => void;
+  onEdit: () => void;
 }
 
 export function ActionBar({
@@ -26,13 +28,15 @@ export function ActionBar({
   canRollbackRole,
   hasRollbackAccess,
   canDeleteApp,
+  canEdit,
   actionLoading,
   pendingAction,
   onAction,
   onDelete,
+  onEdit,
 }: Props) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <>
       {canDeployNow && app.status === 'ACTIVE' && !app.is_sleeping && (
         <>
           {!app.infrastructure_exited && (
@@ -64,12 +68,17 @@ export function ActionBar({
           <PlayCircle className="size-3.5" /> Resume auto-deploy on push
         </Button>
       )}
+      {canEdit && !app.infrastructure_exited && (
+        <Button variant="outline" size="sm" onClick={() => onEdit()}>
+          <Pencil className="size-3.5" /> Edit
+        </Button>
+      )}
       {canDeleteApp && (
-        <Button variant="destructive" size="sm" className="ml-auto"
+        <Button variant="destructive" size="sm"
           onClick={() => onDelete()} disabled={actionLoading}>
           <Trash2 className="size-3.5" /> Delete
         </Button>
       )}
-    </div>
+    </>
   );
 }

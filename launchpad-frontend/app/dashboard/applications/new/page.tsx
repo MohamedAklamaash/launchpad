@@ -18,6 +18,7 @@ import { GeneralStep } from './_components/general-step';
 import { RepositoryStep } from './_components/repository-step';
 import { ResourcesStep } from './_components/resources-step';
 import { Stepper } from './_components/stepper';
+import { WizardSummary } from './_components/wizard-summary';
 import {
   CPU_MEMORY_MAP,
   EKS_CPU_MAX,
@@ -133,7 +134,8 @@ function NewApplicationPageInner() {
   };
 
   return (
-    <div className="reveal mx-auto w-full max-w-xl space-y-6">
+    <div className="reveal mx-auto grid w-full max-w-xl gap-8 lg:max-w-5xl lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="min-w-0 space-y-6">
         <button onClick={() => router.back()} className="flex items-center gap-1.5 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground">
           <ArrowLeft className="size-3.5" /> Back
         </button>
@@ -165,7 +167,7 @@ function NewApplicationPageInner() {
                 <div key={step} className="reveal space-y-4 rounded-lg border border-border bg-card p-5">
                   <div>
                     <h2 className="text-sm font-medium text-foreground">{STEPS[step].title}</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">{STEPS[step].blurb}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{STEPS[step].blurb}</p>
                   </div>
 
                   {step === 0 && (
@@ -201,6 +203,12 @@ function NewApplicationPageInner() {
             </form>
           </>
         )}
+      </div>
+      {!(infraTotal !== null && infrastructures.length === 0) && (
+        <div className="hidden lg:block lg:pt-24">
+          <WizardSummary form={form} infra={selectedInfra} envCount={envVars.filter(({ key }) => key).length} />
+        </div>
+      )}
     </div>
   );
 }

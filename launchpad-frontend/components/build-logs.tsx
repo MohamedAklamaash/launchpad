@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Hammer, Lock } from 'lucide-react';
+import { AlertTriangle, Hammer, Lock } from 'lucide-react';
 import { applicationApi } from '@/lib/api/applications';
 import { connectSSE, SSEConnection } from '@/lib/sse';
 import { BuildLogEvent } from '@/types/application';
@@ -192,34 +192,42 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
   const isForbidden = error?.status === 403;
 
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
-      <div className="flex items-center justify-between mb-3">
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <div className="flex items-center gap-2">
           <Hammer className="size-3.5 text-muted-foreground" />
           <h2 className="text-sm font-medium text-foreground">Build logs</h2>
         </div>
         {!loading && events.length > 0 && (
-          <span className="font-mono text-xs text-muted-foreground">
+          <span className="data tabular flex items-center gap-1.5 text-muted-foreground">
+            {!complete && <span aria-hidden="true" className="size-1.5 rounded-full bg-brand motion-safe:animate-pulse" />}
             {events.length} lines{complete ? '' : ' · live'}
           </span>
         )}
       </div>
 
+      <div className="p-4">
       {isForbidden ? (
-        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-1 px-3 py-3">
+        <div className="flex items-center gap-2.5 rounded-md border border-border bg-surface-1 px-3 py-3">
           <Lock className="size-3.5 text-muted-foreground shrink-0" />
           <p className="text-xs text-muted-foreground">{error.message}</p>
         </div>
       ) : (
         <>
           {error && error.status !== 429 && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 mb-3">
-              <p className="text-xs text-muted-foreground">{error.message}</p>
+            <div className="mb-3 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive-soft px-3 py-2">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+              <p className="text-xs text-foreground">{error.message}</p>
             </div>
           )}
 
           {loading && events.length === 0 && (
-            <p className="text-xs text-muted-foreground">Loading build logs…</p>
+            <div className="space-y-2">
+              <p className="sr-only">Loading build logs…</p>
+              <div className="h-3 w-2/3 animate-pulse rounded-sm bg-muted/80" />
+              <div className="h-3 w-1/2 animate-pulse rounded-sm bg-muted/80" />
+              <div className="h-3 w-3/5 animate-pulse rounded-sm bg-muted/80" />
+            </div>
           )}
 
           {!loading && events.length === 0 && !error && (
@@ -238,6 +246,7 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
           )}
         </>
       )}
+      </div>
     </div>
   );
 }

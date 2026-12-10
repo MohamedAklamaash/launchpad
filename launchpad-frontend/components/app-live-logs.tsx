@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PolicyRefreshDialog } from '@/components/policy-refresh-dialog';
-import { ChevronDown, Lock, ScrollText } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Lock, ScrollText } from 'lucide-react';
 import { applicationApi } from '@/lib/api/applications';
 import { connectSSE, SSEConnection } from '@/lib/sse';
 import { RuntimeLogContainer, RuntimeLogEvent } from '@/types/application';
@@ -292,86 +292,95 @@ export function AppLiveLogs({ appId, infraId, computeType, cloudProvider }: Prop
   const isForbidden = error?.status === 403;
 
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
-      <div className="flex items-center justify-between mb-3">
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <div className="flex items-center gap-2">
           <ScrollText className="size-3.5 text-muted-foreground" />
           <h2 className="text-sm font-medium text-foreground">Live logs</h2>
         </div>
         {hasLoaded && !isForbidden && (
-          <span className="font-mono text-xs text-muted-foreground">
+          <span className="data tabular text-muted-foreground">
             {filterLower ? `${visibleEvents.length} / ${events.length}` : events.length} lines
           </span>
         )}
       </div>
 
       {isForbidden ? (
-        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-1 px-3 py-3">
+        <div className="m-4 flex items-center gap-2.5 rounded-md border border-border bg-surface-1 px-3 py-3">
           <Lock className="size-3.5 text-muted-foreground shrink-0" />
           <p className="text-xs text-muted-foreground">{error.message}</p>
         </div>
       ) : (
-        <>
-          <LogToolbar
-            container={container}
-            onContainerChange={handleContainerChange}
-            minutes={minutes}
-            onMinutesChange={handleMinutesChange}
-            live={live}
-            computeType={computeType}
-            previous={previous}
-            onPreviousChange={handlePreviousChange}
-            filter={filter}
-            onFilterChange={setFilter}
-            hasEvents={events.length > 0}
-            onCopy={copyVisible}
-            onDownload={downloadVisible}
-            onToggleLive={toggleLive}
-            loading={loading}
-            hasLoaded={hasLoaded}
-            onRefresh={() => {
-              resetQuery();
-              fetchLogs();
-            }}
-          />
-
-          {error && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 mb-3">
-              <p className="text-xs text-muted-foreground">{error.message}</p>
-            </div>
-          )}
-
-          {hasLoaded && !error && events.length === 0 && (
-            <p className="text-xs text-muted-foreground">No log events in this window.</p>
-          )}
-
-          {events.length > 0 && (
-            <LogViewer
-              scrollRef={scrollRef}
-              onScroll={handleScroll}
-              events={visibleEvents}
+        <div className="p-4">
+          <div className="overflow-hidden rounded-md border border-border bg-surface-1">
+            <LogToolbar
+              container={container}
+              onContainerChange={handleContainerChange}
+              minutes={minutes}
+              onMinutesChange={handleMinutesChange}
+              live={live}
+              computeType={computeType}
+              previous={previous}
+              onPreviousChange={handlePreviousChange}
               filter={filter}
-              filterLower={filterLower}
-              atBottom={atBottom}
-              newSinceScroll={newSinceScroll}
-              onJumpToLatest={jumpToLatest}
+              onFilterChange={setFilter}
+              hasEvents={events.length > 0}
+              onCopy={copyVisible}
+              onDownload={downloadVisible}
+              onToggleLive={toggleLive}
+              loading={loading}
+              hasLoaded={hasLoaded}
+              onRefresh={() => {
+                resetQuery();
+                fetchLogs();
+              }}
             />
-          )}
+
+            {error && (
+              <div className="flex items-start gap-2 border-b border-destructive/30 bg-destructive-soft px-3 py-2">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                <p className="text-xs text-foreground">{error.message}</p>
+              </div>
+            )}
+
+            {!hasLoaded && !error && events.length === 0 && (
+              <p className="px-3 py-8 text-center text-xs text-muted-foreground">
+                {loading ? 'Fetching…' : 'Nothing loaded yet.'}
+              </p>
+            )}
+
+            {hasLoaded && !error && events.length === 0 && (
+              <p className="px-3 py-8 text-center text-xs text-muted-foreground">No log events in this window.</p>
+            )}
+
+            {events.length > 0 && (
+              <LogViewer
+                scrollRef={scrollRef}
+                onScroll={handleScroll}
+                events={visibleEvents}
+                filter={filter}
+                filterLower={filterLower}
+                atBottom={atBottom}
+                newSinceScroll={newSinceScroll}
+                onJumpToLatest={jumpToLatest}
+              />
+            )}
+          </div>
 
           {truncated && (
-            <p className="text-xs text-warning mt-1.5">Output truncated, narrow the time window for full coverage.</p>
+            <p className="mt-2 text-xs text-warning">Output truncated, narrow the time window for full coverage.</p>
           )}
           {!live && nextCursor && (
             <button
               type="button"
               onClick={() => fetchLogs(nextCursor)}
               disabled={loading}
-              className="mt-2 flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40"
+              className="mt-2 flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
             >
               <ChevronDown className="size-3" /> Load more
             </button>
           )}
-        </>
+        </div>
       )}
 
       <PolicyRefreshDialog

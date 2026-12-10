@@ -55,11 +55,11 @@ export function EnvVarsPanel({
           ) : (
             <>
               {app.envs && Object.keys(app.envs).length > 0 && (
-                <span className="text-xs text-muted-foreground">{Object.keys(app.envs).length} variables</span>
+                <span className="data tabular text-muted-foreground">{Object.keys(app.envs).length} variables</span>
               )}
               {canEditEnvs && !app.infrastructure_exited && (
                 <button onClick={onStartEdit}
-                  className="flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground">
+                  className="flex items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
                   <Pencil className="size-3" /> Edit
                 </button>
               )}
@@ -71,15 +71,15 @@ export function EnvVarsPanel({
       {editingEnvs ? (
         <EnvEditor envs={envRows} onChange={setEnvRows} hideTitle />
       ) : app.envs && Object.keys(app.envs).length > 0 ? (
-        <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1 font-mono">
+        <div className="max-h-80 divide-y divide-border overflow-y-auto rounded-md border border-border bg-surface-1">
           {Object.entries(app.envs).map(([key, value]) => {
             const revealed = revealedEnvs.has(key);
             const masked = maskEnvValue(value);
             return (
-              <div key={key} className="flex items-center gap-2 text-xs">
-                <span className="shrink-0 text-brand">{key}</span>
-                <span className="text-muted-foreground">=</span>
-                <span className="flex-1 break-all text-foreground">{revealed ? value : masked}</span>
+              <div key={key} className="data flex items-center gap-2 px-3 py-1.5">
+                <span className="shrink-0 font-medium text-foreground">{key}</span>
+                <span className="text-faint">=</span>
+                <span className="min-w-0 flex-1 break-all text-muted-foreground">{revealed ? value : masked}</span>
                 <button
                   type="button"
                   onClick={() => setRevealedEnvs(prev => {
@@ -88,7 +88,7 @@ export function EnvVarsPanel({
                     else next.add(key);
                     return next;
                   })}
-                  className={cn('ml-1 shrink-0', FOCUS_ICON)}
+                  className={cn('ml-1 shrink-0 p-1', FOCUS_ICON)}
                   aria-label={`${revealed ? 'Hide' : 'Reveal'} ${key}`}
                 >
                   {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}

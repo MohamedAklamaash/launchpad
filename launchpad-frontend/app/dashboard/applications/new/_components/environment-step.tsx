@@ -14,7 +14,7 @@ export function EnvironmentStep({ form, infraName, envVars, onEnvVarsChange }: P
   return (
     <div className="space-y-4">
       <EnvEditor envs={envVars.map(({ key, value }) => [key, value] as [string, string])} onChange={(rows) => onEnvVarsChange(rows.map(([key, value]) => ({ key, value })))} />
-      <div className="rounded-lg border border-border bg-surface-1 divide-y divide-border">
+      <div className="divide-y divide-border rounded-md border border-border bg-surface-1 lg:hidden">
         {[
           { label: 'App', value: form.name || 'Not set' },
           { label: 'Infrastructure', value: infraName ?? 'Not set' },
@@ -24,7 +24,7 @@ export function EnvironmentStep({ form, infraName, envVars, onEnvVarsChange }: P
         ].map(({ label, value }) => (
           <div key={label} className="flex items-center justify-between gap-4 px-4 py-2.5">
             <span className="shrink-0 text-xs text-muted-foreground">{label}</span>
-            <span className="truncate font-mono text-xs text-foreground">{value}</span>
+            <span className="data truncate">{value}</span>
           </div>
         ))}
       </div>

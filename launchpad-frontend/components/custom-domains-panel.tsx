@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Check, Copy, Globe, Loader2, Plus, ShieldCheck, ShieldX, Trash2 } from 'lucide-react';
 import { customDomainApi } from '@/lib/api/custom-domains';
 import { CustomDomain, DnsRecord } from '@/types/custom-domain';
@@ -39,9 +40,9 @@ function CopyField({ record, warn }: { record: DnsRecord; warn?: string }) {
   };
 
   return (
-    <div className="rounded-lg border border-border bg-surface-3 px-3 py-2 space-y-1">
+    <div className="space-y-1 rounded-md border border-border bg-surface-1 px-3 py-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">{record.type} · {record.name}</span>
+        <span className="data text-muted-foreground">{record.type} · {record.name}</span>
         {record.value && (
           <button
             type="button"
@@ -53,7 +54,7 @@ function CopyField({ record, warn }: { record: DnsRecord; warn?: string }) {
           </button>
         )}
       </div>
-      <code className="block text-xs font-mono text-foreground break-all">
+      <code className="data block break-all">
         {record.value || 'Still generating, refresh in a moment'}
       </code>
       {warn && <p className="text-xs text-warning">{warn}</p>}
@@ -131,12 +132,14 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
   };
 
   return (
-    <div className="space-y-4 rounded-lg border border-border bg-card p-4">
-      <div className="flex items-center gap-2">
-        <Globe className="size-4 text-muted-foreground" />
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
+        <Globe className="size-3.5 text-muted-foreground" />
         <h3 className="text-sm font-medium text-foreground">Custom domains</h3>
+        {domains.length > 0 && <span className="data tabular text-muted-foreground">{domains.length}</span>}
       </div>
 
+      <div className="space-y-4 p-4">
       <div className="flex items-center gap-2">
         <Input
           value={hostname}
@@ -154,9 +157,11 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
       </div>
 
       {loading ? (
-        <p className="text-xs text-muted-foreground">Loading…</p>
+        <div className="space-y-2" role="status" aria-busy="true" aria-label="Loading custom domains">
+          <Skeleton className="h-14 w-full" />
+        </div>
       ) : domains.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
           No custom domains yet. Claim one above to point your own hostname at this app.
         </p>
       ) : (
@@ -164,10 +169,10 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
           {domains.map((domain) => {
             const badge = STATUS_BADGE[domain.status];
             return (
-              <div key={domain.id} className="rounded-lg border border-border p-4 space-y-3">
+              <div key={domain.id} className="space-y-3 rounded-md border border-border p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm font-medium text-foreground truncate">{domain.hostname}</span>
+                    <span className="data truncate text-sm font-medium">{domain.hostname}</span>
                     <Badge variant={badge.variant}>{badge.label}</Badge>
                   </div>
                   {domain.status !== 'DISABLED' && (
@@ -228,6 +233,7 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
           })}
         </div>
       )}
+      </div>
     </div>
   );
 }

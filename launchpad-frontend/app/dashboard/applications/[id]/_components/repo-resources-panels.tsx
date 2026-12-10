@@ -1,35 +1,38 @@
 import { Application } from '@/types/application';
 import { Panel } from './panel';
 
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-3">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="data min-w-0 truncate">{children}</dd>
+    </div>
+  );
+}
+
 export function RepoResourcesPanels({ app }: { app: Application }) {
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <Panel title="Repository">
         <dl className="space-y-2.5">
-          <div className="flex items-start justify-between gap-4">
-            <dt className="shrink-0 text-xs text-muted-foreground">URL</dt>
-            <dd className="text-right">
+          <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-3">
+            <dt className="text-xs text-muted-foreground">URL</dt>
+            <dd className="min-w-0">
               <a href={app.url} target="_blank" rel="noopener noreferrer"
-                className="break-all rounded-sm font-mono text-xs text-brand hover:underline">{app.url}</a>
+                className="data break-all rounded-sm text-brand hover:underline">{app.url}</a>
             </dd>
           </div>
-          {[['Branch', app.branch], ['Dockerfile', app.dockerfile_path], ...(app.build_context ? [['Build context', app.build_context]] : [])].map(([k, v]) => (
-            <div key={k} className="flex items-center justify-between gap-4">
-              <dt className="text-xs text-muted-foreground">{k}</dt>
-              <dd className="truncate font-mono text-xs text-foreground">{v}</dd>
-            </div>
-          ))}
+          <Row label="Branch">{app.branch}</Row>
+          <Row label="Dockerfile">{app.dockerfile_path}</Row>
+          {app.build_context && <Row label="Build context">{app.build_context}</Row>}
         </dl>
       </Panel>
 
       <Panel title="Resources">
         <dl className="space-y-2.5">
-          {[['CPU', `${app.cpu} vCPU`], ['Memory', `${app.memory} GB`], ['Port', String(app.port)]].map(([k, v]) => (
-            <div key={k} className="flex items-center justify-between">
-              <dt className="text-xs text-muted-foreground">{k}</dt>
-              <dd className="font-mono text-xs text-foreground">{v}</dd>
-            </div>
-          ))}
+          <Row label="CPU">{`${app.cpu} vCPU`}</Row>
+          <Row label="Memory">{`${app.memory} GB`}</Row>
+          <Row label="Port">{String(app.port)}</Row>
         </dl>
       </Panel>
     </div>

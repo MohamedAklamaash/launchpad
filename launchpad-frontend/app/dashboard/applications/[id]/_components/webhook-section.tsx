@@ -27,9 +27,9 @@ export function WebhookSection({ app, canEdit, webhookCreds, webhookLoading, onG
             <h2 className="text-sm font-medium text-foreground">Auto-deploy on push</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               Redeploy on every push to{' '}
-              <span className="font-mono text-foreground">{app.branch}</span>.
+              <span className="data">{app.branch}</span>.
             </p>
-            <p className="mt-1 text-xs text-muted-foreground" data-testid="webhook-status">
+            <p className="mt-1.5 text-xs text-muted-foreground" data-testid="webhook-status">
               {webhookStatusText(app)}
             </p>
           </div>
@@ -43,20 +43,20 @@ export function WebhookSection({ app, canEdit, webhookCreds, webhookLoading, onG
       </div>
       {webhookCreds && (
         <div className="mt-4 space-y-3">
-          <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2">
+          <div className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2">
             <p className="text-xs text-foreground">This secret is shown once. Copy it now and store it somewhere safe.</p>
           </div>
           <div className="space-y-2.5">
             <div>
               <p className="mb-1.5 text-xs font-medium text-foreground/90">Webhook URL</p>
               <div className="flex items-center gap-2">
-                <code className="flex-1 break-all rounded-md border border-border bg-surface-1 px-2.5 py-1.5 font-mono text-xs text-foreground">
+                <code className="flex-1 data break-all rounded-md border border-border bg-surface-1 px-2.5 py-1.5">
                   {webhookCreds.webhook_url}
                 </code>
                 <button
                   type="button"
                   onClick={() => onCopy(webhookCreds.webhook_url, 'URL')}
-                  className={cn('p-1.5', FOCUS_ICON)}
+                  className={cn('rounded-md p-2', FOCUS_ICON)}
                   aria-label="Copy webhook URL"
                 >
                   <Copy className="size-3.5" />
@@ -66,13 +66,13 @@ export function WebhookSection({ app, canEdit, webhookCreds, webhookLoading, onG
             <div>
               <p className="mb-1.5 text-xs font-medium text-foreground/90">Secret</p>
               <div className="flex items-center gap-2">
-                <code className="flex-1 break-all rounded-md border border-border bg-surface-1 px-2.5 py-1.5 font-mono text-xs text-foreground">
+                <code className="flex-1 data break-all rounded-md border border-border bg-surface-1 px-2.5 py-1.5">
                   {webhookCreds.secret}
                 </code>
                 <button
                   type="button"
                   onClick={() => onCopy(webhookCreds.secret, 'Secret')}
-                  className={cn('p-1.5', FOCUS_ICON)}
+                  className={cn('rounded-md p-2', FOCUS_ICON)}
                   aria-label="Copy webhook secret"
                 >
                   <Copy className="size-3.5" />
