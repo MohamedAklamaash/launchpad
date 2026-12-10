@@ -32,6 +32,7 @@ NOT_TENANT_SCOPED = {
     "infrastructure-onboarding-callback": "authenticated by the onboarding token (test_onboarding_callback.py)",
     "custom-domain-disable-for-application": "internal S2S, X-INTERNAL-TOKEN only",
     "infrastructure-exit-status": "internal S2S, X-INTERNAL-TOKEN only",
+    "infrastructure-cluster-access": "internal S2S, X-INTERNAL-TOKEN only (application-service K8s targets)",
     "health": "health probe",
     "liveness": "health probe",
     "readiness": "health probe",
