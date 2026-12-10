@@ -3,13 +3,13 @@ import { cn } from '@/lib/utils';
 import { Infrastructure } from '@/types/infrastructure';
 import { RelativeTime } from '@/components/ui/relative-time';
 import { COMPUTE_REGISTRY } from '@/lib/providers';
-import { computeEndpoint } from '@/lib/cloud-providers';
+import { COMPUTE_KINDS, computeEndpoint } from '@/lib/cloud-providers';
 
 export function InfraSummary({ infra }: { infra: Infrastructure }) {
   const endpoint = computeEndpoint(infra.compute_type);
   const compute = COMPUTE_REGISTRY[infra.compute_type];
   const details: { label: string; value: React.ReactNode; mono?: boolean }[] = [
-    { label: 'Runtime', value: compute ? (compute.kind === 'kubernetes' ? 'Kubernetes cluster' : 'Serverless containers') : infra.compute_type },
+    { label: 'Runtime', value: compute ? COMPUTE_KINDS[compute.kind].noun : infra.compute_type },
     { label: 'Max CPU', value: `${infra.max_cpu} vCPU`, mono: true },
     { label: 'Max memory', value: `${infra.max_memory} GB`, mono: true },
     { label: 'Created', value: <RelativeTime value={infra.created_at} /> },
