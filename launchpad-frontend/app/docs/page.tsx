@@ -4,15 +4,18 @@ import { ArrowRight } from 'lucide-react';
 import { DocsShell } from '@/components/docs/docs-shell';
 import { A, Bullets, Section } from '@/components/docs/prose';
 import { DOCS } from '@/lib/docs-nav';
+import { CloudsStrip } from '@/components/landing/clouds-strip';
 import { LINKS } from '@/lib/landing-content';
+import { adapterFor, DEFAULT_PROVIDER } from '@/lib/providers';
 
 export const metadata: Metadata = {
   title: 'Docs',
-  description: 'How to connect your AWS account, Google Cloud project or Azure subscription to Launchpad, deploy from GitHub, manage who can do what, and fix the errors you can run into.',
+  description: `How to connect your cloud account to Launchpad, deploy from GitHub, manage who can do what, and fix the errors you can run into.`,
   alternates: { canonical: '/docs' },
 };
 
 export default function DocsHome() {
+  const home = adapterFor(DEFAULT_PROVIDER);
   return (
     <DocsShell
       current="/docs"
@@ -20,11 +23,12 @@ export default function DocsHome() {
       title="Launchpad docs"
       lead={
         <p>
-          Launchpad deploys apps from GitHub into your own cloud account: AWS, with Google Cloud and Azure in Preview. You connect the account once by running a script that creates one
-          narrowly scoped identity there (an IAM role on AWS). Launchpad then builds the network, load balancer and cluster there, and every push builds and deploys your app.
+          Launchpad deploys apps from GitHub into your own cloud account. You connect the account once by running a script that creates one
+          narrowly scoped identity there. Launchpad then builds the network, load balancer and cluster there, and every push builds and deploys your app.
         </p>
       }
     >
+      <CloudsStrip className="mb-8" />
       <ul className="grid gap-3 sm:grid-cols-2">
         {DOCS.filter((d) => d.href !== '/docs').map((d) => (
           <li key={d.href}>
@@ -44,12 +48,12 @@ export default function DocsHome() {
 
       <Section id="before-you-start" title="Before you start">
         <Bullets>
-          <li>An AWS account you can sign in to with administrator access, or with the IAM permissions listed in the Quickstart. We recommend a dedicated account for Launchpad.</li>
+          <li>Access to your {home.accountNoun} with administrator rights, or with the IAM permissions listed in the Quickstart. We recommend a dedicated account for Launchpad.</li>
           <li>A GitHub account, and a repository with a Dockerfile.</li>
           <li>About 15 minutes. Most of it is Launchpad provisioning your account while you wait.</li>
         </Bullets>
         <p>
-          Launchpad itself is free right now. Your cloud provider bills you directly for what runs in your account. On AWS that starts with a NAT gateway and a load balancer as
+          Launchpad itself is free right now. Your cloud provider bills you directly for what runs in your account. On {home.label} that starts with a NAT gateway and a load balancer as
           soon as an account is provisioned. See <A href="/pricing">Pricing</A>.
         </p>
       </Section>

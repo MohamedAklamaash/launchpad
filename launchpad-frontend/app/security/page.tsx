@@ -79,7 +79,7 @@ const SOURCE_FLOW = [
   'The tarball is deleted. Build logs stay in Launchpad’s account.',
 ];
 
-const h2 = 'text-xl font-semibold tracking-tight text-foreground sm:text-2xl';
+const h2 = 'text-xl font-semibold text-foreground sm:text-2xl';
 
 function Ext({ href, children }: { href: string; children: React.ReactNode }) {
   return (
@@ -98,8 +98,8 @@ export default function SecurityPage() {
       <main>
         <header className={cn(container, 'py-14 sm:py-20')}>
           <div className="max-w-4xl">
-          <p className="font-mono text-xs text-brand">Security &amp; permissions</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">What Launchpad can do in your account</h1>
+          <p className="eyebrow">Security &amp; permissions</p>
+          <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">What Launchpad can do in your account</h1>
           <p className="mt-4 text-base text-muted-foreground">
             On AWS, Launchpad works through one IAM role in your account. That role has administrator-level access, because its policy grants
             iam:*. Only Launchpad’s platform IAM user can assume it, and only with your infrastructure’s ExternalId. We recommend a

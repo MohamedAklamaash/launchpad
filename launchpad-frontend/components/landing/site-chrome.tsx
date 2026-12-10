@@ -14,7 +14,7 @@ const NAV = [
   { href: LINKS.repo, label: 'GitHub', external: true },
 ];
 
-const navLink = 'rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground';
+const navLink = 'rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground';
 
 function NavItem({ href, label, external, className }: { href: string; label: string; external?: boolean; className?: string }) {
   return external ? (
@@ -30,10 +30,10 @@ function NavItem({ href, label, external, className }: { href: string; label: st
 
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 border-b border-border bg-background">
       <div className={cn(container, 'flex h-14 items-center justify-between gap-4')}>
         <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2.5 rounded-md text-sm font-semibold tracking-tight">
+          <Link href="/" className="flex items-center gap-2.5 rounded-md font-display text-base font-semibold tracking-tight">
             <LogoMark size={22} />
             Launchpad
           </Link>
@@ -64,7 +64,7 @@ export function SiteFooter() {
     <footer className="border-t border-border py-10">
       <div className={cn(container, 'flex flex-col gap-6 text-sm text-muted-foreground sm:flex-row sm:items-start sm:justify-between')}>
         <div className="max-w-sm">
-          <span className="flex items-center gap-2.5 font-medium text-foreground">
+          <span className="flex items-center gap-2.5 font-display text-base font-semibold text-foreground">
             <LogoMark size={18} />
             Launchpad
           </span>
@@ -87,8 +87,8 @@ export function SiteFooter() {
 export function SectionHead({ id, label, title, children }: { id: string; label: string; title: string; children?: React.ReactNode }) {
   return (
     <div className="max-w-2xl">
-      <p className="font-mono text-xs text-brand">{label}</p>
-      <h2 id={id} className="mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+      <p className="eyebrow">{label}</p>
+      <h2 id={id} className="mt-2 text-2xl font-semibold text-foreground sm:text-3xl">
         {title}
       </h2>
       {children && <div className="mt-3 space-y-3 text-base text-muted-foreground">{children}</div>}

@@ -6,8 +6,8 @@ import { cn } from '@/lib/utils';
 
 export function CodeBlock({ title, code, className }: { title: string; code: string; className?: string }) {
   return (
-    <figure className={cn('min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-popover', className)}>
-      <figcaption className="flex items-center justify-between gap-3 border-b border-border bg-surface-1 px-3 py-2">
+    <figure className={cn('min-w-0 overflow-hidden rounded-lg border border-border bg-surface-1', className)}>
+      <figcaption className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
         <span className="truncate font-mono text-xs text-muted-foreground">{title}</span>
         <CopyButton text={code} />
       </figcaption>

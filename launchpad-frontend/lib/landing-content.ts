@@ -1,3 +1,5 @@
+import { PROVIDER_ADAPTERS } from '@/lib/providers';
+
 export const REPO_URL = 'https://github.com/MohamedAklamaash/launchpad';
 const BLOB = `${REPO_URL}/blob/main`;
 
@@ -13,6 +15,18 @@ export const LINKS = {
   securityPolicy: `${BLOB}/SECURITY.md`,
   newIssue: `${REPO_URL}/issues/new`,
 } as const;
+
+function join(items: string[], word: 'or' | 'and'): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${word} ${items[items.length - 1]}`;
+}
+
+const GA = PROVIDER_ADAPTERS.filter((a) => !a.previewByDefault);
+const PREVIEW = PROVIDER_ADAPTERS.filter((a) => a.previewByDefault);
+
+export const GA_ACCOUNT_NOUNS = join(GA.map((a) => a.accountNoun), 'or');
+export const GA_LABELS = join(GA.map((a) => a.label), 'or');
+export const PREVIEW_LABELS = join(PREVIEW.map((a) => a.label), 'and');
+export const PREVIEW_VERB = PREVIEW.length === 1 ? 'is' : 'are';
 
 export type Feature = {
   title: string;
@@ -35,7 +49,7 @@ export const ONBOARDING_COMMAND = [
 ].join('\n');
 
 export const STEPS = [
-  { title: 'Connect', body: 'Run one script in your cloud account. On AWS it creates one IAM role; on Google Cloud a service account; on Azure a service principal scoped to one resource group.' },
+  { title: 'Connect', body: 'Run one script in your cloud account. It creates a scoped identity for Launchpad that you can revoke at any time.' },
   { title: 'Provision', body: 'Launchpad builds the network, load balancer and cluster in your account with Terraform. On Google Cloud and Azure (Preview) this is simulated for now.' },
   { title: 'Push', body: 'Push to GitHub. Launchpad builds the image and deploys it into your account.' },
 ] as const;
