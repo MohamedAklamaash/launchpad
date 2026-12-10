@@ -5,6 +5,7 @@ export const STATE_DIR = resolve(import.meta.dirname, '..', '.state');
 export const sessionFile = (i: number) => resolve(STATE_DIR, `session-${i}.json`);
 export const SESSION_COUNT_FILE = resolve(STATE_DIR, 'session-count.json');
 export const CAPABILITIES_FILE = resolve(STATE_DIR, 'capabilities.json');
+export const memberFile = (role: string) => resolve(STATE_DIR, `member-${role}.json`);
 
 export interface TokenPair {
   access_token: string;
@@ -38,6 +39,16 @@ export function rawSessions(): TokenPair[] {
   const url = process.env.E2E_SIGNIN_URL;
   if (url) return [tokensFromSigninUrl(url)];
   throw new Error('Set E2E_RAW_SESSIONS_FILE (one token pair per worker) or E2E_SIGNIN_URL. See e2e/README.md.');
+}
+
+export interface RawMember extends TokenPair {
+  role: string;
+  invitation_token: string | null;
+}
+
+export function rawMembers(): RawMember[] {
+  const file = process.env.E2E_RAW_MEMBERS_FILE;
+  return file && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as RawMember[]) : [];
 }
 
 export function readJson<T>(file: string): T {

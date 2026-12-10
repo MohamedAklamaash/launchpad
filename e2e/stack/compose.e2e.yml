@@ -36,6 +36,7 @@ services:
       E2E_BASE_URL: http://launchpad.e2e
       E2E_CDP_URL: http://${E2E_BROWSER_IP}:9222
       E2E_RAW_SESSIONS_FILE: /e2e/.state/raw-sessions.json
+      E2E_RAW_MEMBERS_FILE: /e2e/.state/raw-members.json
       E2E_WORKERS: ${E2E_WORKERS:-2}
     networks: [edge]
     entrypoint: ["sh", "-c", "corepack pnpm install --frozen-lockfile >/dev/null && exec corepack pnpm test \"$$@\"", "--"]

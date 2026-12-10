@@ -1,7 +1,8 @@
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { writeFileSync } from 'node:fs';
-import { SESSION_COUNT_FILE, env, readJson, sessionFile, type TokenPair } from './env.ts';
+import { existsSync } from 'node:fs';
+import { SESSION_COUNT_FILE, env, memberFile, readJson, sessionFile, type TokenPair } from './env.ts';
 
 interface Guarded {
   problems: string[];
@@ -47,6 +48,16 @@ async function assertClean(page: Page, guard: Guarded) {
   expect(all, 'console errors, uncaught exceptions and CSP violations').toEqual([]);
 }
 
+async function saveRotated(context: BrowserContext, file: string) {
+  const stored = (await context.storageState()).origins
+    .flatMap((o) => o.localStorage)
+    .reduce<Record<string, string>>((acc, { name, value }) => ({ ...acc, [name]: value }), {});
+  if (stored.access_token && stored.refresh_token) {
+    const rotated: TokenPair = { access_token: stored.access_token, refresh_token: stored.refresh_token };
+    writeFileSync(file, JSON.stringify(rotated), { mode: 0o600 });
+  }
+}
+
 async function signIn(context: BrowserContext, session: TokenPair) {
   const page = await context.newPage();
   const hash = new URLSearchParams({ access_token: session.access_token, refresh_token: session.refresh_token });
@@ -58,6 +69,7 @@ async function signIn(context: BrowserContext, session: TokenPair) {
 type TestFixtures = {
   guard: Guarded;
   anonPage: Page;
+  asMember: (role: string) => Promise<Page>;
 };
 type WorkerFixtures = {
   session: TokenPair;
@@ -90,17 +102,11 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 
   signedIn: [
     async ({ browser, session }, use, workerInfo) => {
-      const context = await browser.newContext({ baseURL: env.baseURL() });
+      const context = await browser.newContext({ baseURL: env.baseURL(), viewport: workerInfo.project.use.viewport });
       await context.addInitScript(CSP_HOOK);
       await signIn(context, session);
       await use(context);
-      const stored = (await context.storageState()).origins
-        .flatMap((o) => o.localStorage)
-        .reduce<Record<string, string>>((acc, { name, value }) => ({ ...acc, [name]: value }), {});
-      if (stored.access_token && stored.refresh_token) {
-        const rotated: TokenPair = { access_token: stored.access_token, refresh_token: stored.refresh_token };
-        writeFileSync(sessionFile(workerInfo.parallelIndex), JSON.stringify(rotated), { mode: 0o600 });
-      }
+      await saveRotated(context, sessionFile(workerInfo.parallelIndex));
       await context.close();
     },
     { scope: 'worker' },
@@ -118,8 +124,28 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     await page.close();
   },
 
-  anonPage: async ({ browser, guard }, use) => {
-    const context = await browser.newContext({ baseURL: env.baseURL() });
+  asMember: async ({ browser, guard, viewport }, use) => {
+    const opened: { context: BrowserContext; page: Page; file: string }[] = [];
+    await use(async (role) => {
+      const file = memberFile(role);
+      test.skip(!existsSync(file), `no ${role} session minted (E2E_RAW_MEMBERS_FILE)`);
+      const context = await browser.newContext({ baseURL: env.baseURL(), viewport });
+      await context.addInitScript(CSP_HOOK);
+      await signIn(context, readJson<TokenPair>(file));
+      const page = await context.newPage();
+      guard.watch(page);
+      opened.push({ context, page, file });
+      return page;
+    });
+    for (const { context, page, file } of opened) {
+      await assertClean(page, guard);
+      await saveRotated(context, file);
+      await context.close();
+    }
+  },
+
+  anonPage: async ({ browser, guard, viewport }, use) => {
+    const context = await browser.newContext({ baseURL: env.baseURL(), viewport });
     await context.addInitScript(CSP_HOOK);
     const page = await context.newPage();
     guard.watch(page);
