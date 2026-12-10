@@ -171,11 +171,11 @@ Don't:
 
 ## Verifying a UI PR
 
-The review harness used for the redesign (a zero-dependency fixture gateway with AWS, Google
-Cloud and Azure infrastructures, plus a Playwright + axe runner that injects the production
-CSP) is not in the repo; it lives on the test host under `~/lp-redo/shots`. Any equivalent is
-fine as long as it covers the checklist below. Keep accessible names and `data-testid`
-attributes stable: the Playwright regression suite locates by role and test id.
+Use the review harness in `launchpad-frontend/scripts/ui-review/` (see its `README.md`): a
+zero-dependency fixture gateway with AWS, Google Cloud and Azure infrastructures in every state,
+and a Playwright + axe runner that serves pages with the production CSP. Keep the roles and
+accessible names listed in `e2e/SELECTORS.md`, or change them there and in `e2e/tests/` in the
+same PR: the browser regression suite locates by role and name.
 
 ## Review checklist for a UI PR
 
