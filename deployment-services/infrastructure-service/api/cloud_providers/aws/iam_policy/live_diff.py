@@ -1,18 +1,3 @@
-"""Diff a customer's actual, live IAM state against what `policy_data` says Launchpad
-should have. This is the preflight the onboarding flow wants: a customer whose applied
-policy is behind gets an actionable diff instead of a terraform stack trace deep in a
-provisioning run.
-
-Kept in this package because it belongs next to the source of truth it diffs against,
-but deliberately NOT re-exported from `iam_policy/__init__.py` and NOT imported by
-`generate.py` — unlike `policy_data.py`, this module takes a live boto3 IAM client and
-has no reason to run in the CI `--check` path.
-
-`infra` is duck-typed (`.id`, `.code`, `.compute_type`) rather than the Django
-`Infrastructure` model, so this module stays free of a Django import — matching the
-same constraint `policy_data.py` documents for itself.
-"""
-
 import fnmatch
 import json
 from dataclasses import dataclass, field
@@ -25,19 +10,12 @@ from . import policy_data
 ROLE_NAME = "LaunchpadDeploymentRole"
 POLICY_NAME = "LaunchpadDeploymentPolicy"
 
-# create_aws_role.sh's own tag for which compute_types a shared LaunchpadDeploymentRole
-# serves (values joined with "+", e.g. "ecs_fargate+eks") — see EXISTING_COMPUTE_TYPES /
-# MERGED_COMPUTE_TYPES_TAG_VALUE in that script.
 COMPUTE_TYPES_TAG_KEY = "launchpad:compute-types"
 
 _ASSUME_ROLE_ACTION = "sts:assumerole"
 
 
 def _decode_policy_document(document) -> dict:
-    """IAM policy documents come back URL-encoded JSON strings on the wire; botocore's
-    `json_decode_policies` handler normally decodes them into a dict before boto3 ever
-    sees them, but a Stubber-fed response can arrive as the raw string it validated
-    against the service model. Handle either shape."""
     if isinstance(document, str):
         return json.loads(unquote(document))
     return document
@@ -50,26 +28,15 @@ def _as_list(value) -> list:
 
 
 def _statements_of(document: dict) -> list[dict]:
-    """A policy document's `Statement` is a single object when there's exactly one
-    statement — normalise to a list either way, so a single-statement document doesn't
-    raise or get silently mishandled downstream."""
     statements = document.get("Statement", [])
     return [statements] if isinstance(statements, dict) else list(statements)
 
 
 def _wildcard_match(pattern: str, value: str) -> bool:
-    """IAM action wildcards (`*`, `?`) matched case-insensitively, e.g. "sts:*" or
-    "sts:Assume*" both match "sts:AssumeRole"."""
     return fnmatch.fnmatchcase(value.lower(), pattern.lower())
 
 
 def _grants_role_assumption(action: str) -> bool:
-    """True if `action` could let some principal obtain this role's credentials: either
-    a wildcard that happens to cover the literal `sts:AssumeRole` (`sts:*`, `*`,
-    `sts:Assume*`), or one of the federated assume-role actions
-    (`sts:AssumeRoleWithSAML`, `sts:AssumeRoleWithWebIdentity`) — a second, principal-
-    different way into the role that a check narrowly scoped to `sts:AssumeRole` alone
-    would miss entirely."""
     lowered = action.lower()
     return _wildcard_match(action, _ASSUME_ROLE_ACTION) or fnmatch.fnmatchcase(lowered, "sts:assumerole*")
 
@@ -79,9 +46,6 @@ def _is_open_ended(statement: dict) -> bool:
 
 
 def _open_ended_row(statement: dict) -> tuple[tuple, dict]:
-    """A NotAction/NotResource statement grants (or denies) an unbounded set of actions
-    — exploding it per-action the way a normal Action/Resource statement is exploded
-    would understate its breadth instead of flagging it. Reported as a single row."""
     effect = statement.get("Effect")
     action_key = "Action" if "Action" in statement else "NotAction"
     resource_key = "Resource" if "Resource" in statement else "NotResource"
@@ -111,14 +75,6 @@ def _open_ended_row(statement: dict) -> tuple[tuple, dict]:
 
 
 def _expand_statement_grants(statement: dict) -> dict[tuple, dict]:
-    """One row per action in a normal Action/Resource statement (each carrying its own
-    scope, so a single-action difference inside a multi-action statement is reported as
-    one missing/extra grant, not the whole statement), or a single whole-statement row
-    for a NotAction/NotResource statement (see `_open_ended_row`). `Sid` is never part
-    of the identity — it's a label, not a permission.
-
-    Row identity is case-insensitive on the action (IAM action names are), but the
-    returned row keeps the original spelling for display."""
     if _is_open_ended(statement):
         key, row = _open_ended_row(statement)
         return {key: row}
@@ -151,10 +107,6 @@ class PolicyDiff:
     extra_denies: list[dict] = field(default_factory=list)
     other_policies: dict | None = None
     identical: bool = False
-    # Every compute_type the shared role is expected to serve — this infra's own type
-    # plus any sibling compute_types found on the role's `launchpad:compute-types` tag
-    # (see `_served_compute_types`). More than one entry means the expected document
-    # below was widened beyond this infra's own compute_type.
     expected_compute_types: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -180,10 +132,6 @@ class TrustPolicyDiff:
     external_id_matches: bool = False
     extra_statements: list[dict] = field(default_factory=list)
     identical: bool = False
-    # Other ExternalIds trusted on the same statement, alongside infra.id — a second
-    # Launchpad infrastructure sharing this AWS account's role (Infrastructure.code
-    # isn't unique). Legitimate, not drift: reported as a count, never folded into
-    # extra_statements.
     sibling_external_ids: int = 0
 
     def to_dict(self) -> dict:
@@ -209,18 +157,11 @@ class LiveDriftReport:
 
 
 def _client_error_reason(exc: ClientError, operation: str) -> str:
-    # Only the AWS error code, never Error.Message: it carries the assumed-role ARN
-    # (the same class of leak fixed for provisioning logs and terraform stderr).
     code = exc.response.get("Error", {}).get("Code", "Unknown")
     return f"{operation} failed: {code}"
 
 
 def _other_policies(iam, attached: list[dict]) -> dict | None:
-    """Any policy attached to the role other than LaunchpadDeploymentPolicy, plus any
-    inline policy — both are invisible to the row-level diff below (it only reads the
-    LaunchpadDeploymentPolicy document) but grant real access just the same. An
-    AdministratorAccess attachment or an inline policy must never be silently ignored
-    just because the one managed policy this module knows to look for matches."""
     other_attached_arns = [p["PolicyArn"] for p in attached if p.get("PolicyName") != POLICY_NAME]
     inline_policy_names = iam.list_role_policies(RoleName=ROLE_NAME)["PolicyNames"]
     if not other_attached_arns and not inline_policy_names:
@@ -229,18 +170,10 @@ def _other_policies(iam, attached: list[dict]) -> dict | None:
 
 
 def _known_compute_types() -> set[str]:
-    """Every compute_type policy_data actually knows how to render a document for — the
-    default (base statements only) plus every key with its own extra statements.
-    Derived so this module can't accept a tag value policy_data has no document for."""
     return {policy_data.DEFAULT_COMPUTE_TYPE} | set(policy_data.compute_type_statements().keys())
 
 
 def _served_compute_types(iam, infra) -> set[str]:
-    """Every compute_type the shared LaunchpadDeploymentRole actually serves, per
-    create_aws_role.sh's `launchpad:compute-types` role tag — always includes this
-    infra's own compute_type. A missing tag, an unreadable one (AccessDenied etc.), or a
-    tag naming no known compute_type falls back to just this infra's own type, matching
-    behaviour from before sibling infras were tracked."""
     served = {infra.compute_type}
     try:
         tags = iam.list_role_tags(RoleName=ROLE_NAME)["Tags"]
@@ -257,13 +190,6 @@ def _served_compute_types(iam, infra) -> set[str]:
 
 
 def _expected_policy_document(served_types: set[str]) -> dict:
-    """The policy document expected on a role serving every compute_type in
-    `served_types`: base statements plus each served type's own extra statements from
-    `policy_data`, deduped rather than reconstructed. Mirrors create_aws_role.sh's rule
-    of installing the union on a shared role (an eks sibling means the eks statements
-    are present alongside ecs_fargate's, never fewer than what any served type needs) —
-    without hard-coding which compute_type is a "superset"; a served type with no extra
-    statements simply contributes none."""
     statement_list = policy_data.statements()
     extras = policy_data.compute_type_statements()
     seen = {json.dumps(s, sort_keys=True) for s in statement_list}
@@ -346,11 +272,6 @@ def _statement_covers_assume_role(statement: dict) -> bool:
 
 
 def _is_narrow_assume_role_statement(statement: dict, platform_principal_arn: str) -> bool:
-    """The one shape a trust statement must have to be treated as *the* intended grant:
-    exactly the literal action `sts:AssumeRole` (no wildcard, no NotAction), trusting
-    exactly one principal — the Launchpad platform ARN — and nothing else (no
-    NotPrincipal, no extra entries in Principal.AWS, no "*"). Anything wider than this
-    is, by definition, an extra statement — see `_diff_trust_policy`."""
     if "NotAction" in statement or "NotPrincipal" in statement:
         return False
     actions = _as_list(statement.get("Action"))
@@ -363,10 +284,6 @@ def _is_narrow_assume_role_statement(statement: dict, platform_principal_arn: st
 
 
 def _external_ids_from_statement(statement: dict) -> list[str]:
-    """`sts:ExternalId` is a bare string for a single-infra role, or a list once a
-    second Launchpad infrastructure lands in the same AWS account and the onboarding
-    script merges its id into the same statement (`create_aws_role.sh`'s any-of
-    StringEquals). Normalise to a list either way."""
     condition = statement.get("Condition") or {}
     return _as_list((condition.get("StringEquals") or {}).get("sts:ExternalId"))
 
@@ -389,12 +306,6 @@ def _diff_trust_policy(iam, infra, platform_principal_arn: str) -> TrustPolicyDi
     covering = [s for s in statements if _statement_covers_assume_role(s)]
     narrow = [s for s in covering if _is_narrow_assume_role_statement(s, platform_principal_arn)]
 
-    # "Exactly one" is the requirement: a second narrowly-shaped statement (e.g. a
-    # duplicate, or one with a different/missing ExternalId) is exactly as much a
-    # security-relevant extra as a wildcard one — prefer whichever narrow statement
-    # actually carries this infra's ExternalId (possibly alongside others — see
-    # sibling_external_ids) for the informational fields below, so a correct-and-an-extra
-    # pairing doesn't get misreported as fully matching.
     primary = None
     if narrow:
         primary = next((s for s in narrow if str(infra.id) in _external_ids_from_statement(s)), narrow[0])
@@ -407,9 +318,6 @@ def _diff_trust_policy(iam, infra, platform_principal_arn: str) -> TrustPolicyDi
         external_ids = _external_ids_from_statement(primary)
         external_id_present = bool(external_ids)
         external_id_matches = str(infra.id) in external_ids
-        # Any other ExternalId trusted on this same statement belongs to a sibling
-        # Launchpad infrastructure in this account, not to a stray or unexpected grant —
-        # reported separately, never counted against `identical`.
         sibling_external_ids = len([e for e in external_ids if e != str(infra.id)])
     else:
         principal_matches = False
@@ -436,15 +344,6 @@ def _diff_trust_policy(iam, infra, platform_principal_arn: str) -> TrustPolicyDi
 
 
 def diff_live_policy(iam, infra, *, platform_principal_arn: str) -> LiveDriftReport:
-    """Diff `infra`'s live IAM state (managed policy + trust policy) against what
-    `policy_data` says it should be.
-
-    `iam` is a boto3 IAM client already authenticated as the assumed role in the
-    customer's account (see `api.services.evidence_pack._iam_client_for`) — this module
-    never calls `sts:AssumeRole` itself. The two halves are diffed independently: a role
-    that exists but has no attached policy still gets a trust-policy verdict, and vice
-    versa.
-    """
     return LiveDriftReport(
         policy=_diff_managed_policy(iam, infra),
         trust_policy=_diff_trust_policy(iam, infra, platform_principal_arn),

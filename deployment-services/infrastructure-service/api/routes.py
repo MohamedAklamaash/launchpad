@@ -35,8 +35,6 @@ from django.urls import path
 
 urlpatterns = [
     path('infrastructures/', infrastructure_list_create, name='infrastructure-list-create'),
-    # Must precede the <str:infra_id> catch-all: 'script-api-key' is a single path
-    # segment and would otherwise be swallowed as an infra id.
     path('infrastructures/script-api-key/', script_api_key_issue, name='script-api-key-issue'),
     path('infrastructures/policy-refresh/callback/', infrastructure_policy_refresh_callback, name='infrastructure-policy-refresh-callback'),
     path('infrastructures/<str:infra_id>/databases/', database_list_create, name='database-list-create'),
@@ -45,11 +43,7 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/custom-domains/', custom_domain_list_create, name='custom-domain-list-create'),
     path('infrastructures/<str:infra_id>/custom-domains/<str:domain_id>/', custom_domain_detail, name='custom-domain-detail'),
     path('infrastructures/<str:infra_id>/custom-domains/<str:domain_id>/verify/', custom_domain_verify, name='custom-domain-verify'),
-    # Internal-only, fixed literal path (no gateway route). Called same-origin by
-    # application-service's app-delete cleanup (F1b part 3b).
     path('internal/custom-domains/disable-for-application/', custom_domain_disable_for_application, name='custom-domain-disable-for-application'),
-    # H2 RECOMMENDED 2: fixed literal path, infrastructure_id in the query string — see
-    # api/views/infrastructure_internal.py's docstring for why (no gateway route either).
     path('internal/infrastructures/exit-status/', infrastructure_exit_status, name='infrastructure-exit-status'),
     path('infrastructures/<str:infra_id>/', infrastructure_detail, name='infrastructure-detail'),
     path('infrastructures/<str:infra_id>/update/', infrastructure_update, name='infrastructure-update'),

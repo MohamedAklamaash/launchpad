@@ -24,8 +24,6 @@ class ApplicationEventConsumer:
         self.channel.queue_bind(exchange='application_events', queue=queue_name, routing_key='application.updated')
         self.channel.queue_bind(exchange='application_events', queue=queue_name, routing_key='application.deleted')
         self.channel.basic_qos(prefetch_count=1)
-        # Manual ack: auto_ack acknowledges before the handler runs, so a DB blip silently drops
-        # the event and the read-model drifts permanently. Ack only after the write succeeds.
         self.channel.basic_consume(queue=queue_name, on_message_callback=self.callback, auto_ack=False)
 
     def callback(self, ch, method, properties, body):
@@ -68,8 +66,6 @@ class ApplicationEventConsumer:
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
         except Exception:
             logger.exception(f"Error processing application event ({routing_key}) — requeueing")
-            # H6: NOT time.sleep — starves the pika connection's heartbeat. See
-            # application-service's InfraExitedEventConsumer.callback (H2) for the writeup.
             ch.connection.sleep(1)
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
     

@@ -4,9 +4,6 @@ from django.core.management.base import BaseCommand, CommandError
 
 logger = logging.getLogger(__name__)
 
-# Never delete more than this many records in one sweep run. A bug that makes the ledger
-# look emptier than it is should page someone, not silently unwind the whole zone in one
-# cron tick.
 DEFAULT_MAX_DELETIONS_PER_RUN = 20
 
 
@@ -42,9 +39,6 @@ class Command(BaseCommand):
             for row in PlatformDnsRecord.objects.all()
         }
 
-        # The zone apex NS/SOA and anything single-label are never Launchpad-written (the
-        # IAM policy itself cannot reach them — see infra/platform-dns) and must never be
-        # treated as candidates for this sweep.
         candidates = {
             key for key in zone_names
             if key not in ledger_keys and self._is_tenant_shaped(key[0])
@@ -72,11 +66,6 @@ class Command(BaseCommand):
 
         deleted = 0
         for name, rtype in to_delete:
-            # Re-check the ledger immediately before deleting, not just at the snapshot
-            # taken above: the candidate set was built once, but a legitimate reconcile
-            # (this or another writer process) can insert a ledger row for this exact
-            # (name, type) at any point between that snapshot and this delete — deleting it
-            # now would race a live write.
             if self._is_now_ledgered(name, rtype):
                 logger.info("sweep_platform_dns: %s %s is now in the ledger — skipping", rtype, name)
                 continue
@@ -102,12 +91,6 @@ class Command(BaseCommand):
 
     @staticmethod
     def _is_tenant_shaped(name: str) -> bool:
-        """Exact shape match against the three kinds this writer ever creates — edge,
-        wildcard, or an ACM validation leaf — not merely "two labels below the apex".
-        The apex condition alone would treat any two-label name as sweep-eligible,
-        including a shape nothing in this codebase ever writes; narrowing to the exact
-        kinds means a name this writer didn't create is never a delete candidate, however
-        it got into the zone."""
         import re
 
         from django.conf import settings
@@ -126,11 +109,6 @@ class Command(BaseCommand):
         while True:
             response = client.list_resource_record_sets(**paginator_kwargs)
             for record_set in response["ResourceRecordSets"]:
-                # CNAME only — the same restriction the IAM write policy itself now
-                # enforces (see infra/platform-dns). Every record this writer ever creates
-                # is a CNAME; admitting any other type as an orphan candidate would try (and
-                # fail with AccessDenied) to delete a record type this credential was never
-                # meant to touch, aborting the whole sweep run partway through.
                 if record_set["Type"] != "CNAME":
                     continue
                 names.add((naming.normalize_route53_name(record_set["Name"]), record_set["Type"]))

@@ -21,10 +21,6 @@ evidence_pack_service = EvidencePackService()
 
 
 def _error_response(e: Exception):
-    # Fixed messages, never str(e): dedicated exception types (not the builtin
-    # LookupError/PermissionError, which PermissionError shares with a real OSError)
-    # so an unrelated bug can never get caught here and echo its own message to the
-    # client under a 403/404 status.
     if isinstance(e, EvidencePackNotFound):
         return Response({'error': 'Infrastructure not found'}, status=status.HTTP_404_NOT_FOUND)
     if isinstance(e, EvidencePackForbidden):

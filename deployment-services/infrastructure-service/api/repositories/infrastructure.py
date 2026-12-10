@@ -29,8 +29,6 @@ class InfrastructureRepository:
                 )
             infra = Infrastructure(user=user, **infra_data)
             infra.save()
-            # NOTE: Event publishing is handled at the service layer (InfrastructureService.create_infrastructure)
-            # to avoid duplicate events. Do NOT publish here.
             return infra
         except User.DoesNotExist:
             raise HttpError(

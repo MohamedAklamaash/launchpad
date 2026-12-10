@@ -1,18 +1,3 @@
-"""Compute the DNS records an infrastructure should have, straight from the DB.
-
-The reconcile message carries only {infrastructure_id} (see producer.py) — no name, no
-value, no "create" vs "delete" intent. Every name and value the writer ever hands to
-Route53 is derived here, from rows this service already trusts, never from the message or
-from any other caller-supplied input. A forged or replayed reconcile message therefore
-cannot do anything except re-derive this same infrastructure's own state.
-
-Desired state is empty (nothing should exist) when the Infrastructure row is gone (hard
-deleted) or when `dns_teardown_requested_at` is set. That field, not Environment.status, is
-the signal: status is rewritten by the reaper (see run_worker.py's MAX_REAP_ATTEMPTS path)
-and is unset entirely once the Environment row itself is deleted, so it is unsafe to gate a
-destructive decision on it. dns_teardown_requested_at is monotonic and set once, before the
-first teardown reconcile is even published — see teardown.py.
-"""
 from dataclasses import dataclass
 
 from api.mock.aws_fixtures import resolve_region

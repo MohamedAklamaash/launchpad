@@ -17,11 +17,6 @@ from shared.mode import is_dev_mode
 logger = logging.getLogger(__name__)
 
 CLUSTER_TAG_KEY = "elbv2.k8s.aws/cluster"
-# EKS Auto Mode's built-in load balancer controller tags its ALBs and security groups
-# with these instead (real AWS, 2026-10-16) — matching only CLUSTER_TAG_KEY meant the
-# reaper never found an Auto Mode orphan. The cluster key alone is also on other
-# EKS-managed resources, so an Auto Mode match additionally requires a controller
-# ownership tag.
 AUTO_MODE_CLUSTER_TAG_KEY = "eks:eks-cluster-name"
 AUTO_MODE_CONTROLLER_TAG_PREFIXES = ("ingress.eks.amazonaws.com/", "service.eks.amazonaws.com/")
 APP_NAMESPACE_PREFIX = "app-"
@@ -32,18 +27,6 @@ MAX_ORPHANS_PER_BATCH = 5
 
 
 def cleanup_eks_orphans(infra, credentials: dict | None = None, bypass_cap: bool = False) -> str:
-    """Reap controller-created ALBs/SGs that live outside terraform state.
-
-    Must run before terraform destroy on every teardown entry point: the destroy
-    dispatch, the inline rollback after a permanent provision failure, and
-    InfrastructureService.delete_infrastructure's no-terraform path.
-
-    `bypass_cap` lifts MAX_ORPHANS_PER_BATCH — set only by a Nuke infrastructure run,
-    which intends to remove everything this cluster owns and must not stop partway
-    through and call it done. Still scoped to resources tagged/owned by THIS cluster
-    (the cluster-name tag plus a terraform-owned VpcId match, same as the capped path) —
-    lifting the cap widens how many matching resources get deleted, never which ones.
-    """
     if getattr(infra, "compute_type", None) != ComputeType.EKS:
         return ""
     if is_dev_mode(app_config.mode) or getattr(infra, "is_mock", False):
@@ -72,8 +55,6 @@ def cleanup_eks_orphans(infra, credentials: dict | None = None, bypass_cap: bool
             _delete_load_balancer_sources(infra, session, cluster, cluster_name, region, lines)
             _wait_until_load_balancers_reaped(session, cluster_name, vpc_id, lines)
         except Exception as e:
-            # A k8s API failure is exactly what a transient network blip produces —
-            # it is never a deletion signal (H1), so log and leave AWS untouched.
             lines.append(f"[k8s-reap] in-cluster cleanup failed (non-fatal): {type(e).__name__}: {e}")
             logger.warning(f"EKS in-cluster reap failed for {infra.id} (non-fatal): {e}")
     else:
@@ -147,8 +128,6 @@ def _wait_until_load_balancers_reaped(session, cluster_name: str, vpc_id: str | 
 
 
 def _owned_by_cluster_controller(tags: list, cluster_name: str) -> bool:
-    """True for a resource the cluster's load balancer controller created — the
-    self-managed controller (elbv2.k8s.aws/cluster) or EKS Auto Mode's built-in one."""
     by_key = {t["Key"]: t["Value"] for t in tags}
     if by_key.get(CLUSTER_TAG_KEY) == cluster_name:
         return True
@@ -183,8 +162,6 @@ def _reap_orphaned_load_balancers(session, cluster_name: str, vpc_id: str | None
         lines.append("[k8s-reap] no recorded vpc_id; refusing orphan load balancer reap")
         return
     elbv2 = session.client("elbv2")
-    # The cluster tag is forgeable (any principal in the account can set it via
-    # alb.ingress.kubernetes.io/tags), so a terraform-owned VpcId match is required too.
     matches = _matching_load_balancers(elbv2, cluster_name, vpc_id)
     if not matches:
         lines.append("[k8s-reap] no orphaned load balancers found")

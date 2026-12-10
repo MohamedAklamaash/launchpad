@@ -20,9 +20,6 @@ FALLBACK_SESSION_DURATION_SECONDS = 3600
 def _authenticate_mock_infrastructure(infrastructure: Infrastructure) -> dict:
     synthesized = synthesize_assumed_role_metadata(infrastructure)
     metadata = infrastructure.metadata or {}
-    # Strip credential keys from the *existing* metadata too, not just the synthesized
-    # values — a row onboarded before credentials stopped being persisted still carries
-    # them, and spreading `metadata` unchanged would keep re-saving them.
     infrastructure.metadata = {
         **{k: v for k, v in metadata.items() if k not in CREDENTIAL_KEYS},
         **{k: v for k, v in synthesized.items() if k not in CREDENTIAL_KEYS},
@@ -46,26 +43,18 @@ def _assume_role(sts_client, infrastructure: Infrastructure, duration_seconds: i
 
 
 def _assume_role_with_fallback(infrastructure: Infrastructure) -> dict:
-    """The real (non-mock) AssumeRole call, with the DurationSeconds fallback for roles
-    created before the max-session-duration bump. No side effects on `infrastructure` —
-    callers decide whether/how to record the outcome."""
     sts_client = boto3.client(
         "sts",
         aws_access_key_id=app_config.aws_access_key_id,
         aws_secret_access_key=app_config.aws_secret_access_key,
         config=Config(connect_timeout=5, read_timeout=10, retries={"max_attempts": 2}),
     )
-    # create_aws_role.sh raises the role's max session to 2h for EKS only (a cluster apply
-    # can outlive 1h); an ECS role keeps AWS's 1h default, so asking it for 2h would be a
-    # guaranteed ValidationError round trip on every assume.
     duration = SESSION_DURATION_SECONDS if infrastructure.compute_type == "eks" else FALLBACK_SESSION_DURATION_SECONDS
     try:
         response = _assume_role(sts_client, infrastructure, duration)
     except ClientError as e:
         if duration == FALLBACK_SESSION_DURATION_SECONDS or e.response.get("Error", {}).get("Code") != "ValidationError":
             raise
-        # EKS roles created before the max-session-duration bump still cap at 1h; log the
-        # exception type only — its message contains the role ARN.
         logger.warning(
             "AssumeRole rejected DurationSeconds=%s for infra %s (%s); retrying with %s",
             SESSION_DURATION_SECONDS,
@@ -118,11 +107,6 @@ def authenticate_infrastructure(infrastructure: Infrastructure) -> dict:
 
 
 def assume_role_credentials_only(infrastructure: Infrastructure) -> dict:
-    """Same AssumeRole path as authenticate_infrastructure, but never writes
-    is_cloud_authenticated/metadata on `infrastructure` — for read-only background polling
-    (F1b part 2's TLS ISSUED re-check) where a transient AssumeRole hiccup must not flip
-    the customer-facing authentication status or stomp metadata that a real deploy/destroy
-    call would otherwise own."""
     if infrastructure.cloud_provider != CloudProvider.AWS:
         raise ValueError("Invalid cloud provider")
 

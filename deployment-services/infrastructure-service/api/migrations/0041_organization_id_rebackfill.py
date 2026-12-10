@@ -29,7 +29,6 @@ def backfill_organization_id(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("api", "0040_org_events_read_model"),
     ]

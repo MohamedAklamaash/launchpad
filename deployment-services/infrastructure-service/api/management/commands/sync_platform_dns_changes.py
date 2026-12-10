@@ -30,9 +30,6 @@ class Command(BaseCommand):
             )
 
         dev_mode = is_dev_mode(app_config.mode)
-        # Mirrors sweep_platform_dns.py's own gate: this environment is either entirely
-        # mock/dev or entirely real, never a mix of infrastructures needing different
-        # Route53 clients within the same run.
         client, _zone_id = get_route53_client(infra_is_mock=dev_mode, dev_mode=dev_mode)
 
         confirmed = sweep_pending_dns_syncs(client)

@@ -1,11 +1,3 @@
-"""Re-run the provisioning-text redactor over rows persisted before write-time redaction.
-
-Lossy by design: withheld lines are gone once a row is rewritten, and there is no reverse.
-A management command rather than a migration on purpose — a migration freezes the
-allowlist it shipped with, whereas this always calls the live redactor. Idempotent: rows
-already at a fixed point are skipped.
-"""
-
 from api.models.database import Database
 from api.models.environment import Environment
 from api.services.log_redaction import redact_provisioning_text

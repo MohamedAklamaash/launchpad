@@ -4,9 +4,6 @@ from api.models.database import Database
 
 
 class DatabaseSerializer:
-    """Serializes Database rows. Never emits a credential — host/port/secret ARN only;
-    the secret's value lives exclusively in AWS Secrets Manager."""
-
     @staticmethod
     def serialize_instance(instance: Database) -> dict[str, Any]:
         return {

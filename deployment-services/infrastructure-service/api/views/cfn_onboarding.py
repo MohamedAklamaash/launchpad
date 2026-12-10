@@ -35,8 +35,6 @@ def _not_found():
 
 
 def _error_response(e: Exception):
-    # Dedicated exception types dispatched by class, never str(e) for an AWS-facing
-    # failure — an AssumeRole/ListRoleTags exception message can carry a role ARN.
     if isinstance(e, CfnOnboardingNotFound):
         return _not_found()
     if isinstance(e, CfnOnboardingForbidden):

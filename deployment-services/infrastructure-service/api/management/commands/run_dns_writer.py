@@ -5,11 +5,6 @@ from django.core.management.base import BaseCommand, CommandError
 
 logger = logging.getLogger(__name__)
 
-# Backoff between retry attempts of a transient failure. Deliberately short and fixed
-# (not exponential) — this sleep runs on the single consumer thread (prefetch_count=1), so
-# a long or growing delay would stall every other infra's reconcile behind it. Bounded
-# attempt count (MAX_RECONCILE_ATTEMPTS) is what actually protects against a truly stuck
-# dependency; this just avoids hammering it in a tight loop.
 _RETRY_BACKOFF_SECONDS = 3
 
 
@@ -70,9 +65,6 @@ class Command(BaseCommand):
 
         def on_message(channel, method, properties, body):
             from django.db import connection
-            # Mirrors application_consumer.py: a long-idle consumer's connection can go
-            # stale between messages; close it so Django reconnects rather than failing the
-            # first query of this callback.
             connection.close()
 
             outcome = handle_delivery(body, dev_mode=dev_mode, max_attempts=MAX_RECONCILE_ATTEMPTS)
@@ -82,8 +74,6 @@ class Command(BaseCommand):
             elif outcome.action == "discard":
                 channel.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
             elif outcome.action == "retry":
-                # Ack the delivery we have — the retry is a brand new message with an
-                # incremented attempt count, not RabbitMQ's native (uncounted) redelivery.
                 channel.basic_ack(delivery_tag=method.delivery_tag)
                 time.sleep(_RETRY_BACKOFF_SECONDS)
                 republish_reconcile_with_attempt(outcome.infra_id, outcome.next_attempt)

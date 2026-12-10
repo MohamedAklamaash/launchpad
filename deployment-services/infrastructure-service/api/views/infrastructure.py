@@ -1,9 +1,5 @@
 import logging
 import secrets
-
-# Unused directly here, but kept so tests can still patch api.views.infrastructure.time.sleep —
-# the retry loop itself now lives in api.services.onboarding, which patches the same global
-# time module object.
 import time  # noqa: F401
 import uuid
 
@@ -29,8 +25,6 @@ logger = logging.getLogger(__name__)
 infrastructure_service = InfrastructureService()
 
 
-# ── Serializers ───────────────────────────────────────────────────────────────
-
 class InfraResponseSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     name = serializers.CharField()
@@ -55,8 +49,6 @@ class InfraResponseSerializer(serializers.Serializer):
 
 
 class InfraCreateResponseSerializer(InfraResponseSerializer):
-    # Plaintext single-use nonce, returned only on the create response. The dashboard injects this
-    # into the bootstrap script so the onboarding callback can authenticate without a JWT.
     onboarding_token = serializers.CharField(help_text="Single-use onboarding token; shown only once")
 
 class InfraCreateSerializer(serializers.Serializer):
@@ -79,8 +71,6 @@ class InfraUpdateSerializer(serializers.Serializer):
 class ErrorSerializer(serializers.Serializer):
     error = serializers.CharField()
 
-
-# ── Views ─────────────────────────────────────────────────────────────────────
 
 @extend_schema(
     summary="List all infrastructures for the authenticated user",
@@ -109,16 +99,10 @@ def infrastructure_list_create(request: HttpRequest):
         )
         return Response(infra, status=status.HTTP_201_CREATED)
     except HttpError as e:
-        # Authorization denials (e.g. non-super_admin create) are raised as HttpError by the repo;
-        # surface them with their real status (403), not as a 500 masking the denial.
         return Response({'error': e.message}, status=e.status_code)
     except ValueError as e:
-        # ValueError is raised explicitly by the service layer for bad user input (cloud provider, account ID).
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
     except Exception:
-        # Bare Exception was masking DB/RabbitMQ/programming errors as AWS auth failures, sending ops on
-        # ghost IAM hunts and hiding the incident from 5xx alerts. Surface real failure as a 500 with the
-        # stack trace going to logs (not the response).
         logger.exception(f"create_infrastructure failed for user {request.user.id}")
         return Response({'error': 'Internal error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -177,7 +161,6 @@ def infrastructure_update(request: HttpRequest, infra_id):
             return Response(infra)
         return Response({'error': 'Infrastructure not found'}, status=status.HTTP_404_NOT_FOUND)
     except PermissionError as e:
-        # Non-owner update: a denial, not a server fault. Matches the DELETE handler's 403.
         return Response({'error': str(e)}, status=status.HTTP_403_FORBIDDEN)
     except ValueError as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -206,8 +189,6 @@ def infrastructure_reprovision(request: HttpRequest, infra_id):
     )
     if not infra:
         return Response({'error': 'Infrastructure not found'}, status=status.HTTP_404_NOT_FOUND)
-    # Owner-only, matching update/delete. get_infrastructure resolves for owner OR invited member,
-    # so without this an invited (view-only) user could force a real Terraform re-run.
     if orgs_enabled():
         try:
             get_infra_with_capability(request.user, infra_id, Capability.MANAGE_INFRASTRUCTURE)
@@ -217,16 +198,11 @@ def infrastructure_reprovision(request: HttpRequest, infra_id):
             return Response({'error': 'Only the infrastructure owner can reprovision it'}, status=status.HTTP_403_FORBIDDEN)
     elif str(infra['user_id']) != str(request.user.id):
         return Response({'error': 'Only the infrastructure owner can reprovision it'}, status=status.HTTP_403_FORBIDDEN)
-    # F6: an exited infrastructure has told its owner Launchpad is done touching its
-    # account. Re-running Terraform against it after that would contradict the whole
-    # point of exit.
     if infra.get('exited_at'):
         return Response(
             {'error': 'This infrastructure has exited and can no longer be reprovisioned'},
             status=status.HTTP_409_CONFLICT,
         )
-    # Reprovision re-runs Terraform, which needs assumed-role credentials. An un-onboarded infra has
-    # none, so provisioning would only ever fail into ERROR — reject with an actionable message.
     if not infra.get('is_cloud_authenticated'):
         return Response(
             {'error': 'Infrastructure is not onboarded yet. Run the AWS onboarding script to create '
@@ -287,8 +263,6 @@ def _unknown_infra_or_account_response():
 
 
 def _throttle_onboarding_callback(infra_id):
-    """Per-infra attempt cap on the unauthenticated callback. Fails closed when Redis is
-    down, like every other budget on this service."""
     from shared.errors.exception import HttpError
     from shared.ratelimit.budget import customer_call_budget
 
@@ -307,15 +281,12 @@ def _throttle_onboarding_callback(infra_id):
 
 
 def _check_onboarding_token(infra, provided_token):
-    """None when the token is valid and usable, otherwise the 403 to return. The hash is
-    compared first so token state (used, expired) is only revealed to a holder of the token."""
     from api.models.infrastructure import Infrastructure as InfraModel
 
     if not infra.onboarding_token_hash:
         return Response({'error': 'No onboarding token issued for this infrastructure'},
                         status=status.HTTP_403_FORBIDDEN)
     expected_hash = InfraModel.hash_token(provided_token)
-    # Constant-time comparison defends against timing oracles on the hash check.
     if not secrets.compare_digest(expected_hash, infra.onboarding_token_hash):
         return Response({'error': 'Invalid onboarding token'}, status=status.HTTP_403_FORBIDDEN)
     if infra.onboarding_token_used_at is not None:
@@ -397,17 +368,12 @@ def infrastructure_onboarding_callback(request: HttpRequest):
         return denied
 
     if str(infra.code) != str(account_id):
-        # Only reachable with a valid token, and indistinguishable from "no such infra".
         return _unknown_infra_or_account_response()
 
     if infra.cloud_provider != CloudProvider.AWS:
         return Response({'error': 'Not an AWS infrastructure'},
                         status=status.HTTP_400_BAD_REQUEST)
 
-    # Claim the single-use token, then run the bounded-retry AssumeRole — extracted into
-    # InfrastructureService (F8 ticket 3) so this path and the CFN cfn-verify endpoint
-    # can't drift in claim ordering or retry behaviour. See api.services.onboarding for
-    # the exact claim/retry/release contract this preserves unchanged.
     try:
         infrastructure_service.claim_and_authenticate(infra)
     except OnboardingTokenClaimFailed:
@@ -423,16 +389,10 @@ def infrastructure_onboarding_callback(request: HttpRequest):
         response['Retry-After'] = '30'
         return response
 
-    # Record which LaunchpadDeploymentPolicy version the customer actually applied, so the
-    # dashboard can tell them to re-run the refresh script once Launchpad widens the grant
-    # set.
     reported_version = InfraModel.parse_reported_policy_version(request.data.get('policy_version'))
     try:
         result = infrastructure_service.finish_onboarding(infra, policy_version=reported_version)
     except OnboardingFinishFailed:
-        # Provisioning never got queued; finish_onboarding already released the claim so
-        # the customer can simply re-run the script. The infra.created event may be
-        # re-published on that retry; consumers are idempotent on infra_id.
         return Response({'error': 'Internal error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     status_code = status.HTTP_200_OK if result['status'] == 'already_queued' else status.HTTP_202_ACCEPTED

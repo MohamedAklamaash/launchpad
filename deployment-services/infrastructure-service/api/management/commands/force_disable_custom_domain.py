@@ -1,11 +1,3 @@
-"""Operator override to force-disable a custom domain (H6 — abuse/takedown), bypassing the
-owner-only check `CustomDomainService.delete_domain` enforces for the customer-facing API.
-
-Reuses `CustomDomainService._teardown` directly — the same PENDING/VALIDATED ->
-DISABLING -> detach -> certificate-delete -> DISABLED path `delete_domain` and every
-periodic sweep already use, so an operator-forced disable tears the domain down exactly
-the way an owner-initiated delete would. No separate, unaudited teardown code path.
-"""
 import logging
 import uuid
 
@@ -51,11 +43,6 @@ class Command(BaseCommand):
         try:
             service._teardown(infra, domain)
         except Exception as exc:
-            # _teardown swallows a failed detach (logs and leaves the row in DISABLING for
-            # the next sweep), but a non-AccessDenied certificate-delete failure — or the
-            # AssumeRole call above it — re-raises. mark_disabling() already committed by
-            # this point, so the row is real state, not a no-op: this outcome must be
-            # audited too, same as exit_export_audit.py's "every outcome, not just success".
             domain.refresh_from_db()
             audit_logger.info(
                 "custom domain force-disable errored mid-teardown",

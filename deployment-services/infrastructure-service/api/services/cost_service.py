@@ -1,15 +1,3 @@
-"""Per-app cost attribution (F4).
-
-ECS infrastructures get real Cost Explorer actuals grouped by the `launchpad:app` cost
-allocation tag (`source: "actual"`). EKS infrastructures get a labelled estimate from pod
-resource requests, since a Kubernetes pod isn't a taggable AWS resource and Cost Explorer
-cannot see inside a cluster (`source: "estimate"` on every figure). An infrastructure is
-one compute_type or the other, never both, so a single query never mixes actual and
-estimated app figures.
-
-Cost Explorer bills the customer $0.01 per GetCostAndUsage call and lags real spend by
-~24h, so results are cached per (infrastructure, window) per day — see CostReport.
-"""
 import hashlib
 import logging
 import uuid
@@ -34,30 +22,19 @@ from shared.mode import is_dev_mode
 
 logger = logging.getLogger(__name__)
 
-# Cost Explorer is a global service reachable through a single regional API endpoint,
-# independent of where the customer's own resources live.
 CE_REGION = "us-east-1"
 
 _ACCESS_DENIED_CODES = {"AccessDenied", "AccessDeniedException"}
-# Transient on AWS's side — the customer's own request rate, or CE's own data pipeline
-# lag. Retrying the refresh policy script would not fix either; the caller should retry
-# the request itself later.
 _RETRY_LATER_CODES = {"LimitExceededException", "ThrottlingException", "DataUnavailableException"}
-# CE rejects a tag-based Filter/GroupBy outright when the tag key isn't recognized for
-# cost allocation yet — most likely because it was activated less than ~24h ago, or
-# activation hasn't happened. Distinct from an IAM permissions gap.
 _TAG_NOT_ACTIVATED_CODES = {"ValidationException"}
 
 
 class CostExplorerTemporarilyUnavailableError(Exception):
-    """Cost Explorer signaled a transient condition (rate limit, data not yet
-    available). Maps to 503 — re-running the refresh policy script would not help."""
+    pass
 
 
 class CostExplorerNotEnabledError(ValueError):
-    """The account has never opened Cost Explorer. AWS returns AccessDeniedException
-    ("User not enabled for cost explorer access") even though the IAM grant is present,
-    so this must not be reported as a missing permission."""
+    pass
 
 
 NOT_CONNECTED_MESSAGE = (
@@ -67,16 +44,11 @@ NOT_CONNECTED_MESSAGE = (
 
 
 class InfrastructureNotConnectedError(ValueError):
-    """The platform can't assume LaunchpadDeploymentRole in this account: onboarding hasn't
-    completed yet, or the role/its trust policy has since been removed or changed. Not a
-    server error, and not a missing Cost Explorer grant — the customer has to (re)run the
-    onboarding script."""
+    pass
 
 
 class CostAllocationTagsNotActivatedError(ValueError):
-    """Cost Explorer rejected the tag-based query, most likely because launchpad:app/
-    launchpad:infra aren't activated for cost allocation yet. Distinguished from
-    PolicyRefreshRequiredError: the IAM grant is fine, the tags just aren't ready."""
+    pass
 
 
 def validate_window(window_start: date, window_end: date) -> None:
@@ -99,9 +71,6 @@ def _cached_report(infra, window_start: date, window_end: date, today: date):
 
 
 def get_infrastructure_costs(infra, window_start: date, window_end: date) -> dict:
-    """Costs for every app on `infra` between window_start (inclusive) and window_end
-    (exclusive). Raises ValueError on a malformed window and PolicyRefreshRequiredError
-    if the customer's applied policy predates the ce: grants (v3)."""
     validate_window(window_start, window_end)
 
     today = timezone.now().date()
@@ -109,16 +78,9 @@ def get_infrastructure_costs(infra, window_start: date, window_end: date) -> dic
     if hit is not None:
         return {**hit, "cached": True}
 
-    # Serialize concurrent misses for the same infra: without this, two requests that
-    # both miss the cache would each call Cost Explorer (each GetCostAndUsage call costs
-    # the customer $0.01) and race on CostReport's unique (infrastructure, window)
-    # constraint. select_for_update is a no-op on backends without row locking (e.g.
-    # SQLite in tests) rather than an error, so this degrades safely there.
     with transaction.atomic():
         Infrastructure.objects.select_for_update().get(pk=infra.pk)
 
-        # Re-check under the lock: whoever got here first may have already computed and
-        # cached this exact window while this request waited for the lock.
         hit = _cached_report(infra, window_start, window_end, today)
         if hit is not None:
             return {**hit, "cached": True}
@@ -136,19 +98,11 @@ def get_infrastructure_costs(infra, window_start: date, window_end: date) -> dic
                 defaults={"payload": payload, "computed_on": today},
             )
         except IntegrityError:
-            # Should not happen under the lock above; kept as a backstop so a race we
-            # didn't anticipate serves the report that won instead of a 500 after the
-            # CE call has already been paid for.
             hit = _cached_report(infra, window_start, window_end, today)
             if hit is None:
                 raise
             return {**hit, "cached": True}
 
-        # window_end is always "today", so the (infra, window) key changes every day this
-        # infra's costs are queried — without this, a polled infra accumulates one row per
-        # day forever. A row from a previous day can never be a cache hit again (the check
-        # above requires computed_on == today), so it's safe to drop; same-day rows for a
-        # different `months` selection stay cached.
         CostReport.objects.filter(infrastructure=infra).exclude(computed_on=today).delete()
 
     return {**payload, "cached": False}
@@ -165,11 +119,7 @@ def _base_payload(infra, window_start: date, window_end: date) -> dict:
     }
 
 
-# ── mock ─────────────────────────────────────────────────────────────────────────
-
 def _mock_costs(infra, window_start: date, window_end: date) -> dict:
-    """Deterministic fake figures for is_mock infras / LAUNCHPAD_MOCK dev mode — never
-    touches AWS. Derived from the full infra/app id (never a slice — CLAUDE.md)."""
     days = (window_end - window_start).days
     scale = days / 30
 
@@ -188,8 +138,6 @@ def _mock_costs(infra, window_start: date, window_end: date) -> dict:
     })
     return payload
 
-
-# ── ECS actuals ──────────────────────────────────────────────────────────────────
 
 def _onboarding_pending(infra) -> bool:
     return bool(infra.onboarding_token_hash) and infra.onboarding_token_used_at is None
@@ -256,8 +204,6 @@ def _actual_ecs_costs(infra, window_start: date, window_end: date) -> dict:
     shared_total = 0.0
     for result in response.get("ResultsByTime", []):
         for group in result.get("Groups", []):
-            # Group keys render as "launchpad:app$<value>"; an empty value (untagged
-            # spend, e.g. the shared ALB/NAT/cluster) is the "launchpad:app$" case.
             raw_key = group["Keys"][0]
             tag_value = raw_key.split("$", 1)[1] if "$" in raw_key else ""
             amount = float(group["Metrics"]["UnblendedCost"]["Amount"])
@@ -277,12 +223,6 @@ def _actual_ecs_costs(infra, window_start: date, window_end: date) -> dict:
         "shared": {
             "amount_usd": round(shared_total, 2),
             "source": "actual",
-            # Terraform's default_tags now sets launchpad:infra on every resource it
-            # manages (VPC, ALB, NAT gateway, ECS cluster) in addition to the CodeBuild
-            # project — but only once that infra's next terraform apply/reconcile has run
-            # with the updated config. An infra provisioned before that carries only the
-            # older InfraID tag on those resources until then, so this figure covers just
-            # the CodeBuild project for it in the meantime.
             "note": "May undercount ALB/NAT/VPC/cluster spend until this infrastructure's next terraform reconcile applies the launchpad:infra tag to them",
         },
         "tag_activation": _activate_cost_allocation_tags(ce),
@@ -291,13 +231,6 @@ def _actual_ecs_costs(infra, window_start: date, window_end: date) -> dict:
 
 
 def _activate_cost_allocation_tags(ce) -> dict:
-    """Activate the launchpad:* keys for cost allocation so future queries group
-    correctly. Checks current status first via ListCostAllocationTags and skips the write
-    when both keys are already Active — UpdateCostAllocationTagsStatus is a billing-config
-    write, not a read, and this call runs on every cache miss. Fails in an AWS
-    Organizations member account — only the payer account can activate cost allocation
-    tags there — in which case the caller reports infra-level attribution only until the
-    payer activates them."""
     try:
         existing = ce.list_cost_allocation_tags(TagKeys=[TAG_INFRA_KEY, TAG_APP_KEY])
         statuses = {t["TagKey"]: t.get("Status") for t in existing.get("CostAllocationTags", [])}
@@ -324,13 +257,7 @@ def _activate_cost_allocation_tags(ce) -> dict:
         return {"activated": False, "reason": reason}
 
 
-# ── EKS estimate ─────────────────────────────────────────────────────────────────
-
 def _estimate_eks_costs(infra, window_start: date, window_end: date) -> dict:
-    """Estimate from each app's pod resource request (alloted_cpu/alloted_memory, the
-    same values the deployer set the pod's resource requests to) times published
-    Fargate on-demand pricing, times the full window — deliberately coarse (see
-    Application model: deploy-time status isn't synced here), always source="estimate"."""
     hours = (window_end - window_start).days * 24
 
     apps = []
@@ -354,8 +281,6 @@ def _estimate_eks_costs(infra, window_start: date, window_end: date) -> dict:
     return payload
 
 
-# ── owner-only entrypoint ────────────────────────────────────────────────────────
-
 class CostService:
     def __init__(self):
         self.infra_repo = InfrastructureRepository()
@@ -373,8 +298,6 @@ class CostService:
     def _get_owned_infra(self, user_id, infra_id, actor=None):
         if orgs_enabled():
             return get_infra_with_capability(actor, infra_id, Capability.COSTS)
-        # A malformed id reaching filter(id=...) on a UUIDField raises
-        # django.core.exceptions.ValidationError — not a ValueError — and would escape as a 500.
         try:
             uuid.UUID(str(infra_id))
         except ValueError:

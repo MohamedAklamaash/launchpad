@@ -16,8 +16,6 @@ logger = logging.getLogger(__name__)
 
 
 def _signed_account_id(request: HttpRequest):
-    """The `account_id` claim of the session minting a key, as a canonical UUID, or None.
-    Read only with ORGS_ENABLED on; the claim is covered by the JWT signature."""
     if not settings.ORGS_ENABLED:
         return None
     claim = getattr(request.user, 'account_id', None)
@@ -48,10 +46,6 @@ def _record_event(request: HttpRequest, key, infra, refused_infrastructure_id=No
 
 
 def _is_current_org_owner(key, infra) -> bool:
-    """True only if the key's recorded Account holds the ACTIVE owner Membership in the
-    infrastructure's org right now. Read straight from the mirror, never the role cache: a
-    transferred or removed owner must lose this at once. A creator who is no longer the
-    owner (or never was, as with an admin-created infra) does not qualify."""
     from api.models.membership import Membership
     from shared.enums.org_role import OrgRole
 
@@ -143,14 +137,6 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
     if not account_id:
         return Response({'error': 'account_id is required'}, status=status.HTTP_400_BAD_REQUEST)
 
-    # The infra link is best-effort context, not an auth gate — the API key alone
-    # establishes identity. Scope the lookup to the key owner so a caller can't attribute
-    # a policy-refresh record against an infrastructure they don't own. A bad/missing/
-    # non-owned infra_id still records the refresh (just without the infra link).
-    #
-    # With ORGS_ENABLED the creator no longer counts: only the key whose Account is the
-    # org's current active owner may name the infra, and anything else is a uniform 403
-    # (existing and non-existing infra ids look the same).
     infra = None
     infra_id = request.data.get('infra_id')
     if infra_id:
@@ -162,8 +148,6 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
             if settings.ORGS_ENABLED:
                 infra = Infrastructure.objects.filter(id=infra_id).first()
                 if infra is None or not _is_current_org_owner(key, infra):
-                    # Refused, but not silently: the attempt is audited unlinked, with the
-                    # infra id it named. policy_version is never advanced from a refusal.
                     _record_event(request, key, None, refused_infrastructure_id=infra_id)
                     return Response({'error': 'Not the owner of this infrastructure'},
                                     status=status.HTTP_403_FORBIDDEN)
@@ -172,17 +156,12 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
 
     reported_version = Infrastructure.parse_reported_policy_version(request.data.get('policy_version'))
     event = _record_event(request, key, infra)
-    # Only advance, never rewind: an old pinned copy of the script re-run against an
-    # already-current account must not reopen the refresh prompt.
     if infra is not None and reported_version is not None:
         Infrastructure.objects.filter(
             id=infra.id,
         ).filter(
             models.Q(policy_version__isnull=True) | models.Q(policy_version__lt=reported_version),
         ).update(policy_version=reported_version)
-        # R4: a POLICY_STALE certificate never re-evaluates itself on a timer — without
-        # this a customer who just refreshed past the TLS policy version stays stuck until
-        # some unrelated trigger re-provisions.
         from api.services.cert_bootstrap import maybe_reenqueue_after_policy_refresh
         maybe_reenqueue_after_policy_refresh(infra.id)
     logger.info(

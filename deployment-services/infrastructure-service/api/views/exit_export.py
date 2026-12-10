@@ -34,8 +34,6 @@ RATE_LIMIT_BUCKET = "exit_export"
 PER_INFRA_BUCKET = "exit_export_infra"
 COMPLETE_EXIT_BUCKET = "complete_exit"
 REAUTH_ERROR_CODE = "reauth_required"
-# Small negative allowance for clock skew between auth-service (which stamps `auth_time`)
-# and this service's own clock — never a reason to widen the freshness window itself.
 REAUTH_CLOCK_SKEW_SECONDS = 60
 
 
@@ -54,9 +52,6 @@ def _no_store(response: Response, request_id: str) -> Response:
 
 
 def _publish_infrastructure_exited(infra) -> None:
-    """Best-effort mirror publish for H2 (see plan/H-hardening.md) — must never fail the
-    request this is called from. Matches api/services/host_readiness.py's own
-    never-raises contract."""
     try:
         from api.messaging.producer.producer import infra_producer
 
@@ -66,16 +61,6 @@ def _publish_infrastructure_exited(infra) -> None:
 
 
 def _reauth_ok(user) -> bool:
-    """The JWT's `auth_time` — the original interactive login (password/OTP/GitHub OAuth),
-    never advanced by a refresh — must be within the last EXIT_EXPORT_REAUTH_MAX_AGE_SECONDS.
-
-    `iat` is deliberately never consulted, not even as a fallback: auth-service stamps a
-    fresh `iat` on every refresh-token exchange too, so accepting it here would let a
-    caller holding only a stolen refresh token (never the original credentials) satisfy
-    this check indefinitely by refreshing right before each call — exactly the bypass this
-    field exists to close. A token with no `auth_time` (issued by an auth-service build
-    predating this claim) is treated as stale, not exempt — see plan/F6-exit-export.md
-    Decisions."""
     auth_time = user.get("auth_time") if hasattr(user, "get") else None
     if auth_time is None:
         return False
@@ -145,9 +130,6 @@ def exit_export(request: HttpRequest, infra_id):
                       {"error": "Only the infrastructure owner can export this infrastructure"},
                       infrastructure_id=infra_id)
 
-    # After authorization, never before: a member without the exit capability gets 403
-    # (or a non-member 404) instead of a reauth prompt that would make the dashboard
-    # revoke their sessions for an action they could never perform.
     if not _reauth_ok(request.user):
         return _deny(status.HTTP_401_UNAUTHORIZED,
                       {"error": "Please log in again to continue", "code": REAUTH_ERROR_CODE})
@@ -254,9 +236,6 @@ def infrastructure_complete_exit(request: HttpRequest, infra_id):
         return _deny(status.HTTP_403_FORBIDDEN,
                       {"error": "Only the infrastructure owner can complete exit"}, infrastructure_id=infra_id)
 
-    # After authorization, never before: a member without the exit capability gets 403
-    # (or a non-member 404) instead of a reauth prompt that would make the dashboard
-    # revoke their sessions for an action they could never perform.
     if not _reauth_ok(request.user):
         return _deny(status.HTTP_401_UNAUTHORIZED,
                       {"error": "Please log in again to continue", "code": REAUTH_ERROR_CODE})
@@ -267,10 +246,6 @@ def infrastructure_complete_exit(request: HttpRequest, infra_id):
                       {"error": "Set confirm: true to complete exit"}, infrastructure_id=infra.id)
 
     if infra.exited_at is not None:
-        # H2: re-publish on every call, not just the first — application-service's
-        # read-model mirror is a best-effort latch (first-applied wins, never cleared), so
-        # a lost or not-yet-consumed event is self-healed by the owner's own retry rather
-        # than needing an operator to run the backfill command.
         _publish_infrastructure_exited(infra)
         return _deny(status.HTTP_409_CONFLICT,
                       {"error": "This infrastructure has already exited"}, infrastructure_id=infra.id)
@@ -280,10 +255,6 @@ def infrastructure_complete_exit(request: HttpRequest, infra_id):
             infra.id, timeout_seconds=settings.EXIT_COMPLETE_DNS_TEARDOWN_TIMEOUT_SECONDS,
         )
     except DnsTeardownPending:
-        # The reconcile request was already published (request_and_await_dns_teardown
-        # publishes before it starts polling) — fail closed on marking exited, matching
-        # F1b's own H2 pattern, rather than declaring victory while a wildcard/edge record
-        # might still resolve. A retry is safe: the underlying request is idempotent.
         logger.warning("exit_export DNS teardown not confirmed in time",
                         extra={"request_id": request_id, "infra_id": str(infra.id)})
         return _deny(
@@ -293,17 +264,10 @@ def infrastructure_complete_exit(request: HttpRequest, infra_id):
             infrastructure_id=infra.id,
         )
     except Exception as e:
-        # An unhandled failure here must still be audited like every other outcome — the
-        # same reasoning as the export view's generic except.
         logger.error("Unhandled complete_exit error: %s", type(e).__name__, extra={"request_id": request_id})
         return _deny(status.HTTP_500_INTERNAL_SERVER_ERROR,
                       {"error": "Internal error"}, infrastructure_id=infra.id)
 
-    # F1b part 3b: the customer keeps their own AWS resources on exit (this is not an
-    # infra destroy), but Launchpad stops managing routing for it — every custom domain's
-    # ALB rules/SNI cert/ACM cert must go too. Best-effort and never gates exited_at: a
-    # failure here must never block the platform-DNS teardown outcome above (H2), which is
-    # what this endpoint is actually accountable for confirming.
     try:
         from api.services.custom_domain_service import CustomDomainService
         CustomDomainService().teardown_for_infrastructure(infra)
