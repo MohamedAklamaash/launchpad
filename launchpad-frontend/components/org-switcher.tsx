@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Building2, Check, ChevronsUpDown, Plus } from 'lucide-react';
+import { Check, ChevronsUpDown, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DropdownMenu,
@@ -18,8 +18,9 @@ import { apiErrorMessage, goToDashboard, organizationApi, switchToOrg } from '@/
 import { useOrgStore } from '@/lib/store/org';
 import { useOrgRole } from '@/lib/use-org-role';
 import { ROLE_LABEL } from '@/lib/org-matrix';
+import { cn } from '@/lib/utils';
 
-export function OrgSwitcher() {
+export function OrgSwitcher({ className }: { className?: string }) {
   const { org: active, loading } = useOrgRole();
   const orgs = useOrgStore((s) => s.orgs);
   const status = useOrgStore((s) => s.status);
@@ -63,12 +64,22 @@ export function OrgSwitcher() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label={active ? `Switch organization, current: ${active.name}` : 'Switch organization'}
-          className="flex h-8 max-w-[220px] items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 sm:max-w-[260px]"
+          className={cn(
+            'flex h-9 max-w-[220px] items-center gap-2 rounded-md px-1.5 text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 sm:max-w-[260px]',
+            className,
+          )}
         >
-          <Building2 className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate">{label}</span>
-          <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
+          <span
+            aria-hidden="true"
+            className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-foreground font-display text-2xs font-semibold text-background"
+          >
+            {(active?.name ?? '?').trim().charAt(0).toUpperCase()}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-left">
+            <span className="sr-only">{active ? "Switch organization, current: " : "Switch organization: "}</span>
+            {label}
+          </span>
+          <ChevronsUpDown className="size-3.5 shrink-0 text-faint" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-[260px]">
           <p className="eyebrow px-2 py-1.5">Organizations</p>

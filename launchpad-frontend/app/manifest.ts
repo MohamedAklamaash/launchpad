@@ -8,7 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Deploy apps from GitHub to your own cloud account.',
     start_url: `${base}/dashboard`,
     display: 'standalone',
-    background_color: '#0f1013',
+    background_color: '#0e0d0b',
     theme_color: '#3959da',
     icons: [
       { src: `${base}/icons/icon-192.png`, sizes: '192x192', type: 'image/png' },

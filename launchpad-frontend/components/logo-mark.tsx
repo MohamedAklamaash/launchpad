@@ -14,9 +14,9 @@ export function LogoMark({ size = 24, className = '' }: LogoMarkProps) {
       aria-hidden="true"
       className={className}
     >
-      <rect width="24" height="24" rx="6" fill="var(--primary)" />
-      <path d="M12 5.5 17.5 14h-11L12 5.5Z" fill="white" />
-      <rect x="6.5" y="16.5" width="11" height="1.75" rx="0.875" fill="white" fillOpacity="0.7" />
+      <rect width="24" height="24" rx="6" fill="var(--foreground)" />
+      <path d="M12 5.5 17.5 14h-11L12 5.5Z" fill="var(--background)" />
+      <rect x="6.5" y="16.5" width="11" height="1.75" rx="0.875" fill="var(--brand)" />
     </svg>
   );
 }

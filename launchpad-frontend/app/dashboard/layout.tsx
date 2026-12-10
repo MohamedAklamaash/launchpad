@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 function ShellSkeleton() {
   return (
     <div className="flex h-dvh bg-background" role="status" aria-busy="true" aria-label="Loading">
-      <div className="hidden w-56 shrink-0 flex-col gap-2 border-r border-sidebar-border bg-sidebar p-3 lg:flex">
+      <div className="hidden w-60 shrink-0 flex-col gap-2 border-r border-sidebar-border bg-sidebar p-3 lg:flex">
         <Skeleton className="mb-3 h-6 w-28" />
         <Skeleton className="h-8 w-full" />
         <Skeleton className="h-8 w-full" />
