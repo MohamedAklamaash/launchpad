@@ -25,10 +25,12 @@ def owner(schema_db):
 
 
 def _make_infra(owner, compute_type="ecs_fargate"):
+    from shared.cloud_catalog import provider_of_compute
+
     from api.models.infrastructure import Infrastructure
 
     return Infrastructure.objects.create(
-        user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
+        user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider=provider_of_compute(compute_type).id,
         compute_type=compute_type, max_cpu=4, max_memory=8, code="123456789012",
     )
 
@@ -143,7 +145,7 @@ def test_malformed_infra_id_gets_404_not_500(owner):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("compute_type", ["ecs_fargate", "eks"])
+@pytest.mark.parametrize("compute_type", ["ecs_fargate", "eks", "gke_autopilot", "cloud_run", "aks", "container_apps"])
 def test_no_seeded_secret_anywhere_in_the_response(owner, compute_type):
     infra = _make_infra(owner, compute_type=compute_type)
     _make_app(owner, infra)
@@ -237,3 +239,65 @@ def test_deployment_snapshot_is_preferred_over_current_envs(owner):
     entry = resp.data["apps"][0]
     assert entry["env_keys"] == ["DATABASE_URL"]
     assert entry["image_tag"] == "my-app-abc123"
+
+
+EXPORT_KEYS = ("task_definition_json", "k8s_manifest_json", "container_spec_json")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("compute_type,key", [
+    ("ecs_fargate", "task_definition_json"),
+    ("eks", "k8s_manifest_json"),
+    ("gke_autopilot", "k8s_manifest_json"),
+    ("aks", "k8s_manifest_json"),
+    ("cloud_run", "container_spec_json"),
+    ("container_apps", "container_spec_json"),
+])
+def test_every_compute_type_exports_its_own_format_only(owner, compute_type, key):
+    infra = _make_infra(owner, compute_type=compute_type)
+    _make_app(owner, infra)
+
+    entry = _call(infra.id, _as_user(owner)).data["apps"][0]
+    assert entry[key] is not None
+    assert [k for k in EXPORT_KEYS if entry[k] is not None] == [key]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("compute_type", ["eks", "gke_autopilot", "aks"])
+def test_kubernetes_manifest_uses_the_cluster_targets_ingress(owner, compute_type):
+    from api.k8s.targets import TARGETS
+
+    infra = _make_infra(owner, compute_type=compute_type)
+    _make_app(owner, infra)
+
+    documents = json.loads(_call(infra.id, _as_user(owner)).data["apps"][0]["k8s_manifest_json"])
+    ingress = next(d for d in documents if d["kind"] == "Ingress")
+    spec = TARGETS[compute_type]["ingress"]
+    assert ingress["spec"]["ingressClassName"] == spec["class_name"]
+    assert [p["pathType"] for p in ingress["spec"]["rules"][0]["http"]["paths"]] == [
+        p["path_type"] for p in spec["paths"]]
+    assert set(ingress["metadata"]["annotations"]) == set(spec["path_annotations"])
+    assert "{slug}" not in json.dumps(ingress) and "{health_path}" not in json.dumps(ingress)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("compute_type", ["cloud_run", "container_apps"])
+def test_serverless_containers_get_a_neutral_spec_with_redacted_env(owner, compute_type):
+    infra = _make_infra(owner, compute_type=compute_type)
+    _make_app(owner, infra)
+
+    spec = json.loads(_call(infra.id, _as_user(owner)).data["apps"][0]["container_spec_json"])
+    assert spec["port"] == 8080
+    assert {e["name"] for e in spec["env"]} >= {"DATABASE_URL", "API_KEY", "PORT"}
+    assert all(e["value"] == "<redacted>" for e in spec["env"])
+    assert "ecr" not in json.dumps(spec).lower() and "awslogs" not in json.dumps(spec)
+
+
+def test_every_catalog_compute_type_has_an_export_renderer():
+    from shared.cloud_catalog import PROVIDERS, app_export_format
+
+    from api.services.exit_inventory import EXPORT_RENDERERS
+
+    for provider in PROVIDERS.values():
+        for compute in provider.compute:
+            assert app_export_format(compute.id) in EXPORT_RENDERERS, compute.id

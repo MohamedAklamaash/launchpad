@@ -5,7 +5,12 @@ from urllib.parse import urlsplit, urlunsplit
 
 from aws.container_config import generate_nginx_config, inject_routing_envs
 from django.conf import settings
-from shared.enums.orchestrator import ComputeType
+from shared.cloud_catalog import (
+    CONTAINER_SPEC,
+    ECS_TASK_DEFINITION,
+    K8S_MANIFEST,
+    app_export_format,
+)
 
 from api.common.naming import (
     app_slug,
@@ -14,6 +19,7 @@ from api.common.naming import (
     require_k8s_safe_slug,
 )
 from api.k8s.deployer import NGINX_IMAGE, NGINX_PORT, namespace_for
+from api.k8s.targets import TARGETS
 from api.models.application import Application
 from api.models.deployment import Deployment
 
@@ -99,6 +105,46 @@ def _task_definition_json(application: Application, env_keys: list[str], shape: 
     return json.dumps(task_def, indent=2)
 
 
+def _ingress(application: Application, slug: str, namespace: str) -> dict:
+    ingress = TARGETS[application.infrastructure.compute_type]["ingress"]
+    backend = {"service": {"name": slug, "port": {"number": 80}}}
+    return {
+        "apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+        "metadata": {
+            "name": slug, "namespace": namespace,
+            "annotations": {k: v.replace("{health_path}", "/") for k, v in ingress["path_annotations"].items()},
+        },
+        "spec": {
+            "ingressClassName": ingress["class_name"],
+            "rules": [{
+                "http": {"paths": [
+                    {"path": p["path"].replace("{slug}", slug), "pathType": p["path_type"], "backend": backend}
+                    for p in ingress["paths"]
+                ]}
+            }],
+        },
+    }
+
+
+def _container_spec_json(application: Application, env_keys: list[str], shape: dict) -> str:
+    slug = app_slug(application.name)
+    port = shape["port"] or application.port
+    return json.dumps({
+        "_note": (
+            "Provider-neutral description of this app's container as Launchpad runs it. Create the "
+            "equivalent service (Cloud Run service, Container App) from these values; every env value "
+            "is redacted."
+        ),
+        "name": slug,
+        "image": f"<registry>/{slug}:{shape['image_tag'] or '<image-tag>'}",
+        "port": port,
+        "cpu": shape["cpu"] or 0.25,
+        "memory_gb": shape["memory"] or 0.5,
+        "env": [{"name": k, "value": REDACTED} for k in [*env_keys, "PORT"]],
+        "health_check": {"type": "tcp", "port": port},
+    }, indent=2)
+
+
 def _k8s_manifest_json(application: Application, env_keys: list[str], shape: dict) -> str:
     slug = require_k8s_safe_slug(application.name)
     namespace = namespace_for(slug)
@@ -155,29 +201,16 @@ def _k8s_manifest_json(application: Application, env_keys: list[str], shape: dic
             "metadata": {"name": slug, "namespace": namespace},
             "spec": {"selector": {"app": slug}, "ports": [{"port": 80, "targetPort": NGINX_PORT}]},
         },
-        {
-            "apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
-            "metadata": {
-                "name": slug, "namespace": namespace,
-                "annotations": {
-                    "alb.ingress.kubernetes.io/healthcheck-path": "/",
-                    "alb.ingress.kubernetes.io/success-codes": "200-499",
-                },
-            },
-            "spec": {
-                "ingressClassName": "launchpad-alb",
-                "rules": [{
-                    "http": {"paths": [
-                        {"path": f"/{slug}", "pathType": "ImplementationSpecific",
-                         "backend": {"service": {"name": slug, "port": {"number": 80}}}},
-                        {"path": f"/{slug}/*", "pathType": "ImplementationSpecific",
-                         "backend": {"service": {"name": slug, "port": {"number": 80}}}},
-                    ]}
-                }],
-            },
-        },
+        _ingress(application, slug, namespace),
     ]
     return json.dumps(documents, indent=2)
+
+
+EXPORT_RENDERERS = {
+    ECS_TASK_DEFINITION: ("task_definition_json", _task_definition_json),
+    K8S_MANIFEST: ("k8s_manifest_json", _k8s_manifest_json),
+    CONTAINER_SPEC: ("container_spec_json", _container_spec_json),
+}
 
 
 def codebuild_project_name(infra_id) -> str:
@@ -222,11 +255,10 @@ def app_export_data(application: Application) -> dict:
         ),
         "task_definition_json": None,
         "k8s_manifest_json": None,
+        "container_spec_json": None,
     }
-    if compute_type == ComputeType.EKS:
-        entry["k8s_manifest_json"] = _k8s_manifest_json(application, env_keys, shape)
-    else:
-        entry["task_definition_json"] = _task_definition_json(application, env_keys, shape)
+    key, render = EXPORT_RENDERERS[app_export_format(compute_type)]
+    entry[key] = render(application, env_keys, shape)
     return entry
 
 
