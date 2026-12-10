@@ -26,14 +26,14 @@ export function ProviderStep({
             onClick={() => onSelect(p.id)}
             className={cn(
               'flex items-center gap-3 rounded-md border px-3 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60',
-              isSelected ? 'border-brand bg-brand-soft' : 'border-border hover:bg-muted/50',
+              isSelected ? 'border-brand bg-brand-soft ring-1 ring-brand' : 'border-border hover:border-hairline-strong hover:bg-surface-1',
               !p.available && 'cursor-not-allowed opacity-50 hover:bg-transparent',
             )}
           >
             <ProviderMark provider={p.id} size={32} />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
-                <span className={cn('text-sm font-medium', isSelected ? 'text-brand' : 'text-foreground')}>{p.label}</span>
+                <span className="text-sm font-medium text-foreground">{p.label}</span>
                 {p.status === 'preview' && <PreviewChip />}
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground">

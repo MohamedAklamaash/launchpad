@@ -18,6 +18,7 @@ import { AccountStep } from './_components/account-step';
 import { RegionStep } from './_components/region-step';
 import { ComputeStep } from './_components/compute-step';
 import { ConnectAccountView } from './_components/connect-account-view';
+import { WizardSummary } from './_components/wizard-summary';
 
 export default function NewInfrastructurePage() {
   const router = useRouter();
@@ -123,75 +124,89 @@ export default function NewInfrastructurePage() {
   if (createdInfra) return <ConnectAccountView createdInfra={createdInfra} />;
 
   return (
-    <div className="reveal mx-auto w-full max-w-lg space-y-6">
-      <button onClick={() => router.back()} className="flex items-center gap-1.5 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground">
-        <ArrowLeft className="size-3.5" /> Back
-      </button>
+    <div className="reveal mx-auto grid w-full max-w-lg gap-8 lg:max-w-5xl lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="min-w-0 space-y-6">
+        <button onClick={() => router.back()} className="flex items-center gap-1.5 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground">
+          <ArrowLeft className="size-3.5" /> Back
+        </button>
 
-      <PageHeader
-        title="New infrastructure"
-        description="Connect a cloud account. Launchpad provisions the network, registry and cluster inside it."
-      />
+        <PageHeader
+          title="New infrastructure"
+          description="Connect a cloud account. Launchpad provisions the network, registry and cluster inside it."
+        />
 
-      <Stepper current={step} gate={gate} onSelect={go} />
+        <Stepper current={step} gate={gate} onSelect={go} />
 
-      <form onSubmit={onSubmit} className="space-y-6">
-        <div key={step} className="reveal space-y-4 rounded-lg border border-border bg-card p-5">
-          <div>
-            <h2 className="text-sm font-medium text-foreground">{steps[step].title}</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">{steps[step].blurb}</p>
-          </div>
+        <form onSubmit={onSubmit} className="space-y-6">
+          <div key={step} className="reveal space-y-4 rounded-lg border border-border bg-card p-5">
+            <div>
+              <h2 className="text-sm font-medium text-foreground">{steps[step].title}</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">{steps[step].blurb}</p>
+            </div>
 
-          {step === 0 && <ProviderStep providers={providers} selected={formData.cloud_provider} onSelect={selectProvider} />}
+            {step === 0 && <ProviderStep providers={providers} selected={formData.cloud_provider} onSelect={selectProvider} />}
 
-          {step === 1 && (
-            <AccountStep
-              provider={formData.cloud_provider}
-              name={formData.name}
-              code={formData.code}
-              codeInvalid={code !== '' && !checks.code}
-              set={set}
-            />
-          )}
+            {step === 1 && (
+              <AccountStep
+                provider={formData.cloud_provider}
+                name={formData.name}
+                code={formData.code}
+                codeInvalid={code !== '' && !checks.code}
+                set={set}
+              />
+            )}
 
-          {step === 2 && (
-            <ComputeStep
-              computeType={formData.compute_type}
-              options={provider?.compute ?? []}
-              maxCpu={formData.max_cpu}
-              maxMemory={formData.max_memory}
-              set={set}
-            />
-          )}
+            {step === 2 && (
+              <ComputeStep
+                computeType={formData.compute_type}
+                options={provider?.compute ?? []}
+                maxCpu={formData.max_cpu}
+                maxMemory={formData.max_memory}
+                set={set}
+              />
+            )}
 
-          {step === 3 && (
-            <RegionStep
-              dropdown={regionDropdown}
-              selectedRegion={formData.region}
-              selectedRegionLabel={selectedRegionLabel}
-              set={set}
-            />
-          )}
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Button type="button" variant="outline" size="lg" onClick={back}>
-            <ArrowLeft className="size-3.5" /> {step === 0 ? 'Cancel' : 'Back'}
-          </Button>
-          <span className="text-xs text-muted-foreground">Step {step + 1} of {steps.length}</span>
-          <div className="ml-auto">
-            {isLast ? (
-              <Button type="submit" size="lg" disabled={loading || !allReady}>
-                {loading ? 'Creating…' : 'Create infrastructure'}
-              </Button>
-            ) : (
-              <Button type="submit" size="lg" disabled={!stepValid[step]}>
-                Next <ArrowRight className="size-4" />
-              </Button>
+            {step === 3 && (
+              <RegionStep
+                dropdown={regionDropdown}
+                selectedRegion={formData.region}
+                selectedRegionLabel={selectedRegionLabel}
+                set={set}
+              />
             )}
           </div>
-        </div>
-      </form>
+
+          <div className="flex items-center gap-3">
+            <Button type="button" variant="outline" size="lg" onClick={back}>
+              <ArrowLeft className="size-3.5" /> {step === 0 ? 'Cancel' : 'Back'}
+            </Button>
+            <span className="text-xs text-muted-foreground">Step {step + 1} of {steps.length}</span>
+            <div className="ml-auto">
+              {isLast ? (
+                <Button type="submit" size="lg" disabled={loading || !allReady}>
+                  {loading ? 'Creating…' : 'Create infrastructure'}
+                </Button>
+              ) : (
+                <Button type="submit" size="lg" disabled={!stepValid[step]}>
+                  Next <ArrowRight className="size-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+      <div className="hidden lg:block lg:pt-24">
+        <WizardSummary
+          provider={formData.cloud_provider}
+          preview={provider?.status === 'preview'}
+          name={formData.name}
+          code={formData.code}
+          computeType={formData.compute_type}
+          regionLabel={formData.region ? selectedRegionLabel : ''}
+          maxCpu={formData.max_cpu}
+          maxMemory={formData.max_memory}
+        />
+      </div>
     </div>
   );
 }
