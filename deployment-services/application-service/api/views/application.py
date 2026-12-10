@@ -442,11 +442,17 @@ class ApplicationWakeView(APIView):
                 if str(app.user_id) != str(request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
             require_accepts_changes(app.infrastructure)
+            if app.is_sleeping:
+                charge_deploy_quota(user_id=request.user.id, organization_id=app.organization_id, builds=False)
             self.sleep_service.wake_application(app)
             return Response({"message": "Application is starting — this may take a minute",
                              "application_id": str(pk), "status": app.status})
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
+        except QuotaExceeded as e:
+            return quota_exceeded_response(e)
+        except HttpError as e:
+            return Response({"error": e.message}, status=e.status_code)
         except ValueError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:

@@ -123,7 +123,7 @@ def test_redis_down_fails_closed(monkeypatch):
     assert exc.value.status_code == 503
 
 
-def test_rollback_charges_deploys_only(real_quota):
+def test_a_wake_charges_deploys_but_not_builds(real_quota):
     from api.services.deploy_quota import charge_deploy_quota
 
     charge_deploy_quota(user_id="u1", organization_id="o1", builds=False)
@@ -205,7 +205,7 @@ def test_webhook_push_over_the_org_quota_is_refused_and_can_be_redelivered(app_r
 
 
 @pytest.mark.django_db
-def test_rollback_view_answers_429_when_the_deploy_quota_is_spent(app_row, real_quota, monkeypatch):
+def test_rollback_is_never_refused_by_a_quota(app_row, real_quota, monkeypatch):
     from api.models.deployment import Deployment
     from api.services.deployment_snapshot import snapshot_env
     from api.views.application import ApplicationRollbackView
@@ -217,7 +217,8 @@ def test_rollback_view_answers_429_when_the_deploy_quota_is_spent(app_row, real_
         env_keys=keys, env_values_hash=digest, attached_database_ids=[], cpu=256, memory=512, port=8080,
         status=Deployment.STATUS_SUCCEEDED, triggered_by=Deployment.TRIGGERED_BY_DEPLOY,
     )
-    real_quota.counts[f"quota:deploy:user:{app_row.user_id}"] = 2
+    real_quota.counts[f"quota:deploy:user:{app_row.user_id}"] = 99
+    real_quota.counts[f"quota:deploy:org:{app_row.organization_id}"] = 99
     monkeypatch.setattr("api.services.rollback_service.DeploymentLock.is_locked", lambda self, app_id: False)
     enqueue = MagicMock()
     monkeypatch.setattr("api.services.rollback_service.DeploymentQueue.enqueue_rollback", enqueue)
@@ -225,6 +226,24 @@ def test_rollback_view_answers_429_when_the_deploy_quota_is_spent(app_row, real_
 
     response = ApplicationRollbackView().post(request, pk=str(app_row.id), deployment_id=str(target.id))
 
+    assert response.status_code == 202
+    enqueue.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_waking_a_sleeping_app_over_the_deploy_quota_is_refused(app_row, real_quota, monkeypatch):
+    from api.views.application import ApplicationWakeView
+
+    app_row.is_sleeping = True
+    app_row.save(update_fields=["is_sleeping"])
+    real_quota.counts[f"quota:deploy:user:{app_row.user_id}"] = 2
+    wake = MagicMock()
+    view = ApplicationWakeView()
+    monkeypatch.setattr(view.sleep_service, "wake_application", wake)
+    request = SimpleNamespace(user=SimpleNamespace(id=app_row.user_id))
+
+    response = view.post(request, pk=str(app_row.id))
+
     assert response.status_code == 429
-    assert response.data["code"] == "quota_exceeded"
-    enqueue.assert_not_called()
+    assert response.data["action"] == "deploy"
+    wake.assert_not_called()

@@ -7,7 +7,6 @@ from api.models.deployment import Deployment
 from api.repositories.application import ApplicationRepository
 from api.repositories.infrastructure import InfrastructureRepository
 from api.services.application_service import DeploymentInProgressError
-from api.services.deploy_quota import charge_deploy_quota
 from api.services.deployment_lock import DeploymentLock
 from api.services.deployment_queue import DeploymentQueue
 from api.services.deployment_snapshot import snapshot_env
@@ -92,7 +91,6 @@ class RollbackService:
                 "A deployment is already in progress for this application. Try again once it finishes."
             )
 
-        charge_deploy_quota(user_id=user_id, organization_id=app.organization_id, builds=False)
         DeploymentQueue.enqueue_rollback(str(app.id), str(app.infrastructure_id), str(target.id))
 
         app.auto_deploy_paused = True
