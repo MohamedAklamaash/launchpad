@@ -23,6 +23,13 @@ export interface ComputeDescriptor {
   costs: 'actual' | 'estimate';
 }
 
+export interface DatabaseEngineSpec {
+  label: string;
+  versions: string[];
+  instanceClasses: string[];
+  storage: boolean;
+}
+
 export interface ProviderFeatures {
   cloudFormation: boolean;
   evidencePack: boolean;
@@ -52,7 +59,7 @@ export interface ProviderAdapter {
   revokeUrl: string;
   mark: { fill: string; ink: string; text: string; size: number };
   compute: Partial<Record<ComputeType, ComputeDescriptor>>;
-  defaultDatabases: { engine: string; label: string }[];
+  databases: Record<string, DatabaseEngineSpec>;
   createExtras: (region: string) => { metadata?: Record<string, string> };
   onboarding: {
     script: string;

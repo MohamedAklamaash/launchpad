@@ -109,7 +109,7 @@ function normalizeProvider(raw: RawProvider): ProviderCapability | null {
     available: raw.available !== false,
     regions: (raw.regions ?? []).map(normalizeRegion).filter((r): r is AwsRegion => r !== null),
     compute,
-    databases: databases.length > 0 ? databases : adapter.defaultDatabases,
+    databases: databases.length > 0 ? databases : Object.entries(adapter.databases).map(([engine, d]) => ({ engine, label: d.label })),
     onboarding: {
       script: raw.onboarding?.script || adapter.onboarding.script,
       shell: raw.onboarding?.shell || 'bash',

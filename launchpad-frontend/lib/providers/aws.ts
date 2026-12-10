@@ -25,12 +25,12 @@ export const aws: ProviderAdapter = {
     ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '5 to 10', sizing: 'ladder', costs: 'actual' },
     eks: { label: 'EKS', kind: 'kubernetes', blurb: 'EKS Auto Mode cluster', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '15 to 20', sizing: 'range', costs: 'estimate' },
   },
-  defaultDatabases: [
-    { engine: 'postgres', label: 'PostgreSQL' },
-    { engine: 'mysql', label: 'MySQL' },
-    { engine: 'redis', label: 'Redis' },
-    { engine: 'docdb', label: 'MongoDB (DocumentDB)' },
-  ],
+  databases: {
+    postgres: { label: 'PostgreSQL', versions: ['17', '16', '15'], instanceClasses: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'], storage: true },
+    mysql: { label: 'MySQL', versions: ['8.4', '8.0'], instanceClasses: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'], storage: true },
+    redis: { label: 'Redis', versions: ['7.1'], instanceClasses: ['cache.t3.micro', 'cache.t3.small', 'cache.t3.medium', 'cache.r6g.large'], storage: false },
+    docdb: { label: 'MongoDB (DocumentDB)', versions: ['5.0.0'], instanceClasses: ['db.t3.medium', 'db.r6g.large'], storage: true },
+  },
   createExtras: (region) => ({ metadata: { aws_region: region } }),
   onboarding: {
     script: 'create_aws_role.sh',

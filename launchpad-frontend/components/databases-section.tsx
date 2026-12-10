@@ -14,27 +14,8 @@ import { toast } from 'sonner';
 import { databaseApi } from '@/lib/api/databases';
 import { DatabaseCreate, DatabaseEngine, ManagedDatabase } from '@/types/database';
 import { PolicyRefreshDialog } from '@/components/policy-refresh-dialog';
-
-const ENGINE_OPTIONS: { value: DatabaseEngine; label: string }[] = [
-  { value: 'postgres', label: 'PostgreSQL' },
-  { value: 'mysql', label: 'MySQL' },
-  { value: 'redis', label: 'Redis' },
-  { value: 'docdb', label: 'DocumentDB' },
-];
-
-const ENGINE_VERSIONS: Record<DatabaseEngine, string[]> = {
-  postgres: ['17', '16', '15'],
-  mysql: ['8.4', '8.0'],
-  redis: ['7.1'],
-  docdb: ['5.0.0'],
-};
-
-const INSTANCE_CLASSES: Record<DatabaseEngine, string[]> = {
-  postgres: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'],
-  mysql: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'],
-  redis: ['cache.t3.micro', 'cache.t3.small', 'cache.t3.medium', 'cache.r6g.large'],
-  docdb: ['db.t3.medium', 'db.r6g.large'],
-};
+import { adapterFor, type DatabaseEngineSpec } from '@/lib/providers';
+import { useProviders } from '@/lib/use-providers';
 
 const IN_FLIGHT: string[] = ['PENDING', 'PROVISIONING', 'DELETING'];
 
@@ -46,19 +27,34 @@ const IN_FLIGHT_HINT: Record<string, string> = {
 
 interface Props {
   infraId: string;
+  cloudProvider: string;
   environmentActive: boolean;
   canManage: boolean;
 }
 
-export function DatabasesSection({ infraId, environmentActive, canManage }: Props) {
+function blankForm(engine: string, spec: DatabaseEngineSpec | undefined): DatabaseCreate {
+  return {
+    name: '',
+    engine,
+    engine_version: spec?.versions[0] ?? '',
+    instance_class: spec?.instanceClasses[0] ?? '',
+    allocated_storage: spec?.storage ? 20 : undefined,
+  };
+}
+
+export function DatabasesSection({ infraId, cloudProvider, environmentActive, canManage }: Props) {
+  const adapter = adapterFor(cloudProvider);
+  const { providers } = useProviders();
+  const offered = providers.find((p) => p.id === adapter.id)?.databases ?? [];
+  const engineOptions = (offered.length > 0 ? offered : Object.entries(adapter.databases).map(([engine, d]) => ({ engine, label: d.label })))
+    .filter((d) => d.engine in adapter.databases);
+  const firstEngine = engineOptions[0]?.engine ?? Object.keys(adapter.databases)[0];
+  const specOf = (engine: string): DatabaseEngineSpec | undefined => adapter.databases[engine];
   const [databases, setDatabases] = useState<ManagedDatabase[]>([]);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState<DatabaseCreate>({
-    name: '', engine: 'postgres', engine_version: ENGINE_VERSIONS.postgres[0],
-    instance_class: INSTANCE_CLASSES.postgres[0], allocated_storage: 20,
-  });
+  const [form, setForm] = useState<DatabaseCreate>(() => blankForm(firstEngine, adapter.databases[firstEngine]));
   const [deleteTarget, setDeleteTarget] = useState<ManagedDatabase | null>(null);
   const [confirmName, setConfirmName] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -89,12 +85,7 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
   }, [infraId]);
 
   const handleEngineChange = (engine: DatabaseEngine) => {
-    setForm({
-      name: form.name, engine,
-      engine_version: ENGINE_VERSIONS[engine][0],
-      instance_class: INSTANCE_CLASSES[engine][0],
-      allocated_storage: engine === 'redis' ? undefined : 20,
-    });
+    setForm({ ...blankForm(engine, specOf(engine)), name: form.name });
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -104,7 +95,7 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
       await databaseApi.create(infraId, form);
       toast.success('Database queued for provisioning');
       setCreateOpen(false);
-      setForm({ name: '', engine: 'postgres', engine_version: ENGINE_VERSIONS.postgres[0], instance_class: INSTANCE_CLASSES.postgres[0], allocated_storage: 20 });
+      setForm(blankForm(firstEngine, specOf(firstEngine)));
       await load();
     } catch (error: unknown) {
       const err = error as { response?: { status?: number; data?: { error?: string; code?: string; denied_actions?: string[] } } };
@@ -157,7 +148,7 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
           title="No databases yet"
           description={
             environmentActive
-              ? 'Launchpad can create PostgreSQL, MySQL, Redis or DocumentDB inside this AWS account.'
+              ? `Launchpad can create ${engineOptions.map((o) => o.label).join(', ')} inside this ${adapter.accountNoun}.`
               : 'You can create databases once the environment is active.'
           }
           action={
@@ -225,10 +216,12 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
             <div className="space-y-1.5">
               <Label htmlFor="db-engine">Engine</Label>
               <Select value={form.engine} onValueChange={(v) => handleEngineChange(v as DatabaseEngine)}>
-                <SelectTrigger id="db-engine" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="db-engine" className="w-full">
+                  <SelectValue>{engineOptions.find((o) => o.engine === form.engine)?.label ?? form.engine}</SelectValue>
+                </SelectTrigger>
                 <SelectContent>
-                  {ENGINE_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                  {engineOptions.map((o) => (
+                    <SelectItem key={o.engine} value={o.engine}>{o.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -239,7 +232,7 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
                 <Select value={form.engine_version} onValueChange={(v) => v && setForm({ ...form, engine_version: v })}>
                   <SelectTrigger id="db-version" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {ENGINE_VERSIONS[form.engine].map((v) => (
+                    {(specOf(form.engine)?.versions ?? []).map((v) => (
                       <SelectItem key={v} value={v}>{v}</SelectItem>
                     ))}
                   </SelectContent>
@@ -250,14 +243,14 @@ export function DatabasesSection({ infraId, environmentActive, canManage }: Prop
                 <Select value={form.instance_class} onValueChange={(v) => v && setForm({ ...form, instance_class: v })}>
                   <SelectTrigger id="db-instance" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {INSTANCE_CLASSES[form.engine].map((v) => (
+                    {(specOf(form.engine)?.instanceClasses ?? []).map((v) => (
                       <SelectItem key={v} value={v} className="font-mono">{v}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
             </div>
-            {form.engine !== 'redis' && (
+            {specOf(form.engine)?.storage && (
               <div className="space-y-1.5">
                 <Label htmlFor="db-storage">Storage (GB)</Label>
                 <Input id="db-storage" type="number" min={20} max={1000} value={form.allocated_storage ?? 20}
