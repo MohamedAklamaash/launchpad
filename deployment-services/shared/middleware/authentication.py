@@ -19,6 +19,7 @@ EXEMPT_EXACT_PATHS = [
     "/api/v1/internal/custom-domains/attach/", "/api/v1/internal/custom-domains/detach/",
     "/api/v1/internal/custom-domains/disable-for-application/",
     "/api/v1/internal/infrastructures/exit-status/",
+    "/api/v1/internal/infrastructures/cluster-access/",
     "/api/v1/internal/applications/nuke/",
 ]
 

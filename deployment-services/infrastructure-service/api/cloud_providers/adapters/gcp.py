@@ -56,6 +56,9 @@ class GcpAdapter(IdentityCallbackAdapter):
 
         raise ProvisioningUnavailable(GCP_NO_CREDENTIAL)
 
+    def cluster_access(self, infra, environment) -> dict:
+        return self.provisioning_credentials(infra)
+
     def terraform_scope(self, infra) -> str:
         return self.normalize_code(infra.code)
 

@@ -135,6 +135,11 @@ class CloudProviderAdapter:
 
         raise ProvisioningUnavailable(msg.no_state_backend(self.label))
 
+    def cluster_access(self, infra, environment) -> dict:
+        from api.services import provisioning_messages as msg
+
+        raise ProvisioningUnavailable(msg.no_cluster_access(self.label))
+
     def terraform_scope(self, infra) -> str:
         raise NotImplementedError
 

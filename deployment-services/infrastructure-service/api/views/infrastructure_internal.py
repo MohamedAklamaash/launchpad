@@ -31,3 +31,46 @@ def infrastructure_exit_status(request):
         "infrastructure_id": str(infra.id),
         "exited_at": infra.exited_at.isoformat() if infra.exited_at else None,
     }, status=status.HTTP_200_OK)
+
+
+class ClusterAccessQuerySerializer(serializers.Serializer):
+    infrastructure_id = serializers.UUIDField()
+
+
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@csrf_exempt
+def infrastructure_cluster_access(request):
+    """Short-lived Kubernetes API access (endpoint, CA, bearer) for application-service.
+
+    Internal only: X-INTERNAL-TOKEN, never routed by the gateway. The provider credential stays
+    in this service; the response carries only the cluster bearer and when it expires.
+    """
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.registry import adapter_for
+    from api.models.environment import Environment
+    from api.services import provisioning_messages as msg
+    from shared.cloud_catalog import KUBERNETES, compute_kind
+
+    query = ClusterAccessQuerySerializer(data=request.query_params)
+    if not query.is_valid():
+        return Response({"error": "Invalid request", "details": query.errors}, status=status.HTTP_400_BAD_REQUEST)
+    infra = Infrastructure.objects.filter(id=query.validated_data["infrastructure_id"]).first()
+    adapter = adapter_for(infra.cloud_provider) if infra is not None else None
+    if (
+        infra is None or adapter is None or infra.is_mock or infra.exited_at is not None
+        or adapter.terraform_layout is None or compute_kind(infra.compute_type) != KUBERNETES
+    ):
+        return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
+    environment = Environment.objects.filter(infrastructure_id=infra.id).first()
+    if not adapter.real_provisioning:
+        return Response({"error": msg.real_provisioning_off(adapter.label)}, status=status.HTTP_409_CONFLICT)
+    if environment is None or not environment.cluster_arn:
+        return Response({"error": msg.NO_CLUSTER}, status=status.HTTP_409_CONFLICT)
+    try:
+        access = adapter.cluster_access(infra, environment)
+    except (ProvisioningUnavailable, ValueError) as e:
+        return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
+    return Response({key: access[key] for key in ("endpoint", "ca_data", "token", "expires_at")},
+                    status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
