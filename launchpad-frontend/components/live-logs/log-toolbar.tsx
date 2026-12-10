@@ -81,7 +81,7 @@ export function LogToolbar({
       </div>
 
       {computeType && computeKind(computeType) === 'kubernetes' && (
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground/80 select-none cursor-pointer">
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground select-none cursor-pointer">
           <input
             type="checkbox"
             checked={previous}

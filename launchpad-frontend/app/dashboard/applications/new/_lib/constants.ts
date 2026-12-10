@@ -12,7 +12,7 @@ export const EKS_MEMORY_MIN = 0.5;
 export const EKS_MEMORY_MAX = 64;
 
 export const STEPS = [
-  { title: 'General', blurb: 'Name your app and pick the AWS account it runs in.' },
+  { title: 'General', blurb: 'Name your app and pick the infrastructure it runs in.' },
   { title: 'Repository', blurb: 'Point Launchpad at your GitHub repository and say how to build it.' },
   { title: 'Resources', blurb: 'Size the container the app runs in.' },
   { title: 'Environment', blurb: 'Add environment variables, review, and deploy.' },

@@ -3,16 +3,22 @@
 import { Pencil, Pin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
+import Link from 'next/link';
 import { Application } from '@/types/application';
+import type { Infrastructure } from '@/types/infrastructure';
+import { ProviderBadge } from '@/components/provider-mark';
+import { computeLabel, isPreview, providerOf, regionOf } from '@/lib/cloud-providers';
 
 interface Props {
   app: Application;
   displayStatus: string;
   canEdit: boolean;
   onEdit: () => void;
+  infra?: Infrastructure | null;
 }
 
-export function AppHeader({ app, displayStatus, canEdit, onEdit }: Props) {
+export function AppHeader({ app, displayStatus, canEdit, onEdit, infra }: Props) {
+  const region = infra ? regionOf(infra) : undefined;
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
@@ -26,6 +32,17 @@ export function AppHeader({ app, displayStatus, canEdit, onEdit }: Props) {
             </span>
           )}
         </div>
+        {infra && (
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span>Runs on</span>
+            <ProviderBadge provider={providerOf(infra)} preview={isPreview(infra)} />
+            <span aria-hidden="true">·</span>
+            <Link href={`/dashboard/infrastructures/${infra.id}`} className="rounded-sm font-medium text-foreground/90 hover:underline">{infra.name}</Link>
+            <span aria-hidden="true">·</span>
+            <span>{computeLabel(infra.compute_type)}</span>
+            {region && (<><span aria-hidden="true">·</span><span className="font-mono">{region}</span></>)}
+          </p>
+        )}
         {app.description && <p className="mt-1.5 text-sm text-muted-foreground">{app.description}</p>}
       </div>
       {canEdit && !app.infrastructure_exited && (

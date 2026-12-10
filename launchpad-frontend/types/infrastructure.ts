@@ -15,6 +15,8 @@ export type ProviderIdentity = {
   tenant_id?: string;
   subscription_id?: string;
   client_id?: string;
+  project_number?: string;
+  resource_group?: string;
 };
 
 export interface InvitedUserSummary {

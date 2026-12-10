@@ -26,6 +26,18 @@ export const gcp: ProviderAdapter = {
     principal: 'Launchpad’s service account',
     denial: 'PERMISSION_DENIED',
   },
+  identityFields: [
+    { key: 'project_id', label: 'Project ID' },
+    { key: 'project_number', label: 'Project number' },
+    { key: 'service_account_email', label: 'Service account' },
+  ],
+  disconnect: {
+    note: 'Destroy this infrastructure first, while Launchpad still has access to clean up. Deleting the service accounts also ends their role bindings. Your apps and data in the project stay.',
+    commands: (infra) => [
+      `gcloud iam service-accounts delete launchpad-deployer@${infra.code}.iam.gserviceaccount.com --project ${infra.code}`,
+      `gcloud iam service-accounts delete launchpad-runtime@${infra.code}.iam.gserviceaccount.com --project ${infra.code}`,
+    ],
+  },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md#disconnect',
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleDollarSign, RefreshCw } from 'lucide-react';
+import { adapterFor } from '@/lib/providers';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { infrastructureApi } from '@/lib/api/infrastructures';
@@ -71,7 +72,7 @@ export function CostsPanel({ infraId, connected, cloudProvider }: Props) {
       const e = err as { response?: { status?: number; data?: { error?: string; code?: string; denied_actions?: string[] } } };
       if (e.response?.status === 422 && e.response.data?.code === 'policy_refresh_required') {
         setRefreshDialog({ open: true, deniedActions: e.response.data.denied_actions });
-        setError('Launchpad’s IAM role needs the cost permissions from a policy refresh.');
+        setError(`${adapterFor(cloudProvider).policy.principal} needs the cost permissions from a ${adapterFor(cloudProvider).policy.noun} refresh.`);
         return;
       }
       if (e.response?.status === 409 && e.response.data?.code === 'infrastructure_not_connected') {
@@ -92,7 +93,7 @@ export function CostsPanel({ infraId, connected, cloudProvider }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [infraId, months]);
+  }, [infraId, months, cloudProvider]);
 
   useEffect(() => {
     if (expanded && connected) load();
@@ -118,7 +119,7 @@ export function CostsPanel({ infraId, connected, cloudProvider }: Props) {
         <div className="border-t border-border px-4 py-3 space-y-3">
           {!connected || notConnected ? (
             <p className="text-xs text-muted-foreground">
-              Costs show up once your AWS account is connected and provisioning has finished.
+              Costs show up once your {adapterFor(cloudProvider).accountNoun} is connected and provisioning has finished.
             </p>
           ) : (
             <>
@@ -176,7 +177,7 @@ export function CostsPanel({ infraId, connected, cloudProvider }: Props) {
                     ))}
                     <div className="flex items-center justify-between text-sm pt-2 border-t border-border">
                       <span className="flex items-center gap-2 text-muted-foreground">
-                        Shared (ALB / NAT / control plane)
+                        Shared (load balancer / NAT / control plane)
                         <SourceBadge source={data.shared.source} />
                       </span>
                       <span className="font-mono text-muted-foreground shrink-0">{fmt(data.shared.amount_usd, data.currency)}</span>

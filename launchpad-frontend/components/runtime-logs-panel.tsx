@@ -188,7 +188,7 @@ export function RuntimeLogsPanel({ appId, computeType }: Props) {
             </Select>
 
             {computeType && computeKind(computeType) === 'kubernetes' && (
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground/80 select-none cursor-pointer">
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground select-none cursor-pointer">
                 <input
                   type="checkbox"
                   checked={previous}
@@ -200,7 +200,7 @@ export function RuntimeLogsPanel({ appId, computeType }: Props) {
             )}
 
             <div className="ml-auto flex items-center gap-2">
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground/80 select-none cursor-pointer">
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground select-none cursor-pointer">
                 <input
                   type="checkbox"
                   checked={autoRefresh}

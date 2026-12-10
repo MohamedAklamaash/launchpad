@@ -48,7 +48,7 @@ export function useInfraSettingsActions(id: string, infra: Infrastructure | null
     try {
       await infrastructureApi.delete(id);
       const wasActive = infra?.status === 'ACTIVE';
-      toast.success(wasActive ? 'Destroy queued. Launchpad is tearing down your AWS resources.' : 'Infrastructure deleted');
+      toast.success(wasActive ? 'Destroy queued. Launchpad is tearing down your cloud resources.' : 'Infrastructure deleted');
       router.push('/dashboard/infrastructures');
     } catch (error: unknown) {
       const err = error as { response?: { data?: { error?: string } } };

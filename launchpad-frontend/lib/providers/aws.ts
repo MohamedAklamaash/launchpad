@@ -23,6 +23,11 @@ export const aws: ProviderAdapter = {
     principal: 'Launchpad’s role',
     denial: 'AccessDenied',
   },
+  identityFields: [{ key: 'account_id', label: 'AWS account ID' }],
+  disconnect: {
+    note: 'Destroy this infrastructure first, while Launchpad still has access to clean up. Then remove LaunchpadDeploymentRole and its policy. Your other resources are not touched.',
+    script: { file: 'delete_aws_role.sh', env: (infra) => [`export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`] },
+  },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/USER_ONBOARDING_GUIDE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md#revoking-access',
   connectedHint: 'Provisioning has started. It takes about 5-10 minutes on Fargate and 15-20 on EKS.',

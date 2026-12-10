@@ -149,3 +149,9 @@ export function resolveOnboardingScript(
     locationIsUrl: !local,
   };
 }
+
+export function resolveScriptCommand(file: string, envExports: string[]): { invocation: string; location: string; locationIsUrl: boolean } {
+  const local = isLocalEnvironment();
+  const base = local ? DEFAULT_LOCAL_PATH : resolveRemoteBaseUrl();
+  return { invocation: buildScriptInvocation(envExports, file), location: `${base}/${file}`, locationIsUrl: !local };
+}
