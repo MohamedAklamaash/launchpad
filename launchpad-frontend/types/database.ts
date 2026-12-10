@@ -1,4 +1,4 @@
-export type DatabaseEngine = 'postgres' | 'mysql' | 'redis' | 'docdb';
+export type DatabaseEngine = string;
 
 export type DatabaseStatus = 'PENDING' | 'PROVISIONING' | 'ACTIVE' | 'ERROR' | 'DELETING' | 'DELETED';
 

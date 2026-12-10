@@ -25,14 +25,14 @@ export const gcp: ProviderAdapter = {
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
   mark: { fill: '#1a73e8', ink: '#ffffff', text: 'GCP', size: 8.5 },
   compute: {
-    cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate' },
-    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate' },
+    cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
+    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
   },
-  defaultDatabases: [
-    { engine: 'postgres', label: 'Cloud SQL for PostgreSQL' },
-    { engine: 'mysql', label: 'Cloud SQL for MySQL' },
-    { engine: 'redis', label: 'Memorystore for Redis' },
-  ],
+  databases: {
+    postgres: { label: 'Cloud SQL for PostgreSQL', versions: ['16', '15'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },
+    mysql: { label: 'Cloud SQL for MySQL', versions: ['8.0'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },
+    redis: { label: 'Memorystore for Redis', versions: ['7.2'], instanceClasses: ['BASIC_M1', 'STANDARD_M1'], storage: false },
+  },
   createExtras: () => ({}),
   onboarding: {
     script: 'create_gcp_service_account.sh',

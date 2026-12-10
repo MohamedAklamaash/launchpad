@@ -25,14 +25,14 @@ export const azure: ProviderAdapter = {
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
   mark: { fill: '#0067b8', ink: '#ffffff', text: 'Az', size: 10 },
   compute: {
-    container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate' },
-    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate' },
+    container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
+    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
   },
-  defaultDatabases: [
-    { engine: 'postgres', label: 'Azure Database for PostgreSQL' },
-    { engine: 'mysql', label: 'Azure Database for MySQL' },
-    { engine: 'redis', label: 'Azure Cache for Redis' },
-  ],
+  databases: {
+    postgres: { label: 'Azure Database for PostgreSQL', versions: ['16', '15'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },
+    mysql: { label: 'Azure Database for MySQL', versions: ['8.0.21'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },
+    redis: { label: 'Azure Cache for Redis', versions: ['6'], instanceClasses: ['C0', 'C1'], storage: false },
+  },
   createExtras: () => ({}),
   onboarding: {
     script: 'create_azure_service_principal.sh',
