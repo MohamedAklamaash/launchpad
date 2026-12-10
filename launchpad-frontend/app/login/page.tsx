@@ -14,6 +14,7 @@ import { authApi } from '@/lib/api/auth';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { postLoginPath, rememberNext, safeNextPath } from '@/lib/post-login';
 import { credentialsErrorMessage, loginErrorMessage } from '@/lib/login-error';
+import { ACCEPT_PATH } from '@/lib/invite-token';
 import { toast } from 'sonner';
 
 type CredsStep = 'login' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
@@ -26,6 +27,9 @@ function LoginPageInner() {
 
   const prefillEmail = searchParams.get('email') || '';
   const nextParam = ORGS_ENABLED ? safeNextPath(searchParams.get('next')) : null;
+  // The accept page sends a signed-out invitee here with next=/invitations/accept; the
+  // token itself waits in sessionStorage and is redeemed right after sign-in.
+  const invitationWaiting = nextParam === ACCEPT_PATH;
   const afterLogin = () => (ORGS_ENABLED ? postLoginPath(nextParam) : '/dashboard');
 
   const [step, setStep] = useState<CredsStep>('login');
@@ -204,7 +208,14 @@ function LoginPageInner() {
     );
 
     return (
-      <StepShell title="Sign in to Launchpad" description="Use GitHub, or the email and password on your account.">
+      <StepShell
+        title={invitationWaiting ? 'Sign in to accept your invitation' : 'Sign in to Launchpad'}
+        description={
+          invitationWaiting
+            ? 'You have been invited to an organization. Sign in with the account the invitation was sent to, and you join it straight away.'
+            : 'Use GitHub, or the email and password on your account.'
+        }
+      >
         <div className="space-y-5">
           <Button
             type="button"

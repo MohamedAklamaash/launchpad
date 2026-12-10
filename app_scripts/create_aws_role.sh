@@ -940,7 +940,11 @@ else
 fi
 
 echo ""
-echo "IAM role and policy are in place in AWS account ${ACCOUNT_ID}."
+if [ "$MOCK_MODE" = "1" ]; then
+    echo "Mock mode: no IAM role or policy was created in AWS account ${ACCOUNT_ID}."
+else
+    echo "IAM role and policy are in place in AWS account ${ACCOUNT_ID}."
+fi
 
 ########################################
 # CALLBACK

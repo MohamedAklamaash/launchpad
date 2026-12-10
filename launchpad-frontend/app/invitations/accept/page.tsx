@@ -16,6 +16,9 @@ import {
   takeTokenFromUrl,
 } from '@/lib/invite-token';
 import { loginUrlWithNext } from '@/lib/post-login';
+import { setFlash } from '@/lib/flash';
+import { ROLE_LABEL } from '@/lib/org-matrix';
+import type { OrgRole } from '@/types/organization';
 
 type View =
   | { kind: 'working'; label: string }
@@ -24,6 +27,19 @@ type View =
   | { kind: 'already-member'; message: string }
   | { kind: 'joined-no-switch' }
   | { kind: 'retry'; message: string };
+
+// Best effort: the dashboard load that follows shows "You joined <org> as <role>". A failed
+// org lookup only drops the name, never the redirect.
+async function flashJoined(organizationId: string, role: string): Promise<void> {
+  const roleLabel = ROLE_LABEL[role as OrgRole]?.toLowerCase() ?? role;
+  let name: string | undefined;
+  try {
+    name = (await organizationApi.list()).find((o) => o.id === organizationId)?.name;
+  } catch {
+    name = undefined;
+  }
+  setFlash(name ? `You joined ${name} as ${roleLabel}.` : `You joined the organization as ${roleLabel}.`);
+}
 
 function AcceptInvitation() {
   const router = useRouter();
@@ -41,6 +57,7 @@ function AcceptInvitation() {
         setView({ kind: 'joined-no-switch' });
         return;
       }
+      await flashJoined(joined.organization_id, joined.role);
       goToDashboard();
     } catch (err) {
       const status = (err as { response?: { status?: number } }).response?.status;

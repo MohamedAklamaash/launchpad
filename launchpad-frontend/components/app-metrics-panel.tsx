@@ -226,9 +226,11 @@ interface Props {
   appId: string;
   infraId: string;
   computeType?: ComputeType;
+  /** Mock (dev-mode) infrastructures return generated numbers, not CloudWatch data. */
+  isMock?: boolean;
 }
 
-export function AppMetricsPanel({ appId, infraId }: Props) {
+export function AppMetricsPanel({ appId, infraId, isMock }: Props) {
   const [range, setRange] = useState<AppMetricsRange>('1h');
   const [data, setData] = useState<AppMetricsResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -305,6 +307,14 @@ export function AppMetricsPanel({ appId, infraId }: Props) {
           <Activity className="size-3.5 text-muted-foreground" />
           <h2 className="text-sm font-medium text-foreground">Metrics</h2>
           {data?.cached && <span className="font-mono text-xs text-muted-foreground">cached</span>}
+          {isMock && (
+            <span
+              className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
+              title="This is a mock infrastructure: these numbers are generated, not measured."
+            >
+              Sample data
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center rounded-lg border border-border p-0.5 gap-0.5">

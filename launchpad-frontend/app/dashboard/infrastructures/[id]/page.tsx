@@ -122,6 +122,23 @@ async function extractBlobErrorMessage(error: unknown, fallback = 'Failed to dow
   return fallback;
 }
 
+// A 429 carries Retry-After in seconds; say when the next attempt can succeed instead of
+// leaving the owner to guess what "recently" means.
+function retryAfterHint(error: unknown): string {
+  const res = (error as { response?: { status?: number; headers?: Record<string, string> } })?.response;
+  if (res?.status !== 429) return '';
+  const seconds = Number(res.headers?.['retry-after']);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'Try again later.';
+  if (seconds < 90) return `Try again in ${Math.ceil(seconds)} seconds.`;
+  if (seconds < 90 * 60) return `Try again in ${Math.ceil(seconds / 60)} minutes.`;
+  return `Try again in about ${Math.round(seconds / 3600)} hours.`;
+}
+
+function withHint(message: string, hint: string): string {
+  if (!hint) return message;
+  return `${/[.!?]$/.test(message) ? message : `${message}.`} ${hint}`;
+}
+
 export default function InfrastructureDetailPage() {
   const router = useRouter();
   const params = useParams();
@@ -364,7 +381,7 @@ export default function InfrastructureDetailPage() {
     } catch (error: unknown) {
       // A reauth_required 401 already triggers a redirect to /login via the axios
       // interceptor; this toast is a best-effort message in the moment before that lands.
-      toast.error(await extractBlobErrorMessage(error, 'Failed to download exit export'));
+      toast.error(withHint(await extractBlobErrorMessage(error, 'Failed to download exit export'), retryAfterHint(error)));
     } finally {
       setDownloadingExitExport(false);
     }
@@ -801,40 +818,58 @@ export default function InfrastructureDetailPage() {
               </SettingsGroup>
             )}
 
-            <SettingsGroup title={`Users (${infra.invited_users?.length ?? 0})`}>
-              {!infra.invited_users || infra.invited_users.length === 0 ? (
-                <p className="px-1 text-xs text-muted-foreground">Nobody has been invited yet.</p>
-              ) : (
-                <ul className="divide-y divide-border rounded-lg border border-border bg-surface-1">
-                  {infra.invited_users.map((u) => (
-                    <li key={u.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-3">
-                          <User className="size-3 text-muted-foreground" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground">{u.user_name}</p>
-                          <p className="truncate text-xs text-muted-foreground">{u.email}</p>
+            {/* With orgs on, access comes from org membership; invited_users is the pre-F9
+                per-infrastructure list and is always empty or stale, so it is not shown. */}
+            {orgRole.enabled ? (
+              orgRole.org && (
+                <SettingsGroup title="Access">
+                  <SettingsRow
+                    title="Members"
+                    description={<>Everyone in <span className="text-foreground">{orgRole.org.name}</span> can reach this infrastructure, with the role they hold in the organization.</>}
+                    action={
+                      <Link href={`/dashboard/organizations/${orgRole.org.id}/members`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                        Manage
+                      </Link>
+                    }
+                  />
+                </SettingsGroup>
+              )
+            ) : (
+              <SettingsGroup title={`Users (${infra.invited_users?.length ?? 0})`}>
+                {!infra.invited_users || infra.invited_users.length === 0 ? (
+                  <p className="px-1 text-xs text-muted-foreground">Nobody has been invited yet.</p>
+                ) : (
+                  <ul className="divide-y divide-border rounded-lg border border-border bg-surface-1">
+                    {infra.invited_users.map((u) => (
+                      <li key={u.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-3">
+                            <User className="size-3 text-muted-foreground" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-foreground">{u.user_name}</p>
+                            <p className="truncate text-xs text-muted-foreground">{u.email}</p>
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-3">
-                        <span className={cn('text-xs', ROLE_COLORS[u.role] ?? 'text-muted-foreground')}>{u.role}</span>
-                        {isOwner && (
-                          <button
-                            aria-label={`Remove ${u.user_name}`}
-                            onClick={() => handleRemoveUser(u)}
-                            disabled={removingUserId === u.id}
-                            className="rounded-sm text-muted-foreground transition-colors hover:text-destructive disabled:opacity-40"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </SettingsGroup>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <span className={cn('text-xs', ROLE_COLORS[u.role] ?? 'text-muted-foreground')}>{u.role}</span>
+                          {isOwner && (
+                            <button
+                              aria-label={`Remove ${u.user_name}`}
+                              onClick={() => handleRemoveUser(u)}
+                              disabled={removingUserId === u.id}
+                              className="rounded-sm text-muted-foreground transition-colors hover:text-destructive disabled:opacity-40"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </SettingsGroup>
+            )}
 
             {isOwner && (
               <SettingsGroup title="Danger zone" tone="danger">

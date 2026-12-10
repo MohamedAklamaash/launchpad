@@ -37,7 +37,13 @@ limit 1 so containers cannot reach instance metadata either.
 3. **Repo variable:** `gh variable set PUBLIC_GATEWAY_URL --body https://launchpad1.aklamaash.me`
    (the frontend image bakes it in at build time; the publish job refuses to push without it).
 4. **Docker Hub:** a pull-only access token for the host; CI keeps its own push token.
-5. **age key pair** for backups (`age-keygen`). Put the private key in your password
+5. **Email (Resend):** verify the sending domain `notify.aklamaash.me` in Resend (its SPF/DKIM
+   records go in Cloudflare DNS) and create an API key with sending access. `notification.env`
+   already points at `smtp.resend.com` as user `resend`, from `noreply@notify.aklamaash.me`; put
+   the key in `MAIL_APP_PASSWORD`. The transport always uses port 465 with implicit TLS, so the
+   host needs outbound 465. Test sends go to `delivered@resend.dev`, which Resend accepts without
+   delivering anywhere.
+6. **age key pair** for backups (`age-keygen`). Put the private key in your password
    manager; only the public key goes on the host.
 
 ## 2. The instance (APPROVAL, about $65/month)
@@ -128,7 +134,7 @@ Setup (APPROVAL, Cloudflare account):
    `A launchpad1` record first; Cloudflare creates the proxied CNAME.
 4. Recommended: SSL/TLS > Edge Certificates > *Always Use HTTPS* on (Caddy also redirects
    `X-Forwarded-Proto: http` from cloudflared), and check that WAF / Bot Fight Mode does not
-   challenge `POST /api/applications/webhooks/*` (GitHub cannot solve a challenge).
+   challenge `POST /api/webhooks/github/*` (GitHub cannot solve a challenge).
 5. `EDGE_MODE=tunnel` in `.env`, then `deploy.sh <sha>`. `check-env.sh` refuses to deploy
    until the token is a real connector token; `smoke.sh` checks the connector is ready, that
    nothing publishes a port, and that rate limiting keys on the real client IP.
