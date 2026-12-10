@@ -338,3 +338,111 @@ def test_returns_500_and_releases_token_when_enqueue_provision_raises(
     assert response.data["error"] == "Internal error"
     infra.refresh_from_db()
     assert infra.onboarding_token_used_at is None
+
+
+def _authenticated_by_seam():
+    return patch("api.cloud_providers.aws.authenticate.authenticate_infrastructure", return_value=None)
+
+
+def _with_mode(monkeypatch, mode):
+    from dataclasses import replace
+
+    from api.cloud_providers.aws import authenticate
+
+    monkeypatch.setattr(authenticate, "app_config", replace(authenticate.app_config, mode=mode))
+
+
+def test_replaying_a_successful_callback_is_refused_and_does_nothing(factory, view, make_infra):
+    infra = make_infra(code="123456789012")
+    token = infra.issue_onboarding_token()
+    with _authenticated_by_seam() as auth, patch("api.services.infra_queue.InfraQueue") as queue:
+        first = _post_callback(factory, view, infra, token)
+        replay = _post_callback(factory, view, infra, token)
+
+    assert first.status_code == 202
+    assert replay.status_code == 403
+    assert replay.data["error"] == "Onboarding token already used"
+    assert auth.call_count == 1
+    queue.enqueue_provision.assert_called_once_with(str(infra.id))
+
+
+def test_a_token_for_one_infrastructure_cannot_onboard_another(factory, view, make_infra):
+    victim = make_infra(code="123456789012")
+    victim.issue_onboarding_token()
+    attacker = make_infra(code="123456789012")
+    attacker_token = attacker.issue_onboarding_token()
+
+    with _authenticated_by_seam() as auth, patch("api.services.infra_queue.InfraQueue") as queue:
+        response = _post_callback(factory, view, victim, attacker_token)
+
+    assert response.status_code == 403
+    assert response.data["error"] == "Invalid onboarding token"
+    auth.assert_not_called()
+    queue.enqueue_provision.assert_not_called()
+    for infra in (victim, attacker):
+        infra.refresh_from_db()
+        assert infra.onboarding_token_used_at is None
+        assert infra.is_cloud_authenticated is False
+
+
+def test_valid_token_for_the_wrong_account_is_refused_without_burning_it(factory, view, make_infra):
+    infra = make_infra(code="123456789012")
+    token = infra.issue_onboarding_token()
+    with _authenticated_by_seam() as auth, patch("api.services.infra_queue.InfraQueue"):
+        wrong = _post_callback(factory, view, infra, token, account_id="210987654321")
+        right = _post_callback(factory, view, infra, token)
+
+    assert wrong.status_code == 403
+    assert right.status_code == 202
+    assert auth.call_count == 1
+
+
+def test_an_infrastructure_with_no_issued_token_cannot_be_onboarded(factory, view, make_infra):
+    infra = make_infra(code="123456789012")
+    with _authenticated_by_seam() as auth:
+        response = _post_callback(factory, view, infra, "anything")
+    assert response.status_code == 403
+    auth.assert_not_called()
+
+
+@pytest.mark.parametrize("mode,is_mock,refusal", [
+    ("prod", True, "Refusing real AssumeRole against a mock infrastructure"),
+    ("dev", False, "Refusing mock AssumeRole against a real infrastructure"),
+])
+def test_mode_and_mock_flag_must_agree_and_the_token_survives_a_refusal(
+    factory, view, make_infra, monkeypatch, mode, is_mock, refusal,
+):
+    from api.models.infrastructure import Infrastructure
+
+    infra = make_infra(code="123456789012")
+    Infrastructure.objects.filter(id=infra.id).update(is_mock=is_mock)
+    infra.refresh_from_db()
+    token = infra.issue_onboarding_token()
+    _with_mode(monkeypatch, mode)
+
+    with patch("api.services.infra_queue.InfraQueue") as queue:
+        response = _post_callback(factory, view, infra, token)
+
+    assert response.status_code == 400
+    assert refusal in str(response.data)
+    queue.enqueue_provision.assert_not_called()
+    infra.refresh_from_db()
+    assert infra.onboarding_token_used_at is None
+    assert infra.is_cloud_authenticated is False
+
+
+def test_the_burn_is_atomic_so_a_racing_second_claim_never_authenticates(make_infra):
+    from api.models.infrastructure import Infrastructure
+    from api.services.onboarding import (
+        OnboardingTokenClaimFailed,
+        claim_and_authenticate,
+    )
+    from django.utils import timezone
+
+    infra = make_infra(code="123456789012")
+    infra.issue_onboarding_token()
+    Infrastructure.objects.filter(id=infra.id).update(onboarding_token_used_at=timezone.now())
+
+    with _authenticated_by_seam() as auth, pytest.raises(OnboardingTokenClaimFailed):
+        claim_and_authenticate(infra)
+    auth.assert_not_called()

@@ -137,3 +137,48 @@ def test_reader_never_forwards_ciphertext_it_cannot_open_and_logs_nothing_secret
     assert _stored(app) == foreign
     text = caplog.text + "".join(str(r.__dict__) for r in caplog.records)
     assert TOKEN not in text and foreign.rsplit(":", 1)[1] not in text
+
+
+def test_full_rotation_through_the_reader_keeps_tokens_readable_until_the_old_key_is_dropped(make_app, settings):
+    old_keys = load_keys(_key(), is_dev=False)
+    new_keys = load_keys(_key(), is_dev=False)
+    read_during_rotation = make_app(seal(TOKEN, old_keys))
+    never_read = make_app(seal(TOKEN, old_keys))
+
+    settings.GITHUB_TOKEN_ENCRYPTION_KEYS = old_keys
+    assert get_github_token_for_application(read_during_rotation) == TOKEN
+
+    settings.GITHUB_TOKEN_ENCRYPTION_KEYS = new_keys + old_keys
+    assert get_github_token_for_application(read_during_rotation) == TOKEN
+    assert _stored(read_during_rotation).startswith(f"enc:v1:{new_keys[0].id}:")
+
+    settings.GITHUB_TOKEN_ENCRYPTION_KEYS = new_keys
+    assert get_github_token_for_application(read_during_rotation) == TOKEN
+    assert get_github_token_for_application(never_read) is None
+    assert _stored(never_read).startswith(f"enc:v1:{old_keys[0].id}:")
+
+
+def test_a_value_under_a_removed_key_fails_closed():
+    removed = load_keys(_key(), is_dev=False)
+    current = load_keys(_key(), is_dev=False)
+    with pytest.raises(GithubTokenCryptoError, match="no configured key"):
+        open_token(seal(TOKEN, removed), current)
+
+
+def test_a_reseal_write_failure_still_returns_the_token_and_leaves_the_row_readable(make_app, settings, monkeypatch, caplog):
+    from api.models.user import User
+
+    old = load_keys(_key(), is_dev=False)
+    sealed = seal(TOKEN, old)
+    app = make_app(sealed)
+    settings.GITHUB_TOKEN_ENCRYPTION_KEYS = settings.GITHUB_TOKEN_ENCRYPTION_KEYS + old
+
+    def broken_save(self, *args, **kwargs):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(User, "save", broken_save)
+    with caplog.at_level(logging.WARNING):
+        assert get_github_token_for_application(app) == TOKEN
+    monkeypatch.undo()
+    assert User.objects.get(id=app.user.id).metadata["github"]["token"] == sealed
+    assert TOKEN not in caplog.text
