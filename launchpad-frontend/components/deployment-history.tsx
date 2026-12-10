@@ -38,6 +38,8 @@ export function DeploymentHistory({ appId, appStatus, refreshKey, canRollback, c
         if (error.response) {
           setDeployments([]);
           onAccessChange?.(false);
+        } else {
+          setDeployments((prev) => prev ?? []);
         }
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
