@@ -70,6 +70,10 @@ OUTPUT_FETCH_RETRY_DELAYS_SECONDS = (5, 10, 20)
 # raw diagnostic already went into Environment.logs via _capped_logs, so error_message —
 # the field notifications and the dashboard surface — stays a value the redactor can
 # never withhold.
+# Written next to main.tf only when AWS_ENDPOINT_URL points every AWS call at a local
+# emulator: its bare hostname cannot serve virtual-hosted S3 bucket names.
+ENDPOINT_OVERRIDE_TF = 'provider "aws" {\n  s3_use_path_style = true\n}\n'
+
 OUTPUT_FETCH_EXHAUSTED_MESSAGE = "could not read terraform outputs; reprovision to retry"
 
 # Fixed, allowlisted (see log_redaction._MARKER's "Provisioning failed after" entry)
@@ -272,8 +276,12 @@ class TerraformWorker:
 
         logs = []
 
+        endpoint_url = settings.AWS_ENDPOINT_URL
+
         try:
             (work_dir / "main.tf").write_text(tf_config)
+            if endpoint_url:
+                (work_dir / "launchpad_endpoint_override.tf").write_text(ENDPOINT_OVERRIDE_TF)
 
             import shutil
             for module in TF_MODULES_DIR.glob("modules/*"):
@@ -305,6 +313,10 @@ class TerraformWorker:
                 # and was filled only by Terraform's own verified downloads.
                 "TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE": "true",
             })
+            init_cmd = ["terraform", "init", "-no-color", "-input=false"]
+            if endpoint_url:
+                env["AWS_ENDPOINT_URL"] = endpoint_url
+                init_cmd.append("-backend-config=use_path_style=true")
             
             # Terraform's plugin cache is not safe for concurrent use: two inits filling
             # an empty cache at once fail with "Failed to install provider" (seen with two
@@ -313,7 +325,7 @@ class TerraformWorker:
             with open(plugin_cache_dir / ".init.lock", "w") as init_lock:
                 fcntl.flock(init_lock, fcntl.LOCK_EX)
                 init_result = subprocess.run(
-                    ["terraform", "init", "-no-color", "-input=false"],
+                    init_cmd,
                     cwd=work_dir,
                     capture_output=True,
                     text=True,
