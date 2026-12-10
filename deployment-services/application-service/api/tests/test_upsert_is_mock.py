@@ -118,3 +118,52 @@ def test_delete_infrastructure_removes_row_idempotently(repo, make_user):
     assert repo.delete_infrastructure(infra_id) is True
     assert not Infrastructure.objects.filter(id=infra_id).exists()
     assert repo.delete_infrastructure(infra_id) is False
+
+
+@pytest.mark.django_db
+def test_competing_insert_is_retried_as_an_update_not_dropped(repo, make_user, monkeypatch):
+    from django.db import IntegrityError
+
+    from api.models.infrastructure import Infrastructure
+
+    user = make_user()
+    infra_id = uuid.uuid4()
+    real_upsert_once = repo._upsert_once
+    calls = []
+
+    def lose_the_race(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            Infrastructure.objects.create(
+                id=infra_id, user=user, name="winner", cloud_provider="aws", max_cpu=1.0, max_memory=2.0,
+                organization_id=uuid.uuid4(),
+            )
+            raise IntegrityError("duplicate key value violates unique constraint api_infrastructure_pkey")
+        return real_upsert_once(payload)
+
+    monkeypatch.setattr(repo, "_upsert_once", lose_the_race)
+
+    _, created = repo.upsert_infrastructure(_base_payload(user.id, infra_id, name="loser-newer", max_cpu=4.0))
+
+    assert created is False
+    assert len(calls) == 2
+    stored = Infrastructure.objects.get(id=infra_id)
+    assert (stored.name, stored.max_cpu) == ("loser-newer", 4.0)
+
+
+@pytest.mark.django_db
+def test_persistent_integrity_error_is_raised_after_one_retry(repo, make_user, monkeypatch):
+    from django.db import IntegrityError
+
+    user = make_user()
+    calls = []
+
+    def always_conflict(payload):
+        calls.append(payload)
+        raise IntegrityError("boom")
+
+    monkeypatch.setattr(repo, "_upsert_once", always_conflict)
+
+    with pytest.raises(IntegrityError):
+        repo.upsert_infrastructure(_base_payload(user.id, uuid.uuid4()))
+    assert len(calls) == 2

@@ -1,7 +1,11 @@
 import logging
 
 from api.serializers.database import DatabaseSerializer
-from api.services.database_service import DatabaseService, PolicyRefreshRequiredError
+from api.services.database_service import (
+    DatabaseService,
+    InfrastructureExitedError,
+    PolicyRefreshRequiredError,
+)
 from django.conf import settings
 from django.http import HttpRequest
 from django.views.decorators.csrf import csrf_exempt
@@ -53,6 +57,8 @@ def _error_response(e: Exception):
             {'error': str(e), 'code': 'policy_refresh_required', 'denied_actions': e.denied_actions},
             status=422,
         )
+    if isinstance(e, InfrastructureExitedError):
+        return Response({'error': str(e), 'code': 'infrastructure_exited'}, status=status.HTTP_409_CONFLICT)
     if isinstance(e, LookupError):
         return Response({'error': str(e)}, status=status.HTTP_404_NOT_FOUND)
     if isinstance(e, PermissionError):
@@ -79,7 +85,7 @@ def _error_response(e: Exception):
     ),
     parameters=[OpenApiParameter("infra_id", OpenApiTypes.STR, OpenApiParameter.PATH)],
     request=DatabaseCreateSerializer,
-    responses={202: DatabaseResponseSerializer, 400: DatabaseErrorSerializer, 422: DatabaseErrorSerializer},
+    responses={202: DatabaseResponseSerializer, 400: DatabaseErrorSerializer, 409: DatabaseErrorSerializer, 422: DatabaseErrorSerializer},
     methods=["POST"],
 )
 @csrf_exempt

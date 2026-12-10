@@ -46,7 +46,21 @@ class InfrastructureRepository:
     def upsert_infrastructure(self, infra_data: dict):
         """
         Idempotent upsert for Infrastructure rows received from RabbitMQ events.
+
+        Two consumers handling the same infra id can both see no row and both insert; the
+        loser's IntegrityError is retried once so it re-reads the winner's row and applies
+        its own state as an update instead of dropping the event.
         """
+        try:
+            return self._upsert_once(infra_data)
+        except IntegrityError:
+            logger.warning(
+                "upsert_infrastructure: concurrent write conflict, retrying once",
+                extra={"infra_id": str(infra_data.get("id"))},
+            )
+            return self._upsert_once(infra_data)
+
+    def _upsert_once(self, infra_data: dict):
         infra_id = infra_data.get("id")
         if not infra_id:
             raise ValueError("Infrastructure ID is required for upsert")

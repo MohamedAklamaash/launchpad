@@ -51,10 +51,13 @@ ensure launchpad_payment "$RABBITMQ_PAYMENT_PASSWORD" \
     "^(payment-service\..*|$SHARED)\$" "^(payment-service\..*|$SHARED)\$" "^(payment-service\..*|$SHARED)\$"
 
 # infrastructure-service declares and publishes to the dns_writer's queues but never reads them.
+# It also declares and binds application-service's exited-events queue so a publish before that
+# consumer first runs is not dropped; that needs configure and write on this one queue, not read.
+APP_EXITED_Q='application-service\.infra-exited-events'
 INFRA_OWN='infrastructure-service\.(auth-events|org-events|application-events)(\.dlq)?'
 ensure launchpad_infrastructure "$RABBITMQ_INFRASTRUCTURE_PASSWORD" \
-    "^($INFRA_OWN|$DNS_Q|$SHARED|$APP_EX|platform_dns\.events)\$" \
-    "^($INFRA_OWN|$DNS_Q|$SHARED|$APP_EX|platform_dns\.events)\$" \
+    "^($INFRA_OWN|$DNS_Q|$APP_EXITED_Q|$SHARED|$APP_EX|platform_dns\.events)\$" \
+    "^($INFRA_OWN|$DNS_Q|$APP_EXITED_Q|$SHARED|$APP_EX|platform_dns\.events)\$" \
     "^($INFRA_OWN|$SHARED|$APP_EX|platform_dns\.events)\$"
 
 # The writer declares its own queue and DLQ at startup (declare_dlq), so it needs configure and

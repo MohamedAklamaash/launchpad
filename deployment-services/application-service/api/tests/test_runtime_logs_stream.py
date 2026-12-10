@@ -166,8 +166,9 @@ def make_stack(make_user):
     return _make
 
 
-def _open(factory, user, app_id, last_event_id=None, **query):
-    request = factory.get(f"/api/v1/applications/{app_id}/logs/stream/", query)
+def _open(factory, user, app_id, last_event_id=None, accept=None, **query):
+    extra = {"HTTP_ACCEPT": accept} if accept else {}
+    request = factory.get(f"/api/v1/applications/{app_id}/logs/stream/", query, **extra)
     if last_event_id:
         request.META["HTTP_LAST_EVENT_ID"] = last_event_id
     force_authenticate(request, user=user)
@@ -243,6 +244,27 @@ def test_owner_opens_stream_with_sse_headers(factory, make_stack):
     assert resp["X-Accel-Buffering"] == "no"
     assert "X-Request-Id" in resp
     resp.close()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("accept", ["text/event-stream", "*/*", "application/json"])
+def test_stream_opens_for_any_accept_header(factory, make_stack, accept):
+    stack = make_stack()
+    resp = _open(factory, stack.owner, str(stack.app.id), accept=accept)
+
+    assert resp.status_code == 200
+    assert resp["Content-Type"] == "text/event-stream"
+    resp.close()
+
+
+@pytest.mark.django_db
+def test_error_with_event_stream_accept_is_a_json_body_not_406(factory, make_stack, make_user):
+    stack = make_stack()
+    resp = _open(factory, make_user(), str(stack.app.id), accept="text/event-stream")
+    resp.render()
+
+    assert resp.status_code == 404
+    assert json.loads(resp.content) == {"error": "Application not found"}
 
 
 @pytest.mark.django_db

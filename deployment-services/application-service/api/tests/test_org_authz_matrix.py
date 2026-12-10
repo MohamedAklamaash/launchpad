@@ -100,7 +100,7 @@ def test_infrastructure_validation_is_a_view_level_read(factory, org, role):
 def test_deploy_and_retry_matrix(factory, org, role):
     from api.views.application import ApplicationDeployView, ApplicationRetryDeployView
 
-    _, app = make_stack(organization=org)
+    _, app = make_stack(organization=org, status="FAILED")
     for view_class in (ApplicationDeployView, ApplicationRetryDeployView):
         resp = call_class_view(factory, view_class, _as(org, role), "post", pk=app.id)
         assert resp.status_code == (202 if _allowed(role, Capability.DEPLOY) else 403)
