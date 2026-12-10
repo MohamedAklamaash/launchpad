@@ -302,6 +302,18 @@ globally unique, because `provider_of_compute` depends on that:
 neutral AWS modules for its network, identity and registry roles; ECS/EKS keep the pinned AWS
 generator. The real path for any layout compute type is gated by `REAL_PROVISIONING_PROVIDERS`.
 
+**Agreed additions (lp-mc-refresh, on #280):**
+1. **Gate:** `VM_ENABLED`, default off, shaped like `EKS_ENABLED`. The adapter's `compute_enabled` is true
+   when the flag is on, or in dev/demo mode. Create refuses a disabled compute. The real Terraform path
+   is gated separately by `REAL_PROVISIONING_PROVIDERS`.
+2. **Runtime selection:** application-service `api/runtimes/registry.py` selects by compute kind first,
+   then by provider. `vm` maps to one runtime for every provider:
+   - in demo, `VmDemoRuntime` (lp-mc-refresh), which simulates docker pull/run and the Caddy route;
+   - later, for real, `VmRuntime(channel)` (lp-mc-infra), which runs docker over SSM / IAP / Run Command.
+3. **App URL:** `http://<alb_dns>/<app-slug>`, path-routed by Caddy, until TLS lands. That matches the
+   per-app files under `/etc/launchpad/routes/`.
+4. **Demo logs, metrics and cost** use the existing mock paths. Nothing in them is provider-specific.
+
 **Not in this step:** deploying apps onto the VM (runtime adapter: docker over SSM / IAP / Run
 Command), and nuke parity.
 
