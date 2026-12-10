@@ -1,5 +1,8 @@
 import type { AwsRegion, PlatformCapabilities } from '@/lib/api/infrastructures';
+import { adapterFor, COMPUTE_REGISTRY, DEFAULT_PROVIDER, isCloudProvider } from '@/lib/providers';
 import type { CloudProvider, ComputeKind, ComputeType } from '@/types/infrastructure';
+
+export { adapterFor, isCloudProvider };
 
 export type ProviderStatus = 'ga' | 'preview';
 
@@ -24,85 +27,15 @@ export interface ProviderCapability {
   compute: ProviderCompute[];
   databases: ProviderDatabase[];
   onboarding: { script: string; shell: string };
-}
-
-type ProviderMeta = {
-  label: string;
-  accountNoun: string;
-  idLabel: string;
-  idHint: string;
-  idPlaceholder: string;
-  idError: string;
-  idPattern: RegExp;
-  cloudShell: string;
-  credentialsHint: string;
-  script: string;
-};
-
-export const PROVIDER_META: Record<CloudProvider, ProviderMeta> = {
-  aws: {
-    label: 'AWS',
-    accountNoun: 'AWS account',
-    idLabel: 'AWS account ID',
-    idHint: '12 digits',
-    idPlaceholder: '123456789012',
-    idError: 'Enter the 12-digit account ID, numbers only.',
-    idPattern: /^\d{12}$/,
-    cloudShell: 'AWS CloudShell',
-    credentialsHint: 'a shell with AWS credentials for account',
-    script: 'create_aws_role.sh',
-  },
-  gcp: {
-    label: 'Google Cloud',
-    accountNoun: 'GCP project',
-    idLabel: 'Project ID',
-    idHint: '6 to 30 characters',
-    idPlaceholder: 'my-project-123',
-    idError: 'Use the project ID: 6 to 30 lowercase letters, digits or hyphens, starting with a letter.',
-    idPattern: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/,
-    cloudShell: 'Google Cloud Shell',
-    credentialsHint: 'Google Cloud Shell, signed in to project',
-    script: 'create_gcp_service_account.sh',
-  },
-  azure: {
-    label: 'Azure',
-    accountNoun: 'Azure subscription',
-    idLabel: 'Subscription ID',
-    idHint: 'a GUID',
-    idPlaceholder: '00000000-0000-0000-0000-000000000000',
-    idError: 'Enter the subscription ID, a GUID like 00000000-0000-0000-0000-000000000000.',
-    idPattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-    cloudShell: 'Azure Cloud Shell',
-    credentialsHint: 'Azure Cloud Shell, signed in to subscription',
-    script: 'create_azure_service_principal.sh',
-  },
-};
-
-export const COMPUTE_META: Record<ComputeType, { label: string; kind: ComputeKind; blurb: string }> = {
-  ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS' },
-  eks: { label: 'EKS', kind: 'kubernetes', blurb: 'EKS Auto Mode cluster' },
-  cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run' },
-  gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster' },
-  container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps' },
-  aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster' },
-};
-
-const AWS_DATABASES: ProviderDatabase[] = [
-  { engine: 'postgres', label: 'PostgreSQL' },
-  { engine: 'mysql', label: 'MySQL' },
-  { engine: 'redis', label: 'Redis' },
-  { engine: 'docdb', label: 'MongoDB (DocumentDB)' },
-];
-
-const PROVIDERS: CloudProvider[] = ['aws', 'gcp', 'azure'];
-
-export function isCloudProvider(value: unknown): value is CloudProvider {
-  return typeof value === 'string' && (PROVIDERS as string[]).includes(value);
+  regionsFromLegacyEndpoint?: boolean;
 }
 
 export function providerOf(infra: { cloud_provider?: string | null }): CloudProvider {
-  const p = (infra.cloud_provider ?? '').toLowerCase();
-  return isCloudProvider(p) ? p : 'aws';
+  return adapterFor(infra.cloud_provider).id;
+}
+
+export function isPreview(infra: { cloud_provider?: string | null; provider_status?: ProviderStatus | null }): boolean {
+  return infra.provider_status ? infra.provider_status === 'preview' : adapterFor(infra.cloud_provider).previewByDefault;
 }
 
 export function regionOf(infra: { region?: string | null; metadata?: { aws_region?: string } | null }): string | undefined {
@@ -110,7 +43,11 @@ export function regionOf(infra: { region?: string | null; metadata?: { aws_regio
 }
 
 export function computeLabel(computeType: string): string {
-  return COMPUTE_META[computeType as ComputeType]?.label ?? computeType;
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.label ?? computeType;
+}
+
+export function computeBlurb(computeType: string): string {
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.blurb ?? '';
 }
 
 type RawRegion = string | { value?: string; id?: string; label?: string };
@@ -133,26 +70,27 @@ function normalizeRegion(r: RawRegion): AwsRegion | null {
 
 function normalizeProvider(raw: RawProvider): ProviderCapability | null {
   if (!isCloudProvider(raw.id)) return null;
-  const id = raw.id;
+  const adapter = adapterFor(raw.id);
   const compute = (raw.compute ?? [])
-    .filter((c) => typeof c.id === 'string' && c.id in COMPUTE_META)
+    .filter((c) => typeof c.id === 'string' && c.id in COMPUTE_REGISTRY)
     .map((c) => {
-      const cid = c.id as ComputeType;
-      const kind: ComputeKind = c.kind === 'kubernetes' || c.kind === 'containers' ? c.kind : COMPUTE_META[cid].kind;
-      return { id: cid, label: c.label || COMPUTE_META[cid].label, kind, enabled: c.enabled !== false };
+      const d = COMPUTE_REGISTRY[c.id as ComputeType]!;
+      const kind: ComputeKind = c.kind === 'kubernetes' || c.kind === 'containers' ? c.kind : d.kind;
+      return { id: c.id as ComputeType, label: c.label || d.label, kind, enabled: c.enabled !== false };
     });
+  const databases = (raw.databases ?? [])
+    .filter((d): d is { engine: string; label?: string } => typeof d.engine === 'string')
+    .map((d) => ({ engine: d.engine, label: d.label || d.engine }));
   return {
-    id,
-    label: raw.label || PROVIDER_META[id].label,
-    status: raw.status === 'preview' ? 'preview' : 'ga',
+    id: adapter.id,
+    label: raw.label || adapter.label,
+    status: raw.status === 'preview' || raw.status === 'ga' ? raw.status : adapter.previewByDefault ? 'preview' : 'ga',
     available: raw.available !== false,
     regions: (raw.regions ?? []).map(normalizeRegion).filter((r): r is AwsRegion => r !== null),
     compute,
-    databases: (raw.databases ?? [])
-      .filter((d): d is { engine: string; label?: string } => typeof d.engine === 'string')
-      .map((d) => ({ engine: d.engine, label: d.label || d.engine })),
+    databases: databases.length > 0 ? databases : adapter.defaultDatabases,
     onboarding: {
-      script: raw.onboarding?.script || PROVIDER_META[id].script,
+      script: raw.onboarding?.script || adapter.onboarding.script,
       shell: raw.onboarding?.shell || 'bash',
     },
   };
@@ -165,21 +103,10 @@ export function normalizeCapabilities(raw: PlatformCapabilities | null | undefin
       .filter((p): p is ProviderCapability => p !== null);
   }
   const legacy = raw?.compute_types ?? [{ value: 'ecs_fargate' as const, label: 'ECS Fargate', enabled: true }];
-  return [
-    {
-      id: 'aws',
-      label: 'AWS',
-      status: 'ga',
-      available: true,
-      regions: [],
-      compute: legacy.map((c) => ({
-        id: c.value,
-        label: COMPUTE_META[c.value].label,
-        kind: COMPUTE_META[c.value].kind,
-        enabled: c.enabled,
-      })),
-      databases: AWS_DATABASES,
-      onboarding: { script: PROVIDER_META.aws.script, shell: 'bash' },
-    },
-  ];
+  const fallback = normalizeProvider({
+    id: DEFAULT_PROVIDER,
+    status: 'ga',
+    compute: legacy.map((c) => ({ id: c.value, enabled: c.enabled })),
+  });
+  return fallback ? [{ ...fallback, regionsFromLegacyEndpoint: true }] : [];
 }

@@ -1,0 +1,54 @@
+import { cloudShellScriptEnv } from './script-env';
+import type { ProviderAdapter } from './types';
+
+const ID_VAR = 'LAUNCHPAD_GCP_PROJECT_ID';
+
+export const gcp: ProviderAdapter = {
+  id: 'gcp',
+  label: 'Google Cloud',
+  blurb: 'A scoped service account in your project. Cloud Run or GKE Autopilot.',
+  accountNoun: 'GCP project',
+  idLabel: 'Project ID',
+  idHint: '6 to 30 characters',
+  idPlaceholder: 'my-project-123',
+  idError: 'Use the project ID: 6 to 30 lowercase letters, digits or hyphens, starting with a letter.',
+  idPattern: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/,
+  idMaxLength: 30,
+  idInputMode: 'text',
+  cloudShell: 'Google Cloud Shell',
+  credentialsHint: 'Google Cloud Shell, signed in to project',
+  defaultRegion: 'us-central1',
+  previewByDefault: true,
+  supportsCloudFormation: false,
+  connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
+  mark: { fill: '#1a73e8', ink: '#ffffff', text: 'GCP', size: 8.5 },
+  compute: {
+    cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run' },
+    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster' },
+  },
+  defaultDatabases: [
+    { engine: 'postgres', label: 'Cloud SQL for PostgreSQL' },
+    { engine: 'mysql', label: 'Cloud SQL for MySQL' },
+    { engine: 'redis', label: 'Memorystore for Redis' },
+  ],
+  createExtras: () => ({}),
+  onboarding: {
+    script: 'create_gcp_service_account.sh',
+    meta: {
+      bootstrap: {
+        label: 'Bootstrap script',
+        description:
+          'Creates a Launchpad service account in your GCP project, grants it the roles Launchpad needs there, and notifies Launchpad when ready.',
+      },
+      refresh: {
+        label: 'Refresh roles script',
+        description:
+          'Re-applies the latest role grants to the Launchpad service account in your GCP project. Re-run this if deployments fail with a permission error.',
+      },
+    },
+    bootstrapEnv: (infra, token, cb) =>
+      cloudShellScriptEnv('gcp', ID_VAR, infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb),
+    refreshEnv: (infra, apiKey, cb) =>
+      cloudShellScriptEnv('gcp', ID_VAR, infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb),
+  },
+};

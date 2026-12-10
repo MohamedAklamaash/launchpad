@@ -1,0 +1,54 @@
+import { cloudShellScriptEnv } from './script-env';
+import type { ProviderAdapter } from './types';
+
+const ID_VAR = 'LAUNCHPAD_AZURE_SUBSCRIPTION_ID';
+
+export const azure: ProviderAdapter = {
+  id: 'azure',
+  label: 'Azure',
+  blurb: 'A service principal scoped to one resource group. Container Apps or AKS.',
+  accountNoun: 'Azure subscription',
+  idLabel: 'Subscription ID',
+  idHint: 'a GUID',
+  idPlaceholder: '00000000-0000-0000-0000-000000000000',
+  idError: 'Enter the subscription ID, a GUID like 00000000-0000-0000-0000-000000000000.',
+  idPattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  idMaxLength: 36,
+  idInputMode: 'text',
+  cloudShell: 'Azure Cloud Shell',
+  credentialsHint: 'Azure Cloud Shell, signed in to subscription',
+  defaultRegion: 'eastus',
+  previewByDefault: true,
+  supportsCloudFormation: false,
+  connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
+  mark: { fill: '#0067b8', ink: '#ffffff', text: 'Az', size: 10 },
+  compute: {
+    container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps' },
+    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster' },
+  },
+  defaultDatabases: [
+    { engine: 'postgres', label: 'Azure Database for PostgreSQL' },
+    { engine: 'mysql', label: 'Azure Database for MySQL' },
+    { engine: 'redis', label: 'Azure Cache for Redis' },
+  ],
+  createExtras: () => ({}),
+  onboarding: {
+    script: 'create_azure_service_principal.sh',
+    meta: {
+      bootstrap: {
+        label: 'Bootstrap script',
+        description:
+          'Creates a Launchpad service principal with a custom role scoped to one resource group in your Azure subscription, and notifies Launchpad when ready.',
+      },
+      refresh: {
+        label: 'Refresh role script',
+        description:
+          'Re-applies the latest custom role definition to the Launchpad service principal. Re-run this if deployments fail with an authorization error.',
+      },
+    },
+    bootstrapEnv: (infra, token, cb) =>
+      cloudShellScriptEnv('azure', ID_VAR, infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb),
+    refreshEnv: (infra, apiKey, cb) =>
+      cloudShellScriptEnv('azure', ID_VAR, infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb),
+  },
+};

@@ -1,13 +1,8 @@
 import { ProviderMark, PreviewChip } from '@/components/provider-mark';
 import type { ProviderCapability } from '@/lib/cloud-providers';
 import { cn } from '@/lib/utils';
+import { adapterFor } from '@/lib/providers';
 import type { CloudProvider } from '@/types/infrastructure';
-
-const BLURB: Record<CloudProvider, string> = {
-  aws: 'One IAM role in your account. ECS Fargate or EKS.',
-  gcp: 'A scoped service account in your project. Cloud Run or GKE Autopilot.',
-  azure: 'A service principal scoped to one resource group. Container Apps or AKS.',
-};
 
 export function ProviderStep({
   providers,
@@ -42,7 +37,7 @@ export function ProviderStep({
                 {p.status === 'preview' && <PreviewChip />}
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground">
-                {p.available ? BLURB[p.id] : 'Not available on this deployment'}
+                {p.available ? adapterFor(p.id).blurb : 'Not available on this deployment'}
               </span>
             </span>
           </button>

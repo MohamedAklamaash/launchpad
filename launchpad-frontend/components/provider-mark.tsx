@@ -1,15 +1,9 @@
 import type { CloudProvider } from '@/types/infrastructure';
-import { PROVIDER_META } from '@/lib/cloud-providers';
+import { adapterFor } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 
-const MARK: Record<CloudProvider, { fill: string; ink: string; text: string; size: number }> = {
-  aws: { fill: '#232f3e', ink: '#ffffff', text: 'aws', size: 9.5 },
-  gcp: { fill: '#1a73e8', ink: '#ffffff', text: 'GCP', size: 8.5 },
-  azure: { fill: '#0067b8', ink: '#ffffff', text: 'Az', size: 10 },
-};
-
 export function ProviderMark({ provider, size = 24, className }: { provider: CloudProvider; size?: number; className?: string }) {
-  const m = MARK[provider];
+  const m = adapterFor(provider).mark;
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className={cn('shrink-0', className)}>
       <rect width="24" height="24" rx="5" fill={m.fill} />
@@ -52,12 +46,8 @@ export function ProviderBadge({
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-xs text-muted-foreground', className)}>
       <ProviderMark provider={provider} size={16} />
-      <span className="font-medium text-foreground/90">{PROVIDER_META[provider].label}</span>
+      <span className="font-medium text-foreground/90">{adapterFor(provider).label}</span>
       {preview && <PreviewChip />}
     </span>
   );
-}
-
-export function isPreviewProvider(provider: CloudProvider, status?: 'ga' | 'preview'): boolean {
-  return status ? status === 'preview' : provider !== 'aws';
 }
