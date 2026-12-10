@@ -25,8 +25,8 @@ export const azure: ProviderAdapter = {
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
   mark: { fill: '#0067b8', ink: '#ffffff', text: 'Az', size: 10 },
   compute: {
-    container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate' },
-    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate' },
+    container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
+    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
   },
   databases: {
     postgres: { label: 'Azure Database for PostgreSQL', versions: ['16', '15'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },

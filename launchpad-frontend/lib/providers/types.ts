@@ -21,6 +21,7 @@ export interface ComputeDescriptor {
   provisionMinutes?: string;
   sizing: 'ladder' | 'range';
   costs: 'actual' | 'estimate';
+  databases: boolean;
 }
 
 export interface DatabaseEngineSpec {

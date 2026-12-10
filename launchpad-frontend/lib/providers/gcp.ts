@@ -25,8 +25,8 @@ export const gcp: ProviderAdapter = {
   connectedHint: 'Provisioning has started. The infrastructure page shows live progress.',
   mark: { fill: '#1a73e8', ink: '#ffffff', text: 'GCP', size: 8.5 },
   compute: {
-    cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate' },
-    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate' },
+    cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
+    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
   },
   databases: {
     postgres: { label: 'Cloud SQL for PostgreSQL', versions: ['16', '15'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },

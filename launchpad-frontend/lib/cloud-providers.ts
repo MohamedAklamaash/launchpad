@@ -16,6 +16,8 @@ export interface ProviderCompute {
 export interface ProviderDatabase {
   engine: string;
   label: string;
+  versions?: string[];
+  instanceClasses?: string[];
 }
 
 export interface ProviderCapability {
@@ -67,6 +69,10 @@ export function computeCosts(computeType: string): 'actual' | 'estimate' {
   return COMPUTE_REGISTRY[computeType as ComputeType]?.costs ?? 'actual';
 }
 
+export function computeSupportsDatabases(computeType: string): boolean {
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.databases ?? true;
+}
+
 export function computeBlurb(computeType: string): string {
   return COMPUTE_REGISTRY[computeType as ComputeType]?.blurb ?? '';
 }
@@ -79,9 +85,13 @@ type RawProvider = {
   available?: boolean;
   regions?: RawRegion[];
   compute?: { id?: string; label?: string; kind?: string; enabled?: boolean }[];
-  databases?: { engine?: string; label?: string }[];
+  databases?: { engine?: string; label?: string; versions?: unknown; instance_classes?: unknown }[];
   onboarding?: { script?: string; shell?: string };
 };
+
+function stringList(v: unknown): string[] | undefined {
+  return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string') ? (v as string[]) : undefined;
+}
 
 function normalizeRegion(r: RawRegion): AwsRegion | null {
   if (typeof r === 'string') return { value: r, label: r };
@@ -100,8 +110,13 @@ function normalizeProvider(raw: RawProvider): ProviderCapability | null {
       return { id: c.id as ComputeType, label: c.label || d.label, kind, enabled: c.enabled !== false };
     });
   const databases = (raw.databases ?? [])
-    .filter((d): d is { engine: string; label?: string } => typeof d.engine === 'string')
-    .map((d) => ({ engine: d.engine, label: d.label || d.engine }));
+    .filter((d): d is { engine: string; label?: string; versions?: unknown; instance_classes?: unknown } => typeof d.engine === 'string')
+    .map((d) => ({
+      engine: d.engine,
+      label: d.label || adapter.databases[d.engine]?.label || d.engine,
+      versions: stringList(d.versions),
+      instanceClasses: stringList(d.instance_classes),
+    }));
   return {
     id: adapter.id,
     label: raw.label || adapter.label,

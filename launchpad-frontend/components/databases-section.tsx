@@ -16,6 +16,7 @@ import { DatabaseCreate, DatabaseEngine, ManagedDatabase } from '@/types/databas
 import { PolicyRefreshDialog } from '@/components/policy-refresh-dialog';
 import { adapterFor, type DatabaseEngineSpec } from '@/lib/providers';
 import { useProviders } from '@/lib/use-providers';
+import { computeLabel, computeSupportsDatabases } from '@/lib/cloud-providers';
 
 const IN_FLIGHT: string[] = ['PENDING', 'PROVISIONING', 'DELETING'];
 
@@ -28,6 +29,7 @@ const IN_FLIGHT_HINT: Record<string, string> = {
 interface Props {
   infraId: string;
   cloudProvider: string;
+  computeType: string;
   environmentActive: boolean;
   canManage: boolean;
 }
@@ -42,19 +44,29 @@ function blankForm(engine: string, spec: DatabaseEngineSpec | undefined): Databa
   };
 }
 
-export function DatabasesSection({ infraId, cloudProvider, environmentActive, canManage }: Props) {
+export function DatabasesSection({ infraId, cloudProvider, computeType, environmentActive, canManage }: Props) {
   const adapter = adapterFor(cloudProvider);
   const { providers } = useProviders();
   const offered = providers.find((p) => p.id === adapter.id)?.databases ?? [];
-  const engineOptions = (offered.length > 0 ? offered : Object.entries(adapter.databases).map(([engine, d]) => ({ engine, label: d.label })))
-    .filter((d) => d.engine in adapter.databases);
+  const engineOptions = offered.length > 0 ? offered : Object.entries(adapter.databases).map(([engine, d]) => ({ engine, label: d.label }));
   const firstEngine = engineOptions[0]?.engine ?? Object.keys(adapter.databases)[0];
-  const specOf = (engine: string): DatabaseEngineSpec | undefined => adapter.databases[engine];
+  const specOf = (engine: string): DatabaseEngineSpec | undefined => {
+    const fallback = adapter.databases[engine];
+    const cap = offered.find((d) => d.engine === engine);
+    if (!cap && !fallback) return undefined;
+    return {
+      label: cap?.label ?? fallback?.label ?? engine,
+      versions: cap?.versions ?? fallback?.versions ?? [],
+      instanceClasses: cap?.instanceClasses ?? fallback?.instanceClasses ?? [],
+      storage: fallback?.storage ?? true,
+    };
+  };
   const [databases, setDatabases] = useState<ManagedDatabase[]>([]);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<DatabaseCreate>(() => blankForm(firstEngine, adapter.databases[firstEngine]));
+  const supported = computeSupportsDatabases(computeType);
   const [deleteTarget, setDeleteTarget] = useState<ManagedDatabase | null>(null);
   const [confirmName, setConfirmName] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -135,7 +147,7 @@ export function DatabasesSection({ infraId, cloudProvider, environmentActive, ca
         <h2 className="text-sm font-medium text-foreground">
           Databases <span className="font-normal text-muted-foreground">{databases.length}</span>
         </h2>
-        {environmentActive && canManage && (
+        {supported && environmentActive && canManage && (
           <Button size="sm" onClick={() => setCreateOpen(true)}>
             <Plus className="size-3.5" /> New database
           </Button>
@@ -147,12 +159,14 @@ export function DatabasesSection({ infraId, cloudProvider, environmentActive, ca
           icon={DatabaseIcon}
           title="No databases yet"
           description={
-            environmentActive
+            !supported
+              ? `Databases aren’t available on ${computeLabel(computeType)} infrastructures yet.`
+              : environmentActive
               ? `Launchpad can create ${engineOptions.map((o) => o.label).join(', ')} inside this ${adapter.accountNoun}.`
               : 'You can create databases once the environment is active.'
           }
           action={
-            environmentActive && canManage ? (
+            supported && environmentActive && canManage ? (
               <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="size-3.5" /> Create a database
               </Button>
