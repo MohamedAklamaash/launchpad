@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { infrastructureApi } from '@/lib/api/infrastructures';
-import { ComputeType, Infrastructure, InfrastructureCreateResponse } from '@/types/infrastructure';
+import { AwsComputeType, Infrastructure, InfrastructureCreateResponse } from '@/types/infrastructure';
 import { widestComputeType } from '@/lib/onboarding-cloudformation';
 
 export function useAccountSiblings(createdInfra: InfrastructureCreateResponse, cfnUiEnabled: boolean) {
@@ -33,7 +33,7 @@ export function useAccountSiblings(createdInfra: InfrastructureCreateResponse, c
     cfnSiblings.length > 0 ? 'cfn_sibling' : scriptSiblings.length > 0 ? 'script_sibling' : 'fresh';
   const siblingsResolved = accountSiblings !== null || siblingsError;
 
-  const recommendedComputeType: ComputeType = widestComputeType([createdInfra.compute_type, ...cfnSiblings.map((s) => s.compute_type)]);
+  const recommendedComputeType: AwsComputeType = widestComputeType([createdInfra.compute_type, ...cfnSiblings.map((s) => s.compute_type)].filter((c): c is AwsComputeType => c === "ecs_fargate" || c === "eks"));
   const mergedExternalIds = [createdInfra.id, ...cfnSiblings.map((s) => s.id)];
   const cfnStackName = cfnSiblings.find((s) => s.cfn_stack_name)?.cfn_stack_name ?? null;
 

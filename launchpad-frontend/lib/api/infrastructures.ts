@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { CfnRefreshResponse, CfnVerifyResponse, ComputeType, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, NukeStatus, ProvisioningLogs } from '@/types/infrastructure';
+import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, NukeStatus, ProvisioningLogs } from '@/types/infrastructure';
 
 export interface AwsRegion {
   value: string;
@@ -7,13 +7,14 @@ export interface AwsRegion {
 }
 
 export interface ComputeCapability {
-  value: ComputeType;
+  value: AwsComputeType;
   label: string;
   enabled: boolean;
 }
 
 export interface PlatformCapabilities {
-  compute_types: ComputeCapability[];
+  compute_types?: ComputeCapability[];
+  providers?: unknown[];
   demo_mode?: boolean;
 }
 

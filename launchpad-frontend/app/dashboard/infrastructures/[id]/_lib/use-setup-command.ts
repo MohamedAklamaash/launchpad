@@ -24,7 +24,7 @@ export function useSetupCommand(id: string) {
           reissued.onboarding_token,
           `${API_GATEWAY_URL}/api/infrastructures/onboarding/callback`,
         );
-        const script = resolveOnboardingScript('bootstrap', env);
+        const script = resolveOnboardingScript('bootstrap', env, reissued.cloud_provider);
         setSetupCommand({ invocation: script.invocation, misconfig: null, script });
       }
     } catch (error: unknown) {

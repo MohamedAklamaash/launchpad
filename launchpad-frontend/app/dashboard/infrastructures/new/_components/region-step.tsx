@@ -48,7 +48,7 @@ export function RegionStep({ dropdown, selectedRegion, selectedRegionLabel, set 
                     <button
                       type="button"
                       aria-current={selectedRegion === r.value ? 'true' : undefined}
-                      onClick={() => { set('aws_region', r.value); setDropdownOpen(false); }}
+                      onClick={() => { set('region', r.value); setDropdownOpen(false); }}
                       className={cn(
                         'flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
                         selectedRegion === r.value ? 'text-brand' : 'text-foreground',
