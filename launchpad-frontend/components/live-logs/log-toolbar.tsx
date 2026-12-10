@@ -6,6 +6,7 @@ import { Copy, Download, RefreshCw, Search } from 'lucide-react';
 import { RuntimeLogContainer } from '@/types/application';
 import { ComputeType } from '@/types/infrastructure';
 import { WINDOW_OPTIONS } from './constants';
+import { Segmented } from './segmented';
 import { computeKind } from '@/lib/cloud-providers';
 
 interface Props {
@@ -48,37 +49,21 @@ export function LogToolbar({
   onRefresh,
 }: Props) {
   return (
-    <div className="flex flex-wrap items-center gap-2 mb-3">
-      <div className="flex items-center rounded-lg border border-border p-0.5 gap-0.5">
-        {(['app', 'proxy'] as const).map((c) => (
-          <button
-            key={c}
-            type="button"
-            onClick={() => onContainerChange(c)}
-            className={`px-2.5 h-6 rounded-md text-xs font-medium transition-colors ${
-              container === c ? 'bg-surface-3 text-foreground' : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {c}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2">
+      <Segmented<RuntimeLogContainer>
+        label="Container"
+        options={[{ value: 'app', label: 'app' }, { value: 'proxy', label: 'proxy' }]}
+        value={container}
+        onChange={onContainerChange}
+      />
 
-      <div className="flex items-center rounded-lg border border-border p-0.5 gap-0.5">
-        {WINDOW_OPTIONS.map((m) => (
-          <button
-            key={m}
-            type="button"
-            disabled={live}
-            onClick={() => onMinutesChange(m)}
-            className={`px-2.5 h-6 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-              minutes === m ? 'bg-surface-3 text-foreground' : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {m}m
-          </button>
-        ))}
-      </div>
+      <Segmented<number>
+        label="Time window"
+        options={WINDOW_OPTIONS.map((m) => ({ value: m, label: `${m}m` }))}
+        value={minutes}
+        onChange={onMinutesChange}
+        disabled={live}
+      />
 
       {computeType && computeKind(computeType) === 'kubernetes' && (
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground select-none cursor-pointer">
@@ -98,17 +83,17 @@ export function LogToolbar({
           value={filter}
           onChange={(e) => onFilterChange(e.target.value)}
           placeholder="Filter…"
-          className="h-6 w-32 pl-6 text-xs font-mono"
+          className="h-7 w-36 pl-6 text-xs font-mono"
         />
       </div>
 
       <div className="ml-auto flex items-center gap-2">
         {hasEvents && (
           <>
-            <button onClick={onCopy} title="Copy visible logs" className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded">
+            <button onClick={onCopy} title="Copy visible logs" className="rounded-sm p-1 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
               <Copy className="size-3.5" />
             </button>
-            <button onClick={onDownload} title="Download visible logs" className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded">
+            <button onClick={onDownload} title="Download visible logs" className="rounded-sm p-1 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
               <Download className="size-3.5" />
             </button>
           </>

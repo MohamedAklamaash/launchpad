@@ -30,8 +30,8 @@ export function MetricChart({ title, unit, lines, range, yDomain, unavailableRea
   const showLegend = lines.length > 1;
 
   return (
-    <div className="rounded-lg border border-border bg-surface-1 p-3">
-      <p className="text-xs font-medium text-foreground mb-2">{title}</p>
+    <div className="rounded-md border border-border bg-surface-1 p-3">
+      <p className="mb-2 text-xs font-medium text-foreground">{title}</p>
       {unavailableReason ? (
         <div style={{ height: CHART_HEIGHT }} className="flex items-center justify-center px-4 text-center">
           <p className="text-xs text-muted-foreground">{unavailableReason}</p>
@@ -43,29 +43,29 @@ export function MetricChart({ title, unit, lines, range, yDomain, unavailableRea
       ) : (
         <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
           <LineChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-            <CartesianGrid stroke="var(--hairline)" vertical={false} />
+            <CartesianGrid stroke="var(--hairline-strong)" strokeDasharray="2 4" vertical={false} />
             <XAxis
               dataKey="t"
               type="number"
               scale="time"
               domain={['dataMin', 'dataMax']}
               tickFormatter={timeTick(range)}
-              tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
-              axisLine={{ stroke: 'var(--hairline)' }}
+              tick={{ fontSize: 11, fill: 'var(--muted-foreground)', fontFamily: 'var(--font-mono)' }}
+              axisLine={{ stroke: 'var(--hairline-strong)' }}
               tickLine={false}
               minTickGap={32}
             />
             <YAxis
               domain={yDomain ?? [0, 'auto']}
               allowDecimals={allowDecimals}
-              tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
+              tick={{ fontSize: 11, fill: 'var(--muted-foreground)', fontFamily: 'var(--font-mono)' }}
               axisLine={false}
               tickLine={false}
-              width={44}
+              width={40}
             />
             <Tooltip content={<ChartTooltip unit={unit} />} />
             {showLegend && (
-              <Legend wrapperStyle={{ fontSize: 11 }} iconType="plainline" iconSize={10} />
+              <Legend wrapperStyle={{ fontSize: 11, color: 'var(--muted-foreground)' }} iconType="plainline" iconSize={10} />
             )}
             {lines.map((l) => (
               <Line
@@ -74,7 +74,7 @@ export function MetricChart({ title, unit, lines, range, yDomain, unavailableRea
                 dataKey={l.key}
                 name={l.name}
                 stroke={l.color}
-                strokeWidth={2}
+                strokeWidth={1.75}
                 dot={false}
                 isAnimationActive={false}
                 connectNulls

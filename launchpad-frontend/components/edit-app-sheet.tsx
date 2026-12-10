@@ -88,7 +88,7 @@ export function EditAppSheet({ app, open, onClose, onSaved }: Props) {
     <Sheet open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent className="flex w-full flex-col overflow-y-auto sm:w-[480px] sm:max-w-[640px]">
         <SheetHeader className="shrink-0">
-          <SheetTitle className="text-base font-semibold text-foreground">Edit application</SheetTitle>
+          <SheetTitle className="text-foreground">Edit application</SheetTitle>
         </SheetHeader>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-4">
@@ -146,7 +146,7 @@ export function EditAppSheet({ app, open, onClose, onSaved }: Props) {
                 No active managed databases in this infrastructure yet.
               </p>
             ) : (
-              <div className="rounded-lg border border-border bg-surface-1 divide-y divide-border">
+              <div className="divide-y divide-border rounded-md border border-border bg-surface-1">
                 {databases.map((db) => (
                   <label key={db.id} className="flex items-center gap-3 px-4 py-2.5 cursor-pointer">
                     <input
@@ -157,7 +157,7 @@ export function EditAppSheet({ app, open, onClose, onSaved }: Props) {
                     />
                     <DatabaseIcon className="size-3.5 text-muted-foreground shrink-0" />
                     <span className="text-xs text-foreground/80 flex-1 truncate">{db.name}</span>
-                    <span className="text-xs text-muted-foreground font-mono">{db.engine}</span>
+                    <span className="data text-muted-foreground">{db.engine}</span>
                   </label>
                 ))}
               </div>
@@ -170,7 +170,7 @@ export function EditAppSheet({ app, open, onClose, onSaved }: Props) {
           <EnvEditor envs={envs} onChange={setEnvs} />
         </div>
 
-        <div className="shrink-0 p-4">
+        <div className="shrink-0 border-t border-border p-4">
           <Button onClick={handleSave} disabled={saving} size="lg" className="w-full">
             {saving ? 'Saving…' : 'Save changes'}
           </Button>

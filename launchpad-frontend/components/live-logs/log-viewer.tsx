@@ -25,15 +25,17 @@ export function LogViewer({ scrollRef, onScroll, events, filter, filterLower, at
         role="log"
         aria-label="Runtime logs"
         tabIndex={0}
-        className="bg-surface-1 border border-border rounded-lg p-3 max-h-96 overflow-y-auto font-mono text-xs leading-relaxed"
+        className="max-h-96 overflow-y-auto bg-surface-1 py-2 font-mono text-xs leading-5"
       >
         {events.length === 0 ? (
-          <p className="text-muted-foreground">No lines match &ldquo;{filter}&rdquo;.</p>
+          <p className="px-3 text-muted-foreground">No lines match &ldquo;{filter}&rdquo;.</p>
         ) : (
           events.map((event) => (
-            <div key={event.seq} className={`whitespace-pre-wrap break-all ${levelClass(event.message)}`}>
-              <span className="text-muted-foreground">{formatTimestamp(event.timestamp)}</span>{' '}
-              {highlightAll(event.message, filterLower)}
+            <div key={event.seq} className="flex gap-3 px-3 hover:bg-surface-3/60">
+              <span className="shrink-0 select-none tabular-nums text-muted-foreground">{formatTimestamp(event.timestamp)}</span>
+              <span className={`min-w-0 flex-1 whitespace-pre-wrap break-all ${levelClass(event.message)}`}>
+                {highlightAll(event.message, filterLower)}
+              </span>
             </div>
           ))
         )}
@@ -43,7 +45,7 @@ export function LogViewer({ scrollRef, onScroll, events, filter, filterLower, at
         <button
           type="button"
           onClick={onJumpToLatest}
-          className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-brand text-primary-foreground px-3 py-1.5 text-xs font-medium shadow-popover hover:opacity-90 transition-opacity"
+          className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-popover outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
         >
           <ArrowDownToLine className="size-3" />
           Jump to latest{newSinceScroll > 0 ? ` (${newSinceScroll})` : ''}

@@ -165,12 +165,15 @@ export default function ApplicationDetailPage() {
 
   if (loading) return (
     <div className="space-y-6" role="status" aria-busy="true" aria-label="Loading application">
-      <Skeleton className="h-4 w-16" />
-      <Skeleton className="h-7 w-56" />
-      <Skeleton className="h-14 w-full" />
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Skeleton className="h-36 w-full" />
-        <Skeleton className="h-36 w-full" />
+      <Skeleton className="h-4 w-48" />
+      <div className="space-y-2.5">
+        <Skeleton className="h-7 w-56" />
+        <Skeleton className="h-4 w-80 max-w-full" />
+      </div>
+      <Skeleton className="h-[3.75rem] w-full" />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-40 w-full" />
       </div>
     </div>
   );
@@ -200,38 +203,43 @@ export default function ApplicationDetailPage() {
         ]}
       />
 
-
-      <AppHeader app={app} displayStatus={displayStatus} canEdit={canEdit} onEdit={() => setEditOpen(true)} infra={infra} />
+      <AppHeader app={app} displayStatus={displayStatus} infra={infra}>
+        <ActionBar
+          app={app}
+          appId={id}
+          canDeployNow={canDeployNow}
+          canRollbackRole={canRollbackRole}
+          hasRollbackAccess={hasRollbackAccess}
+          canDeleteApp={canDeleteApp}
+          canEdit={canEdit}
+          actionLoading={actionLoading}
+          pendingAction={pendingAction}
+          onAction={action}
+          onDelete={() => setDeleteOpen(true)}
+          onEdit={() => setEditOpen(true)}
+        />
+      </AppHeader>
 
       {app.infrastructure_exited && <ExitedBanner />}
 
-      {app.host_url && <UrlRow label="Host URL" url={app.host_url} placeholder={placeholderUrls} />}
-      {app.deployment_url && <UrlRow label={`${app.host_url ? 'Path URL' : 'Live URL'}${infra ? ` · ${computeEndpoint(infra.compute_type).label}` : ''}`} url={app.deployment_url} placeholder={placeholderUrls} />}
-
       {POLLING_STATUSES.includes(app.status) && !app.is_sleeping && (
-        <StatusTimeline steps={deployTimeline(app.status) ?? []} label="Deploy progress" />
-      )}
-
-      {canSeeLogs && IN_PROGRESS_BUILD_STATUSES.includes(app.status) && (
-        <BuildLogs appId={id} />
+        <StatusTimeline steps={deployTimeline(app.status) ?? []} label="Deploy progress" className="border-brand/30 shadow-card" />
       )}
 
       {app.is_sleeping && <SleepingBanner />}
 
       {app.error_message && <ErrorBanner app={app} />}
 
-      <ActionBar
-        app={app}
-        appId={id}
-        canDeployNow={canDeployNow}
-        canRollbackRole={canRollbackRole}
-        hasRollbackAccess={hasRollbackAccess}
-        canDeleteApp={canDeleteApp}
-        actionLoading={actionLoading}
-        pendingAction={pendingAction}
-        onAction={action}
-        onDelete={() => setDeleteOpen(true)}
-      />
+      {(app.host_url || app.deployment_url) && (
+        <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+          {app.host_url && <UrlRow label="Host URL" url={app.host_url} placeholder={placeholderUrls} />}
+          {app.deployment_url && <UrlRow label={`${app.host_url ? 'Path URL' : 'Live URL'}${infra ? ` · ${computeEndpoint(infra.compute_type).label}` : ''}`} url={app.deployment_url} placeholder={placeholderUrls} />}
+        </div>
+      )}
+
+      {canSeeLogs && IN_PROGRESS_BUILD_STATUSES.includes(app.status) && (
+        <BuildLogs appId={id} />
+      )}
 
       <RepoResourcesPanels app={app} />
 

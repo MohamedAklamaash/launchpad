@@ -59,7 +59,7 @@ export function EnvEditor({ envs, onChange, hideTitle }: Props) {
     e.target.value = '';
   };
 
-  const actionCls = 'flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors ';
+  const actionCls = 'flex items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 ';
 
   return (
     <div>
@@ -88,7 +88,7 @@ export function EnvEditor({ envs, onChange, hideTitle }: Props) {
 
       <input ref={fileRef} type="file" accept=".env,.txt,text/plain" className="hidden" onChange={handleFile} />
 
-      <div className="bg-surface-1 border border-border rounded-lg overflow-hidden divide-y divide-border">
+      <div className="bg-surface-1 border border-border rounded-md overflow-hidden divide-y divide-border">
         {envs.length === 0 ? (
           <div
             onPaste={handlePaste}
@@ -107,7 +107,7 @@ export function EnvEditor({ envs, onChange, hideTitle }: Props) {
                   value={k}
                   onChange={(e) => setRow(i, e.target.value.toUpperCase(), v)}
                   onPaste={handlePaste}
-                  className="bg-transparent border-0 h-8 text-xs text-brand placeholder:text-muted-foreground focus-visible:ring-0 pl-0 font-mono"
+                  className="bg-transparent border-0 h-8 text-xs font-medium text-foreground placeholder:text-faint focus-visible:ring-0 pl-0 font-mono"
                 />
               </div>
               <div className="flex-1 px-4 py-1.5">
@@ -117,11 +117,11 @@ export function EnvEditor({ envs, onChange, hideTitle }: Props) {
                   value={v}
                   onChange={(e) => setRow(i, k, e.target.value)}
                   onPaste={handlePaste}
-                  className="bg-transparent border-0 h-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:ring-0 pl-0 font-mono"
+                  className="bg-transparent border-0 h-8 text-xs text-foreground/90 placeholder:text-faint focus-visible:ring-0 pl-0 font-mono"
                 />
               </div>
               <button type="button" aria-label={`Remove row ${i + 1}`} onClick={() => onChange(envs.filter((_, idx) => idx !== i))}
-                className="px-3 self-stretch flex items-center text-muted-foreground hover:text-destructive transition-colors shrink-0">
+                className="flex shrink-0 items-center self-stretch px-3 text-muted-foreground outline-none transition-colors hover:text-destructive focus-visible:text-destructive focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60">
                 <X className="size-3.5" />
               </button>
             </div>

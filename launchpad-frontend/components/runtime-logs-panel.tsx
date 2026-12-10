@@ -149,7 +149,7 @@ export function RuntimeLogsPanel({ appId, computeType }: Props) {
           <h2 className="text-sm font-medium text-foreground">Runtime logs</h2>
         </div>
         {hasLoaded && !isForbidden && (
-          <span className="font-mono text-xs text-muted-foreground">{events.length} lines</span>
+          <span className="data tabular text-muted-foreground">{events.length} lines</span>
         )}
       </div>
 
@@ -226,7 +226,7 @@ export function RuntimeLogsPanel({ appId, computeType }: Props) {
           </div>
 
           {error && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 mb-3">
+            <div className="rounded-md border border-destructive/30 bg-destructive-soft px-3 py-2 mb-3">
               <p className="text-xs text-muted-foreground">{error.message}</p>
             </div>
           )}
@@ -237,10 +237,11 @@ export function RuntimeLogsPanel({ appId, computeType }: Props) {
 
           {events.length > 0 && (
             <>
-              <div className="bg-surface-1 border border-border rounded-lg p-3 max-h-96 overflow-y-auto font-mono text-xs leading-relaxed">
+              <div tabIndex={0} role="region" aria-label="Log output" className="max-h-96 overflow-y-auto rounded-md border border-border bg-surface-1 py-2 font-mono text-xs leading-5">
                 {events.map((event, idx) => (
-                  <div key={`${idx}-${event.timestamp}`} className="whitespace-pre-wrap break-all text-foreground/90">
-                    <span className="text-muted-foreground">{event.timestamp}</span>{' '}{event.message}
+                  <div key={`${idx}-${event.timestamp}`} className="flex gap-3 px-3 hover:bg-surface-3/60">
+                    <span className="shrink-0 select-none tabular-nums text-muted-foreground">{event.timestamp}</span>
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-all text-foreground/90">{event.message}</span>
                   </div>
                 ))}
               </div>
