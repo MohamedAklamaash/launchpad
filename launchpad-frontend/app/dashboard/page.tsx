@@ -14,6 +14,7 @@ import { useAuthStore } from '@/lib/store/auth';
 import { useOrgRole } from '@/lib/use-org-role';
 import { useProviders } from '@/lib/use-providers';
 import { AddInfraCard, InfraCard, InfraCardSkeleton } from './_components/infra-card';
+import { AttentionList, attentionItems } from './_components/attention-list';
 import { RecentDeployments } from './_components/recent-deployments';
 import { QuickActions, buildQuickActions } from './_components/quick-actions';
 import { useOverviewData } from './_lib/use-overview-data';
@@ -27,13 +28,13 @@ function isNewAccount(createdAt: string | undefined, now: number): boolean {
 
 function Stat({ label, value, unit, extra }: { label: string; value: number | null; unit?: string; extra?: React.ReactNode }) {
   return (
-    <div className="bg-card px-4 py-3">
+    <div className="bg-card px-4 py-3.5">
       <p className="text-xs text-muted-foreground">{label}</p>
       {value === null ? (
         <Skeleton className="mt-1.5 h-6 w-10" />
       ) : (
         <div className="mt-1 flex items-center justify-between gap-2">
-          <p className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
+          <p className="font-display text-2xl font-semibold tabular-nums tracking-tight text-foreground">
             {value}
             {unit && <span className="ml-1 text-xs font-normal text-muted-foreground">{unit}</span>}
           </p>
@@ -73,6 +74,7 @@ export default function DashboardPage() {
   const appsByInfra = apps ? Map.groupBy(apps, (a) => a.infrastructure_id) : null;
   const cloudsInUse = [...new Set(infrastructures.map(providerOf))];
   const firstName = user?.user_name?.split(' ')[0];
+  const attention = state === 'ready' ? attentionItems(infrastructures, apps) : [];
   const cloudList = providers.filter((p) => p.available).map((p) => p.label).join(', ');
 
   const quickActions = buildQuickActions({
@@ -162,6 +164,8 @@ export default function DashboardPage() {
             <Stat label="Running apps" value={liveApps} unit={apps ? `of ${apps.length}` : undefined} />
             <Stat label="Compute limit" value={totalCpu} unit="vCPU" />
           </div>
+
+          {attention.length > 0 && <AttentionList items={attention} />}
 
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <section aria-labelledby="infra-title" className="min-w-0">

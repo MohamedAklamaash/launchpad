@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-type Tone = 'success' | 'brand' | 'warning' | 'destructive' | 'muted';
+export type Tone = 'success' | 'brand' | 'warning' | 'destructive' | 'muted';
 
 const TONE: Record<string, { tone: Tone; pulse?: boolean; label: string }> = {
   ACTIVE: { tone: 'success', label: 'Active' },
@@ -20,7 +20,7 @@ const TONE: Record<string, { tone: Tone; pulse?: boolean; label: string }> = {
   DELETED: { tone: 'muted', label: 'Deleted' },
 };
 
-const DOT: Record<Tone, string> = {
+export const TONE_DOT: Record<Tone, string> = {
   success: 'bg-success',
   brand: 'bg-brand',
   warning: 'bg-warning',
@@ -36,12 +36,16 @@ const TEXT: Record<Tone, string> = {
   muted: 'text-muted-foreground',
 };
 
+export function statusTone(status?: string | null): Tone {
+  return (status && TONE[status]?.tone) || 'muted';
+}
+
 export function StatusBadge({ status, className }: { status?: string | null; className?: string }) {
   if (!status) return null;
   const s = TONE[status] ?? { tone: 'muted' as Tone, label: status };
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-xs font-medium', TEXT[s.tone], className)}>
-      <span className={cn('size-1.5 rounded-full', DOT[s.tone], s.pulse && 'animate-pulse')} />
+      <span className={cn('size-1.5 rounded-full', TONE_DOT[s.tone], s.pulse && 'animate-pulse')} />
       {s.label}
     </span>
   );
