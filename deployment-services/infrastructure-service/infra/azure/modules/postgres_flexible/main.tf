@@ -37,7 +37,7 @@ resource "azurerm_postgresql_flexible_server" "this" {
   administrator_password        = random_password.admin.result
   backup_retention_days         = 7
   tags                          = var.labels
-  storage_mb = local.storage_mb
+  storage_mb                    = local.storage_mb
   public_network_access_enabled = false
 
   depends_on = [azurerm_private_dns_zone_virtual_network_link.this]
