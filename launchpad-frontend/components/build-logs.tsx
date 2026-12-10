@@ -1,65 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, Hammer, Lock } from 'lucide-react';
+import { Hammer, Lock } from 'lucide-react';
 import { applicationApi } from '@/lib/api/applications';
 import { connectSSE, SSEConnection } from '@/lib/sse';
 import { BuildLogEvent } from '@/types/application';
-
-const LIVE_POLL_MS = 4_000;
-const MAX_BACKOFF_MS = 60_000;
-const BUFFER_CAP = 4000;
-const SCROLL_BOTTOM_THRESHOLD = 48;
-
-interface SeqEvent extends BuildLogEvent {
-  seq: number;
-  key: string;
-}
-
-interface LogError {
-  status: number | null;
-  message: string;
-}
-
-function describeError(e: unknown): LogError {
-  const err = e as { response?: { status?: number; data?: { error?: string; code?: string }; headers?: Record<string, string> } };
-  const resp = err.response;
-  const status = resp?.status ?? null;
-  const code = resp?.data?.code;
-
-  switch (status) {
-    case 403:
-      return { status, message: 'Only the infrastructure owner can view build logs.' };
-    case 404:
-      return { status, message: 'No build logs available.' };
-    case 409:
-      return {
-        status,
-        message: code === 'legacy_build'
-          ? 'This deployment used the pre-platform build path, no build logs are available.'
-          : (resp?.data?.error || 'Build logs are not available for this deployment.'),
-      };
-    case 429: {
-      const retryAfter = resp?.headers?.['retry-after'];
-      const seconds = retryAfter ? parseInt(retryAfter, 10) : NaN;
-      return {
-        status,
-        message: Number.isFinite(seconds) ? `Too many requests. Retrying in ${seconds}s.` : 'Too many requests. Retrying shortly.',
-      };
-    }
-    case 502:
-    case 503:
-      return { status, message: 'Build log service is temporarily unavailable. Try again shortly.' };
-    default:
-      return { status, message: resp?.data?.error || 'Failed to load build logs.' };
-  }
-}
-
-function formatTimestamp(ts: string): string {
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return ts;
-  return d.toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
+import { BUFFER_CAP, LIVE_POLL_MS, MAX_BACKOFF_MS, SCROLL_BOTTOM_THRESHOLD } from '@/components/build-log-parts/constants';
+import { describeError } from '@/components/build-log-parts/describe-error';
+import { BuildLogViewer } from '@/components/build-log-parts/build-log-viewer';
+import { LogError, SeqEvent } from '@/components/build-log-parts/types';
 
 interface Props {
   appId: string;
@@ -278,32 +227,14 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
           )}
 
           {events.length > 0 && (
-            <div className="relative">
-              <div
-                ref={scrollRef}
-                onScroll={handleScroll}
-                className="bg-surface-1 border border-border rounded-lg p-3 max-h-96 overflow-y-auto font-mono text-xs leading-relaxed"
-              >
-                {events.map((event) => (
-                  <div key={event.seq} className="whitespace-pre-wrap break-all text-foreground/90">
-                    <span className="text-muted-foreground">{formatTimestamp(event.timestamp)}</span>{' '}
-                    <span className="text-muted-foreground text-xs">[{event.container}]</span>{' '}
-                    {event.message}
-                  </div>
-                ))}
-              </div>
-
-              {!atBottom && (
-                <button
-                  type="button"
-                  onClick={jumpToLatest}
-                  className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-brand text-primary-foreground px-3 py-1.5 text-xs font-medium shadow-popover hover:opacity-90 transition-opacity"
-                >
-                  <ArrowDownToLine className="size-3" />
-                  Jump to latest{newSinceScroll > 0 ? ` (${newSinceScroll})` : ''}
-                </button>
-              )}
-            </div>
+            <BuildLogViewer
+              scrollRef={scrollRef}
+              onScroll={handleScroll}
+              events={events}
+              atBottom={atBottom}
+              newSinceScroll={newSinceScroll}
+              onJumpToLatest={jumpToLatest}
+            />
           )}
         </>
       )}

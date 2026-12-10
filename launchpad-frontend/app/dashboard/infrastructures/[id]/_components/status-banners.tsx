@@ -1,0 +1,88 @@
+import { Button } from '@/components/ui/button';
+import { Terminal, CloudCog } from 'lucide-react';
+import { Infrastructure } from '@/types/infrastructure';
+import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
+import { Banner, Dot } from './banner';
+
+type StatusBannersProps = {
+  infra: Infrastructure;
+  isOwner: boolean;
+  provisioningError: string | null;
+  reissuingToken: boolean;
+  onShowSetupCommand: () => void;
+  verifyingCfn: boolean;
+  onCfnVerify: () => void;
+};
+
+export function StatusBanners({ infra, isOwner, provisioningError, reissuingToken, onShowSetupCommand, verifyingCfn, onCfnVerify }: StatusBannersProps) {
+  return (
+    <>
+      {infra.is_mock && (
+        <Banner>
+          This is a mock infrastructure for development. No real AWS resources exist, and the load balancer link goes nowhere.
+        </Banner>
+      )}
+
+      {infra.status === 'PENDING' && !infra.is_cloud_authenticated && (
+        <Banner>
+          <div className="flex items-start gap-3">
+            <Dot tone="brand" pulse />
+            <div className="space-y-2.5">
+              <p>
+                Waiting for the setup script to run in AWS account <span className="font-mono">{infra.code}</span>.
+                Provisioning starts on its own once it finishes.
+              </p>
+              {isOwner && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={onShowSetupCommand} disabled={reissuingToken}>
+                    <Terminal className="size-3.5" /> {reissuingToken ? 'Preparing…' : 'Show setup command'}
+                  </Button>
+                  {isCfnOnboardingEnabled() && !infra.is_mock && (
+                    <Button variant="outline" size="sm" onClick={onCfnVerify} disabled={verifyingCfn}>
+                      <CloudCog className="size-3.5" /> {verifyingCfn ? 'Verifying…' : 'Verify connection'}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </Banner>
+      )}
+      {infra.status === 'PENDING' && infra.is_cloud_authenticated && (
+        <Banner>
+          <div className="flex items-start gap-3">
+            <Dot tone="brand" pulse />
+            <p>Provisioning is queued and will start shortly.</p>
+          </div>
+        </Banner>
+      )}
+      {infra.status === 'PROVISIONING' && (
+        <Banner>
+          <div className="flex items-start gap-3">
+            <Dot tone="brand" pulse />
+            <p>
+              Terraform is building your AWS infrastructure.
+              {!infra.is_mock && ' This usually takes 8 to 15 minutes. The provisioning logs below show live progress.'}
+            </p>
+          </div>
+        </Banner>
+      )}
+      {infra.status === 'ERROR' && (
+        <Banner tone="error">
+          <p>Provisioning failed. Use <span className="font-medium">Reprovision</span> to retry.</p>
+          {provisioningError && (
+            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{provisioningError}</pre>
+          )}
+        </Banner>
+      )}
+      {infra.status === 'DESTROYING' && (
+        <Banner tone="warning">
+          <div className="flex items-start gap-3">
+            <Dot tone="warning" pulse />
+            <p>Terraform is destroying the AWS resources for this infrastructure.</p>
+          </div>
+        </Banner>
+      )}
+    </>
+  );
+}
