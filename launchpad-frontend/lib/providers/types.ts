@@ -38,6 +38,12 @@ export interface ProviderFeatures {
   policyRefresh: boolean;
 }
 
+export interface ProviderExportCopy {
+  evidence: string;
+  exit: string;
+  exitContents: string;
+}
+
 export interface ProviderPolicyCopy {
   noun: string;
   resource: string;
@@ -73,6 +79,7 @@ export interface ProviderAdapter {
   defaultRegion: string;
   previewByDefault: boolean;
   features: ProviderFeatures;
+  exports: ProviderExportCopy;
   policy: ProviderPolicyCopy;
   identityFields: { key: keyof ProviderIdentity; label: string }[];
   disconnect: ProviderDisconnect;

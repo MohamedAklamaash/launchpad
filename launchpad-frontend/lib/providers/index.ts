@@ -4,7 +4,7 @@ import { azure } from './azure';
 import { gcp } from './gcp';
 import type { ComputeDescriptor, ProviderAdapter } from './types';
 
-export type { ComputeDescriptor, ConnectionSource, ProviderDisconnect, DatabaseEngineSpec, OnboardingVariant, ProviderAdapter, ProviderFeatures, ProviderPolicyCopy, ScriptEnvSource } from './types';
+export type { ComputeDescriptor, ConnectionSource, ProviderDisconnect, DatabaseEngineSpec, OnboardingVariant, ProviderAdapter, ProviderExportCopy, ProviderFeatures, ProviderPolicyCopy, ScriptEnvSource } from './types';
 
 export const PROVIDER_ADAPTERS: readonly ProviderAdapter[] = [aws, gcp, azure];
 

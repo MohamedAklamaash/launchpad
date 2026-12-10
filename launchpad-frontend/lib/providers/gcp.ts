@@ -19,7 +19,13 @@ export const gcp: ProviderAdapter = {
   credentialsHint: 'Google Cloud Shell, signed in to project',
   defaultRegion: 'us-central1',
   previewByDefault: true,
-  features: { cloudFormation: false, evidencePack: false, exitExport: false, policyRefresh: true },
+  features: { cloudFormation: false, evidencePack: true, exitExport: true, policyRefresh: true },
+  exports: {
+    evidence: 'What Launchpad’s service account is granted in your project and what it cannot do. Live drift is not checked yet.',
+    exit: 'A read-only handover archive: what Launchpad created, how to delete its service accounts, and Terraform.',
+    exitContents:
+      'what Launchpad created in your project, the commands that delete its service accounts, a Terraform bundle, redacted Cloud Run specs or Kubernetes manifests, and a list of GitHub webhooks to remove',
+  },
   policy: {
     noun: 'role grants',
     resource: 'the role grants on launchpad-deployer',

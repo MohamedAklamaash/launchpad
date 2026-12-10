@@ -36,6 +36,7 @@ import { SettingsSheet } from './_components/settings-sheet';
 import { isCfnManaged } from './_components/settings-permissions-group';
 import { DeleteInfraDialog } from './_components/delete-infra-dialog';
 import { SetupCommandDialog } from './_components/setup-command-dialog';
+import { adapterFor } from '@/lib/providers';
 import { ExitExportDialog } from './_components/exit-export-dialog';
 import { CompleteExitDialog } from './_components/complete-exit-dialog';
 import { InviteUserDialog } from './_components/invite-user-dialog';
@@ -184,6 +185,7 @@ export default function InfrastructureDetailPage() {
         open={exports.exitExportOpen}
         onOpenChange={exports.setExitExportOpen}
         infraName={infra.name}
+        contents={adapterFor(infra.cloud_provider).exports.exitContents}
         downloading={exports.downloadingExitExport}
         onDownload={exports.handleDownloadExitExport}
       />
