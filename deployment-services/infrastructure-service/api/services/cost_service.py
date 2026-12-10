@@ -18,7 +18,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from shared.aws.cost_tags import TAG_APP_KEY, TAG_INFRA_KEY
 from shared.enums.orchestrator import ComputeType
-from shared.mode import is_dev_mode
+from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE, is_dev_mode, is_production_deploy
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +72,8 @@ def _cached_report(infra, window_start: date, window_end: date, today: date):
 
 def get_infrastructure_costs(infra, window_start: date, window_end: date) -> dict:
     validate_window(window_start, window_end)
+    if infra.is_mock and is_production_deploy():
+        raise InfrastructureNotConnectedError(DEMO_INFRASTRUCTURE_MESSAGE)
 
     today = timezone.now().date()
     hit = _cached_report(infra, window_start, window_end, today)

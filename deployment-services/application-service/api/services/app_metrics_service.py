@@ -167,7 +167,7 @@ class AppMetricsService:
         end = _floor_to_period(datetime.now(timezone.utc), period)
         start = end - timedelta(seconds=window_seconds)
 
-        if is_dev_mode(app_config.mode) or infra.is_mock:
+        if is_dev_mode(app_config.mode):
             result = self._synthetic_metrics(app, infra, time_range, period, start, end)
         else:
             deadline = time.monotonic() + CALL_DEADLINE_SECONDS

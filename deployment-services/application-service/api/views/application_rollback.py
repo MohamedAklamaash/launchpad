@@ -6,7 +6,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from api.services.exit_enforcement import InfrastructureExitedError
+from api.services.exit_enforcement import InfrastructureBlockedError
 from api.views.application_serializers import (
     AppDetailSerializer,
     DeploymentListItemSerializer,
@@ -23,7 +23,7 @@ def _rollback_error_response(e: Exception):
         return Response({"error": str(e)}, status=status.HTTP_404_NOT_FOUND)
     if isinstance(e, PermissionError):
         return Response({"error": str(e)}, status=status.HTTP_403_FORBIDDEN)
-    if isinstance(e, InfrastructureExitedError):
+    if isinstance(e, InfrastructureBlockedError):
         return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
     from api.services.application_service import DeploymentInProgressError
     if isinstance(e, DeploymentInProgressError):

@@ -19,7 +19,10 @@ from api.services.custom_domain_routing import (
     attach_custom_domain,
     detach_custom_domain,
 )
-from api.services.exit_enforcement import InfrastructureExitedError, require_not_exited
+from api.services.exit_enforcement import (
+    InfrastructureBlockedError,
+    require_accepts_changes,
+)
 from api.services.org_authz import Capability, find_app_with_capability, orgs_enabled
 
 
@@ -58,8 +61,8 @@ def custom_domain_attach(request):
 
     infra = Infrastructure.objects.filter(id=body.validated_data["infrastructure_id"]).first()
     try:
-        require_not_exited(infra)
-    except InfrastructureExitedError as e:
+        require_accepts_changes(infra)
+    except InfrastructureBlockedError as e:
         return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
 
     try:

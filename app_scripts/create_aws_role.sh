@@ -111,6 +111,8 @@ ROLE_NAME="LaunchpadDeploymentRole"
 POLICY_NAME="LaunchpadDeploymentPolicy"
 
 MOCK_MODE="${LAUNCHPAD_MOCK:-0}"
+# Reported on both callbacks so a production Launchpad can refuse a mock run outright.
+if [ "$MOCK_MODE" = "1" ]; then MOCK_JSON=true; else MOCK_JSON=false; fi
 
 # No hardcoded default: a stale platform account/user here builds a trust policy naming
 # the wrong AWS principal, which IAM rejects at role-creation time with
@@ -972,6 +974,12 @@ _explain_callback_failure() {
   echo "" >&2
   echo "ERROR: Launchpad did not accept the ${CALLBACK_KIND} callback (HTTP ${code})." >&2
   echo "       Your IAM role and policy are already in place; only the notification failed." >&2
+  case "$body" in
+    *platform_aws_not_configured*|*demo_infrastructure*|*mock_script_rejected*)
+      echo "       $(printf '%s' "$body" | sed -n 's/.*"error"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')" >&2
+      return
+      ;;
+  esac
   case "$code" in
     000)
       echo "       Could not reach ${LAUNCHPAD_CALLBACK_URL} (network, proxy, or firewall)." >&2
@@ -1036,7 +1044,7 @@ if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     --connect-timeout 5 --max-time 30 \
     -X POST "${LAUNCHPAD_CALLBACK_URL}" \
     -H 'Content-Type: application/json' \
-    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"onboarding_token\":\"${LAUNCHPAD_ONBOARDING_TOKEN}\",\"policy_version\":${POLICY_VERSION}}") || true
+    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"onboarding_token\":\"${LAUNCHPAD_ONBOARDING_TOKEN}\",\"policy_version\":${POLICY_VERSION},\"mock\":${MOCK_JSON}}") || true
   # 202 = provisioning enqueued, 200 = already queued (idempotent re-run).
   CALLBACK_OK_PATTERN="200|202"
 else
@@ -1052,7 +1060,7 @@ else
     -X POST "$LAUNCHPAD_CALLBACK_URL" \
     -H "Content-Type: application/json" \
     -H "X-API-Key: ${LAUNCHPAD_API_KEY}" \
-    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"caller_arn\":\"${CALLER_ARN}\",\"script\":\"create_aws_role.sh\",\"role_name\":\"${ROLE_NAME}\",\"policy_arn\":\"${POLICY_ARN}\",\"policy_version\":${POLICY_VERSION}}") || true
+    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"caller_arn\":\"${CALLER_ARN}\",\"script\":\"create_aws_role.sh\",\"role_name\":\"${ROLE_NAME}\",\"policy_arn\":\"${POLICY_ARN}\",\"policy_version\":${POLICY_VERSION},\"mock\":${MOCK_JSON}}") || true
   CALLBACK_OK_PATTERN="200|201|202|204"
 fi
 [ -n "$CALLBACK_HTTP_CODE" ] || CALLBACK_HTTP_CODE="000"

@@ -129,6 +129,48 @@ for f in gateway.env application.env infrastructure.env payment.env; do
     d="$(val "$dir/$f" DEBUG)"; [ "${d,,}" = "false" ] || bad "$f DEBUG must be False"
 done
 
+# Mock AWS must be impossible on the production stack. docker-compose.prod.yml sets
+# DEPLOY_ENV=production (from .env, default production) in every process that reads MODE.
+deploy_env="${DEPLOY_ENV:-$(grep -E '^DEPLOY_ENV=' "$dir/../.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)}"
+deploy_env="${deploy_env:-production}"
+is_placeholder() {
+    local v="${1,,}"
+    [ -z "$v" ] || [[ "$v" == *change_me* || "$v" == test-* || "$v" == *123456789012* || "$v" == *000000000000* ]] \
+        || [[ "$v" =~ ^(test|dev|mock|none|placeholder|changeme|your_aws_access_key|your_aws_secret_key)$ ]]
+}
+platform_vars() {
+    case "$1" in
+        application.env) echo AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PLATFORM_BUILDER_SOURCE_BUCKET \
+            PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER PLATFORM_BUILDER_TASK_DEFINITION \
+            PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID PLATFORM_BUILDER_LOG_GROUP ;;
+        infrastructure.env) echo AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN ;;
+        dns-writer.env) echo PLATFORM_DNS_ZONE_ID PLATFORM_DNS_ACCOUNT_ID PLATFORM_DNS_ACCESS_KEY_ID \
+            PLATFORM_DNS_SECRET_ACCESS_KEY ;;
+    esac
+}
+if [ "$deploy_env" != production ]; then
+    [ "${LAUNCHPAD_TEST_HOST:-0}" = 1 ] \
+        || bad ".env DEPLOY_ENV=$deploy_env is for disposable test hosts only (deploy with LAUNCHPAD_TEST_HOST=1), or set DEPLOY_ENV=production"
+else
+    for f in application.env infrastructure.env dns-writer.env; do
+        m="$(val "$dir/$f" MODE)"
+        [ "${m,,}" = prod ] || bad "$f MODE must be prod on the production stack (got '${m}'); MODE=dev mocks AWS"
+        [ -z "$(val "$dir/$f" AWS_ENDPOINT_URL)" ] || bad "$f must not set AWS_ENDPOINT_URL (an AWS emulator) in production"
+        placeholders=""
+        for k in $(platform_vars "$f"); do
+            is_placeholder "$(val "$dir/$f" "$k")" && placeholders="$placeholders $k"
+        done
+        if [ -n "$placeholders" ]; then
+            a="$(val "$dir/$f" ALLOW_NO_PLATFORM_AWS)"
+            if [[ "${a,,}" =~ ^(1|true|yes)$ ]]; then
+                echo "WARN: $f has placeholder platform AWS values (ALLOW_NO_PLATFORM_AWS=1): onboarding and deploys are refused until they are real:$placeholders" >&2
+            else
+                bad "$f has placeholder platform AWS values:$placeholders (set real values, or ALLOW_NO_PLATFORM_AWS=1 to run without platform AWS)"
+            fi
+        fi
+    done
+fi
+
 # A connector token is base64 JSON {"a": account, "t": tunnel id, "s": secret}. Checked without
 # ever printing it.
 if [ "$edge" = tunnel ]; then
@@ -141,5 +183,5 @@ except Exception:
     sys.exit(1)' || bad "cloudflared.env TUNNEL_TOKEN is not a Cloudflare tunnel connector token"
 fi
 
-[ "$fail" = 0 ] && echo "env OK ($edge mode)"
+[ "$fail" = 0 ] && echo "env OK ($edge mode, DEPLOY_ENV=$deploy_env)"
 exit "$fail"

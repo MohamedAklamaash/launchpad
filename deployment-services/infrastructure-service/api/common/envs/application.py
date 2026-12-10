@@ -2,7 +2,11 @@ import os
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
-from shared.mode import REAL_AWS_CREDENTIAL_ENV_VARS, normalize_mode
+from shared.mode import (
+    REAL_AWS_CREDENTIAL_ENV_VARS,
+    normalize_mode,
+    require_platform_aws,
+)
 from shared.process_role import (
     DNS_WRITER_ROLE,
     assert_no_platform_dns_credentials,
@@ -17,6 +21,22 @@ DNS_WRITER_FORBIDDEN_ENV_VARS = (
     "INTERNAL_API_TOKEN",
     *REAL_AWS_CREDENTIAL_ENV_VARS,
 )
+
+PLATFORM_AWS_ENV_VARS = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN",
+)
+PLATFORM_DNS_ENV_VARS = (
+    "PLATFORM_DNS_ZONE_ID",
+    "PLATFORM_DNS_ACCOUNT_ID",
+    "PLATFORM_DNS_ACCESS_KEY_ID",
+    "PLATFORM_DNS_SECRET_ACCESS_KEY",
+)
+
+
+def require_platform_aws_configured() -> None:
+    require_platform_aws(PLATFORM_AWS_ENV_VARS)
 
 
 @dataclass(frozen=True, slots=True)

@@ -142,7 +142,7 @@ def test_provision_refuses_mock_infra_in_prod(make_infra_env):
     exec_tf.assert_not_called()
     env.refresh_from_db()
     assert env.status == "ERROR"
-    assert "mock infrastructure" in (env.error_message or "")
+    assert "created in demo mode" in (env.error_message or "")
 
 
 def test_provision_refuses_real_infra_in_dev(make_infra_env):
@@ -167,14 +167,26 @@ def test_dev_destroy_marks_destroyed_without_exec_tf(make_infra_env):
     assert env.logs == "[MOCK] destroyed"
 
 
-def test_destroy_refuses_mock_infra_in_prod(make_infra_env):
+def test_destroy_outside_dev_removes_demo_infra_rows_without_touching_aws(make_infra_env):
+    from api.models.platform_dns_record import PlatformDnsRecord
+
     infra, env = make_infra_env(is_mock=True)
+    PlatformDnsRecord.objects.create(
+        infrastructure_id=infra.id, kind=PlatformDnsRecord.KIND_EDGE,
+        record_name="edge.demo0123456789ab.launchpad.test", record_value="mock-alb.example", ttl=60,
+    )
     with _force_mode(False), \
-            patch.object(TerraformWorker, "_exec_tf") as exec_tf:
+            patch.object(TerraformWorker, "_exec_tf") as exec_tf, \
+            patch("api.services.terraform_worker.authenticate_infrastructure") as auth, \
+            patch("api.services.terraform_worker.request_and_await_dns_teardown") as dns_teardown:
         TerraformWorker.destroy(str(infra.id))
     exec_tf.assert_not_called()
+    auth.assert_not_called()
+    dns_teardown.assert_not_called()
     env.refresh_from_db()
-    assert env.status != "DESTROYED"
+    assert env.status == "DESTROYED"
+    assert "never existed in AWS" in env.logs
+    assert not PlatformDnsRecord.objects.filter(infrastructure_id=infra.id).exists()
 
 
 # --- F1b part 3a: mock end-to-end for the ISSUED-cert -> https_listener_arn gate ---------

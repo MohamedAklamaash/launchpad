@@ -14,7 +14,7 @@ cross-account IAM AssumeRole (`LaunchpadDeploymentRole`, ExternalId = infrastruc
 | `identity-services/` | pnpm TS monorepo | `services/auth-service` (issues/verifies JWTs), `services/user-service`, `services/notification-service` (email over SMTP with nodemailer; `deploy/ec2` defaults to Resend), `packages/common`. |
 | `payment-service/` | Django/DRF | Stripe billing, dormant: Launchpad is free for now and payments are deferred. |
 | `launchpad-frontend/` | Next.js (app router) | Dashboard. Onboarding script snippets generated in `lib/onboarding-scripts.ts`. |
-| `app_scripts/` | bash | Customer-run onboarding script (`create_aws_role.sh`) — one idempotent script for both first-time bootstrap and later policy refresh; picks the callback by which credential is injected (`MODE=dev` sets `LAUNCHPAD_MOCK=1` to skip AWS entirely). Its IAM policy heredoc is **generated** — see *IAM policy source of truth*. |
+| `app_scripts/` | bash | Customer-run onboarding script (`create_aws_role.sh`) — one idempotent script for both first-time bootstrap and later policy refresh; picks the callback by which credential is injected (the dashboard adds `LAUNCHPAD_MOCK=1` for demo `is_mock` infras to skip AWS entirely; production refuses such runs). Its IAM policy heredoc is **generated** — see *IAM policy source of truth*. |
 | `infra/.docker/` | docker compose | Local dev stack: Postgres, MySQL, Mongo, Redis, RabbitMQ, Prometheus/Grafana. Ports come from `.env`; `docker-compose.override.yml` is applied automatically. |
 
 Customer-account Terraform lives at
@@ -108,6 +108,9 @@ and API share one origin (`launchpad1.aklamaash.me`) and the platform zone `laun
 for customer app hostnames. Releases are cut with `workflow_dispatch` (`services=all`) so every image shares
 one SHA; the frontend bakes `NEXT_PUBLIC_*` in at build time, so the repo variable `PUBLIC_GATEWAY_URL` must
 exist. Real env files live only on the host (`deploy/ec2/env/*.env` is git-ignored); `check-env.sh` validates them.
+The prod compose sets `DEPLOY_ENV=production` in every process that reads `MODE`: `MODE=dev`, placeholder
+platform AWS values (unless `ALLOW_NO_PLATFORM_AWS=1`) and `AWS_ENDPOINT_URL` are then startup errors,
+and mock script runs / demo (`is_mock`) infras are refused (RUNBOOK §4c, `shared/mode.py`).
 
 ## CI (.github/workflows/ci.yml)
 

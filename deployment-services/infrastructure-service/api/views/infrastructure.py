@@ -9,6 +9,7 @@ from api.services.org_authz import (
     get_infra_with_capability,
     orgs_enabled,
 )
+from api.views.aws_availability import aws_unavailable_response, mock_script_rejection
 from django.http import HttpRequest
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -209,6 +210,10 @@ def infrastructure_reprovision(request: HttpRequest, infra_id):
                       'the deployment role; provisioning starts automatically once it succeeds.'},
             status=status.HTTP_409_CONFLICT,
         )
+    from api.models.infrastructure import Infrastructure as InfraModel
+    refused = aws_unavailable_response(InfraModel.objects.get(id=infra_id))
+    if refused is not None:
+        return refused
     try:
         env = Environment.objects.get(infrastructure_id=infra_id)
         if env.status in ('PROVISIONING', 'DESTROYING'):
@@ -218,7 +223,6 @@ def infrastructure_reprovision(request: HttpRequest, infra_id):
         env.error_message = None
         env.save(update_fields=['status', 'error_message'])
     except Environment.DoesNotExist:
-        from api.models.infrastructure import Infrastructure as InfraModel
         infra_obj = InfraModel.objects.get(id=infra_id)
         Environment.objects.create(infrastructure=infra_obj, status='PENDING')
 
@@ -373,6 +377,10 @@ def infrastructure_onboarding_callback(request: HttpRequest):
     if infra.cloud_provider != CloudProvider.AWS:
         return Response({'error': 'Not an AWS infrastructure'},
                         status=status.HTTP_400_BAD_REQUEST)
+
+    refused = mock_script_rejection(request.data) or aws_unavailable_response(infra)
+    if refused is not None:
+        return refused
 
     try:
         infrastructure_service.claim_and_authenticate(infra)

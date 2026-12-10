@@ -111,7 +111,7 @@ def test_prod_mode_calls_real_sts_assume_role(make_infra, compute_type, duration
 def test_real_seam_refuses_mock_infra_in_prod(make_infra):
     infra = make_infra(is_mock=True, metadata={})
     with _force_mode(False), patch.object(auth_mod, "boto3") as boto3_mock, \
-            pytest.raises(ValueError, match="mock infrastructure"):
+            pytest.raises(ValueError, match="created in demo mode"):
         auth_mod.authenticate_infrastructure(infra)
     boto3_mock.client.assert_not_called()
 

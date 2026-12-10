@@ -1,6 +1,7 @@
 import logging
 import uuid
 
+from api.views.aws_availability import mock_script_rejection
 from django.conf import settings
 from django.db import models
 from django.http import HttpRequest
@@ -137,6 +138,10 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
     if not account_id:
         return Response({'error': 'account_id is required'}, status=status.HTTP_400_BAD_REQUEST)
 
+    refused = mock_script_rejection(request.data)
+    if refused is not None:
+        return refused
+
     infra = None
     infra_id = request.data.get('infra_id')
     if infra_id:
@@ -153,6 +158,10 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
                                     status=status.HTTP_403_FORBIDDEN)
             else:
                 infra = Infrastructure.objects.filter(id=infra_id, user=key.user).first()
+
+    if infra is not None and infra.code and str(infra.code) != str(account_id):
+        return Response({'error': 'account_id does not match this infrastructure\'s AWS account'},
+                        status=status.HTTP_400_BAD_REQUEST)
 
     reported_version = Infrastructure.parse_reported_policy_version(request.data.get('policy_version'))
     event = _record_event(request, key, infra)

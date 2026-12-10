@@ -46,7 +46,15 @@ class Command(BaseCommand):
         enforce_dev_mode_safety(app_config.mode, "infrastructure-service dns_writer", logger)
         dev_mode = is_dev_mode(app_config.mode)
 
-        if not dev_mode:
+        from api.common.envs.application import PLATFORM_DNS_ENV_VARS
+        from shared.mode import platform_aws_configured
+
+        if not dev_mode and not platform_aws_configured(PLATFORM_DNS_ENV_VARS):
+            logger.warning(
+                "dns_writer: platform DNS is not configured (ALLOW_NO_PLATFORM_AWS=1); "
+                "skipping the Route53 identity check. Reconcile requests fail until it is."
+            )
+        elif not dev_mode:
             config = load_platform_dns_config()
             if config is None:
                 raise CommandError(

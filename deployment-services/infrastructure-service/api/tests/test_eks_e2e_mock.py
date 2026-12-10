@@ -61,6 +61,7 @@ def test_eks_infra_survives_create_onboard_provision_destroy(user, monkeypatch):
         format="json",
     )
     with patch.object(auth_mod, "is_dev_mode", return_value=True), \
+            patch("api.views.aws_availability.is_dev_mode", return_value=True), \
             patch("api.services.infra_queue.InfraQueue.enqueue_provision", return_value=True) as enqueued, \
             patch("api.messaging.producer.producer.infra_producer"):
         response = infrastructure_onboarding_callback(request)

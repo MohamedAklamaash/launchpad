@@ -1,13 +1,13 @@
 import logging
 
 import boto3
-from api.common.envs.application import app_config
+from api.common.envs.application import app_config, require_platform_aws_configured
 from api.mock.aws_fixtures import synthesize_assumed_role_metadata
 from api.models.infrastructure import Infrastructure
 from botocore.config import Config
 from botocore.exceptions import ClientError
 from shared.enums.cloud_provider import CloudProvider
-from shared.mode import is_dev_mode
+from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE, is_dev_mode
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ def _assume_role(sts_client, infrastructure: Infrastructure, duration_seconds: i
 
 
 def _assume_role_with_fallback(infrastructure: Infrastructure) -> dict:
+    require_platform_aws_configured()
     sts_client = boto3.client(
         "sts",
         aws_access_key_id=app_config.aws_access_key_id,
@@ -81,7 +82,7 @@ def authenticate_infrastructure(infrastructure: Infrastructure) -> dict:
 
     dev_mode = is_dev_mode(app_config.mode)
     if infrastructure.is_mock and not dev_mode:
-        raise ValueError("Refusing real AssumeRole against a mock infrastructure")
+        raise ValueError(DEMO_INFRASTRUCTURE_MESSAGE)
     if dev_mode and not infrastructure.is_mock:
         raise ValueError("Refusing mock AssumeRole against a real infrastructure")
 
@@ -115,7 +116,7 @@ def assume_role_credentials_only(infrastructure: Infrastructure) -> dict:
 
     dev_mode = is_dev_mode(app_config.mode)
     if infrastructure.is_mock and not dev_mode:
-        raise ValueError("Refusing real AssumeRole against a mock infrastructure")
+        raise ValueError(DEMO_INFRASTRUCTURE_MESSAGE)
     if dev_mode and not infrastructure.is_mock:
         raise ValueError("Refusing mock AssumeRole against a real infrastructure")
 

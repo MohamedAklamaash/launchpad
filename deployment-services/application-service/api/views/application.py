@@ -21,7 +21,10 @@ from api.repositories.application import ApplicationRepository
 from api.services.application_service import ApplicationService
 from api.services.application_sleep_service import ApplicationSleepService
 from api.services.deployment_queue import DeploymentQueue
-from api.services.exit_enforcement import InfrastructureExitedError, require_not_exited
+from api.services.exit_enforcement import (
+    InfrastructureBlockedError,
+    require_accepts_changes,
+)
 from api.services.org_authz import (
     Capability,
     get_app_with_capability,
@@ -123,7 +126,7 @@ class ApplicationListCreateView(APIView):
         try:
             app = self.service.create_application(request.user, request.data)
             return Response({"id": str(app.id), "name": app.name}, status=status.HTTP_201_CREATED)
-        except InfrastructureExitedError as e:
+        except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
         except PermissionError as e:
             return Response({"error": str(e)}, status=status.HTTP_403_FORBIDDEN)
@@ -218,7 +221,7 @@ class ApplicationUpdateView(APIView):
                 "attached_database_ids": updated.attached_database_ids or [],
                 "updated_at": updated.updated_at.isoformat(),
             })
-        except InfrastructureExitedError as e:
+        except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
         except PermissionError as e:
             return Response({"error": str(e)}, status=status.HTTP_403_FORBIDDEN)
@@ -262,14 +265,14 @@ class ApplicationDeployView(APIView):
                 infra = InfrastructureRepository().get_infrastructure(app.infrastructure_id)
                 if not infra or not InfrastructurePermissions.can_update_application(infra, request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
-            require_not_exited(infra)
+            require_accepts_changes(infra)
             if app.auto_deploy_paused:
                 app.auto_deploy_paused = False
                 app.save(update_fields=['auto_deploy_paused'])
             DeploymentQueue.enqueue_deployment(pk, str(app.infrastructure_id))
             return Response({"message": "Deployment queued successfully",
                              "application_id": str(pk), "status": "QUEUED"}, status=status.HTTP_202_ACCEPTED)
-        except InfrastructureExitedError as e:
+        except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
         except ValueError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -308,7 +311,7 @@ class ApplicationRetryDeployView(APIView):
                 infra = InfrastructureRepository().get_infrastructure(app.infrastructure_id)
                 if not infra or not InfrastructurePermissions.can_update_application(infra, request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
-            require_not_exited(infra)
+            require_accepts_changes(infra)
             if app.status != 'FAILED':
                 return Response(
                     {"error": f"Only a failed deployment can be retried (application status is {app.status})"},
@@ -350,7 +353,7 @@ class ApplicationRetryDeployView(APIView):
             DeploymentQueue.enqueue_deployment(pk, str(app.infrastructure_id))
             return Response({"message": "Deployment retry queued successfully",
                              "application_id": str(pk), "status": "QUEUED"}, status=status.HTTP_202_ACCEPTED)
-        except InfrastructureExitedError as e:
+        except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
         except Exception as e:
             logger.exception("Failed to retry deployment")
@@ -382,11 +385,11 @@ class ApplicationSleepView(APIView):
                     return Response({"error": "Application not found"}, status=status.HTTP_404_NOT_FOUND)
                 if str(app.user_id) != str(request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
-            require_not_exited(app.infrastructure)
+            require_accepts_changes(app.infrastructure)
             self.sleep_service.sleep_application(app)
             return Response({"message": "Application put to sleep successfully",
                              "application_id": str(pk), "status": "SLEEPING"})
-        except InfrastructureExitedError as e:
+        except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
         except ValueError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -421,11 +424,11 @@ class ApplicationWakeView(APIView):
                     return Response({"error": "Application not found"}, status=status.HTTP_404_NOT_FOUND)
                 if str(app.user_id) != str(request.user.id):
                     return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
-            require_not_exited(app.infrastructure)
+            require_accepts_changes(app.infrastructure)
             self.sleep_service.wake_application(app)
             return Response({"message": "Application is starting — this may take a minute",
                              "application_id": str(pk), "status": app.status})
-        except InfrastructureExitedError as e:
+        except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
         except ValueError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)

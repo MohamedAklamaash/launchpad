@@ -3,7 +3,8 @@
 Runs the real `MODE=prod` code paths (onboarding script, STS AssumeRole with ExternalId,
 Terraform provisioning, ECS deploys, managed databases, destroy) against
 [Floci](https://github.com/floci-io/floci) (MIT, free, no account or token) instead of AWS.
-Use it on a throwaway test host. It sits between `MODE=dev` (every AWS call mocked) and
+Use it on a throwaway test host. Keep `DEPLOY_ENV=demo` there (`gen-env.py --dummy` writes it):
+with `DEPLOY_ENV=production` the services refuse to start with `AWS_ENDPOINT_URL` set. It sits between `MODE=dev` (every AWS call mocked) and
 real AWS.
 
 Last verified 2026-12-10 with Floci `2.6.0`, the AWS CLI `2.42.3`, Terraform `1.7.0` and the
@@ -28,7 +29,7 @@ Everything runs from `deploy/ec2` on the test host. Nothing publishes a port exc
 `127.0.0.1:4566`: the host Docker daemon pulls ECS task images from Floci's ECR through it.
 
 ```bash
-python3 gen-env.py --dummy                  # platform principal: arn:aws:iam::123456789012:user/launchpad-platform
+python3 gen-env.py --dummy                  # platform principal: arn:aws:iam::123456789012:user/launchpad-platform; .env DEPLOY_ENV=demo
 docker compose -f floci/docker-compose.floci.yml up -d --wait
 floci/bootstrap-platform.sh ./env           # creates that IAM user in Floci; MODE=prod + AWS_ENDPOINT_URL in application/infrastructure.env
 C="docker compose -p lpfloci-app -f docker-compose.prod.yml -f floci/docker-compose.app-overlay.yml"

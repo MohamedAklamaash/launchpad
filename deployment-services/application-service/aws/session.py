@@ -5,7 +5,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 
 import boto3
-from api.common.envs.application import app_config
+from api.common.envs.application import app_config, require_platform_aws_configured
 from api.mock.mock_session import DEFAULT_REGION, MOCK_ACCOUNT_ID, MockSession
 from botocore.config import Config
 from botocore.credentials import RefreshableCredentials
@@ -93,6 +93,7 @@ def _refresh_credentials(infrastructure):
 
 
 def _assume_role_raw(infrastructure, config=None) -> dict:
+    require_platform_aws_configured()
     target_account_id = infrastructure.code
     sts_client = boto3.client(
         "sts",
