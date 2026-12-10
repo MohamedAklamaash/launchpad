@@ -1,6 +1,6 @@
 # Connect your own Kubernetes cluster
 
-**Status: Preview, behind `K8S_BYO_ENABLED`.** The onboarding script, the connection check and
+**Status: Preview. Real clusters are opt-in per deployment (`byo` in `REAL_PROVISIONING_PROVIDERS`).** The onboarding script, the connection check and
 the deploy path (deploy, roll out, roll back, logs, delete) run in CI against a real
 [kind](https://kind.sigs.k8s.io) cluster using only the access this script grants. They have not
 yet been run against a managed cluster (EKS, GKE, AKS, ...) by the Launchpad team.

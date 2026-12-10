@@ -54,9 +54,6 @@ class CloudProviderAdapter:
             return bool(getattr(settings, "VM_ENABLED", False)) and self.provisions_for_real(compute_type)
         return True
 
-    def compute_disabled_message(self, compute_type) -> str:
-        return f"{compute_type} is not enabled on this platform."
-
     def normalize_code(self, raw) -> str:
         raise NotImplementedError
 

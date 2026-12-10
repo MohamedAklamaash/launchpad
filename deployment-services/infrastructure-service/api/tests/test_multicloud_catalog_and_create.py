@@ -92,7 +92,7 @@ def test_capabilities_endpoint_lists_all_providers_and_gates_preview_ones_to_dem
 
     settings.DEMO_MODE = demo
     settings.EKS_ENABLED = False
-    settings.K8S_BYO_ENABLED = False
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset()
     data = list_capabilities(APIRequestFactory().get("/x/")).data
 
     available = {p["id"]: p["available"] for p in data["providers"]}

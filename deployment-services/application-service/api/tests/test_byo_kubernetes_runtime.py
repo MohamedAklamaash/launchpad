@@ -164,13 +164,17 @@ def test_cleanup_service_needs_no_aws_session(byo_app, cluster, monkeypatch):
     session.assert_not_called()
 
 
-def test_real_byo_infrastructures_get_the_brokered_runtime(byo_app, monkeypatch):
+def test_real_byo_infrastructures_get_the_brokered_runtime_when_opted_in(byo_app, monkeypatch, settings):
     from api.runtimes import registry
     from api.runtimes.byo import ByoKubernetesDemoRuntime
     from api.runtimes.kubernetes import BrokeredKubernetesRuntime
 
     app, _ = byo_app
     monkeypatch.setattr(registry, "is_dev_mode", lambda mode: False)
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset()
+    with pytest.raises(registry.PreviewRuntimeUnavailable):
+        registry.select_runtime(app)
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"byo"})
     assert isinstance(registry.select_runtime(app), BrokeredKubernetesRuntime)
     app.infrastructure.is_mock = True
     monkeypatch.setattr(registry, "is_dev_mode", lambda mode: True)

@@ -50,7 +50,7 @@ class ClusterAttachProvisioner(LayoutProvisioner):
         logger.info("Forgot the sealed ServiceAccount token of cluster infrastructure %s", infra.id)
 
     def _refuse(self, infra) -> None:
-        logger.error("Refusing to attach %s infrastructure %s: K8S_BYO_ENABLED is off", self.adapter.provider_id, infra.id)
+        logger.error("Refusing to attach %s infrastructure %s: not in REAL_PROVISIONING_PROVIDERS", self.adapter.provider_id, infra.id)
         Environment.objects.filter(infrastructure_id=infra.id).update(
             status="ERROR", error_message=msg.BYO_DISABLED,
         )

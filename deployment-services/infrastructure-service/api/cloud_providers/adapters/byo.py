@@ -37,21 +37,11 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
     policy_module_path = "api.cloud_providers.byo.policy_data"
 
     def enabled(self) -> bool:
-        return bool(getattr(settings, "K8S_BYO_ENABLED", False))
+        """Real (non-demo) clusters are opt-in, like every Preview provider's real path."""
+        return self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
 
     def available(self) -> bool:
         return super().available() or self.enabled()
-
-    def compute_enabled(self, compute_type) -> bool:
-        from api.common.envs.application import app_config
-        from shared.mode import is_dev_mode
-
-        return self.enabled() or bool(getattr(settings, "DEMO_MODE", False)) or is_dev_mode(app_config.mode)
-
-    def compute_disabled_message(self, compute_type) -> str:
-        from api.services.provisioning_messages import BYO_DISABLED
-
-        return BYO_DISABLED
 
     def normalize_code(self, raw) -> str:
         if not isinstance(raw, str) or not raw.strip():

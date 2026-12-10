@@ -249,10 +249,9 @@ if EKS_ENABLED and not is_dev_mode(app_config.mode):
             f"{os.environ.get('EKS_PUBLIC_ACCESS_CIDRS', '')!r}): {exc}"
         ) from exc
 
-# Bring-your-own Kubernetes (Preview): onboarding seals a ServiceAccount token, so a real
-# (non-dev) deployment must have PROVIDER_CREDENTIAL_ENCRYPTION_KEYS to turn it on.
-K8S_BYO_ENABLED = os.environ.get('K8S_BYO_ENABLED', 'False').lower() == 'true'
-if K8S_BYO_ENABLED and not is_dev_mode(app_config.mode):
+# A real Preview path stores a sealed customer credential (Azure client secret, bring-your-own
+# Kubernetes token), so listing any provider outside MODE=dev needs PROVIDER_CREDENTIAL_ENCRYPTION_KEYS.
+if REAL_PROVISIONING_PROVIDERS and not is_dev_mode(app_config.mode):
     load_credential_keys(os.environ.get("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", ""), is_dev=False)
 allow_private_k8s_endpoints()
 

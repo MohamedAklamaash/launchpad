@@ -5,9 +5,9 @@ from shared.mode import is_dev_mode
 from api.runtimes.azure import AzureDemoRuntime
 from api.runtimes.byo import ByoKubernetesDemoRuntime
 from api.runtimes.gcp import GcpDemoRuntime
+from api.runtimes.kubernetes import BrokeredKubernetesRuntime
 from api.runtimes.serverless import ServerlessRuntime
 from api.runtimes.vm import VmDemoRuntime
-from api.runtimes.kubernetes import BrokeredKubernetesRuntime
 
 # None means the provider's deploy, rollback, logs and metrics run on the existing
 # application-service code (ECS/EKS); anything else is a runtime chosen here.

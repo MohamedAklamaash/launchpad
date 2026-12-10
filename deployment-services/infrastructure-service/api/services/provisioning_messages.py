@@ -72,7 +72,7 @@ BYO_FORGOTTEN = (
     "Launchpad forgot this cluster's ServiceAccount token. Your namespace and anything in it are "
     "untouched; see docs/ONBOARDING_KUBERNETES.md to remove the access or the namespace."
 )
-BYO_DISABLED = "Bring-your-own Kubernetes is not enabled on this platform (K8S_BYO_ENABLED is off)"
+BYO_DISABLED = "Bring-your-own Kubernetes is not enabled on this platform (byo is not in REAL_PROVISIONING_PROVIDERS)"
 
 
 def byo_unsafe_server(reason):

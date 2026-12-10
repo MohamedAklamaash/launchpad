@@ -69,7 +69,6 @@ REDIS_PASSWORD = ""
 REDIS_DB = 0
 
 EKS_ENABLED = os.environ.get("EKS_ENABLED", "False").lower() == "true"
-K8S_BYO_ENABLED = os.environ.get("K8S_BYO_ENABLED", "False").lower() == "true"
 
 # GCP/Azure (Preview) Terraform provisioning has never run against a real account.
 # Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.

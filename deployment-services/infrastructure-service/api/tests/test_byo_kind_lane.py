@@ -40,7 +40,7 @@ def lane(monkeypatch, settings):
                       "shared.k8s.client.is_dev_mode"):
         monkeypatch.setattr(real_mode, lambda mode: False)
     monkeypatch.setenv("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", base64.b64encode(os.urandom(32)).decode())
-    settings.K8S_BYO_ENABLED = True
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"byo"})
     yield
     if previous is not None:
         sys.modules["api.services.infra_queue"] = previous

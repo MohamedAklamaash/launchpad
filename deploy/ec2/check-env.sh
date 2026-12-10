@@ -59,9 +59,8 @@ sys.exit(0 if ok else 1)' || bad "auth.env GITHUB_TOKEN_ENCRYPTION_KEYS must be 
 # Customer credential seal (Azure client secret, bring-your-own Kubernetes token): required once
 # anything can store one, and always well-formed when present. Checked without printing it.
 provider_keys="$(val "$dir/infrastructure.env" PROVIDER_CREDENTIAL_ENCRYPTION_KEYS)"
-byo_on="$(val "$dir/infrastructure.env" K8S_BYO_ENABLED | tr '[:upper:]' '[:lower:]')"
 real_providers="$(val "$dir/infrastructure.env" REAL_PROVISIONING_PROVIDERS)"
-if [ -n "$provider_keys" ] || [ "$byo_on" = "true" ] || [ -n "$real_providers" ]; then
+if [ -n "$provider_keys" ] || [ -n "$real_providers" ]; then
     printf '%s' "$provider_keys" | python3 -c '
 import base64, binascii, sys
 raw = sys.stdin.read().strip()
@@ -69,7 +68,7 @@ try:
     ok = bool(raw) and all(len(base64.b64decode(k.strip(), validate=True)) == 32 for k in raw.split(","))
 except (binascii.Error, ValueError):
     ok = False
-sys.exit(0 if ok else 1)' || bad "infrastructure.env PROVIDER_CREDENTIAL_ENCRYPTION_KEYS must be base64 32-byte keys (comma list); it is required with K8S_BYO_ENABLED=true or REAL_PROVISIONING_PROVIDERS"
+sys.exit(0 if ok else 1)' || bad "infrastructure.env PROVIDER_CREDENTIAL_ENCRYPTION_KEYS must be base64 32-byte keys (comma list); it is required once REAL_PROVISIONING_PROVIDERS lists a provider"
 fi
 [ -z "$(val "$dir/infrastructure.env" LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS)" ] \
     || bad "infrastructure.env sets LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS: a test-only switch that lets Launchpad dial private cluster addresses"

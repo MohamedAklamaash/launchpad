@@ -59,7 +59,7 @@ def _env(monkeypatch, settings):
     monkeypatch.delenv("LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS", raising=False)
     monkeypatch.setattr("socket.getaddrinfo", _resolver(PUBLIC_IP))
     monkeypatch.setattr("api.messaging.producer.producer.infra_producer", MagicMock())
-    settings.K8S_BYO_ENABLED = True
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"byo"})
     yield fake.InfraQueue
     if previous is not None:
         sys.modules["api.services.infra_queue"] = previous
@@ -190,17 +190,17 @@ def test_catalog_entry_is_kubernetes_with_no_region_or_databases():
     assert byo.onboarding_script == "create_k8s_service_account.sh"
 
 
-def test_capabilities_gate_on_the_flag(settings):
+def test_real_clusters_are_opt_in_through_real_provisioning_providers(settings):
     from api.cloud_providers.registry import provider_capabilities
 
     settings.DEMO_MODE = False
-    settings.K8S_BYO_ENABLED = False
-    with patch("api.cloud_providers.adapters.byo.ByoKubernetesAdapter.compute_enabled", return_value=False):
-        byo = next(p for p in provider_capabilities() if p["id"] == "byo")
-    assert byo["available"] is False and byo["compute"][0]["enabled"] is False
-    settings.K8S_BYO_ENABLED = True
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
     byo = next(p for p in provider_capabilities() if p["id"] == "byo")
-    assert byo["available"] is True and byo["compute"][0] == {
+    assert byo["available"] is False
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"byo"})
+    byo = next(p for p in provider_capabilities() if p["id"] == "byo")
+    assert byo["available"] is True and byo["status"] == "preview"
+    assert {k: byo["compute"][0][k] for k in ("id", "label", "kind", "enabled")} == {
         "id": "byo_k8s", "label": "Kubernetes (your cluster)", "kind": "kubernetes", "enabled": True}
     assert byo["regions"] == [] and byo["databases"] == []
 
@@ -356,7 +356,7 @@ def test_provision_is_refused_when_the_flag_is_off(monkeypatch, settings):
     from api.services.terraform_worker import TerraformWorker
 
     infra = _onboarded()
-    settings.K8S_BYO_ENABLED = False
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset()
     monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
     with patch("api.cloud_providers.byo.cluster.probe") as probe:
         TerraformWorker.provision(str(infra.id))
