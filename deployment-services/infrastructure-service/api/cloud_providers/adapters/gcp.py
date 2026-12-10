@@ -5,6 +5,7 @@ from api.cloud_providers.adapters.base import (
     BindingMismatch,
     IdentityCallbackAdapter,
     IdentityError,
+    ProvisioningUnavailable,
     demo_suffix,
 )
 from api.cloud_providers.gcp.terraform import LAYOUT
@@ -49,6 +50,11 @@ class GcpAdapter(IdentityCallbackAdapter):
                 raise IdentityError("identity.project_number must be numeric")
             public["project_number"] = str(number)
         return public, None
+
+    def provisioning_credentials(self, infra) -> dict:
+        from api.services.provisioning_messages import GCP_NO_CREDENTIAL
+
+        raise ProvisioningUnavailable(GCP_NO_CREDENTIAL)
 
     def terraform_scope(self, infra) -> str:
         return self.normalize_code(infra.code)

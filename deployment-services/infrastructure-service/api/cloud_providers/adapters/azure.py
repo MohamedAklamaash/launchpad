@@ -7,6 +7,7 @@ from api.cloud_providers.adapters.base import (
     BindingMismatch,
     IdentityCallbackAdapter,
     IdentityError,
+    ProvisioningUnavailable,
     demo_suffix,
 )
 from api.cloud_providers.azure.terraform import LAYOUT
@@ -66,7 +67,9 @@ class AzureAdapter(IdentityCallbackAdapter):
     def terraform_scope(self, infra) -> str:
         resource_group = (infra.provider_identity or {}).get("resource_group")
         if not isinstance(resource_group, str) or not _RESOURCE_GROUP.fullmatch(resource_group):
-            raise ValueError("Azure provisioning needs the resource group the onboarding script scoped Launchpad to")
+            from api.services.provisioning_messages import AZURE_NO_RESOURCE_GROUP
+
+            raise ValueError(AZURE_NO_RESOURCE_GROUP)
         return resource_group
 
     def terraform_identity(self, infra) -> dict:
@@ -79,6 +82,39 @@ class AzureAdapter(IdentityCallbackAdapter):
             "tenant_id": _uuid(identity.get("tenant_id"), "tenant_id"),
             "state_account": f"lptf{digest[:20]}",
         }
+
+    def provisioning_credentials(self, infra) -> dict:
+        from api.services.provider_onboarding import open_provider_credential
+        from api.services.provisioning_messages import AZURE_NO_SECRET
+
+        identity = infra.provider_identity or {}
+        if not infra.provider_credential:
+            raise ProvisioningUnavailable(AZURE_NO_SECRET)
+        return {
+            "ARM_TENANT_ID": _uuid(identity.get("tenant_id"), "tenant_id"),
+            "ARM_SUBSCRIPTION_ID": self.normalize_code(infra.code),
+            "ARM_CLIENT_ID": _uuid(identity.get("client_id"), "client_id"),
+            "ARM_CLIENT_SECRET": open_provider_credential(infra.provider_credential),
+        }
+
+    def ensure_state_backend(self, infra, credentials) -> None:
+        from api.cloud_providers.azure.state_backend import (
+            StateBackendError,
+            ensure_state_backend,
+        )
+
+        try:
+            ensure_state_backend(
+                tenant_id=credentials["ARM_TENANT_ID"],
+                subscription_id=credentials["ARM_SUBSCRIPTION_ID"],
+                client_id=credentials["ARM_CLIENT_ID"],
+                client_secret=credentials["ARM_CLIENT_SECRET"],
+                resource_group=self.terraform_scope(infra),
+                region=infra.region,
+                account=self.terraform_identity(infra)["state_account"],
+            )
+        except StateBackendError as e:
+            raise ProvisioningUnavailable(str(e)) from None
 
     def _resource_group(self, infra, name):
         identity = infra.provider_identity or {}

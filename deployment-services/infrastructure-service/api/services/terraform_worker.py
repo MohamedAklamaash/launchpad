@@ -393,6 +393,13 @@ class TerraformWorker(
                 TerraformWorker._mock_provision(infra_id, infra)
                 return
 
+            adapter = adapter_for(infra.cloud_provider)
+            if adapter.terraform_layout is not None:
+                from api.services.layout_provisioner import LayoutProvisioner
+
+                LayoutProvisioner(adapter).provision(infra, retry_count)
+                return
+
             with transaction.atomic():
                 env = Environment.objects.select_for_update().get(infrastructure_id=infra_id)
                 is_update = env.first_activated_at is not None
@@ -583,12 +590,19 @@ class TerraformWorker(
 
     @staticmethod
     def _save_outputs(infra_id, apply_result, tf_vars, credentials, region, account_id,
-                      compute_type=ComputeType.ECS_FARGATE, mock_outputs=None, retry_count=0) -> bool:
+                      compute_type=ComputeType.ECS_FARGATE, mock_outputs=None, retry_count=0,
+                      prefetched_outputs=None) -> bool:
         if mock_outputs is not None:
             output_result = {
                 "success": True,
                 "output": json.dumps({k: {"value": v} for k, v in mock_outputs.items()}),
                 "logs": "[MOCK OUTPUT] synthesized",
+            }
+        elif prefetched_outputs is not None:
+            output_result = {
+                "success": True,
+                "output": json.dumps({k: {"value": v} for k, v in prefetched_outputs.items()}),
+                "logs": "[OUTPUT] read after apply",
             }
         else:
             output_result = TerraformWorker._fetch_outputs_with_retry(
@@ -918,6 +932,13 @@ class TerraformWorker(
                     Environment.objects.filter(infrastructure_id=infra_id).update(
                         status="DESTROYED", logs="[MOCK] destroyed", **EKS_TLS_TEARDOWN_FIELDS,
                     )
+                return
+
+            adapter = adapter_for(infra.cloud_provider)
+            if adapter.terraform_layout is not None:
+                from api.services.layout_provisioner import LayoutProvisioner
+
+                LayoutProvisioner(adapter).destroy(infra)
                 return
 
             region = metadata.get("aws_region", "us-west-2")
