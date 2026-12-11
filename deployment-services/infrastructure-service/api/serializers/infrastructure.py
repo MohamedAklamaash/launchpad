@@ -54,6 +54,7 @@ class InfrastructureSerializer:
             cfn_stack_name=instance.cfn_stack_name,
             region=instance.region,
             provider_identity=instance.provider_identity,
+            provider_consent=adapter.consent_status(instance) if adapter else None,
             provider_status=adapter.catalog.status if adapter else GA,
         )
         return response.to_dict()

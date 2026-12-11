@@ -53,7 +53,7 @@ def _keys(monkeypatch, settings):
     monkeypatch.setenv("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", base64.b64encode(os.urandom(32)).decode())
     monkeypatch.delenv("AZURE_PLATFORM_CLIENT_ID", raising=False)
     monkeypatch.delenv("AZURE_PLATFORM_CERTIFICATE", raising=False)
-    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset()
 
 
 def _sealed(pem=PEM):
@@ -167,12 +167,20 @@ def test_seal_command_prints_only_the_sealed_value(monkeypatch):
     assert platform_identity.certificate().certificate == CERT
 
 
-def test_consent_credentials_carry_the_platform_certificate_not_a_secret(platform_app):
+def test_consent_credentials_carry_a_tenant_bound_assertion_never_the_key(platform_app):
     credentials = ADAPTERS["azure"].provisioning_credentials(_infra("consent"))
-    assert credentials["ARM_CLIENT_ID"] == PLATFORM_APP
+    assert credentials["ARM_CLIENT_ID"] == PLATFORM_APP and credentials["ARM_USE_OIDC"] == "true"
     assert credentials["ARM_TENANT_ID"] == TENANT and credentials["ARM_SUBSCRIPTION_ID"] == SUBSCRIPTION
-    assert "ARM_CLIENT_SECRET" not in credentials
-    assert base64.b64decode(credentials["ARM_CLIENT_CERTIFICATE"])
+    assert "ARM_CLIENT_SECRET" not in credentials and "ARM_CLIENT_CERTIFICATE" not in credentials
+    flat = str(credentials)
+    assert "PRIVATE KEY" not in flat and PEM.split("-----")[2].strip()[:40] not in flat
+    claims = jwt.decode(credentials["ARM_OIDC_TOKEN"], CERT.public_key(), algorithms=["RS256"],
+                        audience=f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/token")
+    assert claims["exp"] - claims["iat"] <= 3600
+
+
+def test_the_flag_is_not_treated_as_a_secret_by_log_redaction():
+    assert ADAPTERS["azure"].non_secret_env == frozenset({"ARM_USE_OIDC"})
 
 
 def test_consent_without_the_platform_app_refuses_honestly():
@@ -187,7 +195,7 @@ def test_consent_without_the_platform_app_refuses_honestly():
 def test_legacy_rows_keep_the_sealed_client_secret(trust_mode, platform_app):
     credentials = ADAPTERS["azure"].provisioning_credentials(_infra(trust_mode, credential=SECRET))
     assert credentials["ARM_CLIENT_SECRET"] == SECRET and credentials["ARM_CLIENT_ID"] == CUSTOMER_APP
-    assert "ARM_CLIENT_CERTIFICATE" not in credentials
+    assert "ARM_OIDC_TOKEN" not in credentials
 
 
 def test_token_request_signs_an_assertion_for_the_customer_tenant(platform_app):
@@ -205,12 +213,13 @@ def test_token_request_signs_an_assertion_for_the_customer_tenant(platform_app):
     assert header["alg"] == "RS256" and header["x5t"] == expected_x5t
     claims = jwt.decode(form["client_assertion"], CERT.public_key(), algorithms=["RS256"], audience=url)
     assert claims["iss"] == claims["sub"] == PLATFORM_APP
-    assert claims["exp"] - claims["iat"] <= 600 and claims["jti"]
+    assert claims["exp"] - claims["iat"] <= 3600 and claims["jti"]
 
 
 def test_each_assertion_is_fresh(platform_app):
-    credentials = ADAPTERS["azure"].provisioning_credentials(_infra("consent"))
-    first, second = token_form(credentials, "s")["client_assertion"], token_form(credentials, "s")["client_assertion"]
+    infra = _infra("consent")
+    first, second = (token_form(ADAPTERS["azure"].provisioning_credentials(infra), "s")["client_assertion"]
+                     for _ in range(2))
     assert jwt.decode(first, options={"verify_signature": False})["jti"] != \
         jwt.decode(second, options={"verify_signature": False})["jti"]
 
@@ -222,7 +231,7 @@ def test_state_backend_signs_in_with_the_certificate(platform_app):
         state_backend.arm_token(credentials, session=entra)
     (_, form), = entra.requests
     assert "client_assertion" in form and "client_secret" not in form
-    assert credentials["ARM_CLIENT_CERTIFICATE"] not in str(e.value)
+    assert credentials["ARM_OIDC_TOKEN"] not in str(e.value)
 
 
 def test_secret_mode_token_form_is_unchanged():

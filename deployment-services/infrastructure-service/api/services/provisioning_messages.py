@@ -98,6 +98,20 @@ def byo_connected(version, namespace):
     return f"Connected to Kubernetes {version}; the Launchpad Role in namespace {namespace} covers every deploy call"
 
 
+def resource_group_unreadable(resource_group, status_code):
+    return (
+        f"Launchpad's Azure app cannot read resource group {resource_group} yet (HTTP {status_code}): "
+        "the role assignment may still be propagating"
+    )
+
+
+def resource_group_not_tagged(resource_group):
+    return (
+        f"Resource group {resource_group} is not tagged for this infrastructure: run the setup or refresh "
+        "command from this infrastructure's page in Launchpad"
+    )
+
+
 def real_provisioning_off(label):
     return f"Refusing to run Terraform for {label}: real provisioning is not enabled for this provider"
 

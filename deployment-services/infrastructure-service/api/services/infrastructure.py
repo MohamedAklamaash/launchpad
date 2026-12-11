@@ -193,8 +193,10 @@ class InfrastructureService:
 
             onboarding_token = infra.issue_onboarding_token()
             infra.mint_dns_label()
+            extras = adapter.onboarding_extras(infra)
 
             serialized_infra = InfrastructureSerializer.serialize_instance(infra)
+            serialized_infra.update(extras)
             infra_id = serialized_infra["id"]
 
         logger.info(
@@ -218,7 +220,10 @@ class InfrastructureService:
         if infra.is_cloud_authenticated:
             raise ValueError("Infrastructure is already onboarded; no onboarding token is needed.")
         onboarding_token = infra.issue_onboarding_token()
+        adapter = adapter_for(infra.cloud_provider)
+        extras = adapter.onboarding_extras(infra) if adapter else {}
         serialized_infra = InfrastructureSerializer.serialize_instance(infra)
+        serialized_infra.update(extras)
         serialized_infra["onboarding_token"] = onboarding_token
         return serialized_infra
 

@@ -74,6 +74,8 @@ class Provider:
     default_compute: str
     metadata: dict = field(default_factory=dict)
     database_options: dict = field(default_factory=dict)
+    # How the customer grants access, when there is more than one way. The adapter picks the default.
+    trust_modes: tuple = ()
 
     def compute_ids(self):
         return [c.id for c in self.compute]
@@ -147,6 +149,7 @@ PROVIDERS = {
             ("redis", "Azure Cache for Redis"),
         ),
         onboarding_script="create_azure_service_principal.sh", onboarding_shell="cloud-shell", default_compute="container_apps",
+        trust_modes=("client_secret", "consent"),
         database_options={
             "postgres": {"versions": ("16", "15"), "instance_classes": ("B_Standard_B1ms", "GP_Standard_D2s_v3")},
             "mysql": {"versions": ("8.0.21",), "instance_classes": ("B_Standard_B1ms", "GP_Standard_D2s_v3")},
@@ -198,7 +201,7 @@ def database_engines(provider_id):
     return [engine for engine, _ in provider.databases] if provider else []
 
 
-def capabilities(*, available, compute_enabled, database_options=None):
+def capabilities(*, available, compute_enabled, database_options=None, default_trust_mode=None):
     return [
         {
             "id": p.id,
@@ -214,7 +217,12 @@ def capabilities(*, available, compute_enabled, database_options=None):
                 _database_entry(p.id, engine, label, database_options) for engine, label in p.databases
             ],
             "default_compute": p.default_compute,
-            "onboarding": {"script": p.onboarding_script, "shell": p.onboarding_shell},
+            "onboarding": {
+                "script": p.onboarding_script,
+                "shell": p.onboarding_shell,
+                "trust_modes": list(p.trust_modes),
+                "default_trust_mode": default_trust_mode(p.id) if default_trust_mode else None,
+            },
         }
         for p in PROVIDERS.values()
     ]

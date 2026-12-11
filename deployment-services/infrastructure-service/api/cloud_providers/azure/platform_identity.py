@@ -8,7 +8,7 @@ AZURE_PLATFORM_CERTIFICATE   where the PEM (private key + certificate) comes fro
     enc:v1:...               the PEM sealed under PROVIDER_CREDENTIAL_ENCRYPTION_KEYS
                              (seal it with `manage.py seal_azure_platform_certificate`)
     file:/path               a 0600 file on the host, e.g. a Key Vault certificate downloaded
-                             at deploy time (`az keyvault secret download ...`, RUNBOOK §4d)
+                             at deploy time (`az keyvault secret download ...`, RUNBOOK §4e)
 
 Both unset: consent onboarding is unavailable and Azure keeps the per-customer client secret.
 """

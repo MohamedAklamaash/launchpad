@@ -24,6 +24,16 @@ Safe to run repeatedly. Every run converges to the current Launchpad policy:
     over HTTPS. The secret is never printed or written outside a private temporary file
     that is deleted at exit.
 
+Consent mode (LAUNCHPAD_AZURE_TRUST_MODE=consent, set by the dashboard when Launchpad runs its
+own Azure app): no app registration and no secret are created in your tenant. Instead the
+script makes sure Launchpad's app has a service principal here (admin consent normally made
+it already), and assigns the same custom role to it on the resource group. Launchpad signs in
+with its own certificate. Re-running it with a script API key on an infrastructure that still
+uses a client secret switches that infrastructure to Launchpad's app. It also tags the resource
+group "launchpad-infra-<infrastructure id>": Launchpad's app is shared by every customer and its
+role cannot write tags, so Launchpad only works in a resource group that carries the tag for that
+infrastructure.
+
 Options:
   --dry-run   Show every change without making it. No secret, no callback.
   --mock      Demo mode: no az calls at all; reports a simulated connection. Only a demo
@@ -42,6 +52,8 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_SUBSCRIPTION_ID           Same as LAUNCHPAD_AZURE_SUBSCRIPTION_ID. Default: the active az subscription.
   LAUNCHPAD_EXPECTED_SUBSCRIPTION_ID  Abort before changing anything if the subscription differs.
   LAUNCHPAD_TENANT_ID                 Tenant to report in mock mode only.
+  LAUNCHPAD_AZURE_TRUST_MODE          "client_secret" (default) or "consent".
+  LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID  Launchpad's app id (consent mode; the dashboard sets it).
   LAUNCHPAD_DRY_RUN=1                 Same as --dry-run.
   LAUNCHPAD_MOCK=1                    Same as --mock.
 
@@ -51,6 +63,10 @@ To undo (removes Launchpad's access; the resource group and what is in it stay):
     --scope /subscriptions/<subscription id>/resourceGroups/<resource group>
   Deleting the app registration deletes its service principal, its secret and its role
   assignment.
+In consent mode, delete the role assignment instead of an app registration:
+  az role assignment delete --assignee <Launchpad app id> --role "Launchpad Deployer ..." --scope <scope>
+  az ad sp delete --id <Launchpad app id>   (optional; revokes the consent for the whole tenant)
+  az tag update --resource-id <scope> --operation Delete --tags launchpad-infra-<infrastructure id>
 USAGE
   exit 0
 fi
@@ -78,6 +94,17 @@ if [ -n "${LAUNCHPAD_INFRA_ID:-}" ]; then
   DEFAULT_RESOURCE_GROUP="launchpad-${LAUNCHPAD_INFRA_ID##*-}"
 fi
 RESOURCE_GROUP="${LAUNCHPAD_RESOURCE_GROUP:-$DEFAULT_RESOURCE_GROUP}"
+TRUST_MODE="${LAUNCHPAD_AZURE_TRUST_MODE:-client_secret}"
+PLATFORM_CLIENT_ID="${LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID:-}"
+case "$TRUST_MODE" in
+  client_secret) ;;
+  consent)
+    [ -z "${LAUNCHPAD_INFRA_ID:-}" ] || [[ "$LAUNCHPAD_INFRA_ID" =~ ^[0-9a-fA-F-]{36}$ ]] \
+      || _fail "LAUNCHPAD_INFRA_ID must be the infrastructure id (a UUID). Copy the full command from the dashboard again."
+    [[ "$PLATFORM_CLIENT_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] \
+      || _fail "Consent mode needs LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID (Launchpad's app id). Copy the full command from the dashboard again." ;;
+  *) _fail "LAUNCHPAD_AZURE_TRUST_MODE must be client_secret or consent (got '$TRUST_MODE')." ;;
+esac
 [[ "$RESOURCE_GROUP" =~ ^[-A-Za-z0-9_.()]{1,90}$ ]] && [[ "$RESOURCE_GROUP" != *. ]] \
   || _fail "LAUNCHPAD_RESOURCE_GROUP '$RESOURCE_GROUP' is not a valid resource group name."
 
@@ -260,9 +287,14 @@ echo "  Resource group:   $RESOURCE_GROUP ($LOCATION)"
 echo "  Compute:          $COMPUTE_TYPE"
 echo "  Policy version:   $POLICY_VERSION"
 echo "  Custom role:      $ROLE_NAME"
-echo "  App registration: $APP_NAME"
+if [ "$TRUST_MODE" = "consent" ]; then
+  echo "  Launchpad app:    $PLATFORM_CLIENT_ID (consent; no app registration or secret in your tenant)"
+else
+  echo "  App registration: $APP_NAME"
+fi
 [ "$MOCK_MODE" = "1" ] && echo "  Mode:             MOCK (demo; no az calls)"
 [ "$DRY_RUN" = "1" ] && echo "  Mode:             DRY RUN (no changes, no secret, no callback)"
+SP_OBJECT_ID=""
 echo ""
 
 WORK_DIR="$(umask 077; mktemp -d)"
@@ -270,6 +302,7 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 if [ "$MOCK_MODE" = "1" ]; then
   CLIENT_ID="${LAUNCHPAD_INFRA_ID:-00000000-0000-0000-0000-000000000000}"
+  [ "$TRUST_MODE" = "consent" ] && CLIENT_ID="$PLATFORM_CLIENT_ID"
 else
   _step "Resource group"
   if [ "$(az group exists --name "$RESOURCE_GROUP" 2>/dev/null || echo false)" = "true" ]; then
@@ -293,31 +326,35 @@ else
     _run az role definition create --role-definition "@$ROLE_FILE"
   fi
 
-  _step "App registration and service principal"
-  APP_MATCHES="$(az ad app list --display-name "$APP_NAME" --query '[].appId' -o tsv 2>/dev/null || true)"
-  [ "$(printf '%s\n' "$APP_MATCHES" | grep -c .)" -le 1 ] \
-    || _fail "More than one app registration is named $APP_NAME. Delete the ones you did not create with this script, then re-run."
-  CLIENT_ID="$APP_MATCHES"
-  if [ -n "$CLIENT_ID" ]; then
-    # Display names are not unique and any tenant member can register an app: only adopt one
-    # the signed-in user owns, or its credential and role assignment would go to someone else.
-    ME="$(az ad signed-in-user show --query id -o tsv 2>/dev/null || true)"
-    [ -n "$ME" ] && [ -n "$(az ad app owner list --id "$CLIENT_ID" --query "[?id=='$ME'].id" -o tsv 2>/dev/null || true)" ] \
-      || _fail "An app registration named $APP_NAME ($CLIENT_ID) already exists and you are not one of its owners. Delete it or ask its owner to add you, then re-run."
-    echo "    $APP_NAME exists ($CLIENT_ID)"
-  elif [ "$DRY_RUN" = "1" ]; then
-    echo "    would run: az ad app create --display-name $APP_NAME"
-    CLIENT_ID="<new>"
+  if [ "$TRUST_MODE" = "consent" ]; then
+    _ensure_platform_service_principal
   else
-    CLIENT_ID="$(_capture az ad app create --display-name "$APP_NAME" --sign-in-audience AzureADMyOrg --query appId -o tsv)"
-    echo "    created $APP_NAME ($CLIENT_ID)"
-  fi
-  SP_OBJECT_ID="$(az ad sp show --id "$CLIENT_ID" --query id -o tsv 2>/dev/null || true)"
-  if [ -z "$SP_OBJECT_ID" ]; then
-    if [ "$DRY_RUN" = "1" ]; then
-      echo "    would run: az ad sp create --id $CLIENT_ID"
+    _step "App registration and service principal"
+    APP_MATCHES="$(az ad app list --display-name "$APP_NAME" --query '[].appId' -o tsv 2>/dev/null || true)"
+    [ "$(printf '%s\n' "$APP_MATCHES" | grep -c .)" -le 1 ] \
+      || _fail "More than one app registration is named $APP_NAME. Delete the ones you did not create with this script, then re-run."
+    CLIENT_ID="$APP_MATCHES"
+    if [ -n "$CLIENT_ID" ]; then
+      # Display names are not unique and any tenant member can register an app: only adopt one
+      # the signed-in user owns, or its credential and role assignment would go to someone else.
+      ME="$(az ad signed-in-user show --query id -o tsv 2>/dev/null || true)"
+      [ -n "$ME" ] && [ -n "$(az ad app owner list --id "$CLIENT_ID" --query "[?id=='$ME'].id" -o tsv 2>/dev/null || true)" ] \
+        || _fail "An app registration named $APP_NAME ($CLIENT_ID) already exists and you are not one of its owners. Delete it or ask its owner to add you, then re-run."
+      echo "    $APP_NAME exists ($CLIENT_ID)"
+    elif [ "$DRY_RUN" = "1" ]; then
+      echo "    would run: az ad app create --display-name $APP_NAME"
+      CLIENT_ID="<new>"
     else
-      SP_OBJECT_ID="$(_capture az ad sp create --id "$CLIENT_ID" --query id -o tsv)"
+      CLIENT_ID="$(_capture az ad app create --display-name "$APP_NAME" --sign-in-audience AzureADMyOrg --query appId -o tsv)"
+      echo "    created $APP_NAME ($CLIENT_ID)"
+    fi
+    SP_OBJECT_ID="$(az ad sp show --id "$CLIENT_ID" --query id -o tsv 2>/dev/null || true)"
+    if [ -z "$SP_OBJECT_ID" ]; then
+      if [ "$DRY_RUN" = "1" ]; then
+        echo "    would run: az ad sp create --id $CLIENT_ID"
+      else
+        SP_OBJECT_ID="$(_capture az ad sp create --id "$CLIENT_ID" --query id -o tsv)"
+      fi
     fi
   fi
 
@@ -328,6 +365,10 @@ else
     echo "    already assigned"
   else
     _assign_role_with_retry
+  fi
+  if [ "$TRUST_MODE" = "consent" ] && [ -n "${LAUNCHPAD_INFRA_ID:-}" ]; then
+    _step "Tag $RESOURCE_GROUP for this infrastructure"
+    _run az tag update --resource-id "$SCOPE" --operation Merge --tags "launchpad-infra-${LAUNCHPAD_INFRA_ID}=consent"
   fi
 fi
 
@@ -423,12 +464,45 @@ _assign_role_with_retry() {
   _fail "Azure did not finish propagating the role or service principal in time. Run the same command again in a minute."
 }
 
+# Consent mode: Launchpad's multi-tenant app needs a service principal in this tenant. Admin consent
+# normally created it; create it only if it is missing (an unconditional create fails when it exists).
+_ensure_platform_service_principal() {
+  _step "Service principal for Launchpad's app ($PLATFORM_CLIENT_ID)"
+  CLIENT_ID="$PLATFORM_CLIENT_ID"
+  SP_OBJECT_ID="$(az ad sp show --id "$CLIENT_ID" --query id -o tsv 2>/dev/null || true)"
+  if [ -n "$SP_OBJECT_ID" ]; then
+    echo "    exists ($SP_OBJECT_ID)"
+  elif [ "$DRY_RUN" = "1" ]; then
+    echo "    would run: az ad sp create --id $CLIENT_ID"
+  else
+    SP_OBJECT_ID="$(_capture az ad sp create --id "$CLIENT_ID" --query id -o tsv)"
+    echo "    created ($SP_OBJECT_ID)"
+  fi
+}
+
 _print_done() {
   echo ""
   echo "Done. Resource group $RESOURCE_GROUP is set up for Launchpad (policy v$POLICY_VERSION)."
-  echo "  Client id: $CLIENT_ID"
-  echo "To undo later: az ad app delete --id $CLIENT_ID   (see --help for the role definition)"
+  if [ "$TRUST_MODE" = "consent" ]; then
+    echo "  Launchpad app: $CLIENT_ID (signs in with Launchpad's certificate; no secret was created)"
+    echo "To undo later: az role assignment delete --assignee $CLIENT_ID --role \"$ROLE_NAME\" --scope $SCOPE"
+    _note_previous_app_registration
+  else
+    echo "  Client id: $CLIENT_ID"
+    echo "To undo later: az ad app delete --id $CLIENT_ID   (see --help for the role definition)"
+  fi
   echo ""
+}
+
+# After switching an existing connection to Launchpad's app, the old per-customer app registration
+# (and its secret) is no longer used. Point at it; never delete it on the customer's behalf.
+_note_previous_app_registration() {
+  local old
+  [ "$MOCK_MODE" = "1" ] && return 0
+  old="$(az ad app list --display-name "$APP_NAME" --query '[].appId' -o tsv 2>/dev/null || true)"
+  [ -n "$old" ] || return 0
+  echo "  The app registration $APP_NAME ($old) is no longer used by Launchpad once it confirms the switch."
+  echo "  Delete it, with its secret: az ad app delete --id $old"
 }
 
 _json_escape() {
@@ -440,6 +514,13 @@ _json_escape() {
 # directory is removed at exit. Older Launchpad secrets for this infrastructure are revoked.
 _write_onboarding_payload() {
   local payload="$1" secret_file="$WORK_DIR/secret" mock_json="$2" old
+  if [ "$TRUST_MODE" = "consent" ]; then
+    printf '{"infra_id":"%s","onboarding_token":"%s","provider":"azure","account_id":"%s","identity":{"tenant_id":"%s","subscription_id":"%s","client_id":"%s","resource_group":"%s","trust_mode":"consent","service_principal_id":"%s"},"policy_version":%s,"mock":%s}' \
+      "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" "$(_json_escape "$SUBSCRIPTION_ID")" \
+      "$(_json_escape "$TENANT_ID")" "$(_json_escape "$SUBSCRIPTION_ID")" "$(_json_escape "$CLIENT_ID")" \
+      "$(_json_escape "$RESOURCE_GROUP")" "$(_json_escape "$SP_OBJECT_ID")" "$POLICY_VERSION" "$mock_json" > "$payload"
+    return 0
+  fi
   if [ "$MOCK_MODE" = "1" ]; then
     printf '{"infra_id":"%s","onboarding_token":"%s","provider":"azure","account_id":"%s","identity":{"tenant_id":"%s","subscription_id":"%s","client_id":"%s","resource_group":"%s"},"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" "$(_json_escape "$SUBSCRIPTION_ID")" \
@@ -479,9 +560,9 @@ _post_callback() {
       -H 'Content-Type: application/json' -d @"$payload" || true)"
   else
     kind="policy-refresh"
-    printf '{"infra_id":"%s","provider":"azure","account_id":"%s","caller_arn":"%s","script":"create_azure_service_principal.sh","policy_version":%s,"mock":%s}' \
-      "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$SUBSCRIPTION_ID")" "$(_json_escape "$CALLER")" \
-      "$POLICY_VERSION" "$mock_json" > "$payload"
+    printf '{"infra_id":"%s","provider":"azure","account_id":"%s","tenant_id":"%s","trust_mode":"%s","caller_arn":"%s","script":"create_azure_service_principal.sh","policy_version":%s,"mock":%s}' \
+      "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$SUBSCRIPTION_ID")" "$(_json_escape "$TENANT_ID")" \
+      "$TRUST_MODE" "$(_json_escape "$CALLER")" "$POLICY_VERSION" "$mock_json" > "$payload"
     headers="$WORK_DIR/headers"
     (umask 077; printf 'X-API-Key: %s\n' "$LAUNCHPAD_API_KEY" > "$headers")
     echo "Reporting the policy refresh to Launchpad..."
@@ -513,7 +594,11 @@ _explain_callback_failure() {
   echo "" >&2
   echo "ERROR: Launchpad did not accept the $kind callback (HTTP $code)." >&2
   if [ "$MOCK_MODE" != "1" ] && [ "$kind" = "onboarding" ]; then
-    echo "       The role and service principal are in place. Running the same command again creates a new secret and revokes this one." >&2
+    if [ "$TRUST_MODE" = "consent" ]; then
+      echo "       The role assignment is in place. Fix the cause below and run the same command again; nothing is duplicated." >&2
+    else
+      echo "       The role and service principal are in place. Running the same command again creates a new secret and revokes this one." >&2
+    fi
   fi
   case "$code" in
     000) echo "       Could not reach $LAUNCHPAD_CALLBACK_URL. Check your connection and run the same command again." >&2 ;;
@@ -527,6 +612,10 @@ _explain_callback_failure() {
       case "$body" in
         *expired*|*"already used"*|*"Invalid onboarding token"*)
           echo "       Open the infrastructure in the dashboard, click Show setup command, and run the new command." >&2 ;;
+        *consent_required*)
+          echo "       Open the consent link on the dashboard's setup page as a tenant admin, accept, then run the same command again." >&2 ;;
+        *consent_access_pending*)
+          echo "       Azure can take a minute to apply a new role assignment. Wait a minute, then run the same command again." >&2 ;;
       esac
       ;;
   esac

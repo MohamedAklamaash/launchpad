@@ -76,7 +76,8 @@ def test_capabilities_shape_is_the_contract_shape():
     assert {p["id"]: p["default_compute"] for p in providers} == {
         "aws": "ecs_fargate", "gcp": "cloud_run", "azure": "container_apps", "byo": "byo_k8s"}
     assert gcp["status"] == "preview"
-    assert gcp["onboarding"] == {"script": "create_gcp_service_account.sh", "shell": "cloud-shell"}
+    assert gcp["onboarding"] == {"script": "create_gcp_service_account.sh", "shell": "cloud-shell",
+                                 "trust_modes": [], "default_trust_mode": None}
     assert gcp["compute"][0] == {"id": "gke_autopilot", "label": "GKE Autopilot (Kubernetes)",
                                  "kind": "kubernetes", "status": "ga", "enabled": True}
     assert gcp["regions"][0] == {"value": "us-central1", "label": "Iowa (us-central1)"}

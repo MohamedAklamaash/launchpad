@@ -11,7 +11,7 @@ REDACTED = "[REDACTED]"
 
 SENSITIVE_KEY = re.compile(
     r"pass(word|wd)?|secret|token|authorization|api[_-]?key|private[_-]?key|credential"
-    r"|cookie|session[_-]?id|signature|access[_-]?key|otp|envs?$",
+    r"|cookie|session[_-]?id|signature|access[_-]?key|otp|envs?$|certificate|assertion|pkcs12|pfx",
     re.IGNORECASE,
 )
 

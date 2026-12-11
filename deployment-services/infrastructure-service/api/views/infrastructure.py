@@ -268,13 +268,13 @@ def _unknown_infra_or_account_response():
                     status=status.HTTP_403_FORBIDDEN)
 
 
-def _throttle_onboarding_callback(infra_id):
+def _throttle_onboarding_callback(infra_id, bucket='onboarding_callback'):
     from shared.errors.exception import HttpError
     from shared.ratelimit.budget import customer_call_budget
 
     try:
         retry_after = customer_call_budget(
-            infra_id, 'onboarding_callback',
+            infra_id, bucket,
             ONBOARDING_CALLBACK_ATTEMPTS, ONBOARDING_CALLBACK_WINDOW_SECONDS,
         )
     except HttpError as e:
@@ -403,6 +403,55 @@ def infrastructure_onboarding_callback(request: HttpRequest):
 
     status_code = status.HTTP_200_OK if result['status'] == 'already_queued' else status.HTTP_202_ACCEPTED
     return Response(result, status=status_code)
+
+
+CONSENT_INVALID = {
+    'error': "This consent link is invalid or was already used. Open the infrastructure's setup page in "
+             "Launchpad for a fresh one.",
+}
+
+
+@extend_schema(
+    summary="Admin-consent redirect from the cloud provider",
+    description=(
+        "Where the provider's admin-consent page sends the browser (Azure: Launchpad's multi-tenant app). "
+        "Authenticated by the single-use state issued with the consent link, not a JWT, so a tenant admin "
+        "without a Launchpad account can finish. Records the consenting tenant and redirects to the dashboard "
+        "with a fixed outcome code; provider error text is never reflected."
+    ),
+    parameters=[
+        OpenApiParameter("state", OpenApiTypes.STR, OpenApiParameter.QUERY, description="<infra id>.<nonce>"),
+        OpenApiParameter("tenant", OpenApiTypes.STR, OpenApiParameter.QUERY, description="Consenting tenant"),
+        OpenApiParameter("admin_consent", OpenApiTypes.STR, OpenApiParameter.QUERY),
+        OpenApiParameter("error", OpenApiTypes.STR, OpenApiParameter.QUERY),
+    ],
+    responses={302: None, 400: ErrorSerializer, 429: ErrorSerializer},
+)
+@csrf_exempt
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def infrastructure_consent_callback(request: HttpRequest):
+    from api.cloud_providers.registry import adapter_for
+    from api.models.infrastructure import Infrastructure as InfraModel
+    from api.services.provider_consent import parse_state
+    from django.http import HttpResponseRedirect
+
+    infra_id, nonce = parse_state(request.GET.get('state'))
+    if infra_id is None:
+        return Response(CONSENT_INVALID, status=status.HTTP_400_BAD_REQUEST)
+    throttled = _throttle_onboarding_callback(infra_id, 'consent_callback')
+    if throttled is not None:
+        return throttled
+    infra = InfraModel.objects.filter(id=infra_id).first()
+    adapter = adapter_for(infra.cloud_provider) if infra is not None else None
+    if adapter is None:
+        return Response(CONSENT_INVALID, status=status.HTTP_400_BAD_REQUEST)
+    outcome = adapter.complete_consent(infra, nonce, request.GET)
+    target = adapter.consent_return_url(infra, outcome)
+    if target is None:
+        return Response(CONSENT_INVALID, status=status.HTTP_400_BAD_REQUEST)
+    logger.info("consent callback", extra={"infra_id": infra_id, "outcome": outcome})
+    return HttpResponseRedirect(target)
 
 
 @extend_schema(

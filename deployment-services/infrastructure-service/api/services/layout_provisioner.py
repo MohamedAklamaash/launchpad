@@ -152,7 +152,7 @@ class LayoutProvisioner:
     def _run(self, infra, config, credentials, commands) -> dict:
         from api.services.terraform_worker import TerraformWorker
 
-        secrets = [v for v in credentials.values() if v]
+        secrets = [v for k, v in credentials.items() if v and k not in self.adapter.non_secret_env]
         work_dir = Path(f"/dev/shm/tf-{infra.id}")
         plugin_cache_dir = TerraformWorker._plugin_cache_dir()
         logs = []

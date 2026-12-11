@@ -1,0 +1,54 @@
+{
+  "_doc": "Exit export / evidence pack text for Azure infrastructures connected through Launchpad's multi-tenant app (trust_mode consent). Same placeholders as exit.json.",
+  "intro": "This archive documents what Launchpad created in your Azure subscription `{subscription_id}` so you can keep running it without Launchpad. Generating it changed nothing in your subscription; REVOCATION.md lists the changes you make yourself to remove Launchpad's access.",
+  "account": "subscription `{subscription_id}` (tenant `{tenant_id}`), resource group `{resource_group}`",
+  "created_by_script": [
+    "Resource group `{resource_group}` (only if it did not exist), tagged `app=launchpad`.",
+    "Custom role `{role_name}`, assignable only at `{scope}`. It has no `Microsoft.Authorization` action.",
+    "The service principal of Launchpad's multi-tenant app (client id `{client_id}`) in tenant `{tenant_id}`, created by admin consent or by the script. No app registration, client secret or certificate was created in your tenant.",
+    "Role assignment of `{role_name}` to that service principal at `{scope}`."
+  ],
+  "access_model": "Launchpad's access to subscription `{subscription_id}` is the service principal of its own multi-tenant app (client id `{client_id}`) in your tenant `{tenant_id}`, and its `{role_name}` role assignment at `{scope}`. Launchpad signs in with a certificate it holds; nothing secret about your tenant is stored by Launchpad.",
+  "shared_access": "Every Launchpad infrastructure connected to resource group `{resource_group}` uses this same service principal and role. Removing them removes Launchpad's access for all of them, not only this one.",
+  "revocation_steps": [
+    {
+      "title": "destroy this infrastructure first (optional)",
+      "note": "While Launchpad still has access it can remove what it provisioned. Skip this step to keep your apps and databases running; the next steps then only remove Launchpad's access."
+    },
+    {
+      "title": "remove the role assignment",
+      "commands": [
+        "az role assignment delete --assignee {client_id} --role \"{role_name}\" --scope {scope}"
+      ],
+      "note": "Launchpad can no longer act in the resource group once this is gone."
+    },
+    {
+      "title": "delete the custom role",
+      "commands": [
+        "az role definition delete --name \"{role_name}\" --scope {scope}"
+      ]
+    },
+    {
+      "title": "remove Launchpad's service principal from your tenant (optional)",
+      "commands": [
+        "az ad sp delete --id {client_id}"
+      ],
+      "note": "This revokes the admin consent too. Skip it if other resource groups in this tenant still use Launchpad."
+    },
+    {
+      "title": "check nothing else still grants access",
+      "commands": [
+        "az role assignment list --scope {scope} --query \"[?contains(roleDefinitionName, 'Launchpad')]\" -o table"
+      ],
+      "note": "An empty list means no role assignment in the resource group refers to Launchpad any more."
+    }
+  ],
+  "keeps_running": "Resource group `{resource_group}` and everything in it stay: your network, registry, databases and apps keep running. Delete the resource group yourself only if you want all of it gone.",
+  "binding": "The custom role `{role_name}` is assignable only at `{scope}` and is assigned to Launchpad's service principal `{client_id}` in tenant `{tenant_id}`. Onboarding accepted this connection only after an admin of tenant `{tenant_id}` granted consent through a single-use link issued for this infrastructure, and the reported tenant and subscription matched it.",
+  "limitations": [
+    "Launchpad signs in with a platform certificate shared by every customer tenant. A compromise of that certificate would reach every resource group that granted Launchpad's app a role, until Launchpad rotates it; your role assignment limits what it can do in yours.",
+    "The v1 role does not yet cover everything the Terraform layout uses (Key Vault for database credentials and the role assignments for the workload identity); infra/azure/README.md lists the gaps. Until the policy version that adds them ships, a real provisioning run would stop at those resources.",
+    "Inside `{resource_group}` the role is broad: it covers networking, container services, registries, databases and managed identities, including resources Launchpad did not create if the resource group already existed.",
+    "This pack does not read your subscription's role assignments, so it cannot show access someone added to this service principal later."
+  ]
+}

@@ -7,9 +7,11 @@
 #   FAKE_AZ_DENY=<text>           fail calls whose args contain <text> with AuthorizationFailed
 #   FAKE_AZ_FOREIGN_APP=1         an app with the script's display name exists, owned by someone else
 #   FAKE_AZ_DUPLICATE_APP=1       two apps share the script's display name
+#   FAKE_AZ_CONSENTED=1           admin consent already created the service principal
 set -u
 S="$FAKE_AZ_STATE"
 mkdir -p "$S/creds"
+[ "${FAKE_AZ_CONSENTED:-0}" = 1 ] && touch "$S/sp"
 printf '%s\n' "$*" >> "$S/calls.log"
 args="$*"
 SUB="$(cat "$S/current-sub" 2>/dev/null || echo "${FAKE_AZ_SUBSCRIPTION:-11111111-2222-3333-4444-555555555555}")"
@@ -43,6 +45,7 @@ case "$1 $2" in
     s="$(opt --subscription "$@")"
     [ "$s" = "${FAKE_AZ_SUBSCRIPTION:-11111111-2222-3333-4444-555555555555}" ] || [ "$s" = "${FAKE_AZ_OTHER_SUBSCRIPTION:-}" ] || exit 1
     echo "$s" > "$S/current-sub" ;;
+  "tag update") opt --tags "$@" >> "$S/tags"; opt --resource-id "$@" >> "$S/tag-scopes" ;;
   "group exists") [ -f "$S/group" ] && echo true || echo false ;;
   "group create") touch "$S/group" ;;
   "provider register") : ;;

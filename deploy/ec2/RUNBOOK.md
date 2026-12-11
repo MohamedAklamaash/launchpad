@@ -265,6 +265,50 @@ otherwise drop the production guard. In demo, application.env and infrastructure
 on `MODE`: both `dev` (simulated) or both `prod` (the Floci emulator lane,
 `docs/LOCAL_AWS_EMULATOR.md`).
 
+## 4e. Azure: Launchpad's own app (optional, Preview)
+
+Without this, Azure infrastructures use a per-customer client secret. With it, new ones use
+Launchpad's multi-tenant app and admin consent (`docs/ONBOARDING_AZURE.md`). Never run against a
+real tenant yet: do the *Checklist for the first real run* in that doc first.
+
+1. **Register the app** (APPROVAL: it is a production identity) in Launchpad's own Entra tenant:
+   supported account types *Accounts in any organizational directory (multi-tenant)*. Do not add
+   API permissions. Add a Web redirect URI
+   `https://<dashboard host>/api/infrastructures/consent/callback`.
+2. **Make the certificate** on an admin machine, never on the host's shared disk:
+   ```bash
+   openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=launchpad-platform" \
+     -keyout key.pem -out cert.pem
+   cat key.pem cert.pem > platform.pem && chmod 600 platform.pem
+   ```
+   Upload `cert.pem` (public part only) to the app's *Certificates & secrets*.
+3. **Give the PEM to infrastructure-service**, one of:
+   - sealed, in `env/infrastructure.env`:
+     ```bash
+     docker compose exec -T infrastructure python manage.py seal_azure_platform_certificate < platform.pem
+     ```
+     and set `AZURE_PLATFORM_CERTIFICATE=<the enc:v1:... it prints>`;
+   - from Key Vault: keep the certificate in Key Vault and download it on the host at deploy
+     time to a file only the service user can read, for example
+     `az keyvault secret download --vault-name <vault> --name <cert> --file /opt/launchpad/secrets/azure-platform.pem`
+     followed by `chmod 600` on it. Mount the file into the container and set
+     `AZURE_PLATFORM_CERTIFICATE=file:/run/secrets/azure-platform.pem`. Launchpad refuses a file that
+     group or others can read.
+   Then delete `key.pem`/`platform.pem` from the admin machine (or keep them only in Key Vault).
+4. Set `AZURE_PLATFORM_CLIENT_ID=<app id>` and
+   `AZURE_CONSENT_REDIRECT_URI=https://<dashboard host>/api/infrastructures/consent/callback`
+   (uncomment them in `env/infrastructure.env`). `check-env.sh` checks the three together; outside
+   `MODE=dev` a bad id or unreadable certificate stops infrastructure-service at startup.
+5. The release must also move `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` to a commit that has the consent
+   mode of `create_azure_service_principal.sh`. Until then, the dashboard fetches the old script,
+   which ignores the consent variables and connects with a client secret (which Launchpad still
+   accepts).
+6. **Rollback:** `AZURE_DEFAULT_TRUST_MODE=client_secret` makes new infrastructures use client
+   secrets again. Already connected consent infrastructures keep using the app, so keep the
+   certificate configured while any exist.
+7. **Rotation:** upload the new certificate to the app *before* swapping the PEM on the host (Entra
+   accepts either while both are registered), redeploy, then remove the old certificate from the app.
+
 ## 5. Checks `smoke.sh` cannot do (do them once, then after risky changes)
 
 - Log in with GitHub, create an org, invite someone: the email arrives with an

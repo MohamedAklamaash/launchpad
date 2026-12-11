@@ -50,6 +50,9 @@ class Infrastructure(models.Model):
     region = models.CharField(max_length=32, null=True, blank=True)
     provider_identity = models.JSONField(null=True, blank=True)
     provider_credential = models.TextField(null=True, blank=True, editable=False)
+    # Consent-based trust (Azure): the single-use consent nonce hash and the tenant that granted
+    # admin consent. Never serialized as-is (see CloudProviderAdapter.consent_status).
+    provider_consent = models.JSONField(null=True, blank=True, editable=False)
     dns_label = models.CharField(max_length=16, unique=True, null=True, blank=True, editable=False)
     invited_users = models.ManyToManyField(
         settings.AUTH_USER_MODEL,

@@ -16,6 +16,7 @@ EXCLUDED_PREFIXES = ["/admin", "/static/", "/favicon.ico", "/health", "/api/v1/h
 EXEMPT_EXACT_PATHS = [
     "/api/v1/metrics/",
     "/api/v1/infrastructures/onboarding/callback/", "/api/v1/infrastructures/policy-refresh/callback/",
+    "/api/v1/infrastructures/consent/callback/",
     "/api/v1/payments/webhook/", "/api/v1/payments/success/", "/api/v1/payments/cancel/",
     "/api/v1/internal/custom-domains/attach/", "/api/v1/internal/custom-domains/detach/",
     "/api/v1/internal/custom-domains/disable-for-application/",
