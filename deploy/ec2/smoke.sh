@@ -93,7 +93,7 @@ check rate-limiter-not-failing-open bash -c "$CURL -s -o /dev/null -m 10 $BASE/a
 check gateway-reaches-django bash -c "$C exec -T gateway python -c \"import urllib.request; urllib.request.urlopen('http://application-service:8002/health', timeout=5)\""
 check imds-unreachable-from-containers bash -c "! $C exec -T gateway python -c \"import urllib.request; urllib.request.urlopen('http://169.254.169.254/latest/meta-data/', timeout=2)\""
 # The dns-writer is the legacy platform-zone writer (compose profile legacy-dns): checked only when it runs.
-if $C ps --services --status running 2>/dev/null | grep -qx dns-writer; then
+if grep -qx dns-writer <<<"$($C ps --services --status running 2>/dev/null)"; then
     check dns-writer-has-no-shared-secrets bash -c "[ \"\$($C exec -T dns-writer env | grep -cE '^(JWT_SECRET|INTERNAL_API_TOKEN|AWS_ACCESS|AWS_SECRET)')\" = 0 ]"
 fi
 check others-have-no-dns-keys bash -c "[ \"\$($C exec -T infrastructure-service env | grep -c '^PLATFORM_DNS_')\" = 0 ]"
