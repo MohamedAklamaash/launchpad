@@ -15,6 +15,7 @@ from shared.crypto.github_token import load_keys as load_credential_keys
 from shared.flags import flag_default_on
 from shared.k8s.endpoint import allow_private_endpoints as allow_private_k8s_endpoints
 from shared.mode import enforce_production_guards, is_dev_mode
+from shared.observability.log_format import build_logging
 
 
 def validate_config():
@@ -149,6 +150,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'shared.middleware.request_id.RequestIdMiddleware',
     'shared.middleware.error_handler.ErrorHandlerMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -299,51 +301,4 @@ SPECTACULAR_SETTINGS = {
 LOG_DIR = os.path.join(os.path.dirname(BASE_DIR), 'logs', 'infrastructure-service')
 os.makedirs(LOG_DIR, exist_ok=True)
 
-LOGGING = {
-    'version': 1,
-    'disable_existing_loggers': False,
-    'formatters': {
-        'verbose': {
-            'format': '{levelname} {asctime} {module} {process:d} {thread:d} {message}',
-            'style': '{',
-        },
-        'json': {
-            '()': 'pythonjsonlogger.jsonlogger.JsonFormatter',
-            'format': '%(asctime)s %(name)s %(levelname)s %(message)s'
-        },
-    },
-    'handlers': {
-        'console': {
-            'class': 'logging.StreamHandler',
-            'formatter': 'verbose',
-        },
-        'file': {
-            'class': 'logging.handlers.RotatingFileHandler',
-            'filename': os.path.join(LOG_DIR, 'app.log'),
-            'maxBytes': 10485760,
-            'backupCount': 5,
-            'formatter': 'json',
-        },
-    },
-    'root': {
-        'handlers': ['console', 'file'],
-        'level': 'INFO',
-    },
-    'loggers': {
-        'django': {
-            'handlers': ['console', 'file'],
-            'level': 'INFO',
-            'propagate': False,
-        },
-        'api': {
-            'handlers': ['console', 'file'],
-            'level': 'INFO',
-            'propagate': False,
-        },
-        'shared': {
-            'handlers': ['console', 'file'],
-            'level': 'INFO',
-            'propagate': False,
-        },
-    },
-}
+LOGGING = build_logging('infrastructure-service', LOG_DIR, quiet=('botocore', 'urllib3', 'kubernetes', 'pika'))

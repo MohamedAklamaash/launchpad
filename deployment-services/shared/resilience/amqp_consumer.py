@@ -4,9 +4,18 @@ from collections.abc import Callable
 
 import pika
 
+from shared.observability.request_context import bound_request_id
 from shared.resilience.dead_letter import declare_dead_letter_queue
 
 logger = logging.getLogger("resilience")
+
+
+def with_correlation_id(callback: Callable) -> Callable:
+    def handle(channel, method, properties, body):
+        with bound_request_id(getattr(properties, "correlation_id", None)):
+            return callback(channel, method, properties, body)
+
+    return handle
 
 
 class ResilientPikaConsumer:
@@ -79,7 +88,7 @@ class ResilientPikaConsumer:
 
         self.channel.basic_consume(
             queue=self.queue,
-            on_message_callback=callback,
+            on_message_callback=with_correlation_id(callback),
             auto_ack=False,
         )
 

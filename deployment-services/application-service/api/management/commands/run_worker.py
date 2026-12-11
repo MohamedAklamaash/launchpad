@@ -10,6 +10,7 @@ from aws.github_source import SourceFetchError
 from aws.platform_builder import BuildError
 from django.core.management.base import BaseCommand
 from django.db import connections
+from shared.observability.request_context import run_in_job_context
 
 from api.runtimes.registry import PreviewRuntimeUnavailable
 from api.services.application_deployment_service import BuildLimitExceeded
@@ -261,12 +262,9 @@ class Command(BaseCommand):
                     continue
 
                 try:
-                    if job.get('action') == 'deploy':
-                        run_deploy(job['app_id'], job)
-                    elif job.get('action') == 'rollback':
-                        run_rollback(job['app_id'], job)
-                    elif job.get('action') == 'wake':
-                        run_wake(job['app_id'], job)
+                    action = {'deploy': run_deploy, 'rollback': run_rollback, 'wake': run_wake}.get(job.get('action'))
+                    if action:
+                        run_in_job_context(job, action, job['app_id'], job)
                 except Exception:
                     logger.exception(f"Unhandled error in drain loop for {infra_id}")
                     DeploymentQueue.nack_job(job)
@@ -279,7 +277,7 @@ class Command(BaseCommand):
                 _claim(job['app_id'])
 
             if action == 'cleanup':
-                executor.submit(run_cleanup, job)
+                executor.submit(run_in_job_context, job, run_cleanup, job)
                 return
 
             infra_id = job.get('infrastructure_id')
@@ -292,7 +290,7 @@ class Command(BaseCommand):
                     infra_id = None
 
             if not infra_id:
-                executor.submit(run_deploy, job['app_id'], job)
+                executor.submit(run_in_job_context, job, run_deploy, job['app_id'], job)
                 return
 
             with infra_queues_lock:

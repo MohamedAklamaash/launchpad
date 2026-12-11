@@ -9,3 +9,7 @@ keepalive = 5
 worker_tmp_dir = "/dev/shm"
 accesslog = "-"
 errorlog = "-"
+access_log_format = (
+    '{"ts":"%(t)s","level":"info","logger":"gunicorn.access","method":"%(m)s","path":"%(U)s",'
+    '"status":%(s)s,"bytes":"%(B)s","duration_ms":%(M)s,"request_id":"%({x-request-id}o)s"}'
+)

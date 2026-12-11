@@ -4,6 +4,7 @@ import socket
 import time
 
 import redis
+from shared.observability.request_context import stamp_job
 
 from api.common.envs.application import app_config
 
@@ -93,7 +94,7 @@ class DeploymentQueue:
                 job["infrastructure_id"] = str(infrastructure_id)
             if source:
                 job["source"] = source
-            DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(job))
+            DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(stamp_job(job)))
             logger.info(f"Enqueued deployment for application {app_id}")
         except Exception as e:
             logger.error(f"Failed to enqueue deployment: {e}")
@@ -103,7 +104,7 @@ class DeploymentQueue:
     def enqueue_wake(app_id: str, infrastructure_id: str):
         try:
             job = {"app_id": str(app_id), "action": "wake", "infrastructure_id": str(infrastructure_id), "retry_count": 0}
-            DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(job))
+            DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(stamp_job(job)))
             logger.info(f"Enqueued wake completion for application {app_id}")
         except Exception as e:
             logger.error(f"Failed to enqueue wake completion: {e}")
@@ -117,7 +118,7 @@ class DeploymentQueue:
                 "deployment_id": str(deployment_id), "infrastructure_id": str(infrastructure_id),
                 "retry_count": 0,
             }
-            DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(job))
+            DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(stamp_job(job)))
             logger.info(f"Enqueued rollback for application {app_id} to deployment {deployment_id}")
         except Exception as e:
             logger.error(f"Failed to enqueue rollback: {e}")
@@ -143,7 +144,7 @@ class DeploymentQueue:
             if runtime:
                 job["runtime"] = runtime
                 job["refs"] = refs
-            DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(job))
+            DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(stamp_job(job)))
             logger.info(f"Enqueued cleanup for application {app_id}")
         except Exception as e:
             logger.error(f"Failed to enqueue cleanup: {e}")

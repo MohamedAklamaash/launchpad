@@ -5,6 +5,8 @@ from typing import Any
 
 import pika
 
+from shared.observability.request_context import get_request_id, new_request_id
+
 logger = logging.getLogger("resilience")
 
 
@@ -78,6 +80,8 @@ class ResilientPikaProducer:
                 delivery_mode=2,
                 content_type="application/json",
             )
+        if not properties.correlation_id:
+            properties.correlation_id = get_request_id() or new_request_id()
 
         serialized = json.dumps(body) if not isinstance(body, (str, bytes)) else body
 

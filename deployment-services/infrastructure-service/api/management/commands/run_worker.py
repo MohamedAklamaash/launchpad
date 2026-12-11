@@ -20,6 +20,7 @@ from api.services.worker_lock_heartbeat import (
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
+from shared.observability.request_context import run_in_job_context
 
 os.environ['DB_CONN_MAX_AGE'] = '0'
 
@@ -390,7 +391,7 @@ class Command(BaseCommand):
             heartbeat = LockHeartbeat(infra_id, lock_token)
             heartbeat.start()
             try:
-                future: Future = provision_pool.submit(run_provision, infra_id, lock_token, retry_count)
+                future: Future = provision_pool.submit(run_in_job_context, job, run_provision, infra_id, lock_token, retry_count)
                 future.add_done_callback(lambda f: (heartbeat.stop(), _log_future_exception(f, infra_id, 'provision')))
                 pending_futures.append(future)
                 return True
@@ -419,7 +420,7 @@ class Command(BaseCommand):
             heartbeat = LockHeartbeat(infra_id, lock_token)
             heartbeat.start()
             try:
-                future: Future = destroy_pool.submit(job_fn, infra_id, lock_token)
+                future: Future = destroy_pool.submit(run_in_job_context, job, job_fn, infra_id, lock_token)
                 future.add_done_callback(lambda f: (heartbeat.stop(), _log_future_exception(f, infra_id, op_name)))
                 pending_futures.append(future)
                 return True
