@@ -17,7 +17,8 @@
 #   6 deploy      deploy.sh <sha>: check-env, pre-deploy backup, pull at one tag, migrate, up,
 #                 dns grants, smoke, and its own tag rollback
 #   7 edge        recreate caddy when a bind-mounted Caddyfile changed (`up -d` does not)
-#   8 seed        demo/seed-demo.sh, with --seed in demo mode
+#   8 seed        demo/seed-demo.sh, with --seed in demo mode; reported only (it is idempotent:
+#                 re-run it), a seed failure does not undo a release that passed smoke
 #   9 doctor      doctor.sh, reported only: a warning (disk, backup age) never undoes a release
 #
 # Data rules, so a demo seed never lingers in production:
@@ -107,8 +108,8 @@ phase_done
 
 demo_infrastructures() {
     $C exec -T infrastructure-service python manage.py shell -c \
-        "from api.models.infrastructure import Infrastructure as I; print(I.objects.filter(is_mock=True).count())" \
-        2>/dev/null | tr -dc 0-9
+        "from api.models.infrastructure import Infrastructure as I; print('DEMO_INFRASTRUCTURES', I.objects.filter(is_mock=True).count())" \
+        2>/dev/null | sed -n 's/^DEMO_INFRASTRUCTURES \([0-9][0-9]*\)\r*$/\1/p' | tail -1
 }
 
 phase demo-data
@@ -144,7 +145,8 @@ rollback() { # reason
         echo "!! no previous release to deploy (TAG was '${prev:-none}'); env restored, stack left as it is" >&2
         summary; exit 1
     fi
-    if ROLLBACK_ON_FAILURE=0 ./deploy.sh "$prev" && $C up -d --force-recreate --no-deps caddy >/dev/null; then
+    if ROLLBACK_ON_FAILURE=0 ./deploy.sh "$prev" && $C up -d --force-recreate --no-deps --wait caddy >/dev/null; then
+        mkdir -p releases && cat Caddyfile Caddyfile.tunnel 2>/dev/null | sha256sum | cut -c1-64 > releases/caddy-config.sha256
         echo "!! ROLLED BACK: running $prev in $current mode again; deploy.sh's smoke passed. Purged demo data stays purged (restore the prepromote dump to get it back)." >&2
     else
         echo "!! ROLLBACK TO $prev ALSO FAILED: see \`$C ps\`, then RUNBOOK §6b (restore the newest *-prepromote backup)." >&2
@@ -169,24 +171,25 @@ ROLLBACK_ON_FAILURE=0 ./deploy.sh "$TAG_NEW" || rollback "deploy.sh $TAG_NEW fai
 phase_done
 
 phase edge
-changed=0
-for f in Caddyfile Caddyfile.tunnel; do
-    [ -f "$f" ] && ! cmp -s "$f" "$snap/$f" && changed=1
-done
-running_hash="$($C exec -T caddy sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1 || true)"
-[ -n "$running_hash" ] && [ "$running_hash" != "$(sha256sum Caddyfile | cut -d' ' -f1)" ] && changed=1
-if [ "$changed" = 1 ]; then
-    echo "Caddyfile changed: recreating caddy (up -d keeps a container whose bind-mounted file changed)"
+# caddy bind-mounts ./Caddyfile. `up -d` recreates a container only when its compose config
+# changes, never because a mounted file did: an edit that replaces the file (rsync, sed -i, an
+# editor's save) leaves caddy serving the old inode, and even an in-place edit is not reloaded.
+# So promote records the hash caddy was last started with and recreates caddy when it differs.
+caddy_hash() { cat Caddyfile Caddyfile.tunnel 2>/dev/null | sha256sum | cut -c1-64; }
+if [ "$(caddy_hash)" != "$(cat releases/caddy-config.sha256 2>/dev/null || true)" ]; then
+    echo "Caddyfile differs from the one caddy was started with: recreating caddy"
     $C up -d --force-recreate --no-deps --wait caddy || rollback "caddy did not come back with the new Caddyfile"
     ./smoke.sh || rollback "smoke failed after recreating caddy"
+    caddy_hash > releases/caddy-config.sha256
 else
-    echo "Caddyfile unchanged"
+    echo "Caddyfile unchanged since caddy last started"
 fi
 phase_done
 
+seed_failed=0
 phase seed
 if [ "$seed" = 1 ]; then
-    demo/seed-demo.sh || rollback "demo seed failed"
+    demo/seed-demo.sh || { seed_failed=1; echo "!! demo seed failed (above). The release stands; fix the cause and re-run demo/seed-demo.sh." >&2; }
 else
     echo "no seed requested"
 fi
@@ -202,3 +205,4 @@ phase_done
 
 echo "promoted: $TAG_NEW in $target mode (was $prev in $current mode). Snapshot: $snap"
 summary
+exit "$seed_failed"

@@ -20,8 +20,7 @@ shift
 echo "docker $*" >> "$STUB_LOG"
 case "$*" in
     "ps -q postgres") echo cid ;;
-    *infrastructure-service*is_mock*) echo "${STUB_MOCK_ROWS:-0}" ;;
-    *sha256sum*) sha256sum Caddyfile.running 2>/dev/null || true ;;
+    *infrastructure-service*is_mock*) echo "WARNING 2026-12-11 03:08:08 booting in MODE=dev"; echo "DEMO_INFRASTRUCTURES ${STUB_MOCK_ROWS:-0}" ;;
 esac
 STUB
 chmod +x "$work/bin/docker"
@@ -39,7 +38,9 @@ run() { # name, from-mode, args...  -> $out $rc $log
     cp "$src/promote.sh" "$src/lib.sh" .
     printf 'DOCKER_USERNAME=u\nTAG=aaaaaaa\nEDGE_MODE=direct\nDEPLOY_ENV=%s\n' "$from" > .env
     echo "MODE=dev" > env/application.env
-    echo "site" > Caddyfile; echo "site" > Caddyfile.running; touch Caddyfile.tunnel
+    echo "site" > Caddyfile; touch Caddyfile.tunnel; mkdir -p releases
+    # caddy was last started with this Caddyfile, unless the case says it changed since
+    cat Caddyfile Caddyfile.tunnel | sha256sum | cut -c1-64 > releases/caddy-config.sha256
     stub backup.sh
     stub smoke.sh
     stub doctor.sh 'exit "${STUB_DOCTOR_RC:-0}"'
@@ -47,8 +48,8 @@ run() { # name, from-mode, args...  -> $out $rc $log
     stub deploy.sh '[ "$1" != "${STUB_FAIL_DEPLOY:-}" ] || exit 1; sed -i "s/^TAG=.*/TAG=$1/" .env'
     stub set-real-mode.sh 'sed -i "s/^DEPLOY_ENV=.*/DEPLOY_ENV=production/" .env; echo "MODE=prod" > env/application.env'
     stub set-demo-mode.sh 'sed -i "s/^DEPLOY_ENV=.*/DEPLOY_ENV=demo/" .env'
-    stub demo/seed-demo.sh
-    [ -z "${CHANGE_CADDYFILE:-}" ] || echo "changed" > Caddyfile.running
+    stub demo/seed-demo.sh 'exit "${STUB_SEED_RC:-0}"'
+    [ -z "${CHANGE_CADDYFILE:-}" ] || echo "header X-New 1" >> Caddyfile
     rc=0
     out="$(env PATH="$work/bin:$PATH" STUB_LOG="$d/calls.log" LAUNCHPAD_TEST_HOST=1 PROMOTE_BACKUP_ROOT="$d/snap" \
         "${STUB_ENV[@]}" ./promote.sh "$@" 2>&1)" || rc=$?
@@ -104,6 +105,8 @@ expect "doctor warns: no rollback" bash -c '! grep -q "deploy.sh aaaaaaa" <<<"$0
 STUB_ENV=(CHANGE_CADDYFILE=1)
 CHANGE_CADDYFILE=1 run caddy-changed production bbbbbbb --mode production
 expect "Caddyfile drift: caddy recreated" has "$log" "up -d --force-recreate --no-deps --wait caddy"
+expect "Caddyfile drift: smoke re-run after the recreate" before "$log" "force-recreate" "smoke.sh"
+expect "Caddyfile drift: new hash recorded" bash -c 'cmp -s <(cat "$0/Caddyfile" "$0/Caddyfile.tunnel" | sha256sum | cut -c1-64) "$0/releases/caddy-config.sha256"' "$work/caddy-changed"
 unset CHANGE_CADDYFILE
 
 STUB_ENV=()
@@ -114,5 +117,11 @@ run to-demo production bbbbbbb --mode demo --seed
 expect "prod->demo with seed: exit 0" test "$rc" = 0
 expect "prod->demo: flip, deploy, then seed" before "$log" "set-demo-mode.sh" "deploy.sh bbbbbbb"
 expect "prod->demo: seed after deploy" before "$log" "deploy.sh bbbbbbb" "seed-demo.sh  TAG"
+
+STUB_ENV=(STUB_SEED_RC=1)
+run seed-fails production bbbbbbb --mode demo --seed
+expect "seed fails: non-zero exit" test "$rc" = 1
+expect "seed fails: release stands (no redeploy of the previous tag)" bash -c '! grep -q "deploy.sh aaaaaaa" <<<"$0"' "$log"
+expect "seed fails: says re-run" has "$out" "re-run demo/seed-demo.sh"
 
 exit "$fails"
