@@ -41,7 +41,7 @@ tunnel_buckets_by_real_ip() {
 # X-Forwarded-For must be ignored, so the request is bucketed under its own address.
 caddy_ignores_untrusted_forwarding() {
     local gw_ip
-    gw_ip="$(docker inspect -f '{{with index .NetworkSettings.Networks "launchpad_edge"}}{{.IPAddress}}{{end}}' "$($C ps -q gateway)")"
+    gw_ip="$(docker inspect -f '{{with index .NetworkSettings.Networks "'"$COMPOSE_PROJECT_NAME"'_edge"}}{{.IPAddress}}{{end}}' "$($C ps -q gateway)")"
     [ -n "$gw_ip" ] || return 1
     $C exec -T gateway python -c "
 import urllib.request as u, urllib.error as e
@@ -67,7 +67,7 @@ sys.exit(0 if code == 200 else 1)"
 if [ "$EDGE_MODE" = direct ]; then
     check tls-redirect      bash -c "$CURL -sI -m 10 http://$HOST/ | grep -qiE '^HTTP/.* (301|302|307|308)'"
     check tls-valid-chain   bash -c "$CURL -sS -m 10 -o /dev/null $BASE/"
-    check only-caddy-publishes bash -c "[ \"\$($C ps --format '{{.Name}} {{.Publishers}}' | grep -E '[0-9]+->' | grep -vc '^launchpad-caddy-')\" = 0 ]"
+    check only-caddy-publishes bash -c "[ \"\$($C ps --format '{{.Name}} {{.Publishers}}' | grep -E '[0-9]+->' | grep -vc \"^\$COMPOSE_PROJECT_NAME-caddy-\")\" = 0 ]"
     listen_ok='22|80|443|53'
 else
     check cloudflared-connected bash -c "$C exec -T gateway python -c \"import urllib.request; urllib.request.urlopen('http://cloudflared:2000/ready', timeout=5)\""
