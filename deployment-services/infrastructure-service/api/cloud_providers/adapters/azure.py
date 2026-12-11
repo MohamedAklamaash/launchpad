@@ -1,6 +1,7 @@
 import hashlib
 import re
 import uuid
+from datetime import datetime
 from typing import ClassVar
 from urllib.parse import urlencode, urlsplit
 
@@ -17,6 +18,7 @@ from api.cloud_providers.azure.terraform import LAYOUT
 from django.conf import settings
 from shared.cloud_catalog import is_vm
 
+TAG_RECHECK_SECONDS = 600
 ADMIN_CONSENT_URL = "https://login.microsoftonline.com/organizations/v2.0/adminconsent"
 CONSENT_SCOPE = "https://graph.microsoft.com/.default"
 _RESOURCE_GROUP = re.compile(r"[-\w.()]{1,89}[-\w()]")
@@ -310,7 +312,30 @@ class AzureAdapter(IdentityCallbackAdapter):
             "ARM_TENANT_ID": _uuid(identity.get("tenant_id"), "tenant_id"),
             "ARM_SUBSCRIPTION_ID": self.normalize_code(infra.code),
         }
-        return {**base, **TRUST_MODES[self.trust_mode(infra)].client_credentials(infra, base["ARM_TENANT_ID"])}
+        mode = self.trust_mode(infra)
+        if mode == CONSENT:
+            self._ensure_tag_verified(infra, base["ARM_TENANT_ID"])
+        return {**base, **TRUST_MODES[mode].client_credentials(infra, base["ARM_TENANT_ID"])}
+
+    def _ensure_tag_verified(self, infra, tenant_id):
+        """Every real use of Launchpad's shared app for this infrastructure (Terraform apply and destroy,
+        cluster access, runtime tokens) first proves the customer's tag is still on the resource group,
+        at most TAG_RECHECK_SECONDS ago, so removing the tag revokes Launchpad promptly."""
+        from api.models.infrastructure import Infrastructure
+        from api.services.provider_consent import consent_record
+        from django.utils import timezone
+
+        if not self.provisions_for_real(infra.compute_type):
+            return
+        record = consent_record(infra)
+        verified_at = record.get("tag_verified_at")
+        now = timezone.now()
+        if verified_at and (now - datetime.fromisoformat(verified_at)).total_seconds() < TAG_RECHECK_SECONDS:
+            return
+        self._verify_consent_access(infra, tenant_id, self.terraform_scope(infra), error=ProvisioningUnavailable)
+        record["tag_verified_at"] = now.isoformat()
+        Infrastructure.objects.filter(id=infra.id).update(provider_consent=record)
+        infra.provider_consent = record
 
     def ensure_state_backend(self, infra, credentials) -> None:
         from api.cloud_providers.azure.state_backend import (
@@ -318,9 +343,6 @@ class AzureAdapter(IdentityCallbackAdapter):
             ensure_state_backend,
         )
 
-        if self.trust_mode(infra) == CONSENT:
-            self._verify_consent_access(infra, credentials["ARM_TENANT_ID"], self.terraform_scope(infra),
-                                        error=ProvisioningUnavailable)
         try:
             ensure_state_backend(
                 credentials=credentials,

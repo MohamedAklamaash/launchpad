@@ -53,7 +53,7 @@ def _keys(monkeypatch, settings):
     monkeypatch.setenv("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", base64.b64encode(os.urandom(32)).decode())
     monkeypatch.delenv("AZURE_PLATFORM_CLIENT_ID", raising=False)
     monkeypatch.delenv("AZURE_PLATFORM_CERTIFICATE", raising=False)
-    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset()
 
 
 def _sealed(pem=PEM):

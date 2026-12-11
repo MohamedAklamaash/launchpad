@@ -368,21 +368,31 @@ def test_a_forged_consent_cannot_reach_another_customers_resource_group(settings
         assert _onboard(attacker).status_code == 202
 
 
-def test_terraform_never_runs_in_an_untagged_group(settings):
+def test_no_real_use_of_the_shared_app_without_the_tag(settings):
+    """Apply, destroy, cluster access and runtime tokens all get credentials from provisioning_credentials."""
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
-    from api.cloud_providers.azure import state_backend
+    from api.models.infrastructure import Infrastructure
 
-    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
     infra = _infra()
     _grant(infra)
-    with _with_arm(FakeArm({f"launchpad-infra-{infra.id}": "consent"})):
-        assert _onboard(infra).status_code == 202
+    assert _onboard(infra).status_code == 202
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
     infra = _fresh(infra)
     adapter = ADAPTERS["azure"]
-    with _with_arm(FakeArm({})), patch.object(state_backend, "ensure_state_backend") as backend, \
-            pytest.raises(ProvisioningUnavailable, match="not tagged"):
-        adapter.ensure_state_backend(infra, adapter.provisioning_credentials(infra))
-    backend.assert_not_called()
+    with _with_arm(FakeArm({})), pytest.raises(ProvisioningUnavailable, match="not tagged"):
+        adapter.provisioning_credentials(infra)
+    with _with_arm(FakeArm({})), pytest.raises(ProvisioningUnavailable, match="not tagged"):
+        adapter.runtime_token(infra, "arm")
+
+    arm = FakeArm({f"launchpad-infra-{infra.id}": "consent"})
+    with _with_arm(arm):
+        adapter.provisioning_credentials(infra)
+        adapter.provisioning_credentials(_fresh(infra))
+    assert len(arm.reads) == 1, "a fresh verification is reused"
+    record = dict(_fresh(infra).provider_consent, tag_verified_at="2000-01-01T00:00:00+00:00")
+    Infrastructure.objects.filter(id=infra.id).update(provider_consent=record)
+    with _with_arm(FakeArm({})), pytest.raises(ProvisioningUnavailable):
+        adapter.provisioning_credentials(_fresh(infra))
 
 
 def test_migrating_a_secret_infrastructure_needs_the_tag_when_real(settings):
