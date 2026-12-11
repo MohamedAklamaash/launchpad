@@ -35,6 +35,7 @@ NOT_TENANT_SCOPED = {
     "infrastructure-exit-status": "internal S2S, X-INTERNAL-TOKEN only",
     "infrastructure-cluster-access": "internal S2S, X-INTERNAL-TOKEN only (application-service K8s targets)",
     "infrastructure-runtime-operation": "internal S2S, X-INTERNAL-TOKEN only (application-service serverless runtimes)",
+    "infrastructure-session-credentials": "internal S2S, X-INTERNAL-TOKEN only (application-service keyless AWS sessions)",
     "health": "health probe",
     "ops-metrics": "aggregate operational gauges behind METRICS_TOKEN; no per-tenant data",
     "liveness": "health probe",

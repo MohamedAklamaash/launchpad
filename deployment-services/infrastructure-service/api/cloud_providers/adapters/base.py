@@ -126,6 +126,11 @@ class CloudProviderAdapter:
     def consent_status(self, infra):
         return None
 
+    def trust_status(self, infra):
+        """How Launchpad reaches this infrastructure, for the dashboard's setup and refresh commands
+        (providers with more than one trust mode), or None."""
+        return
+
     def complete_consent(self, infra, nonce, params) -> str:
         from api.services.provider_consent import INVALID
 
@@ -180,6 +185,16 @@ class CloudProviderAdapter:
         from api.cloud_providers.runtime_operations import execute
 
         return execute(self, infra, environment, operation, params)
+
+    def brokers_session_credentials(self, infra) -> bool:
+        """Whether application-service gets this infrastructure's cloud session from the internal
+        session-credentials broker, because only infrastructure-service can exercise its trust."""
+        return False
+
+    def session_credentials(self, infra, *, purpose, duration_seconds, policy=None) -> dict:
+        from api.services import provisioning_messages as msg
+
+        raise ProvisioningUnavailable(msg.no_credential(self.label))
 
     def uses_platform_edge_for(self, compute_type) -> bool:
         return self.uses_platform_edge and self.layout_for(compute_type) is None

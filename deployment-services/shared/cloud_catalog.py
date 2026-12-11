@@ -106,6 +106,7 @@ PROVIDERS = {
         ),
         onboarding_script="create_aws_role.sh", onboarding_shell="bash",
         default_compute="ecs_fargate",
+        trust_modes=("external_id", "web_identity"),
     ),
     "gcp": Provider(
         id="gcp", label="Google Cloud", status=PREVIEW,

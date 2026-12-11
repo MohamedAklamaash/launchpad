@@ -66,6 +66,7 @@ class InfrastructureResponse:
     region: str | None = None
     provider_identity: dict[str, Any] | None = None
     provider_consent: dict[str, Any] | None = None
+    provider_trust: dict[str, Any] | None = None
     provider_status: str = "ga"
 
     def to_dict(self):

@@ -55,6 +55,7 @@ class InfrastructureSerializer:
             region=instance.region,
             provider_identity=instance.provider_identity,
             provider_consent=adapter.consent_status(instance) if adapter else None,
+            provider_trust=adapter.trust_status(instance) if adapter else None,
             provider_status=adapter.catalog.status if adapter else GA,
         )
         return response.to_dict()

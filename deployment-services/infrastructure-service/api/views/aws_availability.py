@@ -1,11 +1,10 @@
-from api.common.envs.application import PLATFORM_AWS_ENV_VARS, app_config
+from api.common.envs.application import app_config
 from rest_framework import status
 from rest_framework.response import Response
 from shared.mode import (
     DEMO_INFRASTRUCTURE_MESSAGE,
     PLATFORM_AWS_NOT_CONFIGURED_MESSAGE,
     is_dev_mode,
-    platform_aws_configured,
 )
 
 MOCK_SCRIPT_REJECTED_MESSAGE = (
@@ -13,6 +12,10 @@ MOCK_SCRIPT_REJECTED_MESSAGE = (
     "Re-run the snippet from the dashboard without LAUNCHPAD_MOCK."
 )
 _MOCK_CALLER_SUFFIX = ":user/mock"
+KEYLESS_NOT_CONFIGURED_MESSAGE = (
+    "Keyless trust (Launchpad's OIDC issuer) is not configured on this Launchpad deployment, so this "
+    "AWS account cannot be reached. Nothing was changed in your account."
+)
 
 
 def _truthy(value) -> bool:
@@ -40,13 +43,22 @@ def demo_infrastructure_rejection(infra) -> Response | None:
     return None
 
 
-def aws_unavailable_response(infra) -> Response | None:
+def aws_unavailable_response(infra, mode=None) -> Response | None:
+    """Refuses when this deployment cannot reach the infrastructure: `mode` (the trust being set up),
+    else the stored trust of a connected infrastructure, else any trust this deployment offers."""
+    from api.cloud_providers.aws import trust
+
     refused = demo_infrastructure_rejection(infra)
     if refused is not None:
         return refused
-    if not platform_aws_configured(PLATFORM_AWS_ENV_VARS):
+    if mode is None and getattr(infra, "is_cloud_authenticated", False):
+        mode = trust.trust_mode(infra)
+    modes = (mode,) if mode else trust.TRUST_MODES
+    if not any(trust.available(m) for m in modes):
+        keyless = modes == (trust.WEB_IDENTITY,)
         return Response(
-            {"error": PLATFORM_AWS_NOT_CONFIGURED_MESSAGE, "code": "platform_aws_not_configured"},
+            {"error": KEYLESS_NOT_CONFIGURED_MESSAGE if keyless else PLATFORM_AWS_NOT_CONFIGURED_MESSAGE,
+             "code": "keyless_trust_not_configured" if keyless else "platform_aws_not_configured"},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
     return None

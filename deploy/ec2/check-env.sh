@@ -16,6 +16,17 @@ val() { grep -E "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2-; }
 edge="${EDGE_MODE:-$(grep -E '^EDGE_MODE=' "$dir/../.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)}"
 edge="${edge:-direct}"
 
+# Keyless trust (Launchpad's OIDC issuer, docs/KEYLESS_TRUST.md): infrastructure-service then needs
+# no platform AWS identity, so these may stay placeholders. AWS_DEFAULT_TRUST_MODE=external_id undoes it.
+keyless=0
+if [ -n "$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_ISSUER)" ] \
+    && [ -n "$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_SIGNING_KEYS)" ] \
+    && [ "$(val "$dir/infrastructure.env" AWS_DEFAULT_TRUST_MODE)" != external_id ]; then
+    keyless=1
+fi
+KEYLESS_OPTIONAL="AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN"
+keyless_optional() { [ "$keyless" = 1 ] && [ "$1" = infrastructure.env ] && [[ " $KEYLESS_OPTIONAL " == *" $2 "* ]]; }
+
 for tpl in "$here"/env/*.env.example; do
     name="$(basename "$tpl" .example)"
     [ "$name" = cloudflared.env ] && [ "$edge" != tunnel ] && continue
@@ -24,6 +35,7 @@ for tpl in "$here"/env/*.env.example; do
     while IFS= read -r line; do
         case "$line" in ''|\#*) continue ;; esac
         key="${line%%=*}"
+        keyless_optional "$name" "$key" && continue
         v="$(val "$real" "$key")"
         [ -n "$v" ] || bad "$name: $key missing or empty"
         case "$v" in *CHANGE_ME*) bad "$name: $key still a placeholder" ;; esac
@@ -182,7 +194,13 @@ for k in GATEWAY_URL FRONTEND_URL; do
 done
 v="$(val "$dir/notification.env" AUTH_SERVICE_URL)"; [[ "$v" == */api ]] || bad "notification AUTH_SERVICE_URL must end in /api"
 v="$(val "$dir/infrastructure.env" LAUNCHPAD_PLATFORM_PRINCIPAL_ARN)"
-[[ "$v" =~ ^arn:aws:iam::[0-9]{12}:user/[^/]+$ ]] || bad "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN must be an IAM user ARN"
+if [ "$keyless" != 1 ] || { [ -n "$v" ] && [[ "$v" != *CHANGE_ME* ]]; }; then
+    [[ "$v" =~ ^arn:aws:iam::[0-9]{12}:user/[^/]+$ ]] || bad "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN must be an IAM user ARN"
+fi
+case "$(val "$dir/infrastructure.env" AWS_DEFAULT_TRUST_MODE)" in
+    ''|web_identity|external_id) ;;
+    *) bad "infrastructure.env AWS_DEFAULT_TRUST_MODE must be web_identity or external_id" ;;
+esac
 for f in gateway.env application.env infrastructure.env payment.env; do
     d="$(val "$dir/$f" DEBUG)"; [ "${d,,}" = "false" ] || bad "$f DEBUG must be False"
 done
@@ -223,6 +241,7 @@ else
         [ -z "$(val "$dir/$f" AWS_ENDPOINT_URL)" ] || bad "$f must not set AWS_ENDPOINT_URL (an AWS emulator) in production"
         placeholders=""
         for k in $(platform_vars "$f"); do
+            keyless_optional "$f" "$k" && continue
             is_placeholder "$(val "$dir/$f" "$k")" && placeholders="$placeholders $k"
         done
         if [ -n "$placeholders" ]; then
