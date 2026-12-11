@@ -41,6 +41,8 @@ NOT_TENANT_SCOPED = {
     "readiness": "health probe",
     "aws-regions": "static region list, no tenant data",
     "capabilities": "static capability list, no tenant data",
+    "oidc-openid-configuration": "public OIDC discovery metadata, no tenant data",
+    "oidc-jwks": "public signing keys only, no tenant data",
 }
 
 

@@ -7,6 +7,7 @@ from app.api.endpoints import (
     database,
     infrastructure,
     notification,
+    oidc,
     organization,
     payment,
     user,
@@ -27,3 +28,4 @@ api_router.include_router(application.router)
 api_router.include_router(application.webhook_router)
 api_router.include_router(database.router)
 api_router.include_router(custom_domain.router)
+api_router.include_router(oidc.router)

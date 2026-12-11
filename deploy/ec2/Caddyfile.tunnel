@@ -50,6 +50,21 @@
 	}
 	redir @plainhttp https://{host}{uri} 308
 
+	# Launchpad's OIDC issuer (keyless cloud trust): discovery document and public keys from
+	# infrastructure-service via the gateway. Exact paths only; other /.well-known/* stay with the frontend.
+	handle /.well-known/openid-configuration {
+		rewrite * /api/oidc/openid-configuration
+		reverse_proxy gateway:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle /.well-known/jwks.json {
+		rewrite * /api/oidc/jwks
+		reverse_proxy gateway:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
 	handle /api/health {
 		rewrite * /health
 		reverse_proxy gateway:8000 {

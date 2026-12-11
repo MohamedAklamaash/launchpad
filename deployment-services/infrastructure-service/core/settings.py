@@ -220,6 +220,8 @@ INTERNAL_AUTH_EXEMPT_PATHS = [
     "/api/v1/infrastructures/onboarding/callback/",
     "/api/v1/infrastructures/policy-refresh/callback/",
     "/api/v1/infrastructures/consent/callback/",
+    "/api/v1/oidc/openid-configuration/",
+    "/api/v1/oidc/jwks/",
 ]
 INTERNAL_AUTH_HEADER_NAME = "X-INTERNAL-TOKEN"
 INTERNAL_AUTH_TOKEN = app_config.internal_api_token
@@ -275,6 +277,14 @@ if (os.environ.get("AZURE_PLATFORM_CLIENT_ID") or os.environ.get("AZURE_PLATFORM
 
     _azure_platform_identity.client_id()
     _azure_platform_identity.certificate()
+
+# Launchpad's own OIDC issuer (keyless trust; api/services/oidc_issuer.py). Optional: unset keeps
+# AWS on AssumeRole + ExternalId with platform keys. Set outside MODE=dev, a bad issuer URL or an
+# unreadable signing key is a startup error rather than a failed onboarding later.
+if not is_dev_mode(app_config.mode):
+    from api.services import oidc_issuer as _oidc_issuer
+
+    _oidc_issuer.validate_configuration()
 
 CFN_ONBOARDING_ENABLED = os.environ.get('CFN_ONBOARDING_ENABLED', 'False').lower() == 'true'
 

@@ -309,6 +309,36 @@ real tenant yet: do the *Checklist for the first real run* in that doc first.
 7. **Rotation:** upload the new certificate to the app *before* swapping the PEM on the host (Entra
    accepts either while both are registered), redeploy, then remove the old certificate from the app.
 
+## 4f. Launchpad's OIDC issuer (keyless trust)
+
+Customers' AWS accounts trust tokens Launchpad signs (`sts:AssumeRoleWithWebIdentity`), so reaching
+them needs no Launchpad AWS keys. Design and threat model: `docs/KEYLESS_TRUST.md`.
+
+1. **Issuer:** `LAUNCHPAD_OIDC_ISSUER=https://<SITE_ADDRESS>` in `env/infrastructure.env`: the
+   dashboard origin, no path, port or trailing slash. Every customer's IAM OIDC provider is named
+   after this exact host, so **changing it later breaks every connected keyless infrastructure**
+   until each customer re-runs the setup script. Caddy serves `/.well-known/openid-configuration` and
+   `/.well-known/jwks.json` from infrastructure-service (both Caddyfiles).
+2. **Signing key:** `gen-env.py` writes one sealed RSA-3072 key. By hand:
+   `docker compose exec -T infrastructure python manage.py seal_oidc_signing_key --generate` and set
+   `LAUNCHPAD_OIDC_SIGNING_KEYS=<the enc:v1:... it prints>`. Or keep the PEM in a secret store and
+   mount it as a 0600 file: `LAUNCHPAD_OIDC_SIGNING_KEYS=file:/run/secrets/oidc-signing.pem`.
+   The sealed form is only as safe as `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS`, which is in the same file.
+3. **Check after deploy:** `curl -s https://<SITE_ADDRESS>/.well-known/openid-configuration` shows
+   `"issuer": "https://<SITE_ADDRESS>"` and `curl -s https://<SITE_ADDRESS>/.well-known/jwks.json`
+   lists one RSA key with only `kty use alg kid n e`. In tunnel mode, Cloudflare must not challenge
+   or block these two GETs (WAF / Bot Fight Mode skip rule, the same as for the GitHub webhook).
+4. **Rotation** (the first key signs, every key is published):
+   1. Append the new entry: `LAUNCHPAD_OIDC_SIGNING_KEYS=<old>,<new>`; deploy. The new key is now
+      published but not used.
+   2. Wait at least one day, so every relying party has refetched the JWKS (AWS documents no cache
+      lifetime; the endpoints send `Cache-Control: public, max-age=300`).
+   3. Swap the order: `<new>,<old>`; deploy. New tokens carry the new `kid`.
+   4. After 10 more minutes (two token lifetimes), drop the old entry; deploy.
+   **Compromise:** do steps 1 and 3 at once and drop the old key immediately. Tokens signed with the
+   old key stop verifying as soon as AWS refetches the JWKS; until then a stolen key can mint tokens
+   for any connected infrastructure.
+
 ## 5. Checks `smoke.sh` cannot do (do them once, then after risky changes)
 
 - Log in with GitHub, create an org, invite someone: the email arrives with an

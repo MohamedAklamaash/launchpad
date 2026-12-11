@@ -7,7 +7,8 @@ EXEMPT_PATHS = [
 ]
 
 
-EXEMPT_PATH_PREFIXES = ("/api/webhooks/github/",)
+# STS and other clouds fetch the issuer's discovery document and keys from many addresses.
+EXEMPT_PATH_PREFIXES = ("/api/webhooks/github/", "/api/oidc/")
 
 
 def is_rate_limit_exempt(method: str, path: str) -> bool:

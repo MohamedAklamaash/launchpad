@@ -112,6 +112,9 @@ DJANGO = {
         "api/v1/readiness/": r("ops", why="health probe"),
         "api/v1/aws/regions/": r("gap", why="static region list for any authenticated caller; no test"),
         "api/v1/capabilities/": r("self", f"{INFRA_TESTS}/test_capabilities.py::test_ecs_is_always_offered"),
+        "api/v1/oidc/openid-configuration/": r(
+            "public", why="OIDC issuer discovery: public metadata clouds fetch to verify Launchpad's tokens"),
+        "api/v1/oidc/jwks/": r("public", why="OIDC issuer public keys (JWKS); never private material or tokens"),
     },
     "application-service": {
         **CORE,
