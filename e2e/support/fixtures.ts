@@ -7,6 +7,7 @@ import { SESSION_COUNT_FILE, env, memberFile, readJson, sessionFile, type TokenP
 interface Guarded {
   problems: string[];
   allow: (pattern: RegExp) => void;
+  allowResponse: (status: number, url: RegExp) => void;
   watch: (page: Page) => void;
 }
 
@@ -17,24 +18,47 @@ const CSP_HOOK = `
   });
 `;
 
-// Noise the browser reports for reasons outside the app's control. Keep this list short and specific.
-const ALWAYS_ALLOWED: RegExp[] = [
-  /Failed to load resource: the server responded with a status of 401/,
+interface AllowedResponse {
+  status: number;
+  url: RegExp;
+}
+
+// API answers that are part of a documented protocol, not failures. Keep this list short and specific.
+const ALWAYS_ALLOWED_RESPONSES: AllowedResponse[] = [
+  // An expired access token is answered 401 and the client refreshes it.
+  { status: 401, url: /\/api\// },
+  // The live build log of an in-progress build is 404 once the build ends (documented on the view):
+  // the panel can still be polling for a moment after the app moves on to DEPLOYING.
+  { status: 404, url: /\/api\/applications\/[^/]+\/build-logs\/current(\/stream)?\/?(\?|$)/ },
 ];
+
+// Failed requests are judged by status and URL in the response listener; the browser's own
+// "Failed to load resource" console line carries no URL, so it is not used.
+const NETWORK_CONSOLE_LINE = /^Failed to load resource: /;
 
 function newGuard(): Guarded {
   const problems: string[] = [];
-  const allowed = [...ALWAYS_ALLOWED];
+  const allowed: RegExp[] = [];
+  const allowedResponses = [...ALWAYS_ALLOWED_RESPONSES];
   const isAllowed = (text: string) => allowed.some((re) => re.test(text));
   return {
     problems,
     allow: (re) => allowed.push(re),
+    allowResponse: (status, url) => allowedResponses.push({ status, url }),
     watch: (page) => {
       page.on('console', (msg) => {
-        if (msg.type() === 'error' && !isAllowed(msg.text())) problems.push(`console.error: ${msg.text()}`);
+        const text = msg.text();
+        if (msg.type() === 'error' && !NETWORK_CONSOLE_LINE.test(text) && !isAllowed(text)) problems.push(`console.error: ${text}`);
       });
       page.on('pageerror', (err) => {
         if (!isAllowed(err.message)) problems.push(`uncaught: ${err.message}`);
+      });
+      page.on('response', (res) => {
+        const status = res.status();
+        if (status < 400) return;
+        const url = res.url();
+        if (allowedResponses.some((a) => a.status === status && a.url.test(url))) return;
+        problems.push(`HTTP ${status}: ${res.request().method()} ${url}`);
       });
     },
   };

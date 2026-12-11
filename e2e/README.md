@@ -6,6 +6,7 @@ through the real edge (Caddy with production CSP headers).
 
 Every page the suite opens is checked three ways, and any failure fails the test:
 - no `console.error`;
+- no failed HTTP request (4xx/5xx), apart from a short documented allowlist in `support/fixtures.ts`: a 401 the client refreshes, and the 404 the live build log returns once a build ends;
 - no uncaught exception;
 - no CSP violation.
 
