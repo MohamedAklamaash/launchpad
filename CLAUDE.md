@@ -1,24 +1,28 @@
 # Launchpad
 
-PaaS that deploys customer applications into the customer's own AWS account via
-cross-account IAM AssumeRole (`LaunchpadDeploymentRole`, ExternalId = infrastructure id).
+PaaS that deploys customer applications into the customer's own cloud account. AWS (GA) works
+through cross-account IAM AssumeRole (`LaunchpadDeploymentRole`, ExternalId = infrastructure id).
+Google Cloud, Azure and bring-your-own Kubernetes are **Preview**: simulated end to end on demo
+deployments, never run against a real cloud account (BYO is proven on kind only). Every provider
+plugs in through one registry: see *Providers and compute* and `docs/ADDING_A_PROVIDER.md`.
 
 ## Services
 
 | Path | Stack | Role |
 |---|---|---|
 | `gateway-service/` | FastAPI | Public API gateway. Proxies `/api/*` to backend services, injects `X-INTERNAL-TOKEN`, Redis-backed rate limiting. Does NOT verify JWTs — passes `Authorization` through. |
-| `deployment-services/infrastructure-service/` | Django/DRF | Customer AWS account onboarding (`Infrastructure` model, onboarding tokens, STS AssumeRole in `api/cloud_providers/aws/authenticate.py`), environment provisioning queue. `Infrastructure.compute_type` picks the compute target: `ecs_fargate` (default) or `eks` — set at create, immutable after, `eks` gated by `EKS_ENABLED`. Customer-account Terraform lives in `infra/aws/` *inside this service* (modules: vpc, ecs, ecr, alb, iam, security, secrets, eks); GCP/Azure (Preview) have `infra/gcp/` and `infra/azure/`, one module vocabulary rendered from layout data, validate-only and never applied (off unless `REAL_PROVISIONING_PROVIDERS`; see their READMEs). |
-| `deployment-services/application-service/` | Django/DRF | Application CRUD, GitHub webhooks (per-app HMAC secret), deployments build on Launchpad's own platform infrastructure (`aws/platform_builder.py`, `infra/platform-builder/`) and push/deploy via ECS/ECR (`aws/` clients); EKS infras deploy via the Kubernetes API instead of ECS. |
-| `deployment-services/shared/` | Python | Cross-service middleware: `middleware/authentication.py` (JWT), `middleware/internal_auth.py` (`X-INTERNAL-TOKEN`), AMQP resilience helpers. |
+| `deployment-services/infrastructure-service/` | Django/DRF | Customer account onboarding for every provider (`Infrastructure` model, onboarding tokens, the generic callback dispatching to the provider adapter; AWS STS AssumeRole in `api/cloud_providers/aws/authenticate.py`), environment provisioning queue, provider adapters (`api/cloud_providers/`), the runtime/cluster-access broker for Preview targets (`api/views/infrastructure_internal.py`), `GET /api/infrastructures/capabilities`. `Infrastructure.compute_type` picks the compute target from the catalog — set at create, immutable after (see *Providers and compute*). Customer-account Terraform lives in `infra/aws/` *inside this service* (modules: vpc, ecs, ecr, alb, iam, security, secrets, eks); GCP/Azure (Preview) have `infra/gcp/` and `infra/azure/`, one module vocabulary rendered from layout data, validate-only and never applied (off unless `REAL_PROVISIONING_PROVIDERS`; see their READMEs). |
+| `deployment-services/application-service/` | Django/DRF | Application CRUD, GitHub webhooks (per-app HMAC secret), deployments build on Launchpad's own platform infrastructure (`aws/platform_builder.py`, `infra/platform-builder/`). AWS ECS deploys via `aws/` clients; Kubernetes targets (EKS, BYO, GKE/AKS golden paths) via the cloud-neutral deployer in `api/k8s/`; every other target through `api/runtimes/registry.py` (simulated runtimes on demo, `ServerlessRuntime` for Cloud Run/Container Apps and `BrokeredKubernetesRuntime` for BYO when real, otherwise refused as Preview). Build/deploy quotas at queue time (`api/services/deploy_quota.py`). |
+| `deployment-services/shared/` | Python | Cross-service middleware: `middleware/authentication.py` (JWT), `middleware/internal_auth.py` (`X-INTERNAL-TOKEN`), AMQP resilience helpers, the provider/compute catalog (`cloud_catalog.py`), the demo/production guard (`mode.py`), quotas (`ratelimit/quota.py`), the ops metrics endpoint (`metrics/ops.py`), the Kubernetes client (`k8s/`). |
 | `identity-services/` | pnpm TS monorepo | `services/auth-service` (issues/verifies JWTs), `services/user-service`, `services/notification-service` (email over SMTP with nodemailer; `deploy/ec2` defaults to Resend), `packages/common`. |
 | `payment-service/` | Django/DRF | Stripe billing, dormant: Launchpad is free for now and payments are deferred. |
-| `launchpad-frontend/` | Next.js (app router) | Dashboard. Onboarding script snippets generated in `lib/onboarding-scripts.ts`. |
-| `app_scripts/` | bash | Customer-run onboarding script (`create_aws_role.sh`) — one idempotent script for both first-time bootstrap and later policy refresh; picks the callback by which credential is injected (the dashboard adds `LAUNCHPAD_MOCK=1` for demo `is_mock` infras to skip AWS entirely; production refuses such runs). Its IAM policy heredoc is **generated** — see *IAM policy source of truth*. |
+| `launchpad-frontend/` | Next.js (app router) | Dashboard and public pages. Provider registry in `lib/providers/` (one `ProviderAdapter` per provider; components never name a provider); onboarding script URLs in `lib/onboarding-scripts.ts`. Design language: `docs/UI_DESIGN.md`. |
+| `app_scripts/` | bash | Customer-run onboarding scripts: `create_aws_role.sh`, `create_gcp_service_account.sh`, `create_azure_service_principal.sh`, `create_k8s_service_account.sh`, each tested against a stubbed CLI in `app_scripts/tests/`. `create_aws_role.sh` is one idempotent script for both first-time bootstrap and later policy refresh; picks the callback by which credential is injected (the dashboard adds `LAUNCHPAD_MOCK=1` for demo `is_mock` infras to skip AWS entirely; production refuses such runs). Its IAM policy heredoc is **generated** — see *IAM policy source of truth*. |
+| `e2e/` | Playwright | Browser regression suite over the DEMO.md path and core journeys on a demo-mode stack (`e2e/README.md`; run with `e2e/stack/run-remote.sh`). Locates elements by role and name: `e2e/SELECTORS.md` is the contract UI PRs must keep. |
 | `infra/.docker/` | docker compose | Local dev stack: Postgres, MySQL, Mongo, Redis, RabbitMQ, Prometheus/Grafana. Ports come from `.env`; `docker-compose.override.yml` is applied automatically. |
 
 Customer-account Terraform lives at
-`deployment-services/infrastructure-service/infra/aws/`. There is no repo-root `infra/aws/`.
+`deployment-services/infrastructure-service/infra/{aws,gcp,azure}/`. There is no repo-root `infra/aws/`.
 
 Three trees are the exception — **platform-owned** infrastructure, deliberately outside the
 customer tree and not reachable by the provisioning worker's credentials (see each README):
@@ -27,6 +31,29 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
   see `plan/F7-platform-builder.md`.
 - `infra/platform-templates/` — F8's hosted CloudFormation templates (public-read S3 bucket
   for the onboarding quick-create link); see `plan/F8-cloudformation-onboarding.md`.
+
+## Providers and compute
+
+`deployment-services/shared/cloud_catalog.py` is the single catalog; infrastructure-service's
+`api/cloud_providers/registry.py` maps each provider to one adapter, application-service's
+`api/runtimes/registry.py` to one runtime, and `launchpad-frontend/lib/providers/` to one
+`ProviderAdapter`. `test_cloud_provider_ports.py` fails on new provider/compute branches outside
+`api/cloud_providers/`. Recipe: `docs/ADDING_A_PROVIDER.md`.
+
+| Provider | Compute ids (kind) | Status and gate |
+|---|---|---|
+| `aws` | `ecs_fargate` (containers, default), `eks` (kubernetes), `ec2` (vm) | GA; `eks` needs `EKS_ENABLED` (+ `EKS_PUBLIC_ACCESS_CIDRS` outside dev); `ec2` is Preview |
+| `gcp` | `gke_autopilot`, `cloud_run`, `gce` | Preview: available only on demo deployments (`DEMO_MODE`) |
+| `azure` | `aks`, `container_apps`, `azure_vm` | Preview: available only on demo deployments |
+| `byo` | `byo_k8s` | Preview: demo, or real when `byo` is in `REAL_PROVISIONING_PROVIDERS`; stores a namespace-scoped ServiceAccount token sealed with AES-256-GCM under `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` (`Infrastructure.provider_credential`) |
+
+- VM targets (`ec2`/`gce`/`azure_vm`, "Docker host") need demo mode, or `VM_ENABLED` plus the provider in
+  `REAL_PROVISIONING_PROVIDERS`; even then there is no real VM runtime, so deploys are refused. Modules are validate-only.
+- `REAL_PROVISIONING_PROVIDERS` (comma list, needs `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` outside dev) gates
+  every non-AWS real path: `LayoutProvisioner` (GCP/Azure Terraform, never applied), the serverless and
+  cluster-access brokers (mock-verified), and BYO. GCP onboarding stores no credential, so its real paths
+  refuse regardless.
+- Never describe a Preview target as verified on a real cloud account.
 
 ## Auth model
 
@@ -80,12 +107,22 @@ snippet before a deploy hits `AccessDenied`. A version bump made for one compute
 (e.g. an EKS-only grant) does not flag infrastructures of another compute type whose
 rendered document didn't change.
 
+GCP, Azure and BYO grants live in `api/cloud_providers/{gcp,azure,byo}/policy.json` with the same
+version-and-hash discipline; regenerate with
+`python deployment-services/infrastructure-service/api/cloud_providers/cloud_policy_generate.py --write`
+(regions in their scripts, docs and `launchpad-frontend/lib/cloud-policy-summary.ts`; CI runs `--check`).
+
 **Bumping the policy version requires bumping `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` in the
 same release.** The frontend pins `create_aws_role.sh` to a commit SHA; until that ref
 moves, the refresh snippet fetches the old script, reinstalls the old policy, and reports
 the old version — so the stale flag never clears and the customer never gets the grants.
 
 ## Onboarding flow
+
+AWS below. GCP, Azure and BYO run their own script, which posts
+`{infra_id, onboarding_token, provider, account_id, identity, policy_version, mock}` to the same
+callback; `IdentityCallbackAdapter.complete_onboarding` validates the identity, seals any secret and
+finishes onboarding (`docs/ONBOARDING_{GCP,AZURE,KUBERNETES}.md`).
 
 1. Dashboard `POST /api/infrastructures/` → gateway → infrastructure-service creates infra + PENDING environment (with the chosen `compute_type`), mints onboarding token (returned once).
 2. Frontend renders a `create_aws_role.sh` command with `LAUNCHPAD_INFRA_ID`, `LAUNCHPAD_ONBOARDING_TOKEN`, `LAUNCHPAD_EXTERNAL_ID`, `LAUNCHPAD_CALLBACK_URL`, `LAUNCHPAD_COMPUTE_TYPE`, `LAUNCHPAD_PLATFORM_ACCOUNT_ID`, `LAUNCHPAD_PLATFORM_USER` exported. `LAUNCHPAD_COMPUTE_TYPE` defaults to `ecs_fargate`; `eks` adds the scoped EKS statements to the IAM policy. `LAUNCHPAD_PLATFORM_ACCOUNT_ID`/`LAUNCHPAD_PLATFORM_USER` are parsed server-side from `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN` (infrastructure-service `core/settings.py`) and returned on the infra create/detail/list response as `platform_account_id`/`platform_user`. The script has no hardcoded default for either (outside `LAUNCHPAD_MOCK=1`), so a stale value here can no longer name the wrong AWS principal in the customer's trust policy.
@@ -111,23 +148,42 @@ exist. Real env files live only on the host (`deploy/ec2/env/*.env` is git-ignor
 The prod compose sets `DEPLOY_ENV=production` in every process that reads `MODE`: `MODE=dev`, placeholder
 platform AWS values (unless `ALLOW_NO_PLATFORM_AWS=1`) and `AWS_ENDPOINT_URL` are then startup errors,
 and mock script runs / demo (`is_mock`) infras are refused (RUNBOOK §4c, `shared/mode.py`).
+The demo profile (`DEPLOY_ENV=demo`, `MODE=dev`; `set-demo-mode.sh` / `set-real-mode.sh`, both need
+`LAUNCHPAD_TEST_HOST=1`) simulates every provider and is seeded by `demo/seed-demo.sh` (RUNBOOK §4d,
+`docs/DEMO.md`). Ops metrics: `GET /api/v1/metrics/` on application- and infrastructure-service,
+off (404) until `METRICS_TOKEN` is set, bearer-authenticated, not routed by the gateway; optional
+Prometheus overlay in `deploy/ec2/prometheus/`; `doctor.sh` reads it (RUNBOOK §8).
+Quotas (application-service, per hour, `0` disables): `PLATFORM_BUILD_MAX_PER_USER_PER_HOUR=20`,
+`PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR=40`, `DEPLOY_QUOTA_PER_USER_PER_HOUR=30`,
+`DEPLOY_QUOTA_PER_ORG_PER_HOUR=60`; a hit is a 429 with `code: quota_exceeded` and `Retry-After`.
 
 ## CI (.github/workflows/ci.yml)
 
-- iam-policy: `iam_policy/generate.py --check` — fails if a generated policy region drifted from `policy.json`.
-- onboarding-script: `bash app_scripts/tests/test_multi_infra_trust_policy.sh` — create_aws_role.sh against a stubbed `aws` CLI.
-- Python services (gateway, payment, deployment-services): `python -m compileall <dir> -q` and `ruff check <dir>` (config: root `ruff.toml`).
-- terraform: `terraform fmt -check -recursive` over `deployment-services/infrastructure-service/infra/aws`, then `init -backend=false && validate` per module (no plan/apply — CI has no AWS credentials).
-- identity-services: `pnpm install --frozen-lockfile`, `pnpm --filter @launchpad/common build`, `pnpm format` (prettier --check), `pnpm lint`, `pnpm -r --workspace-root=false exec tsc --noEmit`.
-- frontend: lint + typecheck.
-- deploy-config: `deploy/ec2` compose renders with the example env files in direct and tunnel mode, only `caddy` publishes ports (nothing in tunnel mode), Caddyfile validates, scripts are executable and shellcheck-clean.
+- check-iam-policy: `iam_policy/generate.py --check` (AWS) and `cloud_policy_generate.py --check` (GCP/Azure/BYO): fail on drift from `policy.json`.
+- test-onboarding-script: `app_scripts/tests/test_multi_infra_trust_policy.sh`, `test_gcp_azure_scripts.sh`, `test_k8s_service_account_script.sh`, each against a stubbed CLI, plus shellcheck.
+- check-cfn-template: cfn-lint over the generated CloudFormation templates.
+- check-python (gateway, payment, deployment-services): `python -m compileall <dir> -q` and `ruff check <dir>` (config: root `ruff.toml`).
+- test-python: `pytest` in application-service, infrastructure-service and payment-service.
+- test-k8s-kind: `deploy/k8s-kind/run-kind-lane.sh` — real kind cluster: deploy, rollout, rollback, logs, and BYO onboarding through `create_k8s_service_account.sh` (incl. an authenticated registry).
+- check-terraform: `terraform fmt -check -recursive` over `infra/{aws,gcp,azure}` in infrastructure-service and the three platform trees, then `init -backend=false && validate` per module and per golden example root (no plan/apply — CI has no cloud credentials).
+- check-identity: `pnpm install --frozen-lockfile`, `pnpm --filter @launchpad/common build`, `pnpm format` (prettier --check), `pnpm lint`, `pnpm -r --workspace-root=false exec tsc --noEmit`, service tests.
+- check-frontend: lint, typecheck, and a production build.
+- check-e2e: Playwright suite typechecks and lists its specs (the suite itself needs a demo stack: manual/nightly, `e2e/README.md`).
+- check-deploy-config: `deploy/ec2` compose renders with the example env files in direct and tunnel mode, only `caddy` publishes ports (nothing in tunnel mode), Caddyfile validates, production-guard and demo-mode tests, scripts are executable and shellcheck-clean.
+- test-gateway: `pytest tests` in gateway-service.
+
+`publish.yml` builds and pushes images (every push to main; releases via `workflow_dispatch`). Floci (local AWS emulator) is a manual lane on a test host, not CI: `docs/LOCAL_AWS_EMULATOR.md`.
 
 Run the matching commands locally before pushing; prettier failures are the most common CI break in identity-services.
 
 ## Tests
 
 - infrastructure-service: `pytest` from `deployment-services/infrastructure-service/` (uses `test_settings.py`, see `pytest.ini`).
+- application-service: `pytest` from `deployment-services/application-service/`.
 - gateway-service: `pytest tests` from `gateway-service/` (also a CI job; tests must not depend on a developer's local `.env`, e.g. `DEBUG`).
+- Onboarding scripts: `bash app_scripts/tests/<test>.sh` (no cloud CLI needed).
+- kind lane: `deploy/k8s-kind/run-kind-lane.sh` (needs Docker, kind, kubectl).
+- Browser suite: `e2e/stack/run-remote.sh` (brings up a demo stack on a test host; `e2e/README.md`).
 
 ## Conventions
 

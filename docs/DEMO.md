@@ -15,11 +15,13 @@ sudo demo/seed-demo.sh                             # "seed OK"; re-run any time,
 sudo cat /root/launchpad-demo-signin.txt           # the sign-in link for the demo owner
 ```
 
-**Build budget.** Every deploy counts toward `PLATFORM_BUILD_MAX_PER_USER_PER_HOUR` (default 20)
-for the demo owner, simulated or not. A fresh seed spends about 5 builds. Do not purge and re-seed
-repeatedly in the hour before the demo, or the live *Deploy* fails with "Build rate limit exceeded".
-If you must rehearse a lot on the demo host, set a higher value in `env/application.env` and redeploy
-(and remove it when flipping back to production).
+**Build budget.** Builds and deploys are limited per hour, simulated or not:
+`PLATFORM_BUILD_MAX_PER_USER_PER_HOUR` (default 20) and `PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR` (40),
+`DEPLOY_QUOTA_PER_USER_PER_HOUR` (30) and `DEPLOY_QUOTA_PER_ORG_PER_HOUR` (60). A fresh seed spends
+about 5 builds. Do not purge and re-seed repeatedly in the hour before the demo, or the live
+*Deploy* fails with "Build quota reached: … Try again in N minutes". If you must rehearse a lot on
+the demo host, set higher values in `env/application.env` (`0` turns a quota off) and redeploy,
+and remove them when flipping back to production.
 
 Then, in the browser you will present from:
 
@@ -78,9 +80,10 @@ Say this plainly when asked, and at the end:
 |---|---|---|
 | Sign-in, organizations, roles, permissions | Real code paths | Same |
 | Onboarding command, single-use token, callback | Real; the script runs in mock mode and skips every cloud call | Creates the role / service account / service principal in the customer's account |
-| Provisioning, builds, deploys, logs, metrics, costs, rollback | Simulated with provider-specific names and URLs | Real cloud calls on AWS; GCP and Azure are refused |
+| Provisioning, builds, deploys, logs, metrics, costs, rollback | Simulated with provider-specific names and URLs | Real cloud calls on AWS; GCP, Azure and VM targets are refused; your own Kubernetes cluster only where the operator opts in |
 | AWS | Verified on a real AWS account (one recorded run) | GA |
 | GCP and Azure | **Preview: mock-verified only, no real-cloud run yet** | Preview |
+| Your Kubernetes cluster | **Preview**: simulated on this demo. Deploys for real on a kind cluster in CI; not yet run on a managed cluster | Preview, opt-in per deployment |
 | Docker host (VM) on every cloud | **Preview: simulated only**. The Terraform modules are validated, but none has been applied | Not available yet |
 
 One sentence: *"What you saw is the real product with the cloud calls simulated. AWS has run
@@ -94,7 +97,7 @@ project or subscription yet."* Never claim GCP or Azure have been verified on a 
 | Signed out, or the link says sign-in failed | Re-run `sudo demo/seed-demo.sh`, open the new link | Refresh tokens rotate; each link is good for one browser session |
 | The new infrastructure stays in *Provisioning* | Switch to the seeded infrastructure for the same cloud (already Active) | `sudo ./doctor.sh`; `. ./lib.sh; $C logs infrastructure-worker` |
 | The onboarding command fails in the terminal | Show the seeded, already-connected infrastructure and explain what the script did | Check the callback URL in the command matches the site |
-| A deploy fails with "Build rate limit exceeded" | Show the seeded history and build logs; do not retry live | The demo owner used up the hourly build budget; see *Build budget* above |
+| A deploy fails with "Build quota reached" (or "Deploy quota reached") | Show the seeded history and build logs; do not retry live | The demo owner used up the hourly quota; the message says when to retry. See *Build budget* above |
 | A deploy hangs in *Building* | Show the seeded app's history and a completed build log | `. ./lib.sh; $C logs application-worker` |
 | Runtime logs do not stream | Reload the page; show a completed deployment's build log instead | Cloudflare closes idle streams after 100 s; the server heartbeat should prevent it |
 | The whole site is down | Show the landing page from a local `pnpm dev` or the recorded walkthrough | `sudo ./smoke.sh`, `sudo ./doctor.sh`; `deploy.sh <sha>` rolls back automatically on a failed release |

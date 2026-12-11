@@ -1,7 +1,8 @@
 # Plan
 
 Status of the platform roadmap. Every per-feature file's factual claims were re-verified
-against `main` at `9c8743d`; `ROADMAP.md` is the original document and its claims were not.
+against `main` at `9c8743d`, and the F10 row and *Shipped since multi-cloud* at `e925dbb`;
+`ROADMAP.md` is the original document and its claims were not.
 
 ## Status
 
@@ -19,7 +20,17 @@ against `main` at `9c8743d`; `ROADMAP.md` is the original document and its claim
 | [F7](F7-platform-builder.md) | Platform-side image builds (fixes customer accounts with CodeBuild quota 0) | **done, real-AWS verified** (tickets 2–9, #129–#136); ticket 10 + retirement shipped together — `PLATFORM_BUILD_ENABLED` removed, it is the only build path, legacy CodeBuild cleanup (Nuke/exit-export) kept, `policy.json` v8 narrows `codebuild:*` | nothing |
 | [F8](F8-cloudformation-onboarding.md) | One-click CloudFormation onboarding, offered alongside `create_aws_role.sh` | **in progress** — tickets 1–7 merged (#147, #148, #152, #153, #155–#159). Remaining: ticket 8, real-AWS validation, then ticket 9 (flip on) | ticket 8 needs a clean AWS account with no existing `LaunchpadDeploymentRole`; ticket 9 follows ticket 8 |
 | [F9](F9-teams-and-orgs.md) | Organizations with members and roles (owner/admin/developer/viewer, replacing single-owner-plus-flat-invite) | **in progress** — tickets 1–5 merged (#146, #149, #151, #154, #160), ticket 6 (invitations), 7 (permission-matrix enforcement) and personal-org creation merged, ticket 8 (ownership transfer, last-owner rules, policy-refresh owner check) merged, ticket 13 (org and member management HTTP surface) and ticket 10 (frontend) merged, ticket 11 (audit log HTTP surface, observability, create-then-switch retry) merged, ticket 12 (cutover: `ORGS_ENABLED` on by default, rollout in the plan's *Cutover checklist*) merged (#174), plus the auth-service security-review hardening PR (recycled-email GitHub binding, per-email invite rate limit, account-link advisory lock; see the plan's *Rollout notes*). `ORGS_ENABLED=false` remains the rollback. Ticket 9 is partly done: `organization_id` is `NOT NULL` on infrastructure, database and application rows (#178); `Billing` and the org-aware budget wait on payments. Owner decisions: Stripe/payments consolidation is deferred, and there is one global limit with no per-org tiers | nothing |
-| [F10](F10-multicloud-and-compute-targets.md) | Multi-cloud through Kubernetes: provider ports, BYO k8s, GKE Autopilot (WIF), AKS Automatic; EC2 VM, Cloud Run, Container Apps deferred | **planned, needs owner decisions** — six listed at the top of the file (Azure trust model, GCP/Azure validation accounts, storing kubeconfigs, widening the CNAME-only DNS writer policy, script refs, explainer ordering) | owner decisions; package 0 (ports, zero behaviour change) can start without them. GCP/Azure customer Terraform (packages 5, 8: modules, one renderer, worker path) is on `main` **validate-only, flag-gated (`REAL_PROVISIONING_PROVIDERS`), never applied**; demo simulation unaffected; gaps in `infra/{gcp,azure}/README.md`. **Package 3 (BYO k8s) shipped as Preview** (#327, #328; owner decided decision 3 as "store it, sealed"): provider `byo`, real clusters opt-in via `byo` in `REAL_PROVISIONING_PROVIDERS`, proven on kind in CI (`deploy/k8s-kind/run-kind-lane.sh`); no app TLS (needs 1b), no token rotation, kind only |
+| [F10](F10-multicloud-and-compute-targets.md) | Multi-cloud: provider ports, GCP and Azure, BYO k8s, VM (Docker host), Cloud Run, Container Apps | **shipped as Preview, mock-verified; nothing applied to a real GCP/Azure account.** Provider registry and adapters (#238, #241); GCP/Azure onboarding scripts, generic callback, policy data (#232-#236); demo simulation for every provider and compute (#243, #244); GCP/Azure customer Terraform from one renderer, **validate-only, flag-gated (`REAL_PROVISIONING_PROVIDERS`), never applied** (#253, #259, #262); GKE/AKS cluster-access broker (#266, #276) and Cloud Run/Container Apps runtime broker (#301, #315), mock-verified; VM compute kind `ec2`/`gce`/`azure_vm` (#282, #286, #289, #316), demo-only: no real VM runtime; **BYO k8s** (#327-#329; owner decision 3: store it, sealed): a namespace-scoped ServiceAccount token sealed with AES-256-GCM, real clusters opt-in via `byo` in `REAL_PROVISIONING_PROVIDERS`, proven on kind in CI (`deploy/k8s-kind/run-kind-lane.sh`); no app TLS (needs 1b), no token rotation, kind only. Recipe: [`docs/ADDING_A_PROVIDER.md`](../docs/ADDING_A_PROVIDER.md) | real GCP/Azure accounts (owner decision 2); GCP stores no credential yet; Azure grants for Key Vault, state backend and AKS RBAC (`infra/{gcp,azure}/README.md`) |
+
+## Shipped since multi-cloud (no feature file)
+
+- **Quotas** (#322): builds and deploys per user and per org per hour at queue time, 429 naming the quota (`application-service/api/services/deploy_quota.py`).
+- **Ops metrics** (#323): `GET /api/v1/metrics/` on application- and infrastructure-service behind `METRICS_TOKEN`, optional Prometheus overlay, `doctor.sh` check (RUNBOOK §8).
+- **Log streams** (#320): access re-check, end at token expiry, platform-wide cap.
+- **Org events** (#314, #317): dead-letter queue instead of silent drops; periodic membership reconcile.
+- **UI redesign** (#272 onwards): [`docs/UI_DESIGN.md`](../docs/UI_DESIGN.md).
+- **Browser regression suite** (#312, #325, #330): Playwright over the DEMO.md path on a demo stack ([`e2e/README.md`](../e2e/README.md)); CI typechecks it only.
+- **Exit export and evidence pack per provider** (#290, #296, #302).
 
 ## Recommended order
 

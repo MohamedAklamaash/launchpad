@@ -19,7 +19,7 @@ It is not a marketing surface.
 - **Data is set in mono.** Regions, account ids, ARNs, SHAs, versions, instance classes
   and costs use Geist Mono with tabular numerals, so columns align and ids read as ids.
 - **Provider identity comes from the registry.** AWS, Google Cloud and Azure marks,
-  labels and colours come from `lib/providers/*` (`ProviderAdapter.mark`, `.label`,
+  labels and colours come from `lib/providers/*` (`ProviderAdapter.mark`, `.shortLabel`, `.label`,
   `.compute[*]`). A component never names a provider.
 - **One memorable thing per screen.** The status rail on a list, the timeline on a detail
   page, the setup command on onboarding. Everything else stays out of its way.
