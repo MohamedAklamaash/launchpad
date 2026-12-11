@@ -25,6 +25,10 @@ class Environment(models.Model):
     build_project = models.CharField(max_length=255, null=True, blank=True)
     build_source_bucket = models.CharField(max_length=255, null=True, blank=True)
     build_log_group = models.CharField(max_length=512, null=True, blank=True)
+    # Default HTTPS app domain from a CDN in the customer's account (AWS: d<id>.cloudfront.net)
+    # and the header value the CDN sends, which every forward rule on the ALB then requires.
+    app_domain = models.CharField(max_length=255, null=True, blank=True)
+    origin_verify_secret = models.CharField(max_length=128, null=True, blank=True)
     
     status = models.CharField(
         max_length=50,

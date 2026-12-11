@@ -34,6 +34,12 @@ class CloudProviderAdapter:
     policy_module_path = None
     provisions_environment = False
     uses_platform_edge = False
+    # Default app URL from a CDN in the customer's own account, in front of the environment's
+    # load balancer (AWS: CloudFront). Computes that get it, and the policy version whose grants
+    # it needs: an infrastructure onboarded earlier keeps its plain load-balancer URL until it
+    # re-runs the Refresh policy script.
+    app_cdn_computes: tuple = ()
+    app_cdn_min_policy_version: int | None = None
     terraform_layout = None
     # provisioning_credentials keys whose values are flags, not secrets: kept out of log redaction.
     non_secret_env: ClassVar[frozenset] = frozenset()
@@ -206,6 +212,11 @@ class CloudProviderAdapter:
         from api.services import provisioning_messages as msg
 
         raise ProvisioningUnavailable(msg.no_credential(self.label))
+
+    def app_cdn_enabled(self, infra) -> bool:
+        if infra.compute_type not in self.app_cdn_computes or self.app_cdn_min_policy_version is None:
+            return False
+        return infra.policy_version is not None and infra.policy_version >= self.app_cdn_min_policy_version
 
     def uses_platform_edge_for(self, compute_type) -> bool:
         from api.services.platform_dns.legacy import platform_dns_enabled

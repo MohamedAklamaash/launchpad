@@ -562,8 +562,9 @@ fi
 #   flow's change-set review link), and UpdateStack (nuke's non-last-infra ExternalIds
 #   narrowing)
 # - v10: adds the ec2 (Docker host) document, identical to the base: its instance, security group, Elastic IP, host role, instance profile and ECR repository fall under the existing ec2:*, iam:* and ecr:* grants. ecs_fargate and eks documents are unchanged, so their infrastructures are not flagged.
+# - v12: app URLs, DNS and TLS live in your account. cloudfront distribution actions (distribution/* only) put an HTTPS CloudFront URL (d<id>.cloudfront.net) in front of your load balancer, and per-domain distributions serve custom domains with an ACM certificate in us-east-1 (the existing launchpad-tagged acm grants). The managed cache/origin-request policies are read, never created. route53: when a custom domain falls in a hosted zone of yours, Launchpad writes its ACM validation, ownership and alias/CNAME records there; ChangeResourceRecordSets is limited to CNAME, TXT, A and AAAA records. Without a matching zone the records are shown for you to add.
 # Review before running. To narrow scope, edit launchpad-policy.json before this script runs.
-POLICY_VERSION=11
+POLICY_VERSION=12
 case "$COMPUTE_TYPE" in
   ecs_fargate|ec2)
     cat > "$WORK_DIR/launchpad-policy.json" <<'EOF'
@@ -689,6 +690,60 @@ case "$COMPUTE_TYPE" in
         "codebuild:BatchGetBuilds"
       ],
       "Resource": "arn:aws:codebuild:*:*:project/infra-*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateDistribution",
+        "cloudfront:CreateDistributionWithTags",
+        "cloudfront:GetDistribution",
+        "cloudfront:GetDistributionConfig",
+        "cloudfront:UpdateDistribution",
+        "cloudfront:DeleteDistribution",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+        "cloudfront:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudfront::*:distribution/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:ListDistributions",
+        "cloudfront:ListCachePolicies",
+        "cloudfront:GetCachePolicy",
+        "cloudfront:ListOriginRequestPolicies",
+        "cloudfront:GetOriginRequestPolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "route53:ListHostedZones",
+        "route53:ListHostedZonesByName",
+        "route53:GetHostedZone",
+        "route53:ListResourceRecordSets",
+        "route53:GetChange"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "route53:ChangeResourceRecordSets"
+      ],
+      "Resource": "arn:aws:route53:::hostedzone/*",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "route53:ChangeResourceRecordSetsRecordTypes": [
+            "CNAME",
+            "TXT",
+            "A",
+            "AAAA"
+          ]
+        }
+      }
     }
   ]
 }
@@ -818,6 +873,60 @@ EOF
         "codebuild:BatchGetBuilds"
       ],
       "Resource": "arn:aws:codebuild:*:*:project/infra-*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateDistribution",
+        "cloudfront:CreateDistributionWithTags",
+        "cloudfront:GetDistribution",
+        "cloudfront:GetDistributionConfig",
+        "cloudfront:UpdateDistribution",
+        "cloudfront:DeleteDistribution",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+        "cloudfront:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudfront::*:distribution/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:ListDistributions",
+        "cloudfront:ListCachePolicies",
+        "cloudfront:GetCachePolicy",
+        "cloudfront:ListOriginRequestPolicies",
+        "cloudfront:GetOriginRequestPolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "route53:ListHostedZones",
+        "route53:ListHostedZonesByName",
+        "route53:GetHostedZone",
+        "route53:ListResourceRecordSets",
+        "route53:GetChange"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "route53:ChangeResourceRecordSets"
+      ],
+      "Resource": "arn:aws:route53:::hostedzone/*",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "route53:ChangeResourceRecordSetsRecordTypes": [
+            "CNAME",
+            "TXT",
+            "A",
+            "AAAA"
+          ]
+        }
+      }
     },
     {
       "Effect": "Allow",

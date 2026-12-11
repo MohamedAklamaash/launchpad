@@ -494,6 +494,7 @@ class ApplicationDeploymentService(
             path_pattern=[f"/{slug}", f"/{slug}/*"],
             priority=priority,
             tags=app_tags(application.infrastructure_id, slug),
+            origin_verify=environment.origin_verify_secret,
         )
 
         logger.info(f"Created listener rule {listener_rule_arn}")

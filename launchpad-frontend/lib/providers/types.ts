@@ -20,6 +20,9 @@ export interface ComputeDescriptor {
   blurb: string;
   endpointLabel: string;
   endpointScheme: 'http' | 'https';
+  /** The CDN in the customer's account that serves the default HTTPS app URL once the
+   * infrastructure's policy grants it (AWS: CloudFront). Recognised by its host suffix. */
+  cdn?: { label: string; hostSuffix: string };
   provisionMinutes?: string;
   sizing: 'ladder' | 'range';
   costs: 'actual' | 'estimate';

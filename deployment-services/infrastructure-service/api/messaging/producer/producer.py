@@ -206,6 +206,8 @@ class InfraEventProducer:
         build_log_group=None,
         databases=None,
         correlation_id=None,
+        app_domain=None,
+        origin_verify_secret=None,
     ):
         cid = correlation_id or str(uuid.uuid4())
         event = {
@@ -227,6 +229,8 @@ class InfraEventProducer:
                 "build_project": build_project,
                 "build_source_bucket": build_source_bucket,
                 "build_log_group": build_log_group,
+                "app_domain": app_domain,
+                "origin_verify_secret": origin_verify_secret,
                 "databases": databases if databases is not None else [],
             },
             "occurred_at": datetime.now(timezone.utc).isoformat(),

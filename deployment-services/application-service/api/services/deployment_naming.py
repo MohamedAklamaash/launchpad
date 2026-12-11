@@ -15,4 +15,6 @@ class DeploymentNamingMixin:
         return settings.PLATFORM_BASE_DOMAIN
 
     def _generate_deployment_url(self, application: Application, environment: Environment):
+        if environment.app_domain:
+            return f"https://{environment.app_domain}/{_slug(application.name)}"
         return f"http://{environment.alb_dns}/{_slug(application.name)}"

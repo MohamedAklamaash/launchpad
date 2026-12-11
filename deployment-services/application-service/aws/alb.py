@@ -35,6 +35,8 @@ class SniCertificateCapExceeded(RuntimeError):
 _priority_locks: dict = {}
 _priority_locks_lock = threading.Lock()
 
+ORIGIN_VERIFY_HEADER = 'X-Launchpad-Origin-Verify'
+
 _HOST_REDIRECT_PRIORITY_FLOOR = 1
 _PATH_RULE_PRIORITY_FLOOR = 1000
 
@@ -136,12 +138,19 @@ class ALBClient:
                 logger.info(f"Created listener rule with priority {priority} (retry)")
         return response['Rules'][0]['RuleArn']
 
-    def create_listener_rule(self, listener_arn, target_group_arn, path_pattern, priority, tags=None):
+    def create_listener_rule(self, listener_arn, target_group_arn, path_pattern, priority, tags=None,
+                             origin_verify=None):
         import time
         patterns = path_pattern if isinstance(path_pattern, list) else [path_pattern]
+        conditions = [{'Field': 'path-pattern', 'Values': patterns}]
+        if origin_verify:
+            conditions.append({
+                'Field': 'http-header',
+                'HttpHeaderConfig': {'HttpHeaderName': ORIGIN_VERIFY_HEADER, 'Values': [origin_verify]},
+            })
         rule_arn = self._create_rule_with_retry(
             listener_arn,
-            conditions=[{'Field': 'path-pattern', 'Values': patterns}],
+            conditions=conditions,
             actions=[{'Type': 'forward', 'TargetGroupArn': target_group_arn}],
             tags=tags,
             floor=_PATH_RULE_PRIORITY_FLOOR,

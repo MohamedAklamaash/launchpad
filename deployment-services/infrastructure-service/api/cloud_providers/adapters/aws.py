@@ -12,6 +12,8 @@ class AwsAdapter(CloudProviderAdapter):
     provisions_environment = True
     uses_platform_edge = True
     in_account_build_min_policy_version = 11
+    app_cdn_computes = (ComputeType.ECS_FARGATE,)
+    app_cdn_min_policy_version = 12
 
     @property
     def terraform_layout(self):
@@ -97,9 +99,15 @@ class AwsAdapter(CloudProviderAdapter):
         return resolve_region(infra)
 
     def demo_environment_outputs(self, infra, region, compute_type) -> dict:
-        from api.mock.aws_fixtures import synthesize_environment_outputs
+        from api.mock.aws_fixtures import (
+            synthesize_cdn_outputs,
+            synthesize_environment_outputs,
+        )
 
-        return synthesize_environment_outputs(infra, region, compute_type)
+        outputs = synthesize_environment_outputs(infra, region, compute_type)
+        if self.app_cdn_enabled(infra):
+            outputs.update(synthesize_cdn_outputs(infra))
+        return outputs
 
     def demo_provision_stages(self, infra, region, outputs, databases) -> list:
         if not is_vm(infra.compute_type):
