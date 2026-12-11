@@ -7,7 +7,7 @@ import { pageApi } from '../support/page-api.ts';
 // compute target is covered by data alone.
 for (const provider of providers().filter((p) => p.available)) {
   for (const compute of provider.compute.filter((c) => c.enabled)) {
-    test(`${provider.label} / ${compute.label}: wizard, onboarding command, provisioned, first deploy`, async ({ page }) => {
+    test(`${provider.label} / ${compute.label}: wizard, onboarding command, provisioned, first deploy`, async ({ page, guard }) => {
       test.setTimeout(300_000);
       const name = `e2e-${provider.id}-${compute.id}-${Date.now().toString(36)}`.replace(/_/g, '-');
       let infraId: string | undefined;
@@ -100,7 +100,16 @@ for (const provider of providers().filter((p) => p.available)) {
         await expectAccessible(page, `first app on ${compute.label}`);
       } finally {
         if (appId) await pageApi(page, `/applications/${appId}/`, { method: 'DELETE' }).catch(() => {});
-        if (infraId) await pageApi(page, `/infrastructures/${infraId}/`, { method: 'DELETE' }).catch(() => {});
+        if (infraId) {
+          // App deletion finishes asynchronously; until it does, deleting the infrastructure is a 409.
+          guard.allowResponse(409, new RegExp(`/api/infrastructures/${infraId}/?$`));
+          await expect
+            .poll(() => pageApi(page, `/infrastructures/${infraId}/`, { method: 'DELETE' }).then(() => 'deleted', (e: Error) => e.message.slice(0, 3)), {
+              timeout: 60_000,
+              intervals: [2_000],
+            })
+            .not.toBe('409');
+        }
       }
     });
   }

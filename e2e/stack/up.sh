@@ -27,6 +27,7 @@ set_kv env/gateway.env CORS_ALLOW_ORIGINS "$site"
 set_kv env/application.env PLATFORM_BUILD_MAX_PER_USER_PER_HOUR 1000
 set_kv env/application.env DEPLOY_QUOTA_PER_USER_PER_HOUR 1000
 set_kv env/application.env DEPLOY_QUOTA_PER_ORG_PER_HOUR 1000
+set_kv env/infrastructure.env RATE_BUDGET_DATABASES_WRITE_LIMIT 1000
 ./check-env.sh ./env >/dev/null
 
 echo "== frontend image from this checkout"
