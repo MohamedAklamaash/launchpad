@@ -31,6 +31,7 @@ from api.views.infrastructure_internal import (
     infrastructure_runtime_operation,
 )
 from api.views.nuke import infrastructure_nuke
+from api.views.oidc import jwks, openid_configuration
 from api.views.ops_metrics import ops_metrics_view
 from api.views.provisioning_logs import provisioning_logs
 from api.views.script_api_key import (
@@ -73,4 +74,6 @@ urlpatterns = [
     path('readiness/', readiness, name='readiness'),
     path('aws/regions/', list_aws_regions, name='aws-regions'),
     path('capabilities/', list_capabilities, name='capabilities'),
+    path('oidc/openid-configuration/', openid_configuration, name='oidc-openid-configuration'),
+    path('oidc/jwks/', jwks, name='oidc-jwks'),
 ]

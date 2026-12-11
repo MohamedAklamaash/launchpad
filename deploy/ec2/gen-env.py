@@ -8,6 +8,9 @@ Every secret that must be shared or must match between files is generated once a
     customer cloud/cluster credentials (Azure client secret, bring-your-own Kubernetes token) and,
     when used, Launchpad's Azure app certificate (AZURE_PLATFORM_*, optional and left commented out:
     consent onboarding stays off until a human fills them in, see docs/ONBOARDING_AZURE.md)
+  - LAUNCHPAD_OIDC_SIGNING_KEYS is one new RSA-3072 key sealed under that PROVIDER_CREDENTIAL key
+    (needs python3-cryptography; without it the value is left to supply by hand with
+    `manage.py seal_oidc_signing_key --generate`)
   - each service's database / RabbitMQ / Redis / Mongo password in its connection URL equals the
     one in data.env that the init scripts create the account with
 
@@ -41,6 +44,27 @@ SHARED = {"JWT_SECRET", "INTERNAL_API_TOKEN"}
 AES_SHARED = {"GITHUB_TOKEN_ENCRYPTION_KEYS", "PROVIDER_CREDENTIAL_ENCRYPTION_KEYS"}
 
 DUMMY_AWS_ARN = "arn:aws:iam::123456789012:user/launchpad-platform"
+OIDC_SIGNING_KEY_AAD = b"launchpad:oidc-signing-key:v1"
+
+
+def sealed_oidc_signing_key(aes_key_b64: str):
+    """One LAUNCHPAD_OIDC_SIGNING_KEYS entry in the enc:v1 format shared/crypto/github_token.py opens."""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:
+        return None
+    import hashlib
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption())
+    raw = base64.b64decode(aes_key_b64)
+    nonce = os.urandom(12)
+    blob = nonce + AESGCM(raw).encrypt(nonce, pem, OIDC_SIGNING_KEY_AAD)
+    payload = base64.urlsafe_b64encode(blob).rstrip(b"=").decode("ascii")
+    return f"enc:v1:{hashlib.sha256(raw).hexdigest()[:8]}:{payload}"
 
 
 def pw() -> str:
@@ -103,6 +127,10 @@ def main() -> int:
             return secrets.token_urlsafe(48)
         if key in FERNET:
             return fernet()
+        if key == "LAUNCHPAD_OIDC_SIGNING_KEYS":
+            sealed = sealed_oidc_signing_key(aes["PROVIDER_CREDENTIAL_ENCRYPTION_KEYS"])
+            if sealed is not None:
+                return sealed
 
         def sub(m: re.Match) -> str:
             name = m.group(1)
@@ -123,6 +151,9 @@ def main() -> int:
         return replaced
 
     def dummy_for(key: str, value: str) -> str:
+        if key == "LAUNCHPAD_OIDC_SIGNING_KEYS":
+            # Only without python3-cryptography: the issuer then answers 503 on this test host.
+            return "file:/run/secrets/launchpad-oidc-signing-key.pem"
         if key == "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN" or value.startswith("arn:aws:iam::CHANGE_ME"):
             return DUMMY_AWS_ARN
         if key.endswith("_URL") or key == "GATEWAY_SERVICE_URL":

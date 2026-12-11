@@ -87,6 +87,30 @@ if [ -n "$azure_app$azure_cert" ]; then
     [ -n "$(val "$dir/infrastructure.env" AZURE_CONSENT_REDIRECT_URI)" ] \
         || bad "infrastructure.env AZURE_CONSENT_REDIRECT_URI is required with AZURE_PLATFORM_CLIENT_ID (the redirect registered on the app)"
 fi
+# Launchpad's OIDC issuer (keyless trust): both or neither; the issuer is the dashboard origin the
+# discovery document is served from; keys are sealed or file references, never inline. Not printed.
+oidc_issuer="$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_ISSUER)"
+oidc_keys="$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_SIGNING_KEYS)"
+if [ -n "$oidc_issuer$oidc_keys" ]; then
+    [[ "$oidc_issuer" =~ ^https://[a-z0-9.-]+$ ]] \
+        || bad "infrastructure.env LAUNCHPAD_OIDC_ISSUER must be a lowercase https origin with no port, path or trailing slash"
+    site="$(grep -E '^SITE_ADDRESS=' "$dir/../.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+    if [[ "$site" =~ ^[a-z0-9.-]+\.[a-z]+$ ]] && [ "$oidc_issuer" != "https://$site" ]; then
+        bad "infrastructure.env LAUNCHPAD_OIDC_ISSUER must be https://$site (SITE_ADDRESS serves /.well-known/*)"
+    fi
+    [ -n "$oidc_keys" ] || bad "infrastructure.env LAUNCHPAD_OIDC_SIGNING_KEYS is required with LAUNCHPAD_OIDC_ISSUER"
+    IFS=',' read -r -a _oidc_entries <<< "$oidc_keys"
+    for e in "${_oidc_entries[@]}"; do
+        e="${e// /}"
+        case "$e" in
+            enc:v1:*) [ -n "$provider_keys" ] \
+                || bad "infrastructure.env LAUNCHPAD_OIDC_SIGNING_KEYS is sealed, so PROVIDER_CREDENTIAL_ENCRYPTION_KEYS must be set" ;;
+            file:/*) ;;
+            *CHANGE_ME*) ;;
+            *) bad "infrastructure.env LAUNCHPAD_OIDC_SIGNING_KEYS entries must be enc:v1:... (sealed PEM) or file:/path, never an inline PEM" ;;
+        esac
+    done
+fi
 [ -z "$(val "$dir/infrastructure.env" LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS)" ] \
     || bad "infrastructure.env sets LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS: a test-only switch that lets Launchpad dial private cluster addresses"
 
