@@ -105,3 +105,39 @@ def test_eks_bootstrap_timeout_triggers_rollback_destroy(make_real_eks_infra):
     assert env.status == "ERROR"
     assert ALB_TIMEOUT_MARKER in env.error_message
     assert "[phase:k8s-reap]" in env.logs
+
+
+BUILD_OUTPUTS = {
+    "build_project": {"value": "infra-11111111-abcd1234-build"},
+    "build_source_bucket": {"value": "infra-11111111-abcd1234-build-src-123456789012"},
+    "build_log_group": {"value": "/launchpad/build/infra-11111111-abcd1234"},
+}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("policy_version,expect_build", [(None, False), (10, False), (11, True)])
+def test_apply_renders_the_builder_only_for_a_role_with_its_grants(make_real_eks_infra, policy_version, expect_build):
+    infra, env = make_real_eks_infra
+    infra.policy_version = policy_version
+    infra.save(update_fields=["policy_version"])
+    applied_vars = []
+
+    def _exec(cmd, tf_vars, *args, **kwargs):
+        if cmd[1] == "output":
+            outputs = {**TF_OUTPUTS, **(BUILD_OUTPUTS if expect_build else {})}
+            return {"success": True, "transient": False, "output": json.dumps(outputs), "logs": "ok"}
+        applied_vars.append(tf_vars)
+        return {"success": True, "transient": False, "logs": "ok"}
+
+    bootstrap_result = BootstrapResult(alb_dns="k8s-abc.us-east-1.elb.amazonaws.com", logs="")
+    with patch.object(tw_mod, "authenticate_infrastructure", return_value=dict(CREDS)), \
+            patch.object(TerraformWorker, "_exec_tf", side_effect=_exec), \
+            patch.object(tw_mod, "bootstrap_eks_environment", return_value=bootstrap_result), \
+            patch("api.messaging.producer.producer.infra_producer"):
+        TerraformWorker.provision(str(infra.id))
+
+    assert applied_vars[0]["in_account_build"] is expect_build
+    env.refresh_from_db()
+    assert env.status == "ACTIVE"
+    expected_project = BUILD_OUTPUTS["build_project"]["value"] if expect_build else None
+    assert env.build_project == expected_project

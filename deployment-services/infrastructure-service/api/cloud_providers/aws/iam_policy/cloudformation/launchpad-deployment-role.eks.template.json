@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Launchpad deployment role + policy (eks, policy v10). Generated from policy.json, do not hand-edit.",
+  "Description": "Launchpad deployment role + policy (eks, policy v11). Generated from policy.json, do not hand-edit.",
   "Parameters": {
     "ExternalIds": {
       "Type": "CommaDelimitedList",
@@ -61,7 +61,7 @@
           },
           {
             "Key": "launchpad:policy-version",
-            "Value": "10"
+            "Value": "11"
           },
           {
             "Key": "launchpad:compute-types",
@@ -199,6 +199,19 @@
             {
               "Effect": "Allow",
               "Action": [
+                "codebuild:CreateProject",
+                "codebuild:UpdateProject",
+                "codebuild:DeleteProject",
+                "codebuild:BatchGetProjects",
+                "codebuild:StartBuild",
+                "codebuild:StopBuild",
+                "codebuild:BatchGetBuilds"
+              ],
+              "Resource": "arn:aws:codebuild:*:*:project/infra-*"
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
                 "eks:CreateCluster",
                 "eks:List*",
                 "eks:Describe*"
@@ -249,7 +262,7 @@
   },
   "Outputs": {
     "PolicyVersion": {
-      "Value": "10",
+      "Value": "11",
       "Description": "Convenience echo of launchpad:policy-version for a human reading the console."
     }
   }

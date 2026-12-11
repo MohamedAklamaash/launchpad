@@ -181,6 +181,17 @@ class CloudProviderAdapter:
 
         return execute(self, infra, environment, operation, params)
 
+    # The policy version whose grants let this provider's Terraform create the in-account
+    # image builder; None while the provider has no builder module. Infrastructures behind
+    # it keep their current root until the customer re-runs the onboarding script.
+    in_account_build_min_policy_version = None
+
+    def builds_in_account(self, infra) -> bool:
+        floor = self.in_account_build_min_policy_version
+        if floor is None or self.layout_for(infra.compute_type) is not None:
+            return False
+        return infra.policy_version is not None and infra.policy_version >= floor
+
     def uses_platform_edge_for(self, compute_type) -> bool:
         return self.uses_platform_edge and self.layout_for(compute_type) is None
 
