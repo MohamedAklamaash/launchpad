@@ -262,6 +262,19 @@ Attach this policy to the role:
         "cloudformation:UpdateStack"
       ],
       "Resource": "arn:aws:cloudformation:*:*:stack/*/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:CreateProject",
+        "codebuild:UpdateProject",
+        "codebuild:DeleteProject",
+        "codebuild:BatchGetProjects",
+        "codebuild:StartBuild",
+        "codebuild:StopBuild",
+        "codebuild:BatchGetBuilds"
+      ],
+      "Resource": "arn:aws:codebuild:*:*:project/infra-*"
     }
   ]
 }
@@ -479,6 +492,19 @@ cat > deployment-policy.json <<'EOF'
         "cloudformation:UpdateStack"
       ],
       "Resource": "arn:aws:cloudformation:*:*:stack/*/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:CreateProject",
+        "codebuild:UpdateProject",
+        "codebuild:DeleteProject",
+        "codebuild:BatchGetProjects",
+        "codebuild:StartBuild",
+        "codebuild:StopBuild",
+        "codebuild:BatchGetBuilds"
+      ],
+      "Resource": "arn:aws:codebuild:*:*:project/infra-*"
     }
   ]
 }
@@ -573,11 +599,19 @@ can't reach Launchpad, the IAM update still succeeds.
 - PassRole to allow services to assume roles
 - Manage permissions for created resources
 
-**CodeBuild Management** (legacy cleanup only):
-- Launchpad builds every image on its own infrastructure, not inside your account —
-  nothing here starts or runs a build in your account
-- `BatchGetProjects`/`DeleteProject` only, so Nuke can find and remove a per-infra
-  CodeBuild project from before this change, if your account onboarded prior to it
+**CodeBuild Management** (v11, in-account image builds):
+- Images are built inside your account by one CodeBuild project per infrastructure
+  (`infra-<id>-build`), which Launchpad's Terraform creates alongside the ECR repository,
+  a source staging bucket (objects expire after a day) and a `/launchpad/build/...` log group
+- `CreateProject`/`UpdateProject`/`DeleteProject`/`BatchGetProjects`/`StartBuild`/
+  `StopBuild`/`BatchGetBuilds`, scoped to `project/infra-*`, never account-wide
+- The project's own service role, not `LaunchpadDeploymentRole`, pushes the image: it may
+  read only that infrastructure's source bucket, write only its log group and push only to
+  its ECR repository
+- The account-wide `BatchGetProjects`/`DeleteProject` grant stays so Nuke can remove a
+  per-infra project left by a version before 8
+- An infrastructure onboarded with an older policy keeps its current setup until you run
+  the dashboard's *Refresh policy* snippet; that re-provisions it with the build project
 
 **CloudWatch Logs**:
 - Store application logs
@@ -757,7 +791,7 @@ This policy may be updated as Launchpad adds features. Check for updates:
 - [GitHub](https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md)
 
 <!-- BEGIN GENERATED: policy version — source: deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json -->
-**Policy version**: 10
+**Policy version**: 11
 <!-- END GENERATED -->
 
 **Document revision**: 2.3.0  

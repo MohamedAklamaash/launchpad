@@ -11,6 +11,7 @@ class AwsAdapter(CloudProviderAdapter):
     provider_id = "aws"
     provisions_environment = True
     uses_platform_edge = True
+    in_account_build_min_policy_version = 11
 
     @property
     def terraform_layout(self):
