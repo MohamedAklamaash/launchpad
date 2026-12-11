@@ -23,6 +23,17 @@ E2E_KEEP=1 e2e/stack/run-remote.sh          # leave the stack up for another run
 E2E_HOST=user@host E2E_WORKERS=1 e2e/stack/run-remote.sh
 ```
 
+**Release candidates.** Check out the RC commit and run:
+
+```bash
+E2E_PROJECT=lp-rc E2E_TAG=<short sha> E2E_NET=90 e2e/stack/run-remote.sh
+```
+
+This pulls every backend image at that tag. The frontend is built from the checkout instead of
+pulled: the published frontend image bakes in the live site's URL, so a test browser using it would
+send its API calls to production. `E2E_PROJECT` names the compose project, images and labels, and
+`E2E_NET` picks a separate private subnet, so two stacks can run side by side.
+
 `run-remote.sh` does the whole cycle:
 1. It syncs this checkout (`deploy/`, `e2e/`, `launchpad-frontend/`) to `~/lp-e2e/repo` on the host.
 2. `e2e/stack/up.sh` brings up compose project `lp-e2e`:
