@@ -89,7 +89,7 @@ def test_demo_deploy_walks_the_dashboard_statuses(monkeypatch):
 
 
 def test_demo_build_ids_use_the_existing_mock_build_prefix():
-    from aws.platform_builder import MOCK_TASK_ID_PREFIX
+    from api.builds.port import MOCK_TASK_ID_PREFIX
 
     app = _stack("azure", "aks", "eastus", "lp-1.eastus.cloudapp.azure.com", code=AZURE_SUB)
     _deploy(app)

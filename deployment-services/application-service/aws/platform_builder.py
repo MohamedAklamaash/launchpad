@@ -1,20 +1,28 @@
-import hashlib
+"""Legacy builder: Kaniko on Launchpad's own Fargate cluster, pushing with a minted per-build
+registry credential. Off unless LEGACY_PLATFORM_BUILDER_ENABLED; in-account builders
+(aws/codebuild_builder.py) replace it, and it needs platform AWS credentials that a default
+production host no longer has."""
 import json
 import logging
 import os
-import re
-import tarfile
 import tempfile
 import time
-import uuid
-from dataclasses import dataclass
 
 import boto3
-from api.common.envs.application import app_config, require_platform_aws_configured
-from api.common.naming import app_slug, image_ref
+from api.builds.port import (
+    BUILD_UNAVAILABLE_MESSAGE,
+    BuildBackend,
+    BuildError,
+    BuildHandle,
+    BuildResult,
+    LogSource,
+    context_and_dockerfile,
+    summarize_build_failure,
+    tarball_top_dir,
+)
+from api.common.envs.application import app_config, require_platform_builder_configured
 from botocore.config import Config
 from botocore.exceptions import ClientError
-from shared.mode import is_dev_mode
 
 from aws.ecr import ECRClient
 from aws.github_source import (
@@ -26,52 +34,16 @@ from aws.github_source import (
 )
 from aws.platform_builder_credentials import mint_push_credential
 from aws.registry_push import push_credential_for
-from aws.session import gate_mismatch, get_boto3_config
+from aws.session import get_boto3_config
 
 logger = logging.getLogger(__name__)
 
 KANIKO_CONTAINER_NAME = "kaniko"
 INIT_CONTAINER_NAME = "init"
 LOG_STREAM_PREFIX = "build"
-MOCK_TASK_ID_PREFIX = "mock-task-"
 
-DEFAULT_BUILD_TIMEOUT_SECONDS = 1800
 POLL_INTERVAL_SECONDS = 10
 LAUNCHER_SESSION_DURATION_SECONDS = 3600
-
-_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-_DOCKER_HUB_RATE_LIMIT_RE = re.compile(r"toomanyrequests|429 too many requests", re.IGNORECASE)
-
-
-BUILD_UNAVAILABLE_MESSAGE = "Build service is temporarily unavailable"
-
-
-class BuildError(Exception):
-    pass
-
-
-@dataclass(frozen=True)
-class BuildHandle:
-    build_id: str
-    infrastructure: object
-    application_id: str
-    repository_name: str
-    image_tag: str
-    sha: str
-    destination: str
-    is_mock: bool
-    cluster: str | None = None
-    task_arn: str | None = None
-    bucket: str | None = None
-    source_key: str | None = None
-    docker_config_key: str | None = None
-
-
-@dataclass(frozen=True)
-class BuildResult:
-    image_tag: str
-    resolved_sha: str
-    image_digest: str | None
 
 
 def _env(name: str, *, required: bool = True, default: str = "") -> str:
@@ -115,13 +87,9 @@ def _region() -> str:
     return _env("PLATFORM_BUILDER_AWS_REGION", required=False, default="us-east-1") or "us-east-1"
 
 
-def _build_timeout() -> int:
-    return int(os.environ.get("PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS", str(DEFAULT_BUILD_TIMEOUT_SECONDS)))
-
-
 def _launcher_session(*, duration_seconds: int = LAUNCHER_SESSION_DURATION_SECONDS,
                        sts_config: Config | None = None, policy: str | None = None):
-    require_platform_aws_configured()
+    require_platform_builder_configured()
     sts_client = boto3.client(
         "sts",
         aws_access_key_id=app_config.aws_access_key_id,
@@ -179,31 +147,8 @@ def build_log_group() -> str:
     return _log_group()
 
 
-def _tarball_top_dir(tarball_path) -> str:
-    with tarfile.open(tarball_path, "r:gz") as tar:
-        names = tar.getnames()
-    if not names:
-        raise BuildError("Fetched source tarball is empty")
-    top_dir = names[0].split("/", 1)[0]
-    if not top_dir or top_dir in (".", ".."):
-        raise BuildError("Fetched source tarball has no identifiable top-level directory")
-    return top_dir
-
-
 def _kaniko_context_and_dockerfile(top_dir: str, build_context: str | None, dockerfile_path: str | None) -> tuple[str, str]:
-    build_context = (build_context or "").strip().strip("/")
-    dockerfile_path = (dockerfile_path or "Dockerfile").strip().strip("/")
-
-    context_sub_path = f"{top_dir}/{build_context}" if build_context else top_dir
-
-    if not build_context:
-        return context_sub_path, dockerfile_path
-
-    if dockerfile_path == build_context:
-        raise BuildError("dockerfile_path must name a file, not the build context directory")
-    if dockerfile_path.startswith(f"{build_context}/"):
-        return context_sub_path, dockerfile_path[len(build_context) + 1:]
-    return context_sub_path, dockerfile_path
+    return context_and_dockerfile(top_dir, build_context, dockerfile_path)
 
 
 def _run_build_task(session, *, bucket: str, source_key: str, docker_config_key: str,
@@ -261,124 +206,6 @@ def _cleanup_source_objects(session, bucket: str | None, source_key: str | None,
             logger.warning(f"Could not delete build source object {key}: {e}")
 
 
-def _mock_sha_guard(sha: str) -> None:
-    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
-        raise BuildError("Invalid commit sha: must be exactly 40 lowercase hex characters")
-
-
-def _resolve_repository(infrastructure):
-    from api.models.environment import Environment
-
-    environment = Environment.objects.filter(infrastructure_id=infrastructure.id).first()
-    if not environment or not environment.ecr_repository_url:
-        raise BuildError("Infrastructure has no provisioned ECR repository")
-    repository_name = ECRClient.repository_name_from_url(environment.ecr_repository_url)
-    return environment, repository_name
-
-
-def _mock_build_handle(application, infrastructure, sha: str, repository_name: str, image_tag: str, destination: str) -> BuildHandle:
-    build_id = uuid.uuid4().hex
-    logger.warning(
-        "MOCK platform build started in dev mode (no AWS calls)",
-        extra={"infra_id": str(infrastructure.id), "build_id": build_id, "is_mock": True},
-    )
-    with tempfile.TemporaryDirectory(prefix="lp-build-mock-") as tmp_dir:
-        tarball_path = os.path.join(tmp_dir, "source.tar.gz")
-        fetch_source_tarball(application, sha, tarball_path)
-        upload_source_for_build(tarball_path, build_id)
-    mint_push_credential(infrastructure, repository_name)
-
-    return BuildHandle(
-        build_id=build_id,
-        infrastructure=infrastructure,
-        application_id=str(application.id),
-        repository_name=repository_name,
-        image_tag=image_tag,
-        sha=sha,
-        destination=destination,
-        is_mock=True,
-        task_arn=f"{MOCK_TASK_ID_PREFIX}{build_id}",
-        bucket=None,
-        source_key=source_object_key(build_id),
-        docker_config_key=docker_config_object_key(build_id),
-    )
-
-
-def start_build(application, infrastructure, sha: str) -> BuildHandle:
-    _mock_sha_guard(sha)
-
-    if gate_mismatch(infrastructure):
-        raise ValueError("AWS access is misconfigured for this infrastructure")
-
-    _environment, repository_name = _resolve_repository(infrastructure)
-    image_tag = f"{app_slug(application.name)}-{sha}"
-    destination = image_ref(_environment.ecr_repository_url, application.name, image_tag)
-
-    if is_dev_mode(app_config.mode):
-        return _mock_build_handle(application, infrastructure, sha, repository_name, image_tag, destination)
-
-    build_id = uuid.uuid4().hex
-    session = _launcher_session()
-    bucket = source_bucket()
-    source_key: str | None = None
-    docker_config_key: str | None = None
-
-    with tempfile.TemporaryDirectory(prefix="lp-build-") as tmp_dir:
-        tarball_path = os.path.join(tmp_dir, "source.tar.gz")
-        try:
-            fetch_source_tarball(application, sha, tarball_path)
-            top_dir = _tarball_top_dir(tarball_path)
-
-            source_key = source_object_key(build_id)
-            upload_source_for_build(tarball_path, build_id, s3_client=session.client("s3", config=get_boto3_config()))
-
-            credential = push_credential_for(infrastructure, _environment, repository_name, native=mint_push_credential)
-            docker_config_key = docker_config_object_key(build_id)
-            session.client("s3", config=get_boto3_config()).put_object(
-                Bucket=bucket,
-                Key=docker_config_key,
-                Body=json.dumps(credential.docker_config_json()).encode("utf-8"),
-                ServerSideEncryption="AES256",
-                ContentType="application/json",
-            )
-
-            context_sub_path, dockerfile_arg = _kaniko_context_and_dockerfile(
-                top_dir, application.build_context, application.dockerfile_path,
-            )
-            task_arn = _run_build_task(
-                session,
-                bucket=bucket,
-                source_key=source_key,
-                docker_config_key=docker_config_key,
-                context_sub_path=context_sub_path,
-                dockerfile_arg=dockerfile_arg,
-                destination=destination,
-            )
-        except Exception:
-            _cleanup_source_objects(session, bucket, source_key, docker_config_key)
-            raise
-
-    logger.info(
-        "Started platform build",
-        extra={"infra_id": str(infrastructure.id), "app_id": str(application.id), "build_id": build_id},
-    )
-    return BuildHandle(
-        build_id=build_id,
-        infrastructure=infrastructure,
-        application_id=str(application.id),
-        repository_name=repository_name,
-        image_tag=image_tag,
-        sha=sha,
-        destination=destination,
-        is_mock=False,
-        cluster=_cluster(),
-        task_arn=task_arn,
-        bucket=bucket,
-        source_key=source_key,
-        docker_config_key=docker_config_key,
-    )
-
-
 def _lookup_pushed_digest(handle: BuildHandle) -> str | None:
     try:
         from aws.session import create_boto3_session
@@ -390,16 +217,11 @@ def _lookup_pushed_digest(handle: BuildHandle) -> str | None:
         return None
 
 
-def _mock_build_result(handle: BuildHandle) -> BuildResult:
-    seed = f"{handle.application_id}:{handle.build_id}"
-    digest = "sha256:" + hashlib.sha256(seed.encode()).hexdigest()
-    return BuildResult(image_tag=handle.image_tag, resolved_sha=handle.sha, image_digest=digest)
-
-
 def _poll_until_stopped(ecs, handle: BuildHandle, timeout: int) -> dict:
+    cluster, task_arn = handle.state["cluster"], handle.state["task_arn"]
     start = time.time()
     while True:
-        response = ecs.describe_tasks(cluster=handle.cluster, tasks=[handle.task_arn])
+        response = ecs.describe_tasks(cluster=cluster, tasks=[task_arn])
         failures = response.get("failures") or []
         tasks = response.get("tasks") or []
         if not tasks:
@@ -412,7 +234,7 @@ def _poll_until_stopped(ecs, handle: BuildHandle, timeout: int) -> dict:
 
         if time.time() - start > timeout:
             try:
-                ecs.stop_task(cluster=handle.cluster, task=handle.task_arn, reason="Launchpad build timeout")
+                ecs.stop_task(cluster=cluster, task=task_arn, reason="Launchpad build timeout")
             except ClientError as e:
                 logger.warning(f"Could not stop timed-out build task {handle.build_id}: {e}")
             raise BuildError(f"Build {handle.build_id} timed out after {timeout} seconds")
@@ -420,35 +242,11 @@ def _poll_until_stopped(ecs, handle: BuildHandle, timeout: int) -> dict:
         time.sleep(POLL_INTERVAL_SECONDS)
 
 
-def wait_for_build(handle: BuildHandle, timeout: int | None = None) -> BuildResult:
-    if handle.is_mock:
-        return _mock_build_result(handle)
-
-    timeout = timeout if timeout is not None else _build_timeout()
-    session = _launcher_session()
-    ecs = session.client("ecs", config=get_boto3_config())
-
-    try:
-        task = _poll_until_stopped(ecs, handle, timeout)
-        containers = {c.get("name"): c for c in task.get("containers", [])}
-        kaniko = containers.get(KANIKO_CONTAINER_NAME) or {}
-        if kaniko.get("exitCode") == 0:
-            return BuildResult(
-                image_tag=handle.image_tag,
-                resolved_sha=handle.sha,
-                image_digest=_lookup_pushed_digest(handle),
-            )
-
-        raise BuildError(get_build_error(handle, task=task, session=session) or f"Build {handle.build_id} failed")
-    finally:
-        _cleanup_source_objects(session, handle.bucket, handle.source_key, handle.docker_config_key)
-
-
 def _tail_build_logs(session, handle: BuildHandle, container_name: str) -> str | None:
-    if not handle.task_arn:
+    task_arn = handle.state.get("task_arn")
+    if not task_arn:
         return None
-    task_id = task_id_from_arn(handle.task_arn)
-    stream_name = f"{LOG_STREAM_PREFIX}/{container_name}/{task_id}"
+    stream_name = f"{LOG_STREAM_PREFIX}/{container_name}/{task_id_from_arn(task_arn)}"
 
     logs_client = session.client("logs", config=get_boto3_config())
     try:
@@ -464,15 +262,12 @@ def _tail_build_logs(session, handle: BuildHandle, container_name: str) -> str |
 
 
 def get_build_error(handle: BuildHandle, *, task: dict | None = None, session=None) -> str | None:
-    if handle.is_mock:
-        return None
-
     session = session or _launcher_session()
 
     if task is None:
         ecs = session.client("ecs", config=get_boto3_config())
         try:
-            response = ecs.describe_tasks(cluster=handle.cluster, tasks=[handle.task_arn])
+            response = ecs.describe_tasks(cluster=handle.state.get("cluster"), tasks=[handle.state.get("task_arn")])
             tasks = response.get("tasks") or []
             task = tasks[0] if tasks else None
         except ClientError as e:
@@ -486,18 +281,115 @@ def get_build_error(handle: BuildHandle, *, task: dict | None = None, session=No
             failing_container = name
             break
 
-    log_tail = _tail_build_logs(session, handle, failing_container)
-    if log_tail:
-        if _DOCKER_HUB_RATE_LIMIT_RE.search(log_tail):
-            return (
-                "Docker Hub rate limit exceeded. "
-                "Update your Dockerfile to use ECR Public Gallery images "
-                "(e.g. public.ecr.aws/docker/library/python:3.11-slim)."
-            )
-        lines = [line for line in log_tail.splitlines() if line.strip()]
-        return "\n".join(lines[-10:])
+    summary = summarize_build_failure(_tail_build_logs(session, handle, failing_container))
+    if summary:
+        return summary
 
     stopped_reason = (task or {}).get("stoppedReason")
     if stopped_reason:
         return f"Build failed: {stopped_reason}"
     return f"Build {handle.build_id} failed with no further detail available"
+
+
+class PlatformKanikoBuilder(BuildBackend):
+    id = "platform_kaniko"
+    task_prefix = ""
+
+    def start(self, application, infrastructure, environment, build) -> BuildHandle:
+        session = _launcher_session()
+        bucket = source_bucket()
+        source_key: str | None = None
+        docker_config_key: str | None = None
+
+        with tempfile.TemporaryDirectory(prefix="lp-build-") as tmp_dir:
+            tarball_path = os.path.join(tmp_dir, "source.tar.gz")
+            try:
+                fetch_source_tarball(application, build.sha, tarball_path)
+                top_dir = tarball_top_dir(tarball_path)
+
+                source_key = source_object_key(build.build_id)
+                upload_source_for_build(
+                    tarball_path, build.build_id, s3_client=session.client("s3", config=get_boto3_config()),
+                )
+
+                credential = push_credential_for(
+                    infrastructure, environment, build.repository_name, native=mint_push_credential,
+                )
+                docker_config_key = docker_config_object_key(build.build_id)
+                session.client("s3", config=get_boto3_config()).put_object(
+                    Bucket=bucket,
+                    Key=docker_config_key,
+                    Body=json.dumps(credential.docker_config_json()).encode("utf-8"),
+                    ServerSideEncryption="AES256",
+                    ContentType="application/json",
+                )
+
+                context_sub_path, dockerfile_arg = context_and_dockerfile(
+                    top_dir, build.build_context, build.dockerfile_path,
+                )
+                task_arn = _run_build_task(
+                    session,
+                    bucket=bucket,
+                    source_key=source_key,
+                    docker_config_key=docker_config_key,
+                    context_sub_path=context_sub_path,
+                    dockerfile_arg=dockerfile_arg,
+                    destination=build.destination,
+                )
+            except Exception:
+                _cleanup_source_objects(session, bucket, source_key, docker_config_key)
+                raise
+
+        logger.info(
+            "Started legacy platform build",
+            extra={"infra_id": str(infrastructure.id), "app_id": str(application.id), "build_id": build.build_id},
+        )
+        return BuildHandle(
+            build_id=build.build_id,
+            task_ref=task_id_from_arn(task_arn),
+            infrastructure=infrastructure,
+            application_id=str(application.id),
+            repository_name=build.repository_name,
+            image_tag=build.image_tag,
+            sha=build.sha,
+            destination=build.destination,
+            is_mock=False,
+            state={
+                "cluster": _cluster(),
+                "task_arn": task_arn,
+                "bucket": bucket,
+                "source_key": source_key,
+                "docker_config_key": docker_config_key,
+            },
+        )
+
+    def wait(self, handle: BuildHandle, timeout: int) -> BuildResult:
+        session = _launcher_session()
+        ecs = session.client("ecs", config=get_boto3_config())
+        try:
+            task = _poll_until_stopped(ecs, handle, timeout)
+            containers = {c.get("name"): c for c in task.get("containers", [])}
+            kaniko = containers.get(KANIKO_CONTAINER_NAME) or {}
+            if kaniko.get("exitCode") == 0:
+                return BuildResult(
+                    image_tag=handle.image_tag,
+                    resolved_sha=handle.sha,
+                    image_digest=_lookup_pushed_digest(handle),
+                )
+            raise BuildError(get_build_error(handle, task=task, session=session) or f"Build {handle.build_id} failed")
+        finally:
+            _cleanup_source_objects(
+                session, handle.state.get("bucket"), handle.state.get("source_key"),
+                handle.state.get("docker_config_key"),
+            )
+
+    def log_source(self, application, task_ref: str, config) -> LogSource:
+        session = launcher_session_for_read(config=config)
+        return LogSource(
+            logs_client=session.client("logs", config=config),
+            log_group=build_log_group(),
+            streams=tuple(
+                (container, f"{LOG_STREAM_PREFIX}/{container}/{task_ref}")
+                for container in (INIT_CONTAINER_NAME, KANIKO_CONTAINER_NAME)
+            ),
+        )

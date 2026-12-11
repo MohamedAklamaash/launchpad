@@ -189,7 +189,16 @@ Both become `policies/{gcp,azure}.json` under the existing content-hash versioni
 
 ### Builder
 
-**A. Keep Kaniko on platform Fargate (chosen).** The only per-cloud change is one
+**Superseded 2026-12-11 (owner direction): builds run in the customer's account.** Launchpad
+keeps no AWS account of its own, so option B is now the decision. AWS shipped first: a
+CodeBuild project per infrastructure from `infra/aws/modules/build`, gated on policy v11,
+behind the `BuildBackend` port in application-service `api/builds/` (`build_service` in
+`shared/cloud_catalog.py` picks the adapter). Cloud Build and ACR Tasks plug in as adapters
+plus a builder module. Option A survives only as `LEGACY_PLATFORM_BUILDER_ENABLED` (off). The
+quota risk below is real: a new account's CodeBuild concurrency can be 0 or 1, and the
+build error names the Service Quotas fix. The original analysis follows.
+
+**A. Keep Kaniko on platform Fargate (was chosen).** The only per-cloud change is one
 `Registry.mint_push_credential`, feeding the existing `config.json` seam.
 - **Artifact Registry:** `oauth2accesstoken`, 60-minute token (R:
   docs.cloud.google.com/artifact-registry/docs/docker/authentication). Pushing with a

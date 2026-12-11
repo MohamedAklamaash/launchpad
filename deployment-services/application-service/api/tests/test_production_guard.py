@@ -133,18 +133,16 @@ def test_builder_launcher_refuses_before_any_sts_call(production, monkeypatch):
 
 
 def test_a_mock_infra_never_gets_a_mock_build_outside_dev(monkeypatch):
-    from aws import platform_builder
+    from api.builds import registry
 
-    monkeypatch.setattr(platform_builder, "gate_mismatch", lambda _infra: False)
-    monkeypatch.setattr(platform_builder, "_resolve_repository", lambda _infra: (MagicMock(), "repo"))
-    monkeypatch.setattr(platform_builder, "_launcher_session", MagicMock(side_effect=RuntimeError("real path")))
-    mock_build = MagicMock()
-    monkeypatch.setattr(platform_builder, "_mock_build_handle", mock_build)
-    infra = SimpleNamespace(id=uuid.uuid4(), is_mock=True)
-    application = SimpleNamespace(name="app")
-    with pytest.raises(RuntimeError, match="real path"):
-        platform_builder.start_build(application, infra, "a" * 40)
-    mock_build.assert_not_called()
+    environment = SimpleNamespace(build_project="infra-x-build", ecr_repository_url="1.dkr.ecr.x/repo")
+    infra = SimpleNamespace(id=uuid.uuid4(), is_mock=True, cloud_provider="aws")
+    assert registry.select_backend(infra, environment).id == "codebuild"
+
+    monkeypatch.setattr(registry, "_environment_for", lambda _infra: environment)
+    application = SimpleNamespace(name="app", build_context="", dockerfile_path="Dockerfile")
+    with pytest.raises(ValueError, match="misconfigured"):
+        registry.start_build(application, infra, "a" * 40)
 
 
 def _import_settings(extra: dict) -> subprocess.CompletedProcess:
@@ -174,6 +172,22 @@ def test_startup_refuses_placeholder_platform_values_in_production():
     result = _import_settings({**PLACEHOLDER_PLATFORM_ENV, "DEPLOY_ENV": "production", "MODE": "prod"})
     assert result.returncode != 0
     assert "application-service: placeholder platform AWS values in production" in result.stderr
+    assert "AWS_ACCESS_KEY_ID" in result.stderr
+    assert "PLATFORM_BUILDER_CLUSTER" not in result.stderr
+
+
+def test_builder_values_are_not_required_while_builds_run_in_the_customer_account():
+    keys_only = {k: v for k, v in REAL_PLATFORM_ENV.items() if not k.startswith("PLATFORM_BUILDER_")}
+    result = _import_settings({**keys_only, "DEPLOY_ENV": "production", "MODE": "prod"})
+    assert "ProductionGuardError" not in result.stderr, result.stderr
+
+
+def test_the_legacy_platform_builder_requires_its_values_in_production():
+    result = _import_settings({
+        **PLACEHOLDER_PLATFORM_ENV, "DEPLOY_ENV": "production", "MODE": "prod",
+        "LEGACY_PLATFORM_BUILDER_ENABLED": "true",
+    })
+    assert result.returncode != 0
     assert "PLATFORM_BUILDER_CLUSTER" in result.stderr
 
 

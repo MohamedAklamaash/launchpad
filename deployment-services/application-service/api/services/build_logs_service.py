@@ -3,14 +3,14 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from aws import platform_builder
 from botocore.config import Config
 from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutError
 
+from api.builds import registry as image_build
 from api.services.build_logs_cursor import decode_cursor, encode_cursor
 from api.services.owner_only import get_owner_authorized_app
 
-CONTAINERS = (platform_builder.INIT_CONTAINER_NAME, platform_builder.KANIKO_CONTAINER_NAME)
+MOCK_LOG_LABEL = "build"
 IN_PROGRESS_STATUSES = ("BUILDING", "PUSHING_IMAGE")
 
 DEFAULT_EVENTS_PER_STREAM = 200
@@ -67,8 +67,7 @@ class BuildStreamContext:
     task_id: str
     mock: bool
     finished: bool
-    logs_client: object = None
-    log_group: str | None = None
+    source: object = None
 
 
 def _mock_build_lines(app, build_id) -> list[str]:
@@ -82,7 +81,7 @@ def _mock_build_lines(app, build_id) -> list[str]:
     return [
         "Mock build (dev mode): nothing was built or pushed. A real build streams the builder's output here.",
         f"Fetching {getattr(app, 'project_remote_url', '') or 'the repository'} at {branch} ({commit})",
-        f"Building {dockerfile} (context {context}) on Launchpad's builders",
+        f"Building {dockerfile} (context {context}) with the build service in your cloud account",
         "Resolving base image layers",
         "Running the Dockerfile's build steps",
         f"Pushing image {tag} to the registry in your account",
@@ -107,29 +106,13 @@ class BuildLogsService:
             payload = decode_cursor(cursor, app_id=app.id, user_id=user_id, build_id=build_id)
             tokens = payload["t"]
 
-        if task_id.startswith(platform_builder.MOCK_TASK_ID_PREFIX):
+        if image_build.is_simulated_task(task_id):
             return self._mock_result(app, build_id)
 
         per_stream_limit = _clamp_limit(limit)
         deadline = time.monotonic() + CALL_DEADLINE_SECONDS
-        session = platform_builder.launcher_session_for_read(config=_budget_config(deadline))
-        logs_client = session.client("logs", config=_budget_config(deadline))
-        log_group = platform_builder.build_log_group()
-
-        raw_events = []
-        next_tokens = {}
-        caught_up = True
-        for container in CONTAINERS:
-            stream_name = f"{platform_builder.LOG_STREAM_PREFIX}/{container}/{task_id}"
-            events, forward_token, stream_caught_up = self._fetch_stream(
-                logs_client, log_group, stream_name, tokens.get(container), per_stream_limit,
-            )
-            next_tokens[container] = forward_token
-            caught_up = caught_up and stream_caught_up
-            for event in events:
-                raw_events.append((event.get("timestamp", 0), container, event.get("message", "")))
-
-        raw_events.sort(key=lambda e: e[0])
+        source = _open_source(app, task_id, deadline)
+        raw_events, next_tokens, caught_up = self._read_streams(source, tokens, per_stream_limit)
         events_out, total_bytes = _cap_and_sanitize(raw_events)
         complete = finished and caught_up
 
@@ -188,7 +171,7 @@ class BuildLogsService:
     def _mock_result(self, app, build_id) -> BuildLogsResult:
         timestamp = datetime.now(timezone.utc).isoformat()
         events = [
-            {"timestamp": timestamp, "container": platform_builder.KANIKO_CONTAINER_NAME, "message": line}
+            {"timestamp": timestamp, "container": MOCK_LOG_LABEL, "message": line}
             for line in _mock_build_lines(app, build_id)
         ]
         return BuildLogsResult(
@@ -203,39 +186,35 @@ class BuildLogsService:
     def open_stream(self, *, user_id, app_id, deployment_id, actor=None) -> BuildStreamContext:
         app = get_owner_authorized_app(user_id, app_id, actor)
         build_id, task_id, finished = self._resolve_build(app, deployment_id)
-        mock = task_id.startswith(platform_builder.MOCK_TASK_ID_PREFIX)
-
-        logs_client = None
-        log_group = None
-        if not mock:
-            deadline = time.monotonic() + CALL_DEADLINE_SECONDS
-            session = platform_builder.launcher_session_for_read(config=_budget_config(deadline))
-            logs_client = session.client("logs", config=_budget_config(deadline))
-            log_group = platform_builder.build_log_group()
-
+        mock = image_build.is_simulated_task(task_id)
+        source = None if mock else _open_source(app, task_id, time.monotonic() + CALL_DEADLINE_SECONDS)
         return BuildStreamContext(
-            app=app, build_id=build_id, task_id=task_id, mock=mock, finished=finished,
-            logs_client=logs_client, log_group=log_group,
+            app=app, build_id=build_id, task_id=task_id, mock=mock, finished=finished, source=source,
         )
 
     def tail_stream(self, ctx: BuildStreamContext, tokens: dict, limit=None):
-        per_stream_limit = _clamp_limit(limit)
+        raw_events, next_tokens, caught_up = self._read_streams(ctx.source, tokens, _clamp_limit(limit))
+        events_out, _ = _cap_and_sanitize(raw_events)
+        return events_out, next_tokens, caught_up
+
+    def _read_streams(self, source, tokens: dict, limit: int):
         raw_events = []
         next_tokens = {}
         caught_up = True
-        for container in CONTAINERS:
-            stream_name = f"{platform_builder.LOG_STREAM_PREFIX}/{container}/{ctx.task_id}"
+        for label, stream_name in source.streams:
             events, forward_token, stream_caught_up = self._fetch_stream(
-                ctx.logs_client, ctx.log_group, stream_name, tokens.get(container), per_stream_limit,
+                source.logs_client, source.log_group, stream_name, tokens.get(label), limit,
             )
-            next_tokens[container] = forward_token
+            next_tokens[label] = forward_token
             caught_up = caught_up and stream_caught_up
             for event in events:
-                raw_events.append((event.get("timestamp", 0), container, event.get("message", "")))
-
+                raw_events.append((event.get("timestamp", 0), label, event.get("message", "")))
         raw_events.sort(key=lambda e: e[0])
-        events_out, _ = _cap_and_sanitize(raw_events)
-        return events_out, next_tokens, caught_up
+        return raw_events, next_tokens, caught_up
+
+
+def _open_source(app, task_id, deadline):
+    return image_build.log_source(app, task_id, _budget_config(deadline))
 
 
 _ERROR_CODE_RE = re.compile(r"[A-Za-z0-9.]{1,64}")

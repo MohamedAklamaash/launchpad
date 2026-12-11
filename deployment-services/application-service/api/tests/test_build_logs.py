@@ -13,6 +13,7 @@ import pytest
 from rest_framework.test import APIRequestFactory, force_authenticate
 from shared.enums.user_role import UserRole
 
+from api.builds.port import MOCK_TASK_ID_PREFIX
 from api.views.build_logs import build_logs, current_build_logs
 
 ACCOUNT_ID = "123456789012"
@@ -311,7 +312,7 @@ def test_current_route_legacy_build_gets_409(factory, make_app, harness):
 @pytest.mark.django_db
 def test_mock_build_returns_synthetic_page_without_any_aws_call(factory, make_app, harness):
     stack = make_app()
-    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{pb_mod.MOCK_TASK_ID_PREFIX}mock-build-1")
+    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{MOCK_TASK_ID_PREFIX}mock-build-1")
 
     resp = _get_deployment_logs(factory, stack.owner, str(stack.app.id), str(deployment.id))
 
@@ -325,7 +326,7 @@ def test_mock_build_returns_synthetic_page_without_any_aws_call(factory, make_ap
 @pytest.mark.django_db
 def test_mock_build_page_reads_like_a_build_from_the_apps_own_settings(factory, make_app, harness):
     stack = make_app()
-    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{pb_mod.MOCK_TASK_ID_PREFIX}mock-build-1")
+    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{MOCK_TASK_ID_PREFIX}mock-build-1")
 
     resp = _get_deployment_logs(factory, stack.owner, str(stack.app.id), str(deployment.id))
 

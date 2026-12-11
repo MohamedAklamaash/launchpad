@@ -73,7 +73,7 @@ class SimulatedRuntime:
         time.sleep(STAGE_PAUSE_SECONDS)
 
     def deploy(self, service, application) -> str:
-        from aws.platform_builder import MOCK_TASK_ID_PREFIX
+        from api.builds.port import MOCK_TASK_ID_PREFIX
 
         build_id = build_task_id = resolved_sha = image_digest = None
         try:

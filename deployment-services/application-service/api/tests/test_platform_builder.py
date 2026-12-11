@@ -1,4 +1,5 @@
-"""F7 ticket 5 — the platform builder client (aws/platform_builder.py).
+"""F7 ticket 5 — the legacy platform builder (aws/platform_builder.py), reached through
+the build registry with LEGACY_PLATFORM_BUILDER_ENABLED on.
 
 Covers: RunTask's exact containerOverrides shape (no credential in overrides/env, only
 S3 keys), unguessable build ids, S3 cleanup on success/failure/timeout/exception, a
@@ -19,12 +20,25 @@ import aws.platform_builder as pb_mod
 import aws.platform_builder_credentials as pbc_mod
 import aws.session as aws_session_mod
 import pytest
-from aws.platform_builder import (
-    BuildError,
-    BuildResult,
-    start_build,
-    wait_for_build,
-)
+
+import api.builds.port as port_mod
+import api.builds.simulated as simulated_mod
+from api.builds import registry as build_registry
+from api.builds.port import BuildError, BuildResult
+
+
+def start_build(application, infrastructure, sha):
+    return build_registry.start_build(application, infrastructure, sha)
+
+
+def wait_for_build(handle, timeout=None):
+    return build_registry.wait_for_build(handle, timeout)
+
+
+@pytest.fixture(autouse=True)
+def _legacy_builder_on(settings):
+    """These tests pin the legacy platform builder, which only runs behind its flag now."""
+    settings.LEGACY_PLATFORM_BUILDER_ENABLED = True
 
 ACCOUNT_ID = "123456789012"
 REGION = "us-west-2"
@@ -51,6 +65,7 @@ def prod_mode(monkeypatch):
     monkeypatch.setattr(aws_session_mod, "app_config", prod)
     monkeypatch.setattr(pbc_mod, "app_config", prod)
     monkeypatch.setattr(pb_mod, "app_config", prod)
+    monkeypatch.setattr(build_registry, "app_config", prod)
     monkeypatch.setattr(github_source_mod, "app_config", prod)
     for key, value in ENV_VARS.items():
         monkeypatch.setenv(key, value)
@@ -180,7 +195,8 @@ def harness(monkeypatch):
         return str(dest_path)
 
     monkeypatch.setattr(pb_mod, "fetch_source_tarball", _fake_fetch)
-    monkeypatch.setattr(pb_mod.tarfile, "open", lambda *a, **k: _FakeTarfile(_mock_tarball_names()))
+    monkeypatch.setattr(simulated_mod, "fetch_source_tarball", _fake_fetch)
+    monkeypatch.setattr(port_mod.tarfile, "open", lambda *a, **k: _FakeTarfile(_mock_tarball_names()))
 
     return SimpleNamespace(
         sts=sts_client, ecr=ecr_client, ecs=ecs_client, s3=s3_client, logs=logs_client,
@@ -220,11 +236,11 @@ def test_run_task_overrides_carry_only_s3_keys_never_a_credential(make_app, harn
     kaniko_cmd = overrides["kaniko"]["command"]
 
     assert init_cmd[:2] == ["s3", "cp"]
-    assert init_cmd[2] == f"s3://launchpad-platform-builder-sources/{handle.docker_config_key}"
+    assert init_cmd[2] == f"s3://launchpad-platform-builder-sources/{handle.state['docker_config_key']}"
     assert init_cmd[3] == "/kaniko/.docker/config.json"
 
     assert "--context" in kaniko_cmd
-    assert kaniko_cmd[kaniko_cmd.index("--context") + 1] == f"s3://launchpad-platform-builder-sources/{handle.source_key}"
+    assert kaniko_cmd[kaniko_cmd.index("--context") + 1] == f"s3://launchpad-platform-builder-sources/{handle.state['source_key']}"
     assert kaniko_cmd[kaniko_cmd.index("--destination") + 1] == f"{ACCOUNT_ID}.dkr.ecr.{REGION}.amazonaws.com/{REPO_NAME}:my-app-{SHA}"
 
     serialized = json.dumps(kwargs)
@@ -240,7 +256,7 @@ def test_docker_config_credential_written_to_s3_not_to_run_task(make_app, harnes
 
     put_kwargs = harness.s3.put_object.call_args.kwargs
     assert put_kwargs["Bucket"] == "launchpad-platform-builder-sources"
-    assert put_kwargs["Key"] == handle.docker_config_key
+    assert put_kwargs["Key"] == handle.state["docker_config_key"]
     assert put_kwargs["ServerSideEncryption"] == "AES256"
     body = json.loads(put_kwargs["Body"])
     registry = f"{ACCOUNT_ID}.dkr.ecr.{REGION}.amazonaws.com"
@@ -287,8 +303,8 @@ def test_source_and_docker_config_keys_are_nested_under_the_build_id(make_app, h
 
     handle = start_build(app, infra, SHA)
 
-    assert handle.source_key == f"sources/{handle.build_id}/source.tar.gz"
-    assert handle.docker_config_key == f"sources/{handle.build_id}/docker-config.json"
+    assert handle.state['source_key'] == f"sources/{handle.build_id}/source.tar.gz"
+    assert handle.state['docker_config_key'] == f"sources/{handle.build_id}/docker-config.json"
 
 
 # ── S3 cleanup ───────────────────────────────────────────────────────────────────────
@@ -300,8 +316,8 @@ def test_cleanup_on_successful_wait(make_app, harness):
 
     wait_for_build(handle)
 
-    harness.s3.delete_object.assert_any_call(Bucket=handle.bucket, Key=handle.source_key)
-    harness.s3.delete_object.assert_any_call(Bucket=handle.bucket, Key=handle.docker_config_key)
+    harness.s3.delete_object.assert_any_call(Bucket=handle.state["bucket"], Key=handle.state["source_key"])
+    harness.s3.delete_object.assert_any_call(Bucket=handle.state["bucket"], Key=handle.state["docker_config_key"])
 
 
 def test_cleanup_on_failed_wait(make_app, harness):
@@ -313,8 +329,8 @@ def test_cleanup_on_failed_wait(make_app, harness):
     with pytest.raises(BuildError):
         wait_for_build(handle)
 
-    harness.s3.delete_object.assert_any_call(Bucket=handle.bucket, Key=handle.source_key)
-    harness.s3.delete_object.assert_any_call(Bucket=handle.bucket, Key=handle.docker_config_key)
+    harness.s3.delete_object.assert_any_call(Bucket=handle.state["bucket"], Key=handle.state["source_key"])
+    harness.s3.delete_object.assert_any_call(Bucket=handle.state["bucket"], Key=handle.state["docker_config_key"])
 
 
 def test_cleanup_on_timeout(make_app, harness):
@@ -328,9 +344,9 @@ def test_cleanup_on_timeout(make_app, harness):
         wait_for_build(handle, timeout=0)
 
     harness.ecs.stop_task.assert_called_once()
-    assert harness.ecs.stop_task.call_args.kwargs["task"] == handle.task_arn
-    harness.s3.delete_object.assert_any_call(Bucket=handle.bucket, Key=handle.source_key)
-    harness.s3.delete_object.assert_any_call(Bucket=handle.bucket, Key=handle.docker_config_key)
+    assert harness.ecs.stop_task.call_args.kwargs["task"] == handle.state["task_arn"]
+    harness.s3.delete_object.assert_any_call(Bucket=handle.state["bucket"], Key=handle.state["source_key"])
+    harness.s3.delete_object.assert_any_call(Bucket=handle.state["bucket"], Key=handle.state["docker_config_key"])
 
 
 def test_cleanup_on_exception_during_start_build(make_app, harness):
@@ -373,7 +389,7 @@ def test_timeout_force_stops_the_task(make_app, harness):
         wait_for_build(handle, timeout=0)
 
     harness.ecs.stop_task.assert_called_once_with(
-        cluster=handle.cluster, task=handle.task_arn, reason="Launchpad build timeout",
+        cluster=handle.state["cluster"], task=handle.state["task_arn"], reason="Launchpad build timeout",
     )
 
 
@@ -513,6 +529,7 @@ def test_mock_infra_never_touches_real_aws(make_app, harness, monkeypatch):
     monkeypatch.setattr(aws_session_mod, "app_config", dev)
     monkeypatch.setattr(pbc_mod, "app_config", dev)
     monkeypatch.setattr(pb_mod, "app_config", dev)
+    monkeypatch.setattr(build_registry, "app_config", dev)
     monkeypatch.setattr(github_source_mod, "app_config", dev)
 
     def _boom(*a, **k):
@@ -536,6 +553,7 @@ def test_mock_digest_is_deterministic_for_same_app_and_build(make_app, monkeypat
     monkeypatch.setattr(aws_session_mod, "app_config", dev)
     monkeypatch.setattr(pbc_mod, "app_config", dev)
     monkeypatch.setattr(pb_mod, "app_config", dev)
+    monkeypatch.setattr(build_registry, "app_config", dev)
     monkeypatch.setattr(github_source_mod, "app_config", dev)
 
     handle = start_build(app, infra, SHA)
@@ -567,7 +585,7 @@ def test_refuses_infra_with_no_ecr_repository(make_app, harness):
     app, infra = make_app()
     Environment.objects.filter(infrastructure_id=infra.id).update(ecr_repository_url=None)
 
-    with pytest.raises(BuildError, match="no provisioned ECR repository"):
+    with pytest.raises(BuildError, match="no provisioned container registry"):
         start_build(app, infra, SHA)
 
 

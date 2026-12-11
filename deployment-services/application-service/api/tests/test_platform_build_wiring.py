@@ -9,10 +9,9 @@ DEPLOYING. Rollback must never call the builder.
 import uuid
 from unittest.mock import patch
 
-import aws.platform_builder as platform_builder_mod
 import pytest
-from aws.platform_builder import BuildError, BuildHandle, BuildResult
 
+from api.builds.port import BuildError, BuildHandle, BuildResult
 from api.mock.mock_session import MockSession
 from api.models.deployment import Deployment
 from api.services.application_deployment_service import ApplicationDeploymentService
@@ -67,7 +66,7 @@ def _fake_handle(application, infrastructure, sha):
         build_id=f"platform-{uuid.uuid4().hex}",
         infrastructure=infrastructure, application_id=str(application.id),
         repository_name="launchpad-abc", image_tag=f"my-app-{sha}", sha=sha,
-        destination=f"...:my-app-{sha}", is_mock=False, task_arn="task-arn-1",
+        destination=f"...:my-app-{sha}", is_mock=False, task_ref="task-arn-1",
     )
 
 
@@ -112,11 +111,11 @@ def test_platform_build_happy_path_pins_digest_and_sets_pushing_image(
         return handle
 
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build",
+        "api.services.application_deployment_service.image_build.start_build",
         _fake_start_build,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build",
+        "api.services.application_deployment_service.image_build.wait_for_build",
         lambda handle: _fake_result(handle),
     )
 
@@ -145,10 +144,10 @@ def test_platform_build_happy_path_pins_digest_and_sets_pushing_image(
     assert deployment.image_digest == DIGEST
     assert deployment.commit_sha == SHA
 
-    # F7 ticket 8: build_task_id (the ECS task id behind build_id, used to locate the
-    # build's CloudWatch streams) is threaded onto both the Application and the
+    # build_task_id (the builder's own reference, which locates the build's log streams and
+    # names the builder that ran it) is threaded onto both the Application and the
     # Deployment history row.
-    expected_task_id = platform_builder_mod.task_id_from_arn(handle_holder["handle"].task_arn)
+    expected_task_id = handle_holder["handle"].task_ref
     assert app.build_task_id == expected_task_id
     assert deployment.build_task_id == expected_task_id
     assert errors_at_building and all(e is None for e in errors_at_building)
@@ -180,11 +179,11 @@ def test_platform_build_uses_the_webhook_sha_as_the_resolve_ref(
         "api.services.application_deployment_service.resolve_commit_sha", _resolve_spy,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build",
+        "api.services.application_deployment_service.image_build.start_build",
         lambda application, infrastructure, sha: _fake_handle(application, infrastructure, sha),
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build",
+        "api.services.application_deployment_service.image_build.wait_for_build",
         lambda handle: _fake_result(handle),
     )
 
@@ -210,7 +209,7 @@ def test_platform_build_failure_is_sanitized_and_recorded(new_app, mock_service,
         lambda application, ref=None: SHA,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build",
+        "api.services.application_deployment_service.image_build.start_build",
         lambda application, infrastructure, sha: _fake_handle(application, infrastructure, sha),
     )
 
@@ -218,7 +217,7 @@ def test_platform_build_failure_is_sanitized_and_recorded(new_app, mock_service,
         raise BuildError("Build c1a2b3c4 failed: exit code 1\nnpm ERR! missing script: build")
 
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build", _boom,
+        "api.services.application_deployment_service.image_build.wait_for_build", _boom,
     )
 
     with pytest.raises(BuildError):
@@ -258,11 +257,11 @@ def test_deploy_never_constructs_a_codebuild_client(new_app, mock_service, monke
         lambda application, ref=None: SHA,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build",
+        "api.services.application_deployment_service.image_build.start_build",
         lambda application, infrastructure, sha: _fake_handle(application, infrastructure, sha),
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build",
+        "api.services.application_deployment_service.image_build.wait_for_build",
         lambda handle: _fake_result(handle),
     )
 
@@ -301,11 +300,11 @@ def test_rollback_never_calls_the_platform_builder(new_app, mock_service, monkey
         lambda application, ref=None: SHA,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build",
+        "api.services.application_deployment_service.image_build.start_build",
         lambda application, infrastructure, sha: _fake_handle(application, infrastructure, sha),
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build",
+        "api.services.application_deployment_service.image_build.wait_for_build",
         lambda handle: _fake_result(handle),
     )
 
@@ -323,10 +322,10 @@ def test_rollback_never_calls_the_platform_builder(new_app, mock_service, monkey
         raise AssertionError("rollback must never call the platform builder")
 
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build", _boom,
+        "api.services.application_deployment_service.image_build.start_build", _boom,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build", _boom,
+        "api.services.application_deployment_service.image_build.wait_for_build", _boom,
     )
 
     keys, env_hash = snapshot_env(app.id, app.envs or {})

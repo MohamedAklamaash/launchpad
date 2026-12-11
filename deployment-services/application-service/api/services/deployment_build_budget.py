@@ -15,7 +15,7 @@ class DeploymentBuildBudgetMixin:
         from shared.ratelimit.budget import acquire_concurrency_slot
 
         concurrency_limit = getattr(settings, 'PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA', 2)
-        build_timeout = getattr(settings, 'PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS', 1800)
+        build_timeout = getattr(settings, 'BUILD_TIMEOUT_SECONDS', 1800)
         try:
             acquired = acquire_concurrency_slot(
                 self._build_concurrency_key(application), concurrency_limit, build_timeout + 300,

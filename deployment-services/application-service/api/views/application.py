@@ -249,7 +249,7 @@ class ApplicationDeployView(APIView):
 
     @extend_schema(
         summary="Queue application for deployment",
-        description="No request body. Pushes the application onto the Redis deployment queue. The worker picks it up and builds on Launchpad's own infrastructure, then deploys to ECS/EKS.",
+        description="No request body. Pushes the application onto the Redis deployment queue. The worker picks it up, builds the image in the infrastructure's own cloud account, then deploys it.",
         parameters=[OpenApiParameter("pk", OpenApiTypes.UUID, OpenApiParameter.PATH, description="Application UUID")],
         request=None,
         responses={202: QueuedResponseSerializer, 400: ErrorSerializer, 404: ErrorSerializer, 500: ErrorSerializer},

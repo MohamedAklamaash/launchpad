@@ -88,6 +88,19 @@ setkey env/infrastructure.env LAUNCHPAD_PLATFORM_PRINCIPAL_ARN arn:aws:iam::4032
 sed -i '/^ALLOW_NO_PLATFORM_AWS=/d' "$work/host/env/infrastructure.env"
 check && ok "real platform values pass without ALLOW_NO_PLATFORM_AWS" || { no "real values refused"; cat "$work/out"; }
 
+# Builds run in the customer's account: application.env needs no PLATFORM_BUILDER_* values
+# unless the legacy platform builder is switched on.
+setkey env/application.env AWS_ACCESS_KEY_ID AKIAREALPLATFORMKEY1
+setkey env/application.env AWS_SECRET_ACCESS_KEY real-looking-secret-value
+setkey env/application.env PLATFORM_BUILDER_CLUSTER CHANGE_ME
+sed -i '/^ALLOW_NO_PLATFORM_AWS=/d' "$work/host/env/application.env"
+check && ok "placeholder PLATFORM_BUILDER_* pass while the legacy builder is off" \
+    || { no "builder placeholders refused with the legacy builder off"; cat "$work/out"; }
+setkey env/application.env LEGACY_PLATFORM_BUILDER_ENABLED true
+check && no "placeholder PLATFORM_BUILDER_* passed with the legacy builder on" \
+    || { grep -q PLATFORM_BUILDER_CLUSTER "$work/out" && ok "legacy builder on requires its PLATFORM_BUILDER_* values" \
+        || { no "refusal does not name the builder key"; cat "$work/out"; }; }
+
 fresh
 setkey env/gateway.env DEBUG True
 before="$(sha256sum "$work/host/env/application.env" "$work/host/.env")"

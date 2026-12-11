@@ -8,8 +8,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from aws import platform_builder
 from aws.github_source import SourceFetchError
-from aws.platform_builder import BuildError, BuildHandle, BuildResult
 
+from api.builds.port import BuildError, BuildHandle, BuildResult
 from api.mock.mock_session import MockSession
 from api.services.application_deployment_service import ApplicationDeploymentService
 
@@ -61,7 +61,7 @@ def _handle(application, infrastructure, sha):
         build_id=f"platform-{uuid.uuid4().hex}", infrastructure=infrastructure,
         application_id=str(application.id), repository_name="launchpad-abc",
         image_tag=f"my-app-{sha}", sha=sha, destination=f"...:my-app-{sha}",
-        is_mock=False, task_arn="task-arn-1",
+        is_mock=False, task_ref="task-arn-1",
     )
 
 
@@ -76,13 +76,13 @@ def _concurrent_edit(app_id):
 def _patch_build(monkeypatch, on_wait):
     prefix = "api.services.application_deployment_service"
     monkeypatch.setattr(f"{prefix}.resolve_commit_sha", lambda application, ref=None: OLD_SHA)
-    monkeypatch.setattr(f"{prefix}.platform_builder.start_build", _handle)
+    monkeypatch.setattr(f"{prefix}.image_build.start_build", _handle)
 
     def _wait(handle):
         on_wait()
         return BuildResult(image_tag=handle.image_tag, resolved_sha=handle.sha, image_digest=DIGEST)
 
-    monkeypatch.setattr(f"{prefix}.platform_builder.wait_for_build", _wait)
+    monkeypatch.setattr(f"{prefix}.image_build.wait_for_build", _wait)
 
 
 @pytest.mark.django_db
@@ -172,7 +172,7 @@ def test_missing_builder_config_reaches_the_customer_as_a_fixed_message(
     )
     monkeypatch.delenv("PLATFORM_BUILDER_CLUSTER", raising=False)
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build",
+        "api.services.application_deployment_service.image_build.start_build",
         lambda application, infrastructure, sha: platform_builder._env("PLATFORM_BUILDER_CLUSTER"),
     )
 

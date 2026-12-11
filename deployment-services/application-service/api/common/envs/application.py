@@ -7,9 +7,9 @@ from shared.process_role import assert_no_platform_dns_credentials
 
 load_dotenv()
 
-PLATFORM_AWS_ENV_VARS = (
-    "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY",
+# The legacy platform builder's own values: required only while LEGACY_PLATFORM_BUILDER_ENABLED
+# is set. Images build in the customer's account otherwise, so a host needs none of them.
+PLATFORM_BUILDER_ENV_VARS = (
     "PLATFORM_BUILDER_SOURCE_BUCKET",
     "PLATFORM_BUILDER_LAUNCHER_ROLE_ARN",
     "PLATFORM_BUILDER_CLUSTER",
@@ -18,10 +18,22 @@ PLATFORM_AWS_ENV_VARS = (
     "PLATFORM_BUILDER_SECURITY_GROUP_ID",
     "PLATFORM_BUILDER_LOG_GROUP",
 )
+_PLATFORM_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+
+
+def legacy_platform_builder_enabled() -> bool:
+    return os.environ.get("LEGACY_PLATFORM_BUILDER_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
+PLATFORM_AWS_ENV_VARS = _PLATFORM_KEYS + (PLATFORM_BUILDER_ENV_VARS if legacy_platform_builder_enabled() else ())
 
 
 def require_platform_aws_configured() -> None:
     require_platform_aws(PLATFORM_AWS_ENV_VARS)
+
+
+def require_platform_builder_configured() -> None:
+    require_platform_aws(_PLATFORM_KEYS + PLATFORM_BUILDER_ENV_VARS)
 
 @dataclass(frozen=True, slots=True)
 class ApplicationConfig:

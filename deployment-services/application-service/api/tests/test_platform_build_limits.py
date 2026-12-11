@@ -12,9 +12,9 @@ import uuid
 from unittest.mock import patch
 
 import pytest
-from aws.platform_builder import BuildError, BuildHandle, BuildResult
 from shared.errors.exception import HttpError
 
+from api.builds.port import BuildError, BuildHandle, BuildResult
 from api.mock.mock_session import MockSession
 from api.services.application_deployment_service import (
     ApplicationDeploymentService,
@@ -84,7 +84,7 @@ def _fake_handle(application, infrastructure, sha):
         build_id=f"platform-{uuid.uuid4().hex}",
         infrastructure=infrastructure, application_id=str(application.id),
         repository_name="launchpad-abc", image_tag=f"my-app-{sha}", sha=sha,
-        destination=f"...:my-app-{sha}", is_mock=False, task_arn="task-arn-1",
+        destination=f"...:my-app-{sha}", is_mock=False, task_ref="task-arn-1",
     )
 
 
@@ -94,18 +94,18 @@ def _fake_result(handle):
 
 def _patch_builder(monkeypatch, *, wait_raises=None):
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build",
+        "api.services.application_deployment_service.image_build.start_build",
         lambda application, infrastructure, sha: _fake_handle(application, infrastructure, sha),
     )
     if wait_raises is not None:
         def _raise(handle):
             raise wait_raises
         monkeypatch.setattr(
-            "api.services.application_deployment_service.platform_builder.wait_for_build", _raise,
+            "api.services.application_deployment_service.image_build.wait_for_build", _raise,
         )
     else:
         monkeypatch.setattr(
-            "api.services.application_deployment_service.platform_builder.wait_for_build",
+            "api.services.application_deployment_service.image_build.wait_for_build",
             lambda handle: _fake_result(handle),
         )
 
@@ -129,7 +129,7 @@ def test_concurrency_cap_blocks_the_build_and_never_starts_it(new_app, mock_serv
         raise AssertionError("must never start a build once the concurrency cap is hit")
 
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build", _boom,
+        "api.services.application_deployment_service.image_build.start_build", _boom,
     )
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     monkeypatch.setattr("shared.ratelimit.budget.acquire_concurrency_slot", lambda *a, **k: False)
@@ -205,7 +205,7 @@ def test_slot_released_on_an_unrelated_exception_mid_build(new_app, mock_service
     app, _env = new_app
     service, _session = mock_service
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build",
+        "api.services.application_deployment_service.image_build.start_build",
         lambda application, infrastructure, sha: (_ for _ in ()).throw(RuntimeError("boom")),
     )
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
@@ -232,7 +232,7 @@ def test_redis_down_on_concurrency_check_fails_closed(new_app, mock_service, mon
         raise AssertionError("must never start a build when the limiter is unavailable")
 
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build", _boom,
+        "api.services.application_deployment_service.image_build.start_build", _boom,
     )
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     monkeypatch.setattr(

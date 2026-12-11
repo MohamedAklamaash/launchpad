@@ -175,9 +175,9 @@ def _handle(request: HttpRequest, app_id, deployment_id):
 @extend_schema(
     summary="Tail a completed deployment's build logs",
     description=(
-        "Owner only. Reads the platform build's init/kaniko CloudWatch streams via the "
-        "builder-launcher role — nothing is stored on the platform beyond CloudWatch's own "
-        "retention. 404 if this deployment has no associated build (a rollback, or a row "
+        "Owner only. Reads the build's log streams where its builder wrote them (the "
+        "infrastructure's own build log group for in-account builds) — nothing is stored on "
+        "the platform. 404 if this deployment has no associated build (a rollback, or a row "
         "predating this field); 409 code=legacy_build if it used the pre-F7 CodeBuild path."
     ),
     parameters=[

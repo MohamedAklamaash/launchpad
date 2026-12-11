@@ -76,8 +76,8 @@ See [docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md).
 ## Features
 
 - **Push to deploy** from GitHub, through a webhook signed with a per-app secret.
-- **Image builds** on Launchpad's builders: Dockerfile only, private repos, monorepo build
-  context. Only the image lands in your registry.
+- **Image builds** in your own AWS account (a CodeBuild project per infrastructure):
+  Dockerfile only, private repos, monorepo build context.
 - **Live build logs**; runtime logs and metrics (beta).
 - **Rollback** to an earlier release, with a preview.
 - **Managed databases** on AWS: PostgreSQL 15–17, MySQL 8.0/8.4, Redis 7.1, DocumentDB 5.0.

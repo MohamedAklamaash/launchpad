@@ -231,9 +231,17 @@ is_placeholder() {
 }
 platform_vars() {
     case "$1" in
-        application.env) echo AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PLATFORM_BUILDER_SOURCE_BUCKET \
-            PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER PLATFORM_BUILDER_TASK_DEFINITION \
-            PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID PLATFORM_BUILDER_LOG_GROUP ;;
+        # Images build in the customer's account; the legacy platform builder's values matter
+        # only while LEGACY_PLATFORM_BUILDER_ENABLED is set.
+        application.env)
+            echo AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+            local legacy
+            legacy="$(val "$dir/application.env" LEGACY_PLATFORM_BUILDER_ENABLED)"
+            if [[ "${legacy,,}" =~ ^(1|true|yes)$ ]]; then
+                echo PLATFORM_BUILDER_SOURCE_BUCKET PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER \
+                    PLATFORM_BUILDER_TASK_DEFINITION PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID \
+                    PLATFORM_BUILDER_LOG_GROUP
+            fi ;;
         infrastructure.env) echo AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN ;;
         dns-writer.env) echo PLATFORM_DNS_ZONE_ID PLATFORM_DNS_ACCOUNT_ID PLATFORM_DNS_ACCESS_KEY_ID \
             PLATFORM_DNS_SECRET_ACCESS_KEY ;;
