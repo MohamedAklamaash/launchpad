@@ -29,6 +29,7 @@ from api.views.infrastructure_internal import (
     infrastructure_cluster_access,
     infrastructure_exit_status,
     infrastructure_runtime_operation,
+    infrastructure_session_credentials,
 )
 from api.views.nuke import infrastructure_nuke
 from api.views.oidc import jwks, openid_configuration
@@ -54,6 +55,7 @@ urlpatterns = [
     path('internal/infrastructures/exit-status/', infrastructure_exit_status, name='infrastructure-exit-status'),
     path('internal/infrastructures/cluster-access/', infrastructure_cluster_access, name='infrastructure-cluster-access'),
     path('internal/infrastructures/runtime-operation/', infrastructure_runtime_operation, name='infrastructure-runtime-operation'),
+    path('internal/infrastructures/session-credentials/', infrastructure_session_credentials, name='infrastructure-session-credentials'),
     path('infrastructures/<str:infra_id>/', infrastructure_detail, name='infrastructure-detail'),
     path('infrastructures/<str:infra_id>/update/', infrastructure_update, name='infrastructure-update'),
     path('infrastructures/<str:infra_id>/reprovision/', infrastructure_reprovision, name='infrastructure-reprovision'),

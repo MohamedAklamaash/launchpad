@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from api.cloud_providers.aws import authenticate as auth_mod
+from api.cloud_providers.aws import trust as trust_mod
 
 
 @pytest.fixture
@@ -64,7 +65,7 @@ _CRED_KEYS = {"aws_access_key_id", "aws_secret_access_key", "aws_session_token"}
 def test_dev_mode_synthesizes_creds_and_never_calls_boto3(make_infra):
     infra = make_infra(is_mock=True, metadata={"aws_region": "us-east-1"})
 
-    with _force_mode(True), patch.object(auth_mod, "boto3") as boto3_mock:
+    with _force_mode(True), patch.object(trust_mod, "boto3") as boto3_mock:
         boto3_mock.client.side_effect = AssertionError("boto3.client must not be called in dev mode")
         creds = auth_mod.authenticate_infrastructure(infra)
 
@@ -92,7 +93,7 @@ def test_prod_mode_calls_real_sts_assume_role(make_infra, compute_type, duration
         }
     }
 
-    with _force_mode(False), patch.object(auth_mod, "boto3") as boto3_mock:
+    with _force_mode(False), patch.object(trust_mod, "boto3") as boto3_mock:
         boto3_mock.client.return_value = fake_sts
         creds = auth_mod.authenticate_infrastructure(infra)
 
@@ -110,7 +111,7 @@ def test_prod_mode_calls_real_sts_assume_role(make_infra, compute_type, duration
 
 def test_real_seam_refuses_mock_infra_in_prod(make_infra):
     infra = make_infra(is_mock=True, metadata={})
-    with _force_mode(False), patch.object(auth_mod, "boto3") as boto3_mock, \
+    with _force_mode(False), patch.object(trust_mod, "boto3") as boto3_mock, \
             pytest.raises(ValueError, match="created in demo mode"):
         auth_mod.authenticate_infrastructure(infra)
     boto3_mock.client.assert_not_called()
@@ -118,7 +119,7 @@ def test_real_seam_refuses_mock_infra_in_prod(make_infra):
 
 def test_mock_seam_refuses_real_infra_in_dev(make_infra):
     infra = make_infra(is_mock=False, metadata={})
-    with _force_mode(True), patch.object(auth_mod, "boto3") as boto3_mock, \
+    with _force_mode(True), patch.object(trust_mod, "boto3") as boto3_mock, \
             pytest.raises(ValueError, match="real infrastructure"):
         auth_mod.authenticate_infrastructure(infra)
     boto3_mock.client.assert_not_called()

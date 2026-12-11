@@ -9,8 +9,15 @@ from api.common.envs.application import app_config, require_platform_aws_configu
 from api.mock.mock_session import DEFAULT_REGION, MOCK_ACCOUNT_ID, MockSession
 from botocore.config import Config
 from botocore.credentials import RefreshableCredentials
+from botocore.exceptions import ClientError
 from botocore.session import get_session as _get_botocore_session
-from shared.mode import is_dev_mode
+from shared.mode import PlatformAwsNotConfigured, is_dev_mode
+
+from aws.keyless_session import (
+    KeylessSessionError,
+    fetch_session_credentials,
+    uses_keyless_trust,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +99,35 @@ def _refresh_credentials(infrastructure):
     logger.info(f"Refreshed credentials for infrastructure {infra_id}")
 
 
+def _keyless_credentials(infrastructure) -> dict:
+    creds = fetch_session_credentials(infrastructure)
+    return {
+        "access_key": creds["access_key_id"],
+        "secret_key": creds["secret_access_key"],
+        "token": creds["session_token"],
+        "expiry_time": creds["expiration"],
+    }
+
+
 def _assume_role_raw(infrastructure, config=None) -> dict:
+    """Keyless infrastructures go through infrastructure-service. The rest assume the role with
+    ExternalId; if that is refused (or platform keys are gone) the infrastructure may have switched
+    to keyless trust before its mirrored identity caught up, so the broker is tried once."""
+    if uses_keyless_trust(infrastructure):
+        return _keyless_credentials(infrastructure)
+    try:
+        return _assume_role_with_external_id(infrastructure, config=config)
+    except (ClientError, PlatformAwsNotConfigured) as original:
+        if isinstance(original, ClientError) and \
+                original.response.get("Error", {}).get("Code") not in ("AccessDenied", "AccessDeniedException"):
+            raise
+        try:
+            return _keyless_credentials(infrastructure)
+        except KeylessSessionError:
+            raise original from None
+
+
+def _assume_role_with_external_id(infrastructure, config=None) -> dict:
     require_platform_aws_configured()
     target_account_id = infrastructure.code
     sts_client = boto3.client(

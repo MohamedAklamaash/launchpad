@@ -75,6 +75,22 @@ def write_policy_state(infra, *, policy_version=None, cfn_stack_name=None, sibli
                 maybe_reenqueue_after_policy_refresh(target_id)
 
 
+def publish_infrastructure_identity(infra) -> None:
+    """Re-sends the infrastructure (an upsert in application-service) after its provider_identity
+    changed, e.g. a trust-mode switch, so application-service reaches it the new way."""
+    try:
+        from api.messaging.producer.producer import infra_producer
+        infra_producer.publish_infra_created(
+            user_id=infra.user_id, infra_id=infra.id, name=infra.name, cloud_provider=infra.cloud_provider,
+            compute_type=infra.compute_type, max_cpu=infra.max_cpu, max_memory=infra.max_memory,
+            code=infra.code, is_cloud_authenticated=infra.is_cloud_authenticated, is_mock=infra.is_mock,
+            metadata=infra.metadata or {}, organization_id=infra.organization_id, region=infra.region,
+            provider_identity=infra.provider_identity,
+        )
+    except Exception:
+        logger.exception(f"failed to publish the updated identity of infra {infra.id}")
+
+
 def finish_onboarding(infra, *, policy_version=None, cfn_stack_name=None, sibling_targets=None) -> dict:
     write_policy_state(
         infra, policy_version=policy_version, cfn_stack_name=cfn_stack_name,
