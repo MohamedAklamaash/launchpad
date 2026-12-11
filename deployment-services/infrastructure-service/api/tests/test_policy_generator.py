@@ -121,16 +121,22 @@ def test_acm_add_tags_and_delete_are_conditioned_not_unconditional():
     assert request["Condition"]["StringEquals"]["aws:RequestTag/ManagedBy"] == "launchpad"
 
 
-def test_v8_narrows_codebuild_to_delete_capable_actions():
-    """F7 ticket 10: Launchpad builds every image on its own infrastructure now, never
-    inside the customer's account — codebuild:* narrows to exactly what Nuke needs to
-    clean up a legacy per-infra project, nothing that creates, starts, or updates one."""
+def test_v8_cleanup_grant_survives_and_v11_build_grant_is_scoped_to_infra_projects():
+    """v8 narrowed codebuild:* to what Nuke needs for a legacy per-infra project. v11 (in-account
+    builds) grants create/start/read again, but only on infra-* projects, never account-wide."""
     assert iam_policy.grants("codebuild:BatchGetProjects")
     assert iam_policy.grants("codebuild:DeleteProject")
-    assert not iam_policy.grants("codebuild:CreateProject")
-    assert not iam_policy.grants("codebuild:UpdateProject")
-    assert not iam_policy.grants("codebuild:StartBuild")
-    assert not iam_policy.grants("codebuild:BatchGetBuilds")
+    build_actions = {
+        "codebuild:CreateProject", "codebuild:UpdateProject", "codebuild:StartBuild",
+        "codebuild:StopBuild", "codebuild:BatchGetBuilds",
+    }
+    for statement in policy_data.document("ecs_fargate")["Statement"]:
+        actions = statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]]
+        if build_actions & set(actions):
+            assert statement["Resource"] == "arn:aws:codebuild:*:*:project/infra-*"
+    for action in build_actions:
+        assert iam_policy.grants(action)
+    assert not iam_policy.grants("codebuild:*")
 
 
 def test_v3_grants_the_cost_explorer_actions():
@@ -333,10 +339,10 @@ def test_required_version_for_matches_committed_data():
     touched compute_type_statements["eks"]. v8 (F7 ticket 10, platform-side builds)
     narrowed the base-statement codebuild:* grant to delete-capable actions only, which
     changes every compute type's rendered document. v9 (F8 ticket 1, CloudFormation
-    onboarding) adds another base-statement grant (cloudformation:*) — both now require
-    v9."""
-    assert policy_data.required_version_for("ecs_fargate") == 9
-    assert policy_data.required_version_for("eks") == 9
+    onboarding) adds another base-statement grant (cloudformation:*). v11 (in-account
+    builds) adds a base-statement codebuild grant, so every compute type now requires v11."""
+    assert policy_data.required_version_for("ecs_fargate") == 11
+    assert policy_data.required_version_for("eks") == 11
 
 
 def test_check_fails_when_a_compute_type_is_missing_from_document_hashes(sandbox):

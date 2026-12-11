@@ -534,6 +534,13 @@ fi
 #   stay only so Nuke can find and delete a per-infra project from before that change;
 #   create/start/build actions (codebuild:CreateProject/UpdateProject/StartBuild/
 #   BatchGetBuilds) are dropped since nothing in your account needs them anymore
+# - codebuild create/update/start/stop/read on project/infra-* (v11, in-account builds):
+#   every image is built inside your account again, by one CodeBuild project per
+#   infrastructure that Launchpad's Terraform creates (infra-<id>-build). Its service
+#   role may only read that infrastructure's source bucket, write its log group and push
+#   to its ECR repository; Launchpad needs no AWS account of its own to build. The grant
+#   is scoped to infra-* project names, not account-wide. The v8 BatchGetProjects/
+#   DeleteProject grant above stays for Nuke's cleanup of pre-v8 projects
 # - cloudformation:Describe*/Get*/*ChangeSet/UpdateStack (v9, CloudFormation onboarding):
 #   an explicit action list, not cloudformation:*, even though the iam:* grant above
 #   already dominates it as a trust boundary — this policy is what a customer's
@@ -556,7 +563,7 @@ fi
 #   narrowing)
 # - v10: adds the ec2 (Docker host) document, identical to the base: its instance, security group, Elastic IP, host role, instance profile and ECR repository fall under the existing ec2:*, iam:* and ecr:* grants. ecs_fargate and eks documents are unchanged, so their infrastructures are not flagged.
 # Review before running. To narrow scope, edit launchpad-policy.json before this script runs.
-POLICY_VERSION=10
+POLICY_VERSION=11
 case "$COMPUTE_TYPE" in
   ecs_fargate|ec2)
     cat > "$WORK_DIR/launchpad-policy.json" <<'EOF'
@@ -669,6 +676,19 @@ case "$COMPUTE_TYPE" in
         "cloudformation:UpdateStack"
       ],
       "Resource": "arn:aws:cloudformation:*:*:stack/*/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:CreateProject",
+        "codebuild:UpdateProject",
+        "codebuild:DeleteProject",
+        "codebuild:BatchGetProjects",
+        "codebuild:StartBuild",
+        "codebuild:StopBuild",
+        "codebuild:BatchGetBuilds"
+      ],
+      "Resource": "arn:aws:codebuild:*:*:project/infra-*"
     }
   ]
 }
@@ -785,6 +805,19 @@ EOF
         "cloudformation:UpdateStack"
       ],
       "Resource": "arn:aws:cloudformation:*:*:stack/*/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:CreateProject",
+        "codebuild:UpdateProject",
+        "codebuild:DeleteProject",
+        "codebuild:BatchGetProjects",
+        "codebuild:StartBuild",
+        "codebuild:StopBuild",
+        "codebuild:BatchGetBuilds"
+      ],
+      "Resource": "arn:aws:codebuild:*:*:project/infra-*"
     },
     {
       "Effect": "Allow",

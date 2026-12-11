@@ -5,6 +5,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from api.cloud_providers.aws.iam_policy import policy_data as aws_policy_data
 from api.cloud_providers.registry import ADAPTERS, adapter_for
 from api.tests.test_multicloud_catalog_and_create import (
     AWS_BODY,
@@ -149,10 +150,22 @@ def test_vm_entries_are_preview_even_on_a_ga_provider(settings):
     assert aws["status"] == "ga"
 
 
+AWS_VM_POLICY_VERSION = 10
+
+
 @pytest.mark.parametrize("provider,compute", VM_IDS.items())
 def test_vm_policy_documents_exist_and_leave_existing_types_unflagged(provider, compute):
+    """Introducing the VM document did not change any other compute type's document. AWS's
+    VM grants landed in v10; v11 (in-account builds) later changed every AWS document."""
     adapter = adapter_for(provider)
-    assert adapter.required_policy_version(compute) == adapter.current_policy_version()
+    intro = AWS_VM_POLICY_VERSION if provider == "aws" else adapter.current_policy_version()
+    assert adapter.required_policy_version(compute) >= intro
+    if provider == "aws":
+        hashes = aws_policy_data.document_hashes()
+        for other in PROVIDERS[provider].compute_ids():
+            if other != compute:
+                assert hashes[str(intro)][other] == hashes[str(intro - 1)][other]
+        return
     for other in PROVIDERS[provider].compute_ids():
         if other != compute:
-            assert adapter.required_policy_version(other) < adapter.current_policy_version()
+            assert adapter.required_policy_version(other) < intro
