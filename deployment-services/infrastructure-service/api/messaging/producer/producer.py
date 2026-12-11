@@ -203,6 +203,8 @@ class InfraEventProducer:
         ecs_task_execution_role_arn=None,
         databases=None,
         correlation_id=None,
+        app_domain=None,
+        origin_verify_secret=None,
     ):
         cid = correlation_id or str(uuid.uuid4())
         event = {
@@ -221,6 +223,8 @@ class InfraEventProducer:
                 "target_group_arn": target_group_arn,
                 "ecr_repository_url": ecr_repository_url,
                 "ecs_task_execution_role_arn": ecs_task_execution_role_arn,
+                "app_domain": app_domain,
+                "origin_verify_secret": origin_verify_secret,
                 "databases": databases if databases is not None else [],
             },
             "occurred_at": datetime.now(timezone.utc).isoformat(),

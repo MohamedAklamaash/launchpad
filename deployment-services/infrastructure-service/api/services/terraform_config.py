@@ -136,6 +136,26 @@ output "{mod}_secret_arn" {{ value = module.{mod}.secret_arn }}
 
         alb_extra_vars = ""
         https_output = ""
+        vpc_extra_vars = ""
+        cdn_block = ""
+        if vars.get("enable_cdn"):
+            if not vars.get("alb_public_ingress", False):
+                vpc_extra_vars = "\n  alb_public_ingress = false"
+            cdn_block = f"""
+module "cdn" {{
+  source                = "./modules/cdn"
+  environment           = "{env_name}"
+  alb_dns               = module.alb.alb_dns
+  alb_security_group_id = module.vpc.alb_security_group_id
+}}
+
+output "app_domain" {{ value = module.cdn.domain_name }}
+output "cdn_distribution_id" {{ value = module.cdn.distribution_id }}
+output "origin_verify_header" {{
+  value     = module.cdn.origin_verify_header
+  sensitive = true
+}}
+"""
         certificate_arn = vars.get("certificate_arn")
         if vars.get("enable_https") and certificate_arn:
             TerraformConfigMixin._validate_certificate_arn(certificate_arn, region, account_id)
@@ -180,7 +200,7 @@ provider "aws" {{
 module "vpc" {{
   source      = "./modules/vpc"
   environment = "{env_name}"
-  vpc_cidr    = "{vars.get('vpc_cidr', '10.0.0.0/16')}"
+  vpc_cidr    = "{vars.get('vpc_cidr', '10.0.0.0/16')}"{vpc_extra_vars}
 }}
 
 module "iam" {{
@@ -221,7 +241,7 @@ output "target_group_arn" {{ value = module.alb.target_group_arn }}
 output "ecr_repository_url" {{ value = module.ecr.repository_url }}
 output "ecs_task_execution_role_arn" {{ value = module.iam.ecs_task_execution_role_arn }}
 output "alb_security_group_id" {{ value = module.vpc.alb_security_group_id }}{https_output}
-{db_blocks}"""
+{cdn_block}{db_blocks}"""
 
     @staticmethod
     def _generate_config_eks(vars: dict, infra_id: str, bucket: str, table: str, region: str,

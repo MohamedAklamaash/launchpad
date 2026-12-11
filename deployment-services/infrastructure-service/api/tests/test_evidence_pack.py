@@ -44,8 +44,11 @@ def test_never_instantiated_modules_present_on_disk():
 def test_ecs_module_derivation_matches_what_the_generator_actually_renders(db):
     """The regex-over-source derivation is fragile to conditional emission or helper
     indirection — pin it against the real rendered output so a future change to
-    `_generate_config_ecs` that the regex can't see is caught here, not silently."""
-    rendered = TerraformWorker._generate_config_ecs({}, str(uuid.uuid4()), "bucket", "table", "us-east-1")
+    `_generate_config_ecs` that the regex can't see is caught here, not silently. The cdn
+    module is emitted conditionally (policy v11+), so render with it on."""
+    rendered = TerraformWorker._generate_config_ecs(
+        {"enable_cdn": True}, str(uuid.uuid4()), "bucket", "table", "us-east-1",
+    )
     assert set(_RENDERED_MODULE_RE.findall(rendered)) == _compute_type_modules("ecs_fargate")
 
 

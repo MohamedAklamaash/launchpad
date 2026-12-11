@@ -350,3 +350,72 @@ def test_certificate_arn_requires_a_valid_account_id():
     for bad_account in (None, "", "not-12-digits"):
         with pytest.raises(ValueError, match="certificate_arn|account_id"):
             TerraformWorker._generate_config_ecs(tls_vars, *ARGS, bad_account)
+
+
+# ── Default app URL: CloudFront in the customer's account ──────────────────────────
+
+CDN_EXAMPLE = Path(__file__).resolve().parents[2] / "infra" / "aws" / "examples" / "ecs_fargate_cdn" / "main.tf"
+
+
+def _cdn_config(**extra):
+    return TerraformWorker._generate_config_ecs({**VARS, "enable_cdn": True, **extra}, *ARGS, ACCOUNT_ID)
+
+
+def _normalized(hcl: str) -> list[str]:
+    return [" ".join(line.split()) for line in hcl.splitlines() if line.strip()]
+
+
+def _as_example(config: str) -> str:
+    return config.replace('source      = "./modules/', 'source      = "../../modules/').replace(
+        'source                 = "./modules/', 'source                 = "../../modules/'
+    ).replace('source          = "./modules/', 'source          = "../../modules/').replace(
+        'source             = "./modules/', 'source             = "../../modules/'
+    ).replace('source                = "./modules/', 'source                = "../../modules/')
+
+
+@pytest.mark.django_db
+def test_cdn_example_root_is_the_generator_output():
+    """infra/aws/examples/ecs_fargate_cdn is what CI's check-terraform validates; it must stay
+    the generator's output (module sources aside, terraform fmt applied). Regenerate it from
+    this test's _cdn_config, then terraform fmt."""
+    assert _normalized(CDN_EXAMPLE.read_text()) == _normalized(_as_example(_cdn_config()))
+
+
+@pytest.mark.django_db
+def test_cdn_adds_the_module_outputs_and_closes_the_public_alb():
+    config = _cdn_config()
+    assert 'module "cdn" {' in config
+    assert "alb_dns               = module.alb.alb_dns" in config
+    assert 'output "app_domain" { value = module.cdn.domain_name }' in config
+    assert "sensitive = true" in config
+    assert "\n  alb_public_ingress = false" in config
+    assert config.replace("\n  alb_public_ingress = false", "").startswith(GOLDEN_ECS.rstrip("\n"))
+
+
+@pytest.mark.django_db
+def test_cdn_keeps_the_alb_public_for_legacy_platform_hostnames():
+    config = _cdn_config(alb_public_ingress=True)
+    assert 'module "cdn" {' in config
+    assert "alb_public_ingress" not in config
+
+
+@pytest.mark.parametrize("policy_version, compute, expected", [
+    (None, ComputeType.ECS_FARGATE, False),
+    (10, ComputeType.ECS_FARGATE, False),
+    (11, ComputeType.ECS_FARGATE, True),
+    (12, ComputeType.ECS_FARGATE, True),
+    (11, ComputeType.EKS, False),
+])
+def test_aws_cdn_needs_the_v11_grants(policy_version, compute, expected):
+    from api.cloud_providers.registry import adapter_for
+
+    infra = SimpleNamespace(compute_type=compute, policy_version=policy_version)
+    assert adapter_for("aws").app_cdn_enabled(infra) is expected
+
+
+@pytest.mark.parametrize("provider", ["gcp", "azure", "byo"])
+def test_other_providers_have_no_cdn_yet(provider):
+    from api.cloud_providers.registry import adapter_for
+
+    infra = SimpleNamespace(compute_type="anything", policy_version=99)
+    assert adapter_for(provider).app_cdn_enabled(infra) is False

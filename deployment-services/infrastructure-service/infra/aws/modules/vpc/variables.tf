@@ -14,3 +14,9 @@ variable "enable_elb_subnet_tags" {
   type        = bool
   default     = false
 }
+
+variable "alb_public_ingress" {
+  description = "Open the ALB to the internet on 80/443. False when a CDN fronts it: the cdn module then allows only the CDN's origin-facing addresses"
+  type        = bool
+  default     = true
+}

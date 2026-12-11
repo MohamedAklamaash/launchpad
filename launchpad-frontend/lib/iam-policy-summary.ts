@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 10,
+  policyVersion: 11,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -64,7 +64,44 @@ export const IAM_POLICY_SUMMARY = {
       ],
       resource: '*',
       condition: 'Request, tag and delete only with the tag ManagedBy=launchpad',
-      note: 'Used for custom domains and TLS.',
+      note: 'Used for custom domains and TLS. Certificates for CloudFront are requested in us-east-1, as CloudFront requires.',
+    },
+    {
+      id: 'cloudfront',
+      title: 'CloudFront, your app URLs',
+      actions: [
+        'cloudfront:CreateDistribution',
+        'cloudfront:CreateDistributionWithTags',
+        'cloudfront:GetDistribution',
+        'cloudfront:GetDistributionConfig',
+        'cloudfront:UpdateDistribution',
+        'cloudfront:DeleteDistribution',
+        'cloudfront:TagResource',
+        'cloudfront:UntagResource',
+        'cloudfront:ListTagsForResource',
+        'cloudfront:ListDistributions',
+        'cloudfront:ListCachePolicies',
+        'cloudfront:GetCachePolicy',
+        'cloudfront:ListOriginRequestPolicies',
+        'cloudfront:GetOriginRequestPolicy',
+      ],
+      resource: 'arn:aws:cloudfront::*:distribution/* (the list and policy reads: *)',
+      note: 'A CloudFront distribution in your account gives every app an HTTPS URL (d<id>.cloudfront.net) with no domain needed, and serves your custom domains. The cache and origin-request policies are AWS-managed ones, read and never created.',
+    },
+    {
+      id: 'route53',
+      title: 'Route 53, only records for your custom domains',
+      actions: [
+        'route53:ListHostedZones',
+        'route53:ListHostedZonesByName',
+        'route53:GetHostedZone',
+        'route53:ListResourceRecordSets',
+        'route53:GetChange',
+        'route53:ChangeResourceRecordSets',
+      ],
+      resource: '* (ChangeResourceRecordSets: arn:aws:route53:::hostedzone/*)',
+      condition: 'Record changes only of type CNAME, TXT, A or AAAA',
+      note: 'When a custom domain falls in one of your hosted zones, Launchpad writes its certificate validation, ownership and routing records there. Without a matching zone it shows you the records to add instead.',
     },
     {
       id: 'codebuild',

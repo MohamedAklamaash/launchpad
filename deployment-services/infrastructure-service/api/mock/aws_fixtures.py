@@ -77,6 +77,15 @@ def synthesize_database_outputs(db, region: str = DEFAULT_REGION, account_id: st
     }
 
 
+def synthesize_cdn_outputs(infra) -> dict:
+    distribution = "E" + _alnum(f"cdn:{infra.id}", 13).upper()
+    return {
+        "app_domain": f"d{_alnum(f'cdn-domain:{infra.id}', 13)}.cloudfront.net",
+        "cdn_distribution_id": distribution,
+        "origin_verify_header": _alnum(f"origin-verify:{infra.id}", 48),
+    }
+
+
 def synthesize_environment_outputs(infra, region: str, compute_type) -> dict:
     suffix = _suffix(infra.id)
     account_id = infra.code or MOCK_ACCOUNT_ID

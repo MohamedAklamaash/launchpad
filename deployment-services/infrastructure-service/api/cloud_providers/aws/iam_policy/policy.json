@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "version_hashes": {
     "1": "7c217c09b949cc2f6f81b4fc7643fdfe089971ffcd212924cc1c319b2d8eeda3",
     "2": "6587ea60a3f6d1322b0d2b20d37e489cba642285f52648d2b7ea4ba9ad5164de",
@@ -10,7 +10,8 @@
     "7": "800b94ea3c02e9189395d6d45e647e8d3f018e3ae7e4f82e55159308ae0f816e",
     "8": "dcd97db1831b999964a303ab4f1ccfc9aa6a1073b86e5548d510fb60b13478f1",
     "9": "8fc95abd5098f938178695eab8d6d9a19a06e32dab16073aa612bc86ea1f98e1",
-    "10": "54694663c8fd9956f7c87eaf14a7c331decce5604c7b6f355e0d00fdb065b1d6"
+    "10": "54694663c8fd9956f7c87eaf14a7c331decce5604c7b6f355e0d00fdb065b1d6",
+    "11": "609a32e43940236cbefe7e862de99fd604b4b23a77b39002ead7d7ed4b2367b6"
   },
   "document_hashes": {
     "1": {
@@ -52,6 +53,11 @@
       "ec2": "e1317fb1f43df6a1060c8b90cbc8dc760dc0181779862616adc14419b5e808f2",
       "eks": "7a2bbb557d19a5c87d0842de8aa44b18275df4a0876a3968cb3ea42cc99ad476",
       "ecs_fargate": "e1317fb1f43df6a1060c8b90cbc8dc760dc0181779862616adc14419b5e808f2"
+    },
+    "11": {
+      "eks": "18e1ca7f8561753c98d367ff4e0fd703a0363cd39e417506a9fea70f0c5f33de",
+      "ecs_fargate": "f4dbbca872ddd1dfe9ea6e8558eeb0e66b4d502b703af777a9e10cddbaf6e119",
+      "ec2": "f4dbbca872ddd1dfe9ea6e8558eeb0e66b4d502b703af777a9e10cddbaf6e119"
     }
   },
   "notes": [
@@ -149,7 +155,8 @@
     "  CreateChangeSet/DescribeChangeSet/ListChangeSets/DeleteChangeSet (the refresh",
     "  flow's change-set review link), and UpdateStack (nuke's non-last-infra ExternalIds",
     "  narrowing)",
-    "v10: adds the ec2 (Docker host) document, identical to the base: its instance, security group, Elastic IP, host role, instance profile and ECR repository fall under the existing ec2:*, iam:* and ecr:* grants. ecs_fargate and eks documents are unchanged, so their infrastructures are not flagged."
+    "v10: adds the ec2 (Docker host) document, identical to the base: its instance, security group, Elastic IP, host role, instance profile and ECR repository fall under the existing ec2:*, iam:* and ecr:* grants. ecs_fargate and eks documents are unchanged, so their infrastructures are not flagged.",
+    "v11: app URLs, DNS and TLS live in your account. cloudfront distribution actions (distribution/* only) put an HTTPS CloudFront URL (d<id>.cloudfront.net) in front of your load balancer, and per-domain distributions serve custom domains with an ACM certificate in us-east-1 (the existing launchpad-tagged acm grants). The managed cache/origin-request policies are read, never created. route53: when a custom domain falls in a hosted zone of yours, Launchpad writes its ACM validation, ownership and alias/CNAME records there; ChangeResourceRecordSets is limited to CNAME, TXT, A and AAAA records. Without a matching zone the records are shown for you to add."
   ],
   "statements": [
     {
@@ -258,6 +265,60 @@
         "cloudformation:UpdateStack"
       ],
       "Resource": "arn:aws:cloudformation:*:*:stack/*/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateDistribution",
+        "cloudfront:CreateDistributionWithTags",
+        "cloudfront:GetDistribution",
+        "cloudfront:GetDistributionConfig",
+        "cloudfront:UpdateDistribution",
+        "cloudfront:DeleteDistribution",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+        "cloudfront:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudfront::*:distribution/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:ListDistributions",
+        "cloudfront:ListCachePolicies",
+        "cloudfront:GetCachePolicy",
+        "cloudfront:ListOriginRequestPolicies",
+        "cloudfront:GetOriginRequestPolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "route53:ListHostedZones",
+        "route53:ListHostedZonesByName",
+        "route53:GetHostedZone",
+        "route53:ListResourceRecordSets",
+        "route53:GetChange"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "route53:ChangeResourceRecordSets"
+      ],
+      "Resource": "arn:aws:route53:::hostedzone/*",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "route53:ChangeResourceRecordSetsRecordTypes": [
+            "CNAME",
+            "TXT",
+            "A",
+            "AAAA"
+          ]
+        }
+      }
     }
   ],
   "compute_type_statements": {

@@ -452,6 +452,12 @@ class TerraformWorker(
                     tf_vars["enable_https"] = True
                     tf_vars["certificate_arn"] = issued_cert.cert_arn
 
+            adapter = adapter_for(infra.cloud_provider)
+            if adapter.app_cdn_enabled(infra):
+                tf_vars["enable_cdn"] = True
+                # Legacy platform hostnames reach the ALB directly, so it stays public for them.
+                tf_vars["alb_public_ingress"] = adapter.uses_platform_edge_for(compute_type)
+
             logger.info(f"Running terraform apply for {infra_id}")
             result = TerraformWorker._exec_tf(
                 ["terraform", "apply", "-auto-approve", "-no-color", "-input=false"],
@@ -652,6 +658,9 @@ class TerraformWorker(
                     env.ecr_repository_url = outputs.get("ecr_repository_url", {}).get("value")
                     env.ecs_task_execution_role_arn = outputs.get("ecs_task_execution_role_arn", {}).get("value")
                     env.https_listener_arn = outputs.get("https_listener_arn", {}).get("value")
+                    env.app_domain = outputs.get("app_domain", {}).get("value")
+                    env.cdn_distribution_id = outputs.get("cdn_distribution_id", {}).get("value")
+                    env.origin_verify_secret = outputs.get("origin_verify_header", {}).get("value")
                 env.status = "ACTIVE"
                 env.error_message = None
                 if env.first_activated_at is None:
@@ -710,6 +719,8 @@ class TerraformWorker(
                     "target_group_arn": env.target_group_arn,
                     "ecr_repository_url": env.ecr_repository_url,
                     "ecs_task_execution_role_arn": env.ecs_task_execution_role_arn,
+                    "app_domain": env.app_domain,
+                    "origin_verify_secret": env.origin_verify_secret,
                     "databases": databases_payload,
                 }
                 def _publish_env_delayed(**kwargs):

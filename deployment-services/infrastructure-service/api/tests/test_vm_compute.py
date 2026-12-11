@@ -155,4 +155,7 @@ def test_vm_policy_documents_exist_and_leave_existing_types_unflagged(provider, 
     assert adapter.required_policy_version(compute) == adapter.current_policy_version()
     for other in PROVIDERS[provider].compute_ids():
         if other != compute:
-            assert adapter.required_policy_version(other) < adapter.current_policy_version()
+            # The VM document's own version added nothing for other types (it never flags them
+            # by itself); a later version that changes every document (AWS v11) may require
+            # the current version for all of them.
+            assert adapter.required_policy_version(other) <= adapter.current_policy_version()

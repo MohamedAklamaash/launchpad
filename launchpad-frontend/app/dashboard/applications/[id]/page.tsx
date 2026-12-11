@@ -33,7 +33,7 @@ import { DeleteDialog } from './_components/delete-dialog';
 import { EnvVarsPanel } from './_components/env-vars-panel';
 import { RepoResourcesPanels } from './_components/repo-resources-panels';
 import { UrlRow } from './_components/url-row';
-import { computeEndpoint } from '@/lib/cloud-providers';
+import { urlSourceLabel } from '@/lib/cloud-providers';
 import { WebhookSection } from './_components/webhook-section';
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, IN_PROGRESS_BUILD_STATUSES, POLLING_STATUSES } from './_lib/constants';
 import { PendingAction, WebhookCredentials } from './_lib/types';
@@ -233,7 +233,7 @@ export default function ApplicationDetailPage() {
       {(app.host_url || app.deployment_url) && (
         <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
           {app.host_url && <UrlRow label="Host URL" url={app.host_url} placeholder={placeholderUrls} />}
-          {app.deployment_url && <UrlRow label={`${app.host_url ? 'Path URL' : 'Live URL'}${infra ? ` · ${computeEndpoint(infra.compute_type).label}` : ''}`} url={app.deployment_url} placeholder={placeholderUrls} />}
+          {app.deployment_url && <UrlRow label={`${app.host_url ? 'Path URL' : 'Live URL'}${infra ? ` · ${urlSourceLabel(infra.compute_type, app.deployment_url)}` : ''}`} url={app.deployment_url} placeholder={placeholderUrls} />}
         </div>
       )}
 

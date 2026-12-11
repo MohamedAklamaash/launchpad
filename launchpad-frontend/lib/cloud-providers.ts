@@ -66,6 +66,19 @@ export function computeEndpoint(computeType: string): { label: string; scheme: '
   return d ? { label: d.endpointLabel, scheme: d.endpointScheme } : { label: 'Endpoint', scheme: 'http' };
 }
 
+/** Names where an app URL is served from: the compute's CDN when the URL is on it, else its endpoint. */
+export function urlSourceLabel(computeType: string, url: string): string {
+  const d = COMPUTE_REGISTRY[computeType as ComputeType];
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    host = '';
+  }
+  if (d?.cdn && host.endsWith(d.cdn.hostSuffix)) return d.cdn.label;
+  return computeEndpoint(computeType).label;
+}
+
 export function provisionMinutes(computeType: string): string | undefined {
   return COMPUTE_REGISTRY[computeType as ComputeType]?.provisionMinutes;
 }

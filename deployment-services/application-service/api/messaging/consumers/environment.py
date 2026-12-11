@@ -3,7 +3,7 @@ import logging
 import uuid
 
 from api.common.envs.application import app_config
-from api.models import Database, Environment, Infrastructure
+from api.models import Application, Database, Environment, Infrastructure
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import OperationalError, connection, transaction
 from shared.enums.orchestrator import ComputeType
@@ -65,7 +65,7 @@ class EnvironmentEventConsumer:
         if not env_id or not infra_id:
             log.warning(
                 "environment event missing required fields — discarding",
-                extra={"correlation_id": correlation_id, "payload": payload},
+                extra={"correlation_id": correlation_id, "payload_keys": sorted(payload)},
             )
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
             return
@@ -109,8 +109,11 @@ class EnvironmentEventConsumer:
                         "target_group_arn": payload.get("target_group_arn"),
                         "ecr_repository_url": payload.get("ecr_repository_url"),
                         "ecs_task_execution_role_arn": payload.get("ecs_task_execution_role_arn"),
+                        "app_domain": payload.get("app_domain"),
+                        "origin_verify_secret": payload.get("origin_verify_secret"),
                     }
                 )
+                self._move_app_urls_to_app_domain(env)
                 compute_type = payload.get("compute_type")
                 if compute_type in ComputeType.values:
                     Infrastructure.objects.filter(id=infra_id).exclude(
@@ -156,6 +159,19 @@ class EnvironmentEventConsumer:
                 )
                 ch.connection.sleep(delay)
                 ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
+
+    @staticmethod
+    def _move_app_urls_to_app_domain(env):
+        """Apps deployed before the CDN existed keep a stored http://<alb_dns>/<slug> URL; once the
+        environment has its app domain that URL no longer answers (the ALB admits only the CDN)."""
+        if not env.app_domain or not env.alb_dns:
+            return
+        old_prefix = f"http://{env.alb_dns}/"
+        for app in Application.objects.filter(
+            infrastructure_id=env.infrastructure_id, deployment_url__startswith=old_prefix,
+        ):
+            app.deployment_url = f"https://{env.app_domain}/{app.deployment_url[len(old_prefix):]}"
+            app.save(update_fields=["deployment_url"])
 
     def _reconcile_databases(self, env, databases: list):
         incoming_ids = {str(d["id"]) for d in databases if d.get("id")}
