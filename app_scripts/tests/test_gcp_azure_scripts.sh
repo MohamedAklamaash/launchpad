@@ -159,6 +159,10 @@ test_gcp_mock_and_dry_run() {
   assert_exit_zero "gcp mock: succeeds"
   assert_eq "$(calls gcloud)" "" "gcp mock: no gcloud calls"
   assert_eq "$(payload_field "['mock']")" "True" "gcp mock: callback mock=true"
+  local number; number="$(payload_field "['identity']['project_number']")"
+  case "$number" in [1-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) pass "gcp mock: 12-digit project number" ;; *) fail "gcp mock: project number '$number' is not 12 digits" ;; esac
+  run_gcp LAUNCHPAD_MOCK=1 LAUNCHPAD_PROJECT_ID=demo-proj
+  assert_eq "$(payload_field "['identity']['project_number']")" "$number" "gcp mock: project number is stable per project"
   rm -f "$STATE_DIR/curl.log"
   SCRIPT_ARGS="--dry-run" run_gcp
   assert_exit_zero "gcp dry run: succeeds"

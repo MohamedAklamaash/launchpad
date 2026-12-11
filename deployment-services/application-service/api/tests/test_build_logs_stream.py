@@ -358,7 +358,7 @@ def test_events_then_build_finished_once_caught_up(factory, make_app, harness):
 # ── mock build ───────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
-def test_mock_build_emits_one_event_then_ends_without_any_aws_call(factory, make_app, harness):
+def test_mock_build_streams_the_labelled_transcript_then_ends_without_any_aws_call(factory, make_app, harness):
     stack = make_app()
     deployment = _record_deployment(
         stack, build_id="mock-build-1", build_task_id=f"{pb_mod.MOCK_TASK_ID_PREFIX}mock-build-1",
@@ -369,7 +369,10 @@ def test_mock_build_emits_one_event_then_ends_without_any_aws_call(factory, make
     second = _parse_frame(_pull(resp))
 
     assert first["event"] == "message"
-    assert len(first["data"]["events"]) == 1
+    messages = [e["message"] for e in first["data"]["events"]]
+    assert messages[0].startswith("Mock build (dev mode): nothing was built or pushed.")
+    assert messages[-1] == "Build finished"
+    assert len(messages) > 1 and "no platform build logs are produced" not in " ".join(messages)
     assert second["event"] == "end"
     assert second["data"]["reason"] == "build_finished"
     harness.sts.assume_role.assert_not_called()

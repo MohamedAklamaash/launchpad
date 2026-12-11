@@ -121,7 +121,10 @@ fi
 if [ "$MOCK_MODE" = "1" ]; then
   PROJECT_ID="${LAUNCHPAD_PROJECT_ID:-}"
   [ -n "$PROJECT_ID" ] || _fail "Mock mode needs LAUNCHPAD_GCP_PROJECT_ID (the project id the infrastructure was created with)."
-  PROJECT_NUMBER="0"
+  _sum() { printf '%s' "$1" | cksum | cut -d' ' -f1; }
+  _a="$(_sum "$PROJECT_ID")"
+  _b="$(_sum "$PROJECT_ID.number")"
+  PROJECT_NUMBER="$(printf '%d%06d%05d' $((_a % 9 + 1)) $((_a % 1000000)) $((_b % 100000)))"
 else
   command -v gcloud >/dev/null 2>&1 \
     || _fail "gcloud is not installed. Open Cloud Shell (https://shell.cloud.google.com) and run the command there."

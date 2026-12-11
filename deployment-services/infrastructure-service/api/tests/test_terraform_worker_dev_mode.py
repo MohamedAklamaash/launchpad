@@ -15,7 +15,7 @@ from api.services import terraform_worker as tw_mod
 from api.services.terraform_worker import TerraformWorker
 
 SG_RE = re.compile(r"^sg-[0-9a-f]{8,17}$")
-ALB_DNS_RE = re.compile(r"^dev-mock-.*\.elb\.amazonaws\.com$")
+ALB_DNS_RE = re.compile(r"^lp-[0-9a-f]{8}-alb-\d{10}\.[a-z0-9-]+\.elb\.amazonaws\.com$")
 VPC_RE = re.compile(r"^vpc-[0-9a-f]{8,17}$")
 
 

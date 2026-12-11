@@ -4,10 +4,9 @@ import { Infrastructure } from '@/types/infrastructure';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
 import { adapterFor } from '@/lib/providers';
 import { computeEndpoint, provisionMinutes } from '@/lib/cloud-providers';
+import { inSentence } from '@/lib/utils';
 import { Banner, Dot } from './banner';
 import type { PolicyState } from '../_lib/policy-state';
-
-const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 type StatusBannersProps = {
   infra: Infrastructure;
@@ -40,7 +39,7 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
       )}
       {infra.is_mock && (
         <Banner>
-          This is a simulated infrastructure. No real cloud resources exist, and its {lowerFirst(computeEndpoint(infra.compute_type).label)} and
+          This is a simulated infrastructure. No real cloud resources exist, and its {inSentence(computeEndpoint(infra.compute_type).label)} and
           app URLs are placeholders.
         </Banner>
       )}

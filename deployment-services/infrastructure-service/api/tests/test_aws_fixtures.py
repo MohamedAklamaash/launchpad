@@ -5,13 +5,15 @@ publish path enforces (alb_dns pattern, hex-only sg-/vpc- ids).
 """
 import re
 import uuid
+from types import SimpleNamespace
 
+import pytest
 from api.mock import aws_fixtures
 from shared.enums.orchestrator import ComputeType
 
 # Same regex the publish path in terraform_worker._save_outputs uses.
 SG_RE = re.compile(r"^sg-[0-9a-f]{8,17}$")
-ALB_DNS_RE = re.compile(r"^dev-mock-.*\.elb\.amazonaws\.com$")
+ALB_DNS_RE = re.compile(r"^lp-[0-9a-f]{8}-alb-\d{10}\.[a-z0-9-]+\.elb\.amazonaws\.com$")
 VPC_RE = re.compile(r"^vpc-[0-9a-f]{8,17}$")
 
 
@@ -78,3 +80,17 @@ def test_assumed_role_metadata_is_marked_mock():
     assert meta["aws_access_key_id"].startswith("ASIAMOCK")
     assert "assumed_role_arn" in meta
     assert "expiration" in meta
+
+
+@pytest.mark.parametrize("engine,pattern", [
+    ("postgres", r"lp-orders-[0-9a-f]{8}\.[0-9a-f]{12}\.us-east-1\.rds\.amazonaws\.com"),
+    ("mysql", r"lp-orders-[0-9a-f]{8}\.[0-9a-f]{12}\.us-east-1\.rds\.amazonaws\.com"),
+    ("redis", r"master\.lp-orders-[0-9a-f]{8}\.[0-9a-f]{6}\.us-east-1\.cache\.amazonaws\.com"),
+    ("docdb", r"lp-orders-[0-9a-f]{8}\.cluster-[0-9a-f]{12}\.us-east-1\.docdb\.amazonaws\.com"),
+])
+def test_demo_database_host_has_the_aws_service_shape(engine, pattern):
+    db = SimpleNamespace(id=uuid.uuid4(), name="orders", engine=engine, environment_id=uuid.uuid4(),
+                         module_name=lambda: "db_x")
+    host = aws_fixtures.synthesize_database_outputs(db, region="us-east-1", account_id="123456789012")["db_x_endpoint"]
+    assert re.fullmatch(pattern, host)
+    assert "mock" not in host and not host.endswith(".local")
