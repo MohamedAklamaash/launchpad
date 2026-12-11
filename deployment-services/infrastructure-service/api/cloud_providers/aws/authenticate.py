@@ -1,10 +1,9 @@
 import logging
 
-import boto3
-from api.common.envs.application import app_config, require_platform_aws_configured
+from api.cloud_providers.aws import trust
+from api.common.envs.application import app_config
 from api.mock.aws_fixtures import synthesize_assumed_role_metadata
 from api.models.infrastructure import Infrastructure
-from botocore.config import Config
 from botocore.exceptions import ClientError
 from shared.enums.cloud_provider import CloudProvider
 from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE, is_dev_mode
@@ -33,26 +32,14 @@ def _authenticate_mock_infrastructure(infrastructure: Infrastructure) -> dict:
     return {k: synthesized[k] for k in CREDENTIAL_KEYS}
 
 
-def _assume_role(sts_client, infrastructure: Infrastructure, duration_seconds: int):
-    return sts_client.assume_role(
-        RoleArn=f"arn:aws:iam::{infrastructure.code}:role/LaunchpadDeploymentRole",
-        RoleSessionName=f"launchpad-{infrastructure.id}",
-        ExternalId=str(infrastructure.id),
-        DurationSeconds=duration_seconds,
-    )
+def _assume(infrastructure: Infrastructure, duration_seconds: int, mode=None):
+    return trust.assume(infrastructure, duration_seconds, mode=mode)
 
 
-def _assume_role_with_fallback(infrastructure: Infrastructure) -> dict:
-    require_platform_aws_configured()
-    sts_client = boto3.client(
-        "sts",
-        aws_access_key_id=app_config.aws_access_key_id,
-        aws_secret_access_key=app_config.aws_secret_access_key,
-        config=Config(connect_timeout=5, read_timeout=10, retries={"max_attempts": 2}),
-    )
+def _assume_role_with_fallback(infrastructure: Infrastructure, mode=None) -> dict:
     duration = SESSION_DURATION_SECONDS if infrastructure.compute_type == "eks" else FALLBACK_SESSION_DURATION_SECONDS
     try:
-        response = _assume_role(sts_client, infrastructure, duration)
+        response = _assume(infrastructure, duration, mode)
     except ClientError as e:
         if duration == FALLBACK_SESSION_DURATION_SECONDS or e.response.get("Error", {}).get("Code") != "ValidationError":
             raise
@@ -63,7 +50,7 @@ def _assume_role_with_fallback(infrastructure: Infrastructure) -> dict:
             type(e).__name__,
             FALLBACK_SESSION_DURATION_SECONDS,
         )
-        response = _assume_role(sts_client, infrastructure, FALLBACK_SESSION_DURATION_SECONDS)
+        response = _assume(infrastructure, FALLBACK_SESSION_DURATION_SECONDS, mode)
 
     creds = response["Credentials"]
     return {
@@ -73,7 +60,9 @@ def _assume_role_with_fallback(infrastructure: Infrastructure) -> dict:
     }
 
 
-def authenticate_infrastructure(infrastructure: Infrastructure) -> dict:
+def authenticate_infrastructure(infrastructure: Infrastructure, mode=None) -> dict:
+    """Assume the infrastructure's role in `mode` (default: its stored trust mode) and mark it
+    authenticated. Onboarding and the trust-mode migration pass the mode being proven."""
     if infrastructure.cloud_provider != CloudProvider.AWS:
         raise ValueError("Invalid cloud provider")
 
@@ -92,7 +81,7 @@ def authenticate_infrastructure(infrastructure: Infrastructure) -> dict:
     metadata = infrastructure.metadata or {}
 
     try:
-        credentials = _assume_role_with_fallback(infrastructure)
+        credentials = _assume_role_with_fallback(infrastructure, mode)
         infrastructure.is_cloud_authenticated = True
         infrastructure.save(update_fields=["is_cloud_authenticated", "updated_at"])
         return credentials
@@ -107,7 +96,7 @@ def authenticate_infrastructure(infrastructure: Infrastructure) -> dict:
         raise
 
 
-def assume_role_credentials_only(infrastructure: Infrastructure) -> dict:
+def assume_role_credentials_only(infrastructure: Infrastructure, mode=None) -> dict:
     if infrastructure.cloud_provider != CloudProvider.AWS:
         raise ValueError("Invalid cloud provider")
 
@@ -124,4 +113,4 @@ def assume_role_credentials_only(infrastructure: Infrastructure) -> dict:
         synthesized = synthesize_assumed_role_metadata(infrastructure)
         return {key: synthesized[key] for key in CREDENTIAL_KEYS}
 
-    return _assume_role_with_fallback(infrastructure)
+    return _assume_role_with_fallback(infrastructure, mode)

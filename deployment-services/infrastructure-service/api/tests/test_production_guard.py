@@ -235,7 +235,7 @@ def test_onboarding_callback_explains_missing_platform_aws(production, monkeypat
     _set_env(monkeypatch, PLACEHOLDER_PLATFORM_ENV)
     infra = make_infra()
     token = infra.issue_onboarding_token()
-    with patch("api.cloud_providers.aws.authenticate.boto3") as boto3_mock:
+    with patch("api.cloud_providers.aws.trust.boto3") as boto3_mock:
         response = _onboarding_callback(infra, token)
     assert response.status_code == 503
     assert response.data == {
@@ -252,7 +252,7 @@ def test_assume_role_refuses_before_any_sts_call_without_platform_aws(production
     _set_env(monkeypatch, PLACEHOLDER_PLATFORM_ENV)
     monkeypatch.setattr(auth_mod, "is_dev_mode", lambda _mode: False)
     infra = make_infra()
-    with patch.object(auth_mod, "boto3") as boto3_mock, pytest.raises(PlatformAwsNotConfigured):
+    with patch("api.cloud_providers.aws.trust.boto3") as boto3_mock, pytest.raises(PlatformAwsNotConfigured):
         auth_mod.authenticate_infrastructure(infra)
     boto3_mock.client.assert_not_called()
 

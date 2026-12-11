@@ -1,4 +1,5 @@
 from api.models.infrastructure import Infrastructure
+from botocore.exceptions import ClientError
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import serializers, status
 from rest_framework.decorators import (
@@ -124,3 +125,46 @@ def infrastructure_runtime_operation(request):
     except (ProvisioningUnavailable, RuntimeOperationError, ValueError) as e:
         return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
     return Response(result, status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
+
+
+class SessionCredentialsSerializer(serializers.Serializer):
+    infrastructure_id = serializers.UUIDField()
+    purpose = serializers.ChoiceField(choices=["runtime", "build"], default="runtime")
+    duration_seconds = serializers.IntegerField(min_value=900, max_value=3600, default=3600)
+    policy = serializers.DictField(required=False)
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@csrf_exempt
+def infrastructure_session_credentials(request):
+    """Temporary cloud credentials for application-service, for infrastructures whose trust only this
+    service can exercise (keyless: it alone holds the issuer's signing key). Internal only:
+    X-INTERNAL-TOKEN, never routed by the gateway. An optional session policy can only narrow them.
+    """
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.registry import adapter_for
+
+    body = SessionCredentialsSerializer(data=request.data)
+    if not body.is_valid():
+        return Response({"error": "Invalid request", "details": body.errors}, status=status.HTTP_400_BAD_REQUEST)
+    infra = Infrastructure.objects.filter(id=body.validated_data["infrastructure_id"]).first()
+    adapter = adapter_for(infra.cloud_provider) if infra is not None else None
+    if (
+        infra is None or adapter is None or infra.is_mock or infra.exited_at is not None
+        or not infra.is_cloud_authenticated or not adapter.brokers_session_credentials(infra)
+    ):
+        return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        credentials = adapter.session_credentials(
+            infra, purpose=body.validated_data["purpose"], duration_seconds=body.validated_data["duration_seconds"],
+            policy=body.validated_data.get("policy"),
+        )
+    except (ProvisioningUnavailable, ValueError) as e:
+        return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
+    except ClientError as e:
+        code = e.response.get("Error", {}).get("Code")
+        return Response({"error": f"Launchpad could not assume the role ({code})", "code": code},
+                        status=status.HTTP_502_BAD_GATEWAY)
+    return Response(credentials, status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})

@@ -328,7 +328,13 @@ them needs no Launchpad AWS keys. Design and threat model: `docs/KEYLESS_TRUST.m
    `"issuer": "https://<SITE_ADDRESS>"` and `curl -s https://<SITE_ADDRESS>/.well-known/jwks.json`
    lists one RSA key with only `kty use alg kid n e`. In tunnel mode, Cloudflare must not challenge
    or block these two GETs (WAF / Bot Fight Mode skip rule, the same as for the GitHub webhook).
-4. **Rotation** (the first key signs, every key is published):
+4. **What it changes:** new AWS infrastructures use keyless trust, and the infrastructure-service no
+   longer needs `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN`
+   (`check-env.sh` allows placeholders). Keep them real while any infrastructure connected before
+   still uses `external_id`; its owner moves it by re-running the dashboard's Refresh command.
+   **Rollback:** `AWS_DEFAULT_TRUST_MODE=external_id` (needs the platform user again) makes new
+   infrastructures use AssumeRole + ExternalId; keyless ones keep working while the issuer is configured.
+5. **Rotation** (the first key signs, every key is published):
    1. Append the new entry: `LAUNCHPAD_OIDC_SIGNING_KEYS=<old>,<new>`; deploy. The new key is now
       published but not used.
    2. Wait at least one day, so every relying party has refetched the JWKS (AWS documents no cache

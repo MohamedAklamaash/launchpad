@@ -146,10 +146,13 @@ class AwsAdapter(CloudProviderAdapter):
         return region, {**(metadata if isinstance(metadata, dict) else {}), "aws_region": region}
 
     def check_platform_ready(self) -> None:
+        from api.cloud_providers.aws import trust
         from api.common.envs.application import require_platform_aws_configured
         from shared.errors.exception import HttpError
         from shared.mode import PlatformAwsNotConfigured
 
+        if trust.default_trust_mode() == trust.WEB_IDENTITY:
+            return
         try:
             require_platform_aws_configured()
         except PlatformAwsNotConfigured as e:
@@ -157,8 +160,108 @@ class AwsAdapter(CloudProviderAdapter):
 
     def platform_principal(self):
         from api.cloud_providers.aws.platform_principal import platform_account_and_user
+        from django.conf import settings
 
+        if not settings.LAUNCHPAD_PLATFORM_PRINCIPAL_ARN:
+            return None, None
         return platform_account_and_user()
+
+    def default_trust_mode(self):
+        from api.cloud_providers.aws import trust
+
+        return trust.default_trust_mode()
+
+    def trust_mode(self, infra) -> str:
+        from api.cloud_providers.aws import trust
+
+        return trust.trust_mode(infra)
+
+    def trust_status(self, infra):
+        from api.cloud_providers.aws import trust
+        from api.services import oidc_issuer
+
+        mode, default = trust.trust_mode(infra), trust.default_trust_mode()
+        status = {"mode": mode, "default_mode": default}
+        if trust.WEB_IDENTITY in (mode, default):
+            try:
+                issuer = oidc_issuer.issuer() if oidc_issuer.configured() else None
+            except oidc_issuer.OidcIssuerError:
+                issuer = None
+            status.update(issuer=issuer, audience=trust.WEB_IDENTITY_AUDIENCE,
+                          subject=trust.web_identity_subject(infra))
+        return status
+
+    def reported_trust_mode(self, data) -> str:
+        from api.cloud_providers.aws import trust
+
+        reported = str(data.get("trust_mode") or trust.EXTERNAL_ID).strip().lower()
+        if reported not in trust.TRUST_MODES:
+            raise OnboardingRejected(400, {"error": "trust_mode must be external_id or web_identity"})
+        return reported
+
+    def apply_policy_refresh(self, infra, data) -> None:
+        """A refresh run reports the trust its script installed. Moving to web_identity is the keyless
+        migration: Launchpad proves it can assume the role that way before it stops using ExternalId."""
+        from api.cloud_providers.aws import trust
+
+        reported, current = self.reported_trust_mode(data), trust.trust_mode(infra)
+        if reported == current:
+            return
+        if reported == trust.EXTERNAL_ID and trust.default_trust_mode() != trust.EXTERNAL_ID:
+            raise OnboardingRejected(409, {
+                "error": "This infrastructure uses keyless trust. Copy the current Refresh command from the "
+                         "dashboard; the command you ran is older and installed the AssumeRole trust instead.",
+                "code": "trust_mode_mismatch",
+            })
+        if not trust.available(reported):
+            raise OnboardingRejected(409, {"error": f"This Launchpad deployment cannot use {reported} trust.",
+                                           "code": "trust_mode_unavailable"})
+        if not infra.is_cloud_authenticated:
+            raise OnboardingRejected(409, {"error": "Finish connecting this infrastructure before switching it.",
+                                           "code": "not_onboarded"})
+        self._switch_trust_mode(infra, reported)
+
+    def brokers_session_credentials(self, infra) -> bool:
+        from api.cloud_providers.aws import trust
+
+        return trust.trust_mode(infra) == trust.WEB_IDENTITY
+
+    def session_credentials(self, infra, *, purpose, duration_seconds, policy=None) -> dict:
+        import json
+
+        from api.cloud_providers.aws import trust
+
+        session = f"launchpad-build-{infra.id}" if purpose == "build" else f"launchpad-{infra.id}"
+        response = trust.assume(infra, duration_seconds, session_name=session,
+                                policy=json.dumps(policy) if policy else None)
+        creds = response["Credentials"]
+        expiry = creds["Expiration"]
+        return {
+            "access_key_id": creds["AccessKeyId"],
+            "secret_access_key": creds["SecretAccessKey"],
+            "session_token": creds["SessionToken"],
+            "expiration": expiry.isoformat() if hasattr(expiry, "isoformat") else str(expiry),
+        }
+
+    def _switch_trust_mode(self, infra, mode) -> None:
+        from api.cloud_providers.aws import trust
+        from api.cloud_providers.aws.authenticate import assume_role_credentials_only
+        from api.models.infrastructure import Infrastructure
+        from api.services.onboarding import publish_infrastructure_identity
+
+        if not infra.is_mock:
+            try:
+                assume_role_credentials_only(infra, mode=mode)
+            except Exception as e:
+                raise OnboardingRejected(409, {
+                    "error": "Launchpad could not assume the role with the new trust yet (IAM changes can take "
+                             "a moment to propagate). Wait 30 seconds, then re-run the same command.",
+                    "code": "trust_pending", "retry_after_seconds": 30, "detail": type(e).__name__,
+                }) from None
+        identity = trust.with_trust_mode(infra.provider_identity, mode)
+        Infrastructure.objects.filter(id=infra.id).update(provider_identity=identity)
+        infra.provider_identity = identity
+        publish_infrastructure_identity(infra)
 
     def exit_export_files(self, infra, environment, inventory) -> dict:
         from api.services.exit_export import aws_exit_files
@@ -194,10 +297,20 @@ class AwsAdapter(CloudProviderAdapter):
 
         if str(data.get("provider") or self.provider_id).lower() != self.provider_id:
             raise OnboardingRejected(400, {"error": "provider does not match this infrastructure"})
-        refused = mock_script_rejection(data) or aws_unavailable_response(infra)
+        from api.cloud_providers.aws import trust
+
+        mode = self.reported_trust_mode(data)
+        refused = mock_script_rejection(data) or aws_unavailable_response(infra, mode=mode)
         if refused is not None:
             raise OnboardingRejected.from_response(refused)
+        previous = infra.provider_identity
+        infra.provider_identity = trust.with_trust_mode(previous, mode)
         service = InfrastructureService()
-        service.claim_and_authenticate(infra)
+        try:
+            service.claim_and_authenticate(infra)
+        except Exception:
+            infra.provider_identity = previous
+            raise
+        Infrastructure.objects.filter(id=infra.id).update(provider_identity=infra.provider_identity)
         version = Infrastructure.parse_reported_policy_version(data.get("policy_version"))
         return service.finish_onboarding(infra, policy_version=version)

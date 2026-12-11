@@ -4,9 +4,10 @@ import re
 from pathlib import Path
 
 from api.common.envs.application import (
-    PLATFORM_AWS_ENV_VARS,
     PLATFORM_DNS_ENV_VARS,
     app_config,
+    keyless_trust_default,
+    required_platform_aws_env_vars,
 )
 from api.common.envs.database import DatabaseConfig
 from api.validators import validate_eks_public_access_cidrs
@@ -30,7 +31,7 @@ def validate_config():
 validate_config()
 enforce_production_guards(
     "infrastructure-service dns_writer" if app_config.is_dns_writer else "infrastructure-service",
-    PLATFORM_DNS_ENV_VARS if app_config.is_dns_writer else PLATFORM_AWS_ENV_VARS,
+    PLATFORM_DNS_ENV_VARS if app_config.is_dns_writer else required_platform_aws_env_vars(),
     logging.getLogger("core.settings"),
 )
 
@@ -93,10 +94,14 @@ elif _platform_principal_arn:
     LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = _platform_principal_arn
 elif is_dev_mode(app_config.mode):
     LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = "arn:aws:iam::000000000000:user/dev-placeholder"
+elif keyless_trust_default():
+    # Keyless trust: no platform IAM user. external_id infrastructures (if any) report it is missing.
+    LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = None
 else:
     raise ValueError(
-        "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN must be set outside MODE=dev — it names the AWS "
-        "principal the evidence-pack live drift check trusts, and has no safe default."
+        "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN must be set outside MODE=dev unless Launchpad's OIDC "
+        "issuer (keyless trust) is configured — it names the AWS principal customer trust policies "
+        "and the evidence-pack live drift check trust, and has no safe default."
     )
 
 if LAUNCHPAD_PLATFORM_PRINCIPAL_ARN is not None and not re.match(
@@ -267,6 +272,11 @@ AZURE_CONSENT_REDIRECT_URI = os.environ.get("AZURE_CONSENT_REDIRECT_URI", "").st
 # Which trust new Azure infrastructures get when the platform app is configured: consent (default)
 # or client_secret (the per-customer app, kept for rollback). Without the app it is always client_secret.
 AZURE_DEFAULT_TRUST_MODE = os.environ.get("AZURE_DEFAULT_TRUST_MODE", "consent").strip().lower()
+# Which trust new AWS infrastructures get once Launchpad's OIDC issuer is configured: web_identity
+# (default, keyless) or external_id (rollback: AssumeRole with the platform IAM user's keys).
+AWS_DEFAULT_TRUST_MODE = os.environ.get("AWS_DEFAULT_TRUST_MODE", "web_identity").strip().lower()
+if AWS_DEFAULT_TRUST_MODE not in ("web_identity", "external_id"):
+    raise ValueError("AWS_DEFAULT_TRUST_MODE must be web_identity or external_id")
 
 # Launchpad's multi-tenant Azure app (consent onboarding, Preview). Optional: unset keeps the
 # per-customer client secret. When set outside MODE=dev, a bad id or unreadable certificate is a

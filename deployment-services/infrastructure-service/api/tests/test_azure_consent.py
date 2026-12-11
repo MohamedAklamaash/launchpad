@@ -134,7 +134,7 @@ def test_default_trust_mode_follows_the_registry_flag_and_the_platform_app(monke
     monkeypatch.delenv("AZURE_PLATFORM_CERTIFICATE")
     assert default() == "client_secret"
     aws = next(p for p in provider_capabilities() if p["id"] == "aws")["onboarding"]
-    assert aws["trust_modes"] == [] and aws["default_trust_mode"] is None
+    assert aws["trust_modes"] == ["external_id", "web_identity"] and aws["default_trust_mode"] == "external_id"
 
 
 def test_create_returns_the_consent_link_once_alongside_the_onboarding_token(monkeypatch):
