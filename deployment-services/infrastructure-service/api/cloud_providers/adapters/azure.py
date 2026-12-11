@@ -30,6 +30,44 @@ def _uuid(value, field):
         raise IdentityError(f"identity.{field} must be a UUID") from None
 
 
+class _ClientSecretTrust:
+    """The customer's own app registration; its client secret is sealed on the infrastructure."""
+
+    def client_credentials(self, infra) -> dict:
+        from api.services.provider_onboarding import open_provider_credential
+        from api.services.provisioning_messages import AZURE_NO_SECRET
+
+        if not infra.provider_credential:
+            raise ProvisioningUnavailable(AZURE_NO_SECRET)
+        return {
+            "ARM_CLIENT_ID": _uuid((infra.provider_identity or {}).get("client_id"), "client_id"),
+            "ARM_CLIENT_SECRET": open_provider_credential(infra.provider_credential),
+        }
+
+
+class _ConsentTrust:
+    """Launchpad's multi-tenant app, consented in the customer's tenant; signs in with the platform
+    certificate, so nothing customer-specific is stored."""
+
+    def client_credentials(self, infra) -> dict:
+        from api.cloud_providers.azure import platform_identity
+        from api.cloud_providers.azure.credentials import pkcs12_bundle
+        from api.services.provisioning_messages import AZURE_NO_PLATFORM_APP
+
+        try:
+            return {
+                "ARM_CLIENT_ID": platform_identity.client_id(),
+                "ARM_CLIENT_CERTIFICATE": pkcs12_bundle(platform_identity.certificate()),
+            }
+        except platform_identity.PlatformIdentityError:
+            raise ProvisioningUnavailable(AZURE_NO_PLATFORM_APP) from None
+
+
+CLIENT_SECRET = "client_secret"
+CONSENT = "consent"
+TRUST_MODES = {CLIENT_SECRET: _ClientSecretTrust(), CONSENT: _ConsentTrust()}
+
+
 class AzureAdapter(IdentityCallbackAdapter):
     provider_id = "azure"
     policy_module_path = "api.cloud_providers.azure.policy_data"
@@ -107,19 +145,18 @@ class AzureAdapter(IdentityCallbackAdapter):
             "state_account": f"lptf{digest[:20]}",
         }
 
-    def provisioning_credentials(self, infra) -> dict:
-        from api.services.provider_onboarding import open_provider_credential
-        from api.services.provisioning_messages import AZURE_NO_SECRET
+    def trust_mode(self, infra) -> str:
+        identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+        mode = identity.get("trust_mode") or CLIENT_SECRET
+        return mode if mode in TRUST_MODES else CLIENT_SECRET
 
+    def provisioning_credentials(self, infra) -> dict:
         identity = infra.provider_identity or {}
-        if not infra.provider_credential:
-            raise ProvisioningUnavailable(AZURE_NO_SECRET)
-        return {
+        base = {
             "ARM_TENANT_ID": _uuid(identity.get("tenant_id"), "tenant_id"),
             "ARM_SUBSCRIPTION_ID": self.normalize_code(infra.code),
-            "ARM_CLIENT_ID": _uuid(identity.get("client_id"), "client_id"),
-            "ARM_CLIENT_SECRET": open_provider_credential(infra.provider_credential),
         }
+        return {**base, **TRUST_MODES[self.trust_mode(infra)].client_credentials(infra)}
 
     def ensure_state_backend(self, infra, credentials) -> None:
         from api.cloud_providers.azure.state_backend import (
@@ -129,10 +166,7 @@ class AzureAdapter(IdentityCallbackAdapter):
 
         try:
             ensure_state_backend(
-                tenant_id=credentials["ARM_TENANT_ID"],
-                subscription_id=credentials["ARM_SUBSCRIPTION_ID"],
-                client_id=credentials["ARM_CLIENT_ID"],
-                client_secret=credentials["ARM_CLIENT_SECRET"],
+                credentials=credentials,
                 resource_group=self.terraform_scope(infra),
                 region=infra.region,
                 account=self.terraform_identity(infra)["state_account"],

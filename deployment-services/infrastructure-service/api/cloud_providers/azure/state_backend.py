@@ -22,15 +22,11 @@ class StateBackendError(Exception):
     pass
 
 
-def arm_token(tenant_id, client_id, client_secret, *, session=requests):
+def arm_token(credentials, *, session=requests):
+    from api.cloud_providers.azure.credentials import token_form, token_url
+
     response = session.post(
-        f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
-        data={
-            "grant_type": "client_credentials",
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "scope": f"{ARM}/.default",
-        },
+        token_url(credentials["ARM_TENANT_ID"]), data=token_form(credentials, f"{ARM}/.default"),
         timeout=HTTP_TIMEOUT_SECONDS,
     )
     if response.status_code != 200:
@@ -81,10 +77,10 @@ def _wait_until_ready(session, url, token, *, sleep=time.sleep, clock=time.monot
         sleep(READY_POLL_SECONDS)
 
 
-def ensure_state_backend(*, tenant_id, subscription_id, client_id, client_secret, resource_group, region,
-                         account, session=requests, sleep=time.sleep, clock=time.monotonic):
-    token = arm_token(tenant_id, client_id, client_secret, session=session)
-    url = _account_url(subscription_id, resource_group, account)
+def ensure_state_backend(*, credentials, resource_group, region, account, session=requests,
+                         sleep=time.sleep, clock=time.monotonic):
+    token = arm_token(credentials, session=session)
+    url = _account_url(credentials["ARM_SUBSCRIPTION_ID"], resource_group, account)
     _put(session, url, token, {
         "location": region,
         "kind": "StorageV2",

@@ -251,7 +251,8 @@ class FakeArm:
 
 def _bootstrap(arm):
     state_backend.ensure_state_backend(
-        tenant_id=TENANT, subscription_id=SUBSCRIPTION, client_id=CLIENT, client_secret=SECRET,
+        credentials={"ARM_TENANT_ID": TENANT, "ARM_SUBSCRIPTION_ID": SUBSCRIPTION, "ARM_CLIENT_ID": CLIENT,
+                     "ARM_CLIENT_SECRET": SECRET},
         resource_group="launchpad-acme", region="westeurope", account="lptfabc",
         session=arm, sleep=lambda _s: None, clock=lambda: 0,
     )

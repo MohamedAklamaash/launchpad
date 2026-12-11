@@ -5,7 +5,9 @@ Every secret that must be shared or must match between files is generated once a
   - JWT_SECRET and INTERNAL_API_TOKEN are identical in every service that needs them
   - GITHUB_TOKEN_ENCRYPTION_KEYS is one random AES-256 key, identical in auth.env and application.env
   - PROVIDER_CREDENTIAL_ENCRYPTION_KEYS is one random AES-256 key (infrastructure.env only): it seals
-    customer cloud/cluster credentials (Azure client secret, bring-your-own Kubernetes token)
+    customer cloud/cluster credentials (Azure client secret, bring-your-own Kubernetes token) and,
+    when used, Launchpad's Azure app certificate (AZURE_PLATFORM_*, optional and left commented out:
+    consent onboarding stays off until a human fills them in, see docs/ONBOARDING_AZURE.md)
   - each service's database / RabbitMQ / Redis / Mongo password in its connection URL equals the
     one in data.env that the init scripts create the account with
 
