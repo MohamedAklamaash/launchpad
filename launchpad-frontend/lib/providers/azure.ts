@@ -1,12 +1,24 @@
 import { cloudShellScriptEnv } from './script-env';
-import type { ProviderAdapter } from './types';
+import type { ProviderAdapter, ScriptEnvSource } from './types';
 
 const ID_VAR = 'LAUNCHPAD_AZURE_SUBSCRIPTION_ID';
+
+function trustEnv(clientId: string | null | undefined): string[] {
+  return clientId
+    ? ['export LAUNCHPAD_AZURE_TRUST_MODE=consent', `export LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID=${clientId}`]
+    : [];
+}
+
+function consentClientId(infra: ScriptEnvSource): string | null {
+  const identity = infra.provider_identity;
+  if (identity?.trust_mode === 'consent') return identity.client_id ?? null;
+  return infra.consent?.client_id ?? null;
+}
 
 export const azure: ProviderAdapter = {
   id: 'azure',
   label: 'Azure',
-  blurb: 'A service principal scoped to one resource group. Container Apps, AKS or an Azure VM.',
+  blurb: 'A role on one resource group, granted to Launchpad’s app or a service principal. Container Apps, AKS or an Azure VM.',
   accountNoun: 'Azure subscription',
   idLabel: 'Subscription ID',
   idHint: 'a GUID',
@@ -39,15 +51,17 @@ export const azure: ProviderAdapter = {
     { key: 'client_id', label: 'Client ID' },
   ],
   disconnect: {
-    note: 'Destroy this infrastructure first, while Launchpad still has access to clean up. Deleting the app registration also deletes its service principal, secret and role assignment. The resource group and what is in it stay.',
+    note: 'Destroy this infrastructure first, while Launchpad still has access to clean up. Removing the role assignment (Launchpad’s app) or deleting the app registration (client secret) ends Launchpad’s access. The resource group and what is in it stay.',
     commands: (infra) => {
       const id = infra.provider_identity ?? {};
       const sub = id.subscription_id ?? infra.code;
       const rg = id.resource_group ?? '<resource group>';
-      return [
-        `az ad app delete --id ${id.client_id ?? '<client id>'}`,
-        `az role definition delete --name "Launchpad Deployer ${rg} ${sub.slice(0, 8)}" \\\n  --scope /subscriptions/${sub}/resourceGroups/${rg}`,
-      ];
+      const role = `Launchpad Deployer ${rg} ${sub.slice(0, 8)}`;
+      const scope = `/subscriptions/${sub}/resourceGroups/${rg}`;
+      const access = id.trust_mode === 'consent'
+        ? `az role assignment delete --assignee ${id.client_id ?? '<Launchpad app id>'} --role "${role}" \\\n  --scope ${scope}`
+        : `az ad app delete --id ${id.client_id ?? '<client id>'}`;
+      return [access, `az role definition delete --name "${role}" \\\n  --scope ${scope}`];
     },
   },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md',
@@ -80,9 +94,20 @@ export const azure: ProviderAdapter = {
           'Re-applies the latest custom role definition to the Launchpad service principal. Re-run this if deployments fail with an authorization error.',
       },
     },
-    bootstrapEnv: (infra, token, cb) =>
-      cloudShellScriptEnv('azure', ID_VAR, infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb),
-    refreshEnv: (infra, apiKey, cb) =>
-      cloudShellScriptEnv('azure', ID_VAR, infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb),
+    consent: {
+      title: 'Grant admin consent',
+      description:
+        'Launchpad connects through its own Azure app, so no secret is created or stored for your tenant. A tenant admin approves the app once; the command below then gives it a role on one resource group only.',
+      action: 'Open the consent page',
+      granted: 'Consent granted. Run the command below.',
+    },
+    bootstrapEnv: (infra, token, cb) => [
+      ...cloudShellScriptEnv('azure', ID_VAR, infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb),
+      ...trustEnv(consentClientId(infra)),
+    ],
+    refreshEnv: (infra, apiKey, cb) => [
+      ...cloudShellScriptEnv('azure', ID_VAR, infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb),
+      ...trustEnv(infra.provider_identity?.trust_mode === 'consent' ? infra.provider_identity.client_id : null),
+    ],
   },
 };

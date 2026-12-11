@@ -16,6 +16,26 @@ These need the owner. Everything else below is decided with the reasoning, and i
    whose compromise spans every Azure tenant. Option 2 is a multi-tenant app with a platform
    certificate. Who holds the key and rotates it? Default if unanswered: option 1, with a
    KMS-held key and tokens of at most 5 minutes. Blocks packages 7–9.
+   **Decided (orchestrator, on this plan's recommendation, 2026-12-11): option 2.** One multi-tenant
+   Entra app registered by Launchpad. The customer admin consents, then grants a custom role scoped to
+   one resource group. Launchpad authenticates with a platform **certificate** and stores no
+   per-customer secret. Shipped mock-verified in #335 and #336, with the dashboard step in the
+   follow-up PR:
+   - The key is held in memory only, from a sealed PEM or a 0600 `file:` (for example a Key Vault
+     download). Terraform gets a single-tenant client assertion of at most 1h (`ARM_OIDC_TOKEN`),
+     never the key.
+   - The admin-consent `state` is `<infra id>.<nonce>`, single-use, stored hashed.
+   - The consent redirect is unsigned, so it is only a hint. The authorization proof is the
+     customer-written resource-group tag `launchpad-infra-<id>`, which Launchpad's role cannot write.
+     It is checked before every real use of the app. This closed a cross-tenant confused-deputy
+     finding from the security pre-review.
+   - Both trust modes coexist (`provider_identity.trust_mode`). `AZURE_DEFAULT_TRUST_MODE` picks the
+     default once the app is configured. The Refresh command in consent mode migrates a
+     client-secret infrastructure and drops its secret.
+   - Operator setup: `deploy/ec2/RUNBOOK.md` §4e.
+   - Customer doc and real-tenant checklist: `docs/ONBOARDING_AZURE.md`.
+   - Residual risk: one certificate spans every consented tenant, bounded per tenant by the role and
+     the tag. Rotation is in RUNBOOK §4e.
 2. **Real GCP project and Azure subscription for validation.** When, and who funds them?
    Without them, GCP and Azure ship "mock-verified" with a `REAL-GCP/AZURE-VALIDATION.md`
    checklist, the same as AWS did.
@@ -140,7 +160,7 @@ new token issuer?
 | AWS | AssumeRole + ExternalId | infra id | none (existing keys) | `create_aws_role.sh` | — |
 | GCP | WIF pool + **AWS provider** in the customer project; deployer SA; `roles/iam.workloadIdentityUser` on `principalSet://…/attribute.session/launchpad-<infra>` (R: docs.cloud.google.com/iam/docs/workload-identity-federation-with-other-clouds) | platform assumes its own `LaunchpadGcpBroker` role with `RoleSessionName=launchpad-<infra>`; an attribute condition pins platform account and role (A: inferred pattern) | none | `create_gcp_identity.sh`: pool, provider, SA, bindings, callback with project number | pool in the customer project U; tokens ≤1h by default (R); no ExternalId field, the condition *is* the binding |
 | Azure, option 1 | customer app registration + **federated identity credential** trusting a **Launchpad-hosted OIDC issuer**, `sub=infra:<id>`, aud `api://AzureADTokenExchange` (R: learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-create-trust) | exact `sub` | **signing key**; compromise spans every Azure tenant | `create_azure_identity.sh`: app, FIC, SP, custom role at RG scope | RS256 only, ≤20 FICs per app, minutes to propagate (R) |
-| Azure, option 2 | multi-tenant app + admin consent + customer RBAC (R: learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant) | tenant id | platform client certificate | consent URL + `az role assignment create` | consent creates the SP, not RBAC; keyless cross-tenant U |
+| Azure, option 2 (**chosen**) | multi-tenant app + admin consent + customer RBAC (R: learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant) | tenant id | platform client certificate | consent URL + `az role assignment create` | consent creates the SP, not RBAC; keyless cross-tenant U |
 | Azure Lighthouse | MSP delegated management (R: learn.microsoft.com/en-us/azure/lighthouse/overview) | — | — | ARM template | wrong shape for self-serve |
 
 Least privilege, as a starting point:
@@ -190,7 +210,7 @@ separate ticket (package 10), independent of multi-cloud.
   - it surfaces the kubeconfig-at-rest question early.
 - **GCP before Azure:** GCP adds no platform credential.
 - **Not EC2:** it reuses nothing.
-- **Azure auth** is owner decision 1.
+- **Azure auth** is owner decision 1: option 2, a multi-tenant app with a platform certificate (decided 2026-12-11).
 
 ## Risks and mitigations
 

@@ -10,6 +10,8 @@ export interface ScriptEnvSource {
   platform_account_id?: string | null;
   platform_user?: string | null;
   is_mock?: boolean;
+  consent?: { client_id: string } | null;
+  provider_identity?: ProviderIdentity | null;
 }
 
 export interface ComputeDescriptor {
@@ -97,6 +99,8 @@ export interface ProviderAdapter {
   onboarding: {
     script: string;
     meta: Record<OnboardingVariant, { label: string; description: string }>;
+    /** Copy for the admin-consent step, shown when the create response carries a consent link. */
+    consent?: { title: string; description: string; action: string; granted: string };
     bootstrapEnv: (infra: ScriptEnvSource, token: string, callbackUrl: string) => string[];
     refreshEnv: (infra: ScriptEnvSource, apiKey: string, callbackUrl: string) => string[];
   };

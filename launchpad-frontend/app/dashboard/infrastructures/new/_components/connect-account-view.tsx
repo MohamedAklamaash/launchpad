@@ -17,15 +17,19 @@ import {
 import { API_GATEWAY_URL } from '../_lib/constants';
 import { useCopy } from '../_lib/use-copy';
 import { useConnectedPoll } from '../_lib/use-connected-poll';
+import { useConsentPoll } from '../_lib/use-consent-poll';
 import { useAccountSiblings } from '../_lib/use-account-siblings';
 import { ScriptOnboardingPanel } from './script-onboarding-panel';
 import { CloudFormationOnboardingPanel } from './cloudformation-onboarding-panel';
+import { ConsentStep } from './consent-step';
 
 export function ConnectAccountView({ createdInfra }: { createdInfra: InfrastructureCreateResponse }) {
   const router = useRouter();
   const { copiedKey, copy } = useCopy();
   const connected = useConnectedPoll(createdInfra.id);
   const meta = adapterFor(createdInfra.cloud_provider);
+  const consentCopy = createdInfra.consent ? meta.onboarding.consent : undefined;
+  const consentGranted = useConsentPoll(createdInfra.id, Boolean(consentCopy) && !connected);
 
   const bootstrapEnv = buildBootstrapEnvExports(
     createdInfra,
@@ -156,6 +160,10 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
           </TabsContent>
         </Tabs>
       ) : (
+        <>
+        {consentCopy && createdInfra.consent && (
+          <ConsentStep link={createdInfra.consent} copy={consentCopy} granted={consentGranted || connected} />
+        )}
         <ScriptOnboardingPanel
           createdInfra={createdInfra}
           onboardingMisconfig={onboardingMisconfig}
@@ -163,6 +171,7 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
           copiedKey={copiedKey}
           copy={copy}
         />
+        </>
       )}
 
       <div className="flex gap-2 pt-1">
