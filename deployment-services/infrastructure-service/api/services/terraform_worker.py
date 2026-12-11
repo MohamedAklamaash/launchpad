@@ -10,6 +10,7 @@ from pathlib import Path
 import boto3
 from api.cloud_providers.aws.authenticate import authenticate_infrastructure
 from api.cloud_providers.registry import adapter_for
+from api.cloud_providers.terraform_layout import BUILD_OUTPUT_KEYS
 from api.common.envs.application import app_config
 from api.models.database import Database
 from api.models.environment import Environment
@@ -652,6 +653,8 @@ class TerraformWorker(
                     env.ecr_repository_url = outputs.get("ecr_repository_url", {}).get("value")
                     env.ecs_task_execution_role_arn = outputs.get("ecs_task_execution_role_arn", {}).get("value")
                     env.https_listener_arn = outputs.get("https_listener_arn", {}).get("value")
+                for key in BUILD_OUTPUT_KEYS:
+                    setattr(env, key, outputs.get(key, {}).get("value"))
                 env.status = "ACTIVE"
                 env.error_message = None
                 if env.first_activated_at is None:
@@ -710,6 +713,7 @@ class TerraformWorker(
                     "target_group_arn": env.target_group_arn,
                     "ecr_repository_url": env.ecr_repository_url,
                     "ecs_task_execution_role_arn": env.ecs_task_execution_role_arn,
+                    **{key: getattr(env, key) for key in BUILD_OUTPUT_KEYS},
                     "databases": databases_payload,
                 }
                 def _publish_env_delayed(**kwargs):

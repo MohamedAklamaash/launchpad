@@ -8,6 +8,7 @@ from api.cloud_providers.terraform_examples import (
     stale_examples,
 )
 from api.cloud_providers.terraform_layout import (
+    BUILD_OUTPUT_KEYS,
     DATABASE_OUTPUT_LOG_NAMES,
     ENVIRONMENT_OUTPUTS,
     OUTPUT_LOG_NAMES,
@@ -136,5 +137,5 @@ def test_gcp_state_bucket_fits_bucket_naming():
 
 
 def test_every_rendered_output_has_a_provider_neutral_log_name():
-    assert set(OUTPUT_LOG_NAMES) == set(ENVIRONMENT_OUTPUTS)
+    assert set(OUTPUT_LOG_NAMES) == set(ENVIRONMENT_OUTPUTS) | set(BUILD_OUTPUT_KEYS)
     assert {f"_{key}" for key in ("endpoint", "port", "secret_arn")} == set(DATABASE_OUTPUT_LOG_NAMES)

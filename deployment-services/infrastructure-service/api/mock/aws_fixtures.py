@@ -77,6 +77,14 @@ def synthesize_database_outputs(db, region: str = DEFAULT_REGION, account_id: st
     }
 
 
+def _build_outputs(env_name: str, account_id: str) -> dict:
+    return {
+        "build_project": f"{env_name}-build",
+        "build_source_bucket": f"{env_name}-build-src-{account_id}",
+        "build_log_group": f"/launchpad/build/{env_name}",
+    }
+
+
 def synthesize_environment_outputs(infra, region: str, compute_type) -> dict:
     suffix = _suffix(infra.id)
     account_id = infra.code or MOCK_ACCOUNT_ID
@@ -105,6 +113,7 @@ def synthesize_environment_outputs(infra, region: str, compute_type) -> dict:
             "alb_security_group_id": None,
             "target_group_arn": None,
             "ecs_task_execution_role_arn": None,
+            **_build_outputs(env_name, account_id),
         }
     return {
         "vpc_id": _hex_id("vpc", infra.id, "vpc"),
@@ -121,4 +130,5 @@ def synthesize_environment_outputs(infra, region: str, compute_type) -> dict:
         "ecs_task_execution_role_arn": (
             f"arn:aws:iam::{account_id}:role/{env_name}-ecs-task-execution"
         ),
+        **_build_outputs(env_name, account_id),
     }

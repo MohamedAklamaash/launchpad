@@ -8,6 +8,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from api.common import naming
 from api.mock import aws_fixtures
 from shared.enums.orchestrator import ComputeType
 
@@ -43,11 +44,15 @@ ALL_FIELDS = {
     "target_group_arn",
     "ecr_repository_url",
     "ecs_task_execution_role_arn",
+    "build_project",
+    "build_source_bucket",
+    "build_log_group",
 }
-EKS_FILLED_FIELDS = {"vpc_id", "cluster_arn", "alb_dns", "ecr_repository_url"}
+BUILD_FIELDS = {"build_project", "build_source_bucket", "build_log_group"}
+EKS_FILLED_FIELDS = {"vpc_id", "cluster_arn", "alb_dns", "ecr_repository_url", *BUILD_FIELDS}
 
 
-def test_synthesize_ecs_outputs_fills_all_eight_fields():
+def test_synthesize_ecs_outputs_fills_every_field():
     outputs = aws_fixtures.synthesize_environment_outputs(_FakeInfra(), "us-east-1", ComputeType.ECS_FARGATE)
     assert set(outputs) == ALL_FIELDS
     assert all(outputs[k] for k in ALL_FIELDS)
@@ -94,3 +99,17 @@ def test_demo_database_host_has_the_aws_service_shape(engine, pattern):
     host = aws_fixtures.synthesize_database_outputs(db, region="us-east-1", account_id="123456789012")["db_x_endpoint"]
     assert re.fullmatch(pattern, host)
     assert "mock" not in host and not host.endswith(".local")
+
+
+def test_synthesized_build_names_match_the_build_module():
+    infra = _FakeInfra()
+    outputs = aws_fixtures.synthesize_environment_outputs(infra, "us-east-1", ComputeType.ECS_FARGATE)
+    env_name = naming.environment_name(infra.id)
+    assert outputs["build_project"] == f"{env_name}-build"
+    assert outputs["build_source_bucket"].startswith(f"{env_name}-build-src-")
+    assert outputs["build_log_group"] == f"/launchpad/build/{env_name}"
+
+
+def test_vm_outputs_carry_no_builder():
+    outputs = aws_fixtures.synthesize_environment_outputs(_FakeInfra(), "us-east-1", ComputeType.EC2)
+    assert not BUILD_FIELDS & set(outputs)

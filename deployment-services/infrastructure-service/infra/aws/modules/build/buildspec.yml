@@ -1,0 +1,26 @@
+version: 0.2
+
+# Launchpad starts each build with these set per build (StartBuild environment overrides):
+#   LP_SOURCE_URI   s3:// URI of the source tarball in this module's bucket
+#   LP_CONTEXT_DIR  build context, relative to the unpacked tarball
+#   LP_DOCKERFILE   Dockerfile path, relative to the build context
+#   LP_IMAGE        full image reference to push (this infrastructure's ECR repository)
+# Every value is quoted below; none is ever evaluated as shell.
+
+env:
+  shell: bash
+
+phases:
+  pre_build:
+    commands:
+      - set -euo pipefail
+      - mkdir -p /tmp/lp-src
+      - aws s3 cp --only-show-errors "$LP_SOURCE_URI" /tmp/lp-src.tar.gz
+      - tar -xzf /tmp/lp-src.tar.gz -C /tmp/lp-src --no-same-owner
+      - aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${LP_IMAGE%%/*}"
+  build:
+    commands:
+      - set -euo pipefail
+      - cd "/tmp/lp-src/$LP_CONTEXT_DIR"
+      - docker build --file "$LP_DOCKERFILE" --tag "$LP_IMAGE" .
+      - docker push "$LP_IMAGE"

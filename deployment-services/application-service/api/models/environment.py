@@ -22,6 +22,9 @@ class Environment(models.Model):
     target_group_arn = models.CharField(max_length=512, null=True, blank=True)
     ecr_repository_url = models.CharField(max_length=512, null=True, blank=True)
     ecs_task_execution_role_arn = models.CharField(max_length=512, null=True, blank=True)
+    build_project = models.CharField(max_length=255, null=True, blank=True)
+    build_source_bucket = models.CharField(max_length=255, null=True, blank=True)
+    build_log_group = models.CharField(max_length=512, null=True, blank=True)
     
     status = models.CharField(
         max_length=50,

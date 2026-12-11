@@ -45,14 +45,16 @@ def test_ecs_module_derivation_matches_what_the_generator_actually_renders(db):
     """The regex-over-source derivation is fragile to conditional emission or helper
     indirection — pin it against the real rendered output so a future change to
     `_generate_config_ecs` that the regex can't see is caught here, not silently."""
-    rendered = TerraformWorker._generate_config_ecs({}, str(uuid.uuid4()), "bucket", "table", "us-east-1")
+    rendered = TerraformWorker._generate_config_ecs(
+        {"in_account_build": True}, str(uuid.uuid4()), "bucket", "table", "us-east-1", "123456789012"
+    )
     assert set(_RENDERED_MODULE_RE.findall(rendered)) == _compute_type_modules("ecs_fargate")
 
 
 def test_eks_module_derivation_matches_what_the_generator_actually_renders(db, settings):
     settings.EKS_PUBLIC_ACCESS_CIDRS = ["203.0.113.0/24"]
     rendered = TerraformWorker._generate_config_eks(
-        {}, str(uuid.uuid4()), "bucket", "table", "us-east-1", "123456789012"
+        {"in_account_build": True}, str(uuid.uuid4()), "bucket", "table", "us-east-1", "123456789012"
     )
     assert set(_RENDERED_MODULE_RE.findall(rendered)) == _compute_type_modules("eks")
 

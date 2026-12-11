@@ -109,6 +109,9 @@ class EnvironmentEventConsumer:
                         "target_group_arn": payload.get("target_group_arn"),
                         "ecr_repository_url": payload.get("ecr_repository_url"),
                         "ecs_task_execution_role_arn": payload.get("ecs_task_execution_role_arn"),
+                        "build_project": payload.get("build_project"),
+                        "build_source_bucket": payload.get("build_source_bucket"),
+                        "build_log_group": payload.get("build_log_group"),
                     }
                 )
                 compute_type = payload.get("compute_type")

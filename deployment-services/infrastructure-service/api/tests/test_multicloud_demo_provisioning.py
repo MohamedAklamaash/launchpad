@@ -173,7 +173,12 @@ def test_aws_demo_provisioning_is_unchanged():
     assert env.status == "ACTIVE"
     assert env.logs.startswith("[MOCK] synthesized environment outputs")
     assert env.alb_dns.endswith(".us-east-1.elb.amazonaws.com")
-    assert "\n[OUTPUT] parsed keys: alb_arn, alb_dns, alb_security_group_id, cluster_arn, ecr_repository_url," in env.logs
+    assert (
+        "\n[OUTPUT] parsed keys: alb_arn, alb_dns, alb_security_group_id, build_log_group, build_project, "
+        "build_source_bucket, cluster_arn, ecr_repository_url,"
+    ) in env.logs
+    assert env.build_project.endswith("-build")
+    assert env.build_log_group.startswith("/launchpad/build/")
     dns.assert_called_once()
     cert.assert_called_once()
 
