@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Remove everything the lp-e2e stack created on this host: containers, volumes, networks and the
+# Remove everything the $E2E_PROJECT stack created on this host: containers, volumes, networks and the
 # locally built frontend image. Shared :latest images stay (other tenants use them).
 set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=env.sh
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 cd "$deploy" && $C --profile runner down -v --remove-orphans
-docker image rm -f lp-e2e/frontend:local lp-e2e/runner:local >/dev/null 2>&1
-docker image prune -f --filter label=lp-e2e.owner=lp-e2e >/dev/null
+docker image rm -f "$project/frontend:local" "$project/runner:local" >/dev/null 2>&1
+docker image prune -f --filter "label=$project.owner=$project" >/dev/null
 rm -rf "$state"

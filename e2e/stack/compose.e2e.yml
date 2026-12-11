@@ -1,4 +1,4 @@
-# Applied on top of deploy/ec2/docker-compose.prod.yml by e2e/stack/up.sh (project lp-e2e).
+# Applied on top of deploy/ec2/docker-compose.prod.yml by e2e/stack/up.sh (project $E2E_PROJECT).
 # The real edge (Caddy + CSP headers) fronts a frontend built from this checkout; nothing publishes
 # host ports. The browser and the Playwright runner sit on the same edge network, so every party
 # resolves the site as https://launchpad.home.arpa (Caddy issues .home.arpa certificates from its own CA).
@@ -11,7 +11,7 @@ services:
         aliases: [launchpad.home.arpa]
 
   frontend:
-    image: lp-e2e/frontend:local
+    image: ${E2E_PROJECT:?}/frontend:local
     pull_policy: never
 
   browser:
@@ -24,7 +24,7 @@ services:
 
   runner:
     profiles: [runner]
-    image: lp-e2e/runner:local
+    image: ${E2E_PROJECT:?}/runner:local
     pull_policy: never
     user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
     working_dir: /repo/e2e

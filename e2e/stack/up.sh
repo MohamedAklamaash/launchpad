@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bring up (or top up) the lp-e2e demo stack on a test host and mint one sign-in per worker.
+# Bring up (or top up) the demo stack ($E2E_PROJECT, default lp-e2e) on a test host and mint one sign-in per worker.
 # Run from a checkout on the host: e2e/stack/up.sh   (run-remote.sh does this for you)
 #   E2E_WORKERS (default 2)  sessions to mint, one per Playwright worker
 #   E2E_MIN_FREE_GB (default 6)  refuse to pull/build below this much free disk
@@ -17,9 +17,10 @@ set_kv() { # file key value
     if grep -qE "^$2=" "$1"; then sed -i "s|^$2=.*|$2=$3|" "$1"; else echo "$2=$3" >> "$1"; fi
 }
 set_kv .env SITE_ADDRESS "$site"
-set_kv .env EDGE_SUBNET 172.31.89.0/24
-set_kv .env EDGE_IP_RANGE 172.31.89.128/25
-set_kv .env CADDY_IP 172.31.89.2
+set_kv .env TAG "${E2E_TAG:-latest}"
+set_kv .env EDGE_SUBNET "$net.0/24"
+set_kv .env EDGE_IP_RANGE "$net.128/25"
+set_kv .env CADDY_IP "$net.2"
 sed -i "s|https://launchpad1.aklamaash.me|$site|g" env/*.env
 set_kv env/gateway.env MAX_USER_REQUESTS 100000
 set_kv env/gateway.env CORS_ALLOW_ORIGINS "$site"
@@ -27,15 +28,15 @@ set_kv env/application.env PLATFORM_BUILD_MAX_PER_USER_PER_HOUR 1000
 ./check-env.sh ./env >/dev/null
 
 echo "== frontend image from this checkout"
-docker build -q --label lp-e2e.owner=lp-e2e -t lp-e2e/frontend:local \
+docker build -q --label "$project.owner=$project" -t "$project/frontend:local" \
     --build-arg BASE_REGISTRY=docker.io/library \
     --build-arg NEXT_PUBLIC_API_GATEWAY_URL="$site" \
     --build-arg NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF="${E2E_SCRIPT_REF:-main}" \
     "$repo/launchpad-frontend" >/dev/null
 
-docker build -q --label lp-e2e.owner=lp-e2e -t lp-e2e/runner:local -f "$repo/e2e/stack/runner.Dockerfile" "$repo/e2e/stack" >/dev/null
+docker build -q --label "$project.owner=$project" -t "$project/runner:local" -f "$repo/e2e/stack/runner.Dockerfile" "$repo/e2e/stack" >/dev/null
 
-echo "== pull backend images (:latest is published on every push to main)"
+echo "== pull backend images at :${E2E_TAG:-latest} (publish.yml tags every main push with its short sha and latest)"
 mapfile -t pullable < <($C config --services | grep -vxE 'frontend|runner')
 $C pull --quiet "${pullable[@]}"
 
