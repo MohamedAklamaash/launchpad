@@ -8,6 +8,7 @@ import redis
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from shared.observability.request_context import stamp_job
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ class InfraQueue:
             return False
 
         job = {"infra_id": infra_id, "action": "provision", "priority": priority, "retry_count": retry_count}
-        _redis().rpush(PROVISION_QUEUE, json.dumps(job))
+        _redis().rpush(PROVISION_QUEUE, json.dumps(stamp_job(job)))
         _redis().setex(lock_key, LOCK_TTL, "queued")
         logger.info(f"Enqueued provision job for {infra_id} (retry_count={retry_count})")
         return True
@@ -84,7 +85,7 @@ class InfraQueue:
             logger.warning(f"Destroy job {infra_id} already queued or processing, skipping")
             return False
         job = {"infra_id": infra_id, "action": "destroy"}
-        _redis().rpush(DESTROY_QUEUE, json.dumps(job))
+        _redis().rpush(DESTROY_QUEUE, json.dumps(stamp_job(job)))
         _redis().setex(lock_key, LOCK_TTL, "queued")
         logger.info(f"Enqueued destroy job for {infra_id}")
         return True
@@ -96,7 +97,7 @@ class InfraQueue:
             logger.warning(f"Nuke job {infra_id} already queued or processing, skipping")
             return False
         job = {"infra_id": infra_id, "action": "nuke"}
-        _redis().rpush(DESTROY_QUEUE, json.dumps(job))
+        _redis().rpush(DESTROY_QUEUE, json.dumps(stamp_job(job)))
         _redis().setex(lock_key, LOCK_TTL, "queued")
         logger.info(f"Enqueued nuke job for {infra_id}")
         return True

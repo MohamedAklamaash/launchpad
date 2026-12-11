@@ -405,7 +405,7 @@ def test_retry_count_wired_through_dispatch_and_run_provision():
 
     source = Path(run_worker.__file__).read_text()
     assert "retry_count = job.get('retry_count', 0)" in source
-    assert "provision_pool.submit(run_provision, infra_id, lock_token, retry_count)" in source
+    assert "provision_pool.submit(run_in_job_context, job, run_provision, infra_id, lock_token, retry_count)" in source
     assert "def run_provision(infra_id, lock_token, retry_count=0):" in source
     assert "TerraformWorker.provision(infra_id, retry_count=retry_count)" in source
     # The lock-acquire-failure requeue must preserve the count, not reset it — it isn't

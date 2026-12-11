@@ -6,6 +6,7 @@ from api.common.envs.application import PLATFORM_AWS_ENV_VARS, app_config
 from api.common.envs.database import db_config
 from shared.flags import flag_default_on
 from shared.mode import enforce_production_guards, is_dev_mode
+from shared.observability.log_format import build_logging
 from shared.sse.process_slots import default_stream_cap
 
 from core.allowed_hosts_config import get_allowed_hosts
@@ -53,6 +54,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'shared.middleware.request_id.RequestIdMiddleware',
     'shared.middleware.error_handler.ErrorHandlerMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -206,52 +208,7 @@ SPECTACULAR_SETTINGS = {
 LOG_DIR = os.path.join(os.path.dirname(BASE_DIR), 'logs', 'application-service')
 os.makedirs(LOG_DIR, exist_ok=True)
 
-LOGGING = {
-    'version': 1,
-    'disable_existing_loggers': False,
-    'formatters': {
-        'verbose': {
-            'format': '{levelname} {asctime} {module} {process:d} {thread:d} {message}',
-            'style': '{',
-        },
-        'json': {
-            '()': 'pythonjsonlogger.jsonlogger.JsonFormatter',
-            'format': '%(asctime)s %(name)s %(levelname)s %(message)s'
-        },
-    },
-    'handlers': {
-        'console': {
-            'class': 'logging.StreamHandler',
-            'formatter': 'verbose',
-        },
-        'file': {
-            'class': 'logging.handlers.RotatingFileHandler',
-            'filename': os.path.join(LOG_DIR, 'app.log'),
-            'maxBytes': 10485760,
-            'backupCount': 5,
-            'formatter': 'json',
-        },
-    },
-    'root': {
-        'handlers': ['console', 'file'],
-        'level': 'INFO',
-    },
-    'loggers': {
-        'django': {
-            'handlers': ['console', 'file'],
-            'level': 'INFO',
-            'propagate': False,
-        },
-        'api': {
-            'handlers': ['console', 'file'],
-            'level': 'INFO',
-            'propagate': False,
-        },
-        'botocore': {'handlers': ['console', 'file'], 'level': 'WARNING', 'propagate': False},
-        'urllib3': {'handlers': ['console', 'file'], 'level': 'WARNING', 'propagate': False},
-        'kubernetes': {'handlers': ['console', 'file'], 'level': 'WARNING', 'propagate': False},
-    },
-}
+LOGGING = build_logging('application-service', LOG_DIR, quiet=('botocore', 'urllib3', 'kubernetes', 'pika'))
 
 EKS_MAX_APP_CPU = float(os.environ.get('EKS_MAX_APP_CPU', '64'))
 EKS_MAX_APP_MEMORY = float(os.environ.get('EKS_MAX_APP_MEMORY', '256'))

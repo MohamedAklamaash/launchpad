@@ -5,6 +5,7 @@ import threading
 import pika
 from api.models import Application
 from django.db import connection
+from shared.resilience.amqp_consumer import with_correlation_id
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ class ApplicationEventConsumer:
         self.channel.queue_bind(exchange='application_events', queue=queue_name, routing_key='application.updated')
         self.channel.queue_bind(exchange='application_events', queue=queue_name, routing_key='application.deleted')
         self.channel.basic_qos(prefetch_count=1)
-        self.channel.basic_consume(queue=queue_name, on_message_callback=self.callback, auto_ack=False)
+        self.channel.basic_consume(queue=queue_name, on_message_callback=with_correlation_id(self.callback), auto_ack=False)
 
     def callback(self, ch, method, properties, body):
         try:

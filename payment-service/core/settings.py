@@ -4,6 +4,7 @@ from pathlib import Path
 from api.common.env.application import app_config
 from api.common.env.database import db_config
 from shared.flags import flag_default_on
+from shared.observability.log_format import build_logging
 
 from core.allowed_hosts_config import get_allowed_hosts
 
@@ -31,6 +32,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'shared.middleware.request_id.RequestIdMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -136,3 +138,5 @@ REDIS_DB = app_config.redis_db
 
 ORGS_ENABLED = flag_default_on(os.environ.get('ORGS_ENABLED'))
 SERVICE_NAME = 'payment-service'
+
+LOGGING = build_logging('payment-service', quiet=('pika', 'stripe', 'urllib3'))
