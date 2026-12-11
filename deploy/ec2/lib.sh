@@ -9,6 +9,10 @@ case "$EDGE_MODE" in
     tunnel) COMPOSE_FILE=docker-compose.prod.yml:docker-compose.tunnel.yml ;;
     *) echo "EDGE_MODE must be direct or tunnel, not '$EDGE_MODE'" >&2; exit 2 ;;
 esac
-export EDGE_MODE COMPOSE_FILE
+# The compose project is "launchpad" (the compose file's name:). A test host running several stacks
+# sets COMPOSE_PROJECT_NAME in .env so its containers, networks and volumes get their own prefix.
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(grep -E '^COMPOSE_PROJECT_NAME=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)}"
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-launchpad}"
+export EDGE_MODE COMPOSE_FILE COMPOSE_PROJECT_NAME
 # shellcheck disable=SC2034  # used by the scripts that source this file
 C="docker compose"

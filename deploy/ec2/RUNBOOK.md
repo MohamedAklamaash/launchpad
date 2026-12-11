@@ -247,7 +247,9 @@ sudo LAUNCHPAD_TEST_HOST=1 ./deploy.sh <release sha>
 sudo demo/seed-demo.sh                          # the demo organization; see docs/DEMO.md
 ```
 
-**Back to production:**
+**Back to production:** `sudo ./promote.sh <release sha> --mode production --purge-demo` (§6c).
+It backs up, purges, refuses to flip while demo infrastructures remain, flips, deploys and rolls the
+whole promotion back on failure. The manual steps it wraps:
 
 ```bash
 sudo demo/seed-demo.sh --purge                  # deletes the seeded demo infrastructures and apps
@@ -320,6 +322,99 @@ live data duplicates rows). It means stopping the stack, starting the datastores
 volumes, loading the dumps the way `restore.sh` does, then `deploy.sh <current sha>`, which
 re-applies the per-service credentials and runs smoke. Keep the old volumes until the restored
 data has passed the count check; never `docker compose down -v` them first.
+
+## 6c. Promoting a release (and leaving demo mode)
+
+`promote.sh` is the one command for a release candidate. It runs the existing scripts in a fixed
+order and gives the whole promotion one rollback path:
+
+```bash
+cd /opt/launchpad
+sudo ./promote.sh <rc sha> --mode production --purge-demo   # demo host -> production, demo data deleted
+sudo ./promote.sh <rc sha> --mode production                 # a production host taking a new release
+sudo ./promote.sh <previous sha> --mode production           # planned rollback
+```
+
+The phases are preflight, snapshot, backup, demo-data, mode, deploy, edge, seed and doctor. Each
+is timed and the summary prints at the end.
+- **Preflight** refuses a move whose data choice is missing or unsafe:
+  - demo -> production needs `--purge-demo`. `--keep-demo` is refused while any demo
+    infrastructure exists, because production refuses those rows on every action.
+  - `--purge-demo` on a production stack is refused.
+- **Snapshot:** `.env`, `env/` and the Caddyfiles are copied to
+  `$PROMOTE_BACKUP_ROOT/launchpad-promote-<ts>/` (default `/root`).
+- **Backup:** `backup.sh --prepromote` runs before anything is deleted. A purge is undone only by
+  restoring this dump (§6b); a rollback does not bring purged data back.
+- **Demo-data:**
+  1. `demo/seed-demo.sh --purge` runs while the stack is still in demo mode.
+  2. A gate then counts `is_mock` infrastructures, polling for up to `PROMOTE_GATE_SECONDS`
+     (default 120), and refuses to flip to production while any remain.
+- **Mode:** `set-real-mode.sh` or `set-demo-mode.sh`. Each takes its own backup and restores it if
+  `check-env.sh` fails.
+- **Deploy:** `deploy.sh <sha>` covers check-env, the pre-deploy backup, pulling every image at one
+  tag, migrate, up, dns grants and smoke.
+- **Edge:** recreates caddy when the Caddyfile differs from the one caddy was started with
+  (`releases/caddy-config.sha256`), then runs smoke again.
+- **Seed** (`--seed`, demo only) and **doctor** are reported only. A seed failure or a doctor WARN
+  never undoes a release that passed smoke.
+
+**Rollback.** After the flip, any failure in mode, deploy or edge does three things:
+1. restores the snapshot's `.env`, `env/` and Caddyfiles;
+2. runs `deploy.sh <previous tag>`;
+3. recreates caddy.
+
+The stack then runs the previous release in the previous mode. This is needed because
+`deploy.sh`'s own rollback reverts only the tag: after a flip, that would leave the old images under
+the new mode's env. `ROLLBACK_ON_FAILURE=0` leaves the failed state for debugging.
+
+**After a promotion you keep:** delete the snapshot and the `launchpad-env-backup-*` directories
+under `/root` once you are sure. They hold every secret in clear text (mode 700, root-only).
+
+### Rehearsal, 2026-12-11 (test host, throwaway stack)
+
+The stack:
+- `COMPOSE_PROJECT_NAME=lp-promote`, direct mode, `SITE_ADDRESS=localhost` (Caddy's local CA).
+- Env from `gen-env.py --dummy`.
+- Images: previous release `1e2758a`, release candidate `019d8c2`, both full published sets.
+
+It differed from the real host in four ways:
+- `LAUNCHPAD_TEST_HOST=1` everywhere (no root, and demo mode needs it).
+- `BACKUP_DIR`, `BACKUP_ROOT`, `PROMOTE_BACKUP_ROOT` and `DEMO_SIGNIN_FILE` under the test user's home.
+- `SMOKE_CURL_OPTS=--cacert <caddy local root>`.
+- `SMOKE_ALLOWED_PORTS` listing the other tenants' ports.
+
+| Step | Command | Result | Time |
+|---|---|---|---|
+| First install, previous tag, demo | `deploy.sh 1e2758a` | smoke OK once Caddy's local root was trusted | 60 s cold, 37 s re-run |
+| RC in demo, seeded | `promote.sh 019d8c2 --mode demo --seed` | released; seed of 3 clouds, 4 apps and 3 databases | 88 s (deploy 55, seed 29, backup 3) |
+| Demo -> production, purge | `promote.sh 019d8c2 --mode production --purge-demo` | 3 infrastructures purged, gate 0, MODE=prod everywhere, smoke OK | 64 s (deploy 55, demo-data 5) |
+| Forced failure (missing tag) | `promote.sh 0000000 --mode production` | pull failed; env restored, `019d8c2` redeployed, smoke OK | 44 s |
+| Planned rollback | `promote.sh 1e2758a --mode production` | older release runs on the newer schema; smoke OK | 56 s |
+| Caddyfile change | edit, then `deploy.sh`, then `promote.sh` | `deploy.sh` alone kept the old file; `promote.sh` recreated caddy | edge 6 s |
+
+**Gotchas from the rehearsal:**
+- **Bind-mounted Caddyfile.** After an edit that replaces the file (`sed -i`, rsync, most editors),
+  `deploy.sh` left caddy running. The container's `/etc/caddy/Caddyfile` still had the old content,
+  because a single-file bind mount pins the old inode, and the new header never appeared.
+  `up -d` recreates only on a compose-config change. `promote.sh` compares against the hash caddy
+  was started with and force-recreates it. With bare `deploy.sh`, run
+  `docker compose up -d --force-recreate --no-deps caddy` after any Caddyfile change.
+- **The purge leaves the demo owner and orgs.** `seed-demo.sh --purge` removes the seeded
+  infrastructures, apps and databases, and their mirrors in application_db and payments_db. The
+  user `maya@acme-robotics.example` and the orgs `Acme Robotics` and `maya-acme` stay in
+  `auth_db`. Decide on them before go-live (docs/RELEASE_GO_NO_GO.md).
+- **A first install fails smoke on TLS** until the certificate is trusted. On the real host, ACME
+  needs DNS pointing at it first; on a test host, trust Caddy's local root. Run the same
+  `deploy.sh` again; it is idempotent.
+- **Seed failures are not release failures.** In the rehearsal the seed succeeded but could not
+  write its sign-in link to `/root` as a non-root user. Before this was made report-only, that
+  rolled back a good release.
+- **Shared hosts:** another tenant opening a port mid-run fails smoke's
+  `host-listens-only-expected`, and the rollback's smoke fails with it. Not an issue on the real host.
+- **Doctor on a fresh stack warns about:** no backup timer, disk use, container log sizes (needs
+  root), and a short-lived local certificate. These are expected; see the checklist.
+- **A Django shell prints the MODE=dev boot warning on stdout.** Parse a marker line, never a bare
+  number (the first gate read "2120").
 
 ## 7. Rotating
 
