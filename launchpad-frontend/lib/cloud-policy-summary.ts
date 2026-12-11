@@ -138,7 +138,7 @@ export const AZURE_POLICY = {
     "Cannot assign roles or change access: the role has no Microsoft.Authorization action.",
     "Cannot read Key Vault secrets or storage account data.",
     "Cannot make subscription-level changes.",
-    "Holds one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script."
+    "Through Launchpad's own Azure app (consent), stores no secret for your tenant and only works in a resource group tagged for that infrastructure. Older connections hold one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script."
   ]
 } as const;
 

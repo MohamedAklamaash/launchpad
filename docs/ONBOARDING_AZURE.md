@@ -5,38 +5,75 @@ and the Azure flow runs end to end in Launchpad's demo mode. They have not yet b
 against a real Azure subscription by the Launchpad team. AWS is the verified provider.
 Outside demo deployments Azure cannot be selected.
 
-## What happens
+## Two ways Launchpad can connect
 
-You run one script in Azure Cloud Shell. It connects **one resource group** to Launchpad:
-the role lets Launchpad manage resources inside that group and nowhere else. Real
-provisioning and deploys are not enabled yet; on demo deployments they are simulated.
+| | Launchpad's app (consent) | Client secret (older) |
+|---|---|---|
+| Who Launchpad signs in as | Launchpad's own multi-tenant Microsoft Entra app | An app registration the script creates in your tenant |
+| What Launchpad stores for you | Nothing secret: your tenant, subscription and resource group ids | That app's client secret, sealed with AES-256-GCM |
+| How it signs in | A certificate Launchpad holds, never stored in your tenant | The client secret |
+| What you do | A tenant admin grants consent once, then you run the script | Run the script |
+| Used when | The Launchpad deployment has its app configured (the dashboard then shows a consent step) | Otherwise, and for infrastructures connected before the app was enabled |
 
-The script:
+Both give Launchpad the same custom role on **one resource group** and nothing else. The
+dashboard picks the mode; the command it gives you already carries it.
 
-1. Creates the resource group if it does not exist. By default it is named
-   `launchpad-<last part of your infrastructure id>`; set `LAUNCHPAD_RESOURCE_GROUP` to use an
-   existing group instead.
-2. Registers the Azure resource providers Launchpad needs.
-3. Creates a custom role, `Launchpad Deployer <resource group> <subscription prefix>`, that can
-   only be assigned on that resource group.
-4. Creates an app registration and service principal, `launchpad-<resource group>`.
-5. Assigns the custom role to it on the resource group.
-6. Creates one client secret and sends it straight to Launchpad over HTTPS.
+## What happens (Launchpad's app)
+
+1. **Grant admin consent.** The setup page shows *Open the consent page*. A Global
+   Administrator, Privileged Role Administrator or Cloud Application Administrator of your
+   tenant accepts it. That adds Launchpad's app to your tenant as a service principal. It
+   grants no access to any resource: the app asks for no Microsoft Graph or other API
+   permission. The link is tied to this one infrastructure, works once, and expires after 24
+   hours. The page notices when consent is granted.
+2. **Run the script** in Azure Cloud Shell. It:
+   1. creates the resource group if it does not exist (default
+      `launchpad-<last part of your infrastructure id>`; set `LAUNCHPAD_RESOURCE_GROUP` to
+      use an existing one);
+   2. registers the Azure resource providers Launchpad needs;
+   3. creates the custom role `Launchpad Deployer <resource group> <subscription prefix>`,
+      assignable only on that resource group;
+   4. creates the service principal for Launchpad's app, but only if consent has not
+      already created it;
+   5. assigns the custom role to it on the resource group;
+   6. tags the resource group `launchpad-infra-<infrastructure id>`. Launchpad's app is
+      shared by every customer and its role cannot write tags. Launchpad refuses to act in
+      a resource group without the tag for that infrastructure, so nobody can point their
+      own Launchpad infrastructure at your group;
+   7. reports your tenant, subscription and resource group to Launchpad. No secret is created,
+      printed or sent.
+
+Launchpad checks that the tenant the script reports is the one that granted consent. Once
+real provisioning is enabled, it also checks that its app can read the resource group and
+find the tag, before it accepts the connection and before every Terraform run.
+
+## What happens (client secret)
+
+The script does steps 2.1 to 2.5 above for an app registration it creates,
+`launchpad-<resource group>`, then creates one client secret and sends it straight to
+Launchpad over HTTPS.
+
+Real provisioning and deploys are not enabled yet in either mode; on demo deployments they are
+simulated.
 
 ## Before you start
 
 - An Azure subscription.
 - Owner (or Contributor + User Access Administrator) on the subscription or the resource
-  group, and permission to create app registrations in your Microsoft Entra tenant.
+  group.
+- Launchpad's app: someone who can grant tenant-wide admin consent. Client secret: permission
+  to create app registrations in your Microsoft Entra tenant.
 - The command from the Launchpad dashboard: **New infrastructure → Azure → pick compute →
   region → Copy command**. It is pre-filled with your subscription id, a one-time token and
   the callback address.
 
 ## Run it
 
-1. Open [Azure Cloud Shell](https://shell.azure.com) (Bash).
-2. Paste the command from the dashboard and press Enter.
-3. Return to the dashboard. It moves on by itself once the script reports back.
+1. Launchpad's app only: open the consent link on the setup page, sign in as a tenant admin
+   and accept. You return to the infrastructure's page.
+2. Open [Azure Cloud Shell](https://shell.azure.com) (Bash).
+3. Paste the command from the dashboard and press Enter.
+4. Return to the dashboard. It moves on by itself once the script reports back.
 
 The command looks like this (the dashboard fills in the values):
 
@@ -47,14 +84,17 @@ export LAUNCHPAD_REGION=eastus
 export LAUNCHPAD_COMPUTE_TYPE=container_apps     # or aks
 export LAUNCHPAD_CALLBACK_URL=https://<launchpad>/api/infrastructures/onboarding/callback
 export LAUNCHPAD_ONBOARDING_TOKEN=<one-time token>
+export LAUNCHPAD_AZURE_TRUST_MODE=consent                     # Launchpad's app only
+export LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID=<Launchpad app id>  # Launchpad's app only
 curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned ref>/app_scripts/create_azure_service_principal.sh | bash
 ```
 
 To see every change without making any, add `--dry-run`:
 `... | bash -s -- --dry-run`. No secret is created and Launchpad is not contacted.
 
-The script is safe to run again. A rerun updates the role to the current policy and, on the
-first-connection path, replaces the client secret (the old one is revoked).
+The script is safe to run again. A rerun updates the role to the current policy. In
+client-secret mode, a rerun on the first-connection path also replaces the client secret
+(the old one is revoked).
 
 ## Exactly what is granted
 
@@ -93,10 +133,10 @@ Policy version **2**. Custom role `Launchpad Deployer <resource group> <subscrip
 - Cannot assign roles or change access: the role has no Microsoft.Authorization action.
 - Cannot read Key Vault secrets or storage account data.
 - Cannot make subscription-level changes.
-- Holds one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script.
+- Through Launchpad's own Azure app (consent), stores no secret for your tenant and only works in a resource group tagged for that infrastructure. Older connections hold one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script.
 <!-- END GENERATED -->
 
-## The client secret
+## The client secret (older connections)
 
 - It goes from Azure straight into a private temporary file (readable only by you) that is sent
   to Launchpad and deleted when the script exits. It is never printed and never appears on a
@@ -104,6 +144,24 @@ Policy version **2**. Custom role `Launchpad Deployer <resource group> <subscrip
 - Launchpad stores it sealed with AES-256-GCM and never shows it again.
 - It is valid for one year. Running the script again replaces it.
 - A policy refresh (the dashboard's **Refresh policy** command) does not create a new secret.
+
+### Switching to Launchpad's app
+
+Both modes keep working side by side. To move an existing client-secret infrastructure to
+Launchpad's app, take the **Refresh policy** command from the dashboard and add these two
+lines before the `curl`:
+
+```bash
+export LAUNCHPAD_AZURE_TRUST_MODE=consent
+export LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID=<Launchpad app id>
+```
+
+The script creates Launchpad's service principal in your tenant (you, or a tenant admin, need
+the rights to do that), assigns it the same role, and tags the resource group. Launchpad
+checks the tenant is the one the infrastructure is connected to (and, once real provisioning is
+on, that its app can read the tagged group), then deletes the stored secret. The script then
+prints the `az ad app delete` command for the old app registration. It never deletes it for
+you. From then on, the dashboard's Refresh command is in consent mode.
 
 ## If something goes wrong
 
@@ -117,10 +175,26 @@ point. Everything it already did is safe to keep. Fix the cause and run the same
 | `You need Owner (or Contributor + User Access Administrator)...` | Ask a subscription owner to run it |
 | `Azure is still propagating the new role or principal` | Nothing; the script waits and retries. If it gives up, run the command again in a minute |
 | `Launchpad did not accept the onboarding callback` | Follow the reason printed under it; for an expired token, click **Show setup command** in the dashboard and run the new one |
+| `Grant admin consent for Launchpad's Azure app first` | Open the consent link on the setup page as a tenant admin, accept, run the command again |
+| `This tenant is not the one that granted admin consent` | Run the command signed in to the tenant whose admin consented, or get a fresh link (**Show setup command**) and consent from this tenant |
+| `cannot read resource group ... yet` / `not tagged for this infrastructure` | Wait a minute for the role assignment to apply and run the same command again; make sure you ran the command for this infrastructure |
 
 ## Disconnect
 
 This removes Launchpad's access. The resource group and everything in it stay.
+
+Launchpad's app:
+
+```bash
+az role assignment delete --assignee <Launchpad app id> \
+  --role "Launchpad Deployer <resource group> <subscription prefix>" \
+  --scope /subscriptions/<subscription id>/resourceGroups/<resource group>
+az role definition delete --name "Launchpad Deployer <resource group> <subscription prefix>" \
+  --scope /subscriptions/<subscription id>/resourceGroups/<resource group>
+az ad sp delete --id <Launchpad app id>   # optional: removes the app and its consent from the whole tenant
+```
+
+Client secret:
 
 ```bash
 az ad app delete --id <client id printed at the end of the script>
@@ -159,4 +233,39 @@ asks you to sign in again first. Neither one changes anything in your subscripti
   It does not check live drift for Azure yet, and says so.
 
 Azure is in Preview: Launchpad has never run this Terraform against a real subscription. On a
-demo deployment both downloads say that every value in them is simulated.
+demo deployment both downloads say that every value in them is simulated. For infrastructures
+connected through Launchpad's app, both describe the role assignment instead of an app
+registration and secret.
+
+## Honest limits of Launchpad's app (Preview)
+
+- **One certificate, every tenant.** Launchpad signs in to every customer tenant with the same
+  certificate. If it leaked, it would work in every resource group that gave Launchpad's app a
+  role, until Launchpad rotates it. Your custom role and the resource-group tag limit what it
+  can do in yours. The private key stays in Launchpad's service process. Terraform only gets a
+  sign-in assertion valid for your tenant for at most an hour.
+- **Consent alone proves little.** Microsoft does not sign the consent redirect, so Launchpad
+  treats it only as a hint that you meant this tenant. What authorizes Launchpad is the
+  role assignment plus the infrastructure's tag, both of which only you can write.
+- **Never run against a real tenant yet.** Everything here is tested against a stubbed `az`,
+  Entra token endpoint and ARM. *Checklist for the first real run* below lists what is
+  unconfirmed.
+
+## Checklist for the first real run (Launchpad's app)
+
+Operator setup is in `deploy/ec2/RUNBOOK.md` §4e. Unconfirmed until a real tenant run:
+
+1. Entra accepts the RS256 client assertion with an `x5t` (SHA-1) header for a multi-tenant
+   app. Microsoft now recommends `x5t#S256` with PS256; switch if RS256 is refused.
+2. `organizations/v2.0/adminconsent` with `scope=https://graph.microsoft.com/.default` creates
+   the service principal for an app that declares no API permissions, and returns `tenant`
+   and `admin_consent=True`.
+3. azurerm (provider and the `azurerm` state backend) signs in with `ARM_USE_OIDC` and a
+   certificate client assertion in `ARM_OIDC_TOKEN`. It is documented for federated tokens,
+   and Entra treats both as `client_assertion`. Also check what happens when a Terraform run
+   outlasts the 1-hour assertion.
+4. `az ad sp create --id <app id>` by a non-admin owner after consent was not granted (expected:
+   refused unless user consent to apps is allowed).
+5. Tag propagation: `az tag update` is visible to the ARM read straight away, or within the
+   30-second retry the callback asks for.
+
