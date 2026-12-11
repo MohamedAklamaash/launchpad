@@ -380,6 +380,80 @@ test_callback_url_http_only_for_exact_localhost() {
   done
 }
 
+PLATFORM_APP="abcdabcd-1234-4321-8888-0123456789ab"
+run_azure_consent() {
+  run_azure LAUNCHPAD_AZURE_TRUST_MODE=consent LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID="$PLATFORM_APP" "$@"
+}
+
+test_azure_consent_mode_creates_no_app_and_no_secret() {
+  setup
+  run_azure_consent
+  assert_exit_zero "azure consent: run succeeds"
+  assert_not_contains "$(calls az)" "ad app create" "azure consent: no app registration created"
+  assert_not_contains "$(calls az)" "credential" "azure consent: no secret created or touched"
+  assert_contains "$(calls az)" "ad sp create --id $PLATFORM_APP" "azure consent: service principal for Launchpad's app"
+  assert_eq "$(cat "$STATE_DIR/az/assignment")" "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/launchpad-demo" \
+    "azure consent: role assigned at the resource group"
+  assert_eq "$(payload_field "['identity']['client_id']")" "$PLATFORM_APP" "azure consent: callback names Launchpad's app"
+  assert_eq "$(payload_field "['identity']['trust_mode']")" "consent" "azure consent: callback trust mode"
+  assert_eq "$(payload_field "['identity']['service_principal_id']")" "99999999-8888-7777-6666-555555555555" \
+    "azure consent: callback service principal"
+  assert_eq "$(payload_field ".get('credentials')")" "None" "azure consent: callback carries no credentials"
+  assert_contains "$LAST_LOG" "az role assignment delete --assignee $PLATFORM_APP" "azure consent: undo is the role assignment"
+  assert_not_contains "$LAST_LOG" "az ad app delete" "azure consent: no stray app to point at"
+  teardown
+}
+
+test_azure_consent_mode_adopts_the_consented_principal() {
+  setup
+  run_azure_consent FAKE_AZ_CONSENTED=1
+  assert_exit_zero "azure consent: run after admin consent succeeds"
+  assert_not_contains "$(calls az)" "ad sp create" "azure consent: existing principal reused, not created"
+  run_azure_consent FAKE_AZ_CONSENTED=1
+  assert_eq "$(calls az | grep -c 'role assignment create')" "1" "azure consent: rerun assigns nothing twice"
+  teardown
+}
+
+test_azure_consent_mode_needs_the_platform_app_id() {
+  setup
+  run_azure LAUNCHPAD_AZURE_TRUST_MODE=consent
+  assert_exit_nonzero "azure consent: missing app id fails"
+  assert_contains "$LAST_LOG" "LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID" "azure consent: names the missing variable"
+  assert_eq "$(calls az)" "" "azure consent: nothing ran"
+  run_azure LAUNCHPAD_AZURE_TRUST_MODE=federated
+  assert_exit_nonzero "azure: unknown trust mode fails"
+  teardown
+}
+
+test_azure_consent_dry_run_and_mock() {
+  setup
+  SCRIPT_ARGS=--dry-run run_azure_consent
+  assert_exit_zero "azure consent dry run: succeeds"
+  assert_contains "$LAST_LOG" "would run: az ad sp create --id $PLATFORM_APP" "azure consent dry run: shows the principal"
+  assert_eq "$(cat "$STATE_DIR/curl.log" 2>/dev/null)" "" "azure consent dry run: no callback"
+  SCRIPT_ARGS=--mock run_azure_consent LAUNCHPAD_AZURE_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555
+  assert_exit_zero "azure consent mock: succeeds"
+  assert_eq "$(payload_field "['identity']['client_id']")" "$PLATFORM_APP" "azure consent mock: reports Launchpad's app"
+  teardown
+}
+
+test_azure_consent_refresh_switches_an_existing_connection() {
+  setup
+  run_azure
+  assert_exit_zero "azure: legacy connection set up"
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_API_KEY=lp_key LAUNCHPAD_RESOURCE_GROUP=launchpad-demo LAUNCHPAD_COMPUTE_TYPE=aks \
+    LAUNCHPAD_AZURE_TRUST_MODE=consent LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID="$PLATFORM_APP"
+  assert_exit_zero "azure consent refresh: succeeds"
+  assert_eq "$(payload_field "['trust_mode']")" "consent" "azure consent refresh: asks for the switch"
+  assert_eq "$(payload_field "['tenant_id']")" "22222222-3333-4444-5555-666666666666" "azure consent refresh: reports the tenant"
+  assert_contains "$LAST_LOG" "az ad app delete --id aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" \
+    "azure consent refresh: points at the old app registration"
+  [ "$(grep -c 'ad app delete' "$STATE_DIR/az/calls.log")" = 0 ] && pass "azure consent refresh: deletes nothing itself" \
+    || fail "azure consent refresh: deleted an app"
+  teardown
+}
+
 test_gcp_fresh_run_grants_exactly_the_policy
 test_gcp_rerun_is_idempotent
 test_gcp_rerun_removes_stale_roles
@@ -400,6 +474,11 @@ test_truncated_download_runs_nothing
 test_azure_refuses_an_app_it_does_not_own
 test_refresh_api_key_never_on_the_curl_command_line
 test_callback_url_http_only_for_exact_localhost
+test_azure_consent_mode_creates_no_app_and_no_secret
+test_azure_consent_mode_adopts_the_consented_principal
+test_azure_consent_mode_needs_the_platform_app_id
+test_azure_consent_dry_run_and_mock
+test_azure_consent_refresh_switches_an_existing_connection
 
 if [ "$FAILURES" -ne 0 ]; then
   echo ""

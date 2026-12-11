@@ -172,6 +172,14 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
             return Response({'error': f'account_id does not match this infrastructure\'s {adapter.label} account'},
                             status=status.HTTP_400_BAD_REQUEST)
 
+    if infra is not None:
+        from api.cloud_providers.adapters.base import OnboardingRejected
+
+        try:
+            adapter.apply_policy_refresh(infra, request.data)
+        except OnboardingRejected as e:
+            return Response(e.body, status=e.status_code)
+
     reported_version = adapter.parse_reported_policy_version(request.data.get('policy_version'))
     event = _record_event(request, key, infra)
     if infra is not None and reported_version is not None:

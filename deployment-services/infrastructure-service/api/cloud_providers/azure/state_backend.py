@@ -96,3 +96,18 @@ def ensure_state_backend(*, credentials, resource_group, region, account, sessio
     _put(session, f"{url}/blobServices/default/containers/{STATE_CONTAINER}", token, {
         "properties": {"publicAccess": "None"},
     })
+
+
+RESOURCE_GROUP_API_VERSION = "2021-04-01"
+
+
+def verify_resource_group_access(credentials, resource_group, *, session=requests):
+    """Proves the role assignment exists: sign in, then read the resource group through ARM."""
+    token = arm_token(credentials, session=session)
+    response = session.get(
+        f"{ARM}/subscriptions/{credentials['ARM_SUBSCRIPTION_ID']}/resourcegroups/{resource_group}",
+        params={"api-version": RESOURCE_GROUP_API_VERSION},
+        headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS,
+    )
+    if response.status_code != 200:
+        raise StateBackendError(msg.resource_group_unreadable(resource_group, response.status_code))

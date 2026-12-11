@@ -148,6 +148,14 @@ async def infrastructure_onboarding_callback(body: OnboardingCallbackBody, reque
     )
 
 
+@router.get("/consent/callback", summary="Admin-consent redirect from the cloud provider (Azure)",
+            status_code=302)
+async def infrastructure_consent_callback(request: Request):
+    return await proxy_request(
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/consent/callback/", request
+    )
+
+
 @router.post("/script-api-key", summary="Issue (or rotate) the per-user script API key",
              response_model=ScriptApiKeyResponse, status_code=201)
 async def script_api_key_issue(request: Request):

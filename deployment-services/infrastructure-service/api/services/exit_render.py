@@ -26,9 +26,10 @@ NO_DRIFT = (
 )
 
 
-def exit_data(adapter) -> dict:
+def exit_data(adapter, infra=None) -> dict:
     module = adapter.policy_module()
-    return json.loads((Path(module.__file__).resolve().parent / "exit.json").read_text())
+    name = adapter.exit_template(infra) if infra is not None else "exit.json"
+    return json.loads((Path(module.__file__).resolve().parent / name).read_text())
 
 
 def fill(template: str, context: dict) -> str:
@@ -166,7 +167,7 @@ def _revocation(adapter, infra, data, context) -> str:
 
 
 def exit_files(adapter, infra, environment, inventory) -> dict:
-    data, context = exit_data(adapter), _context(adapter, infra)
+    data, context = exit_data(adapter, infra), _context(adapter, infra)
     terraform_files, terraform_notes = _terraform(adapter, infra)
     app_files = _app_files(inventory)
     return {
@@ -189,7 +190,7 @@ def _modules(adapter, compute_type) -> dict:
 
 
 def evidence_files(adapter, infra) -> dict:
-    data, context = exit_data(adapter), _context(adapter, infra)
+    data, context = exit_data(adapter, infra), _context(adapter, infra)
     policy = adapter.policy_module()
     data_doc = policy.load()
     compute_type = infra.compute_type

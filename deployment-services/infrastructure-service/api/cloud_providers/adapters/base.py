@@ -114,6 +114,30 @@ class CloudProviderAdapter:
     def complete_onboarding(self, data, infra) -> dict:
         raise NotImplementedError
 
+    def default_trust_mode(self):
+        """The trust mode new infrastructures are offered, for providers with more than one."""
+
+    def onboarding_extras(self, infra) -> dict:
+        """Extra one-time values for the create / reissue-token response (e.g. a consent link)."""
+        return {}
+
+    def consent_status(self, infra):
+        return None
+
+    def complete_consent(self, infra, nonce, params) -> str:
+        from api.services.provider_consent import INVALID
+
+        return INVALID
+
+    def consent_return_url(self, infra, outcome):
+        return None
+
+    def check_binding(self, infra, public) -> None:
+        """Checks beyond the payload itself, run before the onboarding token is burned."""
+
+    def apply_policy_refresh(self, infra, data) -> None:
+        """Provider-specific effects of a policy-refresh callback; raises OnboardingRejected."""
+
     def database_refusal(self, infra, engine):
         if engine not in [e for e, _ in self.catalog.databases]:
             return f"{self.label} does not offer the {engine} engine."
@@ -193,6 +217,10 @@ class CloudProviderAdapter:
     def exit_context(self, infra) -> dict:
         """Placeholder values for this provider's exit.json (exit export and evidence pack text)."""
         return {}
+
+    def exit_template(self, infra) -> str:
+        """Which exit data file (next to policy.json) describes this infrastructure's access."""
+        return "exit.json"
 
     def exit_export_files(self, infra, environment, inventory) -> dict:
         from api.services import exit_render
@@ -354,6 +382,7 @@ class IdentityCallbackAdapter(SimulatedCloudAdapter):
             )
         except IdentityError as e:
             raise OnboardingRejected(400, {"error": str(e)}) from None
+        self.check_binding(infra, public)
 
         sealed = seal_provider_credential(secret) if secret else None
         if not claim_provider_onboarding(infra, public, sealed):

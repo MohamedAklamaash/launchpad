@@ -30,6 +30,7 @@ NOT_TENANT_SCOPED = {
     "script-api-key-issue": "scoped to the caller; issues the caller's own key",
     "infrastructure-policy-refresh-callback": "authenticated by the script API key (test_policy_refresh_callback.py)",
     "infrastructure-onboarding-callback": "authenticated by the onboarding token (test_onboarding_callback.py)",
+    "infrastructure-consent-callback": "authenticated by the single-use consent state (test_azure_consent.py)",
     "custom-domain-disable-for-application": "internal S2S, X-INTERNAL-TOKEN only",
     "infrastructure-exit-status": "internal S2S, X-INTERNAL-TOKEN only",
     "infrastructure-cluster-access": "internal S2S, X-INTERNAL-TOKEN only (application-service K8s targets)",

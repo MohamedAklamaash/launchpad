@@ -102,6 +102,8 @@ DJANGO = {
             "authz", infra("test_cfn_verify_and_refresh_are_owner_only")),
         "api/v1/infrastructures/onboarding/callback/": r(
             "token", f"{INFRA_TESTS}/test_onboarding_callback.py::test_unknown_infra_and_account_mismatch_return_the_same_error"),
+        "api/v1/infrastructures/consent/callback/": r(
+            "token", f"{INFRA_TESTS}/test_azure_consent.py::test_consent_state_is_single_use_and_bound_to_its_infrastructure"),
         "api/v1/infrastructures/<str:infra_id>/users/<str:user_id>/": r(
             "authz", infra("test_remove_invited_user_matrix")),
         "api/v1/healthz/": r("ops", why="health probe"),

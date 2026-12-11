@@ -16,6 +16,7 @@ from api.views.evidence_pack import evidence_pack
 from api.views.exit_export import exit_export, infrastructure_complete_exit
 from api.views.health import health, liveness, readiness
 from api.views.infrastructure import (
+    infrastructure_consent_callback,
     infrastructure_detail,
     infrastructure_list_create,
     infrastructure_onboarding_callback,
@@ -64,6 +65,7 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/cfn-verify/', infrastructure_cfn_verify, name='infrastructure-cfn-verify'),
     path('infrastructures/<str:infra_id>/cfn-refresh/', infrastructure_cfn_refresh, name='infrastructure-cfn-refresh'),
     path('infrastructures/onboarding/callback/', infrastructure_onboarding_callback, name='infrastructure-onboarding-callback'),
+    path('infrastructures/consent/callback/', infrastructure_consent_callback, name='infrastructure-consent-callback'),
     path('infrastructures/<str:infra_id>/users/<str:user_id>/', infrastructure_remove_user, name='infrastructure-remove-user'),
     path('healthz/', health, name='health'),
     path('metrics/', ops_metrics_view, name='ops-metrics'),

@@ -219,6 +219,7 @@ INTERNAL_AUTH_EXEMPT_PATHS = [
     "/api/v1/schema/",
     "/api/v1/infrastructures/onboarding/callback/",
     "/api/v1/infrastructures/policy-refresh/callback/",
+    "/api/v1/infrastructures/consent/callback/",
 ]
 INTERNAL_AUTH_HEADER_NAME = "X-INTERNAL-TOKEN"
 INTERNAL_AUTH_TOKEN = app_config.internal_api_token
@@ -257,6 +258,13 @@ if EKS_ENABLED and not is_dev_mode(app_config.mode):
 if REAL_PROVISIONING_PROVIDERS and not is_dev_mode(app_config.mode):
     load_credential_keys(os.environ.get("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", ""), is_dev=False)
 allow_private_k8s_endpoints()
+
+# Where Entra sends the admin after consent: this service's public consent callback, registered as
+# a redirect URI on Launchpad's Azure app. Its origin is also the dashboard origin.
+AZURE_CONSENT_REDIRECT_URI = os.environ.get("AZURE_CONSENT_REDIRECT_URI", "").strip()
+# Which trust new Azure infrastructures get when the platform app is configured: consent (default)
+# or client_secret (the per-customer app, kept for rollback). Without the app it is always client_secret.
+AZURE_DEFAULT_TRUST_MODE = os.environ.get("AZURE_DEFAULT_TRUST_MODE", "consent").strip().lower()
 
 # Launchpad's multi-tenant Azure app (consent onboarding, Preview). Optional: unset keeps the
 # per-customer client secret. When set outside MODE=dev, a bad id or unreadable certificate is a
