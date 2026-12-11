@@ -71,7 +71,7 @@ def _compute_type_modules(compute_type: str) -> set[str]:
     if layout is not None:
         return _layout_modules(layout, compute_type)
     generator = TerraformWorker._generate_config_eks if compute_type == ComputeType.EKS else TerraformWorker._generate_config_ecs
-    return _modules_in(generator)
+    return _modules_in(generator) | _modules_in(TerraformWorker._build_module_block)
 
 
 def _managed_database_modules() -> set[str]:

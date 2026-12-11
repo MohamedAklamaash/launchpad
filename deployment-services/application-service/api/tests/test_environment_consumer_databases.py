@@ -108,3 +108,34 @@ def test_v2_payload_without_databases_key_leaves_existing_rows_untouched(make_in
         consumer._reconcile_databases(env, payload["databases"])
 
     assert Database.objects.filter(environment=env).count() == 1
+
+
+@pytest.mark.django_db
+def test_build_outputs_land_on_the_mirror_and_clear_when_absent(make_infra_env):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from api.messaging.consumers.environment import EnvironmentEventConsumer
+
+    infra, env = make_infra_env()
+    consumer = EnvironmentEventConsumer.__new__(EnvironmentEventConsumer)
+    consumer._retry_counts = {}
+
+    def deliver(payload):
+        ch = MagicMock()
+        body = json.dumps({"type": "environment.updated", "payload": payload}).encode()
+        consumer.callback(ch, SimpleNamespace(delivery_tag=1), SimpleNamespace(correlation_id="c"), body)
+        ch.basic_ack.assert_called_once_with(delivery_tag=1)
+
+    base = {"id": str(env.id), "infrastructure_id": str(infra.id), "status": "ACTIVE"}
+    deliver({**base, "build_project": "infra-x-build", "build_source_bucket": "infra-x-build-src-123456789012",
+             "build_log_group": "/launchpad/build/infra-x"})
+    env.refresh_from_db()
+    assert (env.build_project, env.build_source_bucket, env.build_log_group) == (
+        "infra-x-build", "infra-x-build-src-123456789012", "/launchpad/build/infra-x",
+    )
+
+    deliver(base)
+    env.refresh_from_db()
+    assert env.build_project is None and env.build_source_bucket is None and env.build_log_group is None

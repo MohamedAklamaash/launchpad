@@ -24,11 +24,19 @@ ENVIRONMENT_OUTPUTS = {
     "ecr_repository_url": "module.registry.registry_url",
 }
 
+# The in-account image builder's outputs, the same keys for every provider (an AWS CodeBuild
+# project, a Cloud Build or ACR Tasks equivalent later). Empty until the provider's root
+# renders its build module; application-service falls back or refuses while they are.
+BUILD_OUTPUT_KEYS = ("build_project", "build_source_bucket", "build_log_group")
+
 OUTPUT_LOG_NAMES = {
     "vpc_id": "network",
     "cluster_arn": "cluster",
     "alb_dns": "endpoint",
     "ecr_repository_url": "registry",
+    "build_project": "build.project",
+    "build_source_bucket": "build.source",
+    "build_log_group": "build.logs",
 }
 
 DATABASE_OUTPUT_LOG_NAMES = {"_endpoint": "endpoint", "_port": "port", "_secret_arn": "secret"}

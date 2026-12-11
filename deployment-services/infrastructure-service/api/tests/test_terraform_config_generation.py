@@ -350,3 +350,49 @@ def test_certificate_arn_requires_a_valid_account_id():
     for bad_account in (None, "", "not-12-digits"):
         with pytest.raises(ValueError, match="certificate_arn|account_id"):
             TerraformWorker._generate_config_ecs(tls_vars, *ARGS, bad_account)
+
+
+ENV_NAME = naming.environment_name(INFRA_ID)
+
+GOLDEN_BUILD_BLOCK = f'''
+module "build" {{
+  source             = "./modules/build"
+  environment        = "{ENV_NAME}"
+  account_id         = "{ACCOUNT_ID}"
+  ecr_repository_arn = module.ecr.repository_arn
+}}
+
+output "build_project" {{ value = module.build.project_name }}
+output "build_source_bucket" {{ value = module.build.source_bucket }}
+output "build_log_group" {{ value = module.build.log_group_name }}
+'''
+
+
+@pytest.mark.django_db
+def test_in_account_build_appends_exactly_the_build_module_to_the_ecs_golden():
+    config = TerraformWorker._generate_config(
+        {**VARS, "in_account_build": True}, *ARGS, ComputeType.ECS_FARGATE, ACCOUNT_ID,
+    )
+    assert config == GOLDEN_ECS + GOLDEN_BUILD_BLOCK
+
+
+def test_in_account_build_appends_exactly_the_build_module_to_the_eks_root(eks_cidrs):
+    without = TerraformWorker._generate_config(VARS, *ARGS, ComputeType.EKS, ACCOUNT_ID)
+    config = TerraformWorker._generate_config(
+        {**VARS, "in_account_build": True}, *ARGS, ComputeType.EKS, ACCOUNT_ID,
+    )
+    assert "module \"build\"" not in without
+    assert config == without + GOLDEN_BUILD_BLOCK
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("account_id", [None, "default", "12345", "123456789012\"\n}"])
+def test_in_account_build_refuses_a_non_account_id(account_id):
+    with pytest.raises(ValueError, match="12-digit"):
+        TerraformWorker._generate_config_ecs({**VARS, "in_account_build": True}, *ARGS, account_id)
+
+
+def test_build_module_names_fit_aws_limits():
+    bucket = f"{ENV_NAME}-build-src-{ACCOUNT_ID}"
+    assert len(bucket) <= 63 and bucket == bucket.lower()
+    assert len(f"{ENV_NAME}-build-role") <= 64

@@ -108,6 +108,25 @@ output "{mod}_secret_arn" {{ value = module.{mod}.secret_arn }}
         return "[" + ", ".join(refs) + "]"
 
     @staticmethod
+    def _build_module_block(vars: dict, env_name: str, account_id: str | None) -> str:
+        if not vars.get("in_account_build"):
+            return ""
+        if not account_id or not re.fullmatch(r"\d{12}", str(account_id)):
+            raise ValueError(f"in-account builds need a 12-digit account_id, got {account_id!r}")
+        return f"""
+module "build" {{
+  source             = "./modules/build"
+  environment        = "{env_name}"
+  account_id         = "{account_id}"
+  ecr_repository_arn = module.ecr.repository_arn
+}}
+
+output "build_project" {{ value = module.build.project_name }}
+output "build_source_bucket" {{ value = module.build.source_bucket }}
+output "build_log_group" {{ value = module.build.log_group_name }}
+"""
+
+    @staticmethod
     def _generate_config(vars: dict, infra_id: str, bucket: str, table: str, region: str,
                          compute_type: str, account_id: str) -> str:
         if compute_type == ComputeType.EKS:
@@ -141,6 +160,7 @@ output "{mod}_secret_arn" {{ value = module.{mod}.secret_arn }}
             TerraformConfigMixin._validate_certificate_arn(certificate_arn, region, account_id)
             alb_extra_vars = f'\n  enable_https           = true\n  certificate_arn        = "{certificate_arn}"'
             https_output = '\noutput "https_listener_arn" { value = module.alb.https_listener_arn }'
+        build_block = TerraformConfigMixin._build_module_block(vars, env_name, account_id)
 
         return f"""
 terraform {{
@@ -221,7 +241,7 @@ output "target_group_arn" {{ value = module.alb.target_group_arn }}
 output "ecr_repository_url" {{ value = module.ecr.repository_url }}
 output "ecs_task_execution_role_arn" {{ value = module.iam.ecs_task_execution_role_arn }}
 output "alb_security_group_id" {{ value = module.vpc.alb_security_group_id }}{https_output}
-{db_blocks}"""
+{db_blocks}{build_block}"""
 
     @staticmethod
     def _generate_config_eks(vars: dict, infra_id: str, bucket: str, table: str, region: str,
@@ -240,6 +260,7 @@ output "alb_security_group_id" {{ value = module.vpc.alb_security_group_id }}{ht
         validate_eks_public_access_cidrs(settings.EKS_PUBLIC_ACCESS_CIDRS)
         public_access_cidrs = list(settings.EKS_PUBLIC_ACCESS_CIDRS)
         provisioner_role_arn = f"arn:aws:iam::{account_id}:role/LaunchpadDeploymentRole"
+        build_block = TerraformConfigMixin._build_module_block(vars, env_name, account_id)
 
         return f"""
 terraform {{
@@ -306,4 +327,4 @@ output "cluster_arn" {{ value = module.eks.cluster_arn }}
 output "cluster_name" {{ value = module.eks.cluster_name }}
 output "cluster_endpoint" {{ value = module.eks.cluster_endpoint }}
 output "ecr_repository_url" {{ value = module.ecr.repository_url }}
-"""
+{build_block}"""
