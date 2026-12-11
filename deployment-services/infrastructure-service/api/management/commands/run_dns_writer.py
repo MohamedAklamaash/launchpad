@@ -43,6 +43,14 @@ class Command(BaseCommand):
                 "'dns_writer' (see api/common/envs/application.py)."
             )
 
+        from api.services.platform_dns.legacy import platform_dns_enabled
+        if not platform_dns_enabled():
+            raise CommandError(
+                "run_dns_writer refuses to start: the platform DNS zone is a legacy path and "
+                "LEGACY_PLATFORM_DNS_ENABLED is not true. App URLs, DNS and TLS live in the "
+                "customer's account; only set it on a host still serving platform hostnames."
+            )
+
         enforce_dev_mode_safety(app_config.mode, "infrastructure-service dns_writer", logger)
         dev_mode = is_dev_mode(app_config.mode)
 

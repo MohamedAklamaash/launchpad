@@ -47,7 +47,8 @@ class CustomDomainErrorSerializer(serializers.Serializer):
 
 
 def _edge_target(infra) -> str | None:
-    if not infra.dns_label:
+    from api.services.platform_dns.legacy import platform_dns_enabled
+    if not infra.dns_label or not platform_dns_enabled():
         return None
     from api.services.platform_dns import naming
     try:

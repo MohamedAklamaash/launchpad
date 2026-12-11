@@ -3,7 +3,9 @@
 Everything here is **APPROVAL**-gated: it creates billable or privileged AWS resources.
 Nothing in this repo runs it for you. `PLATFORM` below is the platform account (the one
 that already holds `infra/platform-builder`'s previous state: `403260035234`, region
-`us-east-1`, unless you choose a new account). The DNS account keeps only `infra/platform-dns`.
+`us-east-1`, unless you choose a new account). The DNS account keeps only `infra/platform-dns`,
+which is **legacy and optional**: app URLs, DNS and TLS live in the customer's account, so skip
+every DNS-writer step below unless the host turns on the legacy zone (RUNBOOK §4f).
 
 Recommended choices, taken as defaults:
 

@@ -23,7 +23,7 @@ if [ "${LAUNCHPAD_TEST_HOST:-0}" != 1 ]; then
     exit 2
 fi
 [ -f "$root/.env" ] && [ -d "$env_dir" ] || { echo "no .env and env/ under $root" >&2; exit 2; }
-for f in application.env infrastructure.env dns-writer.env; do
+for f in application.env infrastructure.env; do
     [ -f "$env_dir/$f" ] || { echo "$env_dir/$f missing" >&2; exit 2; }
 done
 

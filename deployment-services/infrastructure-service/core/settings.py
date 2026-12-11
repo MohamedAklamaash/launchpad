@@ -120,17 +120,23 @@ COST_ESTIMATE_VCPU_HOUR_USD = float(os.environ.get('COST_ESTIMATE_VCPU_HOUR_USD'
 COST_ESTIMATE_GB_HOUR_USD = float(os.environ.get('COST_ESTIMATE_GB_HOUR_USD', '0.004446'))
 COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD = float(os.environ.get('COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD', '0.10'))
 
+# Legacy: the platform-owned Route53 zone (infra/platform-dns, the dns-writer process) that
+# named every app <slug>.<dns_label>.<PLATFORM_BASE_DOMAIN>. Off by default: app URLs, DNS and
+# TLS live in the customer's own cloud account. Only hosts still serving those hostnames set it.
+LEGACY_PLATFORM_DNS_ENABLED = os.environ.get('LEGACY_PLATFORM_DNS_ENABLED', 'False').lower() == 'true'
+
 _platform_base_domain = os.environ.get('PLATFORM_BASE_DOMAIN')
 if _platform_base_domain:
     PLATFORM_BASE_DOMAIN = _platform_base_domain
 elif is_dev_mode(app_config.mode):
     PLATFORM_BASE_DOMAIN = "launchpad.test"
-else:
+elif LEGACY_PLATFORM_DNS_ENABLED:
     raise ValueError(
-        "PLATFORM_BASE_DOMAIN must be set outside MODE=dev — it is the platform's DNS zone "
-        "apex and the reserved-suffix boundary for customer custom domains, and has no "
-        "safe default."
+        "PLATFORM_BASE_DOMAIN must be set when LEGACY_PLATFORM_DNS_ENABLED=true outside "
+        "MODE=dev: it is the platform zone apex and has no safe default."
     )
+else:
+    PLATFORM_BASE_DOMAIN = None
 
 RESERVED_DOMAIN_SUFFIX = PLATFORM_BASE_DOMAIN
 

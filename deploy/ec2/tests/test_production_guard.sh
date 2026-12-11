@@ -82,4 +82,28 @@ fi
 [ "$(sha256sum "$work/host/env/application.env" "$work/host/.env")" = "$before" ] \
     && ok "a failed flip restores the previous env" || no "a failed flip left the env changed"
 
+# The platform DNS zone is legacy: a production host needs no dns-writer.env and no
+# PLATFORM_DNS_* / PLATFORM_BASE_DOMAIN unless it turns LEGACY_PLATFORM_DNS_ENABLED on.
+fresh
+BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 || { no "flip failed"; cat "$work/flip"; }
+rm -f "$work/host/env/dns-writer.env"
+sed -i '/^PLATFORM_BASE_DOMAIN=/d' "$work/host/env/application.env" "$work/host/env/infrastructure.env"
+check && ok "production passes with no dns-writer.env and no PLATFORM_BASE_DOMAIN" || { no "legacy DNS still required"; cat "$work/out"; }
+setkey env/infrastructure.env LEGACY_PLATFORM_DNS_ENABLED true
+check && no "legacy DNS on passed without dns-writer.env" || ok "legacy DNS on requires dns-writer.env"
+fresh
+BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 || { no "flip failed"; cat "$work/flip"; }
+for f in application.env infrastructure.env dns-writer.env; do
+    setkey "env/$f" LEGACY_PLATFORM_DNS_ENABLED true
+    setkey "env/$f" PLATFORM_BASE_DOMAIN apps.example.com
+done
+sed -i '/^ALLOW_NO_PLATFORM_AWS=/d' "$work/host/env/dns-writer.env"
+check && no "legacy DNS with placeholder PLATFORM_DNS_* passed" || ok "legacy DNS refuses placeholder PLATFORM_DNS_*"
+grep -q "dns-writer.env has placeholder platform AWS values: PLATFORM_DNS_ZONE_ID" "$work/out" \
+    && ok "refusal names PLATFORM_DNS_ZONE_ID" || { no "refusal does not name the DNS keys"; cat "$work/out"; }
+setkey env/dns-writer.env ALLOW_NO_PLATFORM_AWS 1
+check && ok "legacy DNS with ALLOW_NO_PLATFORM_AWS=1 passes" || { no "legacy DNS opt-out refused"; cat "$work/out"; }
+setkey env/infrastructure.env PLATFORM_BASE_DOMAIN other.example.com
+check && no "differing PLATFORM_BASE_DOMAIN passed" || ok "legacy DNS needs one PLATFORM_BASE_DOMAIN"
+
 [ "$fails" = 0 ] && echo "All assertions passed." || { echo "$fails assertion(s) failed"; exit 1; }

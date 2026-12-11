@@ -4,6 +4,7 @@ import time
 from api.models.infrastructure import Infrastructure
 from api.models.platform_dns_record import PlatformDnsRecord
 
+from .legacy import platform_dns_enabled
 from .producer import request_dns_reconcile
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,8 @@ def request_and_await_dns_teardown(
     poll_interval_seconds: int = DEFAULT_TEARDOWN_POLL_INTERVAL_SECONDS,
 ) -> None:
     infra_id = str(infrastructure_id)
+    if not platform_dns_enabled():
+        return
 
     infra = Infrastructure.objects.filter(id=infra_id).first()
     if infra is not None:
@@ -44,7 +47,15 @@ def request_and_await_dns_teardown(
 
 def has_live_dns_state(infrastructure_id) -> bool:
     infra_id = str(infrastructure_id)
-    return PlatformDnsRecord.objects.filter(infrastructure_id=infra_id).exists()
+    live = PlatformDnsRecord.objects.filter(infrastructure_id=infra_id).exists()
+    if live and not platform_dns_enabled():
+        logger.warning(
+            "infra %s still has platform DNS ledger rows but platform DNS is off "
+            "(LEGACY_PLATFORM_DNS_ENABLED); ignoring them (sweep_platform_dns removes zone orphans)",
+            infra_id,
+        )
+        return False
+    return live
 
 
 _DELETE_CERT_RETRY_ATTEMPTS = 6

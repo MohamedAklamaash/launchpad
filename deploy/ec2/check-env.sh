@@ -12,6 +12,11 @@ bad() { echo "FAIL: $*" >&2; fail=1; }
 
 val() { grep -E "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2-; }
 
+# The platform DNS zone is legacy: dns-writer.env and PLATFORM_DNS_* / PLATFORM_BASE_DOMAIN are
+# checked only when infrastructure.env turns it on (LEGACY_PLATFORM_DNS_ENABLED=true).
+legacy_dns=0
+[[ "$(val "$dir/infrastructure.env" LEGACY_PLATFORM_DNS_ENABLED | tr '[:upper:]' '[:lower:]')" = true ]] && legacy_dns=1
+
 # Edge mode decides whether cloudflared.env is required (see lib.sh).
 edge="${EDGE_MODE:-$(grep -E '^EDGE_MODE=' "$dir/../.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)}"
 edge="${edge:-direct}"
@@ -19,6 +24,7 @@ edge="${edge:-direct}"
 for tpl in "$here"/env/*.env.example; do
     name="$(basename "$tpl" .example)"
     [ "$name" = cloudflared.env ] && [ "$edge" != tunnel ] && continue
+    [ "$name" = dns-writer.env ] && [ "$legacy_dns" != 1 ] && continue
     real="$dir/$name"
     [ -f "$real" ] || { bad "$name missing"; continue; }
     while IFS= read -r line; do
@@ -41,7 +47,12 @@ same() {
 }
 same JWT_SECRET auth.env user.env notification.env application.env infrastructure.env payment.env
 same INTERNAL_API_TOKEN gateway.env auth.env user.env notification.env application.env infrastructure.env payment.env
-same PLATFORM_BASE_DOMAIN application.env infrastructure.env dns-writer.env
+if [ "$legacy_dns" = 1 ]; then
+    same LEGACY_PLATFORM_DNS_ENABLED application.env infrastructure.env dns-writer.env
+    same PLATFORM_BASE_DOMAIN application.env infrastructure.env dns-writer.env
+    [ -n "$(val "$dir/infrastructure.env" PLATFORM_BASE_DOMAIN)" ] \
+        || bad "LEGACY_PLATFORM_DNS_ENABLED=true needs PLATFORM_BASE_DOMAIN in application.env, infrastructure.env and dns-writer.env"
+fi
 same EXIT_EXPORT_REAUTH_MAX_AGE_SECONDS auth.env infrastructure.env
 same GITHUB_TOKEN_ENCRYPTION_KEYS auth.env application.env
 same METRICS_TOKEN application.env infrastructure.env
@@ -112,25 +123,25 @@ pwmatch auth.env AUTH_DB_URL AUTH_DB_PASSWORD
 pwmatch application.env APPLICATION_DB_URL APPLICATION_DB_PASSWORD
 pwmatch infrastructure.env INFRASTRUCTURE_DB_URL INFRASTRUCTURE_DB_PASSWORD
 pwmatch payment.env PAYMENTS_DB_URL PAYMENTS_DB_PASSWORD
-pwmatch dns-writer.env INFRASTRUCTURE_DB_URL DNS_WRITER_DB_PASSWORD
+[ "$legacy_dns" = 1 ] && pwmatch dns-writer.env INFRASTRUCTURE_DB_URL DNS_WRITER_DB_PASSWORD
 pwmatch user.env USER_DB_URL MYSQL_PASSWORD
 pwmatch notification.env MONGODB_URL NOTIFICATIONS_MONGO_PASSWORD
 pwmatch gateway.env REDIS_URL GATEWAY_REDIS_PASSWORD
-pwmatch dns-writer.env REDIS_PASSWORD DNS_WRITER_REDIS_PASSWORD
+[ "$legacy_dns" = 1 ] && pwmatch dns-writer.env REDIS_PASSWORD DNS_WRITER_REDIS_PASSWORD
 pwmatch auth.env RABBITMQ_URL RABBITMQ_AUTH_PASSWORD
 pwmatch user.env RABBITMQ_URL RABBITMQ_USER_PASSWORD
 pwmatch notification.env RABBITMQ_URL RABBITMQ_NOTIFICATION_PASSWORD
 pwmatch application.env RABBITMQ_URL RABBITMQ_APPLICATION_PASSWORD
 pwmatch infrastructure.env RABBITMQ_URL RABBITMQ_INFRASTRUCTURE_PASSWORD
 pwmatch payment.env RABBITMQ_URL RABBITMQ_PAYMENT_PASSWORD
-pwmatch dns-writer.env RABBITMQ_URL RABBITMQ_DNS_WRITER_PASSWORD
+[ "$legacy_dns" = 1 ] && pwmatch dns-writer.env RABBITMQ_URL RABBITMQ_DNS_WRITER_PASSWORD
 for f in auth notification application infrastructure payment; do
     a="$(val "$dir/$f.env" REDIS_PASSWORD)"; b="$(val "$dir/data.env" REDIS_PASSWORD)"
     [ -z "$a" ] || [ "$a" = "$b" ] || bad "$f.env REDIS_PASSWORD != data.env REDIS_PASSWORD"
 done
 
 # Isolation rules.
-[ "$(val "$dir/dns-writer.env" REDIS_USERNAME)" = "launchpad_dns_writer" ] \
+[ "$legacy_dns" != 1 ] || [ "$(val "$dir/dns-writer.env" REDIS_USERNAME)" = "launchpad_dns_writer" ] \
     || bad "dns-writer.env REDIS_USERNAME must be launchpad_dns_writer (its limited Redis ACL user)"
 for f in gateway auth user notification application infrastructure payment; do
     grep -qE '^PLATFORM_DNS_' "$dir/$f.env" 2>/dev/null && bad "$f.env must not contain PLATFORM_DNS_*"
@@ -193,7 +204,9 @@ if [ "$deploy_env" != production ]; then
     [ "${ma,,}" = "${mi,,}" ] \
         || bad "application.env MODE ($ma) and infrastructure.env MODE ($mi) must match in demo (set-demo-mode.sh sets both to dev)"
 else
-    for f in application.env infrastructure.env dns-writer.env; do
+    guarded="application.env infrastructure.env"
+    [ "$legacy_dns" = 1 ] && guarded="$guarded dns-writer.env"
+    for f in $guarded; do
         m="$(val "$dir/$f" MODE)"
         [ "${m,,}" = prod ] || bad "$f MODE must be prod on the production stack (got '${m}'); MODE=dev mocks AWS"
         [ -z "$(val "$dir/$f" AWS_ENDPOINT_URL)" ] || bad "$f must not set AWS_ENDPOINT_URL (an AWS emulator) in production"

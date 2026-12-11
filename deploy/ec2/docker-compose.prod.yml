@@ -274,13 +274,18 @@ services:
     restart: "no"
     networks: [internal]
 
-  # Platform DNS writer: its own env file only, never the shared infrastructure.env. It
-  # must not hold JWT_SECRET, INTERNAL_API_TOKEN or any AWS_* variable, and no other
-  # process may hold PLATFORM_DNS_*. Destroys on real AWS wait on this process.
+  # LEGACY platform DNS writer (the platform-owned Route53 zone). Off by default: app URLs,
+  # DNS and TLS live in the customer's account. Runs only with `--profile legacy-dns` and
+  # LEGACY_PLATFORM_DNS_ENABLED=true (RUNBOOK §4f). Its own env file only, never the shared
+  # infrastructure.env: it must not hold JWT_SECRET, INTERNAL_API_TOKEN or any AWS_*
+  # variable, and no other process may hold PLATFORM_DNS_*.
   dns-writer:
     <<: *restart
+    profiles: ["legacy-dns"]
     image: ${DOCKER_USERNAME}/launchpad-infrastructure-worker:${TAG}
-    env_file: ./env/dns-writer.env
+    env_file:
+      - path: ./env/dns-writer.env
+        required: false
     environment: *deploy-env
     command: ["python", "manage.py", "run_dns_writer"]
     networks: [internal]
