@@ -182,7 +182,13 @@ class CloudProviderAdapter:
         return execute(self, infra, environment, operation, params)
 
     def uses_platform_edge_for(self, compute_type) -> bool:
-        return self.uses_platform_edge and self.layout_for(compute_type) is None
+        from api.services.platform_dns.legacy import platform_dns_enabled
+
+        return (
+            self.uses_platform_edge
+            and platform_dns_enabled()
+            and self.layout_for(compute_type) is None
+        )
 
     def provisioning_credentials(self, infra) -> dict:
         from api.services import provisioning_messages as msg

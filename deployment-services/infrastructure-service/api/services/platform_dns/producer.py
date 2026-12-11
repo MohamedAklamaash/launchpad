@@ -52,7 +52,12 @@ def clear_reconcile_dedup(infrastructure_id) -> None:
 
 
 def request_dns_reconcile(infrastructure_id, *, coalesce: bool = True) -> None:
+    from api.services.platform_dns.legacy import platform_dns_enabled
+
     infra_id = str(infrastructure_id)
+    if not platform_dns_enabled():
+        logger.debug("platform DNS is off (legacy); no reconcile for %s", infra_id)
+        return
 
     if coalesce:
         try:

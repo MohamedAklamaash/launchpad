@@ -15,7 +15,7 @@ tell the assistant to go ahead; nothing in this repo does them automatically.
 | frontend, gateway | `edge` network (Caddy can reach only these) |
 | everything else | `internal` network, no published ports |
 | platform AWS keys | `application.env` and `infrastructure.env` only |
-| DNS writer keys | `dns-writer.env` only |
+| DNS writer keys (legacy, §4f) | `dns-writer.env` only, and only when the legacy platform zone is on |
 
 The host needs **no AWS permissions** (no instance profile). IMDSv2 is required with hop
 limit 1 so containers cannot reach instance metadata either.
@@ -30,8 +30,8 @@ limit 1 so containers cannot reach instance metadata either.
      `sources/*`. Add a condition `aws:SourceIp = <the Elastic IP>` once you have it.
    - re-apply `infra/platform-builder` (tfvars in `~/.launchpad-secrets`); note its outputs
      for `application.env`.
-   - keep `infra/platform-dns` as is. The DNS writer user already exists there; create an
-     access key for it out of band.
+   - `infra/platform-dns` is legacy and not needed (§4f): app URLs, DNS and TLS live in the
+     customer's account.
 2. **GitHub OAuth app:** set the callback URL to
    `https://launchpad1.aklamaash.me/api/user/callback`.
 3. **Repo variable:** `gh variable set PUBLIC_GATEWAY_URL --body https://launchpad1.aklamaash.me`
@@ -264,6 +264,27 @@ Demo infrastructures left behind after the flip back are refused on every action
 otherwise drop the production guard. In demo, application.env and infrastructure.env must agree
 on `MODE`: both `dev` (simulated) or both `prod` (the Floci emulator lane,
 `docs/LOCAL_AWS_EMULATOR.md`).
+
+## 4f. Legacy platform DNS zone (off by default)
+
+App URLs, DNS and TLS live in the customer's own account, so a host needs no platform DNS
+zone, no `dns-writer` process, no `PLATFORM_DNS_*` and no `PLATFORM_BASE_DOMAIN`. With
+`LEGACY_PLATFORM_DNS_ENABLED` unset, nothing is written to or awaited from the old zone, and
+its ledger (`PlatformDnsRecord`) blocks no infrastructure delete. Apps fall back from
+`https://<app>.<label>.<zone>` host URLs to the default URL.
+
+Only a host that must keep serving those hostnames turns it back on:
+- `LEGACY_PLATFORM_DNS_ENABLED=true` and the same `PLATFORM_BASE_DOMAIN` in `application.env`,
+  `infrastructure.env` and `dns-writer.env` (`check-env.sh` then checks `dns-writer.env`
+  like any other file, including its placeholder `PLATFORM_DNS_*` values in production).
+- `COMPOSE_PROFILES=legacy-dns` in `.env`, so compose starts the `dns-writer`. It refuses to
+  start without the flag.
+
+The writer's Postgres role, Redis ACL user and RabbitMQ user are still created and granted
+on every deploy (unchanged and harmless while it is off), so turning it back on needs no
+migration. To retire the zone for good, turn the flag on once with the writer running and
+delete each remaining infrastructure (its teardown drains the ledger), or run
+`sweep_platform_dns` in the writer; then `terraform destroy` in `infra/platform-dns`.
 
 ## 4e. Azure: Launchpad's own app (optional, Preview)
 

@@ -1,5 +1,8 @@
 # Platform DNS zone — `launchpad.aklamaash.me`
 
+> **Legacy, not needed by default.** App URLs, DNS and TLS live in the customer's own account.
+> This zone is used only when `LEGACY_PLATFORM_DNS_ENABLED=true` (`deploy/ec2/RUNBOOK.md` §4f).
+
 **This is the first platform-owned infrastructure in the repo.** Everything under
 `deployment-services/infrastructure-service/infra/aws/` provisions the *customer's*
 account; this provisions Launchpad's own. `CLAUDE.md` said nothing provisioned platform

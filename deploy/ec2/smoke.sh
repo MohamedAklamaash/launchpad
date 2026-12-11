@@ -92,7 +92,10 @@ check caddy-address-is-what-gateway-trusts bash -c "trusted=\$($C exec -T gatewa
 check rate-limiter-not-failing-open bash -c "$CURL -s -o /dev/null -m 10 $BASE/api/user/login; sleep 1; ! $C logs --since 1m gateway 2>&1 | grep -q 'Rate limiting error'"
 check gateway-reaches-django bash -c "$C exec -T gateway python -c \"import urllib.request; urllib.request.urlopen('http://application-service:8002/health', timeout=5)\""
 check imds-unreachable-from-containers bash -c "! $C exec -T gateway python -c \"import urllib.request; urllib.request.urlopen('http://169.254.169.254/latest/meta-data/', timeout=2)\""
-check dns-writer-has-no-shared-secrets bash -c "[ \"\$($C exec -T dns-writer env | grep -cE '^(JWT_SECRET|INTERNAL_API_TOKEN|AWS_ACCESS|AWS_SECRET)')\" = 0 ]"
+# The dns-writer is the legacy platform-zone writer (compose profile legacy-dns): checked only when it runs.
+if grep -qx dns-writer <<<"$($C ps --services --status running 2>/dev/null)"; then
+    check dns-writer-has-no-shared-secrets bash -c "[ \"\$($C exec -T dns-writer env | grep -cE '^(JWT_SECRET|INTERNAL_API_TOKEN|AWS_ACCESS|AWS_SECRET)')\" = 0 ]"
+fi
 check others-have-no-dns-keys bash -c "[ \"\$($C exec -T infrastructure-service env | grep -c '^PLATFORM_DNS_')\" = 0 ]"
 check worker-private-shm bash -c "$C exec -T infrastructure-worker df -h /dev/shm | grep -q '2.0G'"
 

@@ -1,5 +1,9 @@
 # Platform DNS writer — least-privilege isolation
 
+> **Legacy.** The platform-owned zone is off by default (`LEGACY_PLATFORM_DNS_ENABLED`,
+> `deploy/ec2/RUNBOOK.md` §4f): app URLs, DNS and TLS live in the customer's account. This
+> document applies only to a host that turns it back on.
+
 The `LAUNCHPAD_PROCESS_ROLE=dns_writer` process (`manage.py run_dns_writer`,
 `manage.py sweep_platform_dns`) is the only process allowed to hold `PLATFORM_DNS_*`
 AWS credentials — see `infra/platform-dns/README.md` and

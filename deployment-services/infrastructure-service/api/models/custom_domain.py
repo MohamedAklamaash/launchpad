@@ -54,8 +54,9 @@ def normalize_hostname(raw: str) -> str:
 
 
 def reject_reserved_suffix(normalized_hostname: str) -> None:
-    suffix = normalize_hostname(settings.RESERVED_DOMAIN_SUFFIX)
-    if normalized_hostname == suffix or normalized_hostname.endswith(f".{suffix}"):
+    reserved = getattr(settings, "RESERVED_DOMAIN_SUFFIX", None)
+    suffix = normalize_hostname(reserved) if reserved else None
+    if suffix and (normalized_hostname == suffix or normalized_hostname.endswith(f".{suffix}")):
         raise ReservedSuffixError(f"{normalized_hostname!r} falls under the reserved platform domain.")
 
     root = getattr(settings, "PLATFORM_ROOT_DOMAIN", None)

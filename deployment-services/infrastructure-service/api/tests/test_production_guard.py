@@ -332,3 +332,19 @@ def test_guard_messages_reach_the_dashboard_unredacted(message):
     from api.services.log_redaction import redact_provisioning_text
 
     assert redact_provisioning_text(message).text == message
+
+
+def test_startup_needs_no_platform_base_domain_without_the_legacy_zone():
+    result = _import_settings({
+        **REAL_PLATFORM_ENV, "DEPLOY_ENV": "production", "MODE": "prod", "PLATFORM_BASE_DOMAIN": "",
+    })
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_startup_needs_platform_base_domain_with_the_legacy_zone():
+    result = _import_settings({
+        **REAL_PLATFORM_ENV, "DEPLOY_ENV": "production", "MODE": "prod", "PLATFORM_BASE_DOMAIN": "",
+        "LEGACY_PLATFORM_DNS_ENABLED": "true",
+    })
+    assert result.returncode != 0
+    assert "PLATFORM_BASE_DOMAIN must be set when LEGACY_PLATFORM_DNS_ENABLED=true" in result.stderr

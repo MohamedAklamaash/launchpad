@@ -13,7 +13,7 @@ env_dir="$root/env"
 backup_root="${BACKUP_ROOT:-/root}"
 
 [ -f "$root/.env" ] && [ -d "$env_dir" ] || { echo "no .env and env/ under $root" >&2; exit 2; }
-for f in application.env infrastructure.env dns-writer.env; do
+for f in application.env infrastructure.env; do
     [ -f "$env_dir/$f" ] || { echo "$env_dir/$f missing" >&2; exit 2; }
     if grep -qE '^AWS_ENDPOINT_URL=.+' "$env_dir/$f"; then
         echo "$f points at an AWS emulator (AWS_ENDPOINT_URL); remove it by hand first" >&2
@@ -66,7 +66,7 @@ has_placeholder "$env_dir/application.env" AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_K
     && set_key "$env_dir/application.env" ALLOW_NO_PLATFORM_AWS 1
 has_placeholder "$env_dir/infrastructure.env" AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN \
     && set_key "$env_dir/infrastructure.env" ALLOW_NO_PLATFORM_AWS 1
-has_placeholder "$env_dir/dns-writer.env" PLATFORM_DNS_ZONE_ID PLATFORM_DNS_ACCOUNT_ID PLATFORM_DNS_ACCESS_KEY_ID \
+[ -f "$env_dir/dns-writer.env" ] && has_placeholder "$env_dir/dns-writer.env" PLATFORM_DNS_ZONE_ID PLATFORM_DNS_ACCOUNT_ID PLATFORM_DNS_ACCESS_KEY_ID \
     PLATFORM_DNS_SECRET_ACCESS_KEY \
     && set_key "$env_dir/dns-writer.env" ALLOW_NO_PLATFORM_AWS 1
 

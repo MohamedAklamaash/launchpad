@@ -213,7 +213,11 @@ LOGGING = build_logging('application-service', LOG_DIR, quiet=('botocore', 'urll
 EKS_MAX_APP_CPU = float(os.environ.get('EKS_MAX_APP_CPU', '64'))
 EKS_MAX_APP_MEMORY = float(os.environ.get('EKS_MAX_APP_MEMORY', '256'))
 
-PLATFORM_BASE_DOMAIN = os.environ.get('PLATFORM_BASE_DOMAIN') or None
+# Legacy platform-owned zone (<slug>.<dns_label>.<PLATFORM_BASE_DOMAIN> host URLs). Off by
+# default: without it every app URL comes from the customer's own account. Same flag as
+# infrastructure-service.
+LEGACY_PLATFORM_DNS_ENABLED = os.environ.get('LEGACY_PLATFORM_DNS_ENABLED', 'False').lower() == 'true'
+PLATFORM_BASE_DOMAIN = (os.environ.get('PLATFORM_BASE_DOMAIN') or None) if LEGACY_PLATFORM_DNS_ENABLED else None
 
 MAX_SNI_CERTIFICATES_PER_LISTENER = int(os.environ.get('MAX_SNI_CERTIFICATES_PER_LISTENER', '24'))
 
