@@ -271,8 +271,8 @@ def test_real_mode_proves_the_role_assignment_before_burning_the_token(settings)
         response = _onboard(infra)
     assert response.status_code == 409 and response.data["code"] == "consent_access_pending"
     credentials, resource_group = probe.call_args.args
-    assert resource_group == "launchpad-acme" and "ARM_CLIENT_CERTIFICATE" in credentials
-    assert credentials["ARM_TENANT_ID"] == TENANT
+    assert resource_group == "launchpad-acme" and "ARM_OIDC_TOKEN" in credentials
+    assert credentials["ARM_TENANT_ID"] == TENANT and probe.call_args.kwargs["infra_id"] == infra.id
     assert _fresh(infra).onboarding_token_used_at is None
     with patch.object(state_backend, "verify_resource_group_access"):
         assert _onboard(infra).status_code == 202
@@ -298,7 +298,7 @@ def test_refresh_in_consent_mode_migrates_a_secret_infrastructure(settings):
     infra = _fresh(infra)
     assert infra.provider_credential is None
     assert infra.provider_identity["trust_mode"] == "consent" and infra.provider_identity["client_id"] == PLATFORM_APP
-    assert "ARM_CLIENT_CERTIFICATE" in ADAPTERS["azure"].provisioning_credentials(infra)
+    assert "ARM_OIDC_TOKEN" in ADAPTERS["azure"].provisioning_credentials(infra)
 
 
 def test_refresh_migration_refuses_another_tenant(settings):
@@ -324,3 +324,79 @@ def test_a_secret_mode_refresh_on_a_consent_infrastructure_is_refused(settings):
     response = _refresh(_fresh(infra))
     assert response.status_code == 409 and response.data["code"] == "trust_mode_mismatch"
     assert _refresh(_fresh(infra), trust_mode="consent", tenant_id=TENANT).status_code == 201
+
+
+class FakeArm:
+    """Entra token endpoint plus ARM resource-group reads; `tags` is what the group carries."""
+
+    def __init__(self, tags):
+        self.tags = tags
+        self.reads = []
+
+    def post(self, url, data, timeout):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(status_code=200, json=lambda: {"access_token": "tok"})
+
+    def get(self, url, params, headers, timeout):
+        from types import SimpleNamespace
+
+        self.reads.append(url)
+        return SimpleNamespace(status_code=200, json=lambda: {"name": "launchpad-acme", "tags": self.tags})
+
+
+def _with_arm(arm):
+    from api.cloud_providers.azure import state_backend
+
+    real = state_backend.verify_resource_group_access
+    return patch.object(state_backend, "verify_resource_group_access",
+                        side_effect=lambda *a, **k: real(*a, session=arm, **k))
+
+
+def test_a_forged_consent_cannot_reach_another_customers_resource_group(settings):
+    """The owner can call the consent redirect with any tenant, and Launchpad's shared app can read every
+    consented customer's group. Only the customer-written tag for this infrastructure lets it in."""
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
+    attacker = _infra()
+    victim_tag = {"launchpad-infra-0193a5b2-7c41-7d3e-9f00-112233445566": "consent"}
+    assert _grant(attacker, tenant=TENANT)["Location"].endswith("?consent=granted")
+    with _with_arm(FakeArm(victim_tag)):
+        response = _onboard(attacker)
+    assert response.status_code == 409 and "not tagged for this infrastructure" in response.data["error"]
+    assert _fresh(attacker).onboarding_token_used_at is None
+    with _with_arm(FakeArm({f"launchpad-infra-{attacker.id}": "consent"})):
+        assert _onboard(attacker).status_code == 202
+
+
+def test_terraform_never_runs_in_an_untagged_group(settings):
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.azure import state_backend
+
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
+    infra = _infra()
+    _grant(infra)
+    with _with_arm(FakeArm({f"launchpad-infra-{infra.id}": "consent"})):
+        assert _onboard(infra).status_code == 202
+    infra = _fresh(infra)
+    adapter = ADAPTERS["azure"]
+    with _with_arm(FakeArm({})), patch.object(state_backend, "ensure_state_backend") as backend, \
+            pytest.raises(ProvisioningUnavailable, match="not tagged"):
+        adapter.ensure_state_backend(infra, adapter.provisioning_credentials(infra))
+    backend.assert_not_called()
+
+
+def test_migrating_a_secret_infrastructure_needs_the_tag_when_real(settings):
+    settings.ORGS_ENABLED = False
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
+    infra = _infra(onboarded=True)
+    with _with_arm(FakeArm({})):
+        response = _refresh(infra, trust_mode="consent", tenant_id=TENANT)
+    assert response.status_code == 409 and response.data["code"] == "consent_access_pending"
+    assert ADAPTERS["azure"].trust_mode(_fresh(infra)) == "client_secret"
+
+
+def test_switching_before_onboarding_is_refused_not_a_crash(settings):
+    settings.ORGS_ENABLED = False
+    infra = _infra()
+    response = _refresh(infra, trust_mode="consent")
+    assert response.status_code == 409 and response.data["code"] == "not_onboarded"

@@ -35,6 +35,8 @@ class CloudProviderAdapter:
     provisions_environment = False
     uses_platform_edge = False
     terraform_layout = None
+    # provisioning_credentials keys whose values are flags, not secrets: kept out of log redaction.
+    non_secret_env: ClassVar[frozenset] = frozenset()
 
     @property
     def catalog(self):

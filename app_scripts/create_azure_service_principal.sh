@@ -29,7 +29,10 @@ own Azure app): no app registration and no secret are created in your tenant. In
 script makes sure Launchpad's app has a service principal here (admin consent normally made
 it already), and assigns the same custom role to it on the resource group. Launchpad signs in
 with its own certificate. Re-running it with a script API key on an infrastructure that still
-uses a client secret switches that infrastructure to Launchpad's app.
+uses a client secret switches that infrastructure to Launchpad's app. It also tags the resource
+group "launchpad-infra-<infrastructure id>": Launchpad's app is shared by every customer and its
+role cannot write tags, so Launchpad only works in a resource group that carries the tag for that
+infrastructure.
 
 Options:
   --dry-run   Show every change without making it. No secret, no callback.
@@ -63,6 +66,7 @@ To undo (removes Launchpad's access; the resource group and what is in it stay):
 In consent mode, delete the role assignment instead of an app registration:
   az role assignment delete --assignee <Launchpad app id> --role "Launchpad Deployer ..." --scope <scope>
   az ad sp delete --id <Launchpad app id>   (optional; revokes the consent for the whole tenant)
+  az tag update --resource-id <scope> --operation Delete --tags launchpad-infra-<infrastructure id>
 USAGE
   exit 0
 fi
@@ -95,6 +99,8 @@ PLATFORM_CLIENT_ID="${LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID:-}"
 case "$TRUST_MODE" in
   client_secret) ;;
   consent)
+    [ -z "${LAUNCHPAD_INFRA_ID:-}" ] || [[ "$LAUNCHPAD_INFRA_ID" =~ ^[0-9a-fA-F-]{36}$ ]] \
+      || _fail "LAUNCHPAD_INFRA_ID must be the infrastructure id (a UUID). Copy the full command from the dashboard again."
     [[ "$PLATFORM_CLIENT_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] \
       || _fail "Consent mode needs LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID (Launchpad's app id). Copy the full command from the dashboard again." ;;
   *) _fail "LAUNCHPAD_AZURE_TRUST_MODE must be client_secret or consent (got '$TRUST_MODE')." ;;
@@ -359,6 +365,10 @@ else
     echo "    already assigned"
   else
     _assign_role_with_retry
+  fi
+  if [ "$TRUST_MODE" = "consent" ] && [ -n "${LAUNCHPAD_INFRA_ID:-}" ]; then
+    _step "Tag $RESOURCE_GROUP for this infrastructure"
+    _run az tag update --resource-id "$SCOPE" --operation Merge --tags "launchpad-infra-${LAUNCHPAD_INFRA_ID}=consent"
   fi
 fi
 

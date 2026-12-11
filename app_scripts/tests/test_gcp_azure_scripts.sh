@@ -392,6 +392,7 @@ test_azure_consent_mode_creates_no_app_and_no_secret() {
   assert_not_contains "$(calls az)" "ad app create" "azure consent: no app registration created"
   assert_not_contains "$(calls az)" "credential" "azure consent: no secret created or touched"
   assert_contains "$(calls az)" "ad sp create --id $PLATFORM_APP" "azure consent: service principal for Launchpad's app"
+  assert_contains "$(calls az)" "--operation Merge" "azure consent: tag merged, other tags kept"
   assert_eq "$(cat "$STATE_DIR/az/assignment")" "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/launchpad-demo" \
     "azure consent: role assigned at the resource group"
   assert_eq "$(payload_field "['identity']['client_id']")" "$PLATFORM_APP" "azure consent: callback names Launchpad's app"
@@ -399,6 +400,9 @@ test_azure_consent_mode_creates_no_app_and_no_secret() {
   assert_eq "$(payload_field "['identity']['service_principal_id']")" "99999999-8888-7777-6666-555555555555" \
     "azure consent: callback service principal"
   assert_eq "$(payload_field ".get('credentials')")" "None" "azure consent: callback carries no credentials"
+  assert_eq "$(cat "$STATE_DIR/az/tags")" "launchpad-infra-$INFRA_ID=consent" "azure consent: resource group tagged for this infrastructure"
+  assert_eq "$(cat "$STATE_DIR/az/tag-scopes")" "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/launchpad-demo" \
+    "azure consent: tag merged on the resource group only"
   assert_contains "$LAST_LOG" "az role assignment delete --assignee $PLATFORM_APP" "azure consent: undo is the role assignment"
   assert_not_contains "$LAST_LOG" "az ad app delete" "azure consent: no stray app to point at"
   teardown

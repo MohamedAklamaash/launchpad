@@ -268,13 +268,13 @@ def _unknown_infra_or_account_response():
                     status=status.HTTP_403_FORBIDDEN)
 
 
-def _throttle_onboarding_callback(infra_id):
+def _throttle_onboarding_callback(infra_id, bucket='onboarding_callback'):
     from shared.errors.exception import HttpError
     from shared.ratelimit.budget import customer_call_budget
 
     try:
         retry_after = customer_call_budget(
-            infra_id, 'onboarding_callback',
+            infra_id, bucket,
             ONBOARDING_CALLBACK_ATTEMPTS, ONBOARDING_CALLBACK_WINDOW_SECONDS,
         )
     except HttpError as e:
@@ -439,7 +439,7 @@ def infrastructure_consent_callback(request: HttpRequest):
     infra_id, nonce = parse_state(request.GET.get('state'))
     if infra_id is None:
         return Response(CONSENT_INVALID, status=status.HTTP_400_BAD_REQUEST)
-    throttled = _throttle_onboarding_callback(infra_id)
+    throttled = _throttle_onboarding_callback(infra_id, 'consent_callback')
     if throttled is not None:
         return throttled
     infra = InfraModel.objects.filter(id=infra_id).first()

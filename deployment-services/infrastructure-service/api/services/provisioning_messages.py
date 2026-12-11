@@ -105,6 +105,13 @@ def resource_group_unreadable(resource_group, status_code):
     )
 
 
+def resource_group_not_tagged(resource_group):
+    return (
+        f"Resource group {resource_group} is not tagged for this infrastructure: run the setup or refresh "
+        "command from this infrastructure's page in Launchpad"
+    )
+
+
 def real_provisioning_off(label):
     return f"Refusing to run Terraform for {label}: real provisioning is not enabled for this provider"
 

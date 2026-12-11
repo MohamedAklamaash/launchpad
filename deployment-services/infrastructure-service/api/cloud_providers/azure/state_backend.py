@@ -101,8 +101,16 @@ def ensure_state_backend(*, credentials, resource_group, region, account, sessio
 RESOURCE_GROUP_API_VERSION = "2021-04-01"
 
 
-def verify_resource_group_access(credentials, resource_group, *, session=requests):
-    """Proves the role assignment exists: sign in, then read the resource group through ARM."""
+def infra_tag(infra_id) -> str:
+    """The resource-group tag the customer's script writes for one infrastructure. Launchpad's role
+    cannot write tags, so the tag proves the customer connected this group to this infrastructure."""
+    return f"launchpad-infra-{infra_id}"
+
+
+def verify_resource_group_access(credentials, resource_group, *, infra_id, session=requests):
+    """Sign in to the customer's tenant, read the resource group through ARM, and require this
+    infrastructure's tag on it. Launchpad's app is shared by every customer, so reading the group
+    alone would not show that its owner meant it for this infrastructure."""
     token = arm_token(credentials, session=session)
     response = session.get(
         f"{ARM}/subscriptions/{credentials['ARM_SUBSCRIPTION_ID']}/resourcegroups/{resource_group}",
@@ -111,3 +119,9 @@ def verify_resource_group_access(credentials, resource_group, *, session=request
     )
     if response.status_code != 200:
         raise StateBackendError(msg.resource_group_unreadable(resource_group, response.status_code))
+    try:
+        tags = response.json().get("tags") or {}
+    except ValueError:
+        tags = {}
+    if infra_tag(infra_id) not in tags:
+        raise StateBackendError(msg.resource_group_not_tagged(resource_group))

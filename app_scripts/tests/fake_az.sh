@@ -45,6 +45,7 @@ case "$1 $2" in
     s="$(opt --subscription "$@")"
     [ "$s" = "${FAKE_AZ_SUBSCRIPTION:-11111111-2222-3333-4444-555555555555}" ] || [ "$s" = "${FAKE_AZ_OTHER_SUBSCRIPTION:-}" ] || exit 1
     echo "$s" > "$S/current-sub" ;;
+  "tag update") opt --tags "$@" >> "$S/tags"; opt --resource-id "$@" >> "$S/tag-scopes" ;;
   "group exists") [ -f "$S/group" ] && echo true || echo false ;;
   "group create") touch "$S/group" ;;
   "provider register") : ;;

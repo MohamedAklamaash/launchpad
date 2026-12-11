@@ -42,7 +42,7 @@ def _uuid(value, field):
 class _ClientSecretTrust:
     """The customer's own app registration; its client secret is sealed on the infrastructure."""
 
-    def client_credentials(self, infra) -> dict:
+    def client_credentials(self, infra, tenant_id) -> dict:
         from api.services.provider_onboarding import open_provider_credential
         from api.services.provisioning_messages import AZURE_NO_SECRET
 
@@ -56,20 +56,24 @@ class _ClientSecretTrust:
 
 class _ConsentTrust:
     """Launchpad's multi-tenant app, consented in the customer's tenant; signs in with the platform
-    certificate, so nothing customer-specific is stored."""
+    certificate, so nothing customer-specific is stored. Only a signed assertion for this tenant
+    leaves the process; the private key does not."""
 
-    def client_credentials(self, infra) -> dict:
+    def client_credentials(self, infra, tenant_id) -> dict:
         from api.cloud_providers.azure import platform_identity
-        from api.cloud_providers.azure.credentials import pkcs12_bundle
+        from api.cloud_providers.azure.credentials import (
+            TERRAFORM_ASSERTION_LIFETIME_SECONDS,
+            client_assertion,
+        )
         from api.services.provisioning_messages import AZURE_NO_PLATFORM_APP
 
         try:
-            return {
-                "ARM_CLIENT_ID": platform_identity.client_id(),
-                "ARM_CLIENT_CERTIFICATE": pkcs12_bundle(platform_identity.certificate()),
-            }
+            client_id = platform_identity.client_id()
+            assertion = client_assertion(platform_identity.certificate(), tenant_id=tenant_id, client_id=client_id,
+                                         lifetime=TERRAFORM_ASSERTION_LIFETIME_SECONDS)
         except platform_identity.PlatformIdentityError:
             raise ProvisioningUnavailable(AZURE_NO_PLATFORM_APP) from None
+        return {"ARM_CLIENT_ID": client_id, "ARM_USE_OIDC": "true", "ARM_OIDC_TOKEN": assertion}
 
 
 CLIENT_SECRET = "client_secret"
@@ -82,6 +86,7 @@ class AzureAdapter(IdentityCallbackAdapter):
     policy_module_path = "api.cloud_providers.azure.policy_data"
     terraform_layout = LAYOUT
     engine_ports: ClassVar[dict] = {"postgres": 5432, "mysql": 3306, "redis": 6380}
+    non_secret_env: ClassVar[frozenset] = frozenset({"ARM_USE_OIDC"})
 
     def normalize_code(self, raw) -> str:
         if not isinstance(raw, str) or not raw.strip():
@@ -201,7 +206,9 @@ class AzureAdapter(IdentityCallbackAdapter):
             })
         self._verify_consent_access(infra, public["tenant_id"], public["resource_group"])
 
-    def _verify_consent_access(self, infra, tenant_id, resource_group):
+    def _verify_consent_access(self, infra, tenant_id, resource_group, *, error=None):
+        """Real mode only: Launchpad's app reads the resource group in that tenant and finds this
+        infrastructure's tag, which only the customer's own script can write."""
         from api.cloud_providers.azure.state_backend import (
             StateBackendError,
             verify_resource_group_access,
@@ -211,9 +218,11 @@ class AzureAdapter(IdentityCallbackAdapter):
             return
         try:
             credentials = {"ARM_TENANT_ID": tenant_id, "ARM_SUBSCRIPTION_ID": self.normalize_code(infra.code),
-                           **TRUST_MODES[CONSENT].client_credentials(infra)}
-            verify_resource_group_access(credentials, resource_group)
+                           **TRUST_MODES[CONSENT].client_credentials(infra, tenant_id)}
+            verify_resource_group_access(credentials, resource_group, infra_id=infra.id)
         except (StateBackendError, ProvisioningUnavailable) as e:
+            if error is not None:
+                raise error(str(e)) from None
             raise OnboardingRejected(409, {"error": str(e), "code": "consent_access_pending",
                                            "retry_after_seconds": 30}) from None
 
@@ -235,6 +244,9 @@ class AzureAdapter(IdentityCallbackAdapter):
         if reported != CONSENT or not platform_identity.configured():
             raise OnboardingRejected(409, {"error": "This Launchpad deployment has no Azure app to switch to.",
                                            "code": "consent_unavailable"})
+        if not infra.is_cloud_authenticated:
+            raise OnboardingRejected(409, {"error": "Finish connecting this infrastructure before switching it.",
+                                           "code": "not_onboarded"})
         identity = dict(infra.provider_identity or {})
         if not infra.is_mock:
             if str(data.get("tenant_id") or "").lower() != str(identity.get("tenant_id") or ""):
@@ -298,7 +310,7 @@ class AzureAdapter(IdentityCallbackAdapter):
             "ARM_TENANT_ID": _uuid(identity.get("tenant_id"), "tenant_id"),
             "ARM_SUBSCRIPTION_ID": self.normalize_code(infra.code),
         }
-        return {**base, **TRUST_MODES[self.trust_mode(infra)].client_credentials(infra)}
+        return {**base, **TRUST_MODES[self.trust_mode(infra)].client_credentials(infra, base["ARM_TENANT_ID"])}
 
     def ensure_state_backend(self, infra, credentials) -> None:
         from api.cloud_providers.azure.state_backend import (
@@ -306,6 +318,9 @@ class AzureAdapter(IdentityCallbackAdapter):
             ensure_state_backend,
         )
 
+        if self.trust_mode(infra) == CONSENT:
+            self._verify_consent_access(infra, credentials["ARM_TENANT_ID"], self.terraform_scope(infra),
+                                        error=ProvisioningUnavailable)
         try:
             ensure_state_backend(
                 credentials=credentials,
