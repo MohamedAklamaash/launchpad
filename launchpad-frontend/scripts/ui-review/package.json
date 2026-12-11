@@ -5,6 +5,7 @@
   "description": "Screenshot, axe and CSP review harness for launchpad-frontend. Not part of the app build.",
   "dependencies": {
     "@axe-core/playwright": "^4.10.0",
-    "playwright": "1.61.0"
+    "playwright": "1.61.0",
+    "lighthouse": "12.8.2"
   }
 }

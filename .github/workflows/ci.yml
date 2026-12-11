@@ -413,6 +413,9 @@ jobs:
           NEXT_ADAPTER_PATH: ${{ github.workspace }}/launchpad-frontend/scripts/ci-noop-adapter.mjs
           NEXT_TELEMETRY_DISABLED: "1"
 
+      - name: First-load JS budget
+        run: node scripts/bundle-budget.mjs
+
   check-e2e:
     # The browser suite needs a whole demo stack (manual/nightly lane, see e2e/README.md). Per PR,
     # only make sure it still compiles and every spec loads.

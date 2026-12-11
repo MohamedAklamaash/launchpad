@@ -36,7 +36,7 @@ export function AppHeader({ app, displayStatus, infra, children }: Props) {
               <span className="text-xs text-muted-foreground">Runs on</span>
               <InfraMeta infra={infra} />
               <span aria-hidden="true" className="text-muted-foreground/50">/</span>
-              <Link href={`/dashboard/infrastructures/${infra.id}`} className="rounded-sm text-xs font-medium text-foreground/90 hover:underline">{infra.name}</Link>
+              <Link href={`/dashboard/infrastructures/${infra.id}`} className="inline-flex min-h-6 items-center rounded-sm text-xs font-medium text-foreground/90 hover:underline">{infra.name}</Link>
             </>
           )}
         </>
