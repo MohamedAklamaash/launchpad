@@ -19,6 +19,7 @@ const instrument = Instrument_Sans({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  preload: false,
 });
 
 const DESCRIPTION =

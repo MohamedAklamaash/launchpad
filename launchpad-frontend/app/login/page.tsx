@@ -1,7 +1,7 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Github } from 'lucide-react';
@@ -19,19 +19,27 @@ import { StepShell } from './_components/step-shell';
 
 type CredsStep = 'login' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
 
-function LoginPageInner() {
+// Not useSearchParams: that hook makes the statically rendered page bail out to client rendering,
+// so the sign-in form would only appear once the JS bundle has run. null while prerendering.
+const noSubscribe = () => () => {};
+function useQuery() {
+  const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => null);
+  return useMemo(() => (search === null ? null : new URLSearchParams(search)), [search]);
+}
+
+export default function LoginPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useQuery();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const setAuth = useAuthStore((s) => s.setAuth);
 
-  const prefillEmail = searchParams.get('email') || '';
-  const nextParam = ORGS_ENABLED ? safeNextPath(searchParams.get('next')) : null;
+  const nextParam = ORGS_ENABLED ? safeNextPath(searchParams?.get('next') ?? null) : null;
   const invitationWaiting = nextParam === ACCEPT_PATH;
   const afterLogin = () => (ORGS_ENABLED ? postLoginPath(nextParam) : '/dashboard');
 
   const [step, setStep] = useState<CredsStep>('login');
-  const [email, setEmail] = useState(prefillEmail);
+  const [typedEmail, setEmail] = useState<string | null>(null);
+  const email = typedEmail ?? searchParams?.get('email') ?? '';
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [resetToken, setResetToken] = useState('');
@@ -41,6 +49,7 @@ function LoginPageInner() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (!searchParams) return;
     if (isAuthenticated) router.push(ORGS_ENABLED ? postLoginPath(safeNextPath(searchParams.get('next'))) : '/dashboard');
     const error = loginErrorMessage(searchParams.get('error'));
     if (error) toast.error(error, { id: 'login-error' });
@@ -264,12 +273,4 @@ function LoginPageInner() {
   };
 
   return <AuthShell>{renderStep()}</AuthShell>;
-}
-
-export default function LoginPage() {
-  return (
-    <Suspense>
-      <LoginPageInner />
-    </Suspense>
-  );
 }

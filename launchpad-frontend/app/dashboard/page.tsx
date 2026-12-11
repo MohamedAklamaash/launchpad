@@ -31,7 +31,9 @@ function Stat({ label, value, unit, extra }: { label: string; value: number | nu
     <div className="bg-card px-4 py-3.5">
       <p className="text-xs text-muted-foreground">{label}</p>
       {value === null ? (
-        <Skeleton className="mt-1.5 h-6 w-10" />
+        <div className="mt-1 flex h-8 items-center">
+          <Skeleton className="h-6 w-10" />
+        </div>
       ) : (
         <div className="mt-1 flex items-center justify-between gap-2">
           <p className="font-display text-2xl font-semibold tabular-nums tracking-tight text-foreground">

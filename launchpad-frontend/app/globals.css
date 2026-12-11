@@ -292,9 +292,10 @@
   .reveal-3 { animation-delay: 140ms; }
 }
 
+/* Transform only: text that starts at opacity 0 is not an LCP candidate until it fades in. */
 @keyframes reveal {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
+  from { transform: translateY(6px); }
+  to { transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -416,8 +417,8 @@
 .dv-done { animation: dv-pop 320ms var(--ease-out-expo) backwards; animation-delay: calc(400ms + var(--i) * 150ms); }
 .dv-rail { transform-origin: 50% 0; animation: dv-rail 700ms linear backwards; animation-delay: 300ms; }
 @keyframes dv-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
+  from { transform: translateY(6px); }
+  to { transform: none; }
 }
 @keyframes dv-pop {
   from { opacity: 0; transform: scale(0.4); }

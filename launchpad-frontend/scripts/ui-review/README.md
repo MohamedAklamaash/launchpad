@@ -72,3 +72,16 @@ script a multi-step flow.
 It launches the full Chromium build (`channel: 'chromium'`) with Chromium's Local Network Access check
 off, because the dashboard and the fixture gateway are on different localhost ports; in production they
 share an origin.
+
+## Lighthouse (`lighthouse-stack.sh`, `lighthouse.mjs`)
+
+```bash
+launchpad-frontend/scripts/ui-review/lighthouse-stack.sh out/lh mobile desktop   # on the test host
+```
+
+Builds the frontend, runs the standalone server and this fixture gateway behind a Caddy rendered from
+`deploy/ec2/Caddyfile`, so headers, compression and the enforced CSP are production's. Each route runs
+`RUNS` times (default 3) with a cold HTTP cache and reports the median scores, FCP/LCP/TBT/CLS and
+transfer sizes to `summary-<form>.json`. `/dashboard*` routes run signed in with `make-token.mjs`
+tokens. `ROUTES` overrides the list. `launchpad-frontend/scripts/bundle-budget.mjs` (a CI step after
+`next build`) is the cheap guard against bundle growth between Lighthouse runs.
