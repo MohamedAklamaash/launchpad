@@ -82,7 +82,7 @@ for (const role of ['viewer', 'developer'] as const) {
       const page = await asMember(role);
       await page.goto('/dashboard');
       const app = await firstApp(page);
-      guard.allowResponse(403, new RegExp(`/api/applications/${app.id}/deploy/$`));
+      guard.allowResponse(403, new RegExp(`/api/applications/${app.id}/deploy/?$`));
       await expect(pageApi(page, `/applications/${app.id}/deploy/`, { method: 'POST' })).rejects.toThrow(/^403 /);
     });
   });
