@@ -7,9 +7,11 @@ import { pageApi } from '../support/page-api.ts';
 // compute target is covered by data alone.
 for (const provider of providers().filter((p) => p.available)) {
   for (const compute of provider.compute.filter((c) => c.enabled)) {
-    test(`${provider.label} / ${compute.label}: wizard, onboarding command, provisioned`, async ({ page }) => {
+    test(`${provider.label} / ${compute.label}: wizard, onboarding command, provisioned, first deploy`, async ({ page, guard }) => {
+      test.setTimeout(300_000);
       const name = `e2e-${provider.id}-${compute.id}-${Date.now().toString(36)}`.replace(/_/g, '-');
       let infraId: string | undefined;
+      let appId: string | undefined;
 
       try {
         await page.goto('/dashboard/infrastructures');
@@ -70,8 +72,44 @@ for (const provider of providers().filter((p) => p.available)) {
         await page.reload();
         await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
         await expectAccessible(page, 'infrastructure page');
+
+        // First deploy on the new target (the demo seed only has apps on some compute types).
+        const appName = `e2e-app-${Date.now().toString(36)}`;
+        const app = await pageApi<{ id: string }>(page, '/applications/', {
+          body: {
+            name: appName,
+            infrastructure_id: infraId,
+            project_remote_url: 'https://github.com/acme-robotics/storefront',
+            project_branch: 'main',
+            dockerfile_path: 'Dockerfile',
+            port: 3000,
+            alloted_cpu: 0.5,
+            alloted_memory: 1,
+            envs: {},
+          },
+        });
+        appId = app.id;
+        const status = async () => (await pageApi<{ status: string }>(page, `/applications/${appId}/`)).status;
+        if (!['CREATED', 'BUILDING', 'PUSHING_IMAGE', 'DEPLOYING'].includes(await status())) {
+          await pageApi(page, `/applications/${appId}/deploy/`, { method: 'POST' });
+        }
+        await expect.poll(status, { timeout: 180_000, intervals: [2_000] }).toBe('ACTIVE');
+        await page.goto(`/dashboard/applications/${appId}`);
+        await expect(page.getByRole('heading', { level: 1, name: appName })).toBeVisible();
+        await expect(page.getByText(/url/i).first()).toBeVisible();
+        await expectAccessible(page, `first app on ${compute.label}`);
       } finally {
-        if (infraId) await pageApi(page, `/infrastructures/${infraId}/`, { method: 'DELETE' }).catch(() => {});
+        if (appId) await pageApi(page, `/applications/${appId}/`, { method: 'DELETE' }).catch(() => {});
+        if (infraId) {
+          // App deletion finishes asynchronously; until it does, deleting the infrastructure is a 409.
+          guard.allowResponse(409, new RegExp(`/api/infrastructures/${infraId}/?$`));
+          await expect
+            .poll(() => pageApi(page, `/infrastructures/${infraId}/`, { method: 'DELETE' }).then(() => 'deleted', (e: Error) => e.message.slice(0, 3)), {
+              timeout: 60_000,
+              intervals: [2_000],
+            })
+            .not.toBe('409');
+        }
       }
     });
   }
