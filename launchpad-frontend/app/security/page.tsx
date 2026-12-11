@@ -29,13 +29,13 @@ const STORED = [
   ['App configuration', 'Repository, branch, Dockerfile path, build context, CPU and memory.'],
   ['Member names and emails', 'For sign-in, organizations and invitations.'],
   ['Environment variables', 'Encrypted at rest with Fernet in Launchpad’s database.'],
-  ['Azure client secret (Preview)', 'Created by the Azure script for the Launchpad service principal. Encrypted at rest with AES-256-GCM and replaced every time you re-run the script.'],
+  ['Azure client secret (Preview, older connections only)', 'Azure connections made before Launchpad’s own Azure app was enabled use a client secret the script creates. It is encrypted at rest with AES-256-GCM and replaced every time you re-run the script. Connections through Launchpad’s app store no secret, and re-running the Refresh command switches an older connection over and deletes the stored secret.'],
   ['Your GitHub token', 'From GitHub sign-in, with repo scope. Encrypted at rest with AES-256-GCM in Launchpad’s database and decrypted only to fetch your repository.'],
   ['Deploy history and build logs', 'So you can roll back and read past builds.'],
 ];
 
 const NOT_STORED = [
-  'Long-lived keys to your AWS account. Launchpad only ever holds temporary STS sessions for it. On Google Cloud (Preview) Launchpad stores no credential at all yet, so it cannot act in your project; on Azure (Preview) the one exception is the sealed client secret listed above.',
+  'Long-lived keys to your AWS account. Launchpad only ever holds temporary STS sessions for it. On Google Cloud (Preview) Launchpad stores no credential at all yet, so it cannot act in your project; on Azure (Preview) connections through Launchpad’s own app store nothing secret either. The one exception is the sealed client secret of older Azure connections listed above.',
   'Database passwords. Terraform generates them into Secrets Manager in your account (they are also in the Terraform state there), and ECS tasks reference them by ARN. Launchpad has no code path that reads them back.',
   'Your source code after a build. The tarball is deleted from Launchpad’s bucket when the build ends.',
 ];
@@ -63,6 +63,10 @@ const CREDENTIALS = [
   {
     title: 'Onboarding token',
     body: 'Single-use, stored only as a SHA-256 hash, expires after 24 hours, and is burned by the onboarding callback.',
+  },
+  {
+    title: 'Azure (Preview): Launchpad’s app',
+    body: 'One multi-tenant Microsoft Entra app, signing in with a certificate Launchpad holds (never stored in your tenant or in Launchpad’s database). A tenant admin grants consent through a single-use link tied to one infrastructure, and you give the app a custom role on one resource group. One certificate serves every tenant, so its compromise would reach every resource group that granted the app a role until it is rotated; the role you assign, and a tag on your resource group that only you can write, bound what it can do in yours. Never yet run against a real tenant.',
   },
   {
     title: 'GitHub webhooks',

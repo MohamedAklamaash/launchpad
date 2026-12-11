@@ -18,6 +18,7 @@ export type ProviderIdentity = {
   client_id?: string;
   project_number?: string;
   resource_group?: string;
+  trust_mode?: 'client_secret' | 'consent';
   server?: string;
   namespace?: string;
   service_account?: string;
@@ -40,6 +41,8 @@ export interface Infrastructure {
   cloud_provider: string;
   region?: string | null;
   provider_identity?: ProviderIdentity | null;
+  /** Admin-consent progress, for providers whose trust starts with a consent redirect. */
+  provider_consent?: ProviderConsentStatus | null;
   provider_status?: 'ga' | 'preview';
   max_cpu: number;
   max_memory: number;
@@ -91,8 +94,21 @@ export interface InfrastructureCreate {
   metadata?: { aws_region?: string;[key: string]: string | undefined };
 }
 
+export interface ProviderConsentStatus {
+  trust_mode?: string | null;
+  granted: boolean;
+  tenant_id?: string | null;
+}
+
+/** One-time consent link returned with the onboarding token (Azure: Launchpad's multi-tenant app). */
+export interface ProviderConsentLink {
+  url: string;
+  client_id: string;
+}
+
 export interface InfrastructureCreateResponse extends Infrastructure {
   onboarding_token: string;
+  consent?: ProviderConsentLink | null;
 }
 
 export interface ProvisioningLogs {

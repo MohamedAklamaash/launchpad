@@ -2,9 +2,16 @@ import { useState } from 'react';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { buildBootstrapEnvExports, getOnboardingMisconfiguration, resolveOnboardingScript, type ResolvedScript } from '@/lib/onboarding-scripts';
 import { toast } from 'sonner';
+import type { ProviderConsentLink, ProviderConsentStatus } from '@/types/infrastructure';
 import { API_GATEWAY_URL } from './constants';
 
-export type SetupCommand = { invocation: string; misconfig: string | null; script: ResolvedScript | null };
+export type SetupCommand = {
+  invocation: string;
+  misconfig: string | null;
+  script: ResolvedScript | null;
+  consent?: ProviderConsentLink | null;
+  consentStatus?: ProviderConsentStatus | null;
+};
 
 export function useSetupCommand(id: string) {
   const [reissuingToken, setReissuingToken] = useState(false);
@@ -25,7 +32,10 @@ export function useSetupCommand(id: string) {
           `${API_GATEWAY_URL}/api/infrastructures/onboarding/callback`,
         );
         const script = resolveOnboardingScript('bootstrap', env, reissued.cloud_provider);
-        setSetupCommand({ invocation: script.invocation, misconfig: null, script });
+        setSetupCommand({
+          invocation: script.invocation, misconfig: null, script,
+          consent: reissued.consent, consentStatus: reissued.provider_consent,
+        });
       }
     } catch (error: unknown) {
       const err = error as { response?: { data?: { error?: string } } };

@@ -10,6 +10,7 @@ import { ScriptSourceLinks } from '@/components/script-source-links';
 import { SetupCommand } from '../_lib/use-setup-command';
 import { Banner } from './banner';
 import { adapterFor } from '@/lib/providers';
+import { ConsentStep } from '../../new/_components/consent-step';
 
 type SetupCommandDialogProps = {
   setupCommand: SetupCommand | null;
@@ -31,6 +32,13 @@ export function SetupCommandDialog({ setupCommand, copied, infraCode, cloudProvi
           <p className="text-xs text-destructive">{setupCommand.misconfig}</p>
         ) : (
           <div className="space-y-3">
+            {setupCommand?.consent && adapterFor(cloudProvider).onboarding.consent && (
+              <ConsentStep
+                link={setupCommand.consent}
+                copy={adapterFor(cloudProvider).onboarding.consent!}
+                granted={Boolean(setupCommand.consentStatus?.granted)}
+              />
+            )}
             <Banner tone="warning">
               <p className="text-xs">
                 This creates a new one-time token, valid for 24 hours, and any earlier token for this infrastructure stops working. On a laptop, start the command with a space or run <code className="font-mono">history -d</code> afterwards so it stays out of your shell history. Run the command in {adapterFor(cloudProvider).credentialsHint} <span className="font-mono">{infraCode}</span>.
