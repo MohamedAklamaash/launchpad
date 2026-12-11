@@ -261,7 +261,7 @@ def _build_stream_generator(ctx, *, authorization, app_id, deployment_id, user_i
 
     try:
         if ctx.mock:
-            yield from _emit([build_logs_service.mock_stream_event()], tokens)
+            yield from _emit(build_logs_service.mock_stream_events(ctx), tokens)
             yield sse_event({"reason": "build_finished"}, event_type="end")
             return
 

@@ -197,12 +197,8 @@ class BuildLogsService:
             total_bytes=sum(len(e["message"].encode("utf-8")) for e in events),
         )
 
-    def mock_stream_event(self) -> dict:
-        return {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "container": platform_builder.KANIKO_CONTAINER_NAME,
-            "message": "Mock build (dev mode): no platform build logs are produced.",
-        }
+    def mock_stream_events(self, ctx) -> list[dict]:
+        return self._mock_result(ctx.app, ctx.build_id).events
 
     def open_stream(self, *, user_id, app_id, deployment_id, actor=None) -> BuildStreamContext:
         app = get_owner_authorized_app(user_id, app_id, actor)

@@ -462,6 +462,13 @@ test_callback_success_prints_banner_and_next_steps() {
   run_dashboard_command FAKE_CURL_CODE=202 LAUNCHPAD_COMPUTE_TYPE=eks
   assert_contains "$LAST_LOG" "about 15-20 minutes" "EKS next steps give the 15-20 minute estimate"
   teardown
+
+  setup
+  run_dashboard_command FAKE_CURL_CODE=202 LAUNCHPAD_MOCK=1 LAUNCHPAD_ACCOUNT_ID=111111111111
+  assert_exit_zero "mock 202 callback exits 0"
+  assert_contains "$LAST_LOG" "simulated in demo mode and finishes within seconds" "mock next steps say provisioning is simulated"
+  case "$LAST_LOG" in *"Provisioning takes about"*) fail "mock next steps should not give a minutes estimate" ;; *) pass "mock next steps give no minutes estimate" ;; esac
+  teardown
 }
 
 test_callback_token_expired_guidance_and_exit() {

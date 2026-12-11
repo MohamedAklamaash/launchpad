@@ -19,6 +19,27 @@ def _hex_id(prefix: str, infra_id, salt: str = "") -> str:
     return f"{prefix}-{digest[:17]}"
 
 
+def _digits(seed: str, length: int) -> str:
+    return str(int(hashlib.sha256(seed.encode()).hexdigest(), 16))[:length]
+
+
+def _alnum(seed: str, length: int) -> str:
+    return hashlib.sha256(seed.encode()).hexdigest()[:length]
+
+
+def _alb_dns(infra_id, region: str) -> str:
+    return f"lp-{_suffix(infra_id)}-alb-{_digits(f'alb:{infra_id}', 10)}.{region}.elb.amazonaws.com"
+
+
+def _database_host(db, region: str, suffix: str) -> str:
+    name = f"lp-{db.name}-{suffix}"
+    if db.engine == "redis":
+        return f"master.{name}.{_alnum(f'cache:{db.id}', 6)}.{region}.cache.amazonaws.com"
+    if db.engine == "docdb":
+        return f"{name}.cluster-{_alnum(f'docdb:{db.id}', 12)}.{region}.docdb.amazonaws.com"
+    return f"{name}.{_alnum(f'rds:{db.id}', 12)}.{region}.rds.amazonaws.com"
+
+
 def resolve_region(infra) -> str:
     metadata = infra.metadata or {}
     return metadata.get("aws_region") or DEFAULT_REGION
@@ -47,7 +68,7 @@ def synthesize_database_outputs(db, region: str = DEFAULT_REGION, account_id: st
     mod = db.module_name()
     suffix = _suffix(db.environment_id)
     port = _MOCK_ENGINE_PORT[db.engine]
-    host = f"mock-{db.name}-{suffix}.{db.engine}.local"
+    host = _database_host(db, region, suffix)
     secret_arn = f"arn:aws:secretsmanager:{region}:{account_id}:secret:launchpad/{db.name}-{suffix}"
     return {
         f"{mod}_endpoint": host,
@@ -78,7 +99,7 @@ def synthesize_environment_outputs(infra, region: str, compute_type) -> dict:
         return {
             "vpc_id": _hex_id("vpc", infra.id, "vpc"),
             "cluster_arn": f"arn:aws:eks:{region}:{account_id}:cluster/{env_name}",
-            "alb_dns": f"dev-mock-{suffix}.{region}.elb.amazonaws.com",
+            "alb_dns": _alb_dns(infra.id, region),
             "ecr_repository_url": f"{account_id}.dkr.ecr.{region}.amazonaws.com/{env_name}",
             "alb_arn": None,
             "alb_security_group_id": None,
@@ -91,7 +112,7 @@ def synthesize_environment_outputs(infra, region: str, compute_type) -> dict:
         "alb_arn": (
             f"arn:aws:elasticloadbalancing:{region}:{account_id}:loadbalancer/app/{env_name}-alb/{suffix}"
         ),
-        "alb_dns": f"dev-mock-{suffix}.{region}.elb.amazonaws.com",
+        "alb_dns": _alb_dns(infra.id, region),
         "alb_security_group_id": _hex_id("sg", infra.id, "albsg"),
         "target_group_arn": (
             f"arn:aws:elasticloadbalancing:{region}:{account_id}:targetgroup/{env_name}-tg/{suffix}"

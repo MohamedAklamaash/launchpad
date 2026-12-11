@@ -52,7 +52,7 @@ def test_dev_eks_provision_fills_eks_subset_without_terraform_or_k8s(make_mock_e
     assert env.vpc_id
     assert env.cluster_arn.startswith("arn:aws:eks:")
     assert env.ecr_repository_url
-    assert env.alb_dns and env.alb_dns.startswith("dev-mock-")
+    assert env.alb_dns and env.alb_dns.startswith("lp-") and env.alb_dns.endswith(".elb.amazonaws.com")
     assert env.alb_arn is None
     assert env.alb_security_group_id is None
     assert env.target_group_arn is None

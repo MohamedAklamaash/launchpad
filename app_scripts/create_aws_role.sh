@@ -967,7 +967,11 @@ _print_next_steps() {
   echo "Next steps:"
   echo "  1. Return to the Launchpad dashboard."
   echo "  2. The infrastructure page shows Provisioning within a few seconds."
-  echo "  3. Provisioning takes about ${minutes} minutes. Nothing more to do in AWS."
+  if [ "$MOCK_MODE" = "1" ]; then
+    echo "  3. Provisioning is simulated in demo mode and finishes within seconds. Nothing was created in AWS."
+  else
+    echo "  3. Provisioning takes about ${minutes} minutes. Nothing more to do in AWS."
+  fi
 }
 
 _explain_callback_failure() {
