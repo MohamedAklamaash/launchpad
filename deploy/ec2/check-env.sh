@@ -71,6 +71,22 @@ except (binascii.Error, ValueError):
     ok = False
 sys.exit(0 if ok else 1)' || bad "infrastructure.env PROVIDER_CREDENTIAL_ENCRYPTION_KEYS must be base64 32-byte keys (comma list); it is required once REAL_PROVISIONING_PROVIDERS lists a provider"
 fi
+# Azure consent onboarding (optional): both values or neither; the certificate is a sealed value or a
+# file reference, never an inline PEM. Checked without printing either.
+azure_app="$(val "$dir/infrastructure.env" AZURE_PLATFORM_CLIENT_ID)"
+azure_cert="$(val "$dir/infrastructure.env" AZURE_PLATFORM_CERTIFICATE)"
+if [ -n "$azure_app$azure_cert" ]; then
+    [[ "$azure_app" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] \
+        || bad "infrastructure.env AZURE_PLATFORM_CLIENT_ID must be the app's GUID when AZURE_PLATFORM_CERTIFICATE is set"
+    case "$azure_cert" in
+        enc:v1:*|file:/*) ;;
+        *) bad "infrastructure.env AZURE_PLATFORM_CERTIFICATE must be enc:v1:... (sealed PEM) or file:/path, never an inline PEM" ;;
+    esac
+    [ -n "$provider_keys" ] || [[ "$azure_cert" == file:* ]] \
+        || bad "infrastructure.env AZURE_PLATFORM_CERTIFICATE is sealed, so PROVIDER_CREDENTIAL_ENCRYPTION_KEYS must be set"
+    [ -n "$(val "$dir/infrastructure.env" AZURE_CONSENT_REDIRECT_URI)" ] \
+        || bad "infrastructure.env AZURE_CONSENT_REDIRECT_URI is required with AZURE_PLATFORM_CLIENT_ID (the redirect registered on the app)"
+fi
 [ -z "$(val "$dir/infrastructure.env" LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS)" ] \
     || bad "infrastructure.env sets LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS: a test-only switch that lets Launchpad dial private cluster addresses"
 

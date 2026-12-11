@@ -7,6 +7,10 @@ GCP_NO_CREDENTIAL = (
     "Federation is still to come), so Launchpad cannot run Terraform in this project."
 )
 AZURE_NO_SECRET = "Azure has no sealed client secret for this infrastructure: re-run the onboarding script"
+AZURE_NO_PLATFORM_APP = (
+    "Azure consent onboarding needs Launchpad's Azure app (AZURE_PLATFORM_CLIENT_ID and "
+    "AZURE_PLATFORM_CERTIFICATE), which this deployment does not have configured"
+)
 AZURE_NO_RESOURCE_GROUP = "Azure provisioning needs the resource group the onboarding script scoped Launchpad to"
 STATE_ACCOUNT_FAILED = "The Terraform state storage account failed to provision"
 STATE_ACCOUNT_TIMEOUT = "Timed out waiting for the Terraform state storage account"
@@ -103,6 +107,7 @@ _K8S_NAME = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 MARKER_PATTERNS = (
     re.escape(GCP_NO_CREDENTIAL),
     re.escape(AZURE_NO_SECRET),
+    re.escape(AZURE_NO_PLATFORM_APP),
     re.escape(AZURE_NO_RESOURCE_GROUP),
     re.escape(STATE_ACCOUNT_FAILED),
     re.escape(STATE_ACCOUNT_TIMEOUT),

@@ -3,7 +3,7 @@ against a real subscription: see infra/azure/README.md).
 
 Two client-credentials tokens: one for ARM to read the cluster's user kubeconfig (server and
 CA only; its user section is ignored), one for the AKS AAD server app, which is the bearer
-the Kubernetes API accepts. The client secret never leaves this module.
+the Kubernetes API accepts. The client secret or certificate never leaves the token request.
 """
 import base64
 import re
@@ -11,6 +11,7 @@ import time
 
 import requests
 import yaml
+from api.cloud_providers.azure.credentials import token_form, token_url
 from api.cloud_providers.azure.state_backend import ARM, HTTP_TIMEOUT_SECONDS
 from api.services import provisioning_messages as msg
 
@@ -33,14 +34,7 @@ class ClusterAccessError(Exception):
 
 def _token(session, credentials, scope):
     response = session.post(
-        f"https://login.microsoftonline.com/{credentials['ARM_TENANT_ID']}/oauth2/v2.0/token",
-        data={
-            "grant_type": "client_credentials",
-            "client_id": credentials["ARM_CLIENT_ID"],
-            "client_secret": credentials["ARM_CLIENT_SECRET"],
-            "scope": scope,
-        },
-        timeout=HTTP_TIMEOUT_SECONDS,
+        token_url(credentials["ARM_TENANT_ID"]), data=token_form(credentials, scope), timeout=HTTP_TIMEOUT_SECONDS,
     )
     if response.status_code != 200:
         raise ClusterAccessError(msg.sign_in_failed(response.status_code))

@@ -258,6 +258,16 @@ if REAL_PROVISIONING_PROVIDERS and not is_dev_mode(app_config.mode):
     load_credential_keys(os.environ.get("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", ""), is_dev=False)
 allow_private_k8s_endpoints()
 
+# Launchpad's multi-tenant Azure app (consent onboarding, Preview). Optional: unset keeps the
+# per-customer client secret. When set outside MODE=dev, a bad id or unreadable certificate is a
+# startup error rather than a failed onboarding later.
+if (os.environ.get("AZURE_PLATFORM_CLIENT_ID") or os.environ.get("AZURE_PLATFORM_CERTIFICATE")) \
+        and not is_dev_mode(app_config.mode):
+    from api.cloud_providers.azure import platform_identity as _azure_platform_identity
+
+    _azure_platform_identity.client_id()
+    _azure_platform_identity.certificate()
+
 CFN_ONBOARDING_ENABLED = os.environ.get('CFN_ONBOARDING_ENABLED', 'False').lower() == 'true'
 
 RATE_BUDGET_CFN_ONBOARDING_LIMIT = int(os.environ.get('RATE_BUDGET_CFN_ONBOARDING_LIMIT', '10'))
