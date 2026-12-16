@@ -21,7 +21,7 @@ INFRA_APP_CFG = os.path.abspath(
 APP_APP_CFG = os.path.abspath(os.path.join(_APP_SVC, "api", "common", "envs", "application.py"))
 
 
-def _load(monkeypatch, path, name, mode="prod"):
+def _load(monkeypatch, path, name, mode="prod", omit=()):
     # Provide every env var both from_env() implementations dereference,
     # isolated per-test via monkeypatch so nothing leaks into the suite.
     for k, v in {
@@ -40,6 +40,8 @@ def _load(monkeypatch, path, name, mode="prod"):
         "DEPLOYMENT_MAX_INFRA_WORKERS": "5",
     }.items():
         monkeypatch.setenv(k, v)
+    for k in omit:
+        monkeypatch.delenv(k, raising=False)
     spec = importlib.util.spec_from_file_location(name, os.path.abspath(path))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -73,3 +75,12 @@ def test_both_configs_agree_on_dev_prod_mapping(monkeypatch, raw, expected):
     assert infra_cfg.mode == expected
     assert app_cfg.mode == expected
     assert infra_cfg.mode == app_cfg.mode
+
+
+@pytest.mark.parametrize("path,name", [(INFRA_APP_CFG, "_infra_keyless_cfg"), (APP_APP_CFG, "_app_keyless_cfg")])
+def test_a_keyless_deployment_boots_without_platform_aws_keys(monkeypatch, path, name):
+    """deploy/ec2's env templates leave AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY out on a keyless host
+    (#354). Both services build app_config at import, so a hard lookup crash-looped them."""
+    mod = _load(monkeypatch, path, name, omit=("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"))
+    assert mod.app_config.aws_access_key_id == ""
+    assert mod.app_config.aws_secret_access_key == ""
