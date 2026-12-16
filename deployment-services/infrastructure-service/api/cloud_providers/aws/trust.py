@@ -12,6 +12,7 @@ configured, unless AWS_DEFAULT_TRUST_MODE=external_id (rollback). An infrastruct
 web_identity after Launchpad has assumed its role that way (onboarding or the refresh callback).
 """
 import logging
+import re
 import time
 
 import boto3
@@ -44,6 +45,7 @@ class TrustTooBroad(ValueError):
 
 
 _WILDCARDS = ("*", "?", "$")
+_WEB_IDENTITY_ACTION = "sts:AssumeRoleWithWebIdentity"
 
 
 def _as_list(value):
@@ -52,18 +54,42 @@ def _as_list(value):
     return value if isinstance(value, list) else [value]
 
 
+def _iam_pattern_matches(pattern, action) -> bool:
+    """IAM action matching: case-insensitive, `*` and `?` wildcards, nothing else special."""
+    regex = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in str(pattern))
+    return re.fullmatch(regex, action, flags=re.IGNORECASE | re.DOTALL) is not None
+
+
 def _allows_web_identity(statement) -> bool:
-    actions = _as_list(statement.get("Action"))
-    return statement.get("Effect") == "Allow" and any(
-        a in ("sts:AssumeRoleWithWebIdentity", "sts:*", "*") for a in actions)
+    """Whether the statement can grant sts:AssumeRoleWithWebIdentity, the way IAM evaluates it:
+    `sts:AssumeRole*`, `STS:assumerolewithwebidentity` and an Allow with NotAction all can."""
+    if statement.get("Effect") != "Allow":
+        return False
+    if "NotAction" in statement:
+        return not any(_iam_pattern_matches(a, _WEB_IDENTITY_ACTION) for a in _as_list(statement["NotAction"]))
+    return any(_iam_pattern_matches(a, _WEB_IDENTITY_ACTION) for a in _as_list(statement.get("Action")))
+
+
+def _could_admit_our_tokens(statement, provider_suffix) -> bool:
+    """Whether the statement's principal can be Launchpad's OIDC provider: the provider itself, or
+    any wildcard principal ("*", {"AWS": "*"}, {"Federated": "*"}, NotPrincipal)."""
+    if "NotPrincipal" in statement:
+        return True
+    principal = statement.get("Principal")
+    if principal == "*":
+        return True
+    if not isinstance(principal, dict):
+        return False
+    if "*" in _as_list(principal.get("AWS")):
+        return True
+    return any(str(p) == "*" or str(p).endswith(provider_suffix) for p in _as_list(principal.get("Federated")))
 
 
 def web_identity_trust_problems(trust_document, infra, issuer_host) -> list:
     """Why this role's trust policy does not bind Launchpad's tokens to exact subjects, or []."""
     provider_suffix = f":oidc-provider/{issuer_host}"
-    statements = _as_list((trust_document or {}).get("Statement"))
-    ours = [s for s in statements if _allows_web_identity(s)
-            and any(str(p).endswith(provider_suffix) for p in _as_list((s.get("Principal") or {}).get("Federated")))]
+    statements = [s for s in _as_list((trust_document or {}).get("Statement")) if isinstance(s, dict)]
+    ours = [s for s in statements if _allows_web_identity(s) and _could_admit_our_tokens(s, provider_suffix)]
     if not ours:
         return ["no statement trusts Launchpad's OIDC provider"]
     problems = []
@@ -79,9 +105,10 @@ def web_identity_trust_problems(trust_document, infra, issuer_host) -> list:
             problems.append(f"{issuer_host}:aud must equal exactly {WEB_IDENTITY_AUDIENCE}")
         if not subjects:
             problems.append(f"{issuer_host}:sub is missing")
-        for subject in subjects:
-            if not str(subject).startswith(SUBJECT_PREFIX) or any(c in str(subject) for c in _WILDCARDS):
-                problems.append(f"{issuer_host}:sub value {subject!r} is not an exact infra:<id>")
+        # The role may not be the caller's (any tenant can name any account id), so its values are
+        # never echoed back: the caller learns which rule failed, not what the role contains.
+        if any(not str(s).startswith(SUBJECT_PREFIX) or any(c in str(s) for c in _WILDCARDS) for s in subjects):
+            problems.append(f"{issuer_host}:sub lists a value that is not an exact infra:<id>")
         if subjects and web_identity_subject(infra) not in subjects:
             problems.append(f"{issuer_host}:sub does not list {web_identity_subject(infra)}")
     return problems

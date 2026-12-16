@@ -608,6 +608,59 @@ def test_trust_policy_shapes_that_are_refused(make_infra, condition, problem):
     assert any(problem in p for p in problems), problems
 
 
+def _pinned(infra):
+    return {"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com", f"{HOST}:sub": f"infra:{infra.id}"}}
+
+
+AUD_ONLY = {"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com"}}
+PROVIDER = f"arn:aws:iam::{ACCOUNT}:oidc-provider/{HOST}"
+
+
+@pytest.mark.parametrize("broad", [
+    {"Action": "sts:AssumeRole*", "Principal": {"Federated": PROVIDER}, "Condition": AUD_ONLY},
+    {"Action": "STS:AssumeRoleWithWebIdentity", "Principal": {"Federated": PROVIDER}, "Condition": AUD_ONLY},
+    {"Action": "sts:AssumeRoleWith?ebIdentity", "Principal": {"Federated": PROVIDER}, "Condition": AUD_ONLY},
+    {"Action": ["sts:TagSession", "sts:*"], "Principal": {"Federated": [PROVIDER]}},
+    {"NotAction": "sts:AssumeRole", "Principal": {"Federated": PROVIDER}, "Condition": AUD_ONLY},
+    {"Action": "sts:AssumeRoleWithWebIdentity", "Principal": "*", "Condition": AUD_ONLY},
+    {"Action": "sts:AssumeRoleWithWebIdentity", "Principal": {"AWS": "*"}},
+    {"Action": "sts:AssumeRoleWithWebIdentity", "Principal": {"Federated": "*"}, "Condition": AUD_ONLY},
+    {"Action": "sts:AssumeRoleWithWebIdentity", "NotPrincipal": {"AWS": "arn:aws:iam::1:root"}},
+], ids=["action-wildcard", "action-case", "action-question-mark", "sts-star-list", "not-action",
+        "principal-star", "aws-star", "federated-star", "not-principal"])
+def test_a_broad_statement_beside_a_pinned_one_is_refused(make_infra, broad):
+    """IAM matches actions case-insensitively with wildcards and treats "*" principals as anyone, so a
+    second statement in any of these shapes admits other Launchpad subjects even though the first
+    statement pins this infrastructure."""
+    infra = make_infra()
+    pinned = _doc(_pinned(infra))["Statement"][0]
+    document = {"Statement": [pinned, {"Effect": "Allow", **broad}]}
+    assert trust.web_identity_trust_problems(document, infra, HOST) != []
+
+
+@pytest.mark.parametrize("other", [
+    {"Effect": "Deny", "Action": "sts:*", "Principal": "*", "Condition": AUD_ONLY},
+    {"Effect": "Allow", "Action": "sts:AssumeRole", "Principal": {"AWS": "arn:aws:iam::1:user/launchpad"},
+     "Condition": {"StringEquals": {"sts:ExternalId": ["x"]}}},
+    {"Effect": "Allow", "Action": "sts:AssumeRoleWithWebIdentity",
+     "Principal": {"Federated": f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"}},
+    {"Effect": "Allow", "NotAction": "sts:AssumeRoleWith*", "Principal": "*"},
+], ids=["deny", "external-id", "other-provider", "not-action-excluding-web-identity"])
+def test_statements_that_cannot_admit_launchpad_tokens_are_ignored(make_infra, other):
+    infra = make_infra()
+    document = {"Statement": [_doc(_pinned(infra))["Statement"][0], other]}
+    assert trust.web_identity_trust_problems(document, infra, HOST) == []
+
+
+def test_a_pinned_wildcard_principal_statement_is_accepted(make_infra):
+    """Only Launchpad's provider can satisfy conditions on <issuer host>:aud/sub, so a "*" principal
+    that pins both is as narrow as naming the provider."""
+    infra = make_infra()
+    document = {"Statement": [{"Effect": "Allow", "Principal": "*", "Action": "sts:AssumeRoleWithWebIdentity",
+                               "Condition": _pinned(infra)}]}
+    assert trust.web_identity_trust_problems(document, infra, HOST) == []
+
+
 def test_exact_trust_policy_is_accepted_including_sibling_subjects(make_infra):
     infra = make_infra()
     condition = {"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com",
@@ -616,3 +669,12 @@ def test_exact_trust_policy_is_accepted_including_sibling_subjects(make_infra):
     other_provider = _doc(condition, federated=f"arn:aws:iam::{ACCOUNT}:oidc-provider/other.example")
     assert trust.web_identity_trust_problems(other_provider, infra, HOST) == [
         "no statement trusts Launchpad's OIDC provider"]
+
+
+def test_problems_never_echo_the_roles_own_values(make_infra):
+    """Any tenant can name any account id, so the refusal must not reveal the role's contents."""
+    infra = make_infra()
+    secretish = "infra:victim-*-9f1c"
+    condition = {"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com", f"{HOST}:sub": [secretish]}}
+    problems = trust.web_identity_trust_problems(_doc(condition), infra, HOST)
+    assert problems and not any("victim" in p for p in problems), problems
