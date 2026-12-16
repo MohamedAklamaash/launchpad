@@ -151,7 +151,10 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
     inventory = adapter_for("byo").discovery_port().discover(infra, {}, d.DiscoveryScope(regions=(), timeout_seconds=180))
     cluster_section = inventory.section(d.KUBERNETES)
     assert cluster_section is not None and not cluster_section.denied, cluster_section
-    assert any("node" in (item.kind or "").lower() for item in cluster_section.items), [i.kind for i in cluster_section.items]
+    assert all(a.status == d.ACCESS_OK for a in cluster_section.access), [(a.actions, a.status, a.message) for a in cluster_section.access]
+    cluster_row = next(item for item in cluster_section.items if item.kind == "k8s:cluster")
+    assert cluster_row.counts.get("nodes", 0) >= 1, cluster_row.counts
+    assert any(item.kind == "k8s:namespace" and item.name == NAMESPACE for item in cluster_section.items)
     workloads = inventory.section(d.CONTAINERS)
     assert workloads is not None and not workloads.denied, workloads
     assert any(item.name == "launchpad-agent" for item in workloads.items), [i.name for i in workloads.items]
