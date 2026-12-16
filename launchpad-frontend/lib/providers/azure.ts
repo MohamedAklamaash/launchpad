@@ -1,4 +1,5 @@
 import { cloudShellScriptEnv } from './script-env';
+import { MARKS } from './marks';
 import type { ProviderAdapter, ScriptEnvSource } from './types';
 
 const ID_VAR = 'LAUNCHPAD_AZURE_SUBSCRIPTION_ID';
@@ -68,16 +69,16 @@ export const azure: ProviderAdapter = {
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md#disconnect',
   connectedHint: 'Simulated provisioning has started (Preview). The infrastructure page shows live progress.',
   shortLabel: 'AZ',
-  mark: { fill: '#0067b8', ink: '#ffffff' },
+  mark: MARKS.azure,
   compute: {
     container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     aks: { label: 'AKS', kind: 'kubernetes', blurb: 'Managed cluster with an ingress controller', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
     azure_vm: { label: 'Azure VM (Docker host)', kind: 'vm', blurb: 'One Azure VM running Docker behind Caddy', endpointLabel: 'VM host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {
-    postgres: { label: 'Azure Database for PostgreSQL', versions: ['16', '15'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },
-    mysql: { label: 'Azure Database for MySQL', versions: ['8.0.21'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },
-    redis: { label: 'Azure Cache for Redis', versions: ['6'], instanceClasses: ['C0', 'C1'], storage: false },
+    postgres: { label: 'Azure Database for PostgreSQL', mark: MARKS.postgresql, versions: ['16', '15'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },
+    mysql: { label: 'Azure Database for MySQL', mark: MARKS.mysql, versions: ['8.0.21'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },
+    redis: { label: 'Azure Cache for Redis', mark: MARKS.redis, versions: ['6'], instanceClasses: ['C0', 'C1'], storage: false },
   },
   createExtras: () => ({}),
   onboarding: {

@@ -1,4 +1,5 @@
 import type { CloudProvider, ComputeKind, ComputeType, ProviderIdentity, ProviderTrust } from '@/types/infrastructure';
+import type { BrandMark } from './marks';
 
 export type OnboardingVariant = 'bootstrap' | 'refresh';
 
@@ -33,6 +34,8 @@ export interface ComputeDescriptor {
 
 export interface DatabaseEngineSpec {
   label: string;
+  /** The engine's own mark (PostgreSQL, MySQL, Redis, MongoDB), from `marks.ts`. */
+  mark?: BrandMark;
   versions: string[];
   instanceClasses: string[];
   storage: boolean;
@@ -107,7 +110,8 @@ export interface ProviderAdapter {
   guideUrl: string;
   revokeUrl: string;
   shortLabel: string;
-  mark: { fill: string; ink: string };
+  /** The provider's official mark as path data (`marks.ts`); rendered by `ProviderMark`. */
+  mark: BrandMark;
   compute: Partial<Record<ComputeType, ComputeDescriptor>>;
   databases: Record<string, DatabaseEngineSpec>;
   createExtras: (region: string) => { metadata?: Record<string, string> };

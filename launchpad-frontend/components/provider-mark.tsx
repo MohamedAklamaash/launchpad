@@ -1,27 +1,26 @@
 import type { CloudProvider } from '@/types/infrastructure';
+import { BrandMarkIcon } from '@/components/brand-mark';
 import { adapterFor } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 
-export function ProviderMark({ provider, size = 24, className }: { provider: CloudProvider; size?: number; className?: string }) {
-  const { mark: m, shortLabel } = adapterFor(provider);
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className={cn('shrink-0', className)}>
-      <rect width="24" height="24" rx="5" fill={m.fill} />
-      <rect x="0.5" y="0.5" width="23" height="23" rx="4.5" fill="none" stroke="var(--hairline-strong)" />
-      <text
-        x="12"
-        y="12.5"
-        textAnchor="middle"
-        dominantBaseline="middle"
-        fontFamily="ui-sans-serif, system-ui, sans-serif"
-        fontSize={shortLabel.length > 2 ? 8.5 : 10}
-        fontWeight={700}
-        fill={m.ink}
-      >
-        {shortLabel}
-      </text>
-    </svg>
-  );
+/**
+ * The provider's official mark, from the registry. Hidden from the accessibility tree by
+ * default because the provider label is printed next to it almost everywhere; pass
+ * `labelled` when it stands alone (a bare icon in a dense row) and it gets the label.
+ */
+export function ProviderMark({
+  provider,
+  size = 24,
+  labelled = false,
+  className,
+}: {
+  provider: CloudProvider;
+  size?: number;
+  labelled?: boolean;
+  className?: string;
+}) {
+  const adapter = adapterFor(provider);
+  return <BrandMarkIcon mark={adapter.mark} size={size} label={labelled ? adapter.label : undefined} className={className} />;
 }
 
 export function PreviewChip({ className }: { className?: string }) {

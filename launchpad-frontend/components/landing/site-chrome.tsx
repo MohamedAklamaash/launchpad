@@ -69,6 +69,10 @@ export function SiteFooter() {
             Launchpad
           </span>
           <p className="mt-2 text-xs">Deploy to your own cloud account. Source on GitHub.</p>
+          <p className="mt-3 text-xs text-faint">
+            AWS, Google Cloud, Microsoft Azure, Kubernetes, GitHub, Docker, PostgreSQL, MySQL, Redis and MongoDB are trademarks of their
+            owners, shown to identify your own accounts and tools. No endorsement is implied.
+          </p>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
           <Link href="/security" className="transition-colors hover:text-foreground">Security</Link>
