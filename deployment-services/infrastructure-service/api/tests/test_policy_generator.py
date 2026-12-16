@@ -96,6 +96,17 @@ def test_v12_grants_cdn_and_customer_zone_records():
         assert iam_policy.grants(action), action
 
 
+def test_v14_grants_cloudfront_create_on_any_resource():
+    """cloudfront:CreateDistribution supports no resource type (AWS Service Authorization Reference):
+    scoped to distribution/* it is always denied. TagResource travels with it (CreateDistributionWithTags)."""
+    statements = policy_data.statements()
+    for action in ("cloudfront:CreateDistribution", "cloudfront:TagResource"):
+        [statement] = [s for s in statements if action in (s.get("Action") or [])]
+        assert statement["Resource"] == "*", action
+    [scoped] = [s for s in statements if s.get("Resource") == "arn:aws:cloudfront::*:distribution/*"]
+    assert "cloudfront:DeleteDistribution" in scoped["Action"]
+
+
 def test_v12_limits_zone_writes_to_the_record_types_launchpad_writes():
     [statement] = [
         s for s in policy_data.statements()
@@ -361,9 +372,10 @@ def test_required_version_for_matches_committed_data():
     changes every compute type's rendered document. v9 (F8 ticket 1, CloudFormation
     onboarding) adds another base-statement grant (cloudformation:*). v11 (in-account
     builds) adds a base-statement codebuild grant; v12 (customer-account app URLs) adds
-    base-statement cloudfront and route53 grants, so every compute type now requires v12."""
-    assert policy_data.required_version_for("ecs_fargate") == 12
-    assert policy_data.required_version_for("eks") == 12
+    base-statement cloudfront and route53 grants. v13 (keyless trust binding) left the statements
+    alone. v14 moves cloudfront:CreateDistribution/TagResource to "*", so every type requires v14."""
+    assert policy_data.required_version_for("ecs_fargate") == 14
+    assert policy_data.required_version_for("eks") == 14
 
 
 def test_check_fails_when_a_compute_type_is_missing_from_document_hashes(sandbox):

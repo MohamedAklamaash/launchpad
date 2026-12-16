@@ -328,12 +328,10 @@ Attach this policy to the role:
     {
       "Effect": "Allow",
       "Action": [
-        "cloudfront:CreateDistribution",
         "cloudfront:GetDistribution",
         "cloudfront:GetDistributionConfig",
         "cloudfront:UpdateDistribution",
         "cloudfront:DeleteDistribution",
-        "cloudfront:TagResource",
         "cloudfront:UntagResource",
         "cloudfront:ListTagsForResource"
       ],
@@ -342,6 +340,8 @@ Attach this policy to the role:
     {
       "Effect": "Allow",
       "Action": [
+        "cloudfront:CreateDistribution",
+        "cloudfront:TagResource",
         "cloudfront:ListDistributions",
         "cloudfront:ListCachePolicies",
         "cloudfront:GetCachePolicy",
@@ -616,12 +616,10 @@ cat > deployment-policy.json <<'EOF'
     {
       "Effect": "Allow",
       "Action": [
-        "cloudfront:CreateDistribution",
         "cloudfront:GetDistribution",
         "cloudfront:GetDistributionConfig",
         "cloudfront:UpdateDistribution",
         "cloudfront:DeleteDistribution",
-        "cloudfront:TagResource",
         "cloudfront:UntagResource",
         "cloudfront:ListTagsForResource"
       ],
@@ -630,6 +628,8 @@ cat > deployment-policy.json <<'EOF'
     {
       "Effect": "Allow",
       "Action": [
+        "cloudfront:CreateDistribution",
+        "cloudfront:TagResource",
         "cloudfront:ListDistributions",
         "cloudfront:ListCachePolicies",
         "cloudfront:GetCachePolicy",
@@ -984,7 +984,7 @@ This policy may be updated as Launchpad adds features. Check for updates:
 - [GitHub](https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md)
 
 <!-- BEGIN GENERATED: policy version — source: deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json -->
-**Policy version**: 13
+**Policy version**: 14
 <!-- END GENERATED -->
 
 **Document revision**: 2.3.0  

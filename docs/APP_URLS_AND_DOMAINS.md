@@ -22,7 +22,8 @@ account, in front of the environment's ALB. The Terraform is
   - CloudFront reaches the ALB over HTTP, because no certificate can be issued for an
     `*.elb.amazonaws.com` name. A CloudFront VPC origin with an internal ALB would remove that
     hop; that is not built yet.
-- **Gate.** The CDN needs policy v12. An infrastructure onboarded earlier keeps its plain
+- **Gate.** The CDN needs policy v14 (v12 introduced the grants, but scoped `CreateDistribution` to
+  `distribution/*`, which AWS denies; v14 grants it on `*`). An infrastructure onboarded earlier keeps its plain
   `http://<alb>/<app>` URL until the customer runs *Refresh policy*. Its next update then adds
   the distribution, and the stored app URLs move to it. Path rules created before then gain the
   origin header on the app's next deploy.
@@ -96,7 +97,7 @@ needs no new branches:
 
 | Hook (infrastructure-service `CloudProviderAdapter`) | AWS | Later |
 |---|---|---|
-| `app_cdn_computes`, `app_cdn_min_policy_version` | `ecs_fargate`, 12 | Cloud CDN on a GKE/Cloud Run load balancer; Front Door |
+| `app_cdn_computes`, `app_cdn_min_policy_version` | `ecs_fargate`, 14 | Cloud CDN on a GKE/Cloud Run load balancer; Front Door |
 | `cdn_certificate_region` | `us-east-1` | Certificate Manager / Front Door managed certificates |
 | `custom_domain_mode(infra, env)` | `cdn` with `app_domain`, else legacy `alb` | the same |
 | `customer_dns(infra, ...)` | the customer's Route53 zones | Cloud DNS, Azure DNS |

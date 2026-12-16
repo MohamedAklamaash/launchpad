@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 13,
+  policyVersion: 14,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -84,7 +84,7 @@ export const IAM_POLICY_SUMMARY = {
         'cloudfront:ListOriginRequestPolicies',
         'cloudfront:GetOriginRequestPolicy',
       ],
-      resource: 'arn:aws:cloudfront::*:distribution/* (the list and policy reads: *)',
+      resource: 'arn:aws:cloudfront::*:distribution/* (CreateDistribution, TagResource, the list and policy reads: *, since AWS scopes them to no resource)',
       note: 'A CloudFront distribution in your account gives every app an HTTPS URL (d<id>.cloudfront.net) with no domain needed, and serves your custom domains. The cache and origin-request policies are AWS-managed ones, read and never created.',
     },
     {

@@ -117,6 +117,7 @@ def main() -> int:
     fixed = {k: secrets.token_hex(32) for k in HEX32 - SHARED}
     aes = {k: base64.b64encode(os.urandom(32)).decode() for k in AES_SHARED}
     todo: list[tuple[str, str]] = []
+    warnings: list[str] = []
 
     marker = re.compile(r"CHANGE_ME_([A-Za-z0-9_]+)")
 
@@ -160,7 +161,13 @@ def main() -> int:
 
     def dummy_for(key: str, value: str) -> str:
         if key == "LAUNCHPAD_OIDC_SIGNING_KEYS":
-            # Only without python3-cryptography: the issuer then answers 503 on this test host.
+            # Only without python3-cryptography. Fine for MODE=dev (the issuer answers 503), but a
+            # MODE=prod test host refuses to boot with it; floci/bootstrap-platform.sh drops it.
+            warnings.append(
+                "LAUNCHPAD_OIDC_SIGNING_KEYS is a file: placeholder (python3-cryptography is missing): "
+                "MODE=dev is fine; for MODE=prod install it and rerun, or seal a key with "
+                "`manage.py seal_oidc_signing_key --generate`"
+            )
             return "file:/run/secrets/launchpad-oidc-signing-key.pem"
         if key == "LAUNCHPAD_PLATFORM_PRINCIPAL_ARN" or value.startswith("arn:aws:iam::CHANGE_ME"):
             return DUMMY_AWS_ARN
@@ -203,6 +210,8 @@ def main() -> int:
                 todo.append((".env", "DOCKER_USERNAME, ACME_EMAIL"))
 
     print(f"wrote {len(templates)} env files to {out}")
+    for message in sorted(set(warnings)):
+        print(f"WARNING: {message}", file=sys.stderr)
     if todo:
         print("\nstill to supply by hand (file: key):")
         for f, k in sorted(set(todo)):

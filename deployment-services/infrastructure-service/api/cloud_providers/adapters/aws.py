@@ -13,7 +13,7 @@ class AwsAdapter(CloudProviderAdapter):
     uses_platform_edge = True
     in_account_build_min_policy_version = 11
     app_cdn_computes = (ComputeType.ECS_FARGATE,)
-    app_cdn_min_policy_version = 12
+    app_cdn_min_policy_version = 14
     cdn_certificate_region = "us-east-1"
 
     @property

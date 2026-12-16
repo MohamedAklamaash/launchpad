@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Launchpad deployment role + policy (ecs_fargate, policy v13). Generated from policy.json, do not hand-edit.",
+  "Description": "Launchpad deployment role + policy (ecs_fargate, policy v14). Generated from policy.json, do not hand-edit.",
   "Parameters": {
     "ExternalIds": {
       "Type": "CommaDelimitedList",
@@ -61,7 +61,7 @@
           },
           {
             "Key": "launchpad:policy-version",
-            "Value": "13"
+            "Value": "14"
           },
           {
             "Key": "launchpad:compute-types",
@@ -211,12 +211,10 @@
             {
               "Effect": "Allow",
               "Action": [
-                "cloudfront:CreateDistribution",
                 "cloudfront:GetDistribution",
                 "cloudfront:GetDistributionConfig",
                 "cloudfront:UpdateDistribution",
                 "cloudfront:DeleteDistribution",
-                "cloudfront:TagResource",
                 "cloudfront:UntagResource",
                 "cloudfront:ListTagsForResource"
               ],
@@ -225,6 +223,8 @@
             {
               "Effect": "Allow",
               "Action": [
+                "cloudfront:CreateDistribution",
+                "cloudfront:TagResource",
                 "cloudfront:ListDistributions",
                 "cloudfront:ListCachePolicies",
                 "cloudfront:GetCachePolicy",
@@ -268,7 +268,7 @@
   },
   "Outputs": {
     "PolicyVersion": {
-      "Value": "13",
+      "Value": "14",
       "Description": "Convenience echo of launchpad:policy-version for a human reading the console."
     }
   }
