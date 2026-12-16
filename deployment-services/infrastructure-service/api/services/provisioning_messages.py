@@ -4,7 +4,7 @@ import re
 
 GCP_NO_CREDENTIAL = (
     "This Google Cloud infrastructure was connected before keyless access (Workload Identity Federation): "
-    "re-run the setup command from the dashboard to give Launchpad access"
+    "run the Refresh policy command from the dashboard to give Launchpad access"
 )
 GCP_NO_BUILD_BUCKET = (
     "The build source bucket the setup command creates in your project is missing, unreadable or not in your "

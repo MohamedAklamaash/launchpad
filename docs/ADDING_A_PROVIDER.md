@@ -176,8 +176,9 @@ things that would otherwise fail provisioning minutes later. `create_aws_role.sh
 Print `[PASS]`/`[WARN]`/`[FAIL]`/`[SKIP]`/`[INFO]` lines. Only `FAIL` stops the script, and only on
 a first onboarding, before any change; refresh runs only warn. A read the customer's identity may
 not make is a `SKIP`. Honour `LAUNCHPAD_SKIP_PREFLIGHT=1` and `LAUNCHPAD_PREFLIGHT_ONLY=1`, skip
-under `LAUNCHPAD_MOCK=1`, and bump the version when the checks change. The GCP, Azure and BYO
-scripts have no preflight yet.
+under `LAUNCHPAD_MOCK=1`, and bump the version when the checks change. The GCP script has one
+(`_preflight_gcp`: billing, the organization policies on workload identity providers and locations,
+APIs); the Azure and BYO scripts have none yet.
 
 Test it against a stubbed CLI, like `app_scripts/tests/test_k8s_service_account_script.sh` with
 `fake_kubectl.sh`, and add the test to the `test-onboarding-script` job.
