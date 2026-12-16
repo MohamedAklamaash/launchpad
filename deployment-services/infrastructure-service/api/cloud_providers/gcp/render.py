@@ -28,12 +28,15 @@ def script_region(data, render) -> str:
         f'RUNTIME_SA_NAME="{accounts["runtime"]["display_name"]}"',
         f'REQUIRED_APIS="{" ".join(data.apis())}"',
         f'DEPLOYER_ROLES_ON_RUNTIME_SA="{" ".join(data.deployer_roles_on_runtime_sa())}"',
+        f'COMPUTE_TYPES="{" ".join(data.COMPUTE_TYPES)}"',
     ]
+    per_compute = []
     for compute_type in data.COMPUTE_TYPES:
         key = compute_type.upper()
-        lines.append(f'DEPLOYER_ROLES_{key}="{" ".join(data.deployer_project_roles(compute_type))}"')
-        lines.append(f'RUNTIME_ROLES_{key}="{" ".join(data.runtime_project_roles(compute_type))}"')
-    return "\n".join(lines)
+        per_compute.append(f'DEPLOYER_ROLES_{key}="{" ".join(data.deployer_project_roles(compute_type))}"')
+        per_compute.append(f'COMPUTE_ROLES_{key}="{" ".join(data.compute_deployer_roles(compute_type))}"')
+        per_compute.append(f'RUNTIME_ROLES_{key}="{" ".join(data.runtime_project_roles(compute_type))}"')
+    return "\n".join(lines + render.shell_by_name_block(per_compute))
 
 
 def doc_region(data, render, compute_labels: dict[str, str]) -> str:

@@ -16,12 +16,19 @@ def _rows(data, render) -> dict:
 
 
 def script_region(data, render) -> str:
-    lines = [f"POLICY_VERSION={data.current_version()}", f'ROLE_NAME_PREFIX="{data.role_name_prefix()}"']
+    lines = [
+        f"POLICY_VERSION={data.current_version()}",
+        f'ROLE_NAME_PREFIX="{data.role_name_prefix()}"',
+        f'ROLE_DESCRIPTION="{data.load()["description"]}"',
+        f'COMPUTE_TYPES="{" ".join(data.COMPUTE_TYPES)}"',
+    ]
+    per_compute = []
     for compute_type in data.COMPUTE_TYPES:
         key = compute_type.upper()
-        lines.append(f'RESOURCE_PROVIDERS_{key}="{" ".join(_resource_providers(data.actions(compute_type)))}"')
-        lines.extend([f"ROLE_DEFINITION_{key}=$(cat <<'JSON'", data.document_json(compute_type), "JSON", ")"])
-    return "\n".join(lines)
+        per_compute.append(f'RESOURCE_PROVIDERS_{key}="{" ".join(_resource_providers(data.actions(compute_type)))}"')
+        per_compute.append(f'ACTIONS_{key}="{" ".join(data.actions(compute_type))}"')
+        per_compute.append(f'COMPUTE_ACTIONS_{key}="{" ".join(data.compute_actions(compute_type))}"')
+    return "\n".join(lines + render.shell_by_name_block(per_compute))
 
 
 def doc_region(data, render, compute_labels: dict[str, str]) -> str:

@@ -45,6 +45,13 @@ def actions(compute_type: str) -> list[str]:
     return sorted({entry["action"] for entry in entries})
 
 
+def compute_actions(compute_type: str) -> list[str]:
+    """The actions only this compute type adds: their presence in an existing role marks a
+    resource group already serving it, for roles created before the served-types tag existed."""
+    _check_compute_type(compute_type)
+    return sorted({entry["action"] for entry in load()["compute_type_actions"].get(compute_type, [])})
+
+
 def document(compute_type: str) -> dict:
     return {
         "Name": ROLE_NAME_PLACEHOLDER,

@@ -139,7 +139,7 @@ test_gcp_preflight_failures_change_nothing() {
   assert_not_contains "$(calls gcloud)" "services enable" "gcp: wrong project changes nothing"
   run_gcp LAUNCHPAD_COMPUTE_TYPE=eks
   assert_exit_nonzero "gcp: unknown compute type fails"
-  assert_contains "$LAST_LOG" "gke_autopilot, cloud_run or gce" "gcp: lists valid compute types"
+  assert_contains "$LAST_LOG" "gke_autopilot, cloud_run, gce" "gcp: lists valid compute types"
   teardown
 }
 
@@ -400,8 +400,8 @@ test_azure_consent_mode_creates_no_app_and_no_secret() {
   assert_eq "$(payload_field "['identity']['service_principal_id']")" "99999999-8888-7777-6666-555555555555" \
     "azure consent: callback service principal"
   assert_eq "$(payload_field ".get('credentials')")" "None" "azure consent: callback carries no credentials"
-  assert_eq "$(cat "$STATE_DIR/az/tags")" "launchpad-infra-$INFRA_ID=consent" "azure consent: resource group tagged for this infrastructure"
-  assert_eq "$(cat "$STATE_DIR/az/tag-scopes")" "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/launchpad-demo" \
+  assert_eq "$(grep launchpad-infra- "$STATE_DIR/az/tags")" "launchpad-infra-$INFRA_ID=consent" "azure consent: resource group tagged for this infrastructure"
+  assert_eq "$(sort -u "$STATE_DIR/az/tag-scopes")" "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/launchpad-demo" \
     "azure consent: tag merged on the resource group only"
   assert_contains "$LAST_LOG" "az role assignment delete --assignee $PLATFORM_APP" "azure consent: undo is the role assignment"
   assert_not_contains "$LAST_LOG" "az ad app delete" "azure consent: no stray app to point at"
@@ -458,6 +458,60 @@ test_azure_consent_refresh_switches_an_existing_connection() {
   teardown
 }
 
+# Two infrastructures of different compute types in one project share launchpad-deployer: the
+# second run must keep the first one's roles (issue #298).
+test_gcp_second_compute_type_keeps_the_first_ones_roles() {
+  setup
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=gke_autopilot
+  assert_exit_zero "gcp union: second compute type succeeds"
+  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" \
+    "$( (policy_roles deployer_project_roles cloud_run; policy_roles deployer_project_roles gke_autopilot) | sort -u)" \
+    "gcp union: deployer holds both compute types' roles"
+  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_RUNTIME")" \
+    "$( (policy_roles runtime_project_roles cloud_run; policy_roles runtime_project_roles gke_autopilot) | sort -u)" \
+    "gcp union: runtime holds both compute types' roles"
+  assert_contains "$(cat "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER")" "launchpad:compute-types=cloud_run+gke_autopilot" \
+    "gcp union: served types recorded on the deployer"
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
+  assert_contains "$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" "roles/container.admin" \
+    "gcp union: a later cloud_run refresh keeps the GKE roles"
+  teardown
+}
+
+test_gcp_union_detects_types_from_roles_without_a_record() {
+  setup
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=gke_autopilot
+  : > "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER"
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
+  assert_contains "$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" "roles/container.admin" \
+    "gcp union: an unrecorded deployer keeps the compute roles it already holds"
+  assert_contains "$(cat "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER")" "cloud_run+gke_autopilot" \
+    "gcp union: the inferred types are recorded"
+  teardown
+}
+
+test_azure_second_compute_type_keeps_the_first_ones_actions() {
+  setup
+  run_azure LAUNCHPAD_COMPUTE_TYPE=aks
+  run_azure LAUNCHPAD_COMPUTE_TYPE=container_apps
+  assert_exit_zero "azure union: second compute type succeeds"
+  local role; role="$(cat "$STATE_DIR/az/role.json")"
+  assert_contains "$role" "Microsoft.ContainerService/managedClusters/*" "azure union: AKS actions kept"
+  assert_contains "$role" "Microsoft.App/containerApps/*" "azure union: Container Apps actions added"
+  assert_eq "$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["Actions"]; print(a == sorted(set(a)))' "$STATE_DIR/az/role.json")" \
+    "True" "azure union: role is valid JSON with sorted unique actions"
+  assert_contains "$(cat "$STATE_DIR/az/rg-tags")" "launchpad-compute-types=aks+container_apps" "azure union: served types tagged"
+  rm "$STATE_DIR/az/rg-tags"
+  run_azure LAUNCHPAD_COMPUTE_TYPE=azure_vm
+  role="$(cat "$STATE_DIR/az/role.json")"
+  assert_contains "$role" "Microsoft.ContainerService/managedClusters/*" "azure union: untagged role keeps AKS actions"
+  assert_contains "$role" "Microsoft.App/managedEnvironments/*" "azure union: untagged role keeps Container Apps actions"
+  assert_contains "$role" "Microsoft.Compute/virtualMachines/*" "azure union: VM actions added"
+  teardown
+}
+
+
 test_gcp_fresh_run_grants_exactly_the_policy
 test_gcp_rerun_is_idempotent
 test_gcp_rerun_removes_stale_roles
@@ -468,6 +522,9 @@ test_gcp_mock_and_dry_run
 test_gcp_callback_failure_is_explained
 test_azure_fresh_run
 test_azure_rerun_converges_and_rotates_the_secret
+test_gcp_second_compute_type_keeps_the_first_ones_roles
+test_gcp_union_detects_types_from_roles_without_a_record
+test_azure_second_compute_type_keeps_the_first_ones_actions
 test_azure_waits_for_propagation
 test_azure_preflight_failures_change_nothing
 test_azure_permission_denied_is_readable

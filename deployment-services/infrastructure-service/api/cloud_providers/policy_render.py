@@ -32,3 +32,8 @@ def summary_rows(rows: list[dict], key: str) -> list[dict]:
 
 def ts_value(value) -> str:
     return json.dumps(value, indent=2)
+
+
+def shell_by_name_block(lines: list[str]) -> list[str]:
+    """Assignments the onboarding script reads by indirect name, which shellcheck cannot see."""
+    return ["# shellcheck disable=SC2034  # read by name, per compute type", "{", *lines, "}"]
