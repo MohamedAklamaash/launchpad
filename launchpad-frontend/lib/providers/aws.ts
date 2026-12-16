@@ -43,6 +43,7 @@ export const aws: ProviderAdapter = {
   credentialsHint: 'a shell with AWS credentials for account',
   defaultRegion: 'us-east-1',
   previewByDefault: false,
+  recommended: true,
   features: { cloudFormation: true, evidencePack: true, exitExport: true, policyRefresh: true },
   exports: {
     evidence: 'What Launchpad can do in your account, what it actually has, and where they differ.',
@@ -74,9 +75,9 @@ export const aws: ProviderAdapter = {
   shortLabel: 'AWS',
   mark: MARKS.aws,
   compute: {
-    ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS', endpointLabel: 'Load balancer', endpointScheme: 'http', cdn: { label: 'CloudFront', hostSuffix: '.cloudfront.net' }, provisionMinutes: '5 to 10', sizing: 'ladder', costs: 'actual', databases: true },
-    eks: { label: 'EKS', kind: 'kubernetes', blurb: 'Managed cluster with automatic node management', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '15 to 20', sizing: 'range', costs: 'estimate', databases: false },
-    ec2: { label: 'EC2 (Docker host)', kind: 'vm', blurb: 'One EC2 instance running Docker behind Caddy', endpointLabel: 'Instance host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: false, preview: true },
+    ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers: no servers to manage, you pay per running task. The simplest way to run a web app.', recommended: true, costHint: 'About $2.60 a day from your AWS account while idle (NAT gateway, load balancer, public IPs), plus what your apps use', endpointLabel: 'Load balancer', endpointScheme: 'http', cdn: { label: 'CloudFront', hostSuffix: '.cloudfront.net' }, provisionMinutes: '5 to 10', sizing: 'ladder', costs: 'actual', databases: true },
+    eks: { label: 'EKS', kind: 'kubernetes', blurb: 'A managed Kubernetes cluster that adds and removes nodes itself. For teams already running on Kubernetes.', costHint: 'Adds the EKS control plane, about $72 a month, plus the nodes your apps need', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '15 to 20', sizing: 'range', costs: 'estimate', databases: false },
+    ec2: { label: 'EC2 (Docker host)', kind: 'vm', blurb: 'One virtual machine running Docker behind a reverse proxy. Preview: deploys are not available yet.', endpointLabel: 'Instance host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: false, preview: true },
   },
   databases: {
     postgres: { label: 'PostgreSQL', mark: MARKS.postgresql, versions: ['17', '16', '15'], instanceClasses: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'], storage: true },

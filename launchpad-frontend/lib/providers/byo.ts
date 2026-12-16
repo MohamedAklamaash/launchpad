@@ -88,7 +88,8 @@ export const byo: ProviderAdapter = {
     byo_k8s: {
       label: 'Kubernetes (your cluster)',
       kind: 'kubernetes',
-      blurb: 'Apps run in one namespace of your cluster, behind your ingress controller',
+      blurb: 'Your apps run in one namespace of a cluster you already have, behind your ingress controller. Nothing else in the cluster changes.',
+      recommended: true,
       endpointLabel: 'Ingress address',
       endpointScheme: 'http',
       sizing: 'range',
