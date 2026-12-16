@@ -41,6 +41,13 @@ for (const theme of themes) {
       page.on('pageerror', (e) => errors.push('pageerror: ' + String(e).slice(0, 300)));
       await page.goto(BASE + r, { waitUntil: 'networkidle' }).catch((e) => errors.push('goto: ' + e.message));
       await page.waitForTimeout(800);
+      // Scroll through once so lazy images and scroll-driven reveals are in their final state.
+      await page.evaluate(async () => {
+        const step = Math.max(400, window.innerHeight);
+        for (let y = 0; y < document.documentElement.scrollHeight; y += step) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); }
+        window.scrollTo(0, 0);
+      }).catch(() => {});
+      await page.waitForTimeout(600);
       const name = `${r.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'root'}-${width}-${theme}.png`;
       await page.addStyleTag({ content: '.h-dvh{height:auto!important;min-height:100dvh}main{overflow:visible!important}' }).catch(() => {});
       await page.screenshot({ path: path.join(outDir, name), fullPage: true });
