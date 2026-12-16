@@ -444,6 +444,11 @@ the dashboard pins it to a specific commit and injects the env vars.
 
 ### Using AWS Console
 
+> The Console and CLI recipes below set up the **ExternalId** trust. On a deployment with
+> keyless trust, use the dashboard's script (it creates the OIDC identity provider for you), or
+> replace the trust policy with the web-identity one in
+> [Trust policy, keyless](#trust-policy-keyless-oidc-web-identity).
+
 1. **Create the policy**: IAM → Policies → Create policy → paste the deployment policy
    JSON above → name it `LaunchpadDeploymentPolicy`.
 2. **Create the role**: IAM → Roles → Create role → "AWS account" → "Another AWS account"
