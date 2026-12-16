@@ -1,23 +1,22 @@
 type Box = { title: string; sub?: string[] };
 
 const LAUNCHPAD: Box[] = [
-  { title: 'Control plane', sub: ['API, dashboard, workers'] },
-  { title: 'Launchpad database', sub: ['account id, region, app config,', 'member emails, encrypted env vars,', 'GitHub token'] },
-  { title: 'Build runners', sub: ['Kaniko on Fargate; source tarball', 'deleted after the build'] },
-  { title: 'Platform DNS', sub: ['hostnames for apps'] },
+  { title: 'Control plane', sub: ['dashboard, API, workers'] },
+  { title: 'Launchpad database', sub: ['account id, region, app config,', 'deploy history, member emails,', 'encrypted env vars, GitHub token'] },
+  { title: 'OIDC issuer', sub: ['signs 5-minute tokens; public keys', 'at /.well-known/jwks.json'] },
 ];
 
 const ROLE: Box = { title: 'LaunchpadDeploymentRole', sub: ['trusts Launchpad’s OIDC issuer + your infrastructure id'] };
 
 const YOURS: Box[] = [
+  { title: 'CodeBuild', sub: ['builds your images'] },
   { title: 'ECR', sub: ['your images'] },
-  { title: 'VPC', sub: ['subnets, NAT gateway'] },
-  { title: 'Load balancer', sub: ['ALB, public endpoint'] },
+  { title: 'CloudFront', sub: ['HTTPS app URL, domains'] },
+  { title: 'Network', sub: ['VPC, NAT gateway, ALB'] },
   { title: 'ECS Fargate', sub: ['your running services'] },
-  { title: 'Managed databases', sub: ['RDS · Redis · DocumentDB'] },
-  { title: 'Secrets Manager', sub: ['database credentials'] },
+  { title: 'Databases', sub: ['RDS · Redis · DocumentDB'] },
+  { title: 'CloudWatch Logs', sub: ['app and build logs'] },
   { title: 'Terraform state', sub: ['S3 + DynamoDB lock'] },
-  { title: 'CloudWatch Logs', sub: ['app logs'] },
 ];
 
 const BOX = 'fill-card stroke-border';
@@ -70,12 +69,11 @@ function Markers({ id }: { id: string }) {
 
 function Wide() {
   const left = WIDE_LEFT;
-  const builder = left[2];
   return (
     <svg viewBox="0 0 960 470" className="hidden h-auto w-full md:block" role="img" aria-labelledby="arch-wide-title">
-      <title id="arch-wide-title">Architecture: Launchpad’s account and your AWS account, joined only by LaunchpadDeploymentRole</title>
+      <title id="arch-wide-title">Architecture: Launchpad’s dashboard and API, and your AWS account, joined only by LaunchpadDeploymentRole</title>
       <Markers id="wide" />
-      <text x={16} y={30} className={LABEL}>LAUNCHPAD’S AWS ACCOUNT</text>
+      <text x={16} y={30} className={LABEL}>LAUNCHPAD</text>
       <rect x={16} y={44} width={316} height={380} rx={10} className="fill-surface-1 stroke-border" />
       {left.map(({ b, y: by, h }) => (
         <SvgBox key={b.title} x={32} y={by} w={284} h={h} box={b} />
@@ -97,22 +95,11 @@ function Wide() {
       <line x1={316} y1={96} x2={434} y2={96} className="arch-draw-x stroke-brand" strokeWidth={1.75} markerEnd="url(#wide-arrow)" />
       <g className="arch-label">
         <rect x={326} y={66} width={100} height={18} rx={3} className="fill-background" />
-        <text x={376} y={79} textAnchor="middle" className="fill-brand font-mono text-[11px]">sts:AssumeRole</text>
+        <text x={376} y={79} textAnchor="middle" className="fill-brand font-mono text-[11px]">signed token</text>
         <rect x={326} y={106} width={100} height={18} rx={3} className="fill-background" />
-        <text x={376} y={119} textAnchor="middle" className="fill-brand font-mono text-[11px]">+ ExternalId</text>
+        <text x={376} y={119} textAnchor="middle" className="fill-brand font-mono text-[11px]">infra:&lt;id&gt;</text>
       </g>
 
-      <path
-        d={`M316 ${builder.y + builder.h / 2} C 380 ${builder.y + builder.h / 2}, 400 156, 434 156`}
-        fill="none"
-        className="stroke-muted-foreground"
-        strokeWidth={1.25}
-        strokeDasharray="5 4"
-        markerEnd="url(#wide-arrow-muted)"
-      />
-      <rect x={322} y={builder.y + builder.h / 2 + 8} width={108} height={30} rx={3} className="fill-background" />
-      <text x={376} y={builder.y + builder.h / 2 + 20} textAnchor="middle" className="fill-muted-foreground font-mono text-[10px]">image push</text>
-      <text x={376} y={builder.y + builder.h / 2 + 33} textAnchor="middle" className="fill-muted-foreground font-mono text-[10px]">via role, 1 repo</text>
     </svg>
   );
 }
@@ -120,20 +107,18 @@ function Wide() {
 function Narrow() {
   const left = NARROW_LEFT.nodes;
   const panelEnd = NARROW_LEFT.end + 6;
-  const builder = left[2];
   const boundary = panelEnd + 34;
   const accountTop = boundary + 46;
   const roleY = accountTop + 16;
   const gridY = roleY + boxHeight(ROLE) + 14;
   const rows = Math.ceil(YOURS.length / 2);
   const accountEnd = gridY + rows * 58 + 30;
-  const ecrY = gridY + 26;
 
   return (
     <svg viewBox={`0 0 360 ${accountEnd + 8}`} className="h-auto w-full md:hidden" role="img" aria-labelledby="arch-narrow-title">
-      <title id="arch-narrow-title">Architecture: Launchpad’s account and your AWS account, joined only by LaunchpadDeploymentRole</title>
+      <title id="arch-narrow-title">Architecture: Launchpad’s dashboard and API, and your AWS account, joined only by LaunchpadDeploymentRole</title>
       <Markers id="narrow" />
-      <text x={8} y={28} className={LABEL}>LAUNCHPAD’S AWS ACCOUNT</text>
+      <text x={8} y={28} className={LABEL}>LAUNCHPAD</text>
       <rect x={8} y={38} width={328} height={panelEnd - 38} rx={10} className="fill-surface-1 stroke-border" />
       {left.map(({ b, y: by, h }) => (
         <SvgBox key={b.title} x={20} y={by} w={304} h={h} box={b} />
@@ -147,7 +132,7 @@ function Narrow() {
       <line x1={90} y1={panelEnd} x2={90} y2={roleY - 2} className="arch-draw-y stroke-brand" strokeWidth={1.75} markerEnd="url(#narrow-arrow)" />
       <g className="arch-label">
         <rect x={98} y={boundary + 6} width={170} height={18} rx={3} className="fill-background" />
-        <text x={104} y={boundary + 19} className="fill-brand font-mono text-[11px]">sts:AssumeRole + ExternalId</text>
+        <text x={104} y={boundary + 19} className="fill-brand font-mono text-[11px]">signed token, infra:&lt;id&gt;</text>
       </g>
 
       <text x={8} y={accountTop - 8} className={LABEL}>YOUR AWS ACCOUNT</text>
@@ -158,14 +143,6 @@ function Narrow() {
       ))}
       <text x={20} y={accountEnd - 12} className={SUB}>Created by Terraform through the role.</text>
 
-      <path
-        d={`M20 ${builder.y + builder.h / 2} H12 V${ecrY} H18`}
-        fill="none"
-        className="stroke-muted-foreground"
-        strokeWidth={1.25}
-        strokeDasharray="5 4"
-        markerEnd="url(#narrow-arrow-muted)"
-      />
     </svg>
   );
 }
@@ -179,16 +156,15 @@ export function ArchitectureDiagram() {
       </div>
       <figcaption className="mt-3 space-y-1 text-xs text-muted-foreground">
         <p>
-          <span className="font-medium text-brand">Solid arrow:</span> the only way Launchpad’s control plane reaches your account.{' '}
-          <span className="font-medium text-foreground">Dashed arrow:</span> the builder pushes your image with a 15-minute session from the same role,
-          narrowed to that one repository.
+          <span className="font-medium text-brand">The arrow</span> is the only way Launchpad reaches your account: a token signed for your
+          infrastructure, which AWS STS exchanges for a short session on the role. Builds, images and URLs all run on your side of the line.
         </p>
       </figcaption>
       <details className="mt-3 rounded-md border border-border bg-surface-1 px-4 py-3 text-sm">
         <summary className="text-sm font-medium text-foreground">Read the diagram as text</summary>
         <div className="mt-3 grid gap-6 sm:grid-cols-2">
           <div>
-            <h3 className="text-xs font-medium text-muted-foreground">In Launchpad’s account</h3>
+            <h3 className="text-xs font-medium text-muted-foreground">In Launchpad</h3>
             <ul className="mt-2 space-y-1.5 text-muted-foreground">
               {LAUNCHPAD.map((b) => (
                 <li key={b.title}>
@@ -209,8 +185,9 @@ export function ArchitectureDiagram() {
           </div>
         </div>
         <p className="mt-4 text-muted-foreground">
-          The control plane calls sts:AssumeRole on LaunchpadDeploymentRole with your ExternalId; that is the only path into your account.
-          The build runner pushes the finished image to your ECR with a 15-minute session from the same role, limited to one repository.
+          The control plane signs a 5-minute token for your infrastructure and calls sts:AssumeRoleWithWebIdentity on LaunchpadDeploymentRole;
+          AWS checks it against the issuer’s public keys and your trust policy. That is the only path into your account. Older connections call
+          sts:AssumeRole with your ExternalId instead. CodeBuild in your account builds each image and pushes it to your ECR repository.
         </p>
       </details>
     </figure>
