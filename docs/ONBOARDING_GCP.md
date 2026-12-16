@@ -105,13 +105,14 @@ type in that project would otherwise drop the old roles without adding the v3 cu
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: gcp-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json -->
-Policy version **4**.
+Policy version **5**.
 
 **APIs the script enables**
 
 | API | Why |
 |---|---|
 | `artifactregistry.googleapis.com` | Private image registry for your apps. |
+| `cloudbuild.googleapis.com` | Cloud Build: your app images build in your project, as launchpad-builder. |
 | `cloudresourcemanager.googleapis.com` | Read project metadata and apply the role bindings below. |
 | `compute.googleapis.com` | VPC network, subnets, Cloud NAT and load balancers. |
 | `iam.googleapis.com` | The two service accounts this script creates. |
@@ -129,6 +130,7 @@ Policy version **4**.
 | Role | Only for | Why |
 |---|---|---|
 | `roles/artifactregistry.admin` | all | Create the app image repository and push built images. |
+| `roles/cloudbuild.builds.editor` | all | Start, watch and cancel the Cloud Build builds of your app images. |
 | `roles/cloudsql.admin` | all | Create, resize and delete the Cloud SQL databases you add. |
 | `roles/compute.networkAdmin` | all | Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules. |
 | `roles/iam.workloadIdentityPoolViewer` | all | Read the workload identity pool, so Launchpad can refuse a provider that trusts its issuer without pinning one infrastructure. |
@@ -200,7 +202,7 @@ Bound with the IAM condition `launchpad-named-compute-v3`: Only VMs, disks and f
 **What Launchpad cannot do**
 
 - Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.
-- Cannot act as any service account except launchpad-runtime.
+- Cannot act as any service account except launchpad-runtime (your apps) and launchpad-builder (image builds).
 - Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).
 - Cannot touch other projects.
 - Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.

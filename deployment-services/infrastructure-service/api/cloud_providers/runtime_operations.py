@@ -12,6 +12,10 @@ Template language (data, not code):
 - {"$each": key, "as": template} maps over a dict context value ({key}/{value} per item);
 - {"$concat": [a, b, ...]} joins rendered lists.
 Values can never carry template sequences, and every parameter is validated against PARAMS.
+
+An operation may declare "context": "build" (in-account image builds: Cloud Build, ACR Tasks), and its
+steps then render from adapter.build_context instead of adapter.runtime_context. A normalize rule
+{"path": ..., "map": {...}, "default": ...} translates a provider's status into Launchpad's words.
 """
 import json
 import re
@@ -34,6 +38,12 @@ PARAMS = {
     "domain": re.compile(_HOST),
     "lines": (1, 1000),
     "since": re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"),
+    "build_id": re.compile(r"[a-z0-9][a-z0-9-]{0,63}"),
+    "build_ref": re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,127}"),
+    "source": re.compile(r"(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9/._-]{0,250}"),
+    "dockerfile": re.compile(r"(?!.*\.\.)[A-Za-z0-9._][A-Za-z0-9/._-]{0,250}"),
+    "image_name": re.compile(r"[a-z0-9]+([._/-][a-z0-9]+)*:[A-Za-z0-9._-]{1,128}"),
+    "timeout_seconds": (300, 28800),
     "until": re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"),
 }
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
@@ -174,6 +184,9 @@ def normalize(spec, response, ctx=None) -> dict:
             out[key] = (ctx or {}).get(rule["context"])
             continue
         value = _dig(response, rule["path"])
+        if "map" in rule:
+            out[key] = rule["map"].get(value, rule.get("default"))
+            continue
         if "fields" in rule:
             out[key] = [
                 {field: _dig(item, str(where)) for field, where in rule["fields"].items()}
@@ -270,7 +283,9 @@ def execute(adapter, infra, environment, operation, params, *, session=None, sle
         raise RuntimeOperationError(f"{adapter.label} has no runtime operation {operation!r}")
     spec = operations[operation]
     clean = validate_params(spec["params"], params if isinstance(params, dict) else {})
-    ctx = operation_context(adapter.provider_id, adapter.runtime_context(infra, environment), clean)
+    base = adapter.build_context(infra, environment) if spec.get("context") == "build" \
+        else adapter.runtime_context(infra, environment)
+    ctx = operation_context(adapter.provider_id, base, clean)
     tokens = {}
 
     def token_for(audience):

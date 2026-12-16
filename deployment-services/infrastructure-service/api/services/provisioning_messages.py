@@ -28,6 +28,10 @@ CLUSTER_CREDENTIAL_UNREADABLE = "The cluster's user credential could not be read
 NO_CLUSTER = "This infrastructure has no Kubernetes cluster yet"
 
 
+def no_builder(label):
+    return f"{label} has no in-account image builder for this infrastructure yet"
+
+
 def no_cluster_access(label):
     return f"{label} has no Kubernetes cluster access"
 
@@ -163,6 +167,7 @@ MARKER_PATTERNS = (
     + r" covers every deploy call",
     _LABEL + r" has no serverless runtime for this infrastructure",
     _LABEL + r" has no Kubernetes cluster access",
+    _LABEL + r" has no in-account image builder for this infrastructure yet",
     r"Reading the cluster's user credential failed \(HTTP \d{3}\)",
     _LABEL + r" has no (?:real provisioning credential|Terraform state backend bootstrap)",
     r"Azure sign-in for the Launchpad service principal failed \(HTTP \d{3}\)",

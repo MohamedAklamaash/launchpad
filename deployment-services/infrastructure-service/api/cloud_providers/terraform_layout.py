@@ -15,7 +15,7 @@ from api.validators import validate_database_name
 
 INFRA_ROOT = Path(__file__).resolve().parent.parent.parent / "infra"
 
-ROLES = ("network", "identity", "secrets", "registry")
+ROLES = ("network", "identity", "secrets", "registry", "build")
 
 ENVIRONMENT_OUTPUTS = {
     "vpc_id": "module.network.network_id",
@@ -25,8 +25,9 @@ ENVIRONMENT_OUTPUTS = {
 }
 
 # The in-account image builder's outputs, the same keys for every provider (an AWS CodeBuild
-# project, a Cloud Build or ACR Tasks equivalent later). Empty until the provider's root
-# renders its build module; application-service falls back or refuses while they are.
+# project; for layout providers the optional "build" role: Cloud Build, ACR Tasks). The build role
+# renders only when the adapter says the infrastructure's policy grants it (ctx["in_account_build"]);
+# without it application-service falls back or refuses.
 BUILD_OUTPUT_KEYS = ("build_project", "build_source_bucket", "build_log_group")
 
 OUTPUT_LOG_NAMES = {
@@ -198,8 +199,10 @@ def render_root(layout: TerraformLayout, ctx: dict, databases=(), modules_source
         "identity": {},
         "secrets": {},
         "registry": {},
+        "build": {},
     }
-    for role in (role for role in ROLES if role in layout.roles):
+    roles = [role for role in ROLES if role in layout.roles and (role != "build" or ctx.get("in_account_build"))]
+    for role in roles:
         attrs = {**_common(ctx, name), **wiring[role], **_role_inputs(layout, role, ctx)}
         parts.append(_module(role, f"{src}/{layout.roles[role]}", attrs))
 
@@ -212,6 +215,8 @@ def render_root(layout: TerraformLayout, ctx: dict, databases=(), modules_source
     }))
 
     outputs = dict(ENVIRONMENT_OUTPUTS)
+    if "build" in roles:
+        outputs.update({key: f"module.build.{key}" for key in BUILD_OUTPUT_KEYS})
     for db in databases:
         validate_database_name(db.name)
         if db.engine not in layout.databases:

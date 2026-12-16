@@ -95,9 +95,9 @@ case "$1 $2" in
     case "$3" in
       describe)
         [ "${FAKE_GCLOUD_BUCKET_TAKEN:-0}" = 1 ] && { echo "ERROR: HTTPError 403: caller does not have storage.buckets.get access" >&2; exit 1; }
-        [ -f "$S/bucket" ] || { echo "ERROR: HTTPError 404: bucket not found" >&2; exit 1; }
-        case "$*" in *projectNumber*) echo "${FAKE_GCLOUD_BUCKET_OWNER:-123456789012}" ;; *) cat "$S/bucket" ;; esac ;;
-      create) printf '%s\n' "$*" > "$S/bucket" ;;
+        b="${4#gs://}"; [ -f "$S/buckets/$b" ] || { echo "ERROR: HTTPError 404: bucket not found" >&2; exit 1; }
+        case "$*" in *projectNumber*) echo "${FAKE_GCLOUD_BUCKET_OWNER:-123456789012}" ;; *) cat "$S/buckets/$b" ;; esac ;;
+      create) mkdir -p "$S/buckets"; printf '%s\n' "$*" > "$S/buckets/${4#gs://}" ;;
       update) echo "$*" >> "$S/bucket-updates" ;;
       add-iam-policy-binding) echo "$4 $(opt --member "$@") $(opt --role "$@")" >> "$S/bucket-bindings" ;;
     esac ;;

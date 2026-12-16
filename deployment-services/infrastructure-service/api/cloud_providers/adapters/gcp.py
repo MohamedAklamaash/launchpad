@@ -39,6 +39,8 @@ class GcpAdapter(IdentityCallbackAdapter):
     provider_id = "gcp"
     policy_module_path = "api.cloud_providers.gcp.policy_data"
     terraform_layout = LAYOUT
+    # v5 adds launchpad-builder, the build source bucket and roles/cloudbuild.builds.editor.
+    in_account_build_min_policy_version = 5
 
     def normalize_code(self, raw) -> str:
         if not isinstance(raw, str) or not raw.strip():
@@ -293,7 +295,29 @@ class GcpAdapter(IdentityCallbackAdapter):
         }
 
     def terraform_identity(self, infra) -> dict:
-        return {"state_bucket": self.policy_module().state_bucket(self.terraform_scope(infra))}
+        policy, project = self.policy_module(), self.terraform_scope(infra)
+        return {
+            "state_bucket": policy.state_bucket(project),
+            "build_bucket": policy.build_bucket(project),
+            "builder_email": f"{policy.service_account_ids()['builder']}@{project}.iam.gserviceaccount.com",
+        }
+
+    def build_context(self, infra, environment) -> dict:
+        """Cloud Build in the customer's project, running as launchpad-builder (policy v5)."""
+        from api.services import provisioning_messages as msg
+
+        if not self.builds_in_account(infra) or not getattr(environment, "build_project", None):
+            raise ProvisioningUnavailable(msg.no_builder(self.label))
+        identity = self.terraform_identity(infra)
+        return {
+            "project": self.terraform_scope(infra),
+            "region": infra.region,
+            "bucket": identity["build_bucket"],
+            "builder_sa": identity["builder_email"],
+            "cloudbuild_base": "https://cloudbuild.googleapis.com",
+            "logging_base": "https://logging.googleapis.com",
+            "storage_upload_base": "https://storage.googleapis.com/upload/storage/v1",
+        }
 
     def demo_names(self, infra, region, compute_type):
         project = infra.code

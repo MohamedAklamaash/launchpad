@@ -318,5 +318,205 @@
         }
       }
     ]
+  },
+  "$context": {
+    "build_source_object": "build-src/{build_id}.tar.gz",
+    "build_upload_url": "{storage_upload_base}/b/{bucket}/o?uploadType=media&name=build-src%2F{build_id}.tar.gz",
+    "build_access_boundary": "{{\"accessBoundary\":{{\"accessBoundaryRules\":[{{\"availablePermissions\":[\"inRole:roles/storage.objectCreator\"],\"availableResource\":\"//storage.googleapis.com/projects/_/buckets/{bucket}\",\"availabilityCondition\":{{\"expression\":\"resource.name == 'projects/_/buckets/{bucket}/objects/build-src/{build_id}.tar.gz'\"}}}}]}}}}"
+  },
+  "build_upload": {
+    "_doc": "A token downscoped to creating exactly one object (this build's source tarball) in the build source bucket, and where to POST it. Derived from the deployer's token at Google's STS; application-service never sees the deployer's own token.",
+    "params": [
+      "build_id"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "POST",
+        "url": "https://sts.googleapis.com/v1/token",
+        "audience": null,
+        "tokens_in_body": [
+          "deployer"
+        ],
+        "form": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "subject_token": "{token_deployer}",
+          "options": "{build_access_boundary}"
+        },
+        "normalize": {
+          "upload_bearer": "body.access_token",
+          "upload_url": {
+            "context": "build_upload_url"
+          },
+          "upload_method": {
+            "const": "POST"
+          },
+          "upload_headers": {
+            "const": {
+              "Content-Type": "application/gzip"
+            }
+          },
+          "source": {
+            "context": "build_source_object"
+          }
+        }
+      }
+    ]
+  },
+  "build_start": {
+    "params": [
+      "source",
+      "dockerfile",
+      "image",
+      "timeout_seconds"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{cloudbuild_base}/v1/projects/{project}/locations/{region}/builds",
+        "audience": "deployer",
+        "body": {
+          "source": {
+            "storageSource": {
+              "bucket": "{bucket}",
+              "object": "{source}"
+            }
+          },
+          "steps": [
+            {
+              "name": "gcr.io/cloud-builders/docker",
+              "args": [
+                "build",
+                "--network=cloudbuild",
+                "-t",
+                "{image}",
+                "-f",
+                "{dockerfile}",
+                "."
+              ]
+            }
+          ],
+          "images": [
+            "{image}"
+          ],
+          "serviceAccount": "projects/{project}/serviceAccounts/{builder_sa}",
+          "options": {
+            "logging": "CLOUD_LOGGING_ONLY"
+          },
+          "timeout": "{timeout_seconds}s",
+          "tags": [
+            "launchpad"
+          ]
+        },
+        "normalize": {
+          "build_ref": "body.metadata.build.id"
+        }
+      }
+    ]
+  },
+  "build_status": {
+    "params": [
+      "build_ref"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "GET",
+        "url": "{cloudbuild_base}/v1/projects/{project}/locations/{region}/builds/{build_ref}",
+        "audience": "deployer",
+        "normalize": {
+          "state": {
+            "path": "body.status",
+            "map": {
+              "QUEUED": "running",
+              "PENDING": "running",
+              "WORKING": "running",
+              "SUCCESS": "succeeded",
+              "FAILURE": "failed",
+              "INTERNAL_ERROR": "failed",
+              "TIMEOUT": "failed",
+              "CANCELLED": "failed",
+              "EXPIRED": "failed"
+            },
+            "default": "running"
+          },
+          "digest": "body.results.images.0.digest",
+          "detail": "body.failureInfo.detail"
+        }
+      }
+    ]
+  },
+  "build_logs": {
+    "params": [
+      "build_ref",
+      "lines"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{logging_base}/v2/entries:list",
+        "audience": "deployer",
+        "body": {
+          "resourceNames": [
+            "projects/{project}"
+          ],
+          "filter": "resource.type=\"build\" AND resource.labels.build_id=\"{build_ref}\"",
+          "orderBy": "timestamp asc",
+          "pageSize": "{lines}"
+        },
+        "normalize": {
+          "entries": {
+            "path": "body.entries",
+            "fields": {
+              "timestamp": "timestamp",
+              "message": "textPayload"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "build_cancel": {
+    "params": [
+      "build_ref"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{cloudbuild_base}/v1/projects/{project}/locations/{region}/builds/{build_ref}:cancel",
+        "audience": "deployer",
+        "body": {},
+        "normalize": {
+          "cancelled": {
+            "const": true
+          }
+        }
+      }
+    ]
   }
 }

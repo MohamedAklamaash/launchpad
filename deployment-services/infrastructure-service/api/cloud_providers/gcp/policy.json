@@ -1,28 +1,32 @@
 {
-  "version": 4,
+  "version": 5,
   "version_hashes": {
     "1": "9f67924a88e569f08674414e83499d10fd341687066c83357a131f14407cc209",
     "2": "c089e8f0b41e2618fa3ccbb81d477d279e2295554976e85ccc94785e1a7cc745",
     "3": "5314d20bf0e791efe5d8e9c8b19484716c3a1530b653b0f883fb960cf9a3c6f4",
-    "4": "0c36d8f9ad779fb04c9a18fe3bcfd11402cead1ada2d12fd02edc628cb366e2a"
+    "4": "0c36d8f9ad779fb04c9a18fe3bcfd11402cead1ada2d12fd02edc628cb366e2a",
+    "5": "2b9b7fe251af098811d9d6d7253b4117bb5f941cf35038dd8238a525dba13705"
   },
   "document_hashes": {
     "gke_autopilot": {
       "1": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
       "2": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
       "3": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
-      "4": "50916d360582cf33865e286fab7c566a6d1c1f6a85dbd994cf3951f6880c7c51"
+      "4": "50916d360582cf33865e286fab7c566a6d1c1f6a85dbd994cf3951f6880c7c51",
+      "5": "4f29dc7cff8c14edec7d59edcc258e3cd75047c274cc252f1bbfa4a1e1dc3161"
     },
     "cloud_run": {
       "1": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
       "2": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
       "3": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
-      "4": "9619b8bd0693acccaedbbca32b76bb5249ca2d0640bfc94dc09225eef3246947"
+      "4": "9619b8bd0693acccaedbbca32b76bb5249ca2d0640bfc94dc09225eef3246947",
+      "5": "ec2f89504b4681204d7807d2e3c7feb3c1c0bd9150707061d5d228117d59bed9"
     },
     "gce": {
       "2": "054a5fbee2a8bdf7ecefb263e71045622363c28639c5995065dae57ab28b553c",
       "3": "a1772726c7560ebc8867ae3ce143458e1de4fade956ed2a55da03777d1b1fd23",
-      "4": "05f10dbabe602aa21634a066973acc306e7a7a4cf699551852dd3ea9f838a0f5"
+      "4": "05f10dbabe602aa21634a066973acc306e7a7a4cf699551852dd3ea9f838a0f5",
+      "5": "c9cd59aeb0209af87ca36f4cf36db812dcab04bd2c2eb503e3b125b8a4d42172"
     }
   },
   "notes": [
@@ -31,11 +35,12 @@
     "iam.serviceAccountUser is bound on the launchpad-runtime service account only, never project-wide, so the deployer can run workloads as that one account and impersonate nothing else.",
     "Changing any grant requires bumping version; generate.py binds each released version to a content hash.",
     "A role entry may name a condition (conditions) and may be a project custom role (custom_roles); __LAUNCHPAD_PROJECT_ID__ is substituted by the script.",
-    "v4: keyless trust. A workload identity pool (launchpad) with one OIDC provider per infrastructure trusts Launchpad's issuer only for assertion.sub == 'infra:<id>'; launchpad-deployer is impersonable only by that subject (roles/iam.workloadIdentityUser on principal://.../subject/infra:<id>). No service account key exists. Adds the sts, iamcredentials and storage APIs, roles/iam.workloadIdentityPoolViewer (the trust check), and object access to one Terraform state bucket the script creates."
+    "v4: keyless trust. A workload identity pool (launchpad) with one OIDC provider per infrastructure trusts Launchpad's issuer only for assertion.sub == 'infra:<id>'; launchpad-deployer is impersonable only by that subject (roles/iam.workloadIdentityUser on principal://.../subject/infra:<id>). No service account key exists. Adds the sts, iamcredentials and storage APIs, roles/iam.workloadIdentityPoolViewer (the trust check), and object access to one Terraform state bucket the script creates.",
+    "v5: in-account image builds. Cloud Build runs as a third service account, launchpad-builder, that can only write logs, read the build source bucket (lp-build-<hash>, objects deleted after a day) and push to this infrastructure's Artifact Registry repository (that binding is set by Terraform). launchpad-deployer may start builds (cloudbuild.builds.editor), act as launchpad-builder and no other new account, and create objects in the source bucket."
   ],
   "cannot": [
     "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
-    "Cannot act as any service account except launchpad-runtime.",
+    "Cannot act as any service account except launchpad-runtime (your apps) and launchpad-builder (image builds).",
     "Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).",
     "Cannot touch other projects.",
     "Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.",
@@ -50,12 +55,20 @@
     "runtime": {
       "id": "launchpad-runtime",
       "display_name": "Launchpad workloads"
+    },
+    "builder": {
+      "id": "launchpad-builder",
+      "display_name": "Launchpad image builder"
     }
   },
   "apis": [
     {
       "api": "artifactregistry.googleapis.com",
       "why": "Private image registry for your apps."
+    },
+    {
+      "api": "cloudbuild.googleapis.com",
+      "why": "Cloud Build: your app images build in your project, as launchpad-builder."
     },
     {
       "api": "cloudresourcemanager.googleapis.com",
@@ -106,6 +119,10 @@
     {
       "role": "roles/artifactregistry.admin",
       "why": "Create the app image repository and push built images."
+    },
+    {
+      "role": "roles/cloudbuild.builds.editor",
+      "why": "Start, watch and cancel the Cloud Build builds of your app images."
     },
     {
       "role": "roles/cloudsql.admin",
@@ -257,6 +274,35 @@
       {
         "role": "roles/storage.legacyBucketReader",
         "why": "Read that bucket's metadata (Terraform and Launchpad check it exists)."
+      }
+    ]
+  },
+  "build": {
+    "builder_project_roles": [
+      {
+        "role": "roles/logging.logWriter",
+        "why": "Write build logs (Cloud Logging, resource.type=build)."
+      }
+    ],
+    "deployer_roles_on_builder_sa": [
+      {
+        "role": "roles/iam.serviceAccountUser",
+        "why": "Start builds that run as launchpad-builder."
+      }
+    ],
+    "source_bucket_prefix": "lp-build-",
+    "source_bucket_hash_length": 20,
+    "source_bucket_lifecycle_days": 1,
+    "deployer_source_bucket_roles": [
+      {
+        "role": "roles/storage.objectCreator",
+        "why": "Upload a build's source tarball (Launchpad hands application-service a token downscoped to one object)."
+      }
+    ],
+    "builder_source_bucket_roles": [
+      {
+        "role": "roles/storage.objectViewer",
+        "why": "Read the source tarball of a build."
       }
     ]
   }

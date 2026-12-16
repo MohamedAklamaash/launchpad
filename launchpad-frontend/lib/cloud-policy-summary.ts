@@ -230,11 +230,15 @@ export const BYO_POLICY = {
 } as const;
 
 export const GCP_POLICY = {
-  "version": 4,
+  "version": 5,
   "apis": [
     {
       "api": "artifactregistry.googleapis.com",
       "why": "Private image registry for your apps."
+    },
+    {
+      "api": "cloudbuild.googleapis.com",
+      "why": "Cloud Build: your app images build in your project, as launchpad-builder."
     },
     {
       "api": "cloudresourcemanager.googleapis.com",
@@ -285,6 +289,11 @@ export const GCP_POLICY = {
     {
       "role": "roles/artifactregistry.admin",
       "why": "Create the app image repository and push built images.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/cloudbuild.builds.editor",
+      "why": "Start, watch and cancel the Cloud Build builds of your app images.",
       "computeTypes": []
     },
     {
@@ -373,10 +382,10 @@ export const GCP_POLICY = {
       ]
     }
   ],
-  "actAsOnlyOn": "launchpad-runtime",
+  "actAsOnlyOn": "launchpad-runtime and launchpad-builder",
   "cannot": [
     "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
-    "Cannot act as any service account except launchpad-runtime.",
+    "Cannot act as any service account except launchpad-runtime (your apps) and launchpad-builder (image builds).",
     "Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).",
     "Cannot touch other projects.",
     "Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.",

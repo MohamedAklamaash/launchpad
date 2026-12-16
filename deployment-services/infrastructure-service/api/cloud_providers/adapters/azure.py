@@ -137,6 +137,9 @@ class AzureAdapter(IdentityCallbackAdapter):
     provider_id = "azure"
     policy_module_path = "api.cloud_providers.azure.policy_data"
     terraform_layout = LAYOUT
+    # ACR Tasks (scheduleRun, listBuildSourceUploadUrl, runs) sit under Microsoft.ContainerRegistry/registries/*,
+    # granted since v1, so every Azure infrastructure can build in its own registry.
+    in_account_build_min_policy_version = 1
     engine_ports: ClassVar[dict] = {"postgres": 5432, "mysql": 3306, "redis": 6380}
     non_secret_env: ClassVar[frozenset] = frozenset({"ARM_USE_OIDC", "ARM_OIDC_REQUEST_URL"})
 
@@ -538,6 +541,22 @@ class AzureAdapter(IdentityCallbackAdapter):
             ),
             "arm_base": "https://management.azure.com",
             "loganalytics_base": "https://api.loganalytics.io",
+        }
+
+    def build_context(self, infra, environment) -> dict:
+        """ACR Tasks quick runs on the infrastructure's own registry."""
+        from api.services import provisioning_messages as msg
+
+        registry = str(environment.ecr_repository_url or "")
+        if not self.builds_in_account(infra) or not getattr(environment, "build_project", None) \
+                or not re.fullmatch(r"[a-z0-9]{5,50}\.azurecr\.io", registry):
+            raise ProvisioningUnavailable(msg.no_builder(self.label))
+        subscription, resource_group = self.normalize_code(infra.code), self.terraform_scope(infra)
+        return {
+            "registry": registry,
+            "registry_id": (f"/subscriptions/{subscription}/resourceGroups/{resource_group}"
+                            f"/providers/Microsoft.ContainerRegistry/registries/{registry.split('.', 1)[0]}"),
+            "arm_base": "https://management.azure.com",
         }
 
     def runtime_token(self, infra, audience) -> str:

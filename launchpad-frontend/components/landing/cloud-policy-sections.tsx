@@ -67,9 +67,9 @@ export function CloudPolicySections() {
             <ProviderMark provider={gcp.id} size={22} /> {gcp.label} {gcp.previewByDefault && <PreviewChip />}
           </h3>
           <p className="text-sm text-muted-foreground">
-            The script creates a Launchpad service account in your project and grants it these roles there (policy v{GCP_POLICY.version}). Most are project-wide predefined roles, not limited to resources Launchpad creates. On a Compute Engine (Docker host) infrastructure the VM grant is a custom role with an IAM condition, so it reaches only VMs, disks and firewall rules named lp-*.
-            Your apps run as a separate service account, <code className="font-mono text-xs">{GCP_POLICY.actAsOnlyOn}</code>, and that is
-            the only one Launchpad can act as.
+            The script creates a Launchpad service account in your project and grants it these roles there (policy v{GCP_POLICY.version}). Launchpad reaches it keylessly, through a workload identity provider that trusts only this infrastructure&rsquo;s tokens; no key exists. Most roles are project-wide predefined roles, not limited to resources Launchpad creates. On a Compute Engine (Docker host) infrastructure the VM grant is a custom role with an IAM condition, so it reaches only VMs, disks and firewall rules named lp-*.
+            Your apps and your image builds run as separate service accounts, <code className="font-mono text-xs">{GCP_POLICY.actAsOnlyOn}</code>, and those are
+            the only ones Launchpad can act as.
           </p>
           <GrantList label="Roles on your project" grants={GCP_POLICY.deployerRoles.map((r) => ({ name: r.role, why: r.why, computeTypes: r.computeTypes }))} />
           <GrantList label="Roles your apps run with" grants={GCP_POLICY.runtimeRoles.map((r) => ({ name: r.role, why: r.why, computeTypes: r.computeTypes }))} />
