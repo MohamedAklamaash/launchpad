@@ -243,3 +243,59 @@ def test_namespace_scoped_discovery_adds_no_cluster_step(setup):
     port, ctx, _, _ = setup
     port.revoke_access(ctx)
     assert "byo:clusterrolebinding" not in {r.kind for r in port.verify_access_revoked(ctx).leftovers}
+
+
+def _agent_mode(ctx):
+    from api.models.infrastructure import Infrastructure
+
+    identity = {**ctx.infra.provider_identity, "connect_mode": "agent", "agent_token_hash": "h" * 64}
+    Infrastructure.objects.filter(id=ctx.infra.id).update(provider_identity=identity)
+    ctx.infra.refresh_from_db()
+
+
+def test_agent_mode_revoke_forgets_the_agent_so_the_transport_answers_401(setup):
+    from api.cloud_providers.byo.agent import AgentTransport
+    from api.cloud_providers.byo.ops import ClusterOps
+
+    port, ctx, _, _ = setup
+    _agent_mode(ctx)
+    results = port.revoke_access(ctx)
+    assert [(r.kind, r.status) for r in results] == [("byo:serviceaccount", "deleted"), ("byo:agent-token", "deleted")]
+    ctx.infra.refresh_from_db()
+    assert "agent_token_hash" not in ctx.infra.provider_identity
+    assert ctx.infra.provider_identity["connect_mode"] == "agent"
+    assert ctx.infra.provider_credential, "the sealed credential is the orchestrator's purge step, not revoke's"
+    assert ClusterOps(AgentTransport(ctx.infra), "launchpad").credential_accepted() is False
+    # A resumed revoke: the agent's token is gone, so every call is a 401 and revoke is a no-op.
+    assert [r.status for r in port.revoke_access(ctx)] == ["deleted", "deleted"]
+
+
+def test_agent_offline_during_revoke_still_forgets_and_leaves_a_manual_step(setup, monkeypatch):
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+
+    port, ctx, cluster, _ = setup
+    _agent_mode(ctx)
+    forgotten = []
+    monkeypatch.setattr("api.cloud_providers.byo.agent.forget", lambda infra: forgotten.append(infra.id))
+
+    def offline(kind, name):
+        raise ProvisioningUnavailable("The Launchpad agent in your cluster has not checked in")
+
+    monkeypatch.setattr(cluster, "delete", offline)
+    sa, token = port.revoke_access(ctx)
+    assert (sa.status, token.status) == ("manual", "deleted")
+    assert "not answering" in sa.reason and any("delete serviceaccount launchpad-deployer" in c for c in sa.manual_commands)
+    assert forgotten == [ctx.infra.id]
+
+
+def test_direct_mode_unreachable_cluster_during_revoke_raises(setup, monkeypatch):
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+
+    port, ctx, cluster, _ = setup
+
+    def unreachable(kind, name):
+        raise ProvisioningUnavailable("The cluster's API server did not answer over HTTPS within the timeout")
+
+    monkeypatch.setattr(cluster, "delete", unreachable)
+    with pytest.raises(ProvisioningUnavailable):
+        port.revoke_access(ctx)
