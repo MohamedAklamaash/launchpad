@@ -159,14 +159,6 @@ def rollback(app_id):
     sys.exit(1)
 
 
-def environment(infra_id):
-    infra = call("GET", f"/infrastructures/{infra_id}/") or {}
-    env = infra.get("environment") or (as_list(infra.get("environments")) or [{}])[0] or {}
-    keys = ("alb_dns", "ecr_repository_url", "build_project", "build_source_bucket", "build_log_group",
-            "cdn_domain", "cdn_distribution_id", "status")
-    out(**{k: env.get(k, infra.get(k)) for k in keys})
-
-
 def delete_app(app_id):
     call("DELETE", f"/applications/{app_id}/")
     out(deleted=app_id)
@@ -194,7 +186,7 @@ def destroy(infra_id):
 
 COMMANDS = {
     "create-infra": create_infra, "wait-provisioned": wait_provisioned, "create-app": create_app,
-    "deploy": deploy, "build-logs": build_logs, "rollback": rollback, "environment": environment,
+    "deploy": deploy, "build-logs": build_logs, "rollback": rollback,
     "delete-app": delete_app, "destroy": destroy,
 }
 

@@ -38,6 +38,16 @@ try: print(json.loads(sys.stdin.read().strip().splitlines()[-1]).get('$1') or ''
 except Exception: print('')"
 }
 driver() { $C exec -T -e E2E_TOKEN="$token" -e E2E_API=http://localhost:8000/api gateway python - "$@" < floci/e2e_inaccount.py; }
+# Environment outputs are not on the public API; read them where the worker saved them.
+env_of() {
+    $C exec -T infrastructure-service python manage.py shell -c "
+import json
+from api.models.environment import Environment
+e = Environment.objects.filter(infrastructure_id='$1').order_by('-created_at').first()
+keys = ('status', 'alb_dns', 'ecr_repository_url', 'build_project', 'build_source_bucket', 'build_log_group',
+        'app_domain', 'cdn_distribution_id', 'origin_verify_secret')
+print(json.dumps({k: getattr(e, k, None) for k in keys} if e else {}))" 2>/dev/null | tail -1
+}
 aws_customer() {
     docker run --rm -i --network lpfloci-net -e AWS_ENDPOINT_URL=http://floci:4566 -e AWS_DEFAULT_REGION=$region \
         -e AWS_ACCESS_KEY_ID=$account -e AWS_SECRET_ACCESS_KEY=x -e AWS_PAGER= "$aws_cli" "$@"
@@ -111,7 +121,7 @@ if prov="$(driver wait-provisioned "$infra_id")"; then
 else
     record provisioning FAIL "$prov"; exit 1
 fi
-env_json="$(driver environment "$infra_id")"
+env_json="$(env_of "$infra_id")"
 echo "$env_json" > "$out/environment.json"
 project="$(json build_project <<<"$env_json")" bucket="$(json build_source_bucket <<<"$env_json")"
 [ -n "$project" ] && [ -n "$bucket" ] && record builder-outputs PASS "$project, $bucket" \
@@ -140,10 +150,15 @@ case "$(json events <<<"$logs")" in
 esac
 
 echo "== URL outputs"
-env_json="$(driver environment "$infra_id")"
-alb="$(json alb_dns <<<"$env_json")"; cdn="$(json cdn_domain <<<"$env_json")"
-code="$(docker run --rm --network lpfloci-net curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' -H "Host: $alb" http://floci:80/ || true)"
-[ "$code" = 200 ] && record alb-url PASS "$alb -> 200" || record alb-url FAIL "$alb -> ${code:-no answer}"
+env_json="$(env_of "$infra_id")"
+alb="$(json alb_dns <<<"$env_json")"; cdn="$(json app_domain <<<"$env_json")"
+# The ALB answers only requests carrying the CDN's origin-verify header (the CDN adds it).
+verify="$(json origin_verify_secret <<<"$env_json")"
+curl_alb() { docker run --rm --network lpfloci-net curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' -H "Host: $alb" "$@" http://floci:80/ || true; }
+code="$(curl_alb -H "X-Launchpad-Origin-Verify: $verify")"
+[ "$code" = 200 ] && record alb-url PASS "$alb -> 200 (with the origin-verify header)" || record alb-url FAIL "$alb -> ${code:-no answer}"
+bare="$(curl_alb)"
+[ "$bare" != 200 ] && record alb-direct-refused PASS "without the header -> $bare" || record alb-direct-refused FAIL "ALB served a request without the origin-verify header"
 if [ -n "$cdn" ]; then record cdn-url GAP "$cdn recorded; *.cloudfront.net does not resolve to Floci"
 else record cdn-url FAIL "no CDN domain output"; fi
 
