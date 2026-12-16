@@ -629,7 +629,10 @@ _post_callback() {
   echo "Callback HTTP status: $code"
   case "$code" in
     200|201|202)
-      [ "$TRUST_MODE" = "web_identity" ] && _delete_launchpad_secrets
+      # Only once Launchpad says it now signs in keylessly: a refresh that changed nothing still answers 2xx.
+      if [ "$TRUST_MODE" = "web_identity" ] && { [ "$kind" = "onboarding" ] || grep -q '"trust_mode"[[:space:]]*:[[:space:]]*"web_identity"' <<<"$body"; }; then
+        _delete_launchpad_secrets
+      fi
       _print_done
       if [ "$kind" = "onboarding" ]; then
         echo "Launchpad is connected. Go back to the dashboard: it moves on to provisioning by itself."

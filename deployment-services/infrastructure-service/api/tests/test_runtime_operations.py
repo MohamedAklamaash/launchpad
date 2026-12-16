@@ -293,11 +293,11 @@ def test_endpoint_runs_azure_deploy_with_the_principal_token():
     assert all(r["authorization"] == "Bearer token:arm" for r in session.requests)
 
 
-def test_endpoint_gcp_refuses_without_a_credential():
+def test_endpoint_gcp_connected_before_keyless_access_is_refused():
     infra, _ = _infra("gcp", "cloud_run")
     response = _post(infra, params=_params("gcp", ro.load_operations("gcp")["deploy"]["params"]))
     assert response.status_code == 409
-    assert "stores no credential" in response.data["error"]
+    assert "before keyless access" in response.data["error"]
 
 
 def test_endpoint_refuses_unknown_operations_and_bad_params():

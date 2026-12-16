@@ -109,9 +109,14 @@ def test_region_resolution_per_provider():
 def test_identity_validation_is_per_adapter():
     gcp = ADAPTERS["gcp"]
     public, secret = gcp.validate_identity(
-        "acme-prod-1", {"project_id": "acme-prod-1", "service_account_email": "d-ploy@acme-prod-1.iam.gserviceaccount.com"},
+        "acme-prod-1", {"project_id": "acme-prod-1",
+                        "service_account_email": "launchpad-deployer@acme-prod-1.iam.gserviceaccount.com"},
         {}, is_mock=False)
     assert public["project_id"] == "acme-prod-1" and secret is None
+    with pytest.raises(IdentityError):
+        gcp.validate_identity("acme-prod-1", {"project_id": "acme-prod-1",
+                                              "service_account_email": "d-ploy@acme-prod-1.iam.gserviceaccount.com"},
+                              {}, is_mock=False)
     with pytest.raises(BindingMismatch):
         gcp.validate_identity("acme-prod-1", {"project_id": "other-1"}, {}, is_mock=False)
     with pytest.raises(IdentityError):

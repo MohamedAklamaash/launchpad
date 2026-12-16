@@ -7,7 +7,7 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<'USAGE'
-Usage: create_gcp_service_account.sh [--dry-run] [--mock]
+Usage: create_gcp_service_account.sh [--dry-run] [--mock] [--undo [--all]]
 
 Connects one Google Cloud project to Launchpad. Run it in Cloud Shell (or anywhere `gcloud`
 is signed in) as someone who can manage IAM in the project (Owner, or Project IAM Admin +
@@ -26,15 +26,28 @@ Safe to run repeatedly. Every run converges the project to the current Launchpad
     role launchpadGceDeployer and binds it with an IAM condition, so it reaches only VMs,
     disks and firewall rules whose names start with lp-
   - lets launchpad-deployer act as launchpad-runtime, and no other service account
+  - keyless access (when LAUNCHPAD_OIDC_ISSUER is set, as the dashboard does): a workload
+    identity pool "launchpad" with one OIDC provider for this infrastructure that trusts
+    Launchpad's issuer only for the subject infra:<infrastructure id>, and lets exactly that
+    subject impersonate launchpad-deployer
+  - creates the Terraform state bucket lp-tfstate-<hash of the project id> (uniform access,
+    public access prevented, versioned) and lets launchpad-deployer use only that bucket
   - reports the project to Launchpad (onboarding token, or a script API key for a refresh)
 
 No service account key is created. Nothing is deleted except stale roles on the two
-Launchpad service accounts.
+Launchpad service accounts. Before any change, a read-only preflight checks billing, the
+organization policies that would block the provider or the region, and the APIs.
 
 Options:
   --dry-run   Show every change without making it. No callback.
   --mock      Demo mode: no gcloud calls at all; reports a simulated connection. Only a demo
               Launchpad accepts it; production refuses mock runs.
+  --undo      Remove Launchpad's access for this infrastructure (LAUNCHPAD_INFRA_ID): its
+              workload identity provider and its impersonation binding. When no other
+              infrastructure's provider is left (or with --all), also the pool, both service
+              accounts and the custom role. Destroy the infrastructure in Launchpad first, while
+              Launchpad can still clean up. The state bucket is kept (it may hold state); the
+              command to delete it is printed. Never contacts Launchpad.
 
 Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_INFRA_ID               Infrastructure id. Required for the callback.
@@ -42,19 +55,27 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_ONBOARDING_TOKEN       Single-use token for the first connection.
   LAUNCHPAD_API_KEY                Script API key, for a policy refresh after the first connection.
   LAUNCHPAD_COMPUTE_TYPE           "cloud_run" (default), "gke_autopilot" or "gce".
-  LAUNCHPAD_REGION                 Region your infrastructure lives in (informational).
+  LAUNCHPAD_REGION                 Region your infrastructure lives in; the state bucket is created there.
+  LAUNCHPAD_OIDC_ISSUER            Launchpad's OIDC issuer, for keyless access (the dashboard sets it).
+  LAUNCHPAD_SKIP_PREFLIGHT=1       Skip the read-only project preflight.
+  LAUNCHPAD_PREFLIGHT_ONLY=1       Run only the preflight and stop before any change.
   LAUNCHPAD_GCP_PROJECT_ID         Project the infrastructure was created for (the dashboard sets it).
                                    The script works on this project, whatever gcloud's active one is.
   LAUNCHPAD_PROJECT_ID             Same as LAUNCHPAD_GCP_PROJECT_ID. Default: the active gcloud project.
   LAUNCHPAD_EXPECTED_PROJECT_ID    Abort before changing anything if the project differs.
   LAUNCHPAD_DRY_RUN=1              Same as --dry-run.
   LAUNCHPAD_MOCK=1                 Same as --mock.
+  LAUNCHPAD_UNDO=1                 Same as --undo (the dashboard's Disconnect command sets it).
 
-To undo (removes Launchpad's access; your apps and data in the project are not touched):
+To undo (removes Launchpad's access; your apps and data in the project are not touched), run
+this script with --undo, or by hand:
+  gcloud iam workload-identity-pools providers delete PROVIDER --workload-identity-pool launchpad \
+    --location global --project PROJECT_ID          (ends keyless access for one infrastructure)
   gcloud iam service-accounts delete launchpad-deployer@PROJECT_ID.iam.gserviceaccount.com --project PROJECT_ID
   gcloud iam service-accounts delete launchpad-runtime@PROJECT_ID.iam.gserviceaccount.com --project PROJECT_ID
-  Deleting the accounts also ends their role bindings. Enabled APIs stay enabled; disable
-  them in the console if you want to.
+  Deleting the accounts also ends their role bindings. Deleted pools and providers stay
+  recoverable for 30 days (a re-run of this script restores them). Enabled APIs and the
+  state bucket stay; delete them in the console if you want to.
 USAGE
   exit 0
 fi
@@ -65,26 +86,58 @@ main() {
 
 DRY_RUN="${LAUNCHPAD_DRY_RUN:-0}"
 MOCK_MODE="${LAUNCHPAD_MOCK:-0}"
+UNDO="${LAUNCHPAD_UNDO:-0}"
+UNDO_ALL=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --mock) MOCK_MODE=1 ;;
+    --undo) UNDO=1 ;;
+    --all) UNDO_ALL=1 ;;
     *) _fail "Unknown option: $arg (try --help)" ;;
   esac
 done
+[ "$UNDO_ALL" = 0 ] || [ "$UNDO" = 1 ] || _fail "--all only goes with --undo."
+[ "$UNDO" = 0 ] || [ "$MOCK_MODE" = 0 ] || _fail "--undo has nothing to do in mock mode."
 COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-cloud_run}"
 LAUNCHPAD_PROJECT_ID="${LAUNCHPAD_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
 LAUNCHPAD_EXPECTED_PROJECT_ID="${LAUNCHPAD_EXPECTED_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
+REGION="${LAUNCHPAD_REGION:-us-central1}"
+OIDC_ISSUER="${LAUNCHPAD_OIDC_ISSUER:-}"
+KEYLESS=0
+if [ "$UNDO" = 1 ]; then
+  [ "$UNDO_ALL" = 1 ] || [[ "${LAUNCHPAD_INFRA_ID:-}" =~ ^[0-9a-fA-F-]{36}$ ]] \
+    || _fail "--undo needs LAUNCHPAD_INFRA_ID (the infrastructure to disconnect), or --all for every Launchpad infrastructure in the project."
+  [ -z "${LAUNCHPAD_INFRA_ID:-}" ] || KEYLESS=1
+  OIDC_ISSUER=""
+elif [ -n "$OIDC_ISSUER" ]; then
+  KEYLESS=1
+  [[ "$OIDC_ISSUER" =~ ^https://[a-z0-9.-]+$ ]] \
+    || _fail "LAUNCHPAD_OIDC_ISSUER must be https://<Launchpad host>, with no path (got '$OIDC_ISSUER')."
+  [[ "${LAUNCHPAD_INFRA_ID:-}" =~ ^[0-9a-fA-F-]{36}$ ]] \
+    || _fail "Keyless access needs LAUNCHPAD_INFRA_ID (the infrastructure id). Copy the full command from the dashboard again."
+fi
+[[ "$REGION" =~ ^[a-z]+-[a-z]+[0-9]+$ ]] || _fail "LAUNCHPAD_REGION '$REGION' is not a Google Cloud region."
+PREFLIGHT_VERSION=1
 
 # BEGIN GENERATED: gcp-policy — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json
-POLICY_VERSION=3
+POLICY_VERSION=4
 DEPLOYER_SA_ID="launchpad-deployer"
 DEPLOYER_SA_NAME="Launchpad deployer"
 RUNTIME_SA_ID="launchpad-runtime"
 RUNTIME_SA_NAME="Launchpad workloads"
-REQUIRED_APIS="artifactregistry.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com redis.googleapis.com servicenetworking.googleapis.com sqladmin.googleapis.com"
+REQUIRED_APIS="artifactregistry.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com iam.googleapis.com iamcredentials.googleapis.com logging.googleapis.com monitoring.googleapis.com redis.googleapis.com servicenetworking.googleapis.com sqladmin.googleapis.com storage.googleapis.com sts.googleapis.com"
 DEPLOYER_ROLES_ON_RUNTIME_SA="roles/iam.serviceAccountUser"
 COMPUTE_TYPES="gke_autopilot cloud_run gce"
+WIF_POOL_ID="launchpad"
+WIF_POOL_DISPLAY_NAME="Launchpad"
+WIF_PROVIDER_PREFIX="lp-"
+WIF_PROVIDER_HASH_LENGTH=24
+WIF_SUBJECT_PREFIX="infra:"
+WIF_ATTRIBUTE_MAPPING="google.subject=assertion.sub"
+STATE_BUCKET_PREFIX="lp-tfstate-"
+STATE_BUCKET_HASH_LENGTH=20
+STATE_BUCKET_ROLES="roles/storage.legacyBucketReader roles/storage.objectAdmin"
 PROJECT_PLACEHOLDER="__LAUNCHPAD_PROJECT_ID__"
 CUSTOM_ROLES="launchpadGceDeployer"
 CONDITIONED_ROLES="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer=launchpad_named_compute"
@@ -101,13 +154,13 @@ CONDITION_LAUNCHPAD_NAMED_COMPUTE=$(cat <<'JSON'
 }
 JSON
 )
-DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GKE_AUTOPILOT="roles/container.admin"
 RUNTIME_ROLES_GKE_AUTOPILOT="roles/artifactregistry.reader roles/cloudsql.client roles/container.defaultNodeServiceAccount roles/logging.logWriter roles/monitoring.metricWriter"
-DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_CLOUD_RUN="roles/run.admin"
 RUNTIME_ROLES_CLOUD_RUN="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
-DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer"
 RUNTIME_ROLES_GCE="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
 }
@@ -129,7 +182,7 @@ _callback_url_ok() {
 }
 
 CALLBACK_CONFIGURED=0
-if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDING_TOKEN:-}${LAUNCHPAD_API_KEY:-}" ]; then
+if [ "$UNDO" = 0 ] && [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDING_TOKEN:-}${LAUNCHPAD_API_KEY:-}" ]; then
   CALLBACK_CONFIGURED=1
   [ -n "${LAUNCHPAD_INFRA_ID:-}" ] || _fail "LAUNCHPAD_INFRA_ID is missing. Copy the full command from the dashboard again."
   [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ] || _fail "LAUNCHPAD_CALLBACK_URL is missing. Copy the full command from the dashboard again."
@@ -165,6 +218,21 @@ fi
 
 DEPLOYER_EMAIL="${DEPLOYER_SA_ID}@${PROJECT_ID}.iam.gserviceaccount.com"
 RUNTIME_EMAIL="${RUNTIME_SA_ID}@${PROJECT_ID}.iam.gserviceaccount.com"
+STATE_BUCKET="${STATE_BUCKET_PREFIX}$(_sha256 "$PROJECT_ID" | cut -c1-"$STATE_BUCKET_HASH_LENGTH")"
+POOL_NAME="projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${WIF_POOL_ID}"
+PROVIDER_ID=""
+PROVIDER_NAME=""
+if [ "$KEYLESS" = "1" ]; then
+  PROVIDER_ID="${WIF_PROVIDER_PREFIX}$(_sha256 "$LAUNCHPAD_INFRA_ID" | cut -c1-"$WIF_PROVIDER_HASH_LENGTH")"
+  PROVIDER_NAME="${POOL_NAME}/providers/${PROVIDER_ID}"
+  SUBJECT="${WIF_SUBJECT_PREFIX}${LAUNCHPAD_INFRA_ID}"
+  PRINCIPAL="principal://iam.googleapis.com/${POOL_NAME}/subject/${SUBJECT}"
+fi
+
+if [ "$UNDO" = 1 ]; then
+  _undo
+  exit 0
+fi
 
 echo "Launchpad: connect Google Cloud project"
 echo "  Project:          $PROJECT_ID"
@@ -172,12 +240,31 @@ echo "  Compute:          $COMPUTE_TYPE"
 echo "  Policy version:   $POLICY_VERSION"
 echo "  Service accounts: $DEPLOYER_EMAIL"
 echo "                    $RUNTIME_EMAIL"
+if [ "$KEYLESS" = "1" ]; then
+  echo "  Keyless access:   pool $WIF_POOL_ID, provider $PROVIDER_ID (trusts $OIDC_ISSUER for $SUBJECT only)"
+  echo "  State bucket:     gs://$STATE_BUCKET ($REGION)"
+else
+  echo "  Keyless access:   not set up (LAUNCHPAD_OIDC_ISSUER is not set); Launchpad cannot act in the project yet"
+fi
 [ "$MOCK_MODE" = "1" ] && echo "  Mode:             MOCK (demo; no gcloud calls)"
 [ "$DRY_RUN" = "1" ] && echo "  Mode:             DRY RUN (no changes, no callback)"
 echo ""
 
 WORK_DIR="$(umask 077; mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
+
+if [ "$MOCK_MODE" = "1" ]; then
+  :
+elif [ "${LAUNCHPAD_SKIP_PREFLIGHT:-}" = "1" ]; then
+  echo "Project preflight skipped (LAUNCHPAD_SKIP_PREFLIGHT=1)."
+else
+  _preflight_gcp
+fi
+if [ "${LAUNCHPAD_PREFLIGHT_ONLY:-}" = "1" ]; then
+  echo ""
+  echo "LAUNCHPAD_PREFLIGHT_ONLY=1: stopping before any change. Nothing was changed in your project."
+  exit 0
+fi
 
 if [ "$MOCK_MODE" != "1" ]; then
   _step "Enabling APIs"
@@ -216,6 +303,18 @@ if [ "$MOCK_MODE" != "1" ]; then
     _run gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_EMAIL" \
       --project "$PROJECT_ID" --member "serviceAccount:$DEPLOYER_EMAIL" --role "$role" --quiet
   done
+
+  if [ "$KEYLESS" = "1" ]; then
+    _step "Workload identity pool $WIF_POOL_ID"
+    _ensure_pool
+    _step "OIDC provider $PROVIDER_ID (trusts $OIDC_ISSUER for $SUBJECT only)"
+    _ensure_provider
+    _step "Let $SUBJECT (and nothing else from the pool) impersonate $DEPLOYER_SA_ID"
+    _run gcloud iam service-accounts add-iam-policy-binding "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
+      --member "$PRINCIPAL" --role roles/iam.workloadIdentityUser --quiet
+    _step "Terraform state bucket gs://$STATE_BUCKET"
+    _ensure_state_bucket
+  fi
 fi
 
 if [ "$DRY_RUN" = "1" ]; then
@@ -402,10 +501,241 @@ _converge_project_roles() {
   done
 }
 
+_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    printf '%s' "$1" | sha256sum | cut -d' ' -f1
+  else
+    printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1
+  fi
+}
+
+# Pools and providers are soft-deleted for 30 days: a deleted one is restored, not recreated
+# (a create with the same id fails until it is purged).
+_wif_state() {
+  "$@" --format='value(state)' 2>/dev/null || echo MISSING
+}
+
+_ensure_pool() {
+  local state
+  state="$(_wif_state gcloud iam workload-identity-pools describe "$WIF_POOL_ID" --project "$PROJECT_ID" --location global)"
+  case "$state" in
+    ACTIVE) echo "    exists" ;;
+    DELETED) _run gcloud iam workload-identity-pools undelete "$WIF_POOL_ID" --project "$PROJECT_ID" --location global --quiet ;;
+    *) _run gcloud iam workload-identity-pools create "$WIF_POOL_ID" --project "$PROJECT_ID" --location global \
+         --display-name "$WIF_POOL_DISPLAY_NAME" --description "Launchpad keyless access. Created by create_gcp_service_account.sh." --quiet ;;
+  esac
+}
+
+# Created or converged on every run: issuer, audience, mapping and the exact-subject condition.
+_ensure_provider() {
+  local state verb flags
+  state="$(_wif_state gcloud iam workload-identity-pools providers describe "$PROVIDER_ID" --project "$PROJECT_ID" \
+    --location global --workload-identity-pool "$WIF_POOL_ID")"
+  if [ "$state" = "DELETED" ]; then
+    _run gcloud iam workload-identity-pools providers undelete "$PROVIDER_ID" --project "$PROJECT_ID" \
+      --location global --workload-identity-pool "$WIF_POOL_ID" --quiet
+  fi
+  verb=update-oidc
+  [ "$state" = "MISSING" ] && verb=create-oidc
+  flags=(--project "$PROJECT_ID" --location global --workload-identity-pool "$WIF_POOL_ID"
+    --issuer-uri "$OIDC_ISSUER" --allowed-audiences "//iam.googleapis.com/${PROVIDER_NAME}"
+    --attribute-mapping "$WIF_ATTRIBUTE_MAPPING" --attribute-condition "assertion.sub == '${SUBJECT}'"
+    --display-name "Launchpad infrastructure" --description "Launchpad infrastructure ${LAUNCHPAD_INFRA_ID}" --quiet)
+  _run gcloud iam workload-identity-pools providers "$verb" "$PROVIDER_ID" "${flags[@]}"
+}
+
+_ensure_state_bucket() {
+  local out role owner
+  if out="$(gcloud storage buckets describe "gs://$STATE_BUCKET" --format='value(name)' 2>&1)"; then
+    # Bucket names are global and this one is derived from the project id, so anyone could create it
+    # first in their own project and receive this project's Terraform state. Use it only if it is ours.
+    owner="$(gcloud storage buckets describe "gs://$STATE_BUCKET" --raw --format='value(projectNumber)' 2>/dev/null || true)"
+    [ "$owner" = "$PROJECT_NUMBER" ] \
+      || _fail "The bucket $STATE_BUCKET exists but does not belong to project $PROJECT_ID. Launchpad will not store state in it. Tell Launchpad support."
+    echo "    exists (in this project)"
+  else
+    case "$out" in
+      *403*|*"does not have"*|*AccessDenied*)
+        _fail "The bucket name $STATE_BUCKET is taken by another project. Tell Launchpad support; nothing else is wrong." ;;
+    esac
+    _run gcloud storage buckets create "gs://$STATE_BUCKET" --project "$PROJECT_ID" --location "$REGION" \
+      --uniform-bucket-level-access --public-access-prevention --quiet
+  fi
+  _run gcloud storage buckets update "gs://$STATE_BUCKET" --versioning --quiet
+  for role in $STATE_BUCKET_ROLES; do
+    _run gcloud storage buckets add-iam-policy-binding "gs://$STATE_BUCKET" \
+      --member "serviceAccount:$DEPLOYER_EMAIL" --role "$role" --quiet
+  done
+}
+
+PF_FAILS=0
+PF_WARNS=0
+_pf() {
+  local level="$1"
+  shift
+  [ "$level" = FAIL ] && [ "$PF_STRICT" != 1 ] && level=WARN
+  case "$level" in
+    FAIL) PF_FAILS=$((PF_FAILS + 1)) ;;
+    WARN) PF_WARNS=$((PF_WARNS + 1)) ;;
+  esac
+  printf '  [%s] %s\n' "$level" "$1"
+  shift
+  while [ $# -gt 0 ]; do printf '         %s\n' "$1"; shift; done
+}
+
+# The effective organization policy for one constraint, as gcloud's YAML; empty when unreadable.
+_pf_org_policy() {
+  gcloud resource-manager org-policies describe "$1" --project "$PROJECT_ID" --effective 2>/dev/null || true
+}
+
+_preflight_gcp() {
+  local billing policy enabled missing api
+  # A first onboarding (or a manual run) stops on FAIL; a refresh of a working project only warns.
+  PF_STRICT=0
+  { [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ] || [ "$CALLBACK_CONFIGURED" != 1 ]; } && PF_STRICT=1
+  echo ""
+  echo "Project preflight v${PREFLIGHT_VERSION}, region ${REGION} (read-only; a read you may not make is skipped)"
+
+  billing="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingEnabled)' 2>/dev/null || true)"
+  case "$billing" in
+    True|true) _pf PASS "Billing is enabled" ;;
+    False|false) _pf FAIL "Billing is not enabled on $PROJECT_ID" "Link a billing account: https://console.cloud.google.com/billing/linkedaccount?project=$PROJECT_ID" ;;
+    *) _pf SKIP "Billing: not readable (needs billing.resourceAssociations.list); check it if provisioning fails" ;;
+  esac
+
+  if [ "$KEYLESS" = "1" ]; then
+    policy="$(_pf_org_policy constraints/iam.workloadIdentityPoolProviders)"
+    if [ -z "$policy" ]; then
+      _pf SKIP "Organization policy iam.workloadIdentityPoolProviders: not readable"
+    elif grep -q "allValues: DENY" <<<"$policy" || { grep -q "deniedValues" <<<"$policy" && grep -qF "$OIDC_ISSUER" <<<"$policy"; }; then
+      _pf FAIL "Your organization policy iam.workloadIdentityPoolProviders blocks Launchpad's issuer" \
+        "Ask an organization admin to allow $OIDC_ISSUER in constraints/iam.workloadIdentityPoolProviders."
+    elif grep -q "allowedValues" <<<"$policy" && ! grep -qF "$OIDC_ISSUER" <<<"$policy"; then
+      _pf FAIL "Your organization policy iam.workloadIdentityPoolProviders allows only listed issuers, not Launchpad's" \
+        "Ask an organization admin to add $OIDC_ISSUER to constraints/iam.workloadIdentityPoolProviders."
+    else
+      _pf PASS "Organization policy allows a workload identity provider for $OIDC_ISSUER"
+    fi
+  fi
+
+  policy="$(_pf_org_policy constraints/gcp.resourceLocations)"
+  if [ -z "$policy" ]; then
+    _pf SKIP "Organization policy gcp.resourceLocations: not readable"
+  elif ! grep -q "allowedValues\|deniedValues\|allValues: DENY" <<<"$policy"; then
+    _pf PASS "Organization policy allows resources in any location"
+  elif grep -qE "(^|[^a-z0-9-])${REGION}([^a-z0-9-]|$)" <<<"$policy" && ! grep -q "deniedValues" <<<"$policy"; then
+    _pf PASS "Organization policy allows $REGION"
+  elif grep -q "in:" <<<"$policy"; then
+    _pf WARN "Organization policy gcp.resourceLocations restricts locations through value groups; $REGION may be blocked" \
+      "If provisioning fails with a location constraint, pick a region your organization allows."
+  else
+    _pf FAIL "Organization policy gcp.resourceLocations does not allow $REGION" \
+      "Create the infrastructure in a region your organization allows, or ask an organization admin."
+  fi
+
+  enabled="$(gcloud services list --enabled --project "$PROJECT_ID" --format='value(config.name)' 2>/dev/null || true)"
+  if [ -z "$enabled" ]; then
+    _pf SKIP "Enabled APIs: not readable"
+  else
+    missing=""
+    for api in $REQUIRED_APIS; do grep -qxF "$api" <<<"$enabled" || missing="$missing $api"; done
+    if [ -n "$missing" ]; then
+      _pf INFO "This run enables:${missing}"
+    else
+      _pf PASS "Every API Launchpad needs is enabled"
+    fi
+  fi
+
+  case "$COMPUTE_TYPE" in
+    gke_autopilot) _pf INFO "While it runs, GKE Autopilot bills a cluster fee plus the pods' CPU and memory; the load balancer and any Cloud SQL database bill too." ;;
+    cloud_run) _pf INFO "While it runs, Cloud Run bills per request and instance time; the VPC connector and any Cloud SQL database bill continuously." ;;
+    *) _pf INFO "While it runs, the VM, its disk and static IP bill continuously." ;;
+  esac
+
+  echo "Preflight v${PREFLIGHT_VERSION}: ${PF_FAILS} failed, ${PF_WARNS} warning(s)."
+  if [ "$PF_FAILS" -gt 0 ]; then
+    echo "" >&2
+    echo "ERROR: preflight found ${PF_FAILS} problem(s) that would make provisioning fail (see FAIL above)." >&2
+    echo "       Nothing was changed in your project. Fix them and re-run the same command." >&2
+    echo "       To continue anyway: export LAUNCHPAD_SKIP_PREFLIGHT=1 and re-run." >&2
+    exit 1
+  fi
+  echo ""
+}
+
+_undo() {
+  local others id role
+  echo "Launchpad: remove access to Google Cloud project $PROJECT_ID"
+  [ "$DRY_RUN" = "1" ] && echo "  Mode: DRY RUN (no changes)"
+  if [ -n "$PROVIDER_ID" ]; then
+    _step "Provider $PROVIDER_ID and its impersonation binding"
+    if [ "$(_wif_state gcloud iam workload-identity-pools providers describe "$PROVIDER_ID" --project "$PROJECT_ID" \
+        --location global --workload-identity-pool "$WIF_POOL_ID")" = ACTIVE ]; then
+      _run gcloud iam workload-identity-pools providers delete "$PROVIDER_ID" --project "$PROJECT_ID" \
+        --location global --workload-identity-pool "$WIF_POOL_ID" --quiet
+    else
+      echo "    already gone"
+    fi
+    if grep -qxF "$PRINCIPAL" <<<"$(gcloud iam service-accounts get-iam-policy "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
+        --flatten='bindings[].members' --format='value(bindings.members)' 2>/dev/null || true)"; then
+      _run gcloud iam service-accounts remove-iam-policy-binding "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
+        --member "$PRINCIPAL" --role roles/iam.workloadIdentityUser --quiet
+    fi
+  fi
+  others=""
+  if [ "$UNDO_ALL" != 1 ]; then
+    local listing
+    # Shared objects go only when the pool is known to have no other provider: a listing that fails
+    # (API off, missing permission, a transient error) must not look like an empty pool.
+    if ! listing="$(gcloud iam workload-identity-pools providers list --project "$PROJECT_ID" --location global \
+        --workload-identity-pool "$WIF_POOL_ID" --format='value(name.basename())' 2>&1)"; then
+      case "$listing" in
+        *NOT_FOUND*|*"not found"*) listing="" ;;
+        *)
+          echo ""
+          echo "Could not list the pool's other providers, so the pool, service accounts and custom role were kept."
+          echo "Run with --undo --all to remove them once no other Launchpad infrastructure uses this project."
+          return 0 ;;
+      esac
+    fi
+    for id in $listing; do
+      [ "$id" = "$PROVIDER_ID" ] || others="$others $id"
+    done
+  fi
+  if [ -n "$others" ]; then
+    echo ""
+    echo "Other Launchpad infrastructures still use this project (providers:$others)."
+    echo "Kept: the pool, both service accounts and the custom role. Run with --undo --all to remove them too."
+    return 0
+  fi
+  _step "Pool $WIF_POOL_ID, service accounts and custom roles"
+  if [ "$(_wif_state gcloud iam workload-identity-pools describe "$WIF_POOL_ID" --project "$PROJECT_ID" --location global)" = ACTIVE ]; then
+    _run gcloud iam workload-identity-pools delete "$WIF_POOL_ID" --project "$PROJECT_ID" --location global --quiet
+  fi
+  for id in "$DEPLOYER_EMAIL" "$RUNTIME_EMAIL"; do
+    if gcloud iam service-accounts describe "$id" --project "$PROJECT_ID" >/dev/null 2>&1; then
+      _run gcloud iam service-accounts delete "$id" --project "$PROJECT_ID" --quiet
+    fi
+  done
+  for role in $CUSTOM_ROLES; do
+    if gcloud iam roles describe "$role" --project "$PROJECT_ID" >/dev/null 2>&1; then
+      _run gcloud iam roles delete "$role" --project "$PROJECT_ID" --quiet
+    fi
+  done
+  echo ""
+  echo "Launchpad has no access to $PROJECT_ID any more. Deleted pools, providers and service accounts stay"
+  echo "recoverable for about 30 days; running the setup command again restores them."
+  echo "Kept: the Terraform state bucket gs://$STATE_BUCKET. Once nothing Launchpad created is left, delete it with:"
+  echo "  gcloud storage rm --recursive gs://$STATE_BUCKET"
+}
+
 _print_done() {
   echo ""
   echo "Done. Project $PROJECT_ID is set up for Launchpad (policy v$POLICY_VERSION)."
-  echo "To undo later: delete $DEPLOYER_EMAIL and $RUNTIME_EMAIL (see --help)."
+  if [ "$KEYLESS" = "1" ]; then
+    echo "  Keyless: Launchpad signs 5-minute tokens for $SUBJECT; provider $PROVIDER_ID exchanges them. No key exists."
+  fi
+  echo "To undo later: run this script again with --undo (see --help)."
   echo ""
 }
 
@@ -420,18 +750,24 @@ _post_callback() {
   resp="$WORK_DIR/response"
   if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     kind="onboarding"
-    printf '{"infra_id":"%s","onboarding_token":"%s","provider":"gcp","account_id":"%s","identity":{"project_id":"%s","project_number":"%s","service_account_email":"%s"},"policy_version":%s,"mock":%s}' \
+    local keyless_json=""
+    if [ "$KEYLESS" = "1" ]; then
+      keyless_json="$(printf ',"trust_mode":"web_identity","workload_identity_provider":"%s","state_bucket":"%s"' \
+        "$(_json_escape "$PROVIDER_NAME")" "$(_json_escape "$STATE_BUCKET")")"
+    fi
+    printf '{"infra_id":"%s","onboarding_token":"%s","provider":"gcp","account_id":"%s","identity":{"project_id":"%s","project_number":"%s","service_account_email":"%s"%s},"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" \
       "$(_json_escape "$PROJECT_ID")" "$(_json_escape "$PROJECT_ID")" "$(_json_escape "$PROJECT_NUMBER")" \
-      "$(_json_escape "$DEPLOYER_EMAIL")" "$POLICY_VERSION" "$mock_json" > "$payload"
+      "$(_json_escape "$DEPLOYER_EMAIL")" "$keyless_json" "$POLICY_VERSION" "$mock_json" > "$payload"
     echo "Reporting the connection to Launchpad..."
     code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 30 -X POST "$LAUNCHPAD_CALLBACK_URL" \
       -H 'Content-Type: application/json' -d @"$payload" || true)"
   else
     kind="policy-refresh"
-    printf '{"infra_id":"%s","provider":"gcp","account_id":"%s","caller_arn":"%s","script":"create_gcp_service_account.sh","policy_version":%s,"mock":%s}' \
+    printf '{"infra_id":"%s","provider":"gcp","account_id":"%s","caller_arn":"%s","script":"create_gcp_service_account.sh","trust_mode":"%s","project_number":"%s","policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$PROJECT_ID")" \
-      "$(_json_escape "${ACTIVE_ACCOUNT:-mock}")" "$POLICY_VERSION" "$mock_json" > "$payload"
+      "$(_json_escape "${ACTIVE_ACCOUNT:-mock}")" "$([ "$KEYLESS" = 1 ] && echo web_identity || echo none)" \
+      "$(_json_escape "$PROJECT_NUMBER")" "$POLICY_VERSION" "$mock_json" > "$payload"
     headers="$WORK_DIR/headers"
     (umask 077; printf 'X-API-Key: %s\n' "$LAUNCHPAD_API_KEY" > "$headers")
     echo "Reporting the policy refresh to Launchpad..."
@@ -472,6 +808,8 @@ _explain_callback_failure() {
         echo "       Response: $body" >&2
       fi
       case "$body" in
+        *federation_pending*)
+          echo "       A new workload identity provider can take a minute or two to work. Wait, then run the same command again." >&2 ;;
         *expired*|*"already used"*|*"Invalid onboarding token"*)
           echo "       Open the infrastructure in the dashboard, click Show setup command, and run the new command." >&2 ;;
       esac

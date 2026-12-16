@@ -615,7 +615,8 @@ test_azure_keyless_refresh_switches_and_deletes_the_old_secret() {
   assert_exit_zero "azure: legacy secret connection set up"
   run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
     LAUNCHPAD_API_KEY=lp_key LAUNCHPAD_RESOURCE_GROUP=launchpad-demo LAUNCHPAD_COMPUTE_TYPE=aks \
-    LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER"
+    LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER" \
+    FAKE_CURL_BODY='{"status":"recorded","trust_mode":"web_identity"}'
   assert_exit_zero "azure keyless refresh: succeeds"
   assert_eq "$(payload_field "['trust_mode']")" "web_identity" "azure keyless refresh: asks for the switch"
   assert_eq "$(payload_field "['client_id']")" "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" "azure keyless refresh: names the app"
@@ -661,6 +662,205 @@ test_azure_keyless_dry_run_and_mock() {
 }
 
 
+run_gcp_keyless() {
+  run_gcp LAUNCHPAD_OIDC_ISSUER="$ISSUER" LAUNCHPAD_REGION=us-central1 "$@"
+}
+gcp_provider_id() { printf '%s' "$INFRA_ID" | sha256sum | cut -c1-24 | sed 's/^/lp-/'; }
+gcp_bucket() { printf '%s' "demo-proj" | sha256sum | cut -c1-20 | sed 's/^/lp-tfstate-/'; }
+
+test_gcp_keyless_sets_up_pool_provider_binding_and_bucket() {
+  setup
+  run_gcp_keyless
+  assert_exit_zero "gcp keyless: run succeeds"
+  local pid; pid="$(gcp_provider_id)"
+  assert_eq "$(cat "$STATE_DIR/gcloud/pool")" "ACTIVE" "gcp keyless: pool created"
+  assert_eq "$(cat "$STATE_DIR/gcloud/providers/$pid")" "ACTIVE" "gcp keyless: provider named from the full infrastructure id hash"
+  local args; args="$(cat "$STATE_DIR/gcloud/providers/$pid.args")"
+  assert_contains "$args" "--issuer-uri $ISSUER" "gcp keyless: provider trusts Launchpad's issuer"
+  assert_contains "$args" "--attribute-condition assertion.sub == 'infra:$INFRA_ID'" "gcp keyless: condition pins this infrastructure"
+  assert_contains "$args" "--attribute-mapping google.subject=assertion.sub" "gcp keyless: subject mapping"
+  assert_contains "$args" "--allowed-audiences //iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/launchpad/providers/$pid" \
+    "gcp keyless: audience is the provider's own name"
+  assert_contains "$(cat "$STATE_DIR/gcloud/sa-bindings")" \
+    "$GCP_DEPLOYER principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/launchpad/subject/infra:$INFRA_ID roles/iam.workloadIdentityUser" \
+    "gcp keyless: only this subject may impersonate the deployer"
+  assert_not_contains "$(cat "$STATE_DIR/gcloud/sa-bindings")" "principalSet://" "gcp keyless: never a whole-pool binding"
+  assert_contains "$(cat "$STATE_DIR/gcloud/bucket")" "gs://$(gcp_bucket) --project demo-proj --location us-central1 --uniform-bucket-level-access --public-access-prevention" \
+    "gcp keyless: private state bucket in the region"
+  assert_contains "$(cat "$STATE_DIR/gcloud/bucket-updates")" "--versioning" "gcp keyless: state bucket versioned"
+  assert_eq "$(cut -d' ' -f3 "$STATE_DIR/gcloud/bucket-bindings" | sort | tr '\n' ' ')" "roles/storage.legacyBucketReader roles/storage.objectAdmin " \
+    "gcp keyless: deployer gets only object access on that bucket"
+  assert_eq "$(payload_field "['identity']['trust_mode']")" "web_identity" "gcp keyless: callback trust mode"
+  assert_eq "$(payload_field "['identity']['workload_identity_provider']")" \
+    "projects/123456789012/locations/global/workloadIdentityPools/launchpad/providers/$pid" "gcp keyless: callback provider name"
+  assert_eq "$(payload_field "['identity']['state_bucket']")" "$(gcp_bucket)" "gcp keyless: callback state bucket"
+  assert_contains "$(calls gcloud)" "services enable" "gcp keyless: APIs enabled"
+  assert_contains "$(calls gcloud | grep 'services enable')" "sts.googleapis.com" "gcp keyless: STS API enabled"
+  teardown
+}
+
+test_gcp_keyless_matches_the_server_side_names() {
+  local names
+  names="$(python3 - "$REPO_ROOT" "$INFRA_ID" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("p", sys.argv[1] + "/deployment-services/infrastructure-service/api/cloud_providers/gcp/policy_data.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print(m.provider_id(sys.argv[2]), m.state_bucket("demo-proj"))
+PY
+)"
+  assert_eq "$names" "$(gcp_provider_id) $(gcp_bucket)" "gcp keyless: script and server derive the same provider and bucket"
+}
+
+test_gcp_keyless_rerun_converges_and_restores_soft_deleted() {
+  setup
+  run_gcp_keyless
+  run_gcp_keyless
+  assert_exit_zero "gcp keyless: rerun succeeds"
+  assert_eq "$(cat "$STATE_DIR/gcloud/pool-ops")" "create" "gcp keyless: pool not recreated"
+  assert_eq "$(tr '\n' ' ' < "$STATE_DIR/gcloud/provider-ops")" "create $(gcp_provider_id) update $(gcp_provider_id) " \
+    "gcp keyless: rerun converges the provider in place"
+  echo DELETED > "$STATE_DIR/gcloud/pool"
+  echo DELETED > "$STATE_DIR/gcloud/providers/$(gcp_provider_id)"
+  run_gcp_keyless
+  assert_exit_zero "gcp keyless: run after a delete succeeds"
+  assert_eq "$(tail -1 "$STATE_DIR/gcloud/pool-ops")" "undelete" "gcp keyless: soft-deleted pool restored"
+  assert_contains "$(cat "$STATE_DIR/gcloud/provider-ops")" "undelete $(gcp_provider_id)" "gcp keyless: soft-deleted provider restored"
+  teardown
+}
+
+test_gcp_preflight_blocks_on_org_policy_billing_and_region() {
+  setup
+  run_gcp_keyless FAKE_GCLOUD_ORG_WIF=$'listPolicy:\n  allowedValues:\n  - https://token.actions.githubusercontent.com'
+  assert_exit_nonzero "gcp preflight: an issuer allowlist without Launchpad fails"
+  assert_contains "$LAST_LOG" "[FAIL] Your organization policy iam.workloadIdentityPoolProviders allows only listed issuers" "gcp preflight: names the org policy"
+  assert_not_contains "$(calls gcloud)" "services enable" "gcp preflight: nothing changed"
+  run_gcp_keyless FAKE_GCLOUD_BILLING=False
+  assert_exit_nonzero "gcp preflight: billing off fails"
+  assert_contains "$LAST_LOG" "[FAIL] Billing is not enabled" "gcp preflight: names billing"
+  run_gcp_keyless FAKE_GCLOUD_ORG_LOCATIONS=$'listPolicy:\n  allowedValues:\n  - europe-west1'
+  assert_exit_nonzero "gcp preflight: a disallowed region fails"
+  assert_contains "$LAST_LOG" "does not allow us-central1" "gcp preflight: names the region"
+  run_gcp_keyless FAKE_GCLOUD_ORG_LOCATIONS=$'listPolicy:\n  allowedValues:\n  - in:us-locations'
+  assert_exit_zero "gcp preflight: a value group only warns"
+  assert_contains "$LAST_LOG" "[WARN] Organization policy gcp.resourceLocations restricts locations through value groups" "gcp preflight: group warning"
+  [ -f "$STATE_DIR/gcloud/pool" ] && pass "gcp preflight: a warning does not block" || fail "gcp preflight: warning blocked setup"
+  teardown
+}
+
+test_gcp_preflight_only_skip_and_refresh() {
+  setup
+  run_gcp_keyless LAUNCHPAD_PREFLIGHT_ONLY=1
+  assert_exit_zero "gcp preflight only: succeeds"
+  assert_contains "$LAST_LOG" "Project preflight v1" "gcp preflight only: preflight ran"
+  [ -f "$STATE_DIR/gcloud/pool" ] && fail "gcp preflight only: changed something" || pass "gcp preflight only: nothing changed"
+  run_gcp_keyless FAKE_GCLOUD_BILLING=False LAUNCHPAD_SKIP_PREFLIGHT=1
+  assert_exit_zero "gcp preflight skip: continues"
+  run_script "$GCP_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" LAUNCHPAD_API_KEY=lp_key \
+    LAUNCHPAD_COMPUTE_TYPE=gke_autopilot LAUNCHPAD_OIDC_ISSUER="$ISSUER" FAKE_GCLOUD_BILLING=False
+  assert_exit_zero "gcp preflight: a refresh only warns"
+  assert_contains "$LAST_LOG" "[WARN] Billing is not enabled" "gcp preflight: refresh downgrades FAIL to WARN"
+  assert_eq "$(payload_field "['trust_mode']")" "web_identity" "gcp keyless refresh: asks for the switch"
+  assert_eq "$(payload_field "['project_number']")" "123456789012" "gcp keyless refresh: reports the project number"
+  teardown
+}
+
+test_gcp_bucket_name_taken_elsewhere_is_explained() {
+  setup
+  run_gcp_keyless FAKE_GCLOUD_BUCKET_TAKEN=1
+  assert_exit_nonzero "gcp keyless: a taken bucket name fails"
+  assert_contains "$LAST_LOG" "taken by another project" "gcp keyless: explains the bucket clash"
+  teardown
+}
+
+test_gcp_keyless_needs_the_infrastructure_and_an_https_issuer() {
+  setup
+  run_script "$GCP_SH" LAUNCHPAD_OIDC_ISSUER="$ISSUER"
+  assert_exit_nonzero "gcp keyless: no infrastructure id fails"
+  assert_contains "$LAST_LOG" "LAUNCHPAD_INFRA_ID" "gcp keyless: names the missing id"
+  run_gcp LAUNCHPAD_OIDC_ISSUER="http://launchpad.example"
+  assert_exit_nonzero "gcp keyless: http issuer fails"
+  assert_eq "$(calls gcloud)" "" "gcp keyless: nothing ran"
+  teardown
+}
+
+test_gcp_keyless_mock_reports_the_derived_names() {
+  setup
+  SCRIPT_ARGS=--mock run_gcp_keyless LAUNCHPAD_GCP_PROJECT_ID=demo-proj
+  assert_exit_zero "gcp keyless mock: succeeds"
+  assert_eq "$(calls gcloud)" "" "gcp keyless mock: no gcloud"
+  assert_eq "$(payload_field "['identity']['state_bucket']")" "$(gcp_bucket)" "gcp keyless mock: reports the bucket"
+  teardown
+}
+
+test_gcp_undo_removes_one_infrastructure_then_everything() {
+  setup
+  run_gcp_keyless
+  local other="0193a5b2-7c41-7d3e-9f00-998877665544"
+  run_gcp_keyless LAUNCHPAD_INFRA_ID="$other"
+  local callbacks; callbacks="$(wc -l < "$STATE_DIR/curl.log")"
+  SCRIPT_ARGS=--undo run_script "$GCP_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID"
+  assert_exit_zero "gcp undo: one infrastructure"
+  assert_eq "$(cat "$STATE_DIR/gcloud/providers/$(gcp_provider_id)")" "DELETED" "gcp undo: its provider deleted"
+  assert_not_contains "$(cat "$STATE_DIR/gcloud/sa-bindings")" "subject/infra:$INFRA_ID" "gcp undo: its impersonation binding removed"
+  assert_contains "$(cat "$STATE_DIR/gcloud/sa-bindings")" "subject/infra:$other" "gcp undo: the other infrastructure keeps its binding"
+  assert_contains "$LAST_LOG" "Other Launchpad infrastructures still use this project" "gcp undo: keeps shared objects"
+  [ -f "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER" ] && pass "gcp undo: deployer kept while shared" || fail "gcp undo: deployer deleted while shared"
+  SCRIPT_ARGS="--undo --all" run_script "$GCP_SH"
+  assert_exit_zero "gcp undo --all: succeeds"
+  assert_eq "$(cat "$STATE_DIR/gcloud/pool")" "DELETED" "gcp undo --all: pool deleted"
+  [ -f "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER" ] && fail "gcp undo --all: deployer left" || pass "gcp undo --all: service accounts deleted"
+  assert_contains "$LAST_LOG" "gcloud storage rm --recursive gs://$(gcp_bucket)" "gcp undo: state bucket kept, command printed"
+  assert_contains "$LAST_LOG" "30 days" "gcp undo: says deletes are recoverable"
+  assert_eq "$(wc -l < "$STATE_DIR/curl.log")" "$callbacks" "gcp undo: no callback"
+  teardown
+}
+
+test_gcp_undo_needs_a_target() {
+  setup
+  SCRIPT_ARGS=--undo run_script "$GCP_SH"
+  assert_exit_nonzero "gcp undo: no infrastructure and no --all fails"
+  assert_eq "$(calls gcloud | grep -c delete)" "0" "gcp undo: deleted nothing"
+  teardown
+}
+
+
+test_gcp_refuses_a_state_bucket_owned_by_another_project() {
+  setup
+  run_gcp_keyless
+  : > "$STATE_DIR/curl.log"
+  run_gcp_keyless FAKE_GCLOUD_BUCKET_OWNER=999999999999
+  assert_exit_nonzero "gcp keyless: an existing bucket in another project fails"
+  assert_contains "$LAST_LOG" "does not belong to project demo-proj" "gcp keyless: explains the foreign bucket"
+  assert_eq "$(cat "$STATE_DIR/curl.log")" "" "gcp keyless: no callback with a foreign bucket"
+  teardown
+}
+
+test_gcp_undo_keeps_shared_objects_when_listing_fails() {
+  setup
+  run_gcp_keyless
+  SCRIPT_ARGS=--undo run_script "$GCP_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" FAKE_GCLOUD_PROVIDERS_LIST_FAILS=1
+  assert_exit_zero "gcp undo: a failed listing still removes this infrastructure's access"
+  assert_eq "$(cat "$STATE_DIR/gcloud/providers/$(gcp_provider_id)")" "DELETED" "gcp undo: its provider deleted"
+  assert_eq "$(cat "$STATE_DIR/gcloud/pool")" "ACTIVE" "gcp undo: pool kept when the listing failed"
+  [ -f "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER" ] && pass "gcp undo: deployer kept when the listing failed" || fail "gcp undo: deployer deleted on a failed listing"
+  assert_contains "$LAST_LOG" "Could not list the pool's other providers" "gcp undo: says why it kept them"
+  teardown
+}
+
+test_azure_keyless_refresh_keeps_the_secret_unless_launchpad_switched() {
+  setup
+  run_azure
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_API_KEY=lp_key LAUNCHPAD_RESOURCE_GROUP=launchpad-demo LAUNCHPAD_COMPUTE_TYPE=aks \
+    LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER" \
+    FAKE_CURL_CODE=201 FAKE_CURL_BODY='{"status":"recorded","trust_mode":"client_secret"}'
+  assert_exit_zero "azure keyless refresh: a recorded refresh succeeds"
+  [ -f "$STATE_DIR/az/creds/deleted" ] && fail "azure keyless refresh: deleted the secret Launchpad still uses" \
+    || pass "azure keyless refresh: the secret stays while Launchpad still uses it"
+  teardown
+}
+
+
 test_gcp_fresh_run_grants_exactly_the_policy
 test_gcp_rerun_is_idempotent
 test_gcp_rerun_removes_stale_roles
@@ -697,6 +897,19 @@ test_azure_keyless_refresh_switches_and_deletes_the_old_secret
 test_azure_keyless_keeps_the_secret_when_launchpad_refuses
 test_azure_keyless_needs_the_issuer_and_the_infrastructure
 test_azure_keyless_dry_run_and_mock
+test_gcp_keyless_sets_up_pool_provider_binding_and_bucket
+test_gcp_keyless_matches_the_server_side_names
+test_gcp_keyless_rerun_converges_and_restores_soft_deleted
+test_gcp_preflight_blocks_on_org_policy_billing_and_region
+test_gcp_preflight_only_skip_and_refresh
+test_gcp_bucket_name_taken_elsewhere_is_explained
+test_gcp_keyless_needs_the_infrastructure_and_an_https_issuer
+test_gcp_keyless_mock_reports_the_derived_names
+test_gcp_undo_removes_one_infrastructure_then_everything
+test_gcp_undo_needs_a_target
+test_gcp_refuses_a_state_bucket_owned_by_another_project
+test_gcp_undo_keeps_shared_objects_when_listing_fails
+test_azure_keyless_refresh_keeps_the_secret_unless_launchpad_switched
 
 if [ "$FAILURES" -ne 0 ]; then
   echo ""

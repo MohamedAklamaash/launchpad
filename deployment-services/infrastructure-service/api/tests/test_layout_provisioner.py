@@ -150,7 +150,7 @@ def test_failed_apply_is_not_rolled_back_and_redacts_the_secret():
     assert "destroy" not in [c for c, _ in fake.calls]
 
 
-def test_gcp_refuses_honestly_without_running_terraform():
+def test_gcp_connected_before_keyless_access_runs_no_terraform():
     from api.models.environment import Environment
 
     infra, env = _infra("gcp", "cloud_run", "acme-prod-123", "us-central1", {
@@ -161,7 +161,7 @@ def test_gcp_refuses_honestly_without_running_terraform():
     _run(infra, fake)
     env = Environment.objects.get(id=env.id)
     assert env.status == "ERROR"
-    assert "stores no credential" in env.error_message, env.error_message
+    assert "before keyless access" in env.error_message, env.error_message
     assert fake.calls == []
 
 

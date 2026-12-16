@@ -121,10 +121,10 @@ def test_failures_are_named_and_never_carry_the_secret(fake, expected):
     assert SECRET not in repr(response.data)
 
 
-def test_gcp_refuses_with_the_no_credential_message():
+def test_gcp_connected_before_keyless_access_is_refused_with_a_rerun_message():
     response = _get(_infra("gcp", "gke_autopilot", cluster="projects/acme-prod-123/locations/us-central1/clusters/lp-x"))
     assert response.status_code == 409
-    assert "stores no credential" in response.data["error"]
+    assert "before keyless access" in response.data["error"]
 
 
 def test_flag_off_refuses(settings):

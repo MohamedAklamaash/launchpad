@@ -114,6 +114,7 @@ def document(compute_type: str) -> dict:
         "deployer_project_roles": deployer_project_roles(compute_type),
         "deployer_roles_on_runtime_sa": deployer_roles_on_runtime_sa(),
         "runtime_project_roles": runtime_project_roles(compute_type),
+        **({"web_identity_trust": load()["web_identity_trust"]} if "web_identity_trust" in load() else {}),
     }
 
 
@@ -135,3 +136,36 @@ def required_version_for(compute_type: str) -> int:
     current = document_hash(compute_type)
     matching = [int(v) for v, h in document_hashes().get(compute_type, {}).items() if h == current]
     return min(matching) if matching else current_version()
+
+
+def web_identity_trust() -> dict:
+    """The keyless binding create_gcp_service_account.sh sets up and the broker relies on: the pool, one
+    provider per infrastructure (prefix + sha256 of the full infrastructure id), the exact subject the
+    provider's attribute condition pins, and the Terraform state bucket (prefix + sha256 of the project)."""
+    return json.loads(json.dumps(load()["web_identity_trust"]))
+
+
+def _digest(value: str, length: int) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:length]
+
+
+def provider_id(infra_id) -> str:
+    trust = load()["web_identity_trust"]
+    return f"{trust['provider_prefix']}{_digest(str(infra_id), trust['provider_hash_length'])}"
+
+
+def subject(infra_id) -> str:
+    return f"{load()['web_identity_trust']['subject_prefix']}{infra_id}"
+
+
+def attribute_condition(infra_id) -> str:
+    return f"assertion.sub == '{subject(infra_id)}'"
+
+
+def state_bucket(project_id: str) -> str:
+    trust = load()["web_identity_trust"]
+    return f"{trust['state_bucket_prefix']}{_digest(project_id, trust['state_bucket_hash_length'])}"
+
+
+def state_bucket_roles() -> list[str]:
+    return _roles(load()["web_identity_trust"]["state_bucket_roles"])

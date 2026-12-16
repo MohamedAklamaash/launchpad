@@ -1,24 +1,28 @@
 {
-  "version": 3,
+  "version": 4,
   "version_hashes": {
     "1": "9f67924a88e569f08674414e83499d10fd341687066c83357a131f14407cc209",
     "2": "c089e8f0b41e2618fa3ccbb81d477d279e2295554976e85ccc94785e1a7cc745",
-    "3": "5314d20bf0e791efe5d8e9c8b19484716c3a1530b653b0f883fb960cf9a3c6f4"
+    "3": "5314d20bf0e791efe5d8e9c8b19484716c3a1530b653b0f883fb960cf9a3c6f4",
+    "4": "0c36d8f9ad779fb04c9a18fe3bcfd11402cead1ada2d12fd02edc628cb366e2a"
   },
   "document_hashes": {
     "gke_autopilot": {
       "1": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
       "2": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
-      "3": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15"
+      "3": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
+      "4": "50916d360582cf33865e286fab7c566a6d1c1f6a85dbd994cf3951f6880c7c51"
     },
     "cloud_run": {
       "1": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
       "2": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
-      "3": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803"
+      "3": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
+      "4": "9619b8bd0693acccaedbbca32b76bb5249ca2d0640bfc94dc09225eef3246947"
     },
     "gce": {
       "2": "054a5fbee2a8bdf7ecefb263e71045622363c28639c5995065dae57ab28b553c",
-      "3": "a1772726c7560ebc8867ae3ce143458e1de4fade956ed2a55da03777d1b1fd23"
+      "3": "a1772726c7560ebc8867ae3ce143458e1de4fade956ed2a55da03777d1b1fd23",
+      "4": "05f10dbabe602aa21634a066973acc306e7a7a4cf699551852dd3ea9f838a0f5"
     }
   },
   "notes": [
@@ -26,14 +30,15 @@
     "Project-scoped predefined roles only. No owner/editor, no resourcemanager.projectIamAdmin (it cannot grant itself more), no billing, no Secret Manager.",
     "iam.serviceAccountUser is bound on the launchpad-runtime service account only, never project-wide, so the deployer can run workloads as that one account and impersonate nothing else.",
     "Changing any grant requires bumping version; generate.py binds each released version to a content hash.",
-    "A role entry may name a condition (conditions) and may be a project custom role (custom_roles); __LAUNCHPAD_PROJECT_ID__ is substituted by the script."
+    "A role entry may name a condition (conditions) and may be a project custom role (custom_roles); __LAUNCHPAD_PROJECT_ID__ is substituted by the script.",
+    "v4: keyless trust. A workload identity pool (launchpad) with one OIDC provider per infrastructure trusts Launchpad's issuer only for assertion.sub == 'infra:<id>'; launchpad-deployer is impersonable only by that subject (roles/iam.workloadIdentityUser on principal://.../subject/infra:<id>). No service account key exists. Adds the sts, iamcredentials and storage APIs, roles/iam.workloadIdentityPoolViewer (the trust check), and object access to one Terraform state bucket the script creates."
   ],
   "cannot": [
     "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
     "Cannot act as any service account except launchpad-runtime.",
-    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
+    "Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).",
     "Cannot touch other projects.",
-    "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.",
+    "Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.",
     "On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.",
     "Every Launchpad infrastructure in a project shares launchpad-deployer, which holds the grants of every compute type the project serves."
   ],
@@ -65,6 +70,10 @@
       "why": "The two service accounts this script creates."
     },
     {
+      "api": "iamcredentials.googleapis.com",
+      "why": "Launchpad turns its short-lived federated token into a 1-hour token of launchpad-deployer (service account impersonation)."
+    },
+    {
       "api": "logging.googleapis.com",
       "why": "Runtime logs in the dashboard."
     },
@@ -83,6 +92,14 @@
     {
       "api": "sqladmin.googleapis.com",
       "why": "Cloud SQL for PostgreSQL and MySQL databases."
+    },
+    {
+      "api": "storage.googleapis.com",
+      "why": "The Terraform state bucket the script creates for Launchpad in your project."
+    },
+    {
+      "api": "sts.googleapis.com",
+      "why": "Security Token Service: exchanges Launchpad's signed token through your workload identity provider (keyless, no service account key)."
     }
   ],
   "deployer_project_roles": [
@@ -97,6 +114,10 @@
     {
       "role": "roles/compute.networkAdmin",
       "why": "Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules."
+    },
+    {
+      "role": "roles/iam.workloadIdentityPoolViewer",
+      "why": "Read the workload identity pool, so Launchpad can refuse a provider that trusts its issuer without pinning one infrastructure."
     },
     {
       "role": "roles/logging.viewer",
@@ -218,5 +239,25 @@
         "compute.zones.get"
       ]
     }
+  },
+  "web_identity_trust": {
+    "pool_id": "launchpad",
+    "pool_display_name": "Launchpad",
+    "provider_prefix": "lp-",
+    "provider_hash_length": 24,
+    "subject_prefix": "infra:",
+    "attribute_mapping": "google.subject=assertion.sub",
+    "state_bucket_prefix": "lp-tfstate-",
+    "state_bucket_hash_length": 20,
+    "state_bucket_roles": [
+      {
+        "role": "roles/storage.objectAdmin",
+        "why": "Read and write Terraform state objects in that one bucket."
+      },
+      {
+        "role": "roles/storage.legacyBucketReader",
+        "why": "Read that bucket's metadata (Terraform and Launchpad check it exists)."
+      }
+    ]
   }
 }
