@@ -250,6 +250,10 @@ VM_ENABLED = os.environ.get('VM_ENABLED', 'False').lower() == 'true'
 
 # GCP/Azure (Preview) Terraform provisioning has never run against a real account.
 # Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.
+# The image the in-account CodeBuild project builds with (infra/aws/modules/build var.build_image).
+# Empty keeps the module default (CodeBuild's standard image); an emulator lane sets its own.
+CODEBUILD_BUILD_IMAGE = os.environ.get("CODEBUILD_BUILD_IMAGE", "").strip()
+
 REAL_PROVISIONING_PROVIDERS = frozenset(
     p.strip().lower() for p in os.environ.get("REAL_PROVISIONING_PROVIDERS", "").split(",") if p.strip()
 )

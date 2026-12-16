@@ -11,6 +11,7 @@ from shared.enums.orchestrator import ComputeType
 
 EKS_SUPPORTED_CLUSTER_VERSIONS = {"1.29", "1.30", "1.31"}
 DEFAULT_EKS_CLUSTER_VERSION = "1.31"
+_BUILD_IMAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}")
 _LIVE_DB_STATUSES_FOR_CONFIG = ['PENDING', 'PROVISIONING', 'ACTIVE', 'ERROR']
 
 
@@ -113,12 +114,18 @@ output "{mod}_secret_arn" {{ value = module.{mod}.secret_arn }}
             return ""
         if not account_id or not re.fullmatch(r"\d{12}", str(account_id)):
             raise ValueError(f"in-account builds need a 12-digit account_id, got {account_id!r}")
+        image = getattr(settings, "CODEBUILD_BUILD_IMAGE", "")
+        image_line = ""
+        if image:
+            if not _BUILD_IMAGE_RE.fullmatch(image):
+                raise ValueError(f"CODEBUILD_BUILD_IMAGE {image!r} is not an image reference")
+            image_line = f'\n  build_image        = "{image}"'
         return f"""
 module "build" {{
   source             = "./modules/build"
   environment        = "{env_name}"
   account_id         = "{account_id}"
-  ecr_repository_arn = module.ecr.repository_arn
+  ecr_repository_arn = module.ecr.repository_arn{image_line}
 }}
 
 output "build_project" {{ value = module.build.project_name }}
