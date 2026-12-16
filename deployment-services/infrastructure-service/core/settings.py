@@ -127,6 +127,8 @@ COST_ESTIMATE_GB_HOUR_USD = float(os.environ.get('COST_ESTIMATE_GB_HOUR_USD', '0
 # expires_at, and how often the worker checks.
 TTL_WARNING_HOURS = tuple(int(h) for h in os.environ.get('TTL_WARNING_HOURS', '24,1').split(',') if h.strip())
 TTL_CHECK_INTERVAL_SECONDS = int(os.environ.get('TTL_CHECK_INTERVAL_SECONDS', '300'))
+# A failed automatic deletion is retried after this long (never while it waits on a person).
+TTL_RETRY_AFTER_HOURS = int(os.environ.get('TTL_RETRY_AFTER_HOURS', '6'))
 COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD = float(os.environ.get('COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD', '0.10'))
 
 # Legacy: the platform-owned Route53 zone (infra/platform-dns, the dns-writer process) that

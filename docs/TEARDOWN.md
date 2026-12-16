@@ -163,4 +163,7 @@ deletion run (every trace, certificate included), when that time passes unless s
 - The infrastructure worker sweeps every `TTL_CHECK_INTERVAL_SECONDS` (300): a `ttl_warning` email
   at each of `TTL_WARNING_HOURS` (24,1) before expiry, once each (extending starts them over), then
   `NukeService.begin(..., reason="ttl_expired")`. If an operation is in flight or the provider has no
-  real teardown yet, it is retried on the next tick. The kill switch does not stop it.
+  real teardown yet, it is retried on the next tick. A failed run is not restarted while a step waits
+  on a person (policy refresh, the customer's removal script) and otherwise only after
+  `TTL_RETRY_AFTER_HOURS` (6). An infrastructure that never finished onboarding has nothing in the
+  cloud: its rows are deleted, as `DELETE` does. The kill switch does not stop any of this.

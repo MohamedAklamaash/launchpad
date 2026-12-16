@@ -18,6 +18,7 @@ def infra(db, monkeypatch):
     owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t", role="super_admin")
     infra = Infrastructure.objects.create(
         user=owner, name="trial", cloud_provider="gcp", max_cpu=1, max_memory=1, code="p", is_mock=True,
+        is_cloud_authenticated=True,
     )
     Environment.objects.create(infrastructure=infra, status="ACTIVE")
     return infra
@@ -143,3 +144,55 @@ def test_extend_needs_a_running_timer(infra):
     request = APIRequestFactory().post(f"/api/v1/infrastructures/{infra.id}/ttl/", {"extend_hours": 24}, format="json")
     force_authenticate(request, user=infra.user)
     assert infrastructure_ttl(request, infra_id=str(infra.id)).status_code == 400
+
+
+def _fail_latest_run(infra, step_status="failed", hours_ago=0):
+    from api.models.nuke_run import NukeRun
+
+    run = NukeRun.objects.filter(infrastructure_id=infra.id).latest("created_at")
+    run.status = "FAILED"
+    run.finished_at = timezone.now() - timedelta(hours=hours_ago)
+    run.steps = [{"key": "destroy", "label": "x", "status": step_status, "detail": None}]
+    run.save()
+    from api.models.environment import Environment
+    Environment.objects.filter(infrastructure=infra).update(status="ERROR")
+
+
+def test_a_failed_ttl_run_is_not_restarted_every_tick(infra, emails, settings):
+    from api.services import ttl
+
+    settings.TTL_RETRY_AFTER_HOURS = 6
+    ttl.set_ttl(infra, 1)
+    later = timezone.now() + timedelta(hours=2)
+    assert ttl.sweep(later)["started"] == [str(infra.id)]
+    _fail_latest_run(infra)
+    assert ttl.sweep(later)["started"] == []
+    _fail_latest_run(infra, hours_ago=7)
+    assert ttl.sweep(later)["started"] == [str(infra.id)]
+
+
+@pytest.mark.parametrize("status", ["policy_refresh_required", "customer_action_required"])
+def test_a_ttl_run_waiting_on_a_person_is_never_restarted(infra, emails, status):
+    from api.services import ttl
+
+    ttl.set_ttl(infra, 1)
+    later = timezone.now() + timedelta(hours=2)
+    ttl.sweep(later)
+    _fail_latest_run(infra, step_status=status, hours_ago=100)
+    assert ttl.sweep(later)["started"] == []
+
+
+def test_a_never_onboarded_infrastructure_is_just_removed(infra, emails, monkeypatch):
+    from api.models.environment import Environment
+    from api.models.infrastructure import Infrastructure
+    from api.models.nuke_run import NukeRun
+    from api.services import ttl
+
+    monkeypatch.setattr("api.services.platform_dns.teardown.has_live_dns_state", lambda infra_id: False)
+    Infrastructure.objects.filter(id=infra.id).update(is_cloud_authenticated=False)
+    Environment.objects.filter(infrastructure=infra).update(status="PENDING")
+    infra.refresh_from_db()
+    ttl.set_ttl(infra, 1)
+    assert ttl.sweep(timezone.now() + timedelta(hours=2))["started"] == [str(infra.id)]
+    assert not Infrastructure.objects.filter(id=infra.id).exists()
+    assert not NukeRun.objects.filter(infrastructure_id=infra.id).exists()

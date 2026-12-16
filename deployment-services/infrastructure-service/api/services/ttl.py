@@ -100,6 +100,51 @@ def _due_warning(infra, now) -> int | None:
     return min(due) if due else None
 
 
+HUMAN_STEP_STATUSES = ("policy_refresh_required", "customer_action_required")
+
+
+def _never_onboarded(infra) -> bool:
+    env = infra.environments.first()
+    return not infra.is_cloud_authenticated and (
+        env is None or (env.status in ("PENDING", "ERROR") and env.first_activated_at is None)
+    )
+
+
+def _delete_never_onboarded(infra) -> None:
+    """Nothing reached the cloud: drop the rows, as DELETE /infrastructures/{id} does."""
+    from api.models.environment import Environment
+    from api.services.platform_dns.teardown import has_live_dns_state
+
+    infra_id, user_id = str(infra.id), infra.user_id
+    if has_live_dns_state(infra_id):
+        raise ValueError("platform DNS records are still live")
+    with transaction.atomic():
+        Environment.objects.filter(infrastructure_id=infra_id).delete()
+        infra.delete()
+    try:
+        from api.messaging.producer.producer import infra_producer
+        infra_producer.publish_infrastructure_deleted(user_id=user_id, infra_id=infra_id)
+    except Exception:
+        logger.exception("ttl: failed to publish infrastructure.deleted for %s", infra_id)
+
+
+def _retry_blocked(infra, now) -> str | None:
+    """A failed TTL run is not restarted every tick: never while it waits on a person (policy refresh,
+    the customer's removal script), otherwise only after TTL_RETRY_AFTER_HOURS. Each failure
+    already emailed the owner."""
+    from api.models.nuke_run import NukeRun
+
+    run = NukeRun.objects.filter(infrastructure_id=infra.id).order_by("-created_at").first()
+    if run is None or run.status != "FAILED":
+        return None
+    if any(step.get("status") in HUMAN_STEP_STATUSES for step in run.steps or []):
+        return "waiting for the customer"
+    retry_after = timedelta(hours=getattr(settings, "TTL_RETRY_AFTER_HOURS", 6))
+    if run.finished_at and now - run.finished_at < retry_after:
+        return "backing off after a failed run"
+    return None
+
+
 def sweep(now=None) -> dict:
     """Run by the infrastructure worker on an interval (one worker at a time, Redis lock)."""
     from api.services.nuke_service import NukeService
@@ -109,6 +154,19 @@ def sweep(now=None) -> dict:
     candidates = Infrastructure.objects.filter(expires_at__isnull=False, exited_at__isnull=True)
     for infra in candidates:
         if infra.expires_at <= now:
+            infra_id = str(infra.id)
+            if _never_onboarded(infra):
+                try:
+                    _delete_never_onboarded(infra)
+                    started.append(infra_id)
+                    audit_logger.warning("ttl expired: never onboarded, rows deleted", extra={"infrastructure_id": infra_id})
+                except ValueError as e:
+                    logger.info("ttl expired for %s but rows kept: %s", infra_id, e)
+                continue
+            blocked = _retry_blocked(infra, now)
+            if blocked:
+                logger.info("ttl expired for %s; not restarting the deletion: %s", infra.id, blocked)
+                continue
             try:
                 NukeService().begin(infra, infra.user_id, reason="ttl_expired")
                 started.append(str(infra.id))
