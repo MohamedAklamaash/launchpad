@@ -115,6 +115,9 @@ POLICY_VERSION=2
 ROLE_NAME_PREFIX="Launchpad Deployer"
 ROLE_DESCRIPTION="Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh."
 COMPUTE_TYPES="aks container_apps azure_vm"
+FEDERATED_AUDIENCE="api://AzureADTokenExchange"
+FEDERATED_SUBJECT_PREFIX="infra:"
+FEDERATED_CREDENTIAL_PREFIX="launchpad-infra-"
 # shellcheck disable=SC2034  # read by name, per compute type
 {
 RESOURCE_PROVIDERS_AKS="Microsoft.Cache Microsoft.ContainerRegistry Microsoft.ContainerService Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"

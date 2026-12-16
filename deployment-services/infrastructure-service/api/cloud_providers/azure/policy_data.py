@@ -83,3 +83,9 @@ def required_version_for(compute_type: str) -> int:
     current = document_hash(compute_type)
     matching = [int(v) for v, h in document_hashes().get(compute_type, {}).items() if h == current]
     return min(matching) if matching else current_version()
+
+
+def web_identity_trust() -> dict:
+    """The federated identity credential the script puts on the customer's app: Launchpad's issuer,
+    subject <subject_prefix><infrastructure id>, this audience. Tokens and script read the same data."""
+    return dict(load()["web_identity_trust"])

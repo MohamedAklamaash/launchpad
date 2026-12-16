@@ -30,6 +30,11 @@
     "Cannot make subscription-level changes.",
     "Through Launchpad's own Azure app (consent), stores no secret for your tenant and only works in a resource group tagged for that infrastructure. Older connections hold one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script."
   ],
+  "web_identity_trust": {
+    "audience": "api://AzureADTokenExchange",
+    "subject_prefix": "infra:",
+    "credential_name_prefix": "launchpad-infra-"
+  },
   "role_name_prefix": "Launchpad Deployer",
   "description": "Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh.",
   "actions": [

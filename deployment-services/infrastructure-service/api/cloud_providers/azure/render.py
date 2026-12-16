@@ -21,6 +21,9 @@ def script_region(data, render) -> str:
         f'ROLE_NAME_PREFIX="{data.role_name_prefix()}"',
         f'ROLE_DESCRIPTION="{data.load()["description"]}"',
         f'COMPUTE_TYPES="{" ".join(data.COMPUTE_TYPES)}"',
+        f'FEDERATED_AUDIENCE="{data.web_identity_trust()["audience"]}"',
+        f'FEDERATED_SUBJECT_PREFIX="{data.web_identity_trust()["subject_prefix"]}"',
+        f'FEDERATED_CREDENTIAL_PREFIX="{data.web_identity_trust()["credential_name_prefix"]}"',
     ]
     per_compute = []
     for compute_type in data.COMPUTE_TYPES:

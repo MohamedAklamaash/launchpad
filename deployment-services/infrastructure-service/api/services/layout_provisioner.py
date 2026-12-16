@@ -150,6 +150,13 @@ class LayoutProvisioner:
         )
 
     def _run(self, infra, config, credentials, commands) -> dict:
+        try:
+            with self.adapter.terraform_session(infra, credentials) as session_credentials:
+                return self._run_in_session(infra, config, session_credentials, commands)
+        except ProvisioningUnavailable as e:
+            return self._result(False, [f"[ERROR] {e!s}"], [], error=str(e))
+
+    def _run_in_session(self, infra, config, credentials, commands) -> dict:
         from api.services.terraform_worker import TerraformWorker
 
         secrets = [v for k, v in credentials.items() if v and k not in self.adapter.non_secret_env]
