@@ -344,6 +344,18 @@ def wait_deployment(c, app_id, before, label):
     raise RuntimeError(f"{label}: no new deployment within {PROVISION_TIMEOUT}s")
 
 
+def delete_infrastructure(c, infra_id):
+    deadline = time.time() + PROVISION_TIMEOUT
+    while True:
+        try:
+            c.call("DELETE", f"/infrastructures/{infra_id}")
+            return True
+        except Exception as exc:
+            if "409" not in str(exc) or time.time() >= deadline:
+                raise
+            time.sleep(5)
+
+
 def purge(c):
     names = {p["name"] for p in PLAN}
     for infra in as_list(c.call("GET", "/infrastructures/")):
@@ -351,6 +363,10 @@ def purge(c):
             continue
         for app in as_list(c.call("GET", f"/applications/?infrastructure_id={infra['id']}")):
             step(f"delete app {app.get('name')}", lambda a=app: c.call("DELETE", f"/applications/{a['id']}"))
+        apps_path = f"/applications/?infrastructure_id={infra['id']}"
+        deadline = time.time() + PROVISION_TIMEOUT
+        while as_list(c.call("GET", apps_path)) and time.time() < deadline:
+            time.sleep(3)
         dbs_path = f"/infrastructures/{infra['id']}/databases/"
         for db in as_list(c.call("GET", dbs_path)):
             if db.get("status") not in ("DELETING", "DELETED"):
@@ -361,7 +377,7 @@ def purge(c):
         while [d for d in as_list(c.call("GET", dbs_path)) if d.get("status") != "DELETED"] and time.time() < deadline:
             time.sleep(3)
         if step(f"delete infrastructure {infra['name']}",
-                lambda i=infra: c.call("DELETE", f"/infrastructures/{i['id']}") or True):
+                lambda i=infra: delete_infrastructure(c, i['id'])):
             log(f"ok    purged {infra['name']}")
 
 
