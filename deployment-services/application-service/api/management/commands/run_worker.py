@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from aws.github_source import SourceFetchError
 from django.core.management.base import BaseCommand
 from django.db import connections
+from shared import kill_switch
 from shared.observability.request_context import run_in_job_context
 
 from api.builds.port import BuildError
@@ -20,6 +21,7 @@ os.environ['DB_CONN_MAX_AGE'] = '0'
 logger = logging.getLogger(__name__)
 
 MAX_INFRA_WORKERS = int(os.environ.get('DEPLOYMENT_MAX_INFRA_WORKERS', '10'))
+KILL_SWITCH_PARK_SECONDS = 60
 
 
 def _close_db():
@@ -273,6 +275,10 @@ class Command(BaseCommand):
 
         def dispatch(job):
             action = job.get('action', 'deploy')
+            if action != 'cleanup' and kill_switch.is_paused():
+                logger.warning(f"Kill switch on: parking {action} for {job.get('app_id')} for {KILL_SWITCH_PARK_SECONDS}s")
+                DeploymentQueue.park_job(job, KILL_SWITCH_PARK_SECONDS)
+                return
             if job.get('app_id'):
                 _claim(job['app_id'])
 

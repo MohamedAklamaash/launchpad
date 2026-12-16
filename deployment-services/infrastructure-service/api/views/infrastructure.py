@@ -19,6 +19,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from shared.errors.exception import HttpError
+from shared.kill_switch import PlatformPaused
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,8 @@ def infrastructure_list_create(request: HttpRequest):
             user_id=request.user.id, infra_data=request.data, actor=request.user,
         )
         return Response(infra, status=status.HTTP_201_CREATED)
+    except PlatformPaused as e:
+        return Response(e.as_response_body(), status=e.status_code)
     except HttpError as e:
         return Response({'error': e.message}, status=e.status_code)
     except ValueError as e:

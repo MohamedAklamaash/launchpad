@@ -22,6 +22,7 @@ from api.services.org_authz import (
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from shared import kill_switch
 from shared.cloud_catalog import PROVIDER_IDS
 from shared.enums.orchestrator import ComputeType
 from shared.errors.exception import HttpError
@@ -135,6 +136,7 @@ class InfrastructureService:
             ) from None
 
     def create_infrastructure(self, user_id, infra_data, actor=None):
+        kill_switch.require_running()
         correlation_id = str(uuid.uuid4())
 
         ALLOWED_CREATE_FIELDS = {

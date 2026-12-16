@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from shared.errors.exception import HttpError
 from shared.errors.failure_hints import explain_failure
+from shared.kill_switch import PlatformPaused
 from shared.ratelimit.quota import QuotaExceeded
 
 from api.fields import EnvsDecryptionError
@@ -132,7 +133,7 @@ class ApplicationListCreateView(APIView):
             return Response({"id": str(app.id), "name": app.name}, status=status.HTTP_201_CREATED)
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
-        except QuotaExceeded as e:
+        except (QuotaExceeded, PlatformPaused) as e:
             return quota_exceeded_response(e)
         except HttpError as e:
             return Response({"error": e.message}, status=e.status_code)
@@ -285,7 +286,7 @@ class ApplicationDeployView(APIView):
                              "application_id": str(pk), "status": "QUEUED"}, status=status.HTTP_202_ACCEPTED)
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
-        except QuotaExceeded as e:
+        except (QuotaExceeded, PlatformPaused) as e:
             return quota_exceeded_response(e)
         except HttpError as e:
             return Response({"error": e.message}, status=e.status_code)
@@ -371,7 +372,7 @@ class ApplicationRetryDeployView(APIView):
                              "application_id": str(pk), "status": "QUEUED"}, status=status.HTTP_202_ACCEPTED)
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
-        except QuotaExceeded as e:
+        except (QuotaExceeded, PlatformPaused) as e:
             return quota_exceeded_response(e)
         except HttpError as e:
             return Response({"error": e.message}, status=e.status_code)
@@ -452,7 +453,7 @@ class ApplicationWakeView(APIView):
                              "application_id": str(pk), "status": app.status})
         except InfrastructureBlockedError as e:
             return Response({"error": str(e), "code": e.code}, status=status.HTTP_409_CONFLICT)
-        except QuotaExceeded as e:
+        except (QuotaExceeded, PlatformPaused) as e:
             return quota_exceeded_response(e)
         except HttpError as e:
             return Response({"error": e.message}, status=e.status_code)
@@ -584,7 +585,7 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
 
     try:
         charge_deploy_quota(user_id=None, organization_id=app.organization_id, builds=True)
-    except QuotaExceeded as e:
+    except (QuotaExceeded, PlatformPaused) as e:
         logger.warning(f"GitHub webhook for app {app_id}: not deployed, {e}")
         _release_dedup_key(dedup_key, app_id)
         return quota_exceeded_response(e)
