@@ -79,6 +79,16 @@ jobs:
           app_scripts/create_k8s_service_account.sh app_scripts/tests/test_k8s_service_account_script.sh
           app_scripts/tests/fake_kubectl.sh
 
+      # verify_cleanup.sh against a stubbed `aws`: billable leftovers exit 2, deleted ones the
+      # tagging API still lists are skipped, an SCP-denied region is skipped, read-only calls only.
+      - name: Cleanup verifier tests
+        run: bash app_scripts/tests/test_verify_cleanup.sh
+
+      - name: Cleanup verifier is shellcheck-clean
+        run: >-
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
+          app_scripts/verify_cleanup.sh app_scripts/tests/test_verify_cleanup.sh
+
   check-cfn-template:
     name: CFN template lint
     runs-on: ubuntu-latest
