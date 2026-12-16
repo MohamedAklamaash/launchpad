@@ -120,6 +120,7 @@ def test_agent_mode_onboarding_stores_no_token_and_returns_the_agent_material_on
     material = response.data["agent"]
     assert material["token"].startswith("lpa_") and material["image"] == "registry.example/launchpad-k8s-agent:test"
     assert material["rules"]["namespace_rules"] and material["rules"]["cluster_rules"] == []
+    assert any(r["resources"] == ["deployments"] for r in material["rules"]["namespace_rules"])
     assert infra.provider_identity["connect_mode"] == "agent"
     assert infra.provider_identity["agent_token_hash"] == agent.hash_token(material["token"])
     assert infra.provider_identity["agent_public_key"] == material["public_key"]
@@ -129,6 +130,15 @@ def test_agent_mode_onboarding_stores_no_token_and_returns_the_agent_material_on
     assert infra.provider_credential.startswith("enc:v1:") and sealed["agent_signing_key"] not in infra.provider_credential
     assert connect_mode(infra) == "agent" and isinstance(transport_for(infra), AgentTransport)
     assert agent.is_agent_mode(infra)
+
+
+def test_agent_cluster_rules_follow_the_discovery_grant():
+    """Cluster-wide reads are forwarded only when the script created the discovery ClusterRole."""
+    _infra, response = _onboard(_agent_identity(discovery=True))
+    assert response.status_code == 202, response.data
+    cluster_rules = response.data["agent"]["rules"]["cluster_rules"]
+    assert cluster_rules and all(set(r["verbs"]) <= {"get", "list"} for r in cluster_rules)
+    assert any("nodes" in r["resources"] for r in cluster_rules)
 
 
 def test_agent_mode_accepts_a_private_api_server_but_never_dials_it(monkeypatch):

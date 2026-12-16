@@ -192,6 +192,7 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
     def discovery_scope(self, infra) -> str:
         identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
         return identity.get("discovery_scope") or DISCOVERY_NAMESPACE
+
     def complete_onboarding(self, data, infra) -> dict:
         from api.cloud_providers.byo import agent
         from api.models.infrastructure import Infrastructure
@@ -216,11 +217,14 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         infra.provider_identity, infra.provider_credential = identity, None
         return {**result, "agent": {
             "token": material["token"], "public_key": material["public_key"], "image": agent.setting("BYO_AGENT_IMAGE"),
-            "rules": {"namespace_rules": self.policy_module().rules(), "cluster_rules": self.agent_cluster_rules()},
+            "rules": {"namespace_rules": self.policy_module().rules(), "cluster_rules": self.agent_cluster_rules(infra)},
         }}
 
-    def agent_cluster_rules(self) -> list:
-        """Cluster-wide read rules the agent may forward (none unless discovery adds them as data)."""
+    def agent_cluster_rules(self, infra) -> list:
+        """Cluster-wide reads the agent may forward: the discovery ClusterRole's rules, and only when
+        the script granted it (--discovery); nothing otherwise."""
+        if self.discovery_scope(infra) != DISCOVERY_CLUSTER:
+            return []
         rules = getattr(self.policy_module(), "discovery_rules", None)
         return list(rules()) if callable(rules) else []
 
