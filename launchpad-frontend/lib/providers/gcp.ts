@@ -24,6 +24,7 @@ export const gcp: ProviderAdapter = {
   idInputMode: 'text',
   idWhere: 'Project picker at the top of the Google Cloud console: the ID, not the display name or number.',
   cloudShell: 'Google Cloud Shell',
+  cloudShellUrl: 'https://shell.cloud.google.com/',
   credentialsHint: 'Google Cloud Shell, signed in to project',
   defaultRegion: 'us-central1',
   previewByDefault: true,

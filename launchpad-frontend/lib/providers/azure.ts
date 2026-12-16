@@ -44,6 +44,7 @@ export const azure: ProviderAdapter = {
   idInputMode: 'text',
   idWhere: 'Azure portal > Subscriptions, or run az account show --query id in Cloud Shell.',
   cloudShell: 'Azure Cloud Shell',
+  cloudShellUrl: 'https://shell.azure.com/',
   credentialsHint: 'Azure Cloud Shell, signed in to subscription',
   defaultRegion: 'eastus',
   previewByDefault: true,

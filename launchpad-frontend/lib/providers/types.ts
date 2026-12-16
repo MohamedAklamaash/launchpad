@@ -97,6 +97,8 @@ export interface ProviderAdapter {
   /** Where to find the id, one sentence, shown under the field in the wizard. */
   idWhere?: string;
   cloudShell: string;
+  /** Where to open that shell, when it is a hosted one. */
+  cloudShellUrl?: string;
   credentialsHint: string;
   defaultRegion: string;
   previewByDefault: boolean;

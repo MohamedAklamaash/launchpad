@@ -1,13 +1,20 @@
 'use client';
 
+import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { PageHeader } from '@/components/layout/page-header';
+import { Notice, ErrorState } from '@/components/ui/notice';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink } from 'lucide-react';
+import { toast } from 'sonner';
 import { LaunchSequence } from '@/components/launch';
 import { InfrastructureCreateResponse } from '@/types/infrastructure';
 import { adapterFor } from '@/lib/providers';
+import { provisionMinutes } from '@/lib/cloud-providers';
+import { infrastructureApi } from '@/lib/api/infrastructures';
 import { resolveOnboardingScript, getOnboardingMisconfiguration, buildBootstrapEnvExports } from '@/lib/onboarding-scripts';
 import {
   isCfnOnboardingEnabled,
@@ -23,13 +30,32 @@ import { ScriptOnboardingPanel } from './script-onboarding-panel';
 import { CloudFormationOnboardingPanel } from './cloudformation-onboarding-panel';
 import { ConsentStep } from './consent-step';
 
-export function ConnectAccountView({ createdInfra }: { createdInfra: InfrastructureCreateResponse }) {
+function statusLabel(status: string | undefined): string {
+  if (!status) return 'an unexpected state';
+  return status[0] + status.slice(1).toLowerCase();
+}
+
+function connectedHint(infra: InfrastructureCreateResponse): string {
+  const meta = adapterFor(infra.cloud_provider);
+  if (infra.is_mock || meta.previewByDefault) return meta.connectedHint;
+  const minutes = provisionMinutes(infra.compute_type);
+  return minutes
+    ? `Provisioning has started and usually takes ${minutes} minutes. It is safe to leave: you get an email when it is ready or if it fails.`
+    : meta.connectedHint;
+}
+
+export function ConnectAccountView({ createdInfra: initial }: { createdInfra: InfrastructureCreateResponse }) {
   const router = useRouter();
   const { copiedKey, copy } = useCopy();
-  const connected = useConnectedPoll(createdInfra.id);
+  const [createdInfra, setCreatedInfra] = useState(initial);
+  const [reissuing, setReissuing] = useState(false);
+  const poll = useConnectedPoll(createdInfra.id);
+  const connected = poll.state === 'connected';
   const meta = adapterFor(createdInfra.cloud_provider);
+  const noun = `${meta.accountNoun[0].toUpperCase()}${meta.accountNoun.slice(1)}`;
   const consentCopy = createdInfra.consent ? meta.onboarding.consent : undefined;
   const consentGranted = useConsentPoll(createdInfra.id, Boolean(consentCopy) && !connected);
+  const infraHref = `/dashboard/infrastructures/${createdInfra.id}`;
 
   const bootstrapEnv = buildBootstrapEnvExports(
     createdInfra,
@@ -46,6 +72,20 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
       bootstrapScript = null;
     }
   }
+
+  const reissue = async () => {
+    setReissuing(true);
+    try {
+      const fresh = await infrastructureApi.reissueOnboardingToken(createdInfra.id);
+      setCreatedInfra({ ...createdInfra, ...fresh });
+      toast.success('New command ready. The old token no longer works.');
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      toast.error(error.response?.data?.error || 'Could not issue a new token');
+    } finally {
+      setReissuing(false);
+    }
+  };
 
   const cfnUiEnabled = meta.features.cloudFormation && isCfnOnboardingEnabled() && !createdInfra.is_mock;
 
@@ -70,48 +110,66 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
     })
     : null;
 
+  const scriptPanel = (
+    <ScriptOnboardingPanel
+      createdInfra={createdInfra}
+      poll={poll}
+      onboardingMisconfig={onboardingMisconfig}
+      bootstrapScript={bootstrapScript}
+      copiedKey={copiedKey}
+      copy={copy}
+      reissuing={reissuing}
+      onReissue={reissue}
+    />
+  );
+
   return (
     <div className="reveal mx-auto w-full max-w-2xl space-y-6">
       <button onClick={() => router.back()} className="flex items-center gap-1.5 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground">
         <ArrowLeft className="size-3.5" /> Back
       </button>
 
-      <LaunchSequence current="connect" />
+      <LaunchSequence current={connected ? 'provision' : 'connect'} />
 
       <PageHeader
+        className="mb-0"
         title={`Connect your ${meta.accountNoun}`}
         description={
           cfnUiEnabled ? (
-            <>Finish onboarding account <span className="font-mono text-foreground">{createdInfra.code}</span> with the shell script or a CloudFormation stack. Provisioning starts on its own once either one finishes.</>
+            <>Finish connecting account <span className="font-mono text-foreground">{createdInfra.code}</span> with the shell command or a CloudFormation stack. Provisioning starts on its own once either one finishes.</>
           ) : (
-            <>Run this command in {meta.credentialsHint} <span className="font-mono text-foreground">{createdInfra.code}</span>. {meta.cloudShell} already has the tools it needs. Provisioning starts on its own once the script finishes.</>
+            <>
+              Open {meta.cloudShellUrl ? (
+                <a href={meta.cloudShellUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline">
+                  {meta.cloudShell} <ExternalLink className="size-3" aria-hidden="true" />
+                </a>
+              ) : (
+                <>{meta.credentialsHint} <span className="font-mono text-foreground">{createdInfra.code}</span></>
+              )}
+              {meta.cloudShellUrl && <> signed in to <span className="font-mono text-foreground">{createdInfra.code}</span></>}, paste the command and press Enter.
+              It already has the tools the script needs. This page notices when the script calls back.
+            </>
           )
         }
       />
 
-      {!connected && (
-        <div role="status" className="flex items-center gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
-          <span className="relative flex size-2.5 shrink-0" aria-hidden="true">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand/60 motion-reduce:hidden" />
-            <span className="relative inline-flex size-2.5 rounded-full bg-brand" />
-          </span>
-          <p className="text-sm text-muted-foreground">
-            Waiting for the script to connect <span className="font-mono text-foreground">{createdInfra.code}</span>. This page updates on its own.
-          </p>
-        </div>
+      {connected && (
+        <Notice
+          tone="success"
+          title={`${noun} connected`}
+          action={<Button size="sm" onClick={() => router.push(infraHref)}>View infrastructure</Button>}
+        >
+          {connectedHint(createdInfra)}
+        </Notice>
       )}
 
-      {connected && (
-        <div role="status" className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/10 p-4">
-          <Check className="mt-0.5 size-4 shrink-0 text-success" />
-          <div className="flex-1 space-y-1">
-            <p className="text-sm font-medium text-foreground">{meta.accountNoun[0].toUpperCase() + meta.accountNoun.slice(1)} connected</p>
-            <p className="text-xs text-muted-foreground">
-              {meta.connectedHint}
-            </p>
-          </div>
-          <Button size="sm" onClick={() => router.push(`/dashboard/infrastructures/${createdInfra.id}`)}>View infrastructure</Button>
-        </div>
+      {poll.state === 'failed' && (
+        <ErrorState
+          title="The connection did not go through"
+          reason={`The infrastructure moved to ${statusLabel(poll.failedStatus)} without ever authenticating, so the script did not finish.`}
+          nextStep="The infrastructure page shows the reason and lets you retry or delete it."
+          action={<Link href={infraHref} className={buttonVariants({ size: 'sm', variant: 'outline' })}>Open the infrastructure page</Link>}
+        />
       )}
 
       {cfnUiEnabled ? (
@@ -133,13 +191,7 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
           )}
 
           <TabsContent value="script" className="space-y-4 pt-4">
-            <ScriptOnboardingPanel
-              createdInfra={createdInfra}
-              onboardingMisconfig={onboardingMisconfig}
-              bootstrapScript={bootstrapScript}
-              copiedKey={copiedKey}
-              copy={copy}
-            />
+            {scriptPanel}
           </TabsContent>
 
           <TabsContent value="cloudformation" className="space-y-4 pt-4">
@@ -161,25 +213,21 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
         </Tabs>
       ) : (
         <>
-        {consentCopy && createdInfra.consent && (
-          <ConsentStep link={createdInfra.consent} copy={consentCopy} granted={consentGranted || connected} />
-        )}
-        <ScriptOnboardingPanel
-          createdInfra={createdInfra}
-          onboardingMisconfig={onboardingMisconfig}
-          bootstrapScript={bootstrapScript}
-          copiedKey={copiedKey}
-          copy={copy}
-        />
+          {consentCopy && createdInfra.consent && (
+            <ConsentStep link={createdInfra.consent} copy={consentCopy} granted={consentGranted || connected} />
+          )}
+          {scriptPanel}
         </>
       )}
 
-      <div className="flex gap-2 pt-1">
-        <Button size="lg" onClick={() => router.push(`/dashboard/infrastructures/${createdInfra.id}`)}>
-          Track provisioning
-          <ArrowRight className="size-4" />
-        </Button>
-      </div>
+      {!connected && (
+        <p className="text-xs text-muted-foreground">
+          You can leave this page. The command stays available on the infrastructure page under <span className="font-medium text-foreground">Show setup command</span>.{' '}
+          <Link href={infraHref} className="inline-flex items-center gap-1 font-medium text-foreground hover:underline">
+            Go to the infrastructure page <ArrowRight className="size-3" aria-hidden="true" />
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
