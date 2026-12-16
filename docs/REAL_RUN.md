@@ -126,7 +126,14 @@ price, and its first 100 minutes a month are free.
    It ends with its own leftovers check (`tag:GetResources` on `launchpad:infra`).
 2. Run `bash verify_cleanup.sh --cost` in CloudShell. Exit code 0 means nothing billable is
    left, 2 that something billable is, and 3 that a region could not be checked (run it as an
-   administrator). It checks every enabled region, and us-east-1 always.
+   administrator). It checks every enabled region, and us-east-1 always. Each leftover line gives
+   an estimated cost per day and the exact `remove:` command; the RESULT line totals the per-day
+   cost. Besides tagged resources it looks for untagged ones: `lp-final-*` DB snapshots, retained
+   automated backups, `launchpad-build-*` CodeBuild projects, EKS and Container Insights log groups,
+   and the Terraform lock table. Add `--infra-id <id>` for one infrastructure, `--hostnames <h1,h2>`
+   for the custom-domain DNS records Launchpad wrote, and `--format json` for a machine-readable report.
+   Prices come from `api/cloud_providers/aws/teardown/resources.json`, which is generated into the
+   script (`generate.py --write`; CI runs `--check`).
 3. Check these by hand in the console. The tagging API can miss them, or they can outlive a destroy:
    - [ ] **CloudFront** (global): no distribution with the infra's tags left Enabled.
    - [ ] **EC2 > Elastic IPs** in the region: none unassociated (an idle EIP still costs $0.005/h).

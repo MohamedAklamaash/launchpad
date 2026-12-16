@@ -38,6 +38,13 @@ jobs:
 
       # GCP and Azure onboarding grants: same version+hash discipline, and the generated
       # regions in create_gcp_service_account.sh / create_azure_service_principal.sh and docs.
+      # The AWS teardown catalog (kinds, per-day prices, removal commands) is baked into
+      # app_scripts/verify_cleanup.sh, which customers run from a pinned URL.
+      - name: AWS teardown catalog drift check
+        run: >-
+          python deployment-services/infrastructure-service/api/cloud_providers/aws/teardown/generate.py
+          --check
+
       - name: GCP and Azure policy source-of-truth check
         run: >-
           python deployment-services/infrastructure-service/api/cloud_providers/cloud_policy_generate.py
