@@ -10,6 +10,8 @@ from app.schemas.infrastructure import (
     InfraCreateResponse,
     InfraResponse,
     InfraUpdateBody,
+    K8sAgentPollBody,
+    K8sAgentResultBody,
     NukeStartBody,
     OnboardingCallbackBody,
     PolicyRefreshCallbackBody,
@@ -184,6 +186,22 @@ async def infrastructure_reissue_token(infra_id: UUID, request: Request):
 async def infrastructure_onboarding_callback(body: OnboardingCallbackBody, request: Request):
     return await proxy_request(
         f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/onboarding/callback/", request
+    )
+
+
+@router.post("/agents/k8s/poll", summary="Bring-your-own Kubernetes agent: wait for the next signed command",
+             status_code=200)
+async def k8s_agent_poll(body: K8sAgentPollBody, request: Request):
+    return await proxy_request(
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/agents/k8s/poll/", request
+    )
+
+
+@router.post("/agents/k8s/result", summary="Bring-your-own Kubernetes agent: report a command's answer",
+             status_code=200)
+async def k8s_agent_result(body: K8sAgentResultBody, request: Request):
+    return await proxy_request(
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/agents/k8s/result/", request
     )
 
 

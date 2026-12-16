@@ -24,6 +24,13 @@ class ClusterAttachProvisioner(LayoutProvisioner):
             return
         env = self._mark(infra, retry_count)
         namespace = (infra.provider_identity or {}).get("namespace") or ""
+        from api.cloud_providers.byo import agent
+
+        if agent.is_agent_mode(infra):
+            Environment.objects.filter(id=env.id).update(logs=msg.BYO_AGENT_WAITING)
+            if not agent.wait_for_agent(infra):
+                self._fail(env, msg.BYO_AGENT_CONNECTED_LATE, msg.BYO_AGENT_WAITING)
+                return
         try:
             version, missing = self.adapter.probe_cluster(infra)
         except (ProvisioningUnavailable, ValueError) as e:
@@ -42,7 +49,10 @@ class ClusterAttachProvisioner(LayoutProvisioner):
         )
 
     def destroy(self, infra) -> None:
+        from api.cloud_providers.byo import agent
+
         with transaction.atomic():
+            agent.forget(infra)
             Infrastructure.objects.filter(id=infra.id).update(provider_credential=None)
             Environment.objects.filter(infrastructure_id=infra.id).update(
                 status="DESTROYED", logs=msg.BYO_FORGOTTEN, error_message=None,

@@ -7,10 +7,21 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<'USAGE'
-Usage: create_k8s_service_account.sh [--dry-run] [--mock] [--discovery | --no-discovery]
+Usage: create_k8s_service_account.sh [--agent] [--dry-run] [--mock] [--discovery | --no-discovery]
 
 Connects one Kubernetes cluster you run to Launchpad. Run it anywhere `kubectl` reaches the
 cluster as someone who can create a namespace, a ServiceAccount, a Role and a RoleBinding.
+
+Two ways Launchpad can reach the cluster:
+  direct (default)  Launchpad dials your API server over HTTPS. It must be reachable from the
+                    internet (or from wherever Launchpad runs) and its certificate must be valid
+                    for the address you give. The ServiceAccount token is sent to Launchpad once,
+                    over HTTPS, and stored encrypted.
+  --agent           Nothing dials in. The script installs one small Deployment (launchpad-agent)
+                    in the Launchpad namespace, running as the same ServiceAccount. It connects
+                    OUT to Launchpad over HTTPS and runs signed commands against the in-cluster
+                    API server. No token leaves the cluster, no port opens. Use this for a
+                    private or on-prem cluster.
 
 Safe to run repeatedly. Every run converges the cluster to the current Launchpad policy:
   - creates one new namespace for your Launchpad apps (default: launchpad); it refuses a
@@ -27,6 +38,7 @@ The token is sent only in the body of the HTTPS request to Launchpad, which stor
 encrypted. It is never printed and never passed on a command line.
 
 Options:
+  --agent     Agent mode (see above). Same as LAUNCHPAD_CONNECT_MODE=agent.
   --dry-run   Show the manifests without applying them. No callback.
   --discovery
               Also let Launchpad see the rest of the cluster, read only: a launchpad-discovery
@@ -49,7 +61,12 @@ Environment variables (the dashboard's command sets the first five for you):
   LAUNCHPAD_NAMESPACE             Namespace for your apps. Default: launchpad.
   LAUNCHPAD_API_SERVER            https:// address Launchpad should use for the API server, if it
                                   differs from the one in your kubeconfig (for example a public
-                                  load balancer in front of a private endpoint).
+                                  load balancer in front of a private endpoint). Direct mode only.
+  LAUNCHPAD_CONNECT_MODE          "direct" (default) or "agent".
+  LAUNCHPAD_AGENT_IMAGE           Agent mode: the agent image to run, if you mirror it into your own
+                                  registry (default: the image Launchpad names in its reply).
+  LAUNCHPAD_AGENT_URL             Agent mode: the Launchpad address the agent dials, if it differs
+                                  from the callback's origin (test setups only; must be https).
   LAUNCHPAD_INGRESS_CLASS         IngressClass for your apps. Default: the cluster's default class.
   LAUNCHPAD_INGRESS_NAMESPACE     Namespace your ingress controller runs in. Set it if your CNI
                                   enforces NetworkPolicy, so app pods admit traffic from it.
@@ -70,6 +87,10 @@ read-only; --keep-apps removes only the access). By hand, removing only the acce
   If you ran --discovery, also remove the cluster-wide read access (it is cluster-scoped, so the
   ServiceAccount cannot own it):
     kubectl delete clusterrolebinding,clusterrole launchpad-discovery
+  Remove everything Launchpad deployed as well:
+    kubectl delete namespace NAMESPACE
+  Deleting the token Secret revokes the token immediately. In agent mode, deleting the
+  ServiceAccount (or the launchpad-agent-token Secret) stops the agent for good.
 USAGE
   exit 0
 fi
@@ -143,6 +164,14 @@ DISCOVERY_RULES=$(cat <<'RULES'
   verbs: ["get", "list"]
 RULES
 )
+ROLE_RULES_JSON=$(cat <<'RULES_JSON'
+[{"apiGroups":["apps"],"resources":["deployments"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":[""],"resources":["configmaps","services"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":["networking.k8s.io"],"resources":["ingresses"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":["networking.k8s.io"],"resources":["networkpolicies"],"verbs":["create","delete","get","list"]},{"apiGroups":[""],"resources":["events","pods"],"verbs":["get","list"]},{"apiGroups":[""],"resources":["pods/log"],"verbs":["get"]},{"apiGroups":[""],"resources":["persistentvolumeclaims"],"verbs":["delete","get","list"]},{"apiGroups":["apps"],"resources":["daemonsets","statefulsets"],"verbs":["delete","get","list"]},{"apiGroups":["autoscaling"],"resources":["horizontalpodautoscalers"],"verbs":["delete","get","list"]},{"apiGroups":["batch"],"resources":["cronjobs","jobs"],"verbs":["delete","get","list"]},{"apiGroups":[""],"resources":["serviceaccounts"],"verbs":["delete"],"resourceNames":["launchpad-deployer"]}]
+RULES_JSON
+)
+DISCOVERY_RULES_JSON=$(cat <<'RULES_JSON'
+[{"apiGroups":[""],"resources":["nodes"],"verbs":["get","list"]},{"apiGroups":[""],"resources":["namespaces"],"verbs":["get","list"]},{"apiGroups":["apps"],"resources":["daemonsets","deployments","statefulsets"],"verbs":["get","list"]},{"apiGroups":[""],"resources":["services"],"verbs":["get","list"]},{"apiGroups":["networking.k8s.io"],"resources":["ingressclasses","ingresses"],"verbs":["get","list"]},{"apiGroups":[""],"resources":["persistentvolumeclaims","persistentvolumes"],"verbs":["get","list"]},{"apiGroups":["storage.k8s.io"],"resources":["storageclasses"],"verbs":["get","list"]}]
+RULES_JSON
+)
 # END GENERATED
 
 # The whole script lives in main, called on the last line, so a download cut off mid-stream
@@ -159,15 +188,25 @@ case "${LAUNCHPAD_DISCOVERY:-}" in
   "") DISCOVERY=keep ;;
   *) _fail "LAUNCHPAD_DISCOVERY must be 1 or 0 (got '$LAUNCHPAD_DISCOVERY')." ;;
 esac
+CONNECT_MODE="${LAUNCHPAD_CONNECT_MODE:-direct}"
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --mock) MOCK_MODE=1 ;;
     --discovery) DISCOVERY=on ;;
     --no-discovery) DISCOVERY=off ;;
+    --agent) CONNECT_MODE=agent ;;
     *) _fail "Unknown option: $arg (try --help)" ;;
   esac
 done
+case "$CONNECT_MODE" in
+  direct|agent) ;;
+  *) _fail "LAUNCHPAD_CONNECT_MODE must be direct or agent (got '$CONNECT_MODE')." ;;
+esac
+AGENT_NAME="launchpad-agent"
+AGENT_TOKEN_SECRET="launchpad-agent-token"
+AGENT_URL=""
+AGENT_ALLOW_HTTP=0
 
 COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-byo_k8s}"
 [ "$COMPUTE_TYPE" = "byo_k8s" ] || _fail "LAUNCHPAD_COMPUTE_TYPE must be byo_k8s (got '$COMPUTE_TYPE')."
@@ -222,6 +261,24 @@ if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDIN
     || _fail "LAUNCHPAD_CALLBACK_URL must be https, or http://localhost / http://127.0.0.1 (got '$LAUNCHPAD_CALLBACK_URL')."
   command -v curl >/dev/null 2>&1 || _fail "curl is required to report back to Launchpad."
 fi
+if [ "$CONNECT_MODE" = "agent" ]; then
+  # The agent dials the origin of the callback URL. A plain-http address is a test setup
+  # (the kind lane's stand-in Launchpad) and must be named explicitly with LAUNCHPAD_AGENT_URL.
+  AGENT_URL="${LAUNCHPAD_AGENT_URL:-}"
+  if [ -z "$AGENT_URL" ] && [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ]; then
+    AGENT_URL="$(printf '%s' "$LAUNCHPAD_CALLBACK_URL" | sed -E 's#^(https?://[^/]+).*$#\1#')"
+  fi
+  case "$AGENT_URL" in
+    https://?*) ;;
+    http://?*)
+      [ -n "${LAUNCHPAD_AGENT_URL:-}" ] || _fail "The agent needs an https:// Launchpad address; the callback URL is plain http. Set LAUNCHPAD_AGENT_URL explicitly for a test setup."
+      AGENT_ALLOW_HTTP=1
+      echo "WARNING: LAUNCHPAD_AGENT_URL is plain http; the agent will not verify TLS. Test setups only." >&2 ;;
+    "") [ "$CALLBACK_CONFIGURED" = "1" ] && _fail "Agent mode needs LAUNCHPAD_CALLBACK_URL (or LAUNCHPAD_AGENT_URL)." ;;
+    *) _fail "LAUNCHPAD_AGENT_URL must be an https:// address (got '$AGENT_URL')." ;;
+  esac
+  [ -z "${LAUNCHPAD_API_SERVER:-}" ] || echo "NOTE: LAUNCHPAD_API_SERVER is ignored in agent mode; the agent uses the in-cluster API server." >&2
+fi
 
 KUBECTL=(kubectl)
 [ -z "${LAUNCHPAD_K8S_CONTEXT:-}" ] || KUBECTL+=(--context "$LAUNCHPAD_K8S_CONTEXT")
@@ -264,7 +321,12 @@ _dns_subdomain "$INGRESS_CLASS" || _fail "LAUNCHPAD_INGRESS_CLASS must be an Ing
 
 echo "Launchpad: connect Kubernetes cluster"
 echo "  Context:          $CONTEXT"
-echo "  API server:       $SERVER"
+echo "  Connect mode:     $CONNECT_MODE"
+if [ "$CONNECT_MODE" = "agent" ]; then
+  echo "  Agent dials:      ${AGENT_URL:-(not set)}"
+else
+  echo "  API server:       $SERVER"
+fi
 echo "  Namespace:        $NAMESPACE"
 echo "  ServiceAccount:   $SERVICE_ACCOUNT"
 echo "  Ingress class:    $INGRESS_CLASS"
@@ -289,7 +351,11 @@ if [ "$MOCK_MODE" != "1" ]; then
   _identity_manifests > "$WORK_DIR/identity.yaml"
   _apply "$WORK_DIR/identity.yaml"
   _read_service_account_uid
-  _step "Role, RoleBinding and token, owned by the ServiceAccount"
+  if [ "$CONNECT_MODE" = "agent" ]; then
+    _step "Role and RoleBinding, owned by the ServiceAccount (no token leaves the cluster)"
+  else
+    _step "Role, RoleBinding and token, owned by the ServiceAccount"
+  fi
   _access_manifests > "$WORK_DIR/access.yaml"
   _apply "$WORK_DIR/access.yaml"
   if [ "$DISCOVERY" = on ]; then
@@ -309,9 +375,15 @@ if [ "$MOCK_MODE" != "1" ]; then
     _pull_secret_manifest > "$WORK_DIR/pull-secret.yaml"
     _apply "$WORK_DIR/pull-secret.yaml" "(Secret $PULL_SECRET, contents hidden)"
   fi
-  if [ "$DRY_RUN" != "1" ]; then
+  if [ "$DRY_RUN" != "1" ] && [ "$CONNECT_MODE" != "agent" ]; then
     _step "Token for $SERVICE_ACCOUNT"
     _read_token
+  fi
+  if [ "$DRY_RUN" = "1" ] && [ "$CONNECT_MODE" = "agent" ]; then
+    _step "Agent Deployment $AGENT_NAME (token and image come from Launchpad's reply)"
+    AGENT_TOKEN="<agent token from Launchpad>" AGENT_PUBLIC_KEY="<public key from Launchpad>" \
+      AGENT_IMAGE="${LAUNCHPAD_AGENT_IMAGE:-<image from Launchpad>}" _agent_manifests > "$WORK_DIR/agent.yaml"
+    _apply "$WORK_DIR/agent.yaml"
   fi
 fi
 
@@ -449,6 +521,12 @@ subjects:
   - kind: ServiceAccount
     name: $SERVICE_ACCOUNT
     namespace: $NAMESPACE
+YAML
+  [ "$CONNECT_MODE" = "agent" ] || _token_secret_manifest
+}
+
+_token_secret_manifest() {
+  cat <<YAML
 ---
 apiVersion: v1
 kind: Secret
@@ -513,6 +591,119 @@ subjects:
   - kind: ServiceAccount
     name: $SERVICE_ACCOUNT
     namespace: $NAMESPACE
+YAML
+}
+
+# Agent mode: one Deployment running AS the launchpad-deployer ServiceAccount, dialling out to
+# Launchpad. Its token Secret, ConfigMap (allowlist = the Role rules) and Deployment are owned by
+# the ServiceAccount, so deleting the ServiceAccount removes the agent with the rest of the access.
+_agent_manifests() {
+  local allow_http_env=""
+  local AGENT_CLUSTER_RULES_JSON="[]"
+  # With --discovery the agent may also forward the ClusterRole's cluster-wide reads, nothing else.
+  [ "${DISCOVERY:-off}" != on ] || AGENT_CLUSTER_RULES_JSON="$DISCOVERY_RULES_JSON"
+  [ "$AGENT_ALLOW_HTTP" != "1" ] || allow_http_env='
+            - name: LAUNCHPAD_AGENT_ALLOW_HTTP
+              value: "1"'
+  cat <<YAML
+apiVersion: v1
+kind: Secret
+metadata:
+  name: $AGENT_TOKEN_SECRET
+  namespace: $NAMESPACE
+  labels:
+$(_labels)
+    app.kubernetes.io/name: $AGENT_NAME
+$(_owned_by_service_account)
+type: Opaque
+data:
+  token: $(printf '%s' "$AGENT_TOKEN" | _b64)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: $AGENT_NAME
+  namespace: $NAMESPACE
+  labels:
+$(_labels)
+    app.kubernetes.io/name: $AGENT_NAME
+    launchpad.dev/policy-version: "$POLICY_VERSION"
+$(_owned_by_service_account)
+data:
+  rules.json: |
+    {"namespace_rules":$ROLE_RULES_JSON,"cluster_rules":$AGENT_CLUSTER_RULES_JSON}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: $AGENT_NAME
+  namespace: $NAMESPACE
+  labels:
+$(_labels)
+    app.kubernetes.io/name: $AGENT_NAME
+$(_owned_by_service_account)
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: $AGENT_NAME
+  template:
+    metadata:
+      labels:
+$(_labels | sed 's/^  //')
+        app.kubernetes.io/name: $AGENT_NAME
+    spec:
+      serviceAccountName: $SERVICE_ACCOUNT
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: $AGENT_IMAGE
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: LAUNCHPAD_URL
+              value: "$AGENT_URL"
+            - name: LAUNCHPAD_INFRA_ID
+              value: "$LAUNCHPAD_INFRA_ID"
+            - name: LAUNCHPAD_AGENT_PUBLIC_KEY
+              value: "$AGENT_PUBLIC_KEY"
+            - name: LAUNCHPAD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace$allow_http_env
+          volumeMounts:
+            - name: agent-token
+              mountPath: /var/run/launchpad
+              readOnly: true
+            - name: agent-rules
+              mountPath: /etc/launchpad
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: agent-token
+          secret:
+            secretName: $AGENT_TOKEN_SECRET
+        - name: agent-rules
+          configMap:
+            name: $AGENT_NAME
 YAML
 }
 
@@ -617,12 +808,12 @@ _post_callback() {
   resp="$WORK_DIR/response"
   if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     kind="onboarding"
-    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s,"discovery":%s},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
+    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s,"discovery":%s,"connect_mode":"%s"},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" \
       "$(_json_escape "$CLUSTER_ID")" "$(_json_escape "$SERVER")" "$(_json_escape "$CA_DATA")" \
       "$(_json_escape "$NAMESPACE")" "$(_json_escape "$SERVICE_ACCOUNT")" "$(_json_escape "$CLUSTER_UID")" \
       "$(_json_escape "$INGRESS_CLASS")" "$(_json_or_null "$INGRESS_NAMESPACE")" "$(_json_or_null "$REGISTRY")" \
-      "$(_discovery_json)" "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
+      "$(_discovery_json)" "$CONNECT_MODE" "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
       "$(_json_or_null "${LAUNCHPAD_REGISTRY_PASSWORD:-}")" "$POLICY_VERSION" "$mock_json" > "$payload")
     echo "Reporting the connection to Launchpad..."
     code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 60 -X POST "$LAUNCHPAD_CALLBACK_URL" \
@@ -643,8 +834,14 @@ _post_callback() {
   echo "Callback HTTP status: $code"
   case "$code" in
     200|201|202)
+      if [ "$kind" = "onboarding" ] && [ "$CONNECT_MODE" = "agent" ] && [ "$MOCK_MODE" != "1" ]; then
+        _install_agent "$body"
+      fi
       _print_done
-      if [ "$kind" = "onboarding" ]; then
+      if [ "$kind" = "onboarding" ] && [ "$CONNECT_MODE" = "agent" ]; then
+        echo "The agent is starting in namespace $NAMESPACE (kubectl -n $NAMESPACE get pods -l app.kubernetes.io/name=$AGENT_NAME)."
+        echo "Go back to the dashboard: it shows Connected once the agent checks in, then checks the Role."
+      elif [ "$kind" = "onboarding" ]; then
         echo "Launchpad is connected. Go back to the dashboard: it checks the cluster and moves on by itself."
       else
         echo "Refresh recorded. Deploys can continue."
@@ -654,6 +851,25 @@ _post_callback() {
   esac
   _explain_callback_failure "$kind" "$code" "$body"
   exit 1
+}
+
+# Launchpad's reply to an agent-mode connection carries the agent token (once), the public key the
+# agent verifies commands with, and the image to run. They go into the cluster, never on screen.
+_json_field() {
+  printf '%s' "$1" | tr -d '\n' | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+}
+
+_install_agent() {
+  local body="$1"
+  AGENT_TOKEN="$(_json_field "$body" token)"
+  AGENT_PUBLIC_KEY="$(_json_field "$body" public_key)"
+  AGENT_IMAGE="${LAUNCHPAD_AGENT_IMAGE:-$(_json_field "$body" image)}"
+  case "$AGENT_TOKEN" in lpa_*) ;; *) _fail "Launchpad accepted the connection but sent no agent token. Is this Launchpad new enough for agent mode? Run the command again." ;; esac
+  [ -n "$AGENT_PUBLIC_KEY" ] || _fail "Launchpad sent no agent public key. Run the command again."
+  [[ "$AGENT_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9./_:@-]*$ ]] || _fail "The agent image name is invalid ('$AGENT_IMAGE'). Set LAUNCHPAD_AGENT_IMAGE."
+  _step "Agent $AGENT_NAME: token Secret, ConfigMap and Deployment (image $AGENT_IMAGE)"
+  _agent_manifests > "$WORK_DIR/agent.yaml"
+  _apply "$WORK_DIR/agent.yaml" "(Secret $AGENT_TOKEN_SECRET, ConfigMap and Deployment $AGENT_NAME; token hidden)"
 }
 
 _explain_callback_failure() {

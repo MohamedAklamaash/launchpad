@@ -306,6 +306,83 @@ assert_contains "$(cat "$STATE_DIR/curl-headers.log")" "X-API-Key: lp_key_secret
 assert_not_contains "$(cat "$STATE_DIR/curl-argv.log")" "lp_key_secret" "API key never in curl argv"
 teardown
 
+echo "# agent mode: no token leaves the cluster; the agent is installed from Launchpad's reply"
+setup
+AGENT_TOKEN="lpa_agent-token-never-printed_0123456789abcdef"
+AGENT_BODY='{"status":"accepted","infrastructure_id":"'"$INFRA_ID"'","is_cloud_authenticated":true,"agent":{"token":"'"$AGENT_TOKEN"'","public_key":"cHVibGljLWtleQ==","image":"registry.example/launchpad-k8s-agent:v1","rules":{"namespace_rules":[],"cluster_rules":[]}}}'
+SCRIPT_ARGS="--agent" run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+  LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_CLUSTER_ID=onprem LAUNCHPAD_COMPUTE_TYPE=byo_k8s \
+  FAKE_CURL_BODY="$AGENT_BODY" FAKE_KUBECTL_SERVER=https://10.0.0.5:6443
+assert_exit_zero "agent mode succeeds against a private API server"
+assert_eq "$(payload | json 'd["identity"]["connect_mode"]')" "agent" "callback says connect_mode agent"
+assert_eq "$(payload | json 'd["credentials"]["token"]')" "None" "no ServiceAccount token in the callback"
+assert_eq "$(payload | json 'd["identity"]["ca_data"]')" "" "no CA needed: Launchpad never dials the API server"
+assert_not_contains "$(applied)" "kind: Secret
+metadata:
+  name: launchpad-deployer-token" "no long-lived ServiceAccount token Secret is created"
+assert_contains "$(applied)" "kind: Role" "the Role is still applied"
+assert_contains "$(applied)" "name: launchpad-agent-token" "agent token Secret applied"
+assert_contains "$(applied)" "$(printf '%s' "$AGENT_TOKEN" | base64 | tr -d '\n')" "agent token goes into the Secret"
+assert_contains "$(applied)" "kind: Deployment" "agent Deployment applied"
+assert_contains "$(applied)" "serviceAccountName: launchpad-deployer" "agent runs as the launchpad-deployer ServiceAccount"
+assert_contains "$(applied)" "image: registry.example/launchpad-k8s-agent:v1" "image from Launchpad's reply"
+assert_contains "$(applied)" 'value: "https://launchpad.example"' "agent dials the callback's origin"
+assert_contains "$(applied)" 'value: "cHVibGljLWtleQ=="' "public key from Launchpad's reply"
+assert_contains "$(applied)" '"namespace_rules":[{"apiGroups":["apps"]' "allowlist in the ConfigMap is the Role's rules"
+assert_contains "$(applied)" "readOnlyRootFilesystem: true" "agent container is locked down"
+assert_not_contains "$(applied)" "LAUNCHPAD_AGENT_ALLOW_HTTP" "no plain-http switch for an https Launchpad"
+agent_owner_refs="$(applied | awk '/name: launchpad-agent/{f=1} f && /kind: ServiceAccount/{c++} END{print c+0}')"
+[ "$agent_owner_refs" -ge 3 ] && pass "agent Secret, ConfigMap and Deployment are owned by the ServiceAccount" || fail "agent objects lack ownerReferences ($agent_owner_refs)"
+assert_not_contains "$LAST_LOG" "$AGENT_TOKEN" "agent token never printed"
+assert_not_contains "$(kubectl_calls)" "$AGENT_TOKEN" "agent token never in kubectl argv"
+assert_contains "$LAST_LOG" "Connect mode:     agent" "summary names the mode"
+assert_contains "$LAST_LOG" "agent is starting" "tells the user what happens next"
+teardown
+
+echo "# agent mode: a reply without agent material is refused, nothing else changes"
+setup
+SCRIPT_ARGS="--agent" run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+  LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_CLUSTER_ID=onprem FAKE_CURL_BODY='{"status":"accepted"}'
+assert_exit_nonzero "old Launchpad without agent support is refused"
+assert_contains "$LAST_LOG" "sent no agent token" "says why"
+assert_not_contains "$(applied)" "kind: Deployment" "no agent Deployment without a token"
+teardown
+
+echo "# agent mode: plain-http Launchpad only with an explicit LAUNCHPAD_AGENT_URL"
+setup
+SCRIPT_ARGS="--agent" run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:8080/api/infrastructures/onboarding/callback \
+  LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_CLUSTER_ID=onprem FAKE_CURL_BODY="$AGENT_BODY"
+assert_exit_nonzero "http callback without LAUNCHPAD_AGENT_URL is refused in agent mode"
+teardown
+setup
+SCRIPT_ARGS="--agent" run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:8080/api/infrastructures/onboarding/callback \
+  LAUNCHPAD_AGENT_URL=http://172.18.0.1:8080 LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_CLUSTER_ID=onprem \
+  LAUNCHPAD_AGENT_IMAGE=launchpad-k8s-agent:lane FAKE_CURL_BODY="$AGENT_BODY"
+assert_exit_zero "explicit http agent URL is allowed for test setups"
+assert_contains "$(applied)" 'value: "http://172.18.0.1:8080"' "agent dials the explicit address"
+assert_contains "$(applied)" "LAUNCHPAD_AGENT_ALLOW_HTTP" "plain-http switch set for the agent"
+assert_contains "$(applied)" "image: launchpad-k8s-agent:lane" "LAUNCHPAD_AGENT_IMAGE overrides the reply"
+assert_contains "$LAST_LOG" "WARNING" "warns loudly"
+teardown
+
+echo "# agent mode: dry run shows the agent manifests without a callback"
+setup
+SCRIPT_ARGS="--agent --dry-run" run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+  LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_CLUSTER_ID=onprem
+assert_exit_zero "agent dry run succeeds"
+assert_contains "$LAST_LOG" "kind: Deployment" "dry run prints the agent Deployment"
+assert_contains "$LAST_LOG" "<public key from Launchpad>" "dry run shows placeholders for the reply"
+assert_eq "$(payload)" "" "dry run makes no callback"
+assert_eq "$(applied)" "" "dry run applies nothing"
+teardown
+
+echo "# bad connect mode"
+setup
+run_onboard LAUNCHPAD_CONNECT_MODE=telepathy
+assert_exit_nonzero "unknown connect mode refused"
+assert_eq "$(applied)" "" "nothing applied"
+teardown
+
 if [ "$FAILURES" -gt 0 ]; then
   echo "$FAILURES failure(s)"
   exit 1
