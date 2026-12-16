@@ -74,7 +74,8 @@ def document_hash(compute_type: str) -> str:
 
 
 def _with_condition(document_by_type: dict) -> dict:
-    return {**document_by_type, "role_assignment_condition": role_assignment_condition()}
+    return {**document_by_type, "role_assignment_condition": role_assignment_condition(),
+            **({"discovery": discovery()} if "discovery" in load() else {})}
 
 
 def content_hash() -> str:
@@ -116,3 +117,13 @@ def role_assignment_condition() -> str:
         "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR "
         f"(@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {{{ids}}}))"
     )
+
+
+def discovery() -> dict:
+    """Read-only inventory: which GETs the dashboard makes in the resource group and the action each
+    relies on. Data for the adapter, the docs and the /security summary; no secrets are ever read."""
+    return json.loads(json.dumps(load()["discovery"]))
+
+
+def discovery_actions() -> list[str]:
+    return sorted({read["action"] for read in load()["discovery"]["reads"]})

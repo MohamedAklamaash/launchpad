@@ -12,7 +12,11 @@ def _resource_providers(actions: list[str]) -> list[str]:
 
 def _rows(data, render) -> dict:
     raw = data.load()
-    return {"actions": render.scoped_rows(raw["actions"], raw["compute_type_actions"], "action"), "cannot": raw["cannot"]}
+    return {
+        "actions": render.scoped_rows(raw["actions"], raw["compute_type_actions"], "action"),
+        "discovery": render.discovery_rows(raw.get("discovery")),
+        "cannot": raw["cannot"],
+    }
 
 
 def script_region(data, render) -> str:
@@ -56,6 +60,7 @@ def doc_region(data, render, compute_labels: dict[str, str]) -> str:
         data.role_assignment_condition(),
         "```",
         "",
+        *render.md_discovery_section(rows["discovery"], "action", "Action"),
         "**What Launchpad cannot do**",
         "",
         *render.md_bullets(rows["cannot"]),
@@ -68,5 +73,6 @@ def summary(data, render) -> dict:
         "version": data.current_version(),
         "scope": "one resource group",
         "actions": render.summary_rows(rows["actions"], "action"),
+        "discovery": rows["discovery"],
         "cannot": rows["cannot"],
     }

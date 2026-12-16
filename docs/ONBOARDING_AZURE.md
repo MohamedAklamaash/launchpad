@@ -92,6 +92,17 @@ Launchpad over HTTPS.
 Real provisioning and deploys run only when the operator turns Azure on (`docs/MULTICLOUD_REAL.md`);
 on demo deployments they are simulated.
 
+## What the dashboard can see
+
+Once the resource group is connected, the dashboard also shows what already exists in it: AKS
+clusters, Container Apps environments and apps, Azure Database for PostgreSQL and MySQL servers,
+Azure Cache for Redis, load balancers and application gateways, each marked as created by
+Launchpad or not. That inventory is read only (the GET calls and the `/read` actions they rely on
+are listed under *Exactly what is granted*), covers the one resource group the role is scoped to
+and nothing else in the subscription, and never lists cluster credentials, container app secrets
+or environment variables. A read the role is not allowed to make shows as "no access" for that one
+inventory.
+
 ## Before you start
 
 - An Azure subscription.
@@ -144,15 +155,19 @@ tag, and run the script again.
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: azure-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/azure/policy.json -->
-Policy version **3**. Custom role `Launchpad Deployer <resource group> <subscription prefix>`, assignable only to the resource group you connect.
+Policy version **4**. Custom role `Launchpad Deployer <resource group> <subscription prefix>`, assignable only to the resource group you connect.
 
 | Action | Only for | Why |
 |---|---|---|
+| `Microsoft.App/containerApps/read` | all | Discovery: list the container apps already in the resource group and read their FQDN, revision and status. Read only; no secrets. |
+| `Microsoft.App/managedEnvironments/read` | all | Discovery: list the Container Apps environments already in the resource group. Read only. |
 | `Microsoft.Authorization/roleAssignments/delete` | all | Remove those same AcrPull and Network Contributor assignments on destroy (the same condition applies). |
 | `Microsoft.Authorization/roleAssignments/read` | all | Read the role assignments Terraform made, to keep them in sync. |
 | `Microsoft.Authorization/roleAssignments/write` | all | Let your apps pull images (AcrPull) and the AKS cluster use its subnet and ingress IP (Network Contributor). A condition on Launchpad's own role assignment allows these two roles only. |
 | `Microsoft.Cache/redis/*` | all | Azure Cache for Redis instances you add. |
 | `Microsoft.ContainerRegistry/registries/*` | all | Private image registry for your apps. |
+| `Microsoft.ContainerService/managedClusters/agentPools/read` | all | Discovery: node pool sizes of those AKS clusters. Read only. |
+| `Microsoft.ContainerService/managedClusters/read` | all | Discovery: list the AKS clusters already in the resource group and read their version, node count and status. Read only; no cluster credentials. |
 | `Microsoft.CostManagement/*/read` | all | Show this resource group's cost in the dashboard. Read only. |
 | `Microsoft.DBforMySQL/flexibleServers/*` | all | Azure Database for MySQL servers you add. |
 | `Microsoft.DBforPostgreSQL/flexibleServers/*` | all | Azure Database for PostgreSQL servers you add. |
@@ -161,6 +176,8 @@ Policy version **3**. Custom role `Launchpad Deployer <resource group> <subscrip
 | `Microsoft.Insights/metrics/read` | all | Read your apps' metrics. Read only. |
 | `Microsoft.KeyVault/vaults/*` | all | Create the Key Vault that holds your databases' connection secrets, and its access policies (management plane; secrets are written through those policies). |
 | `Microsoft.ManagedIdentity/userAssignedIdentities/*` | all | The managed identity your apps run as. |
+| `Microsoft.Network/applicationGateways/read` | all | Discovery: list the application gateways already in the resource group. Read only. |
+| `Microsoft.Network/loadBalancers/read` | all | Discovery: list the load balancers already in the resource group. Read only. |
 | `Microsoft.Network/networkSecurityGroups/*` | all | Network security groups for those subnets. |
 | `Microsoft.Network/privateDnsZones/*` | all | Private DNS so apps reach databases over private addresses. |
 | `Microsoft.Network/privateEndpoints/*` | all | Private endpoints for databases. |
@@ -169,6 +186,7 @@ Policy version **3**. Custom role `Launchpad Deployer <resource group> <subscrip
 | `Microsoft.OperationalInsights/workspaces/*` | all | Log Analytics workspace for runtime logs. |
 | `Microsoft.Resources/deployments/*` | all | Run the ARM deployments that create resources in this resource group. |
 | `Microsoft.Resources/subscriptions/resourceGroups/read` | all | Read the resource group itself. |
+| `Microsoft.Resources/subscriptions/resourceGroups/resources/read` | all | Discovery: one call that lists every resource in the resource group with its type, so the inventory marks what Launchpad created and what was already there. Read only. |
 | `Microsoft.Storage/storageAccounts/*` | all | Create the Terraform state storage account (shared keys and public blob access off) and its tfstate container. |
 | `Microsoft.ContainerService/managedClusters/*` | AKS (Kubernetes) | Create the AKS cluster and deploy your apps into it. |
 | `Microsoft.App/managedEnvironments/*` | Azure Container Apps | The Container Apps environment. |
@@ -184,6 +202,16 @@ Policy version **3**. Custom role `Launchpad Deployer <resource group> <subscrip
 ```
 ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4d97b98b-1d4f-4787-a291-c67834d212e7})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4d97b98b-1d4f-4787-a291-c67834d212e7}))
 ```
+
+**What the dashboard's inventory reads** (list and get calls only; nothing is created or changed)
+
+| Inventory | API calls | Action it relies on | Discarded from the response |
+|---|---|---|---|
+| AKS clusters | `Microsoft.ContainerService/managedClusters (list by resource group)`, `Microsoft.ContainerService/managedClusters/agentPools (list)` | `Microsoft.ContainerService/managedClusters/read` | `properties.linuxProfile`, `properties.servicePrincipalProfile`, `properties.windowsProfile` |
+| Container Apps | `Microsoft.App/managedEnvironments (list by resource group)`, `Microsoft.App/containerApps (list by resource group)` | `Microsoft.App/containerApps/read` | `properties.template.containers.env`, `properties.configuration.secrets`, `properties.configuration.registries` |
+| Azure Database and Cache servers | `Microsoft.DBforPostgreSQL/flexibleServers (list by resource group)`, `Microsoft.DBforMySQL/flexibleServers (list by resource group)`, `Microsoft.Cache/redis (list by resource group)` | `Microsoft.DBforPostgreSQL/flexibleServers/*` | `properties.administratorLogin`, `properties.accessKeys` |
+| Load balancers and application gateways | `Microsoft.Network/loadBalancers (list by resource group)`, `Microsoft.Network/applicationGateways (list by resource group)` | `Microsoft.Network/loadBalancers/read` | `properties.sslCertificates`, `properties.authenticationCertificates` |
+| Everything in the resource group (type and tags) | `resourceGroups/{name}/resources (list)` | `Microsoft.Resources/subscriptions/resourceGroups/resources/read` | nothing sensitive is returned |
 
 **What Launchpad cannot do**
 

@@ -1,24 +1,28 @@
 {
-  "version": 3,
+  "version": 4,
   "version_hashes": {
     "1": "68e882cbd7198f861fca01b132eaa4c5f5fc37d954dfeeb2f8939e7fe95e854a",
     "2": "c50054248a6874b4b1f7262508b79bc0f0c652a79afc0a4964904c85c03d7a4d",
-    "3": "eb362f941d358f9369c3f89a63f728f0a07d544bb9ce854c2cfcd32a78fc2a83"
+    "3": "eb362f941d358f9369c3f89a63f728f0a07d544bb9ce854c2cfcd32a78fc2a83",
+    "4": "436db110d81ac9c4e4b8fcc0e8c76fc833459b3616a76a3f060b202968483603"
   },
   "document_hashes": {
     "aks": {
       "1": "f66cbb226827b346d24814e9dde8833851f42565c363b0e52787ac15eb0bbb35",
       "2": "f66cbb226827b346d24814e9dde8833851f42565c363b0e52787ac15eb0bbb35",
-      "3": "d7919c01438c161d2f7f406ae95da0a0c155600ab1cc0d67358db29ded090983"
+      "3": "d7919c01438c161d2f7f406ae95da0a0c155600ab1cc0d67358db29ded090983",
+      "4": "a7c256b810680756f4772a59813a4922d4693e9c9900903d8c422c169fe7f8e2"
     },
     "container_apps": {
       "1": "4c8319e6f0ccbd8ac3ddc54d30cd6ef3a4314b7d7dd139b7e597e18b903ca028",
       "2": "4c8319e6f0ccbd8ac3ddc54d30cd6ef3a4314b7d7dd139b7e597e18b903ca028",
-      "3": "ab52c461e7aac14e58e7caf70a94ba6be9f87c45960adede065246f3abc4bdfc"
+      "3": "ab52c461e7aac14e58e7caf70a94ba6be9f87c45960adede065246f3abc4bdfc",
+      "4": "1952af3a2ce15544bdf4f9e8ce5b69427920d3c3ebc7340656047ca977375b70"
     },
     "azure_vm": {
       "2": "6d188155d55e3c35f9d1c35d37179b2fe9e7514b04fb3e1d8d26216b32b55e17",
-      "3": "4f15b08828cc7de80263b698b8e6bee4c861e02b71d659282b99a3f46881eba4"
+      "3": "4f15b08828cc7de80263b698b8e6bee4c861e02b71d659282b99a3f46881eba4",
+      "4": "30eb39287f7f8cdbb78fd7e5edf9607c7dc07e9aaaf2ebd90696010a5c1fabe3"
     }
   },
   "notes": [
@@ -26,7 +30,8 @@
     "Nothing outside that resource group is reachable. No Microsoft.Authorization/* action: the principal cannot assign roles or widen its own access.",
     "No Key Vault, no storage data plane, no subscription-level writes.",
     "Changing any action requires bumping version; generate.py binds each released version to a content hash.",
-    "v3: what a first real apply needs. Key Vault (the secrets module), the Terraform state storage account plus blob data access (Entra ID auth), AKS data actions for the brokered deploy bearer, and roleAssignments read/write/delete limited by an ABAC condition on Launchpad's assignment to AcrPull and Network Contributor."
+    "v3: what a first real apply needs. Key Vault (the secrets module), the Terraform state storage account plus blob data access (Entra ID auth), AKS data actions for the brokered deploy bearer, and roleAssignments read/write/delete limited by an ABAC condition on Launchpad's assignment to AcrPull and Network Contributor.",
+    "v4: read-only discovery. The dashboard lists what already exists in the resource group (AKS clusters, Container Apps environments and apps, Azure Database and Cache servers, load balancers and application gateways) through plain /read actions, whatever the infrastructure's own compute type. Still nothing outside the one resource group. Discovery never reads cluster credentials (no listClusterUserCredential), container app secrets (no listSecrets) or environment variables (the Container Apps API returns the app's template, which Launchpad discards except for name, revision, FQDN and status)."
   ],
   "cannot": [
     "Cannot reach anything outside the one resource group you connect.",
@@ -43,6 +48,14 @@
   "role_name_prefix": "Launchpad Deployer",
   "description": "Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh.",
   "actions": [
+    {
+      "action": "Microsoft.App/containerApps/read",
+      "why": "Discovery: list the container apps already in the resource group and read their FQDN, revision and status. Read only; no secrets."
+    },
+    {
+      "action": "Microsoft.App/managedEnvironments/read",
+      "why": "Discovery: list the Container Apps environments already in the resource group. Read only."
+    },
     {
       "action": "Microsoft.Authorization/roleAssignments/delete",
       "why": "Remove those same AcrPull and Network Contributor assignments on destroy (the same condition applies)."
@@ -62,6 +75,14 @@
     {
       "action": "Microsoft.ContainerRegistry/registries/*",
       "why": "Private image registry for your apps."
+    },
+    {
+      "action": "Microsoft.ContainerService/managedClusters/agentPools/read",
+      "why": "Discovery: node pool sizes of those AKS clusters. Read only."
+    },
+    {
+      "action": "Microsoft.ContainerService/managedClusters/read",
+      "why": "Discovery: list the AKS clusters already in the resource group and read their version, node count and status. Read only; no cluster credentials."
     },
     {
       "action": "Microsoft.CostManagement/*/read",
@@ -96,6 +117,14 @@
       "why": "The managed identity your apps run as."
     },
     {
+      "action": "Microsoft.Network/applicationGateways/read",
+      "why": "Discovery: list the application gateways already in the resource group. Read only."
+    },
+    {
+      "action": "Microsoft.Network/loadBalancers/read",
+      "why": "Discovery: list the load balancers already in the resource group. Read only."
+    },
+    {
       "action": "Microsoft.Network/networkSecurityGroups/*",
       "why": "Network security groups for those subnets."
     },
@@ -126,6 +155,10 @@
     {
       "action": "Microsoft.Resources/subscriptions/resourceGroups/read",
       "why": "Read the resource group itself."
+    },
+    {
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/resources/read",
+      "why": "Discovery: one call that lists every resource in the resource group with its type, so the inventory marks what Launchpad created and what was already there. Read only."
     },
     {
       "action": "Microsoft.Storage/storageAccounts/*",
@@ -190,6 +223,81 @@
       {
         "id": "4d97b98b-1d4f-4787-a291-c67834d212e7",
         "name": "Network Contributor"
+      }
+    ]
+  },
+  "discovery": {
+    "scope": "resource_group",
+    "notes": "What the dashboard's inventory reads, with the action each read relies on. Every call is a GET; Launchpad's role is scoped to one resource group, so the inventory covers that resource group only.",
+    "reads": [
+      {
+        "service": "aks",
+        "label": "AKS clusters",
+        "api": "management.azure.com",
+        "calls": [
+          "Microsoft.ContainerService/managedClusters (list by resource group)",
+          "Microsoft.ContainerService/managedClusters/agentPools (list)"
+        ],
+        "action": "Microsoft.ContainerService/managedClusters/read",
+        "discards": [
+          "properties.linuxProfile",
+          "properties.servicePrincipalProfile",
+          "properties.windowsProfile"
+        ]
+      },
+      {
+        "service": "container_apps",
+        "label": "Container Apps",
+        "api": "management.azure.com",
+        "calls": [
+          "Microsoft.App/managedEnvironments (list by resource group)",
+          "Microsoft.App/containerApps (list by resource group)"
+        ],
+        "action": "Microsoft.App/containerApps/read",
+        "discards": [
+          "properties.template.containers.env",
+          "properties.configuration.secrets",
+          "properties.configuration.registries"
+        ]
+      },
+      {
+        "service": "databases",
+        "label": "Azure Database and Cache servers",
+        "api": "management.azure.com",
+        "calls": [
+          "Microsoft.DBforPostgreSQL/flexibleServers (list by resource group)",
+          "Microsoft.DBforMySQL/flexibleServers (list by resource group)",
+          "Microsoft.Cache/redis (list by resource group)"
+        ],
+        "action": "Microsoft.DBforPostgreSQL/flexibleServers/*",
+        "discards": [
+          "properties.administratorLogin",
+          "properties.accessKeys"
+        ]
+      },
+      {
+        "service": "load_balancers",
+        "label": "Load balancers and application gateways",
+        "api": "management.azure.com",
+        "calls": [
+          "Microsoft.Network/loadBalancers (list by resource group)",
+          "Microsoft.Network/applicationGateways (list by resource group)"
+        ],
+        "action": "Microsoft.Network/loadBalancers/read",
+        "discards": [
+          "properties.sslCertificates",
+          "properties.authenticationCertificates"
+        ]
+      },
+      {
+        "service": "resources",
+        "label": "Everything in the resource group (type and tags)",
+        "api": "management.azure.com",
+        "calls": [
+          "resourceGroups/{name}/resources (list)"
+        ],
+        "action": "Microsoft.Resources/subscriptions/resourceGroups/resources/read",
+        "discards": []
       }
     ]
   }
