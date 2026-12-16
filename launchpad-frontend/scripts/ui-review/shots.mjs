@@ -51,7 +51,14 @@ for (const theme of themes) {
       const name = `${r.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'root'}-${width}-${theme}.png`;
       await page.addStyleTag({ content: '.h-dvh{height:auto!important;min-height:100dvh}main{overflow:visible!important}' }).catch(() => {});
       await page.screenshot({ path: path.join(outDir, name), fullPage: true });
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+      // User-visible overflow only: Chrome reports a wider scrollWidth for a scroll container that holds a
+      // wide table even when the page itself cannot scroll sideways, so probe the scroll range instead.
+      const overflow = await page.evaluate(() => {
+        window.scrollTo(1e6, 0);
+        const x = window.scrollX;
+        window.scrollTo(0, 0);
+        return x > 0;
+      });
       let axe = null;
       if (process.env.AXE !== '0' && (width === 1440 || width === 375)) {
         const res = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
