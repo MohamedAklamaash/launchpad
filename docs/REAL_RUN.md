@@ -186,9 +186,11 @@ with the preflight, provisioning, deploy of hello-launchpad (build stubbed with 
 runtime logs, redeploy v2, rollback to v1, Nuke, and `verify_cleanup.sh`, all passed with these
 emulator workarounds:
 - CloudFront `CreateDistribution` was denied until a test-only `Resource: "*"` policy was added.
-  Policy v13 scopes it to `arn:aws:cloudfront::*:distribution/*`, which matches AWS's resource
-  type, so this is probably Floci. **If stage 4 fails with `AccessDenied ... cloudfront:CreateDistribution`
-  on real AWS, the fix is a policy change (`Resource: "*"` for that action) and a version bump.**
+  This was a real policy bug: the AWS Service Authorization Reference gives `CreateDistribution`
+  no resource type, so v13's `distribution/*` scope could never match. Policy **v14** (#376) grants
+  it on `*`. The release you cut must therefore carry v14. Then every infrastructure onboarded
+  earlier shows "permissions out of date" and needs the Refresh policy snippet before its
+  CloudFront URL can be created.
 - CodeBuild `DeleteProject` with a project ARN fails on Floci, which broke the automatic destroy
   and the first Nuke attempt. Deleting the project by name, then retrying Nuke, completed it.
 - Rollback needed the documented path-style ECR shim. While the rollback failed, the app showed
