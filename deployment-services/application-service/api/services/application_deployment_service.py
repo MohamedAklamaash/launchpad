@@ -14,6 +14,7 @@ from shared.aws.app_security_group import (
 )
 from shared.enums.orchestrator import ComputeType
 from shared.errors.deploy_errors import sanitize_deploy_error
+from shared.tag_contract import tags_for
 
 from api.builds import registry as image_build
 from api.common.host_url import (
@@ -268,7 +269,10 @@ class ApplicationDeploymentService(
             application.save(update_fields=['task_family'])
 
         try:
-            logs.create_log_group(logGroupName=log_group_name)
+            logs.create_log_group(
+                logGroupName=log_group_name,
+                tags=tags_for("aws", application.infrastructure_id, app_id=application.id),
+            )
             logger.info(f"Created log group {log_group_name}")
         except logs.exceptions.ResourceAlreadyExistsException:
             logger.info(f"Log group {log_group_name} already exists")

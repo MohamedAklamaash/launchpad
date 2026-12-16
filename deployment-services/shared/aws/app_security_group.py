@@ -1,6 +1,8 @@
 import hashlib
 import logging
 
+from shared.tag_contract import tags_for
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,6 +31,10 @@ def get_or_create_app_security_group(ec2_client, infra_id, vpc_id: str) -> str:
         GroupName=sg_name,
         Description=f"Fargate app security group for infra {infra_id}",
         VpcId=vpc_id,
+        TagSpecifications=[{
+            "ResourceType": "security-group",
+            "Tags": [{"Key": k, "Value": v} for k, v in tags_for("aws", infra_id).items()],
+        }],
     )['GroupId']
     logger.info(f"Created app security group {sg_name} ({sg_id})")
     return sg_id

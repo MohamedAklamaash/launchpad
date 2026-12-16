@@ -34,6 +34,7 @@ resource "azurerm_private_dns_zone_virtual_network_link" "this" {
   private_dns_zone_name = azurerm_private_dns_zone.this.name
   resource_group_name   = data.azurerm_resource_group.scope.name
   virtual_network_id    = var.network_id
+  tags                  = var.labels
 }
 
 resource "azurerm_private_endpoint" "this" {
@@ -66,4 +67,5 @@ resource "azurerm_key_vault_secret" "credentials" {
     password = azurerm_redis_cache.this.primary_access_key
     tls      = true
   })
+  tags = var.labels
 }
