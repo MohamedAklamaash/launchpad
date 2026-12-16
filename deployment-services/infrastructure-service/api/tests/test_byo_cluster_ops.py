@@ -1,7 +1,7 @@
-"""ClusterOps (byo/ops.py): the namespace-scoped operations bring-your-own teardown runs, over the
-same vetted path as onboarding (SSRF pin, verified TLS, timeouts)."""
+"""ClusterOps (byo/ops.py): the namespace-scoped operations bring-your-own teardown runs, over a raw
+REST transport (direct today, the in-cluster agent later), and the direct transport's vetted path
+(SSRF pin, verified TLS, timeouts)."""
 import re
-import types
 
 import pytest
 from api.tests.test_byo_kubernetes import (  # noqa: F401
@@ -15,121 +15,128 @@ from kubernetes.client.rest import ApiException
 pytestmark = pytest.mark.django_db
 
 
-def _meta(name, **extra):
-    return types.SimpleNamespace(name=name, labels=extra.get("labels"), finalizers=extra.get("finalizers"),
-                                 deletion_timestamp=extra.get("deletion_timestamp"))
+class _Transport:
+    def __init__(self, routes=None):
+        self.routes = routes or {}
+        self.calls = []
+
+    def request(self, method, path, params=None, body=None):
+        self.calls.append((method, path, body))
+        return self.routes.get((method, path), (404, {"kind": "Status"}))
 
 
-class _FakeApi:
-    """Answers list/read/delete for every kind; `errors` maps a method name to an HTTP status."""
+def _ops(routes=None):
+    from api.cloud_providers.byo.ops import ClusterOps
 
-    items: dict = {}  # noqa: RUF012
-    errors: dict = {}  # noqa: RUF012
-    calls: list = []  # noqa: RUF012
-
-    def __init__(self, api_client):
-        self.api_client = api_client
-
-    def __getattr__(self, method):
-        def call(*args, **kwargs):
-            _FakeApi.calls.append((method, args, kwargs))
-            if method in _FakeApi.errors:
-                raise ApiException(status=_FakeApi.errors[method])
-            if method.startswith("list_namespaced_"):
-                return types.SimpleNamespace(items=_FakeApi.items.get(method.removeprefix("list_namespaced_"), []))
-            if method.startswith("read_namespaced_"):
-                found = [i for i in _FakeApi.items.get(method.removeprefix("read_namespaced_"), [])
-                         if i.metadata.name == args[0]]
-                if not found:
-                    raise ApiException(status=404)
-                return found[0]
-            if method.startswith("delete_namespaced_"):
-                return types.SimpleNamespace(status="Success")
-            if method == "create_self_subject_access_review":
-                return types.SimpleNamespace(status=types.SimpleNamespace(allowed=True))
-            raise AssertionError(method)
-        return call
+    transport = _Transport(routes)
+    return ClusterOps(transport, "launchpad"), transport
 
 
-@pytest.fixture
-def fake_api(monkeypatch):
-    _FakeApi.items, _FakeApi.errors, _FakeApi.calls = {}, {}, []
-    for name in ("AppsV1Api", "BatchV1Api", "AutoscalingV2Api", "NetworkingV1Api", "CoreV1Api", "AuthorizationV1Api"):
-        monkeypatch.setattr(f"kubernetes.client.{name}", _FakeApi)
-    return _FakeApi
+SERVICES = "/api/v1/namespaces/launchpad/services"
+CLAIMS = "/api/v1/namespaces/launchpad/persistentvolumeclaims"
 
 
-def _ops():
-    from api.cloud_providers.byo.ops import DirectClusterOps
+def test_paths_come_from_group_and_version():
+    from api.cloud_providers.byo.ops import collection_path
 
-    return DirectClusterOps(object(), "launchpad")
+    assert collection_path("services", "lp") == "/api/v1/namespaces/lp/services"
+    assert collection_path("deployments", "lp") == "/apis/apps/v1/namespaces/lp/deployments"
+    assert collection_path("horizontalpodautoscalers", "lp") == "/apis/autoscaling/v2/namespaces/lp/horizontalpodautoscalers"
+    assert collection_path("ingresses", "lp") == "/apis/networking.k8s.io/v1/namespaces/lp/ingresses"
 
 
-def test_list_maps_services_and_claims(fake_api):
-    fake_api.items = {
-        "service": [types.SimpleNamespace(metadata=_meta("web-public", finalizers=["service.kubernetes.io/load-balancer-cleanup"]),
-                                          spec=types.SimpleNamespace(type="LoadBalancer"), status=None)],
-        "persistent_volume_claim": [types.SimpleNamespace(
-            metadata=_meta("data", labels={"launchpad.dev/managed": "true"}),
-            spec=types.SimpleNamespace(resources=types.SimpleNamespace(requests={"storage": "10Gi"}), volume_name="pv-1"),
-            status=types.SimpleNamespace(phase="Bound"))],
-    }
-    ops = _ops()
+def test_list_maps_services_and_claims():
+    ops, _ = _ops({
+        ("GET", SERVICES): (200, {"items": [{
+            "metadata": {"name": "web-public", "finalizers": ["service.kubernetes.io/load-balancer-cleanup"]},
+            "spec": {"type": "LoadBalancer"}}]}),
+        ("GET", CLAIMS): (200, {"items": [{
+            "metadata": {"name": "data", "labels": {"launchpad.dev/managed": "true"}, "deletionTimestamp": "x",
+                         "ownerReferences": [{"kind": "ServiceAccount", "name": "launchpad-deployer"}]},
+            "spec": {"resources": {"requests": {"storage": "10Gi"}}, "volumeName": "pv-1"},
+            "status": {"phase": "Bound"}}]}),
+        ("GET", f"{SERVICES}/web-public"): (200, {"metadata": {"name": "web-public"}, "spec": {"type": "LoadBalancer"}}),
+    })
     [service] = ops.list("services")
     assert (service.name, service.service_type, service.finalizers) == (
         "web-public", "LoadBalancer", ("service.kubernetes.io/load-balancer-cleanup",))
     [claim] = ops.list("persistentvolumeclaims")
-    assert (claim.storage, claim.volume_name, claim.phase, claim.labels) == (
-        "10Gi", "pv-1", "Bound", {"launchpad.dev/managed": "true"})
-    assert ops.get("services", "web-public").name == "web-public"
+    assert (claim.storage, claim.volume_name, claim.phase, claim.terminating, claim.owners) == (
+        "10Gi", "pv-1", "Bound", True, ("ServiceAccount/launchpad-deployer",))
+    assert ops.get("services", "web-public").service_type == "LoadBalancer"
     assert ops.get("services", "gone") is None
 
 
-def test_delete_is_idempotent_and_background_propagated(fake_api):
-    ops = _ops()
+def test_delete_is_idempotent_and_background_propagated():
+    path = "/apis/apps/v1/namespaces/launchpad/deployments/web"
+    ops, transport = _ops({("DELETE", path): (200, {"kind": "Status"})})
     assert ops.delete("deployments", "web") == "deleted"
-    method, args, kwargs = fake_api.calls[-1]
-    assert method == "delete_namespaced_deployment" and args == ("web", "launchpad")
-    assert kwargs["body"].propagation_policy == "Background"
-    fake_api.errors = {"delete_namespaced_deployment": 404}
-    assert ops.delete("deployments", "web") == "absent"
+    assert transport.calls[-1][2]["propagationPolicy"] == "Background"
+    assert ops.delete("deployments", "other") == "absent"
 
 
-def test_errors_are_fixed_messages(fake_api):
+def test_errors_are_fixed_messages():
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.byo.ops import Forbidden
     from api.services import provisioning_messages as msg
 
-    ops = _ops()
-    fake_api.errors = {"list_namespaced_persistent_volume_claim": 403}
+    ops, _ = _ops({("GET", CLAIMS): (403, {}), ("GET", SERVICES): (401, {}),
+                   ("GET", "/api/v1/namespaces/launchpad/configmaps"): (500, {"message": "secret upstream detail"})})
     with pytest.raises(Forbidden) as caught:
         ops.list("persistentvolumeclaims")
     assert (caught.value.verb, caught.value.kind) == ("list", "persistentvolumeclaims")
-    fake_api.errors = {"list_namespaced_service": 401}
     with pytest.raises(ProvisioningUnavailable, match=re.escape(msg.BYO_TOKEN_REJECTED)):
         ops.list("services")
-    fake_api.errors = {"list_namespaced_service": 500}
-    with pytest.raises(ProvisioningUnavailable, match="HTTP 500"):
-        ops.list("services")
+    with pytest.raises(ProvisioningUnavailable, match="HTTP 500") as caught:
+        ops.list("configmaps")
+    assert "secret upstream detail" not in str(caught.value)
 
 
-def test_credential_accepted_is_false_only_on_401(fake_api):
-    ops = _ops()
-    assert ops.credential_accepted() is True
-    fake_api.errors = {"create_self_subject_access_review": 401}
-    assert ops.credential_accepted() is False
+def test_credential_accepted_is_false_only_on_401():
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
 
-    fake_api.errors = {"create_self_subject_access_review": 503}
+    review = ("POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews")
+    assert _ops({review: (201, {})})[0].credential_accepted() is True
+    assert _ops({review: (401, {})})[0].credential_accepted() is False
     with pytest.raises(ProvisioningUnavailable):
-        ops.credential_accepted()
+        _ops({review: (503, {})})[0].credential_accepted()
 
 
 @pytest.mark.parametrize("kind", ["secrets", "namespaces", "roles", "persistentvolumes", "clusterroles"])
-def test_kinds_outside_the_port_are_refused(fake_api, kind):
+def test_kinds_outside_the_port_are_refused(kind):
+    ops, transport = _ops()
     with pytest.raises(ValueError):
-        _ops().list(kind)
-    assert fake_api.calls == []
+        ops.list(kind)
+    assert transport.calls == []
+
+
+def test_direct_transport_returns_4xx_as_status_and_maps_network_failures():
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.byo.ops import _DirectTransport
+    from api.services import provisioning_messages as msg
+    from urllib3.exceptions import MaxRetryError, SSLError
+
+    class _Api:
+        def __init__(self, outcome):
+            self.outcome = outcome
+
+        def call_api(self, *args, **kwargs):
+            assert kwargs["auth_settings"] == ["BearerToken"]
+            if isinstance(self.outcome, Exception):
+                raise self.outcome
+            return self.outcome
+
+    class _Response:
+        status, data = 200, b'{"items": []}'
+
+    assert _DirectTransport(_Api(_Response())).request("GET", SERVICES) == (200, {"items": []})
+    forbidden = ApiException(status=403)
+    forbidden.body = b'{"reason": "Forbidden"}'
+    assert _DirectTransport(_Api(forbidden)).request("GET", SERVICES) == (403, {"reason": "Forbidden"})
+    with pytest.raises(ProvisioningUnavailable, match=re.escape(msg.BYO_TLS_FAILED)):
+        _DirectTransport(_Api(MaxRetryError(None, "/", SSLError("bad cert")))).request("GET", SERVICES)
+    with pytest.raises(ProvisioningUnavailable, match=re.escape(msg.BYO_UNREACHABLE)):
+        _DirectTransport(_Api(ConnectionRefusedError())).request("GET", SERVICES)
 
 
 def test_every_kind_is_granted_by_the_policy():

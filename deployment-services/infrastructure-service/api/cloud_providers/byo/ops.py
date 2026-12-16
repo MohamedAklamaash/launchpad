@@ -5,13 +5,16 @@ reaches the cluster.
 namespace, and ask whether the cluster still accepts Launchpad's credential. Kinds are the plural
 resource names of byo/policy.json, so the port can never ask for more than the Role grants.
 
-`DirectClusterOps` reaches the API server itself, over the same vetted path as onboarding and
-deploys (cluster.access: an address pinned after the SSRF check, TLS verified against the reported
-CA, connect/read timeouts, no redirects). An agent transport implements the same four methods over
-its command channel; the adapter's `cluster_ops(infra)` picks one.
+It speaks raw Kubernetes REST through a transport, `request(method, path, params=None, body=None)
+-> (status, json dict)`, with 4xx returned as a status and only unreachable/TLS/credential failures
+raised (as ProvisioningUnavailable with the fixed provisioning_messages). The direct transport
+reaches the API server over the vetted path of onboarding and deploys (cluster.access: an address
+pinned after the SSRF check, TLS verified against the reported CA, connect/read timeouts, no
+redirects); the in-cluster agent provides the same `request` over its command channel.
 """
 from __future__ import annotations
 
+import json
 import ssl
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -19,21 +22,21 @@ from dataclasses import dataclass, field
 from api.cloud_providers.adapters.base import ProvisioningUnavailable
 from api.services import provisioning_messages as msg
 
-# plural -> (API class, method suffix). Every kind is namespaced.
+# plural -> (API group, version). Every kind is namespaced.
 KINDS = {
-    "deployments": ("AppsV1Api", "deployment"),
-    "statefulsets": ("AppsV1Api", "stateful_set"),
-    "daemonsets": ("AppsV1Api", "daemon_set"),
-    "cronjobs": ("BatchV1Api", "cron_job"),
-    "jobs": ("BatchV1Api", "job"),
-    "horizontalpodautoscalers": ("AutoscalingV2Api", "horizontal_pod_autoscaler"),
-    "ingresses": ("NetworkingV1Api", "ingress"),
-    "networkpolicies": ("NetworkingV1Api", "network_policy"),
-    "services": ("CoreV1Api", "service"),
-    "persistentvolumeclaims": ("CoreV1Api", "persistent_volume_claim"),
-    "configmaps": ("CoreV1Api", "config_map"),
-    "pods": ("CoreV1Api", "pod"),
-    "serviceaccounts": ("CoreV1Api", "service_account"),
+    "deployments": ("apps", "v1"),
+    "statefulsets": ("apps", "v1"),
+    "daemonsets": ("apps", "v1"),
+    "cronjobs": ("batch", "v1"),
+    "jobs": ("batch", "v1"),
+    "horizontalpodautoscalers": ("autoscaling", "v2"),
+    "ingresses": ("networking.k8s.io", "v1"),
+    "networkpolicies": ("networking.k8s.io", "v1"),
+    "services": ("", "v1"),
+    "persistentvolumeclaims": ("", "v1"),
+    "configmaps": ("", "v1"),
+    "pods": ("", "v1"),
+    "serviceaccounts": ("", "v1"),
 }
 
 
@@ -53,29 +56,11 @@ class ClusterObject:
     labels: dict = field(default_factory=dict)
     finalizers: tuple = ()
     terminating: bool = False
+    owners: tuple = ()  # ("ServiceAccount/launchpad-deployer", ...) from ownerReferences
     service_type: str = ""
     storage: str = ""
     volume_name: str = ""
     phase: str = ""
-
-
-class ClusterOps:
-    namespace: str
-
-    def list(self, kind: str) -> list[ClusterObject]:
-        raise NotImplementedError
-
-    def get(self, kind: str, name: str) -> ClusterObject | None:
-        raise NotImplementedError
-
-    def delete(self, kind: str, name: str) -> str:
-        """'deleted' (accepted; it may still be finalizing) or 'absent'."""
-        raise NotImplementedError
-
-    def credential_accepted(self) -> bool:
-        """False when the API server rejects Launchpad's credential (HTTP 401): the proof that
-        access was revoked."""
-        raise NotImplementedError
 
 
 def _check_kind(kind: str) -> None:
@@ -83,108 +68,124 @@ def _check_kind(kind: str) -> None:
         raise ValueError(f"unknown Kubernetes kind {kind!r}; expected one of {sorted(KINDS)}")
 
 
-def to_object(kind: str, item) -> ClusterObject:
-    meta = item.metadata
-    spec = getattr(item, "spec", None)
-    status = getattr(item, "status", None)
-    storage = ""
-    if kind == "persistentvolumeclaims" and spec is not None and spec.resources is not None:
-        storage = str((spec.resources.requests or {}).get("storage") or "")
+def collection_path(kind: str, namespace: str) -> str:
+    _check_kind(kind)
+    group, version = KINDS[kind]
+    prefix = f"/api/{version}" if not group else f"/apis/{group}/{version}"
+    return f"{prefix}/namespaces/{namespace}/{kind}"
+
+
+def to_object(kind: str, item: dict) -> ClusterObject:
+    meta = item.get("metadata") or {}
+    spec = item.get("spec") or {}
+    status = item.get("status") or {}
     return ClusterObject(
         kind=kind,
-        name=meta.name,
-        labels=dict(meta.labels or {}),
-        finalizers=tuple(meta.finalizers or ()),
-        terminating=meta.deletion_timestamp is not None,
-        service_type=str(getattr(spec, "type", "") or "") if kind == "services" else "",
-        storage=storage,
-        volume_name=str(getattr(spec, "volume_name", "") or "") if kind == "persistentvolumeclaims" else "",
-        phase=str(getattr(status, "phase", "") or "") if kind in ("persistentvolumeclaims", "pods") else "",
+        name=meta.get("name", ""),
+        labels=dict(meta.get("labels") or {}),
+        finalizers=tuple(meta.get("finalizers") or ()),
+        terminating=bool(meta.get("deletionTimestamp")),
+        owners=tuple(f"{o.get('kind')}/{o.get('name')}" for o in meta.get("ownerReferences") or ()),
+        service_type=str(spec.get("type") or "") if kind == "services" else "",
+        storage=str(((spec.get("resources") or {}).get("requests") or {}).get("storage") or "")
+        if kind == "persistentvolumeclaims" else "",
+        volume_name=str(spec.get("volumeName") or "") if kind == "persistentvolumeclaims" else "",
+        phase=str(status.get("phase") or "") if kind in ("persistentvolumeclaims", "pods") else "",
     )
 
 
-class DirectClusterOps(ClusterOps):
-    def __init__(self, api_client, namespace: str):
-        self.api_client = api_client
+class ClusterOps:
+    def __init__(self, transport, namespace: str):
+        self.transport = transport
         self.namespace = namespace
 
-    def _api(self, kind):
-        from kubernetes import client as k8s
+    def _request(self, verb, kind, method, path, params=None, body=None):
+        status, payload = self.transport.request(method, path, params=params, body=body)
+        if status == 401:
+            raise ProvisioningUnavailable(msg.BYO_TOKEN_REJECTED)
+        if status == 403:
+            raise Forbidden(verb, kind)
+        if status == 404:
+            return None
+        if status >= 400:
+            raise ProvisioningUnavailable(msg.byo_api_error(status))
+        return payload or {}
 
-        api_class, suffix = KINDS[kind]
-        return getattr(k8s, api_class)(self.api_client), suffix
+    def list(self, kind: str) -> list[ClusterObject]:
+        payload = self._request("list", kind, "GET", collection_path(kind, self.namespace))
+        return [to_object(kind, item) for item in (payload or {}).get("items") or ()]
 
-    def _call(self, verb, kind, fn):
+    def get(self, kind: str, name: str) -> ClusterObject | None:
+        payload = self._request("get", kind, "GET", f"{collection_path(kind, self.namespace)}/{name}")
+        return to_object(kind, payload) if payload is not None else None
+
+    def delete(self, kind: str, name: str) -> str:
+        """'deleted' (accepted; it may still be finalizing) or 'absent'."""
+        body = {"kind": "DeleteOptions", "apiVersion": "v1", "propagationPolicy": "Background"}
+        result = self._request("delete", kind, "DELETE", f"{collection_path(kind, self.namespace)}/{name}", body=body)
+        return "absent" if result is None else "deleted"
+
+    def credential_accepted(self) -> bool:
+        """False only when the API server rejects Launchpad's credential (HTTP 401): the proof
+        that access was revoked. Any other failure raises."""
+        review = {
+            "kind": "SelfSubjectAccessReview", "apiVersion": "authorization.k8s.io/v1",
+            "spec": {"resourceAttributes": {"namespace": self.namespace, "resource": "pods", "verb": "list"}},
+        }
+        status, _ = self.transport.request(
+            "POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", body=review)
+        if status == 401:
+            return False
+        if status >= 400:
+            raise ProvisioningUnavailable(msg.byo_api_error(status))
+        return True
+
+
+class _DirectTransport:
+    """Raw REST over the kubernetes ApiClient that k8s_api_client configured (pinned address,
+    verified TLS, timeouts, no redirects). Superseded by byo/transport.py's DirectTransport."""
+
+    def __init__(self, api_client):
+        self.api_client = api_client
+
+    def request(self, method, path, params=None, body=None):
         from kubernetes.client.rest import ApiException
         from urllib3.exceptions import HTTPError, MaxRetryError, SSLError
 
         try:
-            return fn()
+            response = self.api_client.call_api(
+                path, method, query_params=list((params or {}).items()), body=body,
+                header_params={"Accept": "application/json", "Content-Type": "application/json"},
+                auth_settings=["BearerToken"], _preload_content=False, _return_http_data_only=True,
+            )
+            return response.status, _json(response.data)
         except ApiException as e:
-            if e.status == 404:
-                return None
-            if e.status == 401:
-                raise ProvisioningUnavailable(msg.BYO_TOKEN_REJECTED) from None
-            if e.status == 403:
-                raise Forbidden(verb, kind) from None
-            raise ProvisioningUnavailable(msg.byo_api_error(e.status or 0)) from None
+            return e.status or 0, _json(e.body)
         except (HTTPError, OSError) as e:
             cause = e.reason if isinstance(e, MaxRetryError) else e
             if isinstance(cause, SSLError | ssl.SSLError):
                 raise ProvisioningUnavailable(msg.BYO_TLS_FAILED) from None
             raise ProvisioningUnavailable(msg.BYO_UNREACHABLE) from None
 
-    def list(self, kind):
-        _check_kind(kind)
-        api, suffix = self._api(kind)
-        result = self._call("list", kind, lambda: getattr(api, f"list_namespaced_{suffix}")(self.namespace))
-        return [to_object(kind, item) for item in (result.items if result is not None else [])]
 
-    def get(self, kind, name):
-        _check_kind(kind)
-        api, suffix = self._api(kind)
-        item = self._call("get", kind, lambda: getattr(api, f"read_namespaced_{suffix}")(name, self.namespace))
-        return to_object(kind, item) if item is not None else None
-
-    def delete(self, kind, name):
-        from kubernetes import client as k8s
-
-        _check_kind(kind)
-        api, suffix = self._api(kind)
-        body = k8s.V1DeleteOptions(propagation_policy="Background")
-        result = self._call(
-            "delete", kind,
-            lambda: getattr(api, f"delete_namespaced_{suffix}")(name, self.namespace, body=body) or True,
-        )
-        return "absent" if result is None else "deleted"
-
-    def credential_accepted(self):
-        from kubernetes import client as k8s
-
-        review = k8s.V1SelfSubjectAccessReview(spec=k8s.V1SelfSubjectAccessReviewSpec(
-            resource_attributes=k8s.V1ResourceAttributes(namespace=self.namespace, resource="pods", verb="list"),
-        ))
-        try:
-            self._call("create", "selfsubjectaccessreviews",
-                       lambda: k8s.AuthorizationV1Api(self.api_client).create_self_subject_access_review(review))
-        except ProvisioningUnavailable as e:
-            if str(e) == msg.BYO_TOKEN_REJECTED:
-                return False
-            raise
-        return True
+def _json(data) -> dict:
+    try:
+        value = json.loads(data or b"{}")
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 @contextmanager
 def direct_ops(infra):
-    """DirectClusterOps over the sealed token, through the vetted, pinned, TLS-verified path."""
+    """ClusterOps over the sealed token, through the vetted, pinned, TLS-verified path."""
     from api.cloud_providers.byo import cluster
     from api.common.envs.application import app_config
     from shared.k8s.client import k8s_api_client
 
     reached = cluster.access(infra)
-    namespace = infra.provider_identity["namespace"]
     with k8s_api_client(
         infra, app_config.mode, endpoint=reached["endpoint"], ca_data=reached["ca_data"],
         token=reached["token"], tls_server_name=reached["tls_server_name"],
     ) as api:
-        yield DirectClusterOps(api, namespace)
+        yield ClusterOps(_DirectTransport(api), infra.provider_identity["namespace"])
