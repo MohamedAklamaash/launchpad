@@ -38,6 +38,7 @@ NOT_TENANT_SCOPED = {
     "infrastructure-session-credentials": "internal S2S, X-INTERNAL-TOKEN only (application-service keyless AWS sessions)",
     "health": "health probe",
     "ops-metrics": "aggregate operational gauges behind METRICS_TOKEN; no per-tenant data",
+    "admin-kill-switch": "platform-wide pause behind PLATFORM_ADMIN_TOKEN; not routed by the gateway; no per-tenant data",
     "liveness": "health probe",
     "readiness": "health probe",
     "aws-regions": "static region list, no tenant data",

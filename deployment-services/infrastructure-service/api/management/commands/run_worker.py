@@ -20,6 +20,7 @@ from api.services.worker_lock_heartbeat import (
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
+from shared import kill_switch
 from shared.observability.request_context import run_in_job_context
 
 os.environ['DB_CONN_MAX_AGE'] = '0'
@@ -380,6 +381,9 @@ class Command(BaseCommand):
                 _close_db()
 
         def dispatch_provision():
+            if kill_switch.is_paused():
+                time.sleep(5)
+                return False
             job = InfraQueue.dequeue_provision(timeout=1)
             if not job:
                 return False

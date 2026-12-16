@@ -31,6 +31,7 @@ from api.views.infrastructure_internal import (
     infrastructure_runtime_operation,
     infrastructure_session_credentials,
 )
+from api.views.kill_switch import kill_switch_view
 from api.views.nuke import infrastructure_nuke, infrastructure_nuke_plan
 from api.views.oidc import jwks, openid_configuration
 from api.views.ops_metrics import ops_metrics_view
@@ -73,6 +74,7 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/users/<str:user_id>/', infrastructure_remove_user, name='infrastructure-remove-user'),
     path('healthz/', health, name='health'),
     path('metrics/', ops_metrics_view, name='ops-metrics'),
+    path('admin/kill-switch/', kill_switch_view, name='admin-kill-switch'),
     path('liveness/', liveness, name='liveness'),
     path('readiness/', readiness, name='readiness'),
     path('aws/regions/', list_aws_regions, name='aws-regions'),

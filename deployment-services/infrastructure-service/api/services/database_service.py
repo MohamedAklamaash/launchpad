@@ -16,6 +16,7 @@ from api.services.policy_errors import PolicyRefreshRequiredError
 from api.validators import validate_database_name
 from django.conf import settings
 from django.db import transaction
+from shared import kill_switch
 from shared.mode import is_dev_mode
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,7 @@ class DatabaseService:
         return db
 
     def create_database(self, user_id, infra_id, data: dict, actor=None) -> Database:
+        kill_switch.require_running()
         env, infra = self._get_environment_or_raise(user_id, infra_id, actor, Capability.DATABASES)
         self._require_owner(user_id, infra)
 

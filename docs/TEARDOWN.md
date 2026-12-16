@@ -119,3 +119,19 @@ two tags (labels on GCP and Kubernetes):
 `tags_for(provider_id, infra_id, app_id=None)` renders them, `label_selector` gives the Kubernetes
 selector, `required_keys` the pair every taggable resource must carry. Never hardcode a key: the
 spelling is catalog data (`Provider.tag_style`), and a new provider picks a style there.
+
+## Kill switch
+
+`shared/kill_switch.py` pauses every new provisioning run and deploy platform-wide; teardown,
+cleanup and reads keep working.
+
+- On when env `LAUNCHPAD_KILL_SWITCH=1` (optional `LAUNCHPAD_KILL_SWITCH_REASON`) or the Redis key
+  `launchpad:kill_switch` is set. infrastructure- and application-service share that Redis database.
+- Admin API (infrastructure-service, not routed by the gateway; reach it from the host):
+  `GET/POST /api/v1/admin/kill-switch/` with `Authorization: Bearer $PLATFORM_ADMIN_TOKEN`, body
+  `{"paused": true, "reason": "...", "by": "..."}` or `{"paused": false}`. 404 until the token is set.
+- While paused: creating an infrastructure or database, and every deploy entry point (deploy,
+  redeploy, rollback, wake, GitHub webhook), answer 503 `{"code": "platform_paused"}`; the
+  provisioning worker leaves queued jobs in the queue and the deploy worker parks queued deploys
+  (no retry spent). Running apps are not touched.
+- A Redis outage reads as off (an outage must not stop the platform); the env switch is the hard stop.

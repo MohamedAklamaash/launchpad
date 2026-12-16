@@ -111,6 +111,7 @@ DJANGO = {
             "authz", infra("test_remove_invited_user_matrix")),
         "api/v1/healthz/": r("ops", why="health probe"),
         "api/v1/metrics/": r("ops", why="Prometheus scrape on the internal network; no gateway route"),
+        "api/v1/admin/kill-switch/": r("ops", why="platform pause behind PLATFORM_ADMIN_TOKEN; no gateway route"),
         "api/v1/liveness/": r("ops", why="health probe"),
         "api/v1/readiness/": r("ops", why="health probe"),
         "api/v1/aws/regions/": r("gap", why="static region list for any authenticated caller; no test"),

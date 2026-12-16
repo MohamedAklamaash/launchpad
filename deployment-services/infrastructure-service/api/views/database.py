@@ -14,6 +14,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
+from shared.kill_switch import PlatformPaused
 from shared.ratelimit import rate_limited
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,8 @@ def _error_response(e: Exception):
             {'error': str(e), 'code': 'policy_refresh_required', 'denied_actions': e.denied_actions},
             status=422,
         )
+    if isinstance(e, PlatformPaused):
+        return Response(e.as_response_body(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
     if isinstance(e, InfrastructureExitedError):
         return Response({'error': str(e), 'code': 'infrastructure_exited'}, status=status.HTTP_409_CONFLICT)
     if isinstance(e, LookupError):

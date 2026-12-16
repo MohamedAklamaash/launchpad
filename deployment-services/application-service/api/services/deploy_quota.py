@@ -1,6 +1,7 @@
 from django.conf import settings
 from rest_framework import status
 from rest_framework.response import Response
+from shared.kill_switch import PlatformPaused, require_running
 from shared.ratelimit.quota import QuotaExceeded, QuotaRule, charge
 
 QUOTA_SETTINGS = {
@@ -20,12 +21,15 @@ def _rules(actions):
 
 
 def charge_deploy_quota(*, user_id, organization_id, builds: bool) -> None:
+    require_running()
     actions = ("deploy", "build") if builds else ("deploy",)
     subjects = {"user": user_id, "org": organization_id}
     charge(_rules(actions), subjects)
 
 
-def quota_exceeded_response(exc: QuotaExceeded) -> Response:
+def quota_exceeded_response(exc: QuotaExceeded | PlatformPaused) -> Response:
+    if isinstance(exc, PlatformPaused):
+        return Response(exc.as_response_body(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
     return Response(
         exc.as_response_body(),
         status=status.HTTP_429_TOO_MANY_REQUESTS,
