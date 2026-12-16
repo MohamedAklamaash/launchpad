@@ -147,6 +147,22 @@ reports the new version. It does not send a new token.
 
 ## Undo
 
+**From the dashboard (Delete everything).** Launchpad empties its namespace with its own token:
+- LoadBalancer Services go first, so their address is released.
+- Then apps, jobs, autoscalers, network policies and ConfigMaps.
+- Volume claims go last.
+
+It then deletes the image tags it pushed to your registry. A registry that refuses deletes over its
+API is listed with a `crane delete` command instead.
+
+Last, it revokes its own access by deleting the `launchpad-deployer` ServiceAccount, and checks that
+your API server now rejects the token (HTTP 401).
+
+Two things it cannot do with a namespace-scoped token come back as steps for you, with the exact
+command: deleting the namespace itself, and volumes whose reclaim policy is `Retain`. The script
+below does both, and its `--verify --json` report is the "Nothing left" certificate.
+
+
 **Remove Launchpad completely** (apps, volumes, load balancers and Launchpad's access), then
 check that nothing is left:
 

@@ -166,3 +166,148 @@ LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_KIND_INGRESS_URL="http://
     LAUNCHPAD_BYO_IMAGE="$REGISTRY:5000/$BYO_REPO" "${PYTHON:-python3}" -m pytest -q \
     -p no:cacheprovider api/tests/test_k8s_kind_lane.py api/tests/test_k8s_kind_brokered_access.py \
     api/tests/test_byo_kind_lane.py -rA
+
+echo "==> bring-your-own teardown: MetalLB with a one-address pool"
+cd "$repo"
+METALLB="https://raw.githubusercontent.com/metallb/metallb/v0.14.9/config/manifests/metallb-native.yaml"
+kubectl apply -f "$METALLB" >/dev/null
+kubectl -n metallb-system wait --for=condition=ready pod --selector=app=metallb --timeout=180s >/dev/null
+subnet="$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' | grep -m1 '\.')"
+LB_IP="$("${PYTHON:-python3}" -c 'import ipaddress,sys; print(ipaddress.ip_network(sys.argv[1])[-10])' "$subnet")"
+for _ in $(seq 1 30); do
+    kubectl apply -f - >/dev/null 2>&1 <<YAML && break
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata: {name: lane-one, namespace: metallb-system}
+spec: {addresses: ["$LB_IP/32"]}
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata: {name: lane-one, namespace: metallb-system}
+YAML
+    sleep 2
+done
+
+echo "==> seed the namespace: app with a Delete and a Retain volume, a LoadBalancer Service"
+labels="launchpad.dev/managed: \"true\"
+    launchpad.dev/infra: \"00000000-0000-4000-8000-000000000000\""
+kubectl apply -f - >/dev/null <<YAML
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: lane-retain}
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lane-data
+  namespace: lp-byo
+  labels:
+    $labels
+spec: {accessModes: [ReadWriteOnce], storageClassName: standard, resources: {requests: {storage: 1Gi}}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lane-keep
+  namespace: lp-byo
+  labels:
+    $labels
+spec: {accessModes: [ReadWriteOnce], storageClassName: lane-retain, resources: {requests: {storage: 1Gi}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lane-app
+  namespace: lp-byo
+  labels:
+    $labels
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: lane-app}}
+  template:
+    metadata: {labels: {app: lane-app}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: app
+          image: $IMAGE:v1
+          imagePullPolicy: Never
+          ports: [{containerPort: 8080}]
+          volumeMounts: [{name: data, mountPath: /data}, {name: keep, mountPath: /keep}]
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: lane-data}}
+        - {name: keep, persistentVolumeClaim: {claimName: lane-keep}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lane-lb
+  namespace: lp-byo
+  labels:
+    $labels
+spec: {type: LoadBalancer, selector: {app: lane-app}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+kubectl -n lp-byo wait --for=jsonpath='{.status.phase}'=Bound pvc/lane-data pvc/lane-keep --timeout=180s >/dev/null
+kubectl -n lp-byo wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}'="$LB_IP" service/lane-lb --timeout=120s >/dev/null
+KEEP_PV="$(kubectl -n lp-byo get pvc lane-keep -o jsonpath='{.spec.volumeName}')"
+DATA_PV="$(kubectl -n lp-byo get pvc lane-data -o jsonpath='{.spec.volumeName}')"
+echo "    LoadBalancer lane-lb has $LB_IP; volumes $DATA_PV (Delete), $KEEP_PV (Retain)"
+
+echo "==> Launchpad-side teardown with only the scripted token (ByoTeardown over DirectClusterOps)"
+(cd "$repo/deployment-services/infrastructure-service" && \
+    LAUNCHPAD_BYO_CALLBACK="$work/byo-callback.json" LAUNCHPAD_BYO_TEARDOWN_LANE=1 \
+    LAUNCHPAD_BYO_TEARDOWN_OUT="$work/byo-teardown.json" \
+    "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_byo_teardown_kind_lane.py -rA)
+fail() { echo "FAIL: $*" >&2; exit 1; }
+[ -z "$(kubectl -n lp-byo get deployments,services,ingresses,persistentvolumeclaims,networkpolicies -o name)" ] \
+    || fail "namespace not empty after Launchpad teardown: $(kubectl -n lp-byo get all,pvc -o name | tr '\n' ' ')"
+kubectl get pv "$DATA_PV" >/dev/null 2>&1 && fail "Delete volume $DATA_PV outlived its claim"
+[ "$(kubectl get pv "$KEEP_PV" -o jsonpath='{.status.phase}')" = Released ] || fail "Retain volume $KEEP_PV should be Released"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -k -H "Authorization: Bearer $token" "$LAUNCHPAD_KIND_SERVER/api/v1/namespaces/lp-byo/pods")" = 401 ] \
+    || fail "the cluster still accepts Launchpad's token after revoke"
+kubectl -n lp-byo get serviceaccount,role,rolebinding launchpad-deployer >/dev/null 2>&1 && fail "access objects survived revoke"
+kubectl -n lp-byo get secret launchpad-deployer-token launchpad-registry >/dev/null 2>&1 && fail "owned Secrets survived revoke"
+kubectl create namespace lp-ip-probe >/dev/null
+kubectl -n lp-ip-probe create service loadbalancer ip-probe --tcp=80:80 >/dev/null
+kubectl -n lp-ip-probe wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}'="$LB_IP" service/ip-probe --timeout=60s >/dev/null \
+    || fail "the load balancer address $LB_IP was not released"
+kubectl delete namespace lp-ip-probe --wait=true >/dev/null
+echo "    namespace emptied, Delete volume gone, $LB_IP released (reused by a new Service), token now 401"
+
+echo "==> customer removal script: stuck namespace is reported, never force-finalized"
+kubectl -n lp-byo create configmap lane-held >/dev/null
+kubectl -n lp-byo patch configmap lane-held --type=merge -p '{"metadata":{"finalizers":["launchpad.dev/lane-hold"]}}' >/dev/null
+remove=(env LAUNCHPAD_NAMESPACE=lp-byo LAUNCHPAD_INFRA_ID=00000000-0000-4000-8000-000000000000
+        bash "$repo/app_scripts/delete_k8s_service_account.sh")
+set +e
+"${remove[@]}" --yes --timeout 20 > "$work/remove-stuck.log" 2>&1
+code=$?
+set -e
+[ "$code" = 3 ] || { cat "$work/remove-stuck.log"; fail "stuck namespace should exit 3, got $code"; }
+grep -q 'configmap/lane-held: \["launchpad.dev/lane-hold"\]' "$work/remove-stuck.log" || fail "stuck report does not name the holder"
+[ "$(kubectl get namespace lp-byo -o jsonpath='{.status.phase}')" = Terminating ] || fail "namespace should still be terminating"
+[ "$(kubectl -n lp-byo get configmap lane-held -o jsonpath='{.metadata.finalizers}')" = '["launchpad.dev/lane-hold"]' ] \
+    || fail "the script removed a finalizer"
+echo "    reported with exit 3; finalizer untouched"
+
+echo "==> the holder's controller finishes; removal completes, Retain volume deleted with its disk"
+kubectl -n lp-byo patch configmap lane-held --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null
+"${remove[@]}" --yes --delete-retained-volumes --timeout 120 > "$work/remove.log" 2>&1 \
+    || { cat "$work/remove.log"; fail "removal did not finish cleanly"; }
+kubectl get namespace lp-byo >/dev/null 2>&1 && fail "namespace lp-byo still exists"
+kubectl get pv "$KEEP_PV" >/dev/null 2>&1 && fail "Retain volume $KEEP_PV still exists"
+"${remove[@]}" --verify --json "$work/certificate.json" > "$work/verify.log" 2>&1 \
+    || { cat "$work/verify.log"; fail "verifier found leftovers"; }
+"${PYTHON:-python3}" - "$work/certificate.json" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1]))
+assert report["ok"] is True and report["leftovers"] == [] and report["unchecked_scopes"] == [], report
+print("    certificate:", json.dumps({k: report[k] for k in ("ok", "usd_per_day_total", "checked_scopes")}))
+PY
+[ -z "$(kubectl get all,pvc,configmaps,secrets,serviceaccounts,roles,rolebindings -A -l launchpad.dev/infra=00000000-0000-4000-8000-000000000000 -o name)" ] \
+    || fail "labelled objects remain"
+kubectl delete storageclass lane-retain >/dev/null
+echo "    nothing left: namespace, volumes, load balancer address and access all gone"
