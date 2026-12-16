@@ -79,7 +79,7 @@ def reconcile(infrastructure_id=None) -> ReconcileResult:
     if stale or missing:
         logger.warning(
             "Application mirror drifted from application-service%s: removed %d stale, added %d missing. "
-            "Check the infrastructure-service.application-events consumer (RUNBOOK §8).",
+            "Check the infrastructure-service.application-events consumer (RUNBOOK §8b).",
             f" for infrastructure {infrastructure_id}" if infrastructure_id else "", len(stale), len(missing),
         )
     return ReconcileResult(upstream=len(upstream), added=len(missing), removed=len(stale))
