@@ -17,8 +17,9 @@ What it removes (always shown first, then asks you to type the namespace name):
     outlive the namespace and keep costing money. Each one is deleted only after you say yes
     (or with --delete-retained-volumes); it is switched to Delete so your storage driver removes
     the disk behind it too
-  - cluster-wide objects labelled launchpad.dev/infra=<LAUNCHPAD_INFRA_ID> (Launchpad creates none
-    today; the check is there so a stray one is never missed)
+  - the optional cluster-wide read-only ClusterRole and ClusterRoleBinding launchpad-discovery,
+    when its binding names this namespace's ServiceAccount
+  - other cluster-wide objects labelled launchpad.dev/infra=<LAUNCHPAD_INFRA_ID>
 
 It never touches a namespace that create_k8s_service_account.sh did not create, and it never
 force-removes finalizers: if the namespace is stuck terminating, it tells you which objects hold
@@ -30,7 +31,8 @@ Modes:
                              was incomplete. Changes nothing.
   --dry-run                  Show exactly what would be deleted. Changes nothing.
   --keep-apps                Only revoke Launchpad's access (delete its ServiceAccount, which owns
-                             its Role, RoleBinding and token); your apps keep running.
+                             its Role, RoleBinding and token, and the cluster-wide read-only
+                             launchpad-discovery access if it was granted); your apps keep running.
 
 Options:
   --yes                      Do not ask for the typed confirmation (LAUNCHPAD_ASSUME_YES=1).
@@ -61,6 +63,10 @@ USAGE
 fi
 
 SERVICE_ACCOUNT="launchpad-deployer"
+# Optional cluster-wide read-only access (create_k8s_service_account.sh --discovery). Cluster-scoped,
+# so the namespaced ServiceAccount cannot own it: it is removed by name, and only when its binding
+# names this namespace's ServiceAccount (another connection on the same cluster may share the name).
+DISCOVERY_ROLE="launchpad-discovery"
 DEFAULT_NAMESPACE="launchpad"
 LB_USD_PER_DAY="0.60"
 VOLUME_USD_PER_GB_MONTH="0.10"
@@ -177,6 +183,7 @@ fi
 [ "$NS_STATE" = "absent" ] || _delete_load_balancers
 [ "$NS_STATE" = "absent" ] || _delete_namespace
 _delete_retained_volumes
+_delete_discovery
 _delete_labelled_cluster_objects
 echo ""
 echo "==> Final check (read-only)"
@@ -334,6 +341,7 @@ _plan() {
   elif [ "$MODE" = "revoke" ]; then
     echo "  ServiceAccount $NAMESPACE/$SERVICE_ACCOUNT, and the Role, RoleBinding, token and pull"
     echo "  secret it owns. Your apps, volumes and Services in $NAMESPACE are kept."
+    if _discovery_here; then echo "  cluster-wide read-only access: ClusterRoleBinding and ClusterRole $DISCOVERY_ROLE"; fi
   else
     echo "  namespace $NAMESPACE ($NS_STATE) and everything in it:"
     objects="$(_k -n "$NAMESPACE" get "$NAMESPACED_KINDS" -o name 2>/dev/null || true)"
@@ -361,6 +369,7 @@ _plan() {
         echo "  volume $name ($size, reclaim policy $policy): removed by your storage driver with its claim"
       fi
     done <<<"$(_bound_volumes)"
+    if _discovery_here; then echo "  cluster-wide read-only access: ClusterRoleBinding and ClusterRole $DISCOVERY_ROLE"; fi
     while read -r line; do
       if [ -n "$line" ]; then echo "  cluster-wide $line (labelled $(_selector))"; fi
     done <<<"$(_labelled_cluster_objects)"
@@ -398,6 +407,20 @@ _bound_volumes() {
     -o jsonpath="{range .items[?(@.spec.claimRef.namespace==\"$NAMESPACE\")]}{.metadata.name}{\" \"}{.spec.capacity.storage}{\" \"}{.spec.persistentVolumeReclaimPolicy}{\" \"}{.status.phase}{\"\\n\"}{end}" 2>/dev/null || true
 }
 
+# True when the launchpad-discovery binding grants this namespace's ServiceAccount.
+_discovery_here() {
+  local subjects
+  subjects="$(_k get clusterrolebinding "$DISCOVERY_ROLE" \
+    -o jsonpath='{range .subjects[*]}{.namespace}{"/"}{.name}{"\n"}{end}' 2>/dev/null || true)"
+  grep -qx "$NAMESPACE/$SERVICE_ACCOUNT" <<<"$subjects"
+}
+
+_delete_discovery() {
+  _discovery_here || return 0
+  _step "Delete cluster-wide read-only access (ClusterRoleBinding and ClusterRole $DISCOVERY_ROLE)"
+  _k delete clusterrolebinding,clusterrole "$DISCOVERY_ROLE" --ignore-not-found | sed 's/^/    /'
+}
+
 _labelled_cluster_objects() {
   _k get "$CLUSTER_KINDS" -l "$(_selector)" -o name 2>/dev/null || true
 }
@@ -412,6 +435,7 @@ _revoke_access() {
   # Clusters onboarded with policy v1 have no owner references; delete those objects by name.
   _k -n "$NAMESPACE" delete rolebinding,role "$SERVICE_ACCOUNT" --ignore-not-found | sed 's/^/    /'
   _k -n "$NAMESPACE" delete secret launchpad-deployer-token launchpad-registry --ignore-not-found | sed 's/^/    /'
+  _delete_discovery
   echo ""
   echo "Launchpad's access is revoked: its token no longer works. Your apps in $NAMESPACE keep running."
   echo "To remove them too, run this script again without --keep-apps."
@@ -613,6 +637,12 @@ _verify() {
     done <<<"$objects"
   fi
 
+  if _discovery_here && ! _listed "clusterrolebinding.rbac.authorization.k8s.io" "$DISCOVERY_ROLE"; then
+    _left "clusterrolebinding" "$DISCOVERY_ROLE" "cluster" false null present \
+      "cluster-wide read-only access granted to $NAMESPACE/$SERVICE_ACCOUNT" \
+      "kubectl delete clusterrolebinding,clusterrole $DISCOVERY_ROLE"
+  fi
+
   if [ -n "$INFRA_ID" ]; then
     if ! objects="$(_read get "$NAMESPACED_KINDS" -A -l "launchpad.dev/infra=$INFRA_ID" \
         -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.kind}{"/"}{.metadata.name}{"\n"}{end}')"; then
@@ -632,6 +662,14 @@ _verify() {
   fi
   _print_report
   _write_json
+}
+
+_listed() {
+  local i
+  for i in "${!L_NAME[@]}"; do
+    [ "${L_KIND[$i]}" = "$1" ] && [ "${L_NAME[$i]}" = "$2" ] && return 0
+  done
+  return 1
 }
 
 _already_listed() {

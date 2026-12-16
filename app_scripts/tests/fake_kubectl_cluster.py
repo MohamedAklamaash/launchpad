@@ -9,6 +9,7 @@ State is one JSON file ($FAKE_CLUSTER_STATE/cluster.json):
   pvs:       [{"name", "size", "policy", "phase", "claim_ns", "static"}]
   cluster:   ["kind/name", ...]                    cluster-scoped objects carrying the selector label
   stuck:     true -> deleting the namespace leaves it Terminating (a finalizer nobody removes)
+  discovery: ["ns/serviceaccount", ...] subjects of ClusterRoleBinding launchpad-discovery, or absent
 Every call's argv is appended to calls.log; mutating calls also to mutations.log.
 """
 import json
@@ -100,6 +101,10 @@ if verb == "get":
             out("".join(f'{v["name"]} {v["size"]} {v["policy"]} {v["phase"]}\n'
                         for v in state["pvs"] if v["claim_ns"] == jsonpath.split('namespace=="')[1].split('"')[0]))
         out("".join(f'persistentvolume/{v["name"]}\n' for v in state["pvs"]))
+    if what == "clusterrolebinding" and args[2] == "launchpad-discovery":
+        if "discovery" not in state:
+            not_found('clusterrolebindings.rbac.authorization.k8s.io "launchpad-discovery"')
+        out("".join(subject + "\n" for subject in state["discovery"]))
     if what == "persistentvolume":
         volume = next((v for v in state["pvs"] if v["name"] == args[2]), None)
         if not volume:
@@ -153,6 +158,10 @@ if verb == "delete":
                             and not (o["kind"] == "Secret" and o["name"].startswith("launchpad-"))]
         save()
         out(f'serviceaccount "{args[2]}" deleted\n')
+    if what == "clusterrolebinding,clusterrole":
+        state.pop("discovery", None)
+        save()
+        out(f'clusterrolebinding.rbac.authorization.k8s.io "{args[2]}" deleted\n')
     if what in ("rolebinding,role", "secret"):
         out("")
     if "/" in what:

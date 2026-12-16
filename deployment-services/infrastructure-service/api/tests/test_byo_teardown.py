@@ -223,3 +223,23 @@ def test_an_unreachable_cluster_or_offline_agent_is_not_a_proof(setup, monkeypat
     monkeypatch.setattr(cluster, "credential_accepted", offline)
     with pytest.raises(Retryable, match="not checked in"):
         port.verify_access_revoked(ctx)
+
+
+def test_cluster_wide_discovery_access_is_a_manual_free_step(setup):
+    from api.models.infrastructure import Infrastructure
+
+    port, ctx, _, _ = setup
+    identity = {**ctx.infra.provider_identity, "discovery_scope": "cluster"}
+    Infrastructure.objects.filter(id=ctx.infra.id).update(provider_identity=identity)
+    ctx.infra.refresh_from_db()
+    port.revoke_access(ctx)
+    report = port.verify_access_revoked(ctx)
+    [discovery] = [r for r in report.leftovers if r.kind == "byo:clusterrolebinding"]
+    assert (discovery.name, discovery.status, discovery.billable) == ("launchpad-discovery", "manual", False)
+    assert discovery.manual_commands[0] == "kubectl delete clusterrolebinding,clusterrole launchpad-discovery"
+
+
+def test_namespace_scoped_discovery_adds_no_cluster_step(setup):
+    port, ctx, _, _ = setup
+    port.revoke_access(ctx)
+    assert "byo:clusterrolebinding" not in {r.kind for r in port.verify_access_revoked(ctx).leftovers}
