@@ -1,0 +1,438 @@
+{
+ "captured": "2026-12-16",
+ "source": "fixture gateway (launchpad-frontend/scripts/ui-review), production build at 51bbc21, laptop",
+ "runs": {
+  "routes-team": [
+   {
+    "route": "/dashboard",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0005",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_infrastructures_0193a4c3_1a00_7c11_8e21_6b4d2f9a0005-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0002",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_infrastructures_0193a4c3_1a00_7c11_8e21_6b4d2f9a0002-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0004",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_infrastructures_0193a4c3_1a00_7c11_8e21_6b4d2f9a0004-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0001",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_infrastructures_0193a4c3_1a00_7c11_8e21_6b4d2f9a0001-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/applications/0193a4c4-3c00-7e33-a043-8d6f4b1c0004",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_applications_0193a4c4_3c00_7e33_a043_8d6f4b1c0004-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/applications/0193a4c4-3c00-7e33-a043-8d6f4b1c0005",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_applications_0193a4c4_3c00_7e33_a043_8d6f4b1c0005-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/applications/0193a4c4-3c00-7e33-a043-8d6f4b1c0001",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_applications_0193a4c4_3c00_7e33_a043_8d6f4b1c0001-1440-light.png",
+    "overflow": false,
+    "errors": [
+     "pageerror: TypeError: Cannot read properties of undefined (reading 'written')"
+    ],
+    "axe": [
+     {
+      "id": "document-title",
+      "impact": "serious",
+      "n": 1,
+      "sample": "#__next_error__"
+     },
+     {
+      "id": "html-has-lang",
+      "impact": "serious",
+      "n": 1,
+      "sample": "#__next_error__"
+     }
+    ]
+   },
+   {
+    "route": "/dashboard",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0005",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_infrastructures_0193a4c3_1a00_7c11_8e21_6b4d2f9a0005-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0002",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_infrastructures_0193a4c3_1a00_7c11_8e21_6b4d2f9a0002-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0004",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_infrastructures_0193a4c3_1a00_7c11_8e21_6b4d2f9a0004-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0001",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_infrastructures_0193a4c3_1a00_7c11_8e21_6b4d2f9a0001-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/applications/0193a4c4-3c00-7e33-a043-8d6f4b1c0004",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_applications_0193a4c4_3c00_7e33_a043_8d6f4b1c0004-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/applications/0193a4c4-3c00-7e33-a043-8d6f4b1c0005",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_applications_0193a4c4_3c00_7e33_a043_8d6f4b1c0005-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/applications/0193a4c4-3c00-7e33-a043-8d6f4b1c0001",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_applications_0193a4c4_3c00_7e33_a043_8d6f4b1c0001-375-light.png",
+    "overflow": false,
+    "errors": [
+     "pageerror: TypeError: Cannot read properties of undefined (reading 'written')"
+    ],
+    "axe": [
+     {
+      "id": "document-title",
+      "impact": "serious",
+      "n": 1,
+      "sample": "#__next_error__"
+     },
+     {
+      "id": "html-has-lang",
+      "impact": "serious",
+      "n": 1,
+      "sample": "#__next_error__"
+     }
+    ]
+   }
+  ],
+  "routes-personal": [
+   {
+    "route": "/dashboard",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/applications/new",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_applications_new-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures",
+    "width": 1440,
+    "theme": "light",
+    "shot": "dashboard_infrastructures-1440-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/applications/new",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_applications_new-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   },
+   {
+    "route": "/dashboard/infrastructures",
+    "width": 375,
+    "theme": "light",
+    "shot": "dashboard_infrastructures-375-light.png",
+    "overflow": false,
+    "errors": [],
+    "axe": []
+   }
+  ],
+  "flows": [
+   {
+    "name": "infra-wizard-1-provider",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-2-account-empty",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-2-account-invalid",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-3-compute",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-4-region-open",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-4-region",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "connect-waiting",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "app-wizard-1-general",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "app-wizard-2-repository",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "app-wizard-2-repository-invalid",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "app-wizard-3-resources",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "app-wizard-4-environment",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "database-new-dialog",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "database-delete-dialog",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "infra-settings-sheet",
+    "w": 1440,
+    "axe": []
+   },
+   {
+    "name": "app-page-buttons",
+    "w": 1440,
+    "errs": [
+     "Reload",
+     "Back"
+    ]
+   },
+   {
+    "name": "app-delete-dialog",
+    "w": 1440,
+    "errs": [
+     "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /^delete"
+    ]
+   },
+   {
+    "name": "console-errors",
+    "w": 1440,
+    "errs": []
+   },
+   {
+    "name": "infra-wizard-1-provider",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-2-account-empty",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-2-account-invalid",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-3-compute",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-4-region-open",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "infra-wizard-4-region",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "connect-waiting",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "app-wizard-1-general",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "app-wizard-2-repository",
+    "w": 375,
+    "axe": [
+     "button-name(1)"
+    ]
+   },
+   {
+    "name": "app-wizard-2-repository-invalid",
+    "w": 375,
+    "axe": [
+     "button-name(1)"
+    ]
+   },
+   {
+    "name": "app-wizard-3-resources",
+    "w": 375,
+    "axe": [
+     "button-name(2)"
+    ]
+   },
+   {
+    "name": "app-wizard-4-environment",
+    "w": 375,
+    "axe": [
+     "button-name(3)"
+    ]
+   },
+   {
+    "name": "database-new-dialog",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "database-delete-dialog",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "infra-settings-sheet",
+    "w": 375,
+    "axe": []
+   },
+   {
+    "name": "app-page-buttons",
+    "w": 375,
+    "errs": [
+     "Reload",
+     "Back"
+    ]
+   },
+   {
+    "name": "app-delete-dialog",
+    "w": 375,
+    "errs": [
+     "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /^delete"
+    ]
+   },
+   {
+    "name": "console-errors",
+    "w": 375,
+    "errs": []
+   }
+  ]
+ }
+}
