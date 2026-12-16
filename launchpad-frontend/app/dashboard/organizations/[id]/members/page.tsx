@@ -150,12 +150,12 @@ function Members() {
               />
             ))}
             {members!.length === 0 && (
-              <p className="px-5 py-10 text-center text-sm text-muted-foreground">No members.</p>
+              <p className="px-5 py-10 text-center text-sm text-muted-foreground">No members yet. Invite people by email below; each one gets the role you pick, enforced by the API.</p>
             )}
           </div>
         )}
         {canManage && members?.length === 1 && (
-          <p className="text-xs text-muted-foreground px-1">It is just you so far. Invite teammates below and pick what each one can do.</p>
+          <p className="text-xs text-muted-foreground px-1">It is just you so far. Invite teammates below; a developer can deploy and read logs, a viewer can only watch, an admin can also connect accounts and manage members.</p>
         )}
         {role === 'viewer' && (
           <p className="text-xs text-muted-foreground px-1">Emails are visible to owners, admins and developers only.</p>

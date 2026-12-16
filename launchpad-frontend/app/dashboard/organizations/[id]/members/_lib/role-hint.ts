@@ -1,7 +1,7 @@
 import type { AssignableRole } from '@/types/organization';
 
 export const ROLE_HINT: Record<AssignableRole, string> = {
-  admin: 'Manage members and infrastructure',
-  developer: 'Deploy, roll back, edit env vars, read logs',
-  viewer: 'Read-only: status and deploy results',
+  admin: 'Everything a developer can, plus connect cloud accounts, databases, domains, costs and members',
+  developer: 'Deploy, roll back, edit environment variables, read build and app logs',
+  viewer: 'Read-only: sees infrastructures, apps, status and deploy results',
 };
