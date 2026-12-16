@@ -106,6 +106,8 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
         "LAUNCHPAD_ONBOARDING_TOKEN": onboarding_token, "LAUNCHPAD_CLUSTER_ID": "kind-agent",
         "LAUNCHPAD_NAMESPACE": NAMESPACE, "LAUNCHPAD_CALLBACK_URL": f"{local}/infrastructures/onboarding/callback/",
         "LAUNCHPAD_AGENT_URL": for_pods, "LAUNCHPAD_AGENT_IMAGE": AGENT_IMAGE,
+        # --discovery: the agent may also forward the ClusterRole's cluster-wide reads (nodes, namespaces).
+        "LAUNCHPAD_DISCOVERY": "1",
     }
     for key in ("LAUNCHPAD_REGISTRY", "LAUNCHPAD_REGISTRY_USERNAME", "LAUNCHPAD_REGISTRY_PASSWORD"):
         if os.environ.get(f"LAUNCHPAD_BYO_AGENT_{key[10:]}"):
@@ -139,6 +141,23 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
             transport.request("GET", "/api/v1/namespaces/kube-system/secrets")
         with pytest.raises(ProvisioningUnavailable, match="refused a command"):
             transport.request("DELETE", f"/api/v1/namespaces/{NAMESPACE}")
+
+    # Discovery (lp-disc-providers' port) over the agent: the namespace inventory and, since the
+    # script granted the discovery ClusterRole, the cluster-wide section too; nothing else widened.
+    from api.cloud_providers import discovery as d
+    from api.cloud_providers.registry import adapter_for
+
+    assert infra.provider_identity.get("discovery_scope") == "cluster"
+    inventory = adapter_for("byo").discovery_port().discover(infra, {}, d.DiscoveryScope(regions=(), timeout_seconds=180))
+    cluster_section = inventory.section(d.KUBERNETES)
+    assert cluster_section is not None and not cluster_section.denied, cluster_section
+    assert all(a.status == d.ACCESS_OK for a in cluster_section.access), [(a.actions, a.status, a.message) for a in cluster_section.access]
+    cluster_row = next(item for item in cluster_section.items if item.kind == "k8s:cluster")
+    assert cluster_row.counts.get("nodes", 0) >= 1, cluster_row.counts
+    assert any(item.kind == "k8s:namespace" and item.name == NAMESPACE for item in cluster_section.items)
+    workloads = inventory.section(d.CONTAINERS)
+    assert workloads is not None and not workloads.denied, workloads
+    assert any(item.name == "launchpad-agent" for item in workloads.items), [i.name for i in workloads.items]
 
     with open(READY_OUT, "w") as out:
         json.dump({"relay_url": f"http://127.0.0.1:{port}", "infra_id": str(infra.id),

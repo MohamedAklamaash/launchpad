@@ -17,6 +17,7 @@ from api.views.application import (
     application_rotate_webhook_secret,
 )
 from api.views.applications_internal import applications_for_mirror
+from api.views.build_context import build_context_download
 from api.views.build_logs import (
     build_logs,
     build_logs_stream,
@@ -52,6 +53,7 @@ urlpatterns = [
     path('applications/<uuid:pk>/resume-auto-deploy/', ApplicationResumeAutoDeployView.as_view(), name='application-resume-auto-deploy'),
     path('applications/<uuid:app_id>/webhook-secret/', application_rotate_webhook_secret, name='application-webhook-secret'),
     path('webhooks/github/<uuid:app_id>/', application_github_webhook, name='application-github-webhook'),
+    path('builds/context/<str:token>/', build_context_download, name='build-context-download'),
     path('infrastructures/<uuid:infra_id>/validation/', infrastructure_validation, name='infrastructure-validation'),
     path('infrastructures/<uuid:infra_id>/export-inventory/', export_inventory, name='infrastructure-export-inventory'),
     path('internal/custom-domains/attach/', custom_domain_attach, name='custom-domain-attach'),

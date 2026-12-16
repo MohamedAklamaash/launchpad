@@ -11,7 +11,7 @@ from shared.utils.org_id import personal_org_id
 
 logger = logging.getLogger(__name__)
 
-EXCLUDED_PREFIXES = ["/admin", "/static/", "/favicon.ico", "/health", "/api/v1/healthz", "/api/v1/liveness", "/api/v1/readiness", "/api/v1/docs", "/api/v1/schema", "/api/v1/webhooks/"]
+EXCLUDED_PREFIXES = ["/admin", "/static/", "/favicon.ico", "/health", "/api/v1/healthz", "/api/v1/liveness", "/api/v1/readiness", "/api/v1/docs", "/api/v1/schema", "/api/v1/webhooks/", "/api/v1/builds/context/"]
 
 EXEMPT_EXACT_PATHS = [
     "/api/v1/metrics/",

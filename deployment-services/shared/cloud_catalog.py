@@ -170,7 +170,7 @@ PROVIDERS = {
         compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES),),
         databases=(),
         onboarding_script="create_k8s_service_account.sh", onboarding_shell="bash",
-        default_compute="byo_k8s", tag_style="k8s",
+        default_compute="byo_k8s", tag_style="k8s", build_service="in_cluster_buildkit",
     ),
 }
 

@@ -128,12 +128,16 @@ def test_deploy_rollout_rollback_logs_sleep_wake_delete_through_the_agent(agent_
     runtime.wake(app)
     _get(f"/{slug}/", "version=v1")
 
-    # The agent's allowlist refuses these before the API server sees them (other namespaces,
-    # cluster scope, Secrets); the direct-mode half proves the Role itself refuses them too.
+    # The lane onboarded this cluster with --discovery, so the agent forwards the discovery
+    # ClusterRole's cluster-wide reads (namespaces, nodes) and nothing more: other namespaces' pods,
+    # Secrets and any cluster-wide write are refused before the API server sees them. The
+    # direct-mode half proves the Role itself refuses them too.
     with target.connect(target.prepare()) as apis:
-        for forbidden in (lambda: apis.core.list_namespace(),
-                          lambda: apis.core.list_namespaced_pod("kube-system"),
+        names = [ns.metadata.name for ns in apis.core.list_namespace().items]
+        assert namespace in names and "kube-system" in names
+        for forbidden in (lambda: apis.core.list_namespaced_pod("kube-system"),
                           lambda: apis.core.read_namespaced_secret("launchpad-agent-token", namespace),
+                          lambda: apis.core.delete_namespace("kube-public"),
                           lambda: apis.apps.delete_namespaced_deployment("coredns", "kube-system")):
             with pytest.raises(AgentRelayError, match="refused a command"):
                 forbidden()

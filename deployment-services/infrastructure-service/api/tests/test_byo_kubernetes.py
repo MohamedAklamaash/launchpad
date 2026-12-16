@@ -236,7 +236,7 @@ def test_callback_seals_the_token_and_never_echoes_it(_env):
         "server": "https://k8s.acme.example:6443", "namespace": "launchpad", "service_account": "launchpad-deployer",
         "ingress_class": "nginx", "cluster_uid": CLUSTER_UID, "registry": "ghcr.io/acme/launchpad", "ca_data": CA,
         "discovery_scope": "namespace",
-        "connect_mode": "direct",
+        "connect_mode": "direct", "registry_insecure": False,
     }
     served = json.dumps(InfrastructureSerializer.serialize_instance(Infrastructure.objects.get(id=infra.id)),
                         default=str)

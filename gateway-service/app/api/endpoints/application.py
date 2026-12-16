@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request
 
 from app.core.config import settings
 from app.schemas.application import (
@@ -185,4 +185,18 @@ webhook_router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 async def application_github_webhook(app_id: uuid.UUID, request: Request):
     return await proxy_request(
         f"{settings.APPLICATION_SERVICE_URL}/api/v1/webhooks/github/{app_id}/", request,
+    )
+
+
+build_router = APIRouter(prefix="/builds", tags=["Builds"])
+
+
+@build_router.get("/context/{token}/", include_in_schema=False)
+@build_router.get("/context/{token}", summary="One-shot download of a build's source context (in-cluster builder)")
+async def build_context_download(
+    token: str = Path(pattern=r"^[A-Za-z0-9_-]{32,128}$", description="Single-use build-context token"),
+    request: Request = None,
+):
+    return await proxy_stream_request(
+        f"{settings.APPLICATION_SERVICE_URL}/api/v1/builds/context/{token}/", request
     )

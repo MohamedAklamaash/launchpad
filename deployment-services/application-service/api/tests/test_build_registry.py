@@ -46,13 +46,20 @@ def test_aws_without_build_outputs_asks_for_a_policy_refresh():
 def test_the_legacy_platform_builder_runs_only_behind_its_flag(settings):
     settings.LEGACY_PLATFORM_BUILDER_ENABLED = True
     assert registry.select_backend(_infra(), _env()).id == "platform_kaniko"
-    assert registry.select_backend(_infra("byo"), _env()).id == "platform_kaniko"
+    assert registry.select_backend(_infra("gcp"), _env()).id == "platform_kaniko"
     assert registry.select_backend(_infra(), _env("infra-x-build")).id == "codebuild"
+
+
+def test_a_cluster_the_customer_brings_builds_inside_itself_without_provisioned_outputs(settings):
+    """BYO needs no build project or bucket: a BuildKit Job runs in the app namespace, legacy flag or not."""
+    assert registry.select_backend(_infra("byo"), _env()).id == "in_cluster_buildkit"
+    settings.LEGACY_PLATFORM_BUILDER_ENABLED = True
+    assert registry.select_backend(_infra("byo"), _env()).id == "in_cluster_buildkit"
 
 
 def test_a_provider_without_a_build_service_is_refused():
     with pytest.raises(BuildError, match="not available yet"):
-        registry.select_backend(_infra("byo"), _env("something"))
+        registry.select_backend(_infra("nope"), _env("something"))
 
 
 @pytest.mark.parametrize("provider,service", [("gcp", "cloud_build"), ("azure", "acr_tasks")])

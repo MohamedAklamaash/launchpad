@@ -159,6 +159,8 @@ DJANGO = {
             "authz", app("test_rollback_family_matrix")),
         "api/v1/applications/<uuid:pk>/resume-auto-deploy/": r("authz", app("test_rollback_family_matrix")),
         "api/v1/applications/<uuid:app_id>/webhook-secret/": r("authz", app("test_rotate_webhook_secret_matrix")),
+        "api/v1/builds/context/<str:token>/": r(
+            "token", f"{APP_TESTS}/test_k8s_buildkit.py::test_context_download_is_single_use_and_token_bound"),
         "api/v1/webhooks/github/<uuid:app_id>/": r(
             "hmac", f"{APP_TESTS}/test_github_webhook.py::test_forged_signature_is_rejected",
             app("test_webhook_needs_a_valid_signature_not_an_org_role")),

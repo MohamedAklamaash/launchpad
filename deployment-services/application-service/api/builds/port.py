@@ -58,6 +58,9 @@ class BuildBackend:
     id: str = ""
     # build_task_id values this backend wrote start with it; the registry routes log reads by it.
     task_prefix: str = ""
+    # Whether the backend needs the environment's provisioned build outputs (a build project and a
+    # source bucket); a builder that runs inside the customer's own cluster needs none.
+    needs_build_outputs: bool = True
 
     def start(self, application, infrastructure, environment, build) -> BuildHandle:
         raise NotImplementedError

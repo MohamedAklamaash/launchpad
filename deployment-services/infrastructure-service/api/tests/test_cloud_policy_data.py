@@ -198,7 +198,7 @@ def test_byo_v3_discovery_cluster_role_is_read_only_optional_and_outside_the_pro
     assert not resources & {"secrets", "configmaps", "pods", "pods/exec", "pods/log", "pods/portforward",
                             "roles", "rolebindings", "clusterroles", "clusterrolebindings", "serviceaccounts"}
     assert {"nodes", "namespaces", "deployments", "ingresses", "persistentvolumes"} <= resources
-    assert byo.required_version_for("byo_k8s") == byo.current_version() == 3
+    assert byo.required_version_for("byo_k8s") == byo.current_version() == 4
     assert byo.names()["cluster_role"] == "launchpad-discovery"
     probed = {(group, resource) for group, resource, _verb, _sub, _name in cluster.required_checks(byo)}
     assert ("", "nodes") not in probed and ("", "namespaces") not in probed
