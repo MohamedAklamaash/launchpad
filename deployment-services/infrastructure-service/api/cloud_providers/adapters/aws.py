@@ -31,7 +31,7 @@ class AwsAdapter(CloudProviderAdapter):
         return self.normalize_code(infra.code)
 
     def terraform_identity(self, infra) -> dict:
-        from shared.aws.cost_tags import TAG_INFRA_KEY
+        from shared.tag_contract import tags_for
 
         account = self.terraform_scope(infra)
         metadata = infra.metadata if isinstance(infra.metadata, dict) else {}
@@ -42,7 +42,7 @@ class AwsAdapter(CloudProviderAdapter):
             "region": region,
             "state_bucket": f"launchpad-tf-state-{account}-{region}",
             "state_table": f"launchpad-tf-locks-{account}-{region}",
-            "aws_tags": {"ManagedBy": "launchpad", "InfraID": str(infra.id), TAG_INFRA_KEY: str(infra.id)},
+            "aws_tags": {"ManagedBy": "launchpad", "InfraID": str(infra.id), **tags_for(self.provider_id, infra.id)},
         }
 
     def provisioning_credentials(self, infra) -> dict:

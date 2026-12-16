@@ -18,9 +18,10 @@ provider "aws" {
   region = "us-east-1"
   default_tags {
     tags = {
-      "ManagedBy"       = "launchpad"
-      "InfraID"         = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
-      "launchpad:infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+      "ManagedBy"         = "launchpad"
+      "InfraID"           = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+      "launchpad:infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+      "launchpad:managed" = "true"
     }
   }
 }

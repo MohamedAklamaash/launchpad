@@ -37,4 +37,5 @@ resource "google_container_cluster" "this" {
 resource "google_compute_global_address" "ingress" {
   project = var.scope
   name    = "${var.name}-ingress"
+  labels  = var.labels
 }

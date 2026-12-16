@@ -46,6 +46,7 @@ from django.utils import timezone
 from shared.aws.app_security_group import (
     app_security_group_name,
 )
+from shared.aws.cost_tags import TAG_MANAGED_KEY
 from shared.enums.orchestrator import ComputeType
 from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE, is_dev_mode
 
@@ -151,6 +152,8 @@ class TerraformWorker(
                             CreateBucketConfiguration={"LocationConstraint": region}
                         )
                     s3.put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
+                    # Shared by every infrastructure in this account+region: managed, not one infra's.
+                    s3.put_bucket_tagging(Bucket=bucket, Tagging={"TagSet": [{"Key": TAG_MANAGED_KEY, "Value": "true"}]})
                     s3.put_public_access_block(
                         Bucket=bucket,
                         PublicAccessBlockConfiguration={
@@ -182,7 +185,8 @@ class TerraformWorker(
                     TableName=table,
                     KeySchema=[{"AttributeName": "LockID", "KeyType": "HASH"}],
                     AttributeDefinitions=[{"AttributeName": "LockID", "AttributeType": "S"}],
-                    BillingMode="PAY_PER_REQUEST"
+                    BillingMode="PAY_PER_REQUEST",
+                    Tags=[{"Key": TAG_MANAGED_KEY, "Value": "true"}],
                 )
                 logger.info(f"Successfully created DynamoDB table: {table}")
             except Exception as e:
