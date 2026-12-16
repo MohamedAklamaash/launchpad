@@ -1029,7 +1029,7 @@ def test_mock_verify_reports_clean_with_no_aws_calls(make_nuke_run):
 def test_apps_step_fails_when_application_service_refuses():
     """Real AWS: a 403 from application-service parsed as a dict without "errors" and
     the apps step reported success with nothing deleted."""
-    from api.services import nuke_worker
+    from api.cloud_providers.aws.teardown import nuke as nuke_worker
 
     response = MagicMock(status_code=403, text='{"detail":"Authentication credentials were not provided."}')
     response.json.return_value = {"detail": "Authentication credentials were not provided."}
@@ -1318,7 +1318,7 @@ def _domain(infra, hostname, status):
 
 def test_custom_domains_step_repeats_teardown_until_every_domain_is_disabled(make_nuke_run, monkeypatch):
     from api.models.custom_domain import CustomDomain
-    from api.services import nuke_worker
+    from api.cloud_providers.aws.teardown import nuke as nuke_worker
     from api.services.custom_domain_service import CustomDomainService
     from api.services.nuke_worker import _NukeContext, _teardown_custom_domains
 
@@ -1341,7 +1341,7 @@ def test_custom_domains_step_repeats_teardown_until_every_domain_is_disabled(mak
 
 
 def test_custom_domains_step_fails_before_the_role_is_touched(make_nuke_run, monkeypatch):
-    from api.services import nuke_worker
+    from api.cloud_providers.aws.teardown import nuke as nuke_worker
     from api.services.custom_domain_service import CustomDomainService
     from api.services.nuke_worker import _NukeContext, _teardown_custom_domains
 
