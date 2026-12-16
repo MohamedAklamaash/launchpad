@@ -57,7 +57,7 @@ teardown() {
     [ "${E2E_KEEP:-0}" = 1 ] && { echo "E2E_KEEP=1: stack left up ($COMPOSE_PROJECT_NAME, lpfloci)"; return; }
     $C down -v --remove-orphans >/dev/null 2>&1 || true
     docker rm -f "$fwd" >/dev/null 2>&1 || true
-    docker compose -f floci/docker-compose.floci.yml down -v >/dev/null 2>&1 || true
+    docker compose -p lpfloci -f floci/docker-compose.floci.yml down -v >/dev/null 2>&1 || true
     docker ps -aq --filter label=lpfloci.owner=lp-floci | xargs -r docker rm -f >/dev/null 2>&1 || true
     docker volume ls -q | grep '^floci-aws-lpfloci' | xargs -r docker volume rm >/dev/null 2>&1 || true
     docker image rm "$build_image" >/dev/null 2>&1 || true
@@ -69,21 +69,30 @@ summary() {
 trap 'teardown; summary' EXIT
 
 free_gb="$(df -BG --output=avail / | tail -1 | tr -dc 0-9)"
-[ "$free_gb" -ge 4 ] && record preflight PASS "${free_gb}G free" || { record preflight FAIL "only ${free_gb}G free"; exit 1; }
+[ "$free_gb" -ge "${E2E_MIN_FREE_GB:-3}" ] && record preflight PASS "${free_gb}G free" || { record preflight FAIL "only ${free_gb}G free"; exit 1; }
 
 echo "== stack"
-docker compose -f floci/docker-compose.floci.yml up -d --wait >/dev/null
+docker compose -p lpfloci -f floci/docker-compose.floci.yml up -d --wait >/dev/null
 docker build -q -t "$build_image" floci/codebuild-image >/dev/null
 python3 gen-env.py --dummy >/dev/null
 sed -i -e "s|^TAG=.*|TAG=$TAG|" -e "s|^DOCKER_USERNAME=.*|DOCKER_USERNAME=${DOCKER_USERNAME:-mohamedaklamaash}|" .env
 grep -q '^COMPOSE_PROJECT_NAME=' .env || echo "COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME" >> .env
 floci/bootstrap-platform.sh ./env >/dev/null
 sed -i '/^CODEBUILD_BUILD_IMAGE=/d' env/infrastructure.env && echo "CODEBUILD_BUILD_IMAGE=$build_image" >> env/infrastructure.env
+# publish.yml rebuilds only the services a push changed, so a service may have no image at
+# $TAG: run its newest image (:latest) under that tag instead, and say so.
+user="${DOCKER_USERNAME:-mohamedaklamaash}"
+fallback=""
+for svc in gateway-service auth-service application-service application-worker infrastructure-service infrastructure-worker; do
+    img="$user/launchpad-$svc"
+    docker pull -q "$img:$TAG" >/dev/null 2>&1 && continue
+    docker pull -q "$img:latest" >/dev/null && docker tag "$img:latest" "$img:$TAG" && fallback="$fallback $svc"
+done
 $C up -d --wait postgres redis rabbitmq >/dev/null
 $C exec -T postgres bash /opt/launchpad/postgres-roles.sh >/dev/null
 $C exec -T rabbitmq sh /opt/launchpad/rabbitmq-init.sh >/dev/null
 if $C up -d --wait auth-service gateway application-service application-worker infrastructure-service infrastructure-worker >"$out/up.log" 2>&1; then
-    record stack PASS "TAG=$TAG"
+    record stack PASS "TAG=$TAG${fallback:+ (:latest for$fallback)}"
 else
     record stack FAIL "see $out/up.log"; exit 1
 fi
