@@ -2,9 +2,19 @@
 // Generated from the policy data by cloud_policy_generate.py --write; CI fails if it drifts.
 // BEGIN GENERATED: cloud-policy-summary — source: deployment-services/infrastructure-service/api/cloud_providers/{azure,byo,gcp}/policy.json
 export const AZURE_POLICY = {
-  "version": 3,
+  "version": 4,
   "scope": "one resource group",
   "actions": [
+    {
+      "action": "Microsoft.App/containerApps/read",
+      "why": "Discovery: list the container apps already in the resource group and read their FQDN, revision and status. Read only; no secrets.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.App/managedEnvironments/read",
+      "why": "Discovery: list the Container Apps environments already in the resource group. Read only.",
+      "computeTypes": []
+    },
     {
       "action": "Microsoft.Authorization/roleAssignments/delete",
       "why": "Remove those same AcrPull and Network Contributor assignments on destroy (the same condition applies).",
@@ -28,6 +38,16 @@ export const AZURE_POLICY = {
     {
       "action": "Microsoft.ContainerRegistry/registries/*",
       "why": "Private image registry for your apps.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.ContainerService/managedClusters/agentPools/read",
+      "why": "Discovery: node pool sizes of those AKS clusters. Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.ContainerService/managedClusters/read",
+      "why": "Discovery: list the AKS clusters already in the resource group and read their version, node count and status. Read only; no cluster credentials.",
       "computeTypes": []
     },
     {
@@ -71,6 +91,16 @@ export const AZURE_POLICY = {
       "computeTypes": []
     },
     {
+      "action": "Microsoft.Network/applicationGateways/read",
+      "why": "Discovery: list the application gateways already in the resource group. Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Network/loadBalancers/read",
+      "why": "Discovery: list the load balancers already in the resource group. Read only.",
+      "computeTypes": []
+    },
+    {
       "action": "Microsoft.Network/networkSecurityGroups/*",
       "why": "Network security groups for those subnets.",
       "computeTypes": []
@@ -108,6 +138,11 @@ export const AZURE_POLICY = {
     {
       "action": "Microsoft.Resources/subscriptions/resourceGroups/read",
       "why": "Read the resource group itself.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/resources/read",
+      "why": "Discovery: one call that lists every resource in the resource group with its type, so the inventory marks what Launchpad created and what was already there. Read only.",
       "computeTypes": []
     },
     {
@@ -156,6 +191,77 @@ export const AZURE_POLICY = {
       "computeTypes": [
         "azure_vm"
       ]
+    }
+  ],
+  "discovery": [
+    {
+      "service": "aks",
+      "label": "AKS clusters",
+      "api": "management.azure.com",
+      "calls": [
+        "Microsoft.ContainerService/managedClusters (list by resource group)",
+        "Microsoft.ContainerService/managedClusters/agentPools (list)"
+      ],
+      "grant": "Microsoft.ContainerService/managedClusters/read",
+      "discards": [
+        "properties.linuxProfile",
+        "properties.servicePrincipalProfile",
+        "properties.windowsProfile"
+      ]
+    },
+    {
+      "service": "container_apps",
+      "label": "Container Apps",
+      "api": "management.azure.com",
+      "calls": [
+        "Microsoft.App/managedEnvironments (list by resource group)",
+        "Microsoft.App/containerApps (list by resource group)"
+      ],
+      "grant": "Microsoft.App/containerApps/read",
+      "discards": [
+        "properties.template.containers.env",
+        "properties.configuration.secrets",
+        "properties.configuration.registries"
+      ]
+    },
+    {
+      "service": "databases",
+      "label": "Azure Database and Cache servers",
+      "api": "management.azure.com",
+      "calls": [
+        "Microsoft.DBforPostgreSQL/flexibleServers (list by resource group)",
+        "Microsoft.DBforMySQL/flexibleServers (list by resource group)",
+        "Microsoft.Cache/redis (list by resource group)"
+      ],
+      "grant": "Microsoft.DBforPostgreSQL/flexibleServers/*",
+      "discards": [
+        "properties.administratorLogin",
+        "properties.accessKeys"
+      ]
+    },
+    {
+      "service": "load_balancers",
+      "label": "Load balancers and application gateways",
+      "api": "management.azure.com",
+      "calls": [
+        "Microsoft.Network/loadBalancers (list by resource group)",
+        "Microsoft.Network/applicationGateways (list by resource group)"
+      ],
+      "grant": "Microsoft.Network/loadBalancers/read",
+      "discards": [
+        "properties.sslCertificates",
+        "properties.authenticationCertificates"
+      ]
+    },
+    {
+      "service": "resources",
+      "label": "Everything in the resource group (type and tags)",
+      "api": "management.azure.com",
+      "calls": [
+        "resourceGroups/{name}/resources (list)"
+      ],
+      "grant": "Microsoft.Resources/subscriptions/resourceGroups/resources/read",
+      "discards": []
     }
   ],
   "cannot": [

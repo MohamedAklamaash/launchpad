@@ -51,7 +51,7 @@ def discovery_rows(discovery: dict | None) -> list[dict]:
             "label": read["label"],
             "api": read["api"],
             "calls": list(read["calls"]),
-            "grant": read["role"] if "role" in read else read["action"],
+            "grant": read.get("role") or read.get("action") or read["grant"],
             "discards": list(read.get("discards", [])),
         }
         for read in discovery["reads"]

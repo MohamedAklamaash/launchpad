@@ -293,7 +293,8 @@ test_azure_container_apps_role() {
   setup
   run_azure LAUNCHPAD_COMPUTE_TYPE=container_apps
   assert_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.App/containerApps/*" "azure container_apps: Container Apps actions"
-  assert_not_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.ContainerService" "azure container_apps: no AKS actions"
+  assert_not_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.ContainerService/managedClusters/*" "azure container_apps: no AKS write actions"
+  assert_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.ContainerService/managedClusters/read" "azure container_apps: AKS read action for discovery"
   teardown
 }
 

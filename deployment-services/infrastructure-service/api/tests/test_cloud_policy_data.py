@@ -131,6 +131,30 @@ def test_azure_role_can_assign_only_acrpull_and_network_contributor_and_reads_no
     assert "8e3af657-a8ff-443c-a75c-2fe8c4bcb635" not in condition, "Owner is never assignable"
 
 
+def test_azure_v4_discovery_reads_are_plain_read_actions_in_every_compute_type():
+    """The inventory lists AKS clusters, Container Apps, databases and load balancers in the resource
+    group whatever the infrastructure's own compute type is, through /read actions only: no credential
+    listing, no secret listing, nothing at subscription scope."""
+    discovery = azure.discovery()
+    assert discovery["scope"] == "resource_group"
+    reads = {
+        "Microsoft.ContainerService/managedClusters/read", "Microsoft.ContainerService/managedClusters/agentPools/read",
+        "Microsoft.App/managedEnvironments/read", "Microsoft.App/containerApps/read",
+        "Microsoft.Network/loadBalancers/read", "Microsoft.Network/applicationGateways/read",
+        "Microsoft.Resources/subscriptions/resourceGroups/resources/read",
+    }
+    for compute_type in azure.COMPUTE_TYPES:
+        actions = set(azure.actions(compute_type))
+        assert reads <= actions
+        assert not [a for a in actions if a.lower().endswith(
+            ("listclusterusercredential/action", "listclusteradmincredential/action", "listsecrets/action"))]
+        for action in azure.discovery_actions():
+            assert action in actions, action
+    assert {read["service"] for read in discovery["reads"]} == {"aks", "container_apps", "databases", "load_balancers", "resources"}
+    assert azure.required_version_for("container_apps") == azure.current_version() == 4
+    assert "Microsoft.Resources/subscriptions/resources/read" not in azure.actions("aks"), "no subscription-wide listing"
+
+
 def test_azure_compute_actions_stay_with_their_compute_type():
     assert "Microsoft.ContainerService/managedClusters/*" in azure.actions("aks")
     assert "Microsoft.ContainerService/managedClusters/*" not in azure.actions("container_apps")
