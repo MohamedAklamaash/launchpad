@@ -22,6 +22,21 @@ class ApiError(Exception):
         self.status = status
 
 
+class _KeepMethod(urllib.request.HTTPRedirectHandler):
+    """Follow the gateway's 307/308 trailing-slash redirects with the same method and body."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if code not in (307, 308):
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new = urllib.request.Request(newurl, data=req.data, method=req.get_method())
+        for key, value in req.header_items():
+            new.add_header(key, value)
+        return new
+
+
+_opener = urllib.request.build_opener(_KeepMethod)
+
+
 def call(method, path, body=None, auth=True):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(f"{API}{path}", data=data, method=method)
@@ -31,7 +46,7 @@ def call(method, path, body=None, auth=True):
     if auth:
         req.add_header("Authorization", f"Bearer {TOKEN}")
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with _opener.open(req, timeout=60) as resp:
             raw = resp.read().decode()
             return json.loads(raw) if raw.strip() else None
     except urllib.error.HTTPError as e:
