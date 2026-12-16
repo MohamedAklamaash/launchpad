@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, NukePlan, NukeStatus, ProvisioningLogs } from '@/types/infrastructure';
+import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, CostHints, NukePlan, NukeReportToken, NukeStatus, ProvisioningLogs, RunningCosts, TtlState } from '@/types/infrastructure';
 
 export interface AwsRegion {
   value: string;
@@ -112,6 +112,27 @@ export const infrastructureApi = {
 
   getNukeStatus: async (id: string): Promise<NukeStatus> => {
     const { data } = await apiClient.get(`/api/infrastructures/${id}/nuke`);
+    return data;
+  },
+
+  getCostHints: async (id: string): Promise<CostHints> => {
+    const { data } = await apiClient.get(`/api/infrastructures/${id}/cost-hints`);
+    return data;
+  },
+
+  getRunningCosts: async (): Promise<RunningCosts> => {
+    const { data } = await apiClient.get('/api/infrastructures/running-costs');
+    return data;
+  },
+
+  /** Deletes everything `hours` from now (1 to 720); null turns the timer off. */
+  setTtl: async (id: string, hours: number | null): Promise<TtlState> => {
+    const { data } = await apiClient.post(`/api/infrastructures/${id}/ttl`, { hours });
+    return data;
+  },
+
+  getNukeReportToken: async (id: string, origin: string): Promise<NukeReportToken> => {
+    const { data } = await apiClient.post(`/api/infrastructures/${id}/nuke/report-token`, { origin });
     return data;
   },
 

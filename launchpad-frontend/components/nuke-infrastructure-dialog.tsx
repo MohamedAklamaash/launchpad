@@ -10,6 +10,7 @@ import { CommandBlock } from '@/components/ui/command-block';
 import { ProgressSteps } from '@/components/ui/progress-steps';
 import type { TimelineStep } from '@/components/ui/status-timeline';
 import { Badge } from '@/components/ui/badge';
+import { downloadableCommand, NukeCustomerRun } from '@/components/nuke-customer-run';
 import { Check, CircleAlert, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import type { NukePhase, NukePlan, NukeResource, NukeResourceOwner, NukeResourceStatus, NukeStatus } from '@/types/infrastructure';
@@ -127,7 +128,7 @@ function ManualItems({ resources }: { resources: NukeResource[] }) {
           </p>
           {r.reason && <p className="text-xs text-muted-foreground">{r.reason}</p>}
           {r.manual_commands.map((cmd, j) => (
-            <CommandBlock key={j} title={`${r.kind} ${r.id}`} label={`Command to remove ${r.kind} ${r.id}`} code={cmd} />
+            <CommandBlock key={j} title={`${r.kind} ${r.id}`} label={`Command to remove ${r.kind} ${r.id}`} code={downloadableCommand(cmd)} />
           ))}
           {r.link && (
             <a href={r.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-brand underline underline-offset-2">
@@ -149,6 +150,7 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
   const [starting, setStarting] = useState(false);
   const [status, setStatus] = useState<NukeStatus | null>(null);
   const [checkingExisting, setCheckingExisting] = useState(false);
+  const [reportIssued, setReportIssued] = useState(false);
   const resultRef = useRef<HTMLHeadingElement>(null);
 
   const poll = useCallback(async () => {
@@ -167,6 +169,7 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
       setPlanError(null);
       setStatus(null);
       setCheckingExisting(false);
+      setReportIssued(false);
       return;
     }
     let cancelled = false;
@@ -197,11 +200,12 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
   }, [needsPlan, infraId, retainSnapshots]);
 
   const running = status?.status === 'PENDING' || status?.status === 'RUNNING';
+  const awaitingReport = reportIssued && !status?.report?.certificate?.customer_verify?.ok;
   useEffect(() => {
-    if (!open || !running) return;
+    if (!open || !(running || awaitingReport)) return;
     const interval = setInterval(poll, POLL_MS);
     return () => clearInterval(interval);
-  }, [open, running, poll]);
+  }, [open, running, awaitingReport, poll]);
 
   const outcome = status?.status === 'COMPLETED' || status?.status === 'FAILED' ? status.status : null;
   useEffect(() => {
@@ -395,6 +399,9 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
               </Notice>
             )}
             {certificateManual.length > 0 && <ManualItems resources={certificateManual} />}
+            {status.status === 'COMPLETED' && certificate && (!certificate.access_removed || certificateManual.length > 0 || certificate.customer_verify) && (
+              <NukeCustomerRun infraId={infraId} customerVerify={certificate.customer_verify} onIssued={() => setReportIssued(true)} />
+            )}
 
             {failed && (
               <div className="space-y-3">

@@ -1,3 +1,4 @@
+import { withScriptDownloads } from "@/lib/script-downloads";
 import { adapterFor, type OnboardingVariant, type ScriptEnvSource } from "@/lib/providers";
 
 export type { OnboardingVariant };
@@ -154,4 +155,9 @@ export function resolveScriptCommand(file: string, envExports: string[]): { invo
   const local = isLocalEnvironment();
   const base = local ? DEFAULT_LOCAL_PATH : resolveRemoteBaseUrl();
   return { invocation: buildScriptInvocation(envExports, file), location: `${base}/${file}`, locationIsUrl: !local };
+}
+
+/** Puts a download of the pinned removal script(s) a command names in front of it. Throws when the script ref is unset (see getOnboardingMisconfiguration). */
+export function withPinnedScriptDownloads(command: string): string {
+  return withScriptDownloads(command, isLocalEnvironment() ? null : resolveRemoteBaseUrl());
 }

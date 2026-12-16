@@ -1,3 +1,4 @@
+import type { RunningInfrastructure } from '@/lib/cost';
 import type { FailureHint } from './failure-hint';
 
 export type InfrastructureStatus = 'PENDING' | 'PROVISIONING' | 'ACTIVE' | 'UPDATING' | 'ERROR' | 'DESTROYING' | 'DESTROYED';
@@ -68,6 +69,8 @@ export interface Infrastructure {
   provider_trust?: ProviderTrust | null;
   metadata?: { aws_region?: string; [key: string]: string | undefined };
   exited_at?: string | null;
+  /** Trial mode: when Launchpad deletes everything on its own. Null or absent when off. */
+  expires_at?: string | null;
   created_at: string;
   updated_at: string;
   environment?: Environment;
@@ -96,6 +99,8 @@ export interface InfrastructureCreate {
   code: string;
   compute_type: ComputeType;
   metadata?: { aws_region?: string;[key: string]: string | undefined };
+  /** Delete everything this many hours after creation. Omitted: the organization's default, if any. */
+  ttl_hours?: number;
 }
 
 export type AwsTrustMode = 'external_id' | 'web_identity';
@@ -231,6 +236,24 @@ export interface NukeCertificate {
   nothing_billable_left: boolean;
   access_removed: boolean;
   simulated: boolean;
+  /** Present once the customer-run removal script has reported back. */
+  customer_verify?: CustomerVerify;
+}
+
+export interface CustomerVerify {
+  ok: boolean;
+  leftovers: NukeResource[];
+  usd_per_day_total?: number;
+  checked_scopes?: string[];
+  unchecked_scopes?: string[];
+  checked_at?: string;
+  received_at?: string;
+}
+
+export interface NukeReportToken {
+  command: string;
+  report_url: string;
+  expires_at: string;
 }
 
 export interface NukeStatus {
@@ -261,4 +284,29 @@ export interface CfnRefreshResponse {
   change_set_id: string;
   target_compute_type: ComputeType;
   review_url: string;
+}
+
+export interface IdleHint {
+  idle: boolean;
+  idle_days: number;
+  threshold_days: number;
+  last_activity_at: string | null;
+}
+
+/** `estimate` is parsed with parseCostEstimate (lib/cost.ts), so it can be absent. */
+export interface CostHints {
+  infrastructure_id?: string;
+  estimate?: unknown;
+  idle?: IdleHint;
+}
+
+export interface RunningCosts {
+  infrastructures: RunningInfrastructure[];
+  usd_per_day: number;
+  usd_per_month: number;
+  as_of?: string;
+}
+
+export interface TtlState {
+  expires_at: string | null;
 }
