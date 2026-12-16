@@ -475,37 +475,28 @@ MERGED_COMPUTE_TYPES_TAG_VALUE="${MERGED_COMPUTE_TYPES_TAG_VALUE%+}"
 # POLICY DOCUMENTS
 ########################################
 
+# Trust policy statements. Both kinds can sit on one role, because several Launchpad
+# infrastructures can share it and each may use a different trust mode:
+#   - AssumeRole by the Launchpad platform IAM user, bound by ExternalId (one per infra);
+#   - AssumeRoleWithWebIdentity from Launchpad's OIDC issuer (keyless), bound by the token's
+#     subject, infra:<id> (one per infra). The subject plays the ExternalId's part.
+# The document is written after the generated region below, which defines the keyless binding
+# (WEB_IDENTITY_AUDIENCE, WEB_IDENTITY_SUBJECT_PREFIX, WEB_IDENTITY_ACTION) from policy.json.
+#
 # ExternalId is mandatory by default — without it, anyone in the Launchpad
 # platform account who can call sts:AssumeRole could assume this role against
 # any customer who reused the same role name. The escape hatch
 # (LAUNCHPAD_ALLOW_NO_EXTERNAL_ID=1) exists only for advanced/manual setups
 # that wire their own ExternalId out-of-band.
-if [ -n "$ASSUME_EXTERNAL_ID" ]; then
+NO_EXTERNAL_ID=0
+TRUST_EXTERNAL_IDS=""
+if [ "$TRUST_MODE" = "web_identity" ]; then
+  # This infrastructure's own ExternalId stays until Launchpad confirms the keyless trust works
+  # (the callback below); it is removed right after. Other infrastructures' ids are untouched.
+  TRUST_EXTERNAL_IDS="$EXISTING_EXTERNAL_IDS"
+elif [ -n "$ASSUME_EXTERNAL_ID" ]; then
   # shellcheck disable=SC2086
-  MERGED_EXTERNAL_IDS=$(_dedupe_tokens $EXISTING_EXTERNAL_IDS "$ASSUME_EXTERNAL_ID")
-  # Always rendered as a list ("any-of"), even for a single id: a customer with only
-  # one infra sees the same shape a second infra would grow into, so a future refresh
-  # never has to switch representations.
-  # shellcheck disable=SC2086
-  EXTERNAL_ID_JSON_LIST=$(printf '"%s",' $MERGED_EXTERNAL_IDS)
-  EXTERNAL_ID_JSON_LIST="[${EXTERNAL_ID_JSON_LIST%,}]"
-  cat > "$WORK_DIR/trust-policy.json" <<EOF
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "AWS": "${PLATFORM_PRINCIPAL_ARN}"
-      },
-      "Action": "sts:AssumeRole",
-      "Condition": {
-        "StringEquals": { "sts:ExternalId": ${EXTERNAL_ID_JSON_LIST} }
-      }
-    }
-  ]
-}
-EOF
+  TRUST_EXTERNAL_IDS=$(_dedupe_tokens $EXISTING_EXTERNAL_IDS "$ASSUME_EXTERNAL_ID")
 elif [ "${LAUNCHPAD_ALLOW_NO_EXTERNAL_ID:-0}" = "1" ]; then
   echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
   echo "!! WARNING: LAUNCHPAD_ALLOW_NO_EXTERNAL_ID=1 is set.            !!"
@@ -514,20 +505,7 @@ elif [ "${LAUNCHPAD_ALLOW_NO_EXTERNAL_ID:-0}" = "1" ]; then
   echo "!! ONLY for advanced/manual setups that bind ExternalId         !!"
   echo "!! elsewhere. NOT RECOMMENDED for the standard onboarding flow. !!"
   echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-  cat > "$WORK_DIR/trust-policy.json" <<EOF
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "AWS": "arn:aws:iam::${TRUSTED_ACCOUNT_ID}:user/${PLATFORM_USER}"
-      },
-      "Action": "sts:AssumeRole"
-    }
-  ]
-}
-EOF
+  NO_EXTERNAL_ID=1
 else
   echo "ERROR: ExternalId is required. Set LAUNCHPAD_INFRA_ID (preferred — the" >&2
   echo "       dashboard injects it), or LAUNCHPAD_EXTERNAL_ID." >&2
@@ -536,6 +514,56 @@ else
   echo "       values like \"true\" / \"yes\" are NOT accepted; NOT RECOMMENDED)." >&2
   exit 1
 fi
+
+# Always a JSON list ("any-of"), even for a single value: a customer with one infra sees the
+# same shape a second infra grows into, so a later refresh never switches representations.
+_json_list() {
+  local out="" token
+  for token in "$@"; do
+    out="${out}\"${token}\","
+  done
+  printf '[%s]' "${out%,}"
+}
+
+# $1: ExternalIds to trust, $2: keyless subjects to trust (whitespace separated).
+_write_trust_policy() {
+  local statements="" external_ids subjects
+  # shellcheck disable=SC2086
+  external_ids=$(_json_list $1)
+  # shellcheck disable=SC2086
+  subjects=$(_json_list $2)
+  if [ -n "$1" ]; then
+    statements="{
+      \"Effect\": \"Allow\",
+      \"Principal\": { \"AWS\": \"${PLATFORM_PRINCIPAL_ARN}\" },
+      \"Action\": \"sts:AssumeRole\",
+      \"Condition\": { \"StringEquals\": { \"sts:ExternalId\": ${external_ids} } }
+    }"
+  elif [ "$NO_EXTERNAL_ID" = "1" ]; then
+    statements="{
+      \"Effect\": \"Allow\",
+      \"Principal\": { \"AWS\": \"${PLATFORM_PRINCIPAL_ARN}\" },
+      \"Action\": \"sts:AssumeRole\"
+    }"
+  fi
+  if [ -n "$2" ]; then
+    statements="${statements:+$statements,
+    }{
+      \"Effect\": \"Allow\",
+      \"Principal\": { \"Federated\": \"${OIDC_PROVIDER_ARN}\" },
+      \"Action\": \"${WEB_IDENTITY_ACTION}\",
+      \"Condition\": { \"StringEquals\": {
+        \"${OIDC_HOST}:aud\": \"${WEB_IDENTITY_AUDIENCE}\",
+        \"${OIDC_HOST}:sub\": ${subjects}
+      } }
+    }"
+  fi
+  if [ -z "$statements" ]; then
+    echo "ERROR: the trust policy would trust nobody; nothing was changed." >&2
+    exit 1
+  fi
+  printf '{\n  "Version": "2012-10-17",\n  "Statement": [\n    %s\n  ]\n}\n' "$statements" > "$WORK_DIR/trust-policy.json"
+}
 
 # Everything between the markers below is generated — edit the source file, then run
 #   python deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/generate.py --write
@@ -1056,6 +1084,15 @@ EOF
 esac
 # END GENERATED
 
+TRUST_SUBJECTS="$EXISTING_SUBJECTS"
+THIS_SUBJECT=""
+if [ "$TRUST_MODE" = "web_identity" ]; then
+  THIS_SUBJECT="${WEB_IDENTITY_SUBJECT_PREFIX}${LAUNCHPAD_INFRA_ID}"
+  # shellcheck disable=SC2086
+  TRUST_SUBJECTS=$(_dedupe_tokens $EXISTING_SUBJECTS "$THIS_SUBJECT")
+fi
+_write_trust_policy "$TRUST_EXTERNAL_IDS" "$TRUST_SUBJECTS"
+
 ########################################
 # APPLY IAM (idempotent; skipped in mock mode)
 ########################################
@@ -1063,6 +1100,24 @@ esac
 if [ "$MOCK_MODE" = "1" ]; then
   echo "Mock mode: skipping IAM role/policy changes."
 else
+  if [ "$TRUST_MODE" = "web_identity" ]; then
+    # The role's trust names this provider, so it must exist first. No thumbprint: IAM verifies
+    # the issuer's TLS certificate against its trusted root CAs and fetches a thumbprint itself.
+    echo "Ensuring IAM OIDC identity provider for ${OIDC_ISSUER}..."
+    if _iam_exists "iam:GetOpenIDConnectProvider" aws iam get-open-id-connect-provider \
+        --open-id-connect-provider-arn "${OIDC_PROVIDER_ARN}"; then
+      if ! OIDC_OUT=$(aws iam add-client-id-to-open-id-connect-provider \
+          --open-id-connect-provider-arn "${OIDC_PROVIDER_ARN}" --client-id "${WEB_IDENTITY_AUDIENCE}" 2>&1); then
+        _abort_aws "iam:AddClientIDToOpenIDConnectProvider" "$OIDC_OUT"
+      fi
+    else
+      if ! OIDC_OUT=$(aws iam create-open-id-connect-provider --url "${OIDC_ISSUER}" \
+          --client-id-list "${WEB_IDENTITY_AUDIENCE}" \
+          --tags Key=launchpad:managed-by,Value=create_aws_role.sh 2>&1); then
+        _abort_aws "iam:CreateOpenIDConnectProvider" "$OIDC_OUT"
+      fi
+    fi
+  fi
   echo "Ensuring IAM role..."
   if [ "$ROLE_EXISTS" = "1" ]; then
     # A re-run with a new/merged ExternalId list (or a rotated platform principal) must
@@ -1252,6 +1307,30 @@ _explain_callback_failure() {
   esac
 }
 
+# Launchpad has now assumed the role with the keyless trust (it refuses the callback otherwise),
+# so this infrastructure's old ExternalId is no longer needed. A failure here only leaves the old
+# trust in place: the keyless trust already works, so it warns instead of failing the run.
+_drop_migrated_external_id() {
+  local remaining="" id
+  [ "$TRUST_MODE" = "web_identity" ] && [ "$MOCK_MODE" != "1" ] || return 0
+  case " $(printf '%s ' $TRUST_EXTERNAL_IDS)" in
+    *" ${LAUNCHPAD_INFRA_ID} "*) ;;
+    *) return 0 ;;
+  esac
+  for id in $TRUST_EXTERNAL_IDS; do
+    [ "$id" = "$LAUNCHPAD_INFRA_ID" ] || remaining="$remaining $id"
+  done
+  _write_trust_policy "${remaining# }" "$TRUST_SUBJECTS"
+  if aws iam update-assume-role-policy --role-name "${ROLE_NAME}" \
+      --policy-document file://"$WORK_DIR/trust-policy.json" >/dev/null 2>"$WORK_DIR/drop.err"; then
+    echo "Removed this infrastructure's old ExternalId trust; Launchpad now uses keyless trust only."
+  else
+    echo "WARNING: could not remove this infrastructure's old ExternalId from the trust policy:" >&2
+    sed 's/^/  /' "$WORK_DIR/drop.err" >&2
+    echo "         Keyless trust works; re-run this command later to tidy it up." >&2
+  fi
+}
+
 # Manual runs (no dashboard-generated variables) just configure IAM.
 if [ "$CALLBACK_CONFIGURED" != "1" ]; then
   _print_success_banner
@@ -1272,7 +1351,7 @@ if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     --connect-timeout 5 --max-time 30 \
     -X POST "${LAUNCHPAD_CALLBACK_URL}" \
     -H 'Content-Type: application/json' \
-    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"onboarding_token\":\"${LAUNCHPAD_ONBOARDING_TOKEN}\",\"policy_version\":${POLICY_VERSION},\"mock\":${MOCK_JSON}}") || true
+    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"onboarding_token\":\"${LAUNCHPAD_ONBOARDING_TOKEN}\",\"policy_version\":${POLICY_VERSION},\"trust_mode\":\"${TRUST_MODE}\",\"mock\":${MOCK_JSON}}") || true
   # 202 = provisioning enqueued, 200 = already queued (idempotent re-run).
   CALLBACK_OK_PATTERN="200|202"
 else
@@ -1288,7 +1367,7 @@ else
     -X POST "$LAUNCHPAD_CALLBACK_URL" \
     -H "Content-Type: application/json" \
     -H "X-API-Key: ${LAUNCHPAD_API_KEY}" \
-    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"caller_arn\":\"${CALLER_ARN}\",\"script\":\"create_aws_role.sh\",\"role_name\":\"${ROLE_NAME}\",\"policy_arn\":\"${POLICY_ARN}\",\"policy_version\":${POLICY_VERSION},\"mock\":${MOCK_JSON}}") || true
+    -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"caller_arn\":\"${CALLER_ARN}\",\"script\":\"create_aws_role.sh\",\"role_name\":\"${ROLE_NAME}\",\"policy_arn\":\"${POLICY_ARN}\",\"policy_version\":${POLICY_VERSION},\"trust_mode\":\"${TRUST_MODE}\",\"mock\":${MOCK_JSON}}") || true
   CALLBACK_OK_PATTERN="200|201|202|204"
 fi
 [ -n "$CALLBACK_HTTP_CODE" ] || CALLBACK_HTTP_CODE="000"
@@ -1298,6 +1377,7 @@ echo "Callback HTTP status: ${CALLBACK_HTTP_CODE}"
 
 case "|${CALLBACK_OK_PATTERN}|" in
   *"|${CALLBACK_HTTP_CODE}|"*)
+    _drop_migrated_external_id
     _print_success_banner
     if [ "$CALLBACK_KIND" = "onboarding" ]; then
       _print_next_steps

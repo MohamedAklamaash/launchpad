@@ -810,6 +810,164 @@ test_delete_refuses_untagged_role_unless_forced
 test_delete_confirms_account_id
 
 echo ""
+# ── Keyless trust (LAUNCHPAD_TRUST_MODE=web_identity) ───────────────────────────────
+
+ISSUER="https://launchpad.example.test"
+OIDC_ARN="arn:aws:iam::111111111111:oidc-provider/launchpad.example.test"
+
+run_keyless() {
+  run_script "$CREATE_ROLE_SH" \
+    LAUNCHPAD_INFRA_ID=infra-aaaa LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" LAUNCHPAD_ONBOARDING_TOKEN=tok123 \
+    LAUNCHPAD_COMPUTE_TYPE=ecs_fargate LAUNCHPAD_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER" \
+    "$@"
+}
+
+trust_check() {
+  python3 - "$STATE_DIR/last-applied-trust-policy.json" "$@"
+}
+
+test_keyless_fresh_account_creates_provider_and_pinned_trust() {
+  setup
+  run_keyless FAKE_CURL_CODE=202
+  [ "$LAST_EXIT" = 0 ] && pass "keyless onboarding succeeds without platform account/user" \
+    || { fail "keyless onboarding failed"; echo "$LAST_LOG"; }
+  python3 - "$STATE_DIR/oidc-provider.json" "$OIDC_ARN" <<'PYEOF'
+import json, sys
+p = json.load(open(sys.argv[1]))
+assert p["Arn"] == sys.argv[2] and p["ClientIDList"] == ["sts.amazonaws.com"], p
+print("ok - IAM OIDC provider created for the issuer with audience sts.amazonaws.com")
+PYEOF
+  [ ! -f "$STATE_DIR/oidc-thumbprint-passed" ] && pass "no thumbprint is passed (IAM verifies the issuer's CA itself)" \
+    || fail "a thumbprint was passed"
+  trust_check "$OIDC_ARN" <<'PYEOF'
+import json, sys
+doc = json.load(open(sys.argv[1]))
+(s,) = doc["Statement"]
+assert s["Principal"] == {"Federated": sys.argv[2]}, s
+assert s["Action"] == "sts:AssumeRoleWithWebIdentity", s
+assert s["Condition"] == {"StringEquals": {"launchpad.example.test:aud": "sts.amazonaws.com",
+                                           "launchpad.example.test:sub": ["infra:infra-aaaa"]}}, s
+print("ok - trust is one federated statement pinning aud and sub with StringEquals, no IAM user")
+PYEOF
+  assert_contains "$(cat "$STATE_DIR/curl.log")" '"trust_mode":"web_identity"' "callback reports web_identity"
+  assert_not_contains "$LAST_LOG" "Platform user" "banner names no platform user"
+  assert_contains "$LAST_LOG" "keyless (Launchpad OIDC issuer $ISSUER)" "banner names the issuer"
+  teardown
+}
+
+test_keyless_second_infra_appends_subject_and_reuses_provider() {
+  setup
+  run_keyless FAKE_CURL_CODE=202
+  run_keyless FAKE_CURL_CODE=202 LAUNCHPAD_INFRA_ID=infra-bbbb
+  trust_check <<'PYEOF'
+import json, sys
+(s,) = json.load(open(sys.argv[1]))["Statement"]
+subs = s["Condition"]["StringEquals"]["launchpad.example.test:sub"]
+assert subs == ["infra:infra-aaaa", "infra:infra-bbbb"], subs
+print("ok - a second infrastructure is appended to the subject list, no duplicates")
+PYEOF
+  assert_contains "$(cat "$STATE_DIR/calls.log")" "iam.add-client-id-to-open-id-connect-provider" \
+    "an existing provider is reused (client id ensured)"
+  teardown
+}
+
+test_keyless_migration_keeps_other_external_ids_and_drops_its_own_after_confirmation() {
+  setup
+  run_create_role "infra-aaaa" "ecs_fargate"
+  run_create_role "infra-bbbb" "ecs_fargate"
+  run_keyless FAKE_CURL_CODE=202
+  [ "$LAST_EXIT" = 0 ] && pass "migration run succeeds" || { fail "migration run failed"; echo "$LAST_LOG"; }
+  trust_check "$PLATFORM_ACCOUNT_ID" "$PLATFORM_USER" <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+aws = [s for s in statements if "AWS" in s["Principal"]]
+fed = [s for s in statements if "Federated" in s["Principal"]]
+assert aws[0]["Principal"]["AWS"] == f"arn:aws:iam::{sys.argv[2]}:user/{sys.argv[3]}", aws
+assert aws[0]["Condition"]["StringEquals"]["sts:ExternalId"] == ["infra-bbbb"], aws
+assert fed[0]["Condition"]["StringEquals"]["launchpad.example.test:sub"] == ["infra:infra-aaaa"], fed
+print("ok - after Launchpad confirms, this infra's ExternalId is gone; the other infra's stays, same principal")
+PYEOF
+  assert_contains "$LAST_LOG" "Removed this infrastructure's old ExternalId trust" "migration says it removed the old trust"
+  assert_not_contains "$LAST_LOG" "WARNING: the existing trust policy" "no foreign-statement warning for Launchpad's own statements"
+  teardown
+}
+
+test_keyless_migration_keeps_external_id_when_launchpad_refuses() {
+  setup
+  run_create_role "infra-aaaa" "ecs_fargate"
+  run_keyless FAKE_CURL_CODE=409 FAKE_CURL_BODY='{"error":"not yet","code":"trust_pending"}'
+  [ "$LAST_EXIT" != 0 ] && pass "a refused callback fails the run" || fail "refused callback exited 0"
+  trust_check <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+aws = [s for s in statements if "AWS" in s["Principal"]]
+assert aws and aws[0]["Condition"]["StringEquals"]["sts:ExternalId"] == ["infra-aaaa"], statements
+assert any("Federated" in s["Principal"] for s in statements), statements
+print("ok - without Launchpad's confirmation both trusts stay, so the infrastructure keeps working")
+PYEOF
+  teardown
+}
+
+test_external_id_run_with_issuer_keeps_keyless_statement() {
+  setup
+  run_keyless FAKE_CURL_CODE=202
+  run_dashboard_command FAKE_CURL_CODE=202 LAUNCHPAD_INFRA_ID=infra-bbbb LAUNCHPAD_EXTERNAL_ID=infra-bbbb \
+    LAUNCHPAD_OIDC_ISSUER="$ISSUER"
+  trust_check <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+assert [s["Condition"]["StringEquals"].get("sts:ExternalId") for s in statements if "AWS" in s["Principal"]] == [["infra-bbbb"]]
+fed = [s for s in statements if "Federated" in s["Principal"]]
+assert fed and fed[0]["Condition"]["StringEquals"]["launchpad.example.test:sub"] == ["infra:infra-aaaa"], statements
+print("ok - an external_id run on a shared role keeps the keyless infrastructure's statement")
+PYEOF
+  assert_contains "$(cat "$STATE_DIR/curl.log")" '"trust_mode":"external_id"' "external_id run reports external_id"
+  teardown
+}
+
+test_keyless_preflight_refuses_bad_input_before_aws() {
+  setup
+  run_keyless LAUNCHPAD_OIDC_ISSUER=
+  assert_contains "$LAST_LOG" "needs LAUNCHPAD_OIDC_ISSUER" "web_identity without an issuer is refused"
+  for bad in "http://launchpad.example.test" "https://launchpad.example.test/path" "https://Launchpad.example.test"; do
+    run_keyless LAUNCHPAD_OIDC_ISSUER="$bad"
+    [ "$LAST_EXIT" != 0 ] && pass "issuer $bad refused" || fail "issuer $bad accepted"
+  done
+  run_keyless LAUNCHPAD_TRUST_MODE=root
+  assert_contains "$LAST_LOG" "LAUNCHPAD_TRUST_MODE must be" "unknown trust mode refused"
+  run_keyless LAUNCHPAD_INFRA_ID='x"y' LAUNCHPAD_CALLBACK_URL= LAUNCHPAD_ONBOARDING_TOKEN=
+  assert_contains "$LAST_LOG" "needs LAUNCHPAD_INFRA_ID" "an infra id that is not [A-Za-z0-9-] is refused"
+  [ ! -f "$STATE_DIR/calls.log" ] && pass "no AWS call was made by any refused run" \
+    || { fail "AWS was called"; cat "$STATE_DIR/calls.log"; }
+  teardown
+}
+
+test_keyless_lists_oidc_permissions_and_aborts_on_denial() {
+  setup
+  run_keyless FAKE_AWS_DENY=iam.create-open-id-connect-provider
+  [ "$LAST_EXIT" != 0 ] && pass "denied provider creation fails the run" || fail "denied provider creation exited 0"
+  assert_contains "$LAST_LOG" "iam:CreateOpenIDConnectProvider" "required permissions list the OIDC actions"
+  assert_not_contains "$(cat "$STATE_DIR/calls.log")" "iam.create-role" "no role is created without the provider"
+  teardown
+}
+
+test_keyless_mock_reports_web_identity_without_aws() {
+  setup
+  run_keyless FAKE_CURL_CODE=202 LAUNCHPAD_MOCK=1 LAUNCHPAD_ACCOUNT_ID=111111111111
+  assert_contains "$(cat "$STATE_DIR/curl.log")" '"trust_mode":"web_identity","mock":true' "mock run reports web_identity"
+  [ ! -f "$STATE_DIR/calls.log" ] && pass "mock keyless run makes no AWS call" || fail "mock run called AWS"
+  teardown
+}
+
+test_keyless_fresh_account_creates_provider_and_pinned_trust
+test_keyless_second_infra_appends_subject_and_reuses_provider
+test_keyless_migration_keeps_other_external_ids_and_drops_its_own_after_confirmation
+test_keyless_migration_keeps_external_id_when_launchpad_refuses
+test_external_id_run_with_issuer_keeps_keyless_statement
+test_keyless_preflight_refuses_bad_input_before_aws
+test_keyless_lists_oidc_permissions_and_aborts_on_denial
+test_keyless_mock_reports_web_identity_without_aws
+
 if [ "$FAILURES" -gt 0 ]; then
   echo "$FAILURES assertion(s) failed."
   exit 1
