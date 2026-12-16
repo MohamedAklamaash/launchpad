@@ -24,11 +24,12 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Environment       = "infra-11111111-c6426b96"
-      InfraID           = "11111111-2222-3333-4444-555555555555"
-      "launchpad:infra" = "11111111-2222-3333-4444-555555555555"
-      ManagedBy         = "launchpad"
-      Owner             = "user-1"
+      Environment         = "infra-11111111-c6426b96"
+      InfraID             = "11111111-2222-3333-4444-555555555555"
+      "launchpad:infra"   = "11111111-2222-3333-4444-555555555555"
+      "launchpad:managed" = "true"
+      ManagedBy           = "launchpad"
+      Owner               = "user-1"
     }
   }
 }

@@ -26,8 +26,9 @@ module "network" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   cidr = "10.0.0.0/16"
 }
@@ -38,8 +39,9 @@ module "identity" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
 }
 
@@ -49,8 +51,9 @@ module "secrets" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
 }
 
@@ -60,8 +63,9 @@ module "registry" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
 }
 
@@ -71,8 +75,9 @@ module "build" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   repository    = module.registry.repository_id
   builder_email = "launchpad-builder@acme-shop-prod.iam.gserviceaccount.com"
@@ -85,8 +90,9 @@ module "compute" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   network_id        = module.network.network_id
   subnet_id         = module.network.subnet_id
@@ -99,8 +105,9 @@ module "db_00000001" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   network_id                  = module.network.network_id
   secret_store_id             = module.secrets.secret_store_id
@@ -119,8 +126,9 @@ module "db_00000002" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   network_id                  = module.network.network_id
   secret_store_id             = module.secrets.secret_store_id
@@ -139,8 +147,9 @@ module "db_00000003" {
   region = "us-central1"
   scope  = "acme-shop-prod"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   network_id                  = module.network.network_id
   secret_store_id             = module.secrets.secret_store_id

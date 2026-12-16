@@ -43,8 +43,9 @@ module "network" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   cidr = "10.0.0.0/16"
 }
@@ -55,8 +56,9 @@ module "identity" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
 }
 
@@ -66,8 +68,9 @@ module "secrets" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   tenant_id           = "0a4e9c7b-1d2f-4a6b-8e3c-5f7d9b1a2c4e"
   reader_principal_id = module.identity.workload_principal_id
@@ -79,8 +82,9 @@ module "registry" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   pull_principal_id = module.identity.workload_principal_id
 }
@@ -91,8 +95,9 @@ module "build" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   registry_id  = module.registry.registry_id
   registry_url = module.registry.registry_url
@@ -104,8 +109,9 @@ module "compute" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   network_id        = module.network.network_id
   subnet_id         = module.network.subnet_id
@@ -118,8 +124,9 @@ module "db_00000001" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   network_id      = module.network.network_id
   secret_store_id = module.secrets.secret_store_id
@@ -137,8 +144,9 @@ module "db_00000002" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   network_id      = module.network.network_id
   secret_store_id = module.secrets.secret_store_id
@@ -156,8 +164,9 @@ module "db_00000003" {
   region = "westeurope"
   scope  = "launchpad-acme"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad-infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad-managed" = "true"
   }
   network_id      = module.network.network_id
   secret_store_id = module.secrets.secret_store_id
