@@ -59,6 +59,10 @@ the record existed, a compute type counts as served while the deployer holds tha
 roles. To stop serving a compute type, delete its infrastructures, remove the type from the
 description, and run the script again.
 
+A project connected for Compute Engine before policy v3 holds the old project-wide compute roles
+and no record, so refresh it with `LAUNCHPAD_COMPUTE_TYPE=gce` first. A refresh for another compute
+type in that project would otherwise drop the old roles without adding the v3 custom role.
+
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: gcp-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json -->
