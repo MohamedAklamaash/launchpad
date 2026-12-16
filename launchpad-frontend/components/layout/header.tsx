@@ -9,15 +9,20 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAuthStore } from '@/lib/store/auth';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { OrgSwitcher } from '@/components/org-switcher';
 import { MobileSidebar } from '@/components/layout/sidebar';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { CommandPaletteTrigger } from '@/components/layout/command-palette-trigger';
+import { HelpLink } from '@/components/ui/help-link';
+import { routeHelp } from '@/lib/docs-nav';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 
 export function Header() {
   const router = useRouter();
+  const pathname = usePathname();
+  const help = routeHelp(pathname);
   const { user, logout } = useAuthStore();
 
   const handleLogout = async () => {
@@ -30,9 +35,11 @@ export function Header() {
       <div className="flex min-w-0 items-center gap-1">
         <MobileSidebar />
         {ORGS_ENABLED && <OrgSwitcher className="lg:hidden" />}
+        <CommandPaletteTrigger className="ml-1" />
       </div>
 
       <div className="flex items-center gap-1">
+        <HelpLink href={help.href} label="Help" className="hidden h-8 sm:inline-flex" />
         <ThemeToggle />
         <DropdownMenu>
           <DropdownMenuTrigger

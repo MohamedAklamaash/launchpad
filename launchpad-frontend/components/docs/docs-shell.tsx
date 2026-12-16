@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown } from 'lucide-react';
 import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
+import { OnThisPage } from '@/components/docs/on-this-page';
 import { DOCS, SECURITY_LINK } from '@/lib/docs-nav';
 import { cn } from '@/lib/utils';
 
@@ -75,7 +76,7 @@ export function DocsShell({
   return (
     <div className="landing min-h-dvh bg-background text-foreground">
       <SiteHeader />
-      <div className={cn(container, 'grid gap-8 py-10 sm:py-14 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-14')}>
+      <div className={cn(container, 'grid gap-8 py-10 sm:py-14 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-14 xl:grid-cols-[14rem_minmax(0,1fr)_11rem]')}>
         <aside className="lg:sticky lg:top-20 lg:self-start">
           <details className="group rounded-lg border border-border lg:hidden">
             <summary className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-sm font-medium marker:content-none">
@@ -102,6 +103,11 @@ export function DocsShell({
             <Pager current={current} />
           </article>
         </main>
+        <aside className="hidden xl:block">
+          <div className="sticky top-20">
+            <OnThisPage />
+          </div>
+        </aside>
       </div>
       <SiteFooter />
     </div>
