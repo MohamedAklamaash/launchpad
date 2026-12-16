@@ -11,6 +11,7 @@ from api.models.custom_domain import (
     IllegalStatusTransitionError,
     InvalidHostnameError,
     ReservedSuffixError,
+    normalize_hostname,
 )
 from api.models.infrastructure import Infrastructure
 from api.repositories.infrastructure import InfrastructureRepository
@@ -227,6 +228,22 @@ class CustomDomainService:
             logger.warning("validation-record backfill failed for %s (non-fatal)", domain.hostname, exc_info=True)
             return None
 
+    @staticmethod
+    def _refuse_if_hostname_connected(hostname) -> None:
+        """A hostname that is VALIDATED anywhere cannot be claimed again until that domain is deleted.
+        A second claim would write its ownership TXT and ACM validation CNAME over the live domain's
+        records in a zone both infrastructures can reach (two infrastructures can share one AWS
+        account), and the live domain would then fail revalidation and lose its alias."""
+        try:
+            normalized = normalize_hostname(hostname)
+        except InvalidHostnameError:
+            return
+        if CustomDomain.objects.filter(hostname=normalized, status='VALIDATED').exists():
+            raise CustomDomainConflictError(
+                f"{normalized} is already connected to an application on Launchpad. "
+                "Delete it there before claiming it here."
+            )
+
     def claim_domain(self, user_id, infra_id, application_id, hostname, authorization_header=None, actor=None):
         infra = self._get_infra_or_raise(user_id, infra_id, actor, Capability.CUSTOM_DOMAINS)
         self._require_owner(user_id, infra)
@@ -258,6 +275,7 @@ class CustomDomainService:
                     f"This infrastructure already has {pending_count} pending custom-domain "
                     "claims — resolve or delete one before claiming another"
                 )
+            self._refuse_if_hostname_connected(hostname)
             try:
                 domain, ownership_token = CustomDomain.reserve(hostname, locked_infra, application_id)
             except InvalidHostnameError as exc:
