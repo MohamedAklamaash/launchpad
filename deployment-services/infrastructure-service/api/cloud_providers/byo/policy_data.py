@@ -46,9 +46,21 @@ def _rule(rule: dict) -> dict:
     return rendered
 
 
+def discovery() -> dict:
+    """Read-only inventory data: the namespace reads rely on rules(); the cluster-wide reads need the
+    optional ClusterRole in cluster_rules, which the script creates only with --discovery."""
+    return json.loads(json.dumps(load()["discovery"]))
+
+
+def discovery_rules() -> list[dict]:
+    """The optional launchpad-discovery ClusterRole, get and list only. Deliberately not part of
+    rules(): cluster.probe() checks rules() and must never report these as missing."""
+    return [_rule(rule) for rule in load()["discovery"]["cluster_rules"]]
+
+
 def document(compute_type: str) -> dict:
     _check_compute_type(compute_type)
-    return {"names": names(), "rules": rules()}
+    return {"names": names(), "rules": rules(), "discovery": discovery()}
 
 
 def document_json(compute_type: str) -> str:

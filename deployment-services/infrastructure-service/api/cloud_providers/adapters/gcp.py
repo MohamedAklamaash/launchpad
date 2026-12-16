@@ -274,6 +274,11 @@ class GcpAdapter(IdentityCallbackAdapter):
         return {"endpoint": f"https://{endpoint}", "ca_data": ca_data, "token": token.token,
                 "expires_at": int(token.expires_at)}
 
+    def discovery_port(self):
+        from api.cloud_providers.gcp.discovery import GcpDiscovery
+
+        return GcpDiscovery(self)
+
     def terraform_scope(self, infra) -> str:
         return self.normalize_code(infra.code)
 

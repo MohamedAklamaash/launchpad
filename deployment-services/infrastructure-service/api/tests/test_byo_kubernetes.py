@@ -235,6 +235,7 @@ def test_callback_seals_the_token_and_never_echoes_it(_env):
     assert infra.provider_identity == {
         "server": "https://k8s.acme.example:6443", "namespace": "launchpad", "service_account": "launchpad-deployer",
         "ingress_class": "nginx", "cluster_uid": CLUSTER_UID, "registry": "ghcr.io/acme/launchpad", "ca_data": CA,
+        "discovery_scope": "namespace",
     }
     served = json.dumps(InfrastructureSerializer.serialize_instance(Infrastructure.objects.get(id=infra.id)),
                         default=str)
@@ -617,3 +618,42 @@ def test_demo_simulation_goes_active_with_cluster_outputs(settings, monkeypatch)
     assert env.cluster_arn == "https://prod-eu.k8s.mock.invalid"
     assert env.alb_dns.endswith(".ingress.mock.invalid")
     assert "nothing is created in your cluster" in env.logs
+
+
+# ── discovery scope (v3) ───────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("flag,scope", [(None, "namespace"), (False, "namespace"), (True, "cluster")])
+def test_identity_records_the_discovery_scope(flag, scope):
+    from api.cloud_providers.registry import adapter_for
+
+    identity = _identity()
+    if flag is not None:
+        identity["discovery"] = flag
+    public, _secret = adapter_for("byo").validate_identity("prod-eu", identity, _credentials(), is_mock=True)
+    assert public["discovery_scope"] == scope
+
+
+def test_identity_refuses_a_non_boolean_discovery_flag():
+    from api.cloud_providers.adapters.base import IdentityError
+    from api.cloud_providers.registry import adapter_for
+
+    with pytest.raises(IdentityError):
+        adapter_for("byo").validate_identity("prod-eu", {**_identity(), "discovery": "yes please"}, _credentials(), is_mock=True)
+
+
+@pytest.mark.django_db
+def test_policy_refresh_updates_the_discovery_scope():
+    from api.cloud_providers.registry import adapter_for
+
+    infra, _token = _infra()
+    adapter = adapter_for("byo")
+    assert adapter.discovery_scope(infra) == "namespace"
+    adapter.apply_policy_refresh(infra, {"discovery": True, "policy_version": 3})
+    infra.refresh_from_db()
+    assert infra.provider_identity["discovery_scope"] == "cluster"
+    adapter.apply_policy_refresh(infra, {"policy_version": 3})
+    infra.refresh_from_db()
+    assert infra.provider_identity["discovery_scope"] == "cluster", "a payload without the key changes nothing"
+    adapter.apply_policy_refresh(infra, {"discovery": False})
+    infra.refresh_from_db()
+    assert adapter.discovery_scope(infra) == "namespace"

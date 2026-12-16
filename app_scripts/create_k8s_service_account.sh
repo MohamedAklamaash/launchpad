@@ -7,7 +7,7 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<'USAGE'
-Usage: create_k8s_service_account.sh [--dry-run] [--mock]
+Usage: create_k8s_service_account.sh [--dry-run] [--mock] [--discovery | --no-discovery]
 
 Connects one Kubernetes cluster you run to Launchpad. Run it anywhere `kubectl` reaches the
 cluster as someone who can create a namespace, a ServiceAccount, a Role and a RoleBinding.
@@ -28,6 +28,13 @@ encrypted. It is never printed and never passed on a command line.
 
 Options:
   --dry-run   Show the manifests without applying them. No callback.
+  --discovery
+              Also let Launchpad see the rest of the cluster, read only: a launchpad-discovery
+              ClusterRole (get and list on nodes, namespaces, workloads, services, ingresses,
+              volumes and storage classes; no Secrets, no ConfigMaps, no exec or logs) bound to
+              the same ServiceAccount. The dashboard then lists what already runs in your cluster.
+              Without it Launchpad sees only its own namespace. A later run keeps whatever you
+              chose; --no-discovery removes the ClusterRole again.
   --mock      Demo mode: no kubectl calls at all; reports a simulated cluster. Only a demo
               Launchpad accepts it; production refuses mock runs.
 
@@ -51,6 +58,7 @@ Environment variables (the dashboard's command sets the first five for you):
   LAUNCHPAD_REGISTRY_USERNAME     Registry user with push and pull access.
   LAUNCHPAD_REGISTRY_PASSWORD     Its password or access token (stored encrypted by Launchpad). If it is
                                   not set, the script asks for it on the terminal without echoing it.
+  LAUNCHPAD_DISCOVERY=1 / 0       Same as --discovery / --no-discovery.
   LAUNCHPAD_DRY_RUN=1             Same as --dry-run.
   LAUNCHPAD_MOCK=1                Same as --mock.
 
@@ -59,17 +67,21 @@ retained volumes after asking, and Launchpad's access, then checks nothing is le
 read-only; --keep-apps removes only the access). By hand, removing only the access:
     kubectl -n NAMESPACE delete serviceaccount launchpad-deployer
   It owns the Role, RoleBinding, token and pull secret, so they go with it and the token stops working.
+  If you ran --discovery, also remove the cluster-wide read access (it is cluster-scoped, so the
+  ServiceAccount cannot own it):
+    kubectl delete clusterrolebinding,clusterrole launchpad-discovery
 USAGE
   exit 0
 fi
 
 # BEGIN GENERATED: byo-policy — source: deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json
-POLICY_VERSION=2
+POLICY_VERSION=3
 DEFAULT_NAMESPACE="launchpad"
 SERVICE_ACCOUNT="launchpad-deployer"
 ROLE_NAME="launchpad-deployer"
 TOKEN_SECRET="launchpad-deployer-token"
 PULL_SECRET="launchpad-registry"
+CLUSTER_ROLE="launchpad-discovery"
 ROLE_RULES=$(cat <<'RULES'
 - apiGroups: ["apps"]
   resources: ["deployments"]
@@ -107,6 +119,30 @@ ROLE_RULES=$(cat <<'RULES'
   resourceNames: ["launchpad-deployer"]
 RULES
 )
+DISCOVERY_RULES=$(cat <<'RULES'
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["namespaces"]
+  verbs: ["get", "list"]
+- apiGroups: ["apps"]
+  resources: ["daemonsets", "deployments", "statefulsets"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["services"]
+  verbs: ["get", "list"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["ingressclasses", "ingresses"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims", "persistentvolumes"]
+  verbs: ["get", "list"]
+- apiGroups: ["storage.k8s.io"]
+  resources: ["storageclasses"]
+  verbs: ["get", "list"]
+RULES
+)
 # END GENERATED
 
 # The whole script lives in main, called on the last line, so a download cut off mid-stream
@@ -115,10 +151,20 @@ main() {
 
 DRY_RUN="${LAUNCHPAD_DRY_RUN:-0}"
 MOCK_MODE="${LAUNCHPAD_MOCK:-0}"
+# on: create or converge the ClusterRole; off: remove it; keep: leave the cluster as it is
+# (converging a ClusterRole an earlier --discovery run created).
+case "${LAUNCHPAD_DISCOVERY:-}" in
+  1|on|true) DISCOVERY=on ;;
+  0|off|false) DISCOVERY=off ;;
+  "") DISCOVERY=keep ;;
+  *) _fail "LAUNCHPAD_DISCOVERY must be 1 or 0 (got '$LAUNCHPAD_DISCOVERY')." ;;
+esac
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --mock) MOCK_MODE=1 ;;
+    --discovery) DISCOVERY=on ;;
+    --no-discovery) DISCOVERY=off ;;
     *) _fail "Unknown option: $arg (try --help)" ;;
   esac
 done
@@ -180,12 +226,14 @@ fi
 KUBECTL=(kubectl)
 [ -z "${LAUNCHPAD_K8S_CONTEXT:-}" ] || KUBECTL+=(--context "$LAUNCHPAD_K8S_CONTEXT")
 
+DISCOVERY_EXISTS=0
 if [ "$MOCK_MODE" = "1" ]; then
   CONTEXT="mock"
   SERVER="https://${CLUSTER_ID:-cluster}.k8s.mock.invalid"
   CLUSTER_UID="00000000-0000-0000-0000-000000000000"
   INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-nginx}"
   CALLER="mock"
+  [ "$DISCOVERY" = on ] || DISCOVERY=off
 else
   command -v kubectl >/dev/null 2>&1 || _fail "kubectl is not installed or not on PATH."
   CONTEXT="${LAUNCHPAD_K8S_CONTEXT:-$(kubectl config current-context 2>/dev/null || true)}"
@@ -202,6 +250,7 @@ else
       && [ "$("${KUBECTL[@]}" get namespace "$NAMESPACE" -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}' 2>/dev/null || true)" != launchpad ]; then
     _fail "Namespace '$NAMESPACE' already exists and this script did not create it. Launchpad's Role can create Deployments in its namespace, and a Deployment can mount any Secret or run as any ServiceAccount there, so Launchpad needs a namespace of its own. Set LAUNCHPAD_NAMESPACE to a new name. Nothing was changed."
   fi
+  _detect_discovery
   SERVER="${LAUNCHPAD_API_SERVER:-$("${KUBECTL[@]}" config view --minify --raw -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)}"
   INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-$(_default_ingress_class)}"
   [ -n "$INGRESS_CLASS" ] || _fail "No default IngressClass found. Install an ingress controller, or set LAUNCHPAD_INGRESS_CLASS to the class your apps should use."
@@ -222,6 +271,10 @@ echo "  Ingress class:    $INGRESS_CLASS"
 echo "  Ingress traffic:  ${INGRESS_NAMESPACE:-not detected (set LAUNCHPAD_INGRESS_NAMESPACE if your CNI enforces NetworkPolicy)}"
 echo "  Registry:         ${REGISTRY:-none yet (set LAUNCHPAD_REGISTRY before your first deploy)}"
 echo "  Policy version:   $POLICY_VERSION"
+case "$DISCOVERY" in
+  on) echo "  Discovery:        cluster-wide, read only (ClusterRole $CLUSTER_ROLE)" ;;
+  *) echo "  Discovery:        this namespace only (add --discovery to let the dashboard list the whole cluster)" ;;
+esac
 [ "$MOCK_MODE" = "1" ] && echo "  Mode:             MOCK (demo; no kubectl calls)"
 [ "$DRY_RUN" = "1" ] && echo "  Mode:             DRY RUN (no changes, no callback)"
 echo ""
@@ -239,6 +292,18 @@ if [ "$MOCK_MODE" != "1" ]; then
   _step "Role, RoleBinding and token, owned by the ServiceAccount"
   _access_manifests > "$WORK_DIR/access.yaml"
   _apply "$WORK_DIR/access.yaml"
+  if [ "$DISCOVERY" = on ]; then
+    _step "Cluster-wide read-only access: ClusterRole and ClusterRoleBinding $CLUSTER_ROLE"
+    _discovery_manifests > "$WORK_DIR/discovery.yaml"
+    _apply "$WORK_DIR/discovery.yaml"
+  elif [ "$DISCOVERY_EXISTS" = 1 ]; then
+    _step "Removing cluster-wide read access (ClusterRole and ClusterRoleBinding $CLUSTER_ROLE)"
+    if [ "$DRY_RUN" = "1" ]; then
+      echo "    would run: kubectl delete clusterrolebinding,clusterrole $CLUSTER_ROLE"
+    else
+      "${KUBECTL[@]}" delete clusterrolebinding,clusterrole "$CLUSTER_ROLE" --ignore-not-found 2>&1 | sed 's/^/    /'
+    fi
+  fi
   if [ -n "$REGISTRY" ]; then
     _step "Registry pull secret $PULL_SECRET"
     _pull_secret_manifest > "$WORK_DIR/pull-secret.yaml"
@@ -399,6 +464,58 @@ type: kubernetes.io/service-account-token
 YAML
 }
 
+# A ClusterRole of our name that this script did not create is never adopted or deleted. With
+# no flag, an earlier --discovery choice is kept and its rules converged to the current policy.
+_detect_discovery() {
+  local managed
+  if "${KUBECTL[@]}" get clusterrole "$CLUSTER_ROLE" -o name >/dev/null 2>&1; then
+    managed="$("${KUBECTL[@]}" get clusterrole "$CLUSTER_ROLE" -o jsonpath='{.metadata.labels.launchpad\.dev/managed}' 2>/dev/null || true)"
+    [ "$managed" = true ] \
+      || _fail "ClusterRole '$CLUSTER_ROLE' already exists and this script did not create it. Rename or remove it, then run the same command again. Nothing was changed."
+    DISCOVERY_EXISTS=1
+    [ "$DISCOVERY" != keep ] || DISCOVERY=on
+  fi
+  [ "$DISCOVERY" != keep ] || DISCOVERY=off
+  if [ "$DISCOVERY" = on ]; then
+    for check in "create clusterroles" "create clusterrolebindings"; do
+      # shellcheck disable=SC2086
+      [ "$("${KUBECTL[@]}" auth can-i $check 2>/dev/null || true)" = "yes" ] \
+        || _fail "Your kubectl user cannot '$check' in context '$CONTEXT', which --discovery needs. Nothing was changed. Run this as a cluster admin, or without --discovery."
+    done
+  fi
+}
+
+# Cluster-scoped objects cannot be owned by a namespaced ServiceAccount, so these two are deleted
+# by name (--no-discovery, or the undo in --help), not garbage-collected with it.
+_discovery_manifests() {
+  cat <<YAML
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: $CLUSTER_ROLE
+  labels:
+$(_labels)
+    launchpad.dev/policy-version: "$POLICY_VERSION"
+rules:
+$DISCOVERY_RULES
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: $CLUSTER_ROLE
+  labels:
+$(_labels)
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: $CLUSTER_ROLE
+subjects:
+  - kind: ServiceAccount
+    name: $SERVICE_ACCOUNT
+    namespace: $NAMESPACE
+YAML
+}
+
 _read_service_account_uid() {
   SA_UID="$("${KUBECTL[@]}" -n "$NAMESPACE" get serviceaccount "$SERVICE_ACCOUNT" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
   if [ -z "$SA_UID" ]; then
@@ -472,6 +589,10 @@ _read_token() {
 _print_done() {
   echo ""
   echo "Done. Namespace $NAMESPACE is set up for Launchpad (policy v$POLICY_VERSION)."
+  if [ "$DISCOVERY" = on ]; then
+    echo "Launchpad can also list the rest of the cluster, read only (ClusterRole $CLUSTER_ROLE);"
+    echo "run the same command with --no-discovery to take that back."
+  fi
   echo "To undo later: delete_k8s_service_account.sh removes everything and checks nothing is left;"
   echo "kubectl -n $NAMESPACE delete serviceaccount $SERVICE_ACCOUNT removes only Launchpad's access."
   echo ""
@@ -485,6 +606,10 @@ _json_or_null() {
   if [ -n "$1" ]; then printf '"%s"' "$(_json_escape "$1")"; else printf 'null'; fi
 }
 
+_discovery_json() {
+  if [ "$DISCOVERY" = on ]; then printf 'true'; else printf 'false'; fi
+}
+
 _post_callback() {
   local resp payload code body mock_json=false kind headers
   [ "$MOCK_MODE" = "1" ] && mock_json=true
@@ -492,21 +617,21 @@ _post_callback() {
   resp="$WORK_DIR/response"
   if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     kind="onboarding"
-    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
+    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s,"discovery":%s},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" \
       "$(_json_escape "$CLUSTER_ID")" "$(_json_escape "$SERVER")" "$(_json_escape "$CA_DATA")" \
       "$(_json_escape "$NAMESPACE")" "$(_json_escape "$SERVICE_ACCOUNT")" "$(_json_escape "$CLUSTER_UID")" \
       "$(_json_escape "$INGRESS_CLASS")" "$(_json_or_null "$INGRESS_NAMESPACE")" "$(_json_or_null "$REGISTRY")" \
-      "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
+      "$(_discovery_json)" "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
       "$(_json_or_null "${LAUNCHPAD_REGISTRY_PASSWORD:-}")" "$POLICY_VERSION" "$mock_json" > "$payload")
     echo "Reporting the connection to Launchpad..."
     code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 60 -X POST "$LAUNCHPAD_CALLBACK_URL" \
       -H 'Content-Type: application/json' -d @"$payload" || true)"
   else
     kind="policy-refresh"
-    printf '{"infra_id":"%s","provider":"byo","account_id":"%s","caller_arn":"%s","script":"create_k8s_service_account.sh","policy_version":%s,"mock":%s}' \
+    printf '{"infra_id":"%s","provider":"byo","account_id":"%s","caller_arn":"%s","script":"create_k8s_service_account.sh","discovery":%s,"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$CLUSTER_ID")" \
-      "$(_json_escape "$CALLER")" "$POLICY_VERSION" "$mock_json" > "$payload"
+      "$(_json_escape "$CALLER")" "$(_discovery_json)" "$POLICY_VERSION" "$mock_json" > "$payload"
     headers="$WORK_DIR/headers"
     (umask 077; printf 'X-API-Key: %s\n' "$LAUNCHPAD_API_KEY" > "$headers")
     echo "Reporting the policy refresh to Launchpad..."
