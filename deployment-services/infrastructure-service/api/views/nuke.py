@@ -32,7 +32,10 @@ class NukeStepSerializer(serializers.Serializer):
     key = serializers.CharField()
     label = serializers.CharField()
     status = serializers.ChoiceField(
-        choices=["pending", "running", "success", "failed", "policy_refresh_required", "skipped"],
+        choices=[
+            "pending", "running", "success", "failed", "policy_refresh_required", "customer_action_required",
+            "skipped",
+        ],
     )
     detail = serializers.JSONField(allow_null=True)
 

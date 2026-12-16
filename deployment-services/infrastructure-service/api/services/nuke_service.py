@@ -1,6 +1,6 @@
 import logging
 
-from api.cloud_providers.teardown import TeardownOptions
+from api.cloud_providers.teardown import TeardownOptions, TeardownUnavailable
 from api.models.environment import Environment
 from api.models.infrastructure import Infrastructure
 from api.models.nuke_run import NukeRun, initial_steps
@@ -56,7 +56,10 @@ class NukeService:
         if not infra:
             return None
         port = self._port(infra, retain_snapshots)
-        result = teardown_plan(infra, TeardownOptions(retain_snapshots=retain_snapshots))
+        try:
+            result = teardown_plan(infra, TeardownOptions(retain_snapshots=retain_snapshots))
+        except TeardownUnavailable as e:
+            raise ValueError(str(e)) from e
         result["legacy"] = port.legacy_nuke
         return result
 
