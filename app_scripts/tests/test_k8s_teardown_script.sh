@@ -124,6 +124,9 @@ seed
 ARGS="--yes" run
 assert_eq "$LAST_EXIT" 2 "a kept Retain volume is still billable: exit 2"
 first_two="$(mutations | head -2 | tr '\n' '|')"
+ARGS="--verify --json $STATE_DIR/kept.json" run
+assert_eq "$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["ok"], [(x["name"], x["status"]) for x in r["leftovers"]])' "$STATE_DIR/kept.json")" \
+  "True [('pv-keep', 'retained')]" "a Retain volume kept on purpose is listed but does not block the certificate"
 assert_eq "$first_two" "-n launchpad delete service web-public --wait=false|delete namespace launchpad --wait=false|" \
   "LoadBalancer Service is deleted before the namespace"
 assert_eq "$(state 's["namespace"]')" "None" "namespace gone"

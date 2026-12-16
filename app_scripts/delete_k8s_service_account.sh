@@ -624,7 +624,13 @@ _json_list() {
 _write_json() {
   local i first=1 ok=false
   [ -n "$JSON_OUT" ] || return 0
-  if [ "${#L_KIND[@]}" = 0 ] && [ "${#UNCHECKED_SCOPES[@]}" = 0 ]; then ok=true; fi
+  # As VerifyReport.ok: a volume kept on purpose (status retained) is listed with its cost but
+  # does not block the certificate; anything else left, or anything unchecked, does.
+  ok=true
+  [ "${#UNCHECKED_SCOPES[@]}" = 0 ] || ok=false
+  for i in "${!L_KIND[@]}"; do
+    [ "${L_STATUS[$i]}" = retained ] || ok=false
+  done
   {
     printf '{"ok":%s,"checker":"customer_script","provider":"byo","infra_id":%s,"checked_at":%s,' \
       "$ok" "$([ -n "$INFRA_ID" ] && _json_str "$INFRA_ID" || printf 'null')" "$(_json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
