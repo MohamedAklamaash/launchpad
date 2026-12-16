@@ -30,8 +30,8 @@ cleanup() {
     if [ "${KEEP:-0}" != 1 ]; then
         kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
         docker rm -f "$REGISTRY" >/dev/null 2>&1 || true
-        docker rmi "$IMAGE:v1" "$IMAGE:v2" "$AGENT_IMAGE" "launchpad-lane/buildkit:rootless" "launchpad-lane/fetch:busybox" \
-            "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-v1" \
+        docker rmi "$IMAGE:v1" "$IMAGE:v2" "$AGENT_IMAGE" "127.0.0.1:$REGISTRY_PORT/lane/buildkit:rootless" \
+            "127.0.0.1:$REGISTRY_PORT/lane/fetch:busybox" "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-v1" \
             "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-v2" >/dev/null 2>&1 || true
     fi
     rm -rf "$work"
@@ -71,19 +71,13 @@ kubectl -n ingress-nginx wait --for=condition=complete job/ingress-nginx-admissi
 kubectl -n ingress-nginx wait --for=condition=complete job/ingress-nginx-admission-patch --timeout=180s
 kubectl -n ingress-nginx wait --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
 
-echo "==> builder images (pre-pulled once, retagged for the lane, loaded into kind)"
-# kind's docker-image loader (ctr import --all-platforms) chokes on Docker Hub manifest lists that
-# carry attestations, so each image is pulled for this platform and loaded under a lane-only tag.
+# Builder images reach the cluster the way an on-prem mirror would: pushed into the lane's
+# authenticated registry (set up below) and pulled with the scripted pull secret. kind's own image
+# loader cannot import Docker Hub manifest lists that carry attestations, so it is not used here.
 UPSTREAM_BUILDKIT_IMAGE="${UPSTREAM_BUILDKIT_IMAGE:-moby/buildkit:v0.18.2-rootless}"
 UPSTREAM_FETCH_IMAGE="${UPSTREAM_FETCH_IMAGE:-busybox:1.37.0}"
-BUILDKIT_IMAGE="launchpad-lane/buildkit:rootless"
-BUILD_FETCH_IMAGE="launchpad-lane/fetch:busybox"
-for pair in "$UPSTREAM_BUILDKIT_IMAGE=$BUILDKIT_IMAGE" "$UPSTREAM_FETCH_IMAGE=$BUILD_FETCH_IMAGE"; do
-    upstream="${pair%%=*}"; lane_tag="${pair#*=}"
-    docker image inspect "$upstream" >/dev/null 2>&1 || docker pull -q --platform linux/amd64 "$upstream" >/dev/null
-    docker tag "$upstream" "$lane_tag"
-    kind load docker-image --name "$CLUSTER" "$lane_tag" >/dev/null
-done
+BUILDKIT_IMAGE="$REGISTRY:5000/lane/buildkit:rootless"
+BUILD_FETCH_IMAGE="$REGISTRY:5000/lane/fetch:busybox"
 export BUILDKIT_IMAGE BUILD_FETCH_IMAGE
 
 echo "==> sample images"
@@ -115,6 +109,13 @@ printf '%s' "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-s
 for version in v1 v2; do
     docker tag "$IMAGE:$version" "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-$version"
     docker push -q "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-$version" >/dev/null
+done
+echo "==> builder images mirrored into the lane registry (as an on-prem mirror would)"
+for pair in "$UPSTREAM_BUILDKIT_IMAGE=lane/buildkit:rootless" "$UPSTREAM_FETCH_IMAGE=lane/fetch:busybox"; do
+    upstream="${pair%%=*}"; mirrored="127.0.0.1:$REGISTRY_PORT/${pair#*=}"
+    docker image inspect "$upstream" >/dev/null 2>&1 || docker pull -q --platform linux/amd64 "$upstream" >/dev/null
+    docker tag "$upstream" "$mirrored"
+    docker push -q "$mirrored" >/dev/null
 done
 docker logout "127.0.0.1:$REGISTRY_PORT" >/dev/null
 

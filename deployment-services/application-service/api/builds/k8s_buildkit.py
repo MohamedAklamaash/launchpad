@@ -122,6 +122,8 @@ def job_manifest(*, name: str, namespace: str, infra_id: str, build_id: str, con
             secret_name=pull_secret, items=[k8s.V1KeyToPath(key=".dockerconfigjson", path="config.json")])))
     pod = k8s.V1PodSpec(
         restart_policy="Never", automount_service_account_token=False,
+        # The builder images may live in the customer's own registry (a mirror); pull them like app images.
+        image_pull_secrets=[k8s.V1LocalObjectReference(name=pull_secret)] if pull_secret else None,
         security_context=k8s.V1PodSecurityContext(run_as_non_root=True, run_as_user=1000, run_as_group=1000,
                                                   fs_group=1000),
         init_containers=[fetch], containers=[build], volumes=volumes,
