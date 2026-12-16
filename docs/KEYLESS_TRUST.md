@@ -103,8 +103,10 @@ customer's OIDC provider is named after it).
 - The evidence pack's live trust diff, the exit export's revocation steps and nuke's trust clean-up
   understand both modes: for a keyless infrastructure the binding checked, documented and removed is
   its `infra:<id>` subject, and Launchpad's own statement for a sibling infrastructure on a shared
-  role (either mode) is not reported as drift. Nuke leaves the customer's IAM OIDC provider in place
-  (other roles may trust it); the exit export says how to delete it.
+  role (either mode) is not reported as drift. When the last Launchpad role in an account is removed (Nuke's
+  role teardown or `delete_aws_role.sh`), the IAM OIDC provider for Launchpad's issuer is deleted
+  too, but only when `create_aws_role.sh` created it (tag `launchpad:managed-by=create_aws_role.sh`)
+  and no remaining role's trust policy names it; a customer's own provider is never touched.
 - Not done: a mint-volume metric and alert (`provider_auth_mint_total` in F10's risk list).
 
 ## What was verified, and how

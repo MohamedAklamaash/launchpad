@@ -7,7 +7,9 @@ Usage: $0
 
 Removes Launchpad's access from YOUR AWS account: detaches and deletes the
 LaunchpadDeploymentRole, then deletes the LaunchpadDeploymentPolicy (including any
-older non-default versions, which IAM requires before it allows the delete).
+older non-default versions, which IAM requires before it allows the delete). For keyless
+trust it also deletes the IAM OIDC identity provider for Launchpad's issuer, but only one
+that create_aws_role.sh created (its launchpad:managed-by tag) and no other role trusts.
 
 Safe to run repeatedly: anything already gone is skipped. It only touches the two
 fixed Launchpad names, and it refuses a role that is managed by a CloudFormation stack
@@ -21,6 +23,8 @@ Environment variables (all optional):
   LAUNCHPAD_EXPECTED_ACCOUNT_ID    Abort unless you are signed in to this AWS account.
   LAUNCHPAD_ASSUME_YES             Set to "1" to skip the typed account-id confirmation.
   LAUNCHPAD_DELETE_UNTAGGED        Set to "1" to also remove a role that has no Launchpad tag.
+  LAUNCHPAD_OIDC_ISSUER            Launchpad's issuer (https origin), to find its OIDC provider when
+                                   the role is already gone.
 USAGE
   exit 0
 fi
@@ -135,7 +139,34 @@ if _iam_exists "iam:GetPolicy" aws iam get-policy --policy-arn "${POLICY_ARN}"; 
   POLICY_PRESENT=1
 fi
 
-if [ "$ROLE_PRESENT" = "0" ] && [ "$POLICY_PRESENT" = "0" ]; then
+# Keyless trust: the OIDC providers the role trusts (read before the role is deleted), plus the one
+# for LAUNCHPAD_OIDC_ISSUER when given. Each is only a candidate; see _remove_oidc_provider.
+OIDC_PROVIDERS=""
+if [ "$ROLE_PRESENT" = "1" ]; then
+  OIDC_PROVIDERS=$(aws iam get-role --role-name "${ROLE_NAME}" \
+    --query "Role.AssumeRolePolicyDocument.Statement[?Action=='sts:AssumeRoleWithWebIdentity'].Principal.Federated" \
+    --output text)
+  [ "$OIDC_PROVIDERS" = "None" ] && OIDC_PROVIDERS=""
+fi
+if [ -n "${LAUNCHPAD_OIDC_ISSUER:-}" ]; then
+  case "$LAUNCHPAD_OIDC_ISSUER" in
+    https://*) OIDC_PROVIDERS="$OIDC_PROVIDERS arn:aws:iam::${ACCOUNT_ID}:oidc-provider/${LAUNCHPAD_OIDC_ISSUER#https://}" ;;
+    *) echo "ERROR: LAUNCHPAD_OIDC_ISSUER must be an https:// origin. Nothing was changed." >&2; exit 1 ;;
+  esac
+fi
+_present=""
+for _arn in $OIDC_PROVIDERS; do
+  case " $_present " in *" $_arn "*) continue ;; esac
+  case "$_arn" in arn:aws:iam::"${ACCOUNT_ID}":oidc-provider/*) ;; *) continue ;; esac
+  if _iam_exists "iam:GetOpenIDConnectProvider" aws iam get-open-id-connect-provider \
+      --open-id-connect-provider-arn "$_arn"; then
+    _present="$_present $_arn"
+  fi
+done
+OIDC_PROVIDERS="${_present# }"
+unset _present _arn
+
+if [ "$ROLE_PRESENT" = "0" ] && [ "$POLICY_PRESENT" = "0" ] && [ -z "$OIDC_PROVIDERS" ]; then
   echo "Nothing to remove: ${ROLE_NAME} and ${POLICY_NAME} do not exist in account ${ACCOUNT_ID}."
   exit 0
 fi
@@ -143,6 +174,9 @@ fi
 echo "This will remove from account ${ACCOUNT_ID}:"
 [ "$ROLE_PRESENT" = "1" ] && echo "  - IAM role   ${ROLE_NAME}"
 [ "$POLICY_PRESENT" = "1" ] && echo "  - IAM policy ${POLICY_NAME} (all versions)"
+for _arn in $OIDC_PROVIDERS; do
+  echo "  - IAM OIDC provider ${_arn} (only if this Launchpad script created it and no other role trusts it)"
+done
 echo "Launchpad will no longer be able to manage this account."
 
 if [ "${LAUNCHPAD_ASSUME_YES:-0}" != "1" ]; then
@@ -175,6 +209,28 @@ if [ "$POLICY_PRESENT" = "1" ]; then
   done
   _remove "deleted policy ${POLICY_NAME}" aws iam delete-policy --policy-arn "${POLICY_ARN}"
 fi
+
+# Deleted only when create_aws_role.sh created it and no remaining role names it in its trust, so
+# a provider the customer created or still uses elsewhere is never touched.
+_remove_oidc_provider() {
+  local arn="$1" tag users
+  tag=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$arn" \
+    --query "Tags[?Key=='launchpad:managed-by'].Value | [0]" --output text)
+  if [ "$tag" != "create_aws_role.sh" ]; then
+    echo "Kept: IAM OIDC provider ${arn} (not created by Launchpad's script)"
+    return 0
+  fi
+  users=$(aws iam list-roles --query "Roles[?contains(to_string(AssumeRolePolicyDocument), '${arn}')].RoleName" --output text)
+  if [ -n "$users" ] && [ "$users" != "None" ]; then
+    echo "Kept: IAM OIDC provider ${arn} (still trusted by: ${users})"
+    return 0
+  fi
+  _remove "deleted IAM OIDC provider ${arn}" \
+    aws iam delete-open-id-connect-provider --open-id-connect-provider-arn "$arn"
+}
+for _arn in $OIDC_PROVIDERS; do
+  _remove_oidc_provider "$_arn"
+done
 
 echo ""
 echo "=========================================="

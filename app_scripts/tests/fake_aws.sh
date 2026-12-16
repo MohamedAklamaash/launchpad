@@ -151,6 +151,18 @@ for s in statements:
 print(" ".join(tokens))
 PYEOF
         ;;
+      *"AssumeRoleWithWebIdentity'].Principal.Federated")
+        python3 - "$ROLE_FILE" <<'PYEOF'
+import json, sys
+role = json.load(open(sys.argv[1]))
+statements = role["Role"]["AssumeRolePolicyDocument"].get("Statement", [])
+if isinstance(statements, dict):
+    statements = [statements]
+found = [(s.get("Principal") or {}).get("Federated") for s in statements
+         if s.get("Action") == "sts:AssumeRoleWithWebIdentity" and (s.get("Principal") or {}).get("Federated")]
+print(" ".join(found) if found else "None")
+PYEOF
+        ;;
       *Principal.Federated==*)
         # The keyless statement's subjects: Statement[?Principal.Federated=='<arn>'].Condition
         # .StringEquals."<host>:sub"
@@ -215,20 +227,54 @@ PYEOF
       echo "An error occurred (NoSuchEntity) when calling the GetOpenIDConnectProvider operation: OpenIDConnect Provider not found for arn $ARN" >&2
       exit 254
     fi
-    cat "$STATE/oidc-provider.json"
+    QUERY=$(_flag --query "$@" || true)
+    case "$QUERY" in
+      *launchpad:managed-by*)
+        python3 -c "import json;t={x['Key']:x['Value'] for x in json.load(open('$STATE/oidc-provider.json')).get('Tags',[])};print(t.get('launchpad:managed-by','None'))" ;;
+      *) cat "$STATE/oidc-provider.json" ;;
+    esac
+    ;;
+
+  iam.delete-open-id-connect-provider)
+    ARN=$(_flag --open-id-connect-provider-arn "$@")
+    if [ ! -f "$STATE/oidc-provider.json" ]; then
+      echo "An error occurred (NoSuchEntity) when calling the DeleteOpenIDConnectProvider operation" >&2
+      exit 254
+    fi
+    rm -f "$STATE/oidc-provider.json"
+    ;;
+
+  iam.list-roles)
+    # Only the contains(to_string(AssumeRolePolicyDocument), '<arn>') query delete_aws_role.sh uses.
+    # FAKE_AWS_OTHER_TRUSTING_ROLE names an extra role in the account that trusts the provider.
+    QUERY=$(_flag --query "$@")
+    python3 - "$ROLE_FILE" "$QUERY" "${FAKE_AWS_OTHER_TRUSTING_ROLE:-}" <<'PYEOF'
+import json, os, re, sys
+role_file, query, other = sys.argv[1:]
+arn = re.search(r"'([^']+)'\)", query).group(1)
+names = [other] if other else []
+if os.path.exists(role_file) and arn in json.dumps(json.load(open(role_file))["Role"]["AssumeRolePolicyDocument"]):
+    names.append("LaunchpadDeploymentRole")
+print(" ".join(names))
+PYEOF
     ;;
 
   iam.create-open-id-connect-provider)
     URL=$(_flag --url "$@")
     CLIENT_ID=$(_flag --client-id-list "$@")
     if _flag --thumbprint-list "$@" >/dev/null; then echo "thumbprint" > "$STATE/oidc-thumbprint-passed"; fi
-    python3 - "$STATE/oidc-provider.json" "$URL" "$CLIENT_ID" "${FAKE_AWS_ACCOUNT_ID:-111111111111}" <<'PYEOF'
+    TAGS=$(_flag --tags "$@" || true)
+    python3 - "$STATE/oidc-provider.json" "$URL" "$CLIENT_ID" "${FAKE_AWS_ACCOUNT_ID:-111111111111}" "$TAGS" <<'PYEOF'
 import json, sys
-path, url, client_id, account = sys.argv[1:]
+path, url, client_id, account, tags = sys.argv[1:]
 assert url.startswith("https://"), url
 host = url[len("https://"):]
-json.dump({"Arn": f"arn:aws:iam::{account}:oidc-provider/{host}", "Url": host, "ClientIDList": [client_id]},
-          open(path, "w"))
+parsed = []
+if tags:
+    fields = dict(part.split("=", 1) for part in tags.split(","))
+    parsed = [{"Key": fields["Key"], "Value": fields["Value"]}]
+json.dump({"Arn": f"arn:aws:iam::{account}:oidc-provider/{host}", "Url": host, "ClientIDList": [client_id],
+           "Tags": parsed}, open(path, "w"))
 PYEOF
     ;;
 

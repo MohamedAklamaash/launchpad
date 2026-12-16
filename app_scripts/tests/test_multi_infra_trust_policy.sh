@@ -1030,6 +1030,52 @@ test_keyless_migration_keeps_external_id_without_launchpad_confirmation
 test_keyless_discovery_ignores_a_foreign_assume_role_statement_listed_first
 test_keyless_discovery_refuses_to_guess_between_principals
 
+test_delete_removes_the_launchpad_oidc_provider_when_unused() {
+  setup
+  run_keyless FAKE_CURL_CODE=202 FAKE_CURL_BODY='{"status":"accepted","trust_mode":"web_identity"}'
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1
+  assert_exit_zero "delete succeeds on a keyless role"
+  [ ! -f "$STATE_DIR/oidc-provider.json" ] && pass "the script-created OIDC provider is deleted" \
+    || { fail "OIDC provider left behind"; echo "$LAST_LOG"; }
+  assert_contains "$LAST_LOG" "deleted IAM OIDC provider $OIDC_ARN" "delete names the provider it removed"
+  teardown
+}
+
+test_delete_keeps_a_provider_another_role_trusts() {
+  setup
+  run_keyless FAKE_CURL_CODE=202 FAKE_CURL_BODY='{"status":"accepted","trust_mode":"web_identity"}'
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 FAKE_AWS_OTHER_TRUSTING_ROLE=team-ci
+  [ -f "$STATE_DIR/oidc-provider.json" ] && pass "a provider still trusted by another role is kept" || fail "provider deleted"
+  assert_contains "$LAST_LOG" "still trusted by: team-ci" "delete says which role still trusts it"
+  teardown
+}
+
+test_delete_never_touches_a_provider_the_script_did_not_create() {
+  setup
+  run_keyless FAKE_CURL_CODE=202 FAKE_CURL_BODY='{"status":"accepted","trust_mode":"web_identity"}'
+  python3 -c "import json;p='$STATE_DIR/oidc-provider.json';d=json.load(open(p));d['Tags']=[];json.dump(d,open(p,'w'))"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1
+  [ -f "$STATE_DIR/oidc-provider.json" ] && pass "an untagged (customer) provider is kept" || fail "untagged provider deleted"
+  assert_contains "$LAST_LOG" "not created by Launchpad's script" "delete explains why it kept it"
+  teardown
+}
+
+test_delete_finds_the_provider_from_the_issuer_when_the_role_is_gone() {
+  setup
+  run_keyless FAKE_CURL_CODE=202 FAKE_CURL_BODY='{"status":"accepted","trust_mode":"web_identity"}'
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 FAKE_AWS_OTHER_TRUSTING_ROLE=team-ci
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_OIDC_ISSUER="$ISSUER"
+  assert_exit_zero "a later run with only the issuer succeeds"
+  [ ! -f "$STATE_DIR/oidc-provider.json" ] && pass "the leftover provider is found from LAUNCHPAD_OIDC_ISSUER and deleted" \
+    || { fail "provider not found from the issuer"; echo "$LAST_LOG"; }
+  teardown
+}
+
+test_delete_removes_the_launchpad_oidc_provider_when_unused
+test_delete_keeps_a_provider_another_role_trusts
+test_delete_never_touches_a_provider_the_script_did_not_create
+test_delete_finds_the_provider_from_the_issuer_when_the_role_is_gone
+
 if [ "$FAILURES" -gt 0 ]; then
   echo "$FAILURES assertion(s) failed."
   exit 1

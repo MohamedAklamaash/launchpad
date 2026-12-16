@@ -193,7 +193,41 @@ def _delete_deployment_role_and_policy(ctx: _NukeContext) -> dict:
         _delete_managed_policy(iam, policy_arn)
 
     iam.delete_role(RoleName=_ROLE_NAME)
-    return {"action": "deleted"}
+    return {"action": "deleted", **_delete_unused_oidc_provider(iam, ctx.infra)}
+
+
+_SCRIPT_TAG = ("launchpad:managed-by", "create_aws_role.sh")
+
+
+def _delete_unused_oidc_provider(iam, infra) -> dict:
+    """After the last Launchpad role in the account is gone, its IAM OIDC provider for Launchpad's
+    issuer is a leftover trust anchor. Deleted only when create_aws_role.sh created it (its tag) and
+    no remaining role's trust policy names it; a customer's own provider is never touched."""
+    from api.services import oidc_issuer
+
+    try:
+        host = oidc_issuer.issuer_host() if oidc_issuer.configured() else None
+    except oidc_issuer.OidcIssuerError:
+        host = None
+    if host is None:
+        return {}
+    arn = f"arn:aws:iam::{infra.code}:oidc-provider/{host}"
+    try:
+        provider = iam.get_open_id_connect_provider(OpenIDConnectProviderArn=arn)
+    except ClientError as e:
+        _raise_if_access_denied(e)
+        if e.response.get("Error", {}).get("Code") == "NoSuchEntity":
+            return {"oidc_provider": "absent"}
+        raise
+    tags = {t.get("Key"): t.get("Value") for t in provider.get("Tags", []) or []}
+    if tags.get(_SCRIPT_TAG[0]) != _SCRIPT_TAG[1]:
+        return {"oidc_provider": "kept", "oidc_provider_reason": "not created by create_aws_role.sh"}
+    for page in iam.get_paginator("list_roles").paginate():
+        for role in page.get("Roles", []):
+            if arn in json.dumps(role.get("AssumeRolePolicyDocument") or {}):
+                return {"oidc_provider": "kept", "oidc_provider_reason": f"still trusted by role {role.get('RoleName')}"}
+    iam.delete_open_id_connect_provider(OpenIDConnectProviderArn=arn)
+    return {"oidc_provider": "deleted"}
 
 
 def _delete_managed_policy(iam, policy_arn: str) -> None:

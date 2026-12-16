@@ -142,3 +142,56 @@ def test_nuke_leaves_an_unrelated_role_alone():
     iam = FakeIam(_keyless(B))
     assert _remove(iam, _infra(A))["trust_updated"] is False
     assert iam.updated is None
+
+
+# --- nuke: the IAM OIDC provider after the last role is gone -------------------------------------
+
+class ProviderIam:
+    def __init__(self, provider_tags=None, roles=()):
+        self.provider_tags = provider_tags
+        self.roles = list(roles)
+        self.deleted = []
+
+    def get_open_id_connect_provider(self, OpenIDConnectProviderArn):
+        from botocore.exceptions import ClientError
+
+        assert OpenIDConnectProviderArn == PROVIDER
+        if self.provider_tags is None:
+            raise ClientError({"Error": {"Code": "NoSuchEntity"}}, "GetOpenIDConnectProvider")
+        return {"Tags": [{"Key": k, "Value": v} for k, v in self.provider_tags.items()]}
+
+    def get_paginator(self, name):
+        assert name == "list_roles"
+        return SimpleNamespace(paginate=lambda: [{"Roles": self.roles}])
+
+    def delete_open_id_connect_provider(self, OpenIDConnectProviderArn):
+        self.deleted.append(OpenIDConnectProviderArn)
+
+
+SCRIPT_TAG = {"launchpad:managed-by": "create_aws_role.sh"}
+
+
+def test_nuke_deletes_the_script_created_provider_nothing_trusts():
+    iam = ProviderIam(SCRIPT_TAG, roles=[{"RoleName": "other", "AssumeRolePolicyDocument": {"Statement": []}}])
+    assert nuke_deployment_role._delete_unused_oidc_provider(iam, _infra()) == {"oidc_provider": "deleted"}
+    assert iam.deleted == [PROVIDER]
+
+
+def test_nuke_keeps_a_provider_another_role_still_trusts():
+    iam = ProviderIam(SCRIPT_TAG, roles=[{"RoleName": "team-ci", "AssumeRolePolicyDocument": {
+        "Statement": [{"Principal": {"Federated": PROVIDER}}]}}])
+    result = nuke_deployment_role._delete_unused_oidc_provider(iam, _infra())
+    assert result["oidc_provider"] == "kept" and "team-ci" in result["oidc_provider_reason"]
+    assert iam.deleted == []
+
+
+def test_nuke_never_deletes_a_provider_the_script_did_not_create():
+    iam = ProviderIam({"owner": "platform-team"})
+    assert nuke_deployment_role._delete_unused_oidc_provider(iam, _infra())["oidc_provider"] == "kept"
+    assert iam.deleted == []
+
+
+def test_nuke_with_no_provider_or_no_issuer_does_nothing(monkeypatch):
+    assert nuke_deployment_role._delete_unused_oidc_provider(ProviderIam(None), _infra()) == {"oidc_provider": "absent"}
+    monkeypatch.delenv("LAUNCHPAD_OIDC_ISSUER")
+    assert nuke_deployment_role._delete_unused_oidc_provider(ProviderIam(SCRIPT_TAG), _infra()) == {}
