@@ -405,6 +405,11 @@ class AzureAdapter(IdentityCallbackAdapter):
         identity.update(trust_mode=CONSENT, client_id=platform_identity.client_id())
         Infrastructure.objects.filter(id=infra.id).update(provider_identity=identity, provider_credential=None)
 
+    def discovery_port(self):
+        from api.cloud_providers.azure.discovery import AzureDiscovery
+
+        return AzureDiscovery(self)
+
     def terraform_scope(self, infra) -> str:
         resource_group = (infra.provider_identity or {}).get("resource_group")
         if not isinstance(resource_group, str) or not _RESOURCE_GROUP.fullmatch(resource_group):
