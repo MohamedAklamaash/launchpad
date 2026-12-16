@@ -114,3 +114,32 @@ def amqp_dead_letter_depths(rabbitmq_url: str, queues: Iterable[str]) -> list[Sa
         return samples
     finally:
         connection.close()
+
+
+def amqp_consumer_gauges(service: str, redis_factory: Callable) -> list[OpsGauge]:
+    """Liveness the worker containers' consumers report through Redis (consumer_supervisor)."""
+    import time
+
+    from shared.resilience import consumer_liveness
+
+    def rows():
+        return consumer_liveness.read(redis_factory(), service)
+
+    def age(field):
+        def collect():
+            now = time.time()
+            return [((r["queue"],), float(now - r[field]) if r.get(field) else -1.0) for r in rows()]
+        return collect
+
+    return [
+        OpsGauge("amqp_consumer_connected", "1 while the queue's consumer holds a broker connection",
+                 ("queue",), lambda: [((r["queue"],), 1.0 if r.get("connected") else 0.0) for r in rows()]),
+        OpsGauge("amqp_consumer_report_age_seconds",
+                 "Seconds since the consumer's process last reported (stale means the worker is gone)",
+                 ("queue",), age("reported_at")),
+        OpsGauge("amqp_consumer_last_delivery_age_seconds",
+                 "Seconds since the consumer last received a message; -1 if never (idle is not a fault)",
+                 ("queue",), age("last_delivery_at")),
+        OpsGauge("amqp_consumer_reconnects", "Reconnects since the consumer's process started",
+                 ("queue",), lambda: [((r["queue"],), float(r.get("reconnects", 0))) for r in rows()]),
+    ]

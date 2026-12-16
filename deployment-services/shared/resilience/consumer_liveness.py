@@ -56,3 +56,40 @@ def snapshot() -> list[ConsumerState]:
 def reset() -> None:
     with _lock:
         _states.clear()
+
+
+# ── cross-process report: the worker writes, the gunicorn metrics endpoint reads ──
+
+REPORT_TTL_SECONDS = 600
+
+
+def report_key(service: str) -> str:
+    return f"amqp:consumer-liveness:{service}"
+
+
+def publish(client, service: str, now: float | None = None) -> None:
+    import json
+
+    states = snapshot()
+    if not states:
+        return
+    now = time.time() if now is None else now
+    key = report_key(service)
+    with client.pipeline() as pipe:
+        for state in states:
+            pipe.hset(key, state.queue, json.dumps({**state.__dict__, "reported_at": now}))
+        pipe.expire(key, REPORT_TTL_SECONDS)
+        pipe.execute()
+
+
+def read(client, service: str) -> list[dict]:
+    import json
+
+    rows = []
+    for queue, raw in sorted((client.hgetall(report_key(service)) or {}).items()):
+        try:
+            row = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        rows.append({**row, "queue": queue.decode() if isinstance(queue, bytes) else queue})
+    return rows

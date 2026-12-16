@@ -1,7 +1,6 @@
 import logging
 import os
 import sys
-import threading
 import time
 
 from django.apps import AppConfig
@@ -101,6 +100,8 @@ class ApiConfig(AppConfig):
         if os.environ.get("RUN_MAIN") != "true" and "runserver" in sys.argv:
             return
 
+        from shared.messaging.consumer_supervisor import start_supervised
+
         from api.messaging.consumers.environment import EnvironmentEventConsumer
         from api.messaging.consumers.infrastructure import (
             HostReadinessEventConsumer,
@@ -113,85 +114,17 @@ class ApiConfig(AppConfig):
         from api.messaging.consumers.org_events import start_org_event_consumer
         from api.messaging.consumers.user import AuthEventConsumer
 
-        def start_infra_consumer():
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Application Service InfraEventConsumer…")
-                InfraEventConsumer().start()
-            except Exception:
-                logger.exception("InfraEventConsumer crashed")
-        
-        def start_infra_updated_consumer():
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Application Service InfraUpdatedEventConsumer…")
-                InfraUpdatedEventConsumer().start()
-            except Exception:
-                logger.exception("InfraUpdatedEventConsumer crashed")
-
-        def start_infra_deleted_consumer():
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Application Service InfraDeletedEventConsumer…")
-                InfraDeletedEventConsumer().start()
-            except Exception:
-                logger.exception("InfraDeletedEventConsumer crashed")
-
-        def start_infra_user_removed_consumer():
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Application Service InfraUserRemovedEventConsumer…")
-                InfraUserRemovedEventConsumer().start()
-            except Exception:
-                logger.exception("InfraUserRemovedEventConsumer crashed")
-
-        def start_auth_consumer():
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Application Service AuthEventConsumer…")
-                AuthEventConsumer().start()
-            except Exception:
-                logger.exception("AuthEventConsumer crashed")
-        
-        def start_environment_consumer():
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Application Service EnvironmentEventConsumer…")
-                EnvironmentEventConsumer().start()
-            except Exception:
-                logger.exception("EnvironmentEventConsumer crashed")
-
-        def start_host_readiness_consumer():
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Application Service HostReadinessEventConsumer…")
-                HostReadinessEventConsumer().start()
-            except Exception:
-                logger.exception("HostReadinessEventConsumer crashed")
-
-        def start_infra_exited_consumer():
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Application Service InfraExitedEventConsumer…")
-                InfraExitedEventConsumer().start()
-            except Exception:
-                logger.exception("InfraExitedEventConsumer crashed")
-
-        threading.Thread(target=start_infra_consumer, name="AppInfraConsumer", daemon=True).start()
-        threading.Thread(target=start_infra_updated_consumer, name="AppInfraUpdatedConsumer", daemon=True).start()
-        threading.Thread(target=start_infra_deleted_consumer, name="AppInfraDeletedConsumer", daemon=True).start()
-        threading.Thread(target=start_infra_user_removed_consumer, name="AppInfraUserRemovedConsumer", daemon=True).start()
-        threading.Thread(target=start_auth_consumer, name="AppAuthConsumer", daemon=True).start()
-        threading.Thread(target=start_environment_consumer, name="AppEnvConsumer", daemon=True).start()
-        threading.Thread(target=start_host_readiness_consumer, name="AppHostReadinessConsumer", daemon=True).start()
-        threading.Thread(target=start_infra_exited_consumer, name="AppInfraExitedConsumer", daemon=True).start()
+        consumers = {
+            "AppInfraConsumer": InfraEventConsumer,
+            "AppInfraUpdatedConsumer": InfraUpdatedEventConsumer,
+            "AppInfraDeletedConsumer": InfraDeletedEventConsumer,
+            "AppInfraUserRemovedConsumer": InfraUserRemovedEventConsumer,
+            "AppAuthConsumer": AuthEventConsumer,
+            "AppEnvConsumer": EnvironmentEventConsumer,
+            "AppHostReadinessConsumer": HostReadinessEventConsumer,
+            "AppInfraExitedConsumer": InfraExitedEventConsumer,
+        }
+        for name, consumer_class in consumers.items():
+            start_supervised(name, lambda consumer_class=consumer_class: _wait_for_db() and consumer_class().start())
         start_org_event_consumer()
         logger.info("Application Service messaging threads scheduled.")

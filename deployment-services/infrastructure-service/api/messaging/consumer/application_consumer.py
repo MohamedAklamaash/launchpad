@@ -1,6 +1,5 @@
 import json
 import logging
-import threading
 
 from api.models import Application
 from django.db import connection
@@ -74,9 +73,3 @@ class ApplicationEventConsumer:
     def stop(self):
         self.consumer.stop()
 
-
-def start_application_event_consumer(rabbitmq_url):
-    consumer = ApplicationEventConsumer(rabbitmq_url)
-    thread = threading.Thread(target=consumer.start, name="InfraApplicationEventConsumer", daemon=True)
-    thread.start()
-    return consumer
