@@ -57,9 +57,10 @@ class GcpAdapter(IdentityCallbackAdapter):
             raise BindingMismatch()
         email = str(identity.get("service_account_email") or "").strip().lower()
         match = _SERVICE_ACCOUNT.fullmatch(email)
-        if not match or match.group("project") != project_id:
+        deployer = f"{self.policy_module().service_account_ids()['deployer']}@{project_id}.iam.gserviceaccount.com"
+        if not match or match.group("project") != project_id or email != deployer:
             raise IdentityError(
-                "identity.service_account_email must be a service account of the infrastructure's project"
+                "identity.service_account_email must be the infrastructure project's launchpad-deployer"
             )
         public = {"project_id": project_id, "service_account_email": email}
         number = identity.get("project_number")
@@ -97,10 +98,14 @@ class GcpAdapter(IdentityCallbackAdapter):
         if infra.is_mock or not self.provisions_for_real(infra.compute_type):
             return
         try:
-            federation.TokenCache().get(infra.id, public["project_number"], public["service_account_email"])
+            token = federation.TokenCache().get(infra.id, public["project_number"], public["service_account_email"])
         except federation.FederationError as e:
             raise OnboardingRejected(409, {"error": str(e), "code": "federation_pending",
                                            "retry_after_seconds": 30}) from None
+        try:
+            federation.verify_bucket_owner(public["state_bucket"], public["project_number"], token.token)
+        except federation.FederationError as e:
+            raise OnboardingRejected(409, {"error": str(e), "code": "state_bucket_unverified"}) from None
 
     def default_trust_mode(self):
         return WEB_IDENTITY if _issuer_configured() else None
@@ -204,19 +209,16 @@ class GcpAdapter(IdentityCallbackAdapter):
                 os.unlink(path)
 
     def ensure_state_backend(self, infra, credentials) -> None:
-        """The script creates the bucket (Launchpad's role cannot create buckets): only check it."""
-        import requests
-        from api.services.provisioning_messages import GCP_NO_STATE_BUCKET
+        """The script creates the bucket (Launchpad's role cannot create buckets). Before every run,
+        check it exists and belongs to this project, so state never lands in a look-alike bucket."""
+        from api.cloud_providers.gcp import federation
 
-        bucket = self.terraform_identity(infra)["state_bucket"]
         try:
-            response = requests.get(f"https://storage.googleapis.com/storage/v1/b/{bucket}",
-                                    headers={"Authorization": f"Bearer {credentials['GOOGLE_OAUTH_ACCESS_TOKEN']}"},
-                                    timeout=15)
-        except requests.RequestException:
-            raise ProvisioningUnavailable(GCP_NO_STATE_BUCKET) from None
-        if response.status_code != 200:
-            raise ProvisioningUnavailable(GCP_NO_STATE_BUCKET)
+            federation.verify_bucket_owner(self.terraform_identity(infra)["state_bucket"],
+                                           infra.provider_identity["project_number"],
+                                           credentials["GOOGLE_OAUTH_ACCESS_TOKEN"])
+        except federation.FederationError as e:
+            raise ProvisioningUnavailable(str(e)) from None
 
     def runtime_context(self, infra, environment) -> dict:
         from api.cloud_providers.gcp.policy_data import service_account_ids

@@ -7,7 +7,7 @@ GCP_NO_CREDENTIAL = (
     "re-run the setup command from the dashboard to give Launchpad access"
 )
 GCP_NO_STATE_BUCKET = (
-    "The Terraform state bucket the setup command creates in your project is missing or unreadable: "
+    "The Terraform state bucket the setup command creates in your project is missing, unreadable or not in your project: "
     "re-run the setup command from the dashboard"
 )
 AZURE_NO_SECRET = "Azure has no sealed client secret for this infrastructure: re-run the onboarding script"

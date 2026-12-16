@@ -32,7 +32,7 @@ Launchpad holds **no key** for your project. When the dashboard's command carrie
 | Workload identity pool | `launchpad` (shared by every Launchpad infrastructure in the project) |
 | OIDC provider, one per infrastructure | `lp-<24 hex of sha256(infrastructure id)>`; issuer = Launchpad's issuer (for example `https://launchpad1.aklamaash.me`, keys at `/.well-known/jwks.json`); attribute mapping `google.subject=assertion.sub`; attribute condition `assertion.sub == 'infra:<infrastructure id>'`; allowed audience = the provider's own resource name |
 | Impersonation | `roles/iam.workloadIdentityUser` on `launchpad-deployer` for exactly `principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/launchpad/subject/infra:<infrastructure id>`, never the whole pool |
-| Terraform state bucket | `lp-tfstate-<20 hex of sha256(project id)>` in your region: uniform access, public access prevented, versioned. `launchpad-deployer` gets object access to this bucket only |
+| Terraform state bucket | `lp-tfstate-<20 hex of sha256(project id)>` in your region: uniform access, public access prevented, versioned. `launchpad-deployer` gets object access to this bucket only. Bucket names are global, so the script and Launchpad (before every Terraform run) refuse a bucket with this name that belongs to another project |
 
 To act in your project, Launchpad signs a token valid for 5 minutes (subject `infra:<id>`, audience =
 the provider), exchanges it at `sts.googleapis.com`, and impersonates `launchpad-deployer` for a
@@ -201,7 +201,7 @@ Bound with the IAM condition `launchpad-named-compute-v3`: Only VMs, disks and f
 - Cannot act as any service account except launchpad-runtime.
 - Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).
 - Cannot touch other projects.
-- Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends its access.
+- Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.
 - On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.
 - Every Launchpad infrastructure in a project shares launchpad-deployer, which holds the grants of every compute type the project serves.
 <!-- END GENERATED -->

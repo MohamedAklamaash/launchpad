@@ -100,7 +100,7 @@ def _claims(token, audience):
 
 def _provider(infra_id, *, condition=None, audiences=None, issuer=ISSUER, **extra):
     name = federation.provider_name(NUMBER, infra_id)
-    return {"name": name, "state": "ACTIVE",
+    return {"name": name, "state": "ACTIVE", "attributeMapping": {"google.subject": "assertion.sub"},
             "attributeCondition": policy_data.attribute_condition(infra_id) if condition is None else condition,
             "oidc": {"issuerUri": issuer,
                      "allowedAudiences": [f"//iam.googleapis.com/{name}"] if audiences is None else audiences},
@@ -112,8 +112,9 @@ class FakeGoogle:
 
     RequestException = requests.RequestException
 
-    def __init__(self, providers=None, *, sts_status=200, impersonate_status=200):
+    def __init__(self, providers=None, *, sts_status=200, impersonate_status=200, bucket_owner=NUMBER, page_size=None):
         self.providers = providers
+        self.bucket_owner, self.page_size = bucket_owner, page_size
         self.sts_status, self.impersonate_status = sts_status, impersonate_status
         self.posts, self.gets = [], []
         self.issued = 0
@@ -126,9 +127,19 @@ class FakeGoogle:
         token = f"deployer-token-{self.issued}"
         return SimpleNamespace(status_code=self.impersonate_status, json=lambda: {"accessToken": token})
 
-    def get(self, url, headers, timeout):
+    def get(self, url, headers, timeout, params=None):
         self.gets.append((url, headers))
-        return SimpleNamespace(status_code=200, json=lambda: {"workloadIdentityPoolProviders": self.providers or []})
+        if url.startswith("https://storage.googleapis.com/"):
+            return SimpleNamespace(status_code=200, json=lambda: {"name": url.rsplit("/", 1)[-1],
+                                                                  "projectNumber": self.bucket_owner})
+        providers = self.providers or []
+        if not self.page_size:
+            return SimpleNamespace(status_code=200, json=lambda: {"workloadIdentityPoolProviders": providers})
+        start = int((params or {}).get("pageToken") or 0)
+        page = {"workloadIdentityPoolProviders": providers[start:start + self.page_size]}
+        if start + self.page_size < len(providers):
+            page["nextPageToken"] = str(start + self.page_size)
+        return SimpleNamespace(status_code=200, json=lambda: page)
 
 
 @pytest.fixture
@@ -206,6 +217,9 @@ OTHER = "0193a5b2-7c41-7d3e-9f00-998877665544"
     ([_provider(ME), _provider(OTHER, condition="true")], "without pinning"),
     ([_provider(ME, condition=f"assertion.sub == 'infra:{OTHER}'")], f"does not pin infra:{ME}"),
     ([_provider(ME, audiences=["sts.amazonaws.com"])], "audiences other than its own"),
+    ([_provider(ME, attributeMapping={"google.subject": "'infra:" + OTHER + "'"})], "maps google.subject"),
+    ([_provider(ME, attributeMapping={"google.subject": "assertion.sub", "attribute.x": "assertion.x"})],
+     "maps google.subject"),
     ([_provider(OTHER)], "missing or disabled"),
     ([_provider(ME, disabled=True)], "missing or disabled"),
 ])
@@ -362,19 +376,56 @@ def test_terraform_runs_get_a_refreshing_external_account_credential(google):
     assert not os.path.exists(path)
 
 
-def test_the_state_bucket_is_checked_not_created(google, monkeypatch):
-    from api.services.provisioning_messages import GCP_NO_STATE_BUCKET
+def test_the_state_bucket_is_checked_not_created(monkeypatch):
 
     infra = _infra(keyless=True)
     adapter = ADAPTERS["gcp"]
-    seen = []
-    monkeypatch.setattr(requests, "get", lambda url, headers, timeout: seen.append(url) or SimpleNamespace(status_code=200))
+    fake = FakeGoogle([])
+    monkeypatch.setattr(federation, "requests", fake)
     adapter.ensure_state_backend(infra, {"GOOGLE_OAUTH_ACCESS_TOKEN": "t"})
-    assert seen == [f"https://storage.googleapis.com/storage/v1/b/{policy_data.state_bucket(PROJECT)}"]
-    monkeypatch.setattr(requests, "get", lambda url, headers, timeout: SimpleNamespace(status_code=404))
-    with pytest.raises(ProvisioningUnavailable) as missing:
-        adapter.ensure_state_backend(infra, {"GOOGLE_OAUTH_ACCESS_TOKEN": "t"})
-    assert str(missing.value) == GCP_NO_STATE_BUCKET
+    assert fake.gets == [(f"https://storage.googleapis.com/storage/v1/b/{policy_data.state_bucket(PROJECT)}",
+                          {"Authorization": "Bearer t"})]
+    assert fake.posts == [], "Launchpad never creates the bucket"
+
+
+@pytest.mark.parametrize("owner", ["999999999999", None])
+def test_a_look_alike_state_bucket_in_another_project_is_refused(monkeypatch, owner):
+    """Bucket names are global and derived from the project id: an attacker can create one with the
+    right name in their own project. State must never be written there."""
+    from api.services.provisioning_messages import GCP_NO_STATE_BUCKET
+
+    infra = _infra(keyless=True)
+    monkeypatch.setattr(federation, "requests", FakeGoogle([], bucket_owner=owner))
+    with pytest.raises(ProvisioningUnavailable) as refused:
+        ADAPTERS["gcp"].ensure_state_backend(infra, {"GOOGLE_OAUTH_ACCESS_TOKEN": "t"})
+    assert str(refused.value) == GCP_NO_STATE_BUCKET
+
+
+def test_real_onboarding_refuses_a_state_bucket_owned_by_another_project(settings, monkeypatch):
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp"})
+    infra = _infra()
+    monkeypatch.setattr(federation, "requests", FakeGoogle([_provider(infra.id)], bucket_owner="999999999999"))
+    response = _onboard(infra, _identity(infra))
+    assert response.status_code == 409 and response.data["code"] == "state_bucket_unverified"
+    infra.refresh_from_db()
+    assert infra.onboarding_token_used_at is None
+
+
+def test_the_whole_pool_is_read_across_pages():
+    infra_id = str(uuid.uuid4())
+    others = [_provider(str(uuid.uuid4())) for _ in range(4)]
+    broad = _provider(str(uuid.uuid4()), condition="true")
+    fake = FakeGoogle(others + [broad, _provider(infra_id)], page_size=2)
+    with pytest.raises(federation.FederationError, match="without pinning"):
+        federation.TokenCache().get(infra_id, NUMBER, DEPLOYER, session=fake)
+    assert len([g for g in fake.gets if "/providers" in g[0]]) == 3
+
+
+def test_onboarding_accepts_only_launchpad_deployer():
+    infra = _infra()
+    other = f"some-admin@{PROJECT}.iam.gserviceaccount.com"
+    response = _onboard(infra, _identity(infra, service_account_email=other))
+    assert response.status_code == 400 and "launchpad-deployer" in response.data["error"]
 
 
 def test_gke_cluster_access_reads_endpoint_and_ca_and_bears_the_deployer_token(google, monkeypatch):

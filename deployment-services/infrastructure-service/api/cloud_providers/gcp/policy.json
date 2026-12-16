@@ -38,7 +38,7 @@
     "Cannot act as any service account except launchpad-runtime.",
     "Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).",
     "Cannot touch other projects.",
-    "Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends its access.",
+    "Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.",
     "On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.",
     "Every Launchpad infrastructure in a project shares launchpad-deployer, which holds the grants of every compute type the project serves."
   ],

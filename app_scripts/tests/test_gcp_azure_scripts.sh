@@ -615,7 +615,8 @@ test_azure_keyless_refresh_switches_and_deletes_the_old_secret() {
   assert_exit_zero "azure: legacy secret connection set up"
   run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
     LAUNCHPAD_API_KEY=lp_key LAUNCHPAD_RESOURCE_GROUP=launchpad-demo LAUNCHPAD_COMPUTE_TYPE=aks \
-    LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER"
+    LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER" \
+    FAKE_CURL_BODY='{"status":"recorded","trust_mode":"web_identity"}'
   assert_exit_zero "azure keyless refresh: succeeds"
   assert_eq "$(payload_field "['trust_mode']")" "web_identity" "azure keyless refresh: asks for the switch"
   assert_eq "$(payload_field "['client_id']")" "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" "azure keyless refresh: names the app"
@@ -823,6 +824,43 @@ test_gcp_undo_needs_a_target() {
 }
 
 
+test_gcp_refuses_a_state_bucket_owned_by_another_project() {
+  setup
+  run_gcp_keyless
+  : > "$STATE_DIR/curl.log"
+  run_gcp_keyless FAKE_GCLOUD_BUCKET_OWNER=999999999999
+  assert_exit_nonzero "gcp keyless: an existing bucket in another project fails"
+  assert_contains "$LAST_LOG" "does not belong to project demo-proj" "gcp keyless: explains the foreign bucket"
+  assert_eq "$(cat "$STATE_DIR/curl.log")" "" "gcp keyless: no callback with a foreign bucket"
+  teardown
+}
+
+test_gcp_undo_keeps_shared_objects_when_listing_fails() {
+  setup
+  run_gcp_keyless
+  SCRIPT_ARGS=--undo run_script "$GCP_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" FAKE_GCLOUD_PROVIDERS_LIST_FAILS=1
+  assert_exit_zero "gcp undo: a failed listing still removes this infrastructure's access"
+  assert_eq "$(cat "$STATE_DIR/gcloud/providers/$(gcp_provider_id)")" "DELETED" "gcp undo: its provider deleted"
+  assert_eq "$(cat "$STATE_DIR/gcloud/pool")" "ACTIVE" "gcp undo: pool kept when the listing failed"
+  [ -f "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER" ] && pass "gcp undo: deployer kept when the listing failed" || fail "gcp undo: deployer deleted on a failed listing"
+  assert_contains "$LAST_LOG" "Could not list the pool's other providers" "gcp undo: says why it kept them"
+  teardown
+}
+
+test_azure_keyless_refresh_keeps_the_secret_unless_launchpad_switched() {
+  setup
+  run_azure
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_API_KEY=lp_key LAUNCHPAD_RESOURCE_GROUP=launchpad-demo LAUNCHPAD_COMPUTE_TYPE=aks \
+    LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER" \
+    FAKE_CURL_CODE=201 FAKE_CURL_BODY='{"status":"recorded","trust_mode":"client_secret"}'
+  assert_exit_zero "azure keyless refresh: a recorded refresh succeeds"
+  [ -f "$STATE_DIR/az/creds/deleted" ] && fail "azure keyless refresh: deleted the secret Launchpad still uses" \
+    || pass "azure keyless refresh: the secret stays while Launchpad still uses it"
+  teardown
+}
+
+
 test_gcp_fresh_run_grants_exactly_the_policy
 test_gcp_rerun_is_idempotent
 test_gcp_rerun_removes_stale_roles
@@ -869,6 +907,9 @@ test_gcp_keyless_needs_the_infrastructure_and_an_https_issuer
 test_gcp_keyless_mock_reports_the_derived_names
 test_gcp_undo_removes_one_infrastructure_then_everything
 test_gcp_undo_needs_a_target
+test_gcp_refuses_a_state_bucket_owned_by_another_project
+test_gcp_undo_keeps_shared_objects_when_listing_fails
+test_azure_keyless_refresh_keeps_the_secret_unless_launchpad_switched
 
 if [ "$FAILURES" -ne 0 ]; then
   echo ""

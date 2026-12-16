@@ -119,10 +119,18 @@ def impersonate(federated_token: str, service_account: str, *, session=None, clo
     return AccessToken(token=token, expires_at=clock() + ACCESS_TOKEN_LIFETIME_SECONDS)
 
 
+def _mapping_ok(provider) -> bool:
+    """google.subject must come from assertion.sub and nothing else, or a condition pinned to one
+    infrastructure could still hand out another infrastructure's principal."""
+    key, _, value = policy_data.web_identity_trust()["attribute_mapping"].partition("=")
+    return (provider.get("attributeMapping") or {}) == {key: value}
+
+
 def trust_problems(providers: list, infra_id, issuer: str) -> list:
     """Why this pool lets more than one exact infrastructure in, or []. Every enabled provider that
-    trusts Launchpad's issuer must pin assertion.sub to one infra:<uuid> and accept only its own
-    name as audience; this infrastructure's provider must pin this infrastructure."""
+    trusts Launchpad's issuer must pin assertion.sub to one infra:<uuid>, map google.subject from
+    assertion.sub only, and accept only its own name as audience; this infrastructure's provider must
+    pin this infrastructure."""
     problems = []
     ours = policy_data.provider_id(infra_id)
     found = False
@@ -138,6 +146,8 @@ def trust_problems(providers: list, infra_id, issuer: str) -> list:
         if not match:
             problems.append(f"provider {short} trusts Launchpad without pinning assertion.sub to one infrastructure")
             continue
+        if not _mapping_ok(provider):
+            problems.append(f"provider {short} maps google.subject from something other than assertion.sub")
         audiences = oidc.get("allowedAudiences") or []
         if audiences and audiences != [f"//iam.googleapis.com/{name}"]:
             problems.append(f"provider {short} accepts audiences other than its own name")
@@ -150,19 +160,47 @@ def trust_problems(providers: list, infra_id, issuer: str) -> list:
     return problems
 
 
+MAX_PROVIDER_PAGES = 20
+
+
 def list_providers(project_number: str, token: str, *, session=None) -> list:
+    """Every provider in the pool, following pagination (a partial list would miss a broad provider)."""
+    session = session or requests
+    providers, page_token = [], None
+    for _ in range(MAX_PROVIDER_PAGES):
+        params = {"pageSize": 100, **({"pageToken": page_token} if page_token else {})}
+        try:
+            response = session.get(f"{IAM}/{pool_name(project_number)}/providers", params=params,
+                                   headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS)
+        except requests.RequestException as e:
+            raise FederationError(f"Reading the workload identity pool failed: {type(e).__name__}") from None
+        if response.status_code != 200:
+            raise FederationError(f"Reading the workload identity pool failed (HTTP {response.status_code})")
+        try:
+            body = response.json()
+            providers.extend(body.get("workloadIdentityPoolProviders") or [])
+            page_token = body.get("nextPageToken")
+        except (ValueError, AttributeError):
+            raise FederationError("Reading the workload identity pool returned a malformed response") from None
+        if not page_token:
+            return providers
+    raise FederationError("Reading the workload identity pool returned a malformed response")
+
+
+def verify_bucket_owner(bucket: str, project_number: str, token: str, *, session=None) -> None:
+    """Bucket names are global and Launchpad's are derived from the project id: a bucket with the
+    right name in someone else's project would receive this project's Terraform state. Refuse it."""
+    from api.services.provisioning_messages import GCP_NO_STATE_BUCKET
+
     session = session or requests
     try:
-        response = session.get(f"{IAM}/{pool_name(project_number)}/providers",
+        response = session.get(f"https://storage.googleapis.com/storage/v1/b/{bucket}",
                                headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS)
-    except requests.RequestException as e:
-        raise FederationError(f"Reading the workload identity pool failed: {type(e).__name__}") from None
-    if response.status_code != 200:
-        raise FederationError(f"Reading the workload identity pool failed (HTTP {response.status_code})")
-    try:
-        return list(response.json().get("workloadIdentityPoolProviders") or [])
-    except (ValueError, AttributeError):
-        raise FederationError("Reading the workload identity pool returned a malformed response") from None
+        owner = str(response.json().get("projectNumber") or "") if response.status_code == 200 else ""
+    except (requests.RequestException, ValueError, AttributeError):
+        owner = ""
+    if not owner or owner != str(project_number):
+        raise FederationError(GCP_NO_STATE_BUCKET)
 
 
 def verify_trust(infra_id, project_number: str, token: str, *, session=None) -> None:

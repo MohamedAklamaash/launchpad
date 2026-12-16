@@ -7,7 +7,9 @@
 #   FAKE_GCLOUD_BILLING        billingEnabled (default True; "unreadable" fails the read)
 #   FAKE_GCLOUD_ORG_WIF        effective iam.workloadIdentityPoolProviders policy YAML (default: unset, readable)
 #   FAKE_GCLOUD_ORG_LOCATIONS  effective gcp.resourceLocations policy YAML
-#   FAKE_GCLOUD_BUCKET_TAKEN=1 the state bucket name belongs to another project
+#   FAKE_GCLOUD_BUCKET_TAKEN=1 the state bucket name belongs to another project (403 on describe)
+#   FAKE_GCLOUD_BUCKET_OWNER   projectNumber of an existing bucket (default 123456789012)
+#   FAKE_GCLOUD_PROVIDERS_LIST_FAILS=1  `providers list` fails
 # Pools/providers: $S/pool and $S/providers/<id> hold their state (ACTIVE or DELETED); the last
 # create-oidc/update-oidc arguments are kept in $S/providers/<id>.args.
 set -u
@@ -78,7 +80,8 @@ case "$1 $2" in
         update-oidc) [ "$(cat "$S/providers/$id" 2>/dev/null)" = ACTIVE ] || exit 1; printf '%s\n' "$*" > "$S/providers/$id.args"; echo "update $id" >> "$S/provider-ops" ;;
         undelete) [ "$(cat "$S/providers/$id" 2>/dev/null)" = DELETED ] || exit 1; echo ACTIVE > "$S/providers/$id"; echo "undelete $id" >> "$S/provider-ops" ;;
         delete) [ -f "$S/providers/$id" ] || exit 1; echo DELETED > "$S/providers/$id" ;;
-        list) for f in "$S"/providers/*; do case "$f" in *.args|*'*') ;; *) [ "$(cat "$f")" = ACTIVE ] && basename "$f" ;; esac; done ;;
+        list) [ "${FAKE_GCLOUD_PROVIDERS_LIST_FAILS:-0}" = 1 ] && { echo "ERROR: PERMISSION_DENIED" >&2; exit 1; }
+              for f in "$S"/providers/*; do case "$f" in *.args|*'*') ;; *) [ "$(cat "$f")" = ACTIVE ] && basename "$f" ;; esac; done ;;
       esac
     else
       case "$3" in
@@ -92,7 +95,8 @@ case "$1 $2" in
     case "$3" in
       describe)
         [ "${FAKE_GCLOUD_BUCKET_TAKEN:-0}" = 1 ] && { echo "ERROR: HTTPError 403: caller does not have storage.buckets.get access" >&2; exit 1; }
-        [ -f "$S/bucket" ] || { echo "ERROR: HTTPError 404: bucket not found" >&2; exit 1; }; cat "$S/bucket" ;;
+        [ -f "$S/bucket" ] || { echo "ERROR: HTTPError 404: bucket not found" >&2; exit 1; }
+        case "$*" in *projectNumber*) echo "${FAKE_GCLOUD_BUCKET_OWNER:-123456789012}" ;; *) cat "$S/bucket" ;; esac ;;
       create) printf '%s\n' "$*" > "$S/bucket" ;;
       update) echo "$*" >> "$S/bucket-updates" ;;
       add-iam-policy-binding) echo "$4 $(opt --member "$@") $(opt --role "$@")" >> "$S/bucket-bindings" ;;

@@ -545,9 +545,14 @@ _ensure_provider() {
 }
 
 _ensure_state_bucket() {
-  local out role
+  local out role owner
   if out="$(gcloud storage buckets describe "gs://$STATE_BUCKET" --format='value(name)' 2>&1)"; then
-    echo "    exists"
+    # Bucket names are global and this one is derived from the project id, so anyone could create it
+    # first in their own project and receive this project's Terraform state. Use it only if it is ours.
+    owner="$(gcloud storage buckets describe "gs://$STATE_BUCKET" --raw --format='value(projectNumber)' 2>/dev/null || true)"
+    [ "$owner" = "$PROJECT_NUMBER" ] \
+      || _fail "The bucket $STATE_BUCKET exists but does not belong to project $PROJECT_ID. Launchpad will not store state in it. Tell Launchpad support."
+    echo "    exists (in this project)"
   else
     case "$out" in
       *403*|*"does not have"*|*AccessDenied*)
@@ -679,8 +684,21 @@ _undo() {
   fi
   others=""
   if [ "$UNDO_ALL" != 1 ]; then
-    for id in $(gcloud iam workload-identity-pools providers list --project "$PROJECT_ID" --location global \
-        --workload-identity-pool "$WIF_POOL_ID" --format='value(name.basename())' 2>/dev/null || true); do
+    local listing
+    # Shared objects go only when the pool is known to have no other provider: a listing that fails
+    # (API off, missing permission, a transient error) must not look like an empty pool.
+    if ! listing="$(gcloud iam workload-identity-pools providers list --project "$PROJECT_ID" --location global \
+        --workload-identity-pool "$WIF_POOL_ID" --format='value(name.basename())' 2>&1)"; then
+      case "$listing" in
+        *NOT_FOUND*|*"not found"*) listing="" ;;
+        *)
+          echo ""
+          echo "Could not list the pool's other providers, so the pool, service accounts and custom role were kept."
+          echo "Run with --undo --all to remove them once no other Launchpad infrastructure uses this project."
+          return 0 ;;
+      esac
+    fi
+    for id in $listing; do
       [ "$id" = "$PROVIDER_ID" ] || others="$others $id"
     done
   fi
