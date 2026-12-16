@@ -63,11 +63,18 @@ connections get the old scripts.
 
 Images build in the customer's own account through the `BuildBackend` registry
 (`application-service/api/builds/`):
-- AWS uses CodeBuild.
-- Google Cloud (Cloud Build) and Azure (ACR Tasks) builders are listed in the catalog. Until they
-  land, a real build on those providers is refused with a clear message, unless the operator turns
-  on the legacy platform builder.
+- **AWS:** CodeBuild.
+- **Google Cloud:** Cloud Build (policy v5).
+  - Builds run as `launchpad-builder`, which can only write logs, read the 1-day source bucket and
+    push to the infrastructure's repository.
+  - application-service uploads the source with a token downscoped to that one object.
+- **Azure:** ACR Tasks on the infrastructure's own registry. The source goes to a one-blob SAS URL.
+- Both use `BrokeredBuilder` (`api/builds/brokered.py`) through allowlisted build operations in
+  `runtime_operations.json`, so application-service holds no Google or Azure credential.
+- An infrastructure gets its builder after its next Terraform run at a policy that grants it. The
+  GCP *Refresh policy* command adds the builder account and bucket.
 - Bring-your-own Kubernetes builds still need the legacy platform builder.
+- Mock-verified only.
 
 ## First real run checklist
 
