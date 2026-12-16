@@ -19,6 +19,11 @@ class BuildError(Exception):
     pass
 
 
+class BuildLogsUnavailable(BuildError):
+    """The builder that ran this build can no longer be read (e.g. the legacy platform builder
+    is switched off). The logs API answers 409 rather than failing."""
+
+
 @dataclass(frozen=True)
 class BuildHandle:
     build_id: str
@@ -124,5 +129,7 @@ def summarize_build_failure(log_tail: str | None) -> str | None:
             "Update your Dockerfile to use ECR Public Gallery images "
             "(e.g. public.ecr.aws/docker/library/python:3.11-slim)."
         )
-    lines = [line for line in log_tail.splitlines() if line.strip()]
+    from api.services.build_logs_service import _sanitize_message
+
+    lines = [_sanitize_message(line) for line in log_tail.splitlines() if line.strip()]
     return "\n".join(lines[-10:]) or None

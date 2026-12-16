@@ -255,3 +255,35 @@ def test_log_source_before_the_build_reports_a_stream_uses_the_aws_stream_name(s
     source = cb_mod.CodeBuildBuilder().log_source(infra_with_builder, f"cb:{BUILD_UUID}", config=None)
     assert source.log_group == LOG_GROUP
     assert source.streams == (("build", f"build/{BUILD_UUID}"),)
+
+
+def test_a_transient_status_error_is_retried(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.side_effect = [
+        _client_error("ThrottlingException"), _build("IN_PROGRESS"), _build("SUCCEEDED"),
+    ]
+    result = cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    assert result.image_digest
+    session.clients["codebuild"].stop_build.assert_not_called()
+
+
+def test_losing_track_of_a_build_stops_it_before_its_source_is_deleted(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.side_effect = _client_error("AccessDeniedException")
+    order = []
+    session.clients["codebuild"].stop_build.side_effect = lambda **_: order.append("stop")
+    session.clients["s3"].delete_object.side_effect = lambda **_: order.append("delete")
+    with pytest.raises(BuildError, match="it was stopped"):
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    assert order == ["stop", "delete"]
+
+
+def test_the_failure_summary_redacts_credentials(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.return_value = _build("FAILED")
+    session.clients["logs"].get_log_events.return_value = {
+        "events": [{"message": "export AWS_ACCESS_KEY_ID=AKIAABCDEFGHIJKLMNOP"}, {"message": "boom"}],
+    }
+    with pytest.raises(BuildError) as excinfo:
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    assert "AKIAABCDEFGHIJKLMNOP" not in str(excinfo.value)

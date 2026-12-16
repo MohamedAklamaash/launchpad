@@ -7,6 +7,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutError
 
 from api.builds import registry as image_build
+from api.builds.port import BuildError, BuildLogsUnavailable
 from api.services.build_logs_cursor import decode_cursor, encode_cursor
 from api.services.owner_only import get_owner_authorized_app
 
@@ -214,7 +215,16 @@ class BuildLogsService:
 
 
 def _open_source(app, task_id, deadline):
-    return image_build.log_source(app, task_id, _budget_config(deadline))
+    try:
+        return image_build.log_source(app, task_id, _budget_config(deadline))
+    except BuildLogsUnavailable as e:
+        raise LegacyBuildError(str(e)) from None
+    except BuildError as e:
+        raise NoBuildError(str(e)) from None
+    except (ConnectTimeoutError, ReadTimeoutError) as e:
+        raise UpstreamError("Timed out contacting the build service", code="Timeout") from e
+    except ClientError as e:
+        raise UpstreamError("Upstream call failed", code=_aws_error_code(e)) from e
 
 
 _ERROR_CODE_RE = re.compile(r"[A-Za-z0-9.]{1,64}")

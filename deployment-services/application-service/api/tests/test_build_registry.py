@@ -24,8 +24,8 @@ def _infra(provider="aws"):
     return SimpleNamespace(cloud_provider=provider)
 
 
-def _env(build_project=None):
-    return SimpleNamespace(build_project=build_project)
+def _env(build_project=None, build_source_bucket="infra-x-build-src-123456789012"):
+    return SimpleNamespace(build_project=build_project, build_source_bucket=build_source_bucket)
 
 
 def test_demo_mode_always_simulates(monkeypatch):
@@ -77,3 +77,19 @@ def test_start_refuses_a_bad_sha_before_touching_anything(monkeypatch):
     monkeypatch.setattr(registry, "_environment_for", lambda _i: pytest.fail("looked up the environment"))
     with pytest.raises(BuildError, match="40 lowercase hex"):
         registry.start_build(SimpleNamespace(name="a"), _infra(), "HEAD")
+
+
+def test_a_partly_mirrored_environment_is_not_treated_as_provisioned():
+    with pytest.raises(BuildError, match="Refresh policy"):
+        registry.select_backend(_infra(), _env("infra-x-build", build_source_bucket=None))
+
+
+def test_an_old_platform_build_reads_as_unavailable_not_as_an_error(monkeypatch):
+    import aws.platform_builder as pb_mod
+    from shared.mode import PlatformAwsNotConfigured
+
+    from api.builds.port import BuildLogsUnavailable
+
+    monkeypatch.setattr(pb_mod, "launcher_session_for_read", lambda **_: (_ for _ in ()).throw(PlatformAwsNotConfigured()))
+    with pytest.raises(BuildLogsUnavailable):
+        registry.log_source(SimpleNamespace(), "0123456789abcdef0123456789abcdef", config=None)

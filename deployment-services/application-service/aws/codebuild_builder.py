@@ -32,6 +32,7 @@ LOG_LABEL = "build"
 DEFAULT_STREAM_PREFIX = "build"
 SOURCE_PREFIX = "sources"
 POLL_INTERVAL_SECONDS = 10
+MAX_CONSECUTIVE_POLL_ERRORS = 5
 
 QUOTA_MESSAGE = (
     "Your AWS account's CodeBuild concurrent-build limit is reached (new accounts can start "
@@ -152,20 +153,36 @@ class CodeBuildBuilder(BuildBackend):
     def _poll_until_done(self, codebuild, handle: BuildHandle, timeout: int) -> dict:
         build_id = handle.state["codebuild_id"]
         start = time.time()
+        errors = 0
         while True:
-            builds = codebuild.batch_get_builds(ids=[build_id]).get("builds") or []
+            try:
+                builds = codebuild.batch_get_builds(ids=[build_id]).get("builds") or []
+            except ClientError as e:
+                errors += 1
+                if errors < MAX_CONSECUTIVE_POLL_ERRORS and time.time() - start <= timeout:
+                    logger.warning(f"Retrying build status read for {handle.build_id}: {_error_code(e)}")
+                    time.sleep(POLL_INTERVAL_SECONDS)
+                    continue
+                self._stop(codebuild, handle)
+                raise BuildError(
+                    f"Lost track of build {handle.build_id} in your account ({_error_code(e) or 'error'}); it was stopped"
+                ) from None
+            errors = 0
             if not builds:
                 raise BuildError(f"Build {handle.build_id} was not found in your account")
             build = builds[0]
             if build.get("buildStatus") != _IN_PROGRESS:
                 return build
             if time.time() - start > timeout:
-                try:
-                    codebuild.stop_build(id=build_id)
-                except ClientError as e:
-                    logger.warning(f"Could not stop timed-out build {handle.build_id}: {_error_code(e)}")
+                self._stop(codebuild, handle)
                 raise BuildError(f"Build {handle.build_id} timed out after {timeout} seconds")
             time.sleep(POLL_INTERVAL_SECONDS)
+
+    def _stop(self, codebuild, handle: BuildHandle) -> None:
+        try:
+            codebuild.stop_build(id=handle.state["codebuild_id"])
+        except ClientError as e:
+            logger.warning(f"Could not stop build {handle.build_id}: {_error_code(e)}")
 
     def _pushed_digest(self, session, handle: BuildHandle) -> str | None:
         try:

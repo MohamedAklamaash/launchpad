@@ -14,6 +14,7 @@ from api.builds.port import (
     BuildBackend,
     BuildError,
     BuildHandle,
+    BuildLogsUnavailable,
     BuildResult,
     LogSource,
     context_and_dockerfile,
@@ -23,6 +24,7 @@ from api.builds.port import (
 from api.common.envs.application import app_config, require_platform_builder_configured
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from shared.mode import PlatformAwsNotConfigured
 
 from aws.ecr import ECRClient
 from aws.github_source import (
@@ -384,7 +386,12 @@ class PlatformKanikoBuilder(BuildBackend):
             )
 
     def log_source(self, application, task_ref: str, config) -> LogSource:
-        session = launcher_session_for_read(config=config)
+        try:
+            session = launcher_session_for_read(config=config)
+        except (BuildError, PlatformAwsNotConfigured):
+            raise BuildLogsUnavailable(
+                "This build ran on Launchpad's former platform builder, whose logs are no longer available"
+            ) from None
         return LogSource(
             logs_client=session.client("logs", config=config),
             log_group=build_log_group(),

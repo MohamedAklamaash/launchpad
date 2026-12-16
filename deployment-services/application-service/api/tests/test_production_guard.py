@@ -135,7 +135,9 @@ def test_builder_launcher_refuses_before_any_sts_call(production, monkeypatch):
 def test_a_mock_infra_never_gets_a_mock_build_outside_dev(monkeypatch):
     from api.builds import registry
 
-    environment = SimpleNamespace(build_project="infra-x-build", ecr_repository_url="1.dkr.ecr.x/repo")
+    environment = SimpleNamespace(
+        build_project="infra-x-build", build_source_bucket="b", ecr_repository_url="1.dkr.ecr.x/repo",
+    )
     infra = SimpleNamespace(id=uuid.uuid4(), is_mock=True, cloud_provider="aws")
     assert registry.select_backend(infra, environment).id == "codebuild"
 
