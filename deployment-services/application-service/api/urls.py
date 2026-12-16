@@ -16,6 +16,7 @@ from api.views.application import (
     application_github_webhook,
     application_rotate_webhook_secret,
 )
+from api.views.applications_internal import applications_for_mirror
 from api.views.build_logs import (
     build_logs,
     build_logs_stream,
@@ -53,6 +54,7 @@ urlpatterns = [
     path('internal/custom-domains/attach/', custom_domain_attach, name='custom-domain-attach'),
     path('internal/custom-domains/detach/', custom_domain_detach, name='custom-domain-detach'),
     path('internal/applications/nuke/', nuke_applications, name='nuke-applications'),
+    path('internal/applications/mirror/', applications_for_mirror, name='applications-for-mirror'),
     path('internal/applications/<uuid:app_id>/summary/', application_summary_for_custom_domains,
          name='application-summary-for-custom-domains'),
     path('healthz/', health_check, name='health'),

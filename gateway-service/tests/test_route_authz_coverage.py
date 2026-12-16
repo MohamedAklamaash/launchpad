@@ -149,6 +149,8 @@ DJANGO = {
             "internal", f"{APP_TESTS}/test_custom_domains_internal_views.py::test_attach_rejects_invalid_body"),
         "api/v1/internal/applications/nuke/": r(
             "internal", f"{APP_TESTS}/test_nuke_applications.py::test_nuke_deletes_every_application_and_returns_log_groups"),
+        "api/v1/internal/applications/mirror/": r(
+            "internal", f"{APP_TESTS}/test_applications_mirror_internal.py::test_needs_the_internal_token_but_no_user_jwt"),
         "api/v1/internal/applications/<uuid:app_id>/summary/": r(
             "internal", app("test_application_summary_for_custom_domains_matrix")),
         "api/v1/healthz/": r("ops", why="health probe"),

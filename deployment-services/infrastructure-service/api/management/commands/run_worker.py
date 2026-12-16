@@ -72,6 +72,8 @@ REAP_INTERVAL = int(os.environ.get('INFRA_REAP_INTERVAL_SECONDS', '120'))
 CERT_CHECK_INTERVAL_SECONDS = int(os.environ.get('INFRA_CERT_CHECK_INTERVAL_SECONDS', '30'))
 CUSTOM_DOMAIN_CHECK_INTERVAL_SECONDS = int(os.environ.get('INFRA_CUSTOM_DOMAIN_CHECK_INTERVAL_SECONDS', '300'))
 EXITED_EVENT_REPUBLISH_INTERVAL_SECONDS = int(os.environ.get('INFRA_EXITED_EVENT_REPUBLISH_INTERVAL_SECONDS', '900'))
+# Repairs the Application mirror when application events go missing (0 disables).
+APPLICATION_MIRROR_RECONCILE_INTERVAL_SECONDS = int(os.environ.get('INFRA_APPLICATION_MIRROR_RECONCILE_INTERVAL_SECONDS', '900'))
 MAX_REAP_ATTEMPTS = int(os.environ.get('INFRA_MAX_REAP_ATTEMPTS', '5'))
 
 
@@ -435,11 +437,13 @@ class Command(BaseCommand):
         cert_check_lock_key = "infra:worker:cert_check_lock"
         custom_domain_check_lock_key = "infra:worker:custom_domain_check_lock"
         exited_republish_lock_key = "infra:worker:exited_republish_lock"
+        mirror_reconcile_lock_key = "infra:worker:application_mirror_reconcile_lock"
         provision_counter = 0
         last_reap = time.monotonic()
         last_cert_check = time.monotonic()
         last_custom_domain_check = time.monotonic()
         last_exited_republish = 0.0
+        last_mirror_reconcile = time.monotonic()
         while running:
             try:
                 if time.monotonic() - last_reap >= REAP_INTERVAL:
@@ -481,6 +485,17 @@ class Command(BaseCommand):
                             republish_all_exited_infrastructures()
                         except Exception:
                             logger.exception("Exited-event republish tick failed")
+
+                if (APPLICATION_MIRROR_RECONCILE_INTERVAL_SECONDS > 0
+                        and time.monotonic() - last_mirror_reconcile >= APPLICATION_MIRROR_RECONCILE_INTERVAL_SECONDS):
+                    last_mirror_reconcile = time.monotonic()
+                    lock_ttl = max(APPLICATION_MIRROR_RECONCILE_INTERVAL_SECONDS - 5, 10)
+                    if r.set(mirror_reconcile_lock_key, worker_id, nx=True, ex=lock_ttl):
+                        try:
+                            from api.services import application_mirror
+                            application_mirror.reconcile()
+                        except Exception:
+                            logger.exception("Application mirror reconcile tick failed")
 
                 had_destroy = dispatch_destroy()
                 if had_destroy:
