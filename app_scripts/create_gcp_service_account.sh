@@ -18,8 +18,9 @@ Safe to run repeatedly. Every run converges the project to the current Launchpad
   - creates two service accounts if missing:
       launchpad-deployer  the identity Launchpad uses
       launchpad-runtime   the identity your apps run as
-  - grants exactly the roles in the policy (project scope) and removes any other role from
-    those two accounts
+  - grants the policy's roles (project scope) for this compute type and for every other
+    compute type the project already serves (recorded on launchpad-deployer's description),
+    and removes any other role from those two accounts
   - lets launchpad-deployer act as launchpad-runtime, and no other service account
   - reports the project to Launchpad (onboarding token, or a script API key for a refresh)
 
@@ -79,20 +80,23 @@ RUNTIME_SA_ID="launchpad-runtime"
 RUNTIME_SA_NAME="Launchpad workloads"
 REQUIRED_APIS="artifactregistry.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com redis.googleapis.com servicenetworking.googleapis.com sqladmin.googleapis.com"
 DEPLOYER_ROLES_ON_RUNTIME_SA="roles/iam.serviceAccountUser"
+COMPUTE_TYPES="gke_autopilot cloud_run gce"
+# shellcheck disable=SC2034  # read by name, per compute type
+{
 DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+COMPUTE_ROLES_GKE_AUTOPILOT="roles/container.admin"
 RUNTIME_ROLES_GKE_AUTOPILOT="roles/artifactregistry.reader roles/cloudsql.client roles/container.defaultNodeServiceAccount roles/logging.logWriter roles/monitoring.metricWriter"
 DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
+COMPUTE_ROLES_CLOUD_RUN="roles/run.admin"
 RUNTIME_ROLES_CLOUD_RUN="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
 DEPLOYER_ROLES_GCE="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.instanceAdmin.v1 roles/compute.networkAdmin roles/compute.securityAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+COMPUTE_ROLES_GCE="roles/compute.instanceAdmin.v1 roles/compute.securityAdmin"
 RUNTIME_ROLES_GCE="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
+}
 # END GENERATED
 
-case "$COMPUTE_TYPE" in
-  gke_autopilot) DEPLOYER_ROLES="$DEPLOYER_ROLES_GKE_AUTOPILOT"; RUNTIME_ROLES="$RUNTIME_ROLES_GKE_AUTOPILOT" ;;
-  cloud_run) DEPLOYER_ROLES="$DEPLOYER_ROLES_CLOUD_RUN"; RUNTIME_ROLES="$RUNTIME_ROLES_CLOUD_RUN" ;;
-  gce) DEPLOYER_ROLES="$DEPLOYER_ROLES_GCE"; RUNTIME_ROLES="$RUNTIME_ROLES_GCE" ;;
-  *) _fail "LAUNCHPAD_COMPUTE_TYPE must be gke_autopilot, cloud_run or gce (got '$COMPUTE_TYPE')." ;;
-esac
+_known_compute_type "$COMPUTE_TYPE" \
+  || _fail "LAUNCHPAD_COMPUTE_TYPE must be one of: ${COMPUTE_TYPES// /, } (got '$COMPUTE_TYPE')."
 
 _callback_url_ok() {
   local url="$1" rest authority host port=""
@@ -162,6 +166,18 @@ if [ "$MOCK_MODE" != "1" ]; then
   _step "Service accounts"
   _ensure_service_account "$DEPLOYER_SA_ID" "$DEPLOYER_SA_NAME"
   _ensure_service_account "$RUNTIME_SA_ID" "$RUNTIME_SA_NAME"
+
+  # Every infrastructure in this project shares launchpad-deployer, so it holds the grants of
+  # every compute type the project serves. Granting only this run's type would strip the
+  # roles another infrastructure here still needs.
+  _step "Compute types served by $DEPLOYER_SA_ID"
+  DEPLOYER_CURRENT_ROLES="$(_current_project_roles "$DEPLOYER_EMAIL")"
+  SERVED_COMPUTE_TYPES="$(_served_compute_types)"
+  echo "    ${SERVED_COMPUTE_TYPES// /, }"
+  _run gcloud iam service-accounts update "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
+    --description "${SERVED_TYPES_PREFIX}${SERVED_COMPUTE_TYPES// /+}" --quiet
+  DEPLOYER_ROLES="$(_roles_for DEPLOYER_ROLES "$SERVED_COMPUTE_TYPES")"
+  RUNTIME_ROLES="$(_roles_for RUNTIME_ROLES "$SERVED_COMPUTE_TYPES")"
 
   _step "Roles for $DEPLOYER_SA_ID"
   _converge_project_roles "$DEPLOYER_EMAIL" "$DEPLOYER_ROLES"
@@ -237,10 +253,54 @@ _ensure_service_account() {
   fi
 }
 
+SERVED_TYPES_PREFIX="launchpad:compute-types="
+
+_known_compute_type() {
+  case " $COMPUTE_TYPES " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+_upper() {
+  printf '%s' "$1" | tr '[:lower:]' '[:upper:]'
+}
+
+_current_project_roles() {
+  gcloud projects get-iam-policy "$PROJECT_ID" --flatten='bindings[].members' \
+    --filter="bindings.members:serviceAccount:$1" --format='value(bindings.role)' 2>/dev/null || true
+}
+
+# This run's compute type, the types recorded on the deployer's description by earlier runs,
+# and (for a deployer onboarded before that record existed) every type whose own roles it holds.
+_served_compute_types() {
+  local recorded type var role served="$COMPUTE_TYPE"
+  recorded="$(gcloud iam service-accounts describe "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
+    --format='value(description)' 2>/dev/null || true)"
+  case "$recorded" in
+    *"$SERVED_TYPES_PREFIX"*) recorded="${recorded##*"$SERVED_TYPES_PREFIX"}"; recorded="${recorded%%[!a-z0-9_+]*}" ;;
+    *) recorded="" ;;
+  esac
+  for type in $COMPUTE_TYPES; do
+    case "+$recorded+" in *"+$type+"*) served="$served $type"; continue ;; esac
+    var="COMPUTE_ROLES_$(_upper "$type")"
+    for role in ${!var}; do
+      if grep -qxF "$role" <<<"$DEPLOYER_CURRENT_ROLES"; then served="$served $type"; break; fi
+    done
+  done
+  tr ' ' '\n' <<<"$served" | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+
+_roles_for() {
+  local kind="$1" type var out=""
+  for type in $2; do
+    var="${kind}_$(_upper "$type")"
+    out="$out ${!var}"
+  done
+  tr ' ' '\n' <<<"$out" | grep -v '^$' | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+
 _converge_project_roles() {
   local email="$1" wanted="$2" current role
-  current="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten='bindings[].members' \
-    --filter="bindings.members:serviceAccount:$email" --format='value(bindings.role)' 2>/dev/null || true)"
+  current="$(_current_project_roles "$email")"
   for role in $wanted; do
     if grep -qxF "$role" <<<"$current"; then
       echo "    $role already granted"

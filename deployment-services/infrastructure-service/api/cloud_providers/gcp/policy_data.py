@@ -50,6 +50,13 @@ def deployer_project_roles(compute_type: str) -> list[str]:
                       + _roles(raw["compute_type_deployer_roles"].get(compute_type, []))))
 
 
+def compute_deployer_roles(compute_type: str) -> list[str]:
+    """The deployer roles only this compute type adds: their presence marks a project already
+    serving it, for identities onboarded before the served-types record existed."""
+    _check_compute_type(compute_type)
+    return _roles(load()["compute_type_deployer_roles"].get(compute_type, []))
+
+
 def runtime_project_roles(compute_type: str) -> list[str]:
     _check_compute_type(compute_type)
     raw = load()

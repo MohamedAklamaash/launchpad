@@ -96,6 +96,15 @@ The script is safe to run again. A rerun updates the role to the current policy.
 client-secret mode, a rerun on the first-connection path also replaces the client secret
 (the old one is revoked).
 
+Infrastructures that you point at the same resource group (`LAUNCHPAD_RESOURCE_GROUP`) share its
+custom role. The script records the compute types the group serves in the tag
+`launchpad-compute-types` (for example `aks+container_apps`) and writes the actions of all of
+them, so connecting a second infrastructure of another compute type never strips the first
+one's actions. Each of them then acts with that union inside the group. For a role created
+before the tag existed, a compute type counts as served while the role holds that type's own
+actions. To stop serving a compute type, delete its infrastructures, remove the type from the
+tag, and run the script again.
+
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: azure-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/azure/policy.json -->

@@ -32,8 +32,9 @@ case "$1 $2" in
   "services enable") : ;;
   "iam service-accounts")
     case "$3" in
-      describe) [ -f "$S/sa/$4" ] || exit 1 ;;
+      describe) [ -f "$S/sa/$4" ] || exit 1; cat "$S/sa/$4" ;;
       create) touch "$S/sa/$4@${FAKE_GCLOUD_PROJECT:-demo-proj}.iam.gserviceaccount.com" ;;
+      update) [ -f "$S/sa/$4" ] || exit 1; opt --description "$@" > "$S/sa/$4" ;;
       add-iam-policy-binding) echo "$4 $(opt --member "$@") $(opt --role "$@")" >> "$S/sa-bindings" ;;
     esac ;;
   "projects get-iam-policy")

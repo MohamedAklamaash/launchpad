@@ -50,6 +50,15 @@ The script is safe to run again. Each run brings the two service accounts back t
 current policy: it adds missing roles and removes roles that are no longer in it. It never
 deletes anything else.
 
+Every Launchpad infrastructure in a project shares the two service accounts. The script records
+the compute types the project serves in `launchpad-deployer`'s description
+(`launchpad:compute-types=cloud_run+gce`) and grants the roles of all of them, so connecting a
+second infrastructure of another compute type never strips the first one's roles. It also
+means every infrastructure in the project acts with that union. For a deployer created before
+the record existed, a compute type counts as served while the deployer holds that type's own
+roles. To stop serving a compute type, delete its infrastructures, remove the type from the
+description, and run the script again.
+
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: gcp-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json -->

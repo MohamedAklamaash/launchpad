@@ -16,6 +16,8 @@ group (Owner, or Contributor + User Access Administrator, on the subscription or
 Safe to run repeatedly. Every run converges to the current Launchpad policy:
   - creates the resource group if it does not exist
   - registers the Azure resource providers Launchpad needs
+  - records the compute types the group serves (tag launchpad-compute-types) so the role
+    holds the actions of all of them, not only this run's
   - creates or updates the custom role "Launchpad Deployer ..." whose only assignable scope
     is that resource group (it cannot assign roles, read Key Vault, or touch anything else)
   - creates the app registration + service principal "launchpad-<resource group>"
@@ -111,122 +113,24 @@ esac
 # BEGIN GENERATED: azure-policy — source: deployment-services/infrastructure-service/api/cloud_providers/azure/policy.json
 POLICY_VERSION=2
 ROLE_NAME_PREFIX="Launchpad Deployer"
+ROLE_DESCRIPTION="Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh."
+COMPUTE_TYPES="aks container_apps azure_vm"
+# shellcheck disable=SC2034  # read by name, per compute type
+{
 RESOURCE_PROVIDERS_AKS="Microsoft.Cache Microsoft.ContainerRegistry Microsoft.ContainerService Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
-ROLE_DEFINITION_AKS=$(cat <<'JSON'
-{
-  "Name": "__LAUNCHPAD_ROLE_NAME__",
-  "IsCustom": true,
-  "Description": "Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh.",
-  "Actions": [
-    "Microsoft.Cache/redis/*",
-    "Microsoft.ContainerRegistry/registries/*",
-    "Microsoft.ContainerService/managedClusters/*",
-    "Microsoft.CostManagement/*/read",
-    "Microsoft.DBforMySQL/flexibleServers/*",
-    "Microsoft.DBforPostgreSQL/flexibleServers/*",
-    "Microsoft.Insights/diagnosticSettings/*",
-    "Microsoft.Insights/metricDefinitions/read",
-    "Microsoft.Insights/metrics/read",
-    "Microsoft.ManagedIdentity/userAssignedIdentities/*",
-    "Microsoft.Network/networkSecurityGroups/*",
-    "Microsoft.Network/privateDnsZones/*",
-    "Microsoft.Network/privateEndpoints/*",
-    "Microsoft.Network/publicIPAddresses/*",
-    "Microsoft.Network/virtualNetworks/*",
-    "Microsoft.OperationalInsights/workspaces/*",
-    "Microsoft.Resources/deployments/*",
-    "Microsoft.Resources/subscriptions/resourceGroups/read"
-  ],
-  "NotActions": [],
-  "DataActions": [],
-  "NotDataActions": [],
-  "AssignableScopes": [
-    "__LAUNCHPAD_SCOPE__"
-  ]
-}
-JSON
-)
+ACTIONS_AKS="Microsoft.Cache/redis/* Microsoft.ContainerRegistry/registries/* Microsoft.ContainerService/managedClusters/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read"
+COMPUTE_ACTIONS_AKS="Microsoft.ContainerService/managedClusters/*"
 RESOURCE_PROVIDERS_CONTAINER_APPS="Microsoft.App Microsoft.Cache Microsoft.ContainerRegistry Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
-ROLE_DEFINITION_CONTAINER_APPS=$(cat <<'JSON'
-{
-  "Name": "__LAUNCHPAD_ROLE_NAME__",
-  "IsCustom": true,
-  "Description": "Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh.",
-  "Actions": [
-    "Microsoft.App/containerApps/*",
-    "Microsoft.App/managedEnvironments/*",
-    "Microsoft.Cache/redis/*",
-    "Microsoft.ContainerRegistry/registries/*",
-    "Microsoft.CostManagement/*/read",
-    "Microsoft.DBforMySQL/flexibleServers/*",
-    "Microsoft.DBforPostgreSQL/flexibleServers/*",
-    "Microsoft.Insights/diagnosticSettings/*",
-    "Microsoft.Insights/metricDefinitions/read",
-    "Microsoft.Insights/metrics/read",
-    "Microsoft.ManagedIdentity/userAssignedIdentities/*",
-    "Microsoft.Network/networkSecurityGroups/*",
-    "Microsoft.Network/privateDnsZones/*",
-    "Microsoft.Network/privateEndpoints/*",
-    "Microsoft.Network/publicIPAddresses/*",
-    "Microsoft.Network/virtualNetworks/*",
-    "Microsoft.OperationalInsights/workspaces/*",
-    "Microsoft.Resources/deployments/*",
-    "Microsoft.Resources/subscriptions/resourceGroups/read"
-  ],
-  "NotActions": [],
-  "DataActions": [],
-  "NotDataActions": [],
-  "AssignableScopes": [
-    "__LAUNCHPAD_SCOPE__"
-  ]
-}
-JSON
-)
+ACTIONS_CONTAINER_APPS="Microsoft.App/containerApps/* Microsoft.App/managedEnvironments/* Microsoft.Cache/redis/* Microsoft.ContainerRegistry/registries/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read"
+COMPUTE_ACTIONS_CONTAINER_APPS="Microsoft.App/containerApps/* Microsoft.App/managedEnvironments/*"
 RESOURCE_PROVIDERS_AZURE_VM="Microsoft.Cache Microsoft.Compute Microsoft.ContainerRegistry Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
-ROLE_DEFINITION_AZURE_VM=$(cat <<'JSON'
-{
-  "Name": "__LAUNCHPAD_ROLE_NAME__",
-  "IsCustom": true,
-  "Description": "Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh.",
-  "Actions": [
-    "Microsoft.Cache/redis/*",
-    "Microsoft.Compute/disks/*",
-    "Microsoft.Compute/virtualMachines/*",
-    "Microsoft.ContainerRegistry/registries/*",
-    "Microsoft.CostManagement/*/read",
-    "Microsoft.DBforMySQL/flexibleServers/*",
-    "Microsoft.DBforPostgreSQL/flexibleServers/*",
-    "Microsoft.Insights/diagnosticSettings/*",
-    "Microsoft.Insights/metricDefinitions/read",
-    "Microsoft.Insights/metrics/read",
-    "Microsoft.ManagedIdentity/userAssignedIdentities/*",
-    "Microsoft.Network/networkInterfaces/*",
-    "Microsoft.Network/networkSecurityGroups/*",
-    "Microsoft.Network/privateDnsZones/*",
-    "Microsoft.Network/privateEndpoints/*",
-    "Microsoft.Network/publicIPAddresses/*",
-    "Microsoft.Network/virtualNetworks/*",
-    "Microsoft.OperationalInsights/workspaces/*",
-    "Microsoft.Resources/deployments/*",
-    "Microsoft.Resources/subscriptions/resourceGroups/read"
-  ],
-  "NotActions": [],
-  "DataActions": [],
-  "NotDataActions": [],
-  "AssignableScopes": [
-    "__LAUNCHPAD_SCOPE__"
-  ]
+ACTIONS_AZURE_VM="Microsoft.Cache/redis/* Microsoft.Compute/disks/* Microsoft.Compute/virtualMachines/* Microsoft.ContainerRegistry/registries/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkInterfaces/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read"
+COMPUTE_ACTIONS_AZURE_VM="Microsoft.Compute/disks/* Microsoft.Compute/virtualMachines/* Microsoft.Network/networkInterfaces/*"
 }
-JSON
-)
 # END GENERATED
 
-case "$COMPUTE_TYPE" in
-  aks) ROLE_TEMPLATE="$ROLE_DEFINITION_AKS"; RESOURCE_PROVIDERS="$RESOURCE_PROVIDERS_AKS" ;;
-  container_apps) ROLE_TEMPLATE="$ROLE_DEFINITION_CONTAINER_APPS"; RESOURCE_PROVIDERS="$RESOURCE_PROVIDERS_CONTAINER_APPS" ;;
-  azure_vm) ROLE_TEMPLATE="$ROLE_DEFINITION_AZURE_VM"; RESOURCE_PROVIDERS="$RESOURCE_PROVIDERS_AZURE_VM" ;;
-  *) _fail "LAUNCHPAD_COMPUTE_TYPE must be aks, container_apps or azure_vm (got '$COMPUTE_TYPE')." ;;
-esac
+_known_compute_type "$COMPUTE_TYPE" \
+  || _fail "LAUNCHPAD_COMPUTE_TYPE must be one of: ${COMPUTE_TYPES// /, } (got '$COMPUTE_TYPE')."
 
 _callback_url_ok() {
   local url="$1" rest authority host port=""
@@ -311,15 +215,23 @@ else
     _run az group create --name "$RESOURCE_GROUP" --location "$LOCATION" --tags app=launchpad
   fi
 
+  # Infrastructures that share an explicit resource group share this custom role, so it holds
+  # the actions of every compute type the group serves. Writing only this run's type would
+  # strip the actions another infrastructure in the group still needs.
+  _step "Compute types served by $RESOURCE_GROUP"
+  SERVED_COMPUTE_TYPES="$(_served_compute_types)"
+  echo "    ${SERVED_COMPUTE_TYPES// /, }"
+  _run az tag update --resource-id "$SCOPE" --operation Merge \
+    --tags "${SERVED_TYPES_TAG}=${SERVED_COMPUTE_TYPES// /+}"
+
   _step "Resource providers"
-  for namespace in $RESOURCE_PROVIDERS; do
+  for namespace in $(_lists_for RESOURCE_PROVIDERS "$SERVED_COMPUTE_TYPES"); do
     _run az provider register --namespace "$namespace"
   done
 
   _step "Custom role (assignable only to $SCOPE)"
   ROLE_FILE="$WORK_DIR/role.json"
-  printf '%s\n' "$ROLE_TEMPLATE" \
-    | sed -e "s|__LAUNCHPAD_ROLE_NAME__|${ROLE_NAME}|" -e "s|__LAUNCHPAD_SCOPE__|${SCOPE}|" > "$ROLE_FILE"
+  _role_definition "$(_lists_for ACTIONS "$SERVED_COMPUTE_TYPES")" > "$ROLE_FILE"
   if [ -n "$(az role definition list --name "$ROLE_NAME" --custom-role-only true --scope "$SCOPE" --query '[0].id' -o tsv 2>/dev/null || true)" ]; then
     _run az role definition update --role-definition "@$ROLE_FILE"
   else
@@ -439,6 +351,68 @@ _capture() {
     exit 1
   fi
   printf '%s' "$out"
+}
+
+SERVED_TYPES_TAG="launchpad-compute-types"
+
+_known_compute_type() {
+  case " $COMPUTE_TYPES " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+_upper() {
+  printf '%s' "$1" | tr '[:lower:]' '[:upper:]'
+}
+
+# Words of the named per-compute-type lists, merged over the given compute types, one per line.
+# Actions hold "*", so the lists are never word-split unquoted.
+_lists_for() {
+  local kind="$1" type var
+  for type in $2; do
+    var="${kind}_$(_upper "$type")"
+    printf '%s\n' "${!var}" | tr ' ' '\n'
+  done | grep -v '^$' | sort -u
+}
+
+# This run's compute type, the types the resource group's tag records from earlier runs, and
+# (for a role created before that tag existed) every type whose own actions the role holds.
+_served_compute_types() {
+  local recorded existing type var missing action served="$COMPUTE_TYPE"
+  recorded="$(az group show --name "$RESOURCE_GROUP" --query "tags.\"${SERVED_TYPES_TAG}\"" -o tsv 2>/dev/null || true)"
+  existing="$(az role definition list --name "$ROLE_NAME" --custom-role-only true --scope "$SCOPE" \
+    --query '[0].permissions[0].actions' -o tsv 2>/dev/null | tr '\t' '\n' || true)"
+  for type in $COMPUTE_TYPES; do
+    case "+$recorded+" in *"+$type+"*) served="$served $type"; continue ;; esac
+    var="COMPUTE_ACTIONS_$(_upper "$type")"
+    missing=0
+    while IFS= read -r action; do
+      [ -n "$action" ] || continue
+      grep -qxF "$action" <<<"$existing" || missing=1
+    done < <(printf '%s\n' "${!var}" | tr ' ' '\n')
+    [ -n "${!var}" ] && [ "$missing" = 0 ] && served="$served $type"
+  done
+  tr ' ' '\n' <<<"$served" | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+
+_role_definition() {
+  local actions
+  actions="$(printf '%s\n' "$1" | sed -e 's/.*/    "&"/' -e '$!s/$/,/')"
+  cat <<JSON
+{
+  "Name": "${ROLE_NAME}",
+  "IsCustom": true,
+  "Description": "${ROLE_DESCRIPTION}",
+  "Actions": [
+${actions}
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": [
+    "${SCOPE}"
+  ]
+}
+JSON
 }
 
 _assign_role_with_retry() {

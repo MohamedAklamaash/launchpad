@@ -45,13 +45,24 @@ case "$1 $2" in
     s="$(opt --subscription "$@")"
     [ "$s" = "${FAKE_AZ_SUBSCRIPTION:-11111111-2222-3333-4444-555555555555}" ] || [ "$s" = "${FAKE_AZ_OTHER_SUBSCRIPTION:-}" ] || exit 1
     echo "$s" > "$S/current-sub" ;;
-  "tag update") opt --tags "$@" >> "$S/tags"; opt --resource-id "$@" >> "$S/tag-scopes" ;;
+  "tag update")
+    t="$(opt --tags "$@")"; echo "$t" >> "$S/tags"; opt --resource-id "$@" >> "$S/tag-scopes"
+    { grep -v "^${t%%=*}=" "$S/rg-tags" 2>/dev/null || true; echo "$t"; } > "$S/rg-tags.tmp"; mv "$S/rg-tags.tmp" "$S/rg-tags" ;;
+  "group show")
+    [ -f "$S/group" ] || exit 1
+    key="$(opt --query "$@" | sed -n 's/^tags\."\(.*\)"$/\1/p')"
+    sed -n "s/^${key}=//p" "$S/rg-tags" 2>/dev/null || true ;;
   "group exists") [ -f "$S/group" ] && echo true || echo false ;;
   "group create") touch "$S/group" ;;
   "provider register") : ;;
   "role definition")
     case "$3" in
-      list) [ -f "$S/role.json" ] && echo "/roles/launchpad-deployer" ;;
+      list)
+        [ -f "$S/role.json" ] || exit 0
+        case "$(opt --query "$@")" in
+          *permissions*) python3 -c 'import json,sys; print("\t".join(json.load(open(sys.argv[1]))["Actions"]))' "$S/role.json" ;;
+          *) echo "/roles/launchpad-deployer" ;;
+        esac ;;
       create|update) f="$(opt --role-definition "$@")"; cp "${f#@}" "$S/role.json"; echo "$3" >> "$S/role-ops" ;;
     esac ;;
   "ad app")
