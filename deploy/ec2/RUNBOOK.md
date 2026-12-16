@@ -121,7 +121,8 @@ the 14 newest directories (nightly and pre-deploy together).
 `sudo /opt/launchpad/doctor.sh` prints one OK/WARN line per check: disk, memory and swap,
 stopped/unhealthy/restarting containers, container and `/var/log/launchpad-*.log` sizes,
 certificate days left, the cloudflared connector (tunnel mode), last backup age and schedule,
-and whether the last deploy failed. It exits 1 on any WARN.
+whether the last deploy failed, and RabbitMQ queues without a consumer or with a backlog (§8b).
+It exits 1 on any WARN.
 
 Easiest: `python3 gen-env.py` (in `/opt/launchpad`) generates every secret consistently and lists
 what you still have to supply. Run `./check-env.sh` until it prints `env OK`.
@@ -579,12 +580,13 @@ infrastructure cannot re-onboard: its owner would have to create a new one.
   (Prometheus text, `launchpad_*` gauges: apps, environments and databases by status, infras by
   provider and compute type,
   deployments in the last hour, Redis work-queue and DLQ lengths, open log streams, AMQP
-  dead letters). They are computed from Postgres/Redis/RabbitMQ on each scrape, so every
+  dead letters, and per-queue AMQP consumer liveness that the workers report through Redis,
+  see §8b). They are computed from Postgres/Redis/RabbitMQ on each scrape, so every
   gunicorn worker answers the same. The endpoint is off (404) until `METRICS_TOKEN` is set,
   the same value in `env/application.env` and `env/infrastructure.env` (`check-env.sh`
   compares them); it takes `Authorization: Bearer <token>` and is not routed by the gateway.
   `doctor.sh` reads it inside each container and warns on dead letters, DLQ jobs, a queue
-  above `DOCTOR_QUEUE_MAX` (20) or a gauge it could not read. To scrape it, put the token in
+  above `DOCTOR_QUEUE_MAX` (20), a disconnected or silent consumer, or a gauge it could not read. To scrape it, put the token in
   `prometheus/metrics-token` and add `prometheus/docker-compose.prometheus.yml` to
   `COMPOSE_FILE` (Prometheus on the `internal` network, no published port).
 - RabbitMQ permissions are per queue and exchange, not per routing key: a compromised service
@@ -603,3 +605,44 @@ infrastructure cannot re-onboard: its owner would have to create a new one.
 - Redis and Postgres/MySQL/Mongo credentials are per service, but all containers share the
   `internal` network.
 - No log shipping: `docker compose logs`, with rotation on disk (set per service in the compose file).
+
+## 8b. AMQP consumers: a queue with no consumer
+
+Every consumer in application-, infrastructure- and payment-service runs in its worker container
+under a supervisor: a broker drop, a RabbitMQ restart, an auth failure or a crash reconnects with
+jittered exponential backoff (1 s to 60 s), and the heartbeat is `AMQP_HEARTBEAT_SECONDS`
+(default 60). Before this, the `infrastructure-service.application-events` consumer died on the
+first broker error and stayed dead until a container restart: its Application mirror went stale
+and deleting an infrastructure answered 409 "applications still exist" forever.
+
+**What tells you.**
+- `doctor.sh` lists every RabbitMQ queue (`rabbitmqctl list_queues name consumers
+  messages_ready`). It warns when a queue has no consumer, and when a queue with a consumer has
+  held ready messages for `DOCTOR_QUEUE_READY_MINUTES` (5). It skips `*.dlq` queues and, unless
+  the legacy-dns profile runs, the dns-writer queue. It keeps backlog timestamps in
+  `DOCTOR_STATE_DIR` (`/var/lib/launchpad-doctor`).
+- `/api/v1/metrics/` shows `launchpad_amqp_consumer_connected{queue}`,
+  `..._report_age_seconds`, `..._reconnects` and `..._last_delivery_age_seconds` (`-1` = never;
+  an idle queue is not a fault). The workers write them to Redis every 30 s
+  (`amqp:consumer-liveness:<service>`, 10-minute TTL). `doctor.sh` warns on a disconnected
+  consumer and on a report older than `DOCTOR_CONSUMER_REPORT_MAX` (180 s), which means the
+  worker itself is gone or wedged.
+- By hand: `docker compose exec rabbitmq rabbitmqctl list_queues name consumers messages_ready`.
+
+**What to do.**
+1. Look at the owning worker's log (`docker compose logs --since 30m infrastructure-worker`) for
+   `AMQP Consumer [...] reconnecting` or `crashed; restarting it`. A consumer that keeps
+   reconnecting usually means RabbitMQ credentials or permissions (rerun
+   `init/rabbitmq-init.sh` through `deploy.sh`) or a broker that is down.
+2. If the worker is stopped or wedged: `docker compose restart <service>-worker`. Messages wait in
+   the durable queue and are consumed when it is back.
+3. Infrastructure delete no longer depends on the mirror being current: it checks
+   application-service first, and the worker repairs every mirror every
+   `INFRA_APPLICATION_MIRROR_RECONCILE_INTERVAL_SECONDS` (900).
+   `docker compose exec infrastructure-service python manage.py reconcile_application_mirror`
+   repairs it now.
+
+**Drill (test host).** `rabbitmqctl close_all_connections drill`, then `docker compose restart
+rabbitmq`: every queue is back at one consumer within about 15 s, and `doctor.sh` is clean.
+Stop a worker: `doctor.sh` warns at once (no consumer) and after 3 minutes (stale report).
+

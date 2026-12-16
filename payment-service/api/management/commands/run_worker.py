@@ -1,5 +1,4 @@
 import logging
-import threading
 import time
 
 from django.core.management.base import BaseCommand
@@ -24,43 +23,35 @@ def _wait_for_db(max_wait=60, interval=3):
     return False
 
 
-def _start(consumer_cls, name):
-    try:
-        logger.info(f"Starting {name}...")
-        consumer_cls().start()
-    except Exception:
-        logger.exception(f"{name} crashed")
-
-
-def _org_consumer_threads():
+def _consumer_classes():
     from django.conf import settings
 
-    if not settings.ORGS_ENABLED:
-        logger.info("ORGS_ENABLED is False — org.events consumer not started")
-        return []
+    from api.messaging.consumer.infrastructure import InfraEventConsumer
+    from api.messaging.consumer.user import AuthEventConsumer
 
-    from api.messaging.consumer.org_events import OrgEventConsumer
-    return [threading.Thread(target=_start, args=(OrgEventConsumer, 'OrgEventConsumer'), daemon=True)]
+    classes = {"AuthEventConsumer": AuthEventConsumer, "InfraEventConsumer": InfraEventConsumer}
+    if settings.ORGS_ENABLED:
+        from api.messaging.consumer.org_events import OrgEventConsumer
+        classes["OrgEventConsumer"] = OrgEventConsumer
+    else:
+        logger.info("ORGS_ENABLED is False — org.events consumer not started")
+    return classes
 
 
 class Command(BaseCommand):
     help = 'Run payment service RabbitMQ consumers'
 
     def handle(self, *args, **options):
-        from api.messaging.consumer.infrastructure import InfraEventConsumer
-        from api.messaging.consumer.user import AuthEventConsumer
+        from shared.messaging.consumer_supervisor import start_supervised
 
         if not _wait_for_db():
             self.stderr.write('DB not ready, aborting')
             return
 
         threads = [
-            threading.Thread(target=_start, args=(AuthEventConsumer, 'AuthEventConsumer'), daemon=True),
-            threading.Thread(target=_start, args=(InfraEventConsumer, 'InfraEventConsumer'), daemon=True),
-            *_org_consumer_threads(),
+            start_supervised(name, lambda consumer_class=consumer_class: consumer_class().start())
+            for name, consumer_class in _consumer_classes().items()
         ]
-        for t in threads:
-            t.start()
 
         logger.info("Payment service consumers running")
         try:

@@ -1,8 +1,10 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 from shared.metrics.ops import (
     OpsGauge,
+    amqp_consumer_gauges,
     amqp_dead_letter_depths,
     count_by,
     metrics_view,
@@ -46,6 +48,7 @@ def gauges():
         OpsGauge("log_streams_open", "Open SSE log streams across all workers", (), _open_log_streams),
         OpsGauge("amqp_dead_letters", "Messages waiting in a dead-letter queue", ("queue",),
                  lambda: amqp_dead_letter_depths(app_config.rabbitmq_url, [OrgEventConsumer.QUEUE_NAME])),
+        *amqp_consumer_gauges(settings.SERVICE_NAME, _redis),
     ]
 
 

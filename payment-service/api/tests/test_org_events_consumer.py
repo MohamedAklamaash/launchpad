@@ -361,26 +361,24 @@ def test_malformed_json_is_dead_lettered():
 
 # ── ORGS_ENABLED gating ─────────────────────────────────────────────────────────────────
 #
-# Split out of run_worker.Command.handle() as `_org_consumer_threads()` specifically so
-# this is testable without starting a real consumer thread or running the whole command
-# (which waits on a DB check and then joins its threads forever).
+# Split out of run_worker.Command.handle() as `_consumer_classes()` so this is testable without
+# starting a real consumer thread or running the whole command (which waits on a DB check and
+# then joins its supervised threads forever).
 
 @pytest.mark.django_db
 def test_org_consumer_not_started_when_orgs_disabled(settings):
-    from api.management.commands.run_worker import _org_consumer_threads
+    from api.management.commands.run_worker import _consumer_classes
 
     settings.ORGS_ENABLED = False
-    assert _org_consumer_threads() == []
+    assert set(_consumer_classes()) == {"AuthEventConsumer", "InfraEventConsumer"}
 
 
 @pytest.mark.django_db
-def test_org_consumer_thread_created_when_orgs_enabled(settings):
-    from api.management.commands.run_worker import _org_consumer_threads
+def test_org_consumer_supervised_when_orgs_enabled(settings):
+    from api.management.commands.run_worker import _consumer_classes
 
     settings.ORGS_ENABLED = True
-    threads = _org_consumer_threads()
-    assert len(threads) == 1
-    assert threads[0].daemon is True
+    assert set(_consumer_classes()) == {"AuthEventConsumer", "InfraEventConsumer", "OrgEventConsumer"}
 
 
 # ── OrgPermissions cache eviction (F9 ticket 5) ──────────────────────────────────────────

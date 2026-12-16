@@ -1,5 +1,4 @@
 import logging
-import threading
 import time
 
 from api.common.envs.application import app_config
@@ -42,13 +41,6 @@ def start_org_event_consumer():
         logger.info("ORGS_ENABLED is False — org.events consumer not started")
         return
 
-    def _run():
-        try:
-            if not _wait_for_db():
-                return
-            logger.info("Initializing Application Service OrgEventConsumer…")
-            OrgEventConsumer().start()
-        except Exception:
-            logger.exception("OrgEventConsumer crashed")
+    from shared.messaging.consumer_supervisor import start_supervised
 
-    threading.Thread(target=_run, name="AppOrgConsumer", daemon=True).start()
+    start_supervised("AppOrgConsumer", lambda: _wait_for_db() and OrgEventConsumer().start())

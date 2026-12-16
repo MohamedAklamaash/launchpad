@@ -12,7 +12,7 @@ def ready_with(monkeypatch):
         with (
             patch("api.services.org_flag_guard.enforce_flag_off_safety"),
             patch("api.messaging.consumer.org_consumer.start_org_event_consumer") as org_consumer,
-            patch("api.apps.threading.Thread") as thread,
+            patch("shared.messaging.consumer_supervisor.start_supervised") as thread,
         ):
             apps.get_app_config("api").ready()
         return thread, org_consumer

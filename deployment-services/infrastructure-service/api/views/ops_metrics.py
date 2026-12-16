@@ -5,13 +5,16 @@ from api.models.environment import Environment
 from api.models.infrastructure import Infrastructure
 from api.services.infra_queue import DESTROY_QUEUE, PROVISION_QUEUE, _redis
 from api.services.platform_dns.producer import DNS_RECONCILE_DLQ_QUEUE
+from django.conf import settings
 from shared.metrics.ops import (
     OpsGauge,
+    amqp_consumer_gauges,
     amqp_dead_letter_depths,
     count_by,
     metrics_view,
     redis_lengths,
 )
+from shared.ratelimit.budget import _redis as _shared_redis
 
 DNS_RECONCILE_QUEUE = DNS_RECONCILE_DLQ_QUEUE.removesuffix(".dlq")
 
@@ -31,6 +34,7 @@ def gauges():
                  lambda: amqp_dead_letter_depths(
                      app_config.rabbitmq_url, [OrgEventConsumer.QUEUE_NAME, DNS_RECONCILE_QUEUE],
                  )),
+        *amqp_consumer_gauges(settings.SERVICE_NAME, _shared_redis),
     ]
 
 

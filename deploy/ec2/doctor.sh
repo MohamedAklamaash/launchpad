@@ -12,6 +12,9 @@
 #   DOCTOR_CERT_DAYS=14       warn when the public certificate expires sooner
 #   DOCTOR_BACKUP_HOURS=26    warn when the newest complete backup is older
 #   DOCTOR_QUEUE_MAX=20       warn when a deploy/provision work queue holds more jobs than this
+#   DOCTOR_QUEUE_READY_MINUTES=5   warn when a RabbitMQ queue has held ready messages this long
+#   DOCTOR_CONSUMER_REPORT_MAX=180 warn when a worker's consumer liveness report is older (seconds)
+#   DOCTOR_STATE_DIR=/var/lib/launchpad-doctor  where the queue backlog timestamps are kept
 set -uo pipefail
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 # shellcheck source=lib.sh
@@ -28,6 +31,9 @@ FILE_LOG_MB="${DOCTOR_FILE_LOG_MB:-50}"
 CERT_DAYS="${DOCTOR_CERT_DAYS:-14}"
 BACKUP_HOURS="${DOCTOR_BACKUP_HOURS:-26}"
 QUEUE_MAX="${DOCTOR_QUEUE_MAX:-20}"
+QUEUE_READY_MINUTES="${DOCTOR_QUEUE_READY_MINUTES:-5}"
+CONSUMER_REPORT_MAX="${DOCTOR_CONSUMER_REPORT_MAX:-180}"
+STATE_DIR="${DOCTOR_STATE_DIR:-/var/lib/launchpad-doctor}"
 BACKUP_ROOT="${BACKUP_DIR:-/var/backups/launchpad}"
 HOST="${SITE_ADDRESS:-$(grep -E '^SITE_ADDRESS=' .env 2>/dev/null | cut -d= -f2- || true)}"
 
@@ -132,7 +138,7 @@ if not token:
 req = urllib.request.Request(f"http://localhost:{sys.argv[1]}/api/v1/metrics/", headers={"Authorization": f"Bearer {token}"})
 body = urllib.request.urlopen(req, timeout=15).read().decode()
 for line in body.splitlines():
-    m = re.match(r"launchpad_(amqp_dead_letters|redis_queue_length|metric_collection_errors)\{\w+=\"([^\"]+)\"\} ([0-9.e+]+)$", line)
+    m = re.match(r"launchpad_(amqp_dead_letters|redis_queue_length|metric_collection_errors|amqp_consumer_connected|amqp_consumer_report_age_seconds)\{\w+=\"([^\"]+)\"\} ([0-9.e+]+)$", line)
     if m:
         print(m.group(1), m.group(2), int(float(m.group(3))))'
 if [ -n "$ids" ]; then
@@ -148,6 +154,8 @@ if [ -n "$ids" ]; then
             case "$kind" in
                 amqp_dead_letters) [ "$value" -gt 0 ] && { warn "metrics: $value message(s) in $name (manage.py inspect_dlq --org-events)"; problems=1; } ;;
                 metric_collection_errors) [ "$value" -gt 0 ] && { warn "metrics: $svc could not read $name"; problems=1; } ;;
+                amqp_consumer_connected) [ "$value" -eq 0 ] && { warn "metrics: the $name consumer is not connected to RabbitMQ (RUNBOOK §8b)"; problems=1; } ;;
+                amqp_consumer_report_age_seconds) [ "$value" -gt "$CONSUMER_REPORT_MAX" ] && { warn "metrics: the worker consuming $name last reported ${value}s ago (RUNBOOK §8b)"; problems=1; } ;;
                 redis_queue_length)
                     case "$name" in
                         *dlq*) [ "$value" -gt 0 ] && { warn "metrics: $value job(s) in $name (manage.py inspect_dlq)"; problems=1; } ;;
@@ -156,8 +164,46 @@ if [ -n "$ids" ]; then
                     esac ;;
             esac
         done <<<"$out"
-        [ "$problems" = 1 ] || ok "metrics: $svc queues and dead-letter queues clear"
+        [ "$problems" = 1 ] || ok "metrics: $svc queues, dead-letter queues and consumers clear"
     done
+fi
+
+# ── RabbitMQ: every queue Launchpad owns needs a consumer, and nothing may wait unconsumed ──
+# Dead-letter queues are drained by hand (inspect_dlq) and their depth is a metrics check above;
+# the legacy dns-writer queue only has a consumer while the legacy-dns profile runs.
+if [ -n "$ids" ]; then
+    if ! queues="$(t $C exec -T rabbitmq rabbitmqctl list_queues --quiet --no-table-headers name consumers messages_ready 2>/dev/null)"; then
+        warn "rabbitmq: could not list queues"
+    else
+        dns_writer_up="$(t $C ps -q dns-writer 2>/dev/null || true)"
+        mkdir -p "$STATE_DIR" 2>/dev/null || STATE_DIR="${TMPDIR:-/tmp}/launchpad-doctor"
+        mkdir -p "$STATE_DIR"
+        since_file="$STATE_DIR/queue-ready-since"
+        [ -f "$since_file" ] || : > "$since_file"
+        now="$(date +%s)"
+        next_since=""
+        problems=0
+        while read -r name consumers ready; do
+            [ -n "$name" ] || continue
+            case "$name" in *.dlq) continue ;; esac
+            case "$name" in *platform-dns-writer) [ -n "$dns_writer_up" ] || continue ;; esac
+            if [ "$consumers" = 0 ]; then
+                warn "rabbitmq: $name has no consumer ($ready message(s) ready): restart the worker that owns it (RUNBOOK §8b)"
+                problems=1
+            fi
+            if [ "$ready" -gt 0 ] 2>/dev/null; then
+                first="$(awk -v q="$name" '$1 == q { print $2 }' "$since_file")"
+                first="${first:-$now}"
+                next_since="$next_since$name $first"$'\n'
+                if [ $(( now - first )) -ge $(( QUEUE_READY_MINUTES * 60 )) ] && [ "$consumers" != 0 ]; then
+                    warn "rabbitmq: $name has had $ready message(s) waiting for $(( (now - first) / 60 )) min (RUNBOOK §8b)"
+                    problems=1
+                fi
+            fi
+        done <<<"$queues"
+        printf '%s' "$next_since" > "$since_file"
+        [ "$problems" = 1 ] || ok "rabbitmq: every queue has a consumer and no backlog"
+    fi
 fi
 
 # ── backups ──

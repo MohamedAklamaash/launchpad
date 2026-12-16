@@ -1,7 +1,6 @@
 import logging
 import os
 import sys
-import threading
 import time
 
 from django.apps import AppConfig
@@ -38,8 +37,8 @@ def _wait_for_db(max_wait: int = 60, interval: int = 3) -> bool:
             conn.close()
 
     logger.error(
-        f"DB did not become ready within {max_wait}s — consumers will NOT start. "
-        "Run migrations and restart the service."
+        f"DB did not become ready within {max_wait}s; the consumer supervisor retries. "
+        "Check that migrations ran."
     )
     return False
 
@@ -74,33 +73,15 @@ class ApiConfig(AppConfig):
             return
 
         from api.common.envs.application import app_config
-        from api.messaging.consumer.application_consumer import (
-            start_application_event_consumer,
-        )
+        from api.messaging.consumer.application_consumer import ApplicationEventConsumer
         from api.messaging.consumer.consumer import AuthEventConsumer
         from api.messaging.consumer.org_consumer import start_org_event_consumer
+        from shared.messaging.consumer_supervisor import start_supervised
 
-        def start_auth_consumer():
-            time.sleep(2)
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Infrastructure Service AuthEventConsumer…")
-                AuthEventConsumer().start()
-            except Exception:
-                logger.exception("Infrastructure Service AuthEventConsumer crashed")
-
-        def start_app_consumer():
-            time.sleep(2)
-            try:
-                if not _wait_for_db():
-                    return
-                logger.info("Initializing Infrastructure Service ApplicationEventConsumer…")
-                start_application_event_consumer(app_config.rabbitmq_url)
-            except Exception:
-                logger.exception("Infrastructure Service ApplicationEventConsumer crashed")
-
-        threading.Thread(target=start_auth_consumer, name="InfraAuthConsumer", daemon=True).start()
-        threading.Thread(target=start_app_consumer, name="InfraAppConsumer", daemon=True).start()
+        start_supervised("InfraAuthConsumer", lambda: _wait_for_db() and AuthEventConsumer().start())
+        start_supervised(
+            "InfraAppConsumer",
+            lambda: _wait_for_db() and ApplicationEventConsumer(app_config.rabbitmq_url).start(),
+        )
         start_org_event_consumer()
         logger.info("Infrastructure Service messaging thread scheduled.")

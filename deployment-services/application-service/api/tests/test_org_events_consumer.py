@@ -366,7 +366,7 @@ def test_consumer_not_started_when_orgs_disabled(monkeypatch):
 
     monkeypatch.setattr(org_events.settings, "ORGS_ENABLED", False)
     thread_cls = MagicMock()
-    monkeypatch.setattr(org_events.threading, "Thread", thread_cls)
+    monkeypatch.setattr("shared.messaging.consumer_supervisor.start_supervised", thread_cls)
 
     org_events.start_org_event_consumer()
 
@@ -378,13 +378,12 @@ def test_consumer_started_when_orgs_enabled(monkeypatch):
 
     monkeypatch.setattr(org_events.settings, "ORGS_ENABLED", True)
     thread_cls = MagicMock()
-    monkeypatch.setattr(org_events.threading, "Thread", thread_cls)
+    monkeypatch.setattr("shared.messaging.consumer_supervisor.start_supervised", thread_cls)
 
     org_events.start_org_event_consumer()
 
     thread_cls.assert_called_once()
-    assert thread_cls.call_args.kwargs.get("daemon") is True
-    thread_cls.return_value.start.assert_called_once()
+    assert thread_cls.call_args.args[0] == "AppOrgConsumer"
 
 
 # ── OrgPermissions cache eviction (F9 ticket 5) ──────────────────────────────────────────
