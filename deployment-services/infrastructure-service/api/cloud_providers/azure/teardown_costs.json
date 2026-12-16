@@ -1,0 +1,42 @@
+{
+  "_doc": [
+    "Rough list-price estimates, USD per day, eastus, fetched from public price pages; not checked against a bill. Used by delete_azure_launchpad.sh --verify and the Azure TeardownPort."
+  ],
+  "currency": "USD",
+  "per_day": {
+    "microsoft.containerservice/managedclusters": 0.0,
+    "microsoft.compute/virtualmachines": 0.25,
+    "microsoft.compute/virtualmachinescalesets": 2.3,
+    "microsoft.compute/disks": 0.05,
+    "microsoft.network/publicipaddresses": 0.12,
+    "microsoft.network/loadbalancers": 0.6,
+    "microsoft.network/natgateways": 1.08,
+    "microsoft.network/privateendpoints": 0.24,
+    "microsoft.containerregistry/registries": 0.17,
+    "microsoft.dbforpostgresql/flexibleservers": 0.45,
+    "microsoft.dbformysql/flexibleservers": 0.45,
+    "microsoft.cache/redis": 0.53,
+    "microsoft.operationalinsights/workspaces": 0.0,
+    "microsoft.app/managedenvironments": 0.0,
+    "microsoft.app/containerapps": 0.0,
+    "microsoft.keyvault/vaults": 0.0,
+    "microsoft.storage/storageaccounts": 0.01,
+    "microsoft.network/privatednszones": 0.02
+  },
+  "billable": [
+    "microsoft.compute/virtualmachines",
+    "microsoft.compute/virtualmachinescalesets",
+    "microsoft.compute/disks",
+    "microsoft.network/publicipaddresses",
+    "microsoft.network/loadbalancers",
+    "microsoft.network/natgateways",
+    "microsoft.network/privateendpoints",
+    "microsoft.containerregistry/registries",
+    "microsoft.dbforpostgresql/flexibleservers",
+    "microsoft.dbformysql/flexibleservers",
+    "microsoft.cache/redis",
+    "microsoft.storage/storageaccounts",
+    "microsoft.network/privatednszones",
+    "microsoft.network/applicationgateways"
+  ]
+}
