@@ -405,7 +405,7 @@ def test_mock_infrastructure_run_never_touches_boto3(make_nuke_run, monkeypatch)
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy, \
          patch("api.services.nuke_worker.NotificationService"):
 
-        def _fake_destroy(infra_id, nuke=False):
+        def _fake_destroy(infra_id, nuke=False, retain_snapshots=False):
             from api.models.environment import Environment
             Environment.objects.filter(infrastructure_id=infra_id).update(status="DESTROYED", logs="[MOCK] destroyed")
         destroy.side_effect = _fake_destroy
@@ -495,7 +495,7 @@ def test_terraform_teardown_best_effort_deletes_app_sg_before_destroy(make_nuke_
 
     with patch("api.cloud_providers.aws.teardown.nuke._delete_app_security_group") as delete_sg, \
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy:
-        def _fake_destroy(infra_id, nuke=False):
+        def _fake_destroy(infra_id, nuke=False, retain_snapshots=False):
             from api.models.environment import Environment
             Environment.objects.filter(infrastructure_id=infra_id).update(status="DESTROYED")
         destroy.side_effect = _fake_destroy
@@ -517,7 +517,7 @@ def test_terraform_teardown_survives_app_sg_delete_failure(make_nuke_run):
 
     with patch("api.cloud_providers.aws.teardown.nuke._delete_app_security_group", side_effect=RuntimeError("DependencyViolation")), \
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy:
-        def _fake_destroy(infra_id, nuke=False):
+        def _fake_destroy(infra_id, nuke=False, retain_snapshots=False):
             from api.models.environment import Environment
             Environment.objects.filter(infrastructure_id=infra_id).update(status="DESTROYED")
         destroy.side_effect = _fake_destroy
