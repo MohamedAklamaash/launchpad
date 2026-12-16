@@ -56,6 +56,11 @@ for (const provider of providers().filter((p) => p.available)) {
         infraId = /LAUNCHPAD_INFRA_ID=['"]?([0-9a-f-]{36})/.exec(text)?.[1];
         expect(infraId, 'infra id in the onboarding command').toBeTruthy();
         expect(text).toMatch(/LAUNCHPAD_ONBOARDING_TOKEN=/);
+        // Keyless providers (AWS, GCP, Azure web_identity): the script must be told whose tokens to trust.
+        if (provider.onboarding?.default_trust_mode === 'web_identity') {
+          expect(text, `${provider.id} advertises keyless trust, so its command must name Launchpad's issuer`)
+            .toMatch(/LAUNCHPAD_OIDC_ISSUER=['"]?https:\/\/[a-z0-9.-]+/);
+        }
         await expectAccessible(page, 'onboarding command');
 
         await runOnboardingCommand(text);

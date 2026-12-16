@@ -17,6 +17,7 @@ export interface Provider {
   regions: string[];
   compute: Compute[];
   databases: { engine: string; label: string }[];
+  onboarding?: { default_trust_mode?: string | null; trust_modes?: string[] };
 }
 
 type RawRegion = string | { value?: string; id?: string };
