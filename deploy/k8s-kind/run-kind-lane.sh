@@ -194,7 +194,7 @@ cd "$repo"
 METALLB="https://raw.githubusercontent.com/metallb/metallb/v0.14.9/config/manifests/metallb-native.yaml"
 kubectl apply -f "$METALLB" >/dev/null
 kubectl -n metallb-system wait --for=condition=ready pod --selector=app=metallb --timeout=180s >/dev/null
-subnets="$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{end}}')"
+subnets="$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{{end}}')"
 subnet="$(grep -m1 '\.' <<<"$subnets")"
 LB_IP="$("${PYTHON:-python3}" -c 'import ipaddress,sys; print(ipaddress.ip_network(sys.argv[1])[-10])' "$subnet")"
 for _ in $(seq 1 30); do
