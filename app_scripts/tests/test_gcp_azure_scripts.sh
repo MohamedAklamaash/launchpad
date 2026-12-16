@@ -316,7 +316,11 @@ test_truncated_download_runs_nothing() {
   setup
   local script
   for script in "$GCP_SH" "$AZURE_SH"; do
-    head -c "$(( $(wc -c < "$script") * 2 / 3 ))" "$script" > "$STATE_DIR/cut.sh"
+    # Cut halfway through main(), whose body holds every cloud call.
+    local start end
+    start="$(grep -n '^main() {' "$script" | cut -d: -f1)"
+    end="$(awk -v s="$start" 'NR > s && /^}$/ { print NR; exit }' "$script")"
+    head -n "$(( (start + end) / 2 ))" "$script" > "$STATE_DIR/cut.sh"
     run_script "$STATE_DIR/cut.sh" LAUNCHPAD_MOCK=1 LAUNCHPAD_PROJECT_ID=demo-proj \
       LAUNCHPAD_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555
     assert_exit_nonzero "$(basename "$script"): cut-off download fails"
@@ -512,6 +516,60 @@ test_azure_second_compute_type_keeps_the_first_ones_actions() {
 }
 
 
+# gce reaches only lp-* VMs, disks and firewall rules: a project custom role bound with an IAM
+# condition instead of project-wide instanceAdmin/securityAdmin (issue #297).
+test_gcp_gce_uses_a_conditioned_custom_role() {
+  setup
+  local custom="projects/demo-proj/roles/launchpadGceDeployer" deployer
+  mkdir -p "$STATE_DIR/gcloud/roles"
+  echo "roles/compute.instanceAdmin.v1" > "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER"
+  echo "roles/compute.securityAdmin" >> "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER"
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=gce
+  assert_exit_zero "gcp gce: succeeds"
+  deployer="$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")"
+  assert_not_contains "$deployer" "roles/compute.instanceAdmin.v1" "gcp gce: project-wide instanceAdmin removed"
+  assert_not_contains "$deployer" "roles/compute.securityAdmin" "gcp gce: project-wide securityAdmin removed"
+  assert_contains "$deployer" "$custom"$'\t'"launchpad-named-compute-v3" "gcp gce: custom role bound with the condition"
+  assert_eq "$(cat "$STATE_DIR/gcloud/custom-role-ops")" "create launchpadGceDeployer" "gcp gce: custom role created"
+  local perms; perms="$(cat "$STATE_DIR/gcloud/custom-role-launchpadGceDeployer")"
+  assert_contains "$perms" "compute.instances.create" "gcp gce: can create the VM"
+  assert_contains "$perms" "compute.firewalls.create" "gcp gce: can create the firewall rule"
+  for denied in snapshots images.create setCommonInstanceMetadata setIamPolicy osAdminLogin; do
+    assert_not_contains "$perms" "$denied" "gcp gce: custom role has no $denied"
+  done
+  local cond; cond="$(cat "$STATE_DIR/gcloud/condition-projects_demo-proj_roles_launchpadGceDeployer.json")"
+  assert_contains "$cond" "resource.name.extract('/instances/{name}').startsWith('lp-')" "gcp gce: condition limits VM names"
+  assert_contains "$cond" "resource.type != 'compute.googleapis.com/Firewall'" "gcp gce: other resource types pass the condition"
+
+  : > "$STATE_DIR/gcloud/calls.log"
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=gce
+  assert_exit_zero "gcp gce: rerun succeeds"
+  assert_not_contains "$(calls gcloud)" "projects add-iam-policy-binding" "gcp gce: rerun adds no binding"
+  assert_contains "$(calls gcloud)" "iam roles update launchpadGceDeployer" "gcp gce: rerun converges the custom role"
+
+  sed -i "s|launchpad-named-compute-v3|launchpad-named-compute-v2|" "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER"
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=gce
+  assert_eq "$(grep -c "$custom" "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" "1" \
+    "gcp gce: a binding with an outdated condition is replaced, not duplicated"
+  assert_contains "$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" "launchpad-named-compute-v3" \
+    "gcp gce: replaced binding carries the current condition"
+
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
+  deployer="$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")"
+  assert_contains "$deployer" "$custom" "gcp gce: a cloud_run infra in the same project keeps the gce grant"
+  assert_contains "$deployer" "roles/run.admin" "gcp gce: and gains cloud_run's"
+  teardown
+}
+
+test_gcp_cloud_run_creates_no_custom_role() {
+  setup
+  run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
+  assert_not_contains "$(calls gcloud)" "iam roles" "gcp cloud_run: no custom role"
+  assert_not_contains "$(calls gcloud)" "condition-from-file" "gcp cloud_run: no conditional binding"
+  teardown
+}
+
+
 test_gcp_fresh_run_grants_exactly_the_policy
 test_gcp_rerun_is_idempotent
 test_gcp_rerun_removes_stale_roles
@@ -522,6 +580,8 @@ test_gcp_mock_and_dry_run
 test_gcp_callback_failure_is_explained
 test_azure_fresh_run
 test_azure_rerun_converges_and_rotates_the_secret
+test_gcp_gce_uses_a_conditioned_custom_role
+test_gcp_cloud_run_creates_no_custom_role
 test_gcp_second_compute_type_keeps_the_first_ones_roles
 test_gcp_union_detects_types_from_roles_without_a_record
 test_azure_second_compute_type_keeps_the_first_ones_actions

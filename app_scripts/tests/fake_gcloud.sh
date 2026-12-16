@@ -38,13 +38,26 @@ case "$1 $2" in
       add-iam-policy-binding) echo "$4 $(opt --member "$@") $(opt --role "$@")" >> "$S/sa-bindings" ;;
     esac ;;
   "projects get-iam-policy")
+    # $S/roles/<member> holds one binding per line: "role" or "role<TAB>condition title".
     filter="$(opt --filter "$@")"; member="${filter#bindings.members:}"
     cat "$S/roles/$member" 2>/dev/null || true ;;
   "projects add-iam-policy-binding")
-    member="$(opt --member "$@")"; role="$(opt --role "$@")"
-    grep -qxF "$role" "$S/roles/$member" 2>/dev/null || echo "$role" >> "$S/roles/$member" ;;
+    member="$(opt --member "$@")"; role="$(opt --role "$@")"; line="$role"
+    cond="$(opt --condition-from-file "$@")"
+    if [ -n "$cond" ]; then
+      title="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["title"])' "$cond")" || exit 1
+      cp "$cond" "$S/condition-$(printf '%s' "$role" | tr '/' '_').json"
+      line="$role"$'\t'"$title"
+    fi
+    grep -qxF "$line" "$S/roles/$member" 2>/dev/null || echo "$line" >> "$S/roles/$member" ;;
   "projects remove-iam-policy-binding")
     member="$(opt --member "$@")"; role="$(opt --role "$@")"
-    grep -vxF "$role" "$S/roles/$member" > "$S/roles/tmp" || true; mv "$S/roles/tmp" "$S/roles/$member" ;;
+    awk -F'\t' -v r="$role" '$1 != r' "$S/roles/$member" > "$S/roles/tmp" || true; mv "$S/roles/tmp" "$S/roles/$member" ;;
+  "iam roles")
+    case "$3" in
+      describe) [ -f "$S/custom-role-$4" ] || exit 1; echo "" ;;
+      create) [ ! -f "$S/custom-role-$4" ] || exit 1; opt --permissions "$@" > "$S/custom-role-$4"; echo "create $4" >> "$S/custom-role-ops" ;;
+      update) [ -f "$S/custom-role-$4" ] || exit 1; opt --permissions "$@" > "$S/custom-role-$4"; echo "update $4" >> "$S/custom-role-ops" ;;
+    esac ;;
   *) echo "fake_gcloud: unhandled: $*" >&2; exit 2 ;;
 esac

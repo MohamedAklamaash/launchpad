@@ -1,16 +1,29 @@
 """GCP renderings of policy.json: the script's policy region, the doc's permission section and
 the /security summary. Called by cloud_policy_generate.py. Stdlib only."""
 
+import json
 from pathlib import Path
 
 DOC = Path("docs/ONBOARDING_GCP.md")
+PROJECT_SHOWN_AS = "PROJECT_ID"
+
+
+def _shown(role: str, data) -> str:
+    return role.replace(data.PROJECT_PLACEHOLDER, PROJECT_SHOWN_AS)
+
+
+def _key(name: str) -> str:
+    return name.upper()
 
 
 def _rows(data, render) -> dict:
     raw = data.load()
+    deployer_roles = render.scoped_rows(raw["deployer_project_roles"], raw["compute_type_deployer_roles"], "role")
+    for row in deployer_roles:
+        row["role"] = _shown(row["role"], data)
     return {
         "apis": [{"api": e["api"], "why": e["why"]} for e in raw["apis"]],
-        "deployer_roles": render.scoped_rows(raw["deployer_project_roles"], raw["compute_type_deployer_roles"], "role"),
+        "deployer_roles": deployer_roles,
         "runtime_roles": render.scoped_rows(raw["runtime_project_roles"], raw["compute_type_runtime_roles"], "role"),
         "act_as": [{"role": e["role"], "why": e["why"]} for e in raw["deployer_roles_on_runtime_sa"]],
         "cannot": raw["cannot"],
@@ -29,8 +42,24 @@ def script_region(data, render) -> str:
         f'REQUIRED_APIS="{" ".join(data.apis())}"',
         f'DEPLOYER_ROLES_ON_RUNTIME_SA="{" ".join(data.deployer_roles_on_runtime_sa())}"',
         f'COMPUTE_TYPES="{" ".join(data.COMPUTE_TYPES)}"',
+        f'PROJECT_PLACEHOLDER="{data.PROJECT_PLACEHOLDER}"',
+        f'CUSTOM_ROLES="{" ".join(sorted(data.all_custom_roles()))}"',
+        'CONDITIONED_ROLES="' + " ".join(
+            f"{role}={name}"
+            for compute_type in data.COMPUTE_TYPES
+            for role, condition in sorted(data.deployer_role_conditions(compute_type).items())
+            for name, known in data.all_conditions().items() if known == condition
+        ) + '"',
     ]
     per_compute = []
+    for role_id, spec in sorted(data.all_custom_roles().items()):
+        key = _key(role_id)
+        per_compute.append(f'CUSTOM_ROLE_{key}_TITLE="{spec["title"]}"')
+        per_compute.append(f'CUSTOM_ROLE_{key}_DESCRIPTION="{spec["description"]}"')
+        per_compute.append(f'CUSTOM_ROLE_{key}_PERMISSIONS="{",".join(sorted(spec["permissions"]))}"')
+    for name, condition in sorted(data.all_conditions().items()):
+        body = json.dumps({k: condition[k] for k in ("title", "description", "expression")}, indent=2)
+        per_compute.extend([f"CONDITION_{_key(name)}=$(cat <<'JSON'", body, "JSON", ")"])
     for compute_type in data.COMPUTE_TYPES:
         key = compute_type.upper()
         per_compute.append(f'DEPLOYER_ROLES_{key}="{" ".join(data.deployer_project_roles(compute_type))}"')
@@ -53,6 +82,7 @@ def doc_region(data, render, compute_labels: dict[str, str]) -> str:
         "",
         render.md_table(rows["deployer_roles"], "role", "Role", compute_labels),
         "",
+        *_custom_role_section(data, render),
         "**Granted to `launchpad-deployer` on the `launchpad-runtime` service account only**",
         "",
         *render.md_bullets([f"`{e['role']}`: {e['why']}" for e in rows["act_as"]]),
@@ -65,6 +95,22 @@ def doc_region(data, render, compute_labels: dict[str, str]) -> str:
         "",
         *render.md_bullets(rows["cannot"]),
     ])
+
+
+def _custom_role_section(data, render) -> list[str]:
+    lines = []
+    conditions = data.all_conditions()
+    for role_id, spec in sorted(data.all_custom_roles().items()):
+        bound = [e for entries in data.load()["compute_type_deployer_roles"].values() for e in entries
+                 if data.custom_role_id(e["role"]) == role_id and "condition" in e]
+        lines += [f"**Custom role `{role_id}`** ({render.md_cell(spec['title'])}): {spec['description']}", ""]
+        lines += render.md_bullets([f"`{permission}`" for permission in sorted(spec["permissions"])])
+        for entry in bound:
+            condition = conditions[entry["condition"]]
+            lines += ["", f"Bound with the IAM condition `{condition['title']}`: {condition['description']}", "",
+                      "```", condition["expression"], "```"]
+        lines.append("")
+    return lines
 
 
 def summary(data, render) -> dict:
