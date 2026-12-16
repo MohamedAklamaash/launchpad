@@ -50,23 +50,30 @@ def test_the_legacy_platform_builder_runs_only_behind_its_flag(settings):
     assert registry.select_backend(_infra(), _env("infra-x-build")).id == "codebuild"
 
 
-@pytest.mark.parametrize("provider", ["gcp", "azure", "byo"])
-def test_providers_without_an_implemented_build_service_are_refused(provider):
+def test_a_provider_without_a_build_service_is_refused():
     with pytest.raises(BuildError, match="not available yet"):
-        registry.select_backend(_infra(provider), _env("something"))
+        registry.select_backend(_infra("byo"), _env("something"))
 
 
-def test_every_catalog_build_service_is_a_registered_backend_or_named_future_work():
+@pytest.mark.parametrize("provider,service", [("gcp", "cloud_build"), ("azure", "acr_tasks")])
+def test_gcp_and_azure_build_in_their_own_account_once_the_environment_has_a_builder(provider, service):
+    assert registry.select_backend(_infra(provider), _env("projects/p/locations/r")).id == service
+    with pytest.raises(BuildError, match="Refresh policy"):
+        registry.select_backend(_infra(provider), _env())
+
+
+def test_every_catalog_build_service_is_a_registered_backend():
     implemented = set(registry._backends())
-    future = {"cloud_build", "acr_tasks"}
     for provider in PROVIDERS.values():
-        assert provider.build_service in implemented | future | {""}
+        assert provider.build_service in implemented | {""}
 
 
 @pytest.mark.parametrize("task_ref,backend", [
     (f"{MOCK_TASK_ID_PREFIX}abc", "simulated"),
     ("cb:0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "codebuild"),
     ("0123456789abcdef0123456789abcdef", "platform_kaniko"),
+    ("cloud_build:6f0b6d0e-5c1a-4b2e-9f3d-1a2b3c4d5e6f", "cloud_build"),
+    ("acr_tasks:ca1", "acr_tasks"),
 ])
 def test_log_reads_route_by_the_task_prefix_the_builder_wrote(task_ref, backend):
     assert registry.backend_for_task(task_ref).id == backend

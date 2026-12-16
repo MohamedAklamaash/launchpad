@@ -6,10 +6,9 @@ against a real Azure subscription by the Launchpad team. AWS is the verified pro
 Outside demo deployments Azure can be selected only when the Launchpad operator turns its real path on
 (`docs/MULTICLOUD_REAL.md`); that path is mock-verified and has never run against a real tenant.
 
-**Image builds.** On AWS, images are built by a CodeBuild project in your own account. Azure
-has no builder in your own subscription yet: on demo deployments builds are simulated, and outside
-demo a real build is refused unless the Launchpad operator turns on the legacy builder, which
-runs on Launchpad's side. Everything else this page describes lives in your subscription.
+**Image builds.** Images build in your own subscription with ACR Tasks on your infrastructure's
+registry. The source goes to the registry's own upload storage through a one-blob SAS link, and Launchpad's
+existing role already covers it. On demo deployments builds are simulated. Mock-verified only.
 
 ## Three ways Launchpad can connect
 

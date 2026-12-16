@@ -6,10 +6,10 @@ run against a real Google Cloud project by the Launchpad team. AWS is the verifi
 Outside demo deployments Google Cloud can be selected only when the Launchpad operator turns its real
 path on (`docs/MULTICLOUD_REAL.md`); that path is mock-verified only.
 
-**Image builds.** On AWS, images are built by a CodeBuild project in your own account. Google Cloud
-has no builder in your own project yet: on demo deployments builds are simulated, and outside
-demo a real build is refused unless the Launchpad operator turns on the legacy builder, which
-runs on Launchpad's side. Everything else this page describes lives in your project.
+**Image builds.** Images build in your own project with Cloud Build, running as `launchpad-builder`. That
+account can only write build logs, read the build source bucket (`lp-build-...`, objects deleted after a
+day) and push to your infrastructure's repository. On demo deployments builds are simulated. Mock-verified
+only, like everything on this page.
 
 ## What happens
 

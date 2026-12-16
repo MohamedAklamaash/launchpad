@@ -7,7 +7,7 @@ import uuid
 from aws.ecr import ECRClient
 from aws.session import gate_mismatch
 from django.conf import settings
-from shared.cloud_catalog import get_provider
+from shared.cloud_catalog import PROVIDERS, get_provider
 from shared.mode import is_dev_mode
 
 from api.builds.port import (
@@ -36,9 +36,16 @@ def _backends() -> dict[str, BuildBackend]:
     from aws.codebuild_builder import CodeBuildBuilder
     from aws.platform_builder import PlatformKanikoBuilder
 
+    from api.builds.brokered import BrokeredBuilder
     from api.builds.simulated import SimulatedBuilder
 
-    return {b.id: b for b in (SimulatedBuilder(), CodeBuildBuilder(), PlatformKanikoBuilder())}
+    backends = {b.id: b for b in (SimulatedBuilder(), CodeBuildBuilder(), PlatformKanikoBuilder())}
+    # Every other build service in the catalog runs in the customer's account through
+    # infrastructure-service's broker (Cloud Build, ACR Tasks).
+    for provider in PROVIDERS.values():
+        if provider.build_service:
+            backends.setdefault(provider.build_service, BrokeredBuilder(provider.build_service))
+    return backends
 
 
 def legacy_platform_builder_enabled() -> bool:
