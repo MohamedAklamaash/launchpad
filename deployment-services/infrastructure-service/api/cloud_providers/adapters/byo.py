@@ -5,6 +5,7 @@ import uuid
 from api.cloud_providers.adapters.base import (
     IdentityCallbackAdapter,
     IdentityError,
+    OnboardingRejected,
     demo_suffix,
 )
 from api.cloud_providers.byo import cluster
@@ -33,6 +34,20 @@ def _check_registry_host(registry) -> None:
         if "does not resolve" in str(e):
             return
         raise IdentityError(f"identity.registry: {e}") from None
+
+
+DISCOVERY_NAMESPACE = "namespace"
+DISCOVERY_CLUSTER = "cluster"
+
+
+def _discovery_scope(flag) -> str:
+    """What the script said it granted: the optional cluster-wide read-only ClusterRole, or the
+    namespace only. A hint for the dashboard; the discovery port still probes before every read."""
+    if flag in (None, "", False, 0, "false", "0"):
+        return DISCOVERY_NAMESPACE
+    if flag in (True, 1, "true", "1"):
+        return DISCOVERY_CLUSTER
+    raise IdentityError("identity.discovery must be true or false")
 
 
 def _dns_label(value, field):
@@ -99,6 +114,7 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
             public["cluster_uid"] = str(uuid.UUID(str(identity.get("cluster_uid"))))
         except (ValueError, TypeError):
             raise IdentityError("identity.cluster_uid must be the kube-system namespace UID") from None
+        public["discovery_scope"] = _discovery_scope(identity.get("discovery"))
         registry = identity.get("registry")
         if registry not in (None, ""):
             if not isinstance(registry, str) or len(registry) > 255 or not _REGISTRY.fullmatch(registry):
@@ -120,6 +136,27 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
             secret["registry_password"] = cluster.validate_registry_secret(
                 credentials.get("registry_password"), "registry_password")
         return public, json.dumps(secret, sort_keys=True)
+
+    def apply_policy_refresh(self, infra, data) -> None:
+        """A refresh run reports whether the cluster-wide discovery ClusterRole is in place now."""
+        from api.models.infrastructure import Infrastructure
+
+        if "discovery" not in data:
+            return
+        try:
+            scope = _discovery_scope(data.get("discovery"))
+        except IdentityError as e:
+            raise OnboardingRejected(400, {"error": str(e).replace("identity.", "")}) from None
+        identity = dict(infra.provider_identity or {})
+        if identity.get("discovery_scope") == scope:
+            return
+        identity["discovery_scope"] = scope
+        Infrastructure.objects.filter(id=infra.id).update(provider_identity=identity)
+        infra.provider_identity = identity
+
+    def discovery_scope(self, infra) -> str:
+        identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+        return identity.get("discovery_scope") or DISCOVERY_NAMESPACE
 
     def provisions_for_real(self, compute_type) -> bool:
         return self.enabled()
