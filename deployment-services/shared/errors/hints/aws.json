@@ -1,0 +1,142 @@
+{
+  "rules": [
+    {
+      "code": "scp_denied",
+      "match": "explicit deny in a service control policy|no service control policy allows",
+      "reason": "Your AWS organization's service control policy (SCP) blocks an action Launchpad needs in this account or region.",
+      "next_step": "Ask your AWS organization admin to allow it, or create a new infrastructure in a region the SCP allows (the onboarding command's preflight lists them). Then retry."
+    },
+    {
+      "code": "region_not_enabled",
+      "match": "OptInRequired|\\(AuthFailure\\)|api error AuthFailure",
+      "reason": "This AWS region is not enabled for your account.",
+      "next_step": "Enable the region in the AWS console (Account > AWS Regions), or create the infrastructure in another region."
+    },
+    {
+      "code": "cloudfront_account_unverified",
+      "match": "must be verified before you can add new CloudFront resources",
+      "reason": "AWS has not yet verified this account for CloudFront, so the app's HTTPS URL cannot be created.",
+      "next_step": "Open an AWS Support case (Account and billing), paste the error, and ask for CloudFront to be enabled. Once AWS confirms, click Reprovision."
+    },
+    {
+      "code": "codebuild_concurrency",
+      "match": "Cannot have more than \\d+ (active )?builds|AccountLimitExceededException[^\\n]*(StartBuild|codebuild)",
+      "stages": [
+        "build"
+      ],
+      "reason": "Your AWS account's CodeBuild concurrent-build limit is reached (new accounts can start at 0 or 1).",
+      "next_step": "Wait for running builds to finish, or request a higher 'Concurrently running builds for Linux/Medium environment' quota for CodeBuild in Service Quotas, then deploy again."
+    },
+    {
+      "code": "vpc_limit",
+      "match": "VpcLimitExceeded|maximum number of VPCs",
+      "reason": "This region already has as many VPCs as your AWS quota allows (5 by default).",
+      "next_step": "Delete an unused VPC in this region, or request a higher 'VPCs per Region' quota in Service Quotas. Then click Reprovision."
+    },
+    {
+      "code": "eip_limit",
+      "match": "AddressLimitExceeded|maximum number of addresses has been reached",
+      "reason": "This region has no Elastic IP address left under your AWS quota (5 by default); Launchpad needs one for the NAT gateway.",
+      "next_step": "Release an unused Elastic IP in the EC2 console (unattached ones also cost money), or request a higher 'EC2-VPC Elastic IPs' quota. Then click Reprovision."
+    },
+    {
+      "code": "nat_limit",
+      "match": "NatGatewayLimitExceeded",
+      "reason": "The NAT gateway quota for this availability zone is reached.",
+      "next_step": "Delete unused NAT gateways in this region, or request a higher 'NAT gateways per Availability Zone' quota. Then click Reprovision."
+    },
+    {
+      "code": "igw_limit",
+      "match": "InternetGatewayLimitExceeded",
+      "reason": "This region has as many internet gateways as your AWS quota allows.",
+      "next_step": "Delete an unused internet gateway (usually with its unused VPC), or request a higher quota. Then click Reprovision."
+    },
+    {
+      "code": "load_balancer_limit",
+      "match": "TooManyLoadBalancers",
+      "reason": "This region has as many load balancers as your AWS quota allows.",
+      "next_step": "Delete unused load balancers in this region, or request a higher quota. Then click Reprovision."
+    },
+    {
+      "code": "fargate_vcpu_limit",
+      "match": "vCPU limit|You've reached the limit on the number of (vCPUs|tasks)|exceeded the (Fargate )?(On-Demand )?vCPU",
+      "reason": "Your account's Fargate vCPU quota is used up; new accounts start low and AWS raises it with usage.",
+      "next_step": "Use a smaller CPU size, stop other Fargate tasks, or request a higher 'Fargate On-Demand vCPU resource count' quota. Then deploy again."
+    },
+    {
+      "code": "no_default_vpc",
+      "match": "No default VPC|DefaultVpcNotFound|VPCIdNotSpecified",
+      "reason": "An AWS call expected this region's default VPC, and the account has none.",
+      "next_step": "Create one (free) in CloudShell with: aws ec2 create-default-vpc --region <region>. Then retry."
+    },
+    {
+      "code": "certificate_pending",
+      "match": "PENDING_VALIDATION|UnsupportedCertificate|CertificateNotFound|certificate[^\\n]{0,80}not (yet )?(issued|valid)",
+      "reason": "The TLS certificate for your domain is not issued yet: AWS is still waiting for its DNS validation record.",
+      "next_step": "Add the CNAME validation record shown on the domain page at your DNS provider (Route53 zones are done for you), wait a few minutes for AWS to issue it, then retry."
+    },
+    {
+      "code": "secret_pending_deletion",
+      "match": "scheduled for deletion",
+      "reason": "A resource with the same name from an earlier run is scheduled for deletion in your account.",
+      "next_step": "Wait for the deletion to finish (Secrets Manager: up to the recovery window), or force-delete the old secret in the console. Then click Reprovision."
+    },
+    {
+      "code": "already_exists",
+      "match": "EntityAlreadyExists|AlreadyExists|BucketAlreadyOwnedByYou|already exists",
+      "stages": [
+        "provision"
+      ],
+      "reason": "A resource with the same name is already in your account, usually left over from an earlier infrastructure that was not fully destroyed.",
+      "next_step": "Nuke the old infrastructure from the dashboard (or run verify_cleanup.sh in CloudShell to find it and delete it), then click Reprovision."
+    },
+    {
+      "code": "image_pull_failed",
+      "match": "CannotPullContainerError|pull access denied|failed to resolve ref",
+      "stages": [
+        "deploy"
+      ],
+      "reason": "ECS could not pull the app's image.",
+      "next_step": "Deploy again. If it repeats, click Reprovision on the infrastructure so its registry and network (NAT gateway) are recreated."
+    },
+    {
+      "code": "docker_hub_rate_limit",
+      "match": "toomanyrequests|pull rate limit",
+      "stages": [
+        "build"
+      ],
+      "reason": "Docker Hub refused an anonymous image pull because of its rate limit.",
+      "next_step": "Use ECR Public images in your Dockerfile (for example public.ecr.aws/docker/library/python:3.12-slim), then deploy again."
+    },
+    {
+      "code": "insufficient_capacity",
+      "match": "InsufficientInstanceCapacity|Capacity is unavailable at this time|InsufficientCapacity",
+      "reason": "AWS has no spare capacity of this type in the zone right now.",
+      "next_step": "Retry in a few minutes. This is on the AWS side, not your configuration."
+    },
+    {
+      "code": "throttled",
+      "match": "Throttling|RequestLimitExceeded|TooManyRequestsException|Rate exceeded",
+      "reason": "AWS rate-limited Launchpad's calls.",
+      "next_step": "Retry in a few minutes."
+    },
+    {
+      "code": "assume_role_failed",
+      "match": "(\\(AccessDenied\\)|AccessDenied)[^\\n]{0,40}(AssumeRole|AssumeRoleWithWebIdentity)|not authorized to perform: sts:AssumeRole|InvalidIdentityToken",
+      "reason": "Launchpad could not sign in to your AWS account: LaunchpadDeploymentRole is missing or no longer trusts Launchpad.",
+      "next_step": "Check LaunchpadDeploymentRole still exists in IAM, then run the Refresh policy snippet from the infrastructure page in AWS CloudShell."
+    },
+    {
+      "code": "access_denied",
+      "match": "AccessDenied|UnauthorizedOperation|not authorized to perform|is not authorized",
+      "reason": "Launchpad's role in your AWS account is missing a permission, usually because Launchpad was updated since you ran the setup script.",
+      "next_step": "Run the Refresh policy snippet from the infrastructure page in AWS CloudShell, then retry."
+    },
+    {
+      "code": "expired_credentials",
+      "match": "ExpiredToken|RequestExpired|security token included in the request is expired",
+      "reason": "A temporary AWS session expired during the run.",
+      "next_step": "Retry. If it repeats, run the Refresh policy snippet from the infrastructure page."
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import type { FailureHint } from './failure-hint';
+
 export type InfrastructureStatus = 'PENDING' | 'PROVISIONING' | 'ACTIVE' | 'UPDATING' | 'ERROR' | 'DESTROYING' | 'DESTROYED';
 
 export type CloudProvider = 'aws' | 'gcp' | 'azure' | 'byo';
@@ -126,6 +128,7 @@ export interface InfrastructureCreateResponse extends Infrastructure {
 export interface ProvisioningLogs {
   status: InfrastructureStatus;
   error_message: string | null;
+  failure_hint?: FailureHint | null;
   logs: string;
   withheld_lines: number;
   truncated: boolean;

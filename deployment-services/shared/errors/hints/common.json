@@ -1,0 +1,31 @@
+{
+  "rules": [
+    {
+      "code": "app_unhealthy",
+      "match": "circuit breaker|crash-looping|rolled back to the previous one|new tasks failed to start|did not become stable",
+      "stages": [
+        "deploy"
+      ],
+      "reason": "The new version started but did not stay healthy, so the previous version kept serving.",
+      "next_step": "Open Runtime logs. The app must listen on the port set for this application (default 8080) on 0.0.0.0, and GET / must answer within 5 seconds with a status below 500."
+    },
+    {
+      "code": "source_fetch_failed",
+      "match": "GitHub API returned status 40[134]|Repository not found|Bad credentials",
+      "stages": [
+        "build"
+      ],
+      "reason": "Launchpad could not read the repository from GitHub.",
+      "next_step": "Check the repository URL and branch, and that your GitHub sign-in can still read it (sign out and in again to refresh access). Then deploy again."
+    },
+    {
+      "code": "dockerfile_missing",
+      "match": "Dockerfile[^\\n]{0,60}(not found|no such file|does not exist)|failed to read dockerfile",
+      "stages": [
+        "build"
+      ],
+      "reason": "The build found no Dockerfile at the configured path.",
+      "next_step": "Add a Dockerfile at the repository root, or set the Dockerfile path and build context on the application, then deploy again."
+    }
+  ]
+}

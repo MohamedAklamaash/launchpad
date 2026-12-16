@@ -14,9 +14,18 @@ logger = logging.getLogger(__name__)
 provisioning_logs_service = ProvisioningLogsService()
 
 
+class FailureHintSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    reason = serializers.CharField()
+    next_step = serializers.CharField()
+
+
 class ProvisioningLogsResponseSerializer(serializers.Serializer):
     status = serializers.CharField()
     error_message = serializers.CharField(allow_null=True)
+    failure_hint = FailureHintSerializer(
+        allow_null=True, help_text="Plain-language reason and next step when error_message matches a known failure",
+    )
     logs = serializers.CharField(help_text="Allowlist-redacted terraform output; newest at the tail")
     withheld_lines = serializers.IntegerField()
     truncated = serializers.BooleanField(help_text="True when the head was clipped to the storage cap")

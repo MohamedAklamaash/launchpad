@@ -224,3 +224,36 @@ def test_truncated_raw_row_still_warns(factory, make_infra_env, caplog):
     assert SECRET_KEY not in resp.data["logs"]
     assert len(_drift_records(caplog)) == 1
     assert SECRET_KEY not in caplog.text
+
+
+# ── failure hints ─────────────────────────────────────────────────────────────
+
+SCP_BLOCK = (
+    "╷\n"
+    "│ Error: creating EC2 VPC: operation error EC2: CreateVpc, https response error StatusCode: 403, "
+    "RequestID: 1b2c, api error UnauthorizedOperation: You are not authorized to perform this operation. "
+    "User: arn:aws:sts::123456789012:assumed-role/LaunchpadDeploymentRole/s is not authorized to perform: "
+    "ec2:CreateVpc with an explicit deny in a service control policy\n"
+    "╵\n"
+)
+
+
+def test_known_failure_comes_with_a_plain_language_hint(factory, make_infra_env):
+    error = redact_provisioning_text("Terraform execution failed:\n" + SCP_BLOCK).text
+    owner, infra, _env = make_infra_env(env_status="ERROR", error_message=error)
+
+    resp = _get_logs(factory, owner, str(infra.id))
+
+    assert resp.status_code == 200
+    hint = resp.data["failure_hint"]
+    assert hint["code"] == "scp_denied"
+    assert "service control policy" in hint["reason"]
+    assert "region" in hint["next_step"]
+
+
+def test_no_error_means_no_hint(factory, make_infra_env):
+    owner, infra, _env = make_infra_env(env_status="ACTIVE", logs="[COMMAND]")
+
+    resp = _get_logs(factory, owner, str(infra.id))
+
+    assert resp.data["failure_hint"] is None
