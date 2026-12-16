@@ -70,7 +70,7 @@ def test_orchestrated_teardown_empties_the_namespace_revokes_access_and_purges(o
     for claim in ("lane-data", "lane-keep"):
         assert planned[f"{namespace}/persistentvolumeclaims/{claim}"]["billable"]
     assert f"{namespace}/deployments/lane-app" in planned
-    assert first["usd_per_day"] > 0.6
+    assert first["usd_per_day"] >= 0.6, first["usd_per_day"]  # the LoadBalancer; 1 GiB claims round to $0.00/day
 
     NukeService().start_nuke(infra.user_id, infra_id, confirm_name=infra.name)
     NukeWorker.run(infra_id)
