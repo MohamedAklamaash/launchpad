@@ -194,7 +194,8 @@ cd "$repo"
 METALLB="https://raw.githubusercontent.com/metallb/metallb/v0.14.9/config/manifests/metallb-native.yaml"
 kubectl apply -f "$METALLB" >/dev/null
 kubectl -n metallb-system wait --for=condition=ready pod --selector=app=metallb --timeout=180s >/dev/null
-subnet="$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' | grep -m1 '\.')"
+subnets="$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{end}}')"
+subnet="$(grep -m1 '\.' <<<"$subnets")"
 LB_IP="$("${PYTHON:-python3}" -c 'import ipaddress,sys; print(ipaddress.ip_network(sys.argv[1])[-10])' "$subnet")"
 for _ in $(seq 1 30); do
     kubectl apply -f - >/dev/null 2>&1 <<YAML && break
@@ -331,5 +332,7 @@ print("    certificate:", json.dumps({k: report[k] for k in ("ok", "usd_per_day_
 PY
 [ -z "$(kubectl get all,pvc,configmaps,secrets,serviceaccounts,roles,rolebindings -A -l launchpad.dev/infra=00000000-0000-4000-8000-000000000000 -o name)" ] \
     || fail "labelled objects remain"
+kubectl get clusterrolebinding launchpad-discovery >/dev/null 2>&1 && fail "discovery ClusterRoleBinding survived removal"
+kubectl get clusterrole launchpad-discovery >/dev/null 2>&1 && fail "discovery ClusterRole survived removal"
 kubectl delete storageclass lane-retain >/dev/null
-echo "    nothing left: namespace, volumes, load balancer address and access all gone"
+echo "    nothing left: namespace, volumes, load balancer address, access and cluster-wide discovery all gone"

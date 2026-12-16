@@ -65,7 +65,12 @@ def test_teardown_empties_the_namespace_and_revokes_access():
     [revoked] = port.revoke_access(ctx)
     assert revoked.status == "deleted"
     revoked_report = _until(lambda: port.verify_access_revoked(ctx), 60)
-    assert {r.kind for r in revoked_report.leftovers} == {"byo:namespace", "byo:retained-volumes"}
+    expected = {"byo:namespace", "byo:retained-volumes"}
+    if adapter_for("byo").discovery_scope(infra) == "cluster":
+        # The lane onboards with --discovery: the cluster-scoped ClusterRoleBinding outlives the
+        # ServiceAccount and is a manual (free) step for the customer script.
+        expected.add("byo:clusterrolebinding")
+    assert {r.kind for r in revoked_report.leftovers} == expected
     assert port.revoke_access(ctx)[0].status == "deleted", "a resumed revoke is a no-op"
 
     with open(OUT, "w") as out:
