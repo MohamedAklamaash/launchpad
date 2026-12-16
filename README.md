@@ -7,9 +7,10 @@ https://www.loom.com/share/881f6c048cf342b6901eef9c8e7aa68a
 **Deploy to your own cloud account. Keep it if you leave.**
 
 Launchpad builds and ships GitHub apps into infrastructure in **your** cloud account. You run one
-script that grants Launchpad a scoped role there. Launchpad then builds the network, registry and
-compute through that role, builds your images on its own builders, and rolls them out. The
-resources and the bill stay yours; Launchpad never hosts your apps.
+script that creates a role for Launchpad there. Through that role Launchpad sets up the network,
+compute, registry, an image builder and an HTTPS URL, all in your account, and every push builds
+and rolls out there. Launchpad itself is only the dashboard and API: it hosts no apps, builds no
+images and holds no DNS zone, certificate or long-lived key for your account.
 
 | Where it deploys | Compute | Status |
 |---|---|---|
@@ -19,8 +20,10 @@ resources and the bill stay yours; Launchpad never hosts your apps.
 | **Azure** | Container Apps, AKS, Docker host on an Azure VM | Preview |
 | **Your Kubernetes cluster** | Your cluster, API server reachable from the internet | Preview |
 
-**Status:** early access. AWS is built and tested end to end on simulated AWS and validated on one
-real AWS account in us-east-1. Every Preview target is tested against stubbed cloud tools and runs
+**Status:** early access. AWS is built and tested end to end on simulated AWS, and the earlier
+platform-builder design was validated on one real AWS account in us-east-1. The in-account pieces
+(CodeBuild builds, the CloudFront URL, custom domains in your Route53 zone, keyless trust) are
+tested with mocks and a local AWS emulator and have not yet run on real AWS. Every Preview target is tested against stubbed cloud tools and runs
 end to end on demo deployments, where provisioning and deploys are simulated. None of them has run
 against a real cloud account yet. Bring-your-own Kubernetes is the exception: it deploys for real
 when the operator opts in, and it is proven on a kind cluster in CI, not yet on a managed cluster.
@@ -34,13 +37,24 @@ introduced.
 
 1. **Run one script in your AWS account.** `app_scripts/create_aws_role.sh` creates
    `LaunchpadDeploymentRole` and `LaunchpadDeploymentPolicy`, then calls Launchpad back.
-   It is safe to re-run; re-running it is also how you pick up a newer policy.
-2. **Launchpad checks the role.** It assumes the role with an ExternalId equal to your
-   infrastructure id, checks the account number, and burns the one-time token.
-3. **Terraform builds in your account:** VPC with NAT, ALB, ECR, ECS Fargate cluster
-   (EKS when enabled on the deployment), with Terraform state in S3 + DynamoDB there too.
-4. **Push to GitHub.** Launchpad builds the image from your Dockerfile with Kaniko on its
-   own Fargate builders, pushes it to your ECR and rolls it out.
+   With keyless trust (the default when the deployment has its OIDC issuer set up) it also
+   registers Launchpad as an OpenID Connect identity provider and lets the role trust only
+   tokens for your infrastructure. It is safe to re-run; re-running it is also how you pick up
+   a newer policy.
+2. **Launchpad checks the role.** It signs a 5-minute token for your infrastructure and calls
+   `sts:AssumeRoleWithWebIdentity` (older connections: `sts:AssumeRole` with an ExternalId equal
+   to your infrastructure id), checks the account number, and burns the one-time token.
+3. **Terraform builds in your account:** VPC with one NAT gateway, ALB, ECR, ECS Fargate cluster
+   (EKS when enabled on the deployment), a CodeBuild project with its source bucket and log
+   group, a CloudFront distribution in front of the ALB (ECS), and the Terraform state in S3 +
+   DynamoDB.
+4. **Push to GitHub.** Launchpad downloads the commit, puts it in the build bucket in your
+   account and starts CodeBuild there, which builds your Dockerfile and pushes to your ECR.
+   Launchpad rolls the image out, and the app answers on `https://d<id>.cloudfront.net/<app>`.
+
+What you pay AWS for: the NAT gateway and ALB from the moment an infrastructure exists (plus the
+control plane on EKS), then Fargate tasks or EKS nodes, CodeBuild minutes, ECR storage, CloudFront
+traffic, CloudWatch logs and any databases you add. See `/docs/concepts#costs`.
 
 Google Cloud, Azure and your own cluster follow the same shape with their own script:
 [GCP](docs/ONBOARDING_GCP.md) (service accounts in your project),
@@ -51,22 +65,26 @@ stored sealed with AES-256-GCM).
 ## Architecture
 
 ```
-GitHub ──webhook──> Launchpad (control plane, database, build runners)
+GitHub ──webhook──> Launchpad (dashboard, API, workers, database, OIDC issuer)
                         │
-                        │ sts:AssumeRole + ExternalId
+                        │ 5-minute token (sub = infra:<id>) → sts:AssumeRoleWithWebIdentity
+                        │ (older connections: sts:AssumeRole + ExternalId)
                         ▼
                     Your AWS account
-                      ├─ LaunchpadDeploymentRole
+                      ├─ LaunchpadDeploymentRole (+ the Launchpad OIDC identity provider)
                       ├─ VPC, NAT gateway, Application Load Balancer
-                      ├─ ECR (your images), ECS Fargate services
+                      ├─ CloudFront (HTTPS app URL, custom domains), ACM certificates
+                      ├─ CodeBuild project + source bucket, ECR (your images)
+                      ├─ ECS Fargate services (or EKS)
                       ├─ Managed databases, Secrets Manager
                       ├─ Terraform state (S3 + DynamoDB)
-                      └─ CloudWatch Logs
+                      └─ CloudWatch Logs (app and build logs)
 ```
 
 The AWS role's policy grants `iam:*`, so it is effectively an administrator of the account it
-lives in, bounded by the trust policy (one Launchpad IAM user + your ExternalId). Use a
-dedicated AWS account. The full policy is in [docs/IAM_POLICIES.md](docs/IAM_POLICIES.md); the
+lives in, bounded by the trust policy (tokens from Launchpad's issuer for your infrastructure id;
+on older connections one Launchpad IAM user + your ExternalId). Use a dedicated AWS account.
+How the keyless trust works and its threat model: [docs/KEYLESS_TRUST.md](docs/KEYLESS_TRUST.md). The full policy is in [docs/IAM_POLICIES.md](docs/IAM_POLICIES.md); the
 public `/security` page summarises every provider's grants.
 
 Every provider plugs in through one registry: a catalog entry, an adapter, policy data, an
@@ -85,7 +103,7 @@ See [docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md).
   encrypted at rest, Redis TLS in transit. No HA, no backup policy configured. Google Cloud
   and Azure offer their own engines in Preview.
 - **Environment variables** encrypted at rest (Fernet), applied on the next deploy.
-- **HTTPS app URLs and custom domains** in your account: a CloudFront URL per environment, custom domains with an ACM certificate and records in your own Route53 zone (beta, [details](docs/APP_URLS_AND_DOMAINS.md)).
+- **HTTPS app URLs and custom domains** in your account: a CloudFront URL per ECS environment (EKS keeps its load-balancer URL), custom domains with an ACM certificate and records in your own Route53 zone or shown for you to add (beta, [details](docs/APP_URLS_AND_DOMAINS.md)).
 - **Cost view** from Cost Explorer (estimates on EKS and Preview targets).
 - **Evidence pack:** the expected policy against what is actually attached, with drift.
 - **Exit export:** Terraform, backend config, inventory, redacted runtime definitions and
@@ -113,6 +131,7 @@ For users:
 - [Connect Google Cloud](docs/ONBOARDING_GCP.md), [Connect Azure](docs/ONBOARDING_AZURE.md),
   [Connect your Kubernetes cluster](docs/ONBOARDING_KUBERNETES.md) - Preview
 - [IAM Policies](docs/IAM_POLICIES.md) - AWS permissions
+- [Keyless trust](docs/KEYLESS_TRUST.md) - how the role trusts Launchpad without keys
 - [Runtime Logs](docs/RUNTIME_LOGS.md) - who can read app logs and what is recorded
 - [Deployment Edge Cases](docs/DEPLOYMENT_EDGE_CASES.md) - troubleshooting
 
