@@ -15,7 +15,7 @@ import { providerOf, provisionMinutes } from '@/lib/cloud-providers';
 import { useAuthStore } from '@/lib/store/auth';
 import { useOrgRole } from '@/lib/use-org-role';
 import { useProviders } from '@/lib/use-providers';
-import { AddInfraCard, InfraCard, InfraCardSkeleton } from './_components/infra-card';
+import { InfraRows, InfraRowsSkeleton } from './_components/infra-rows';
 import { AttentionList, attentionItems } from './_components/attention-list';
 import { RecentDeployments } from './_components/recent-deployments';
 import { QuickActions, buildQuickActions } from './_components/quick-actions';
@@ -154,10 +154,8 @@ export default function DashboardPage() {
           action={<Button variant="outline" onClick={retry}>Try again</Button>}
         />
       ) : state === 'loading' ? (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]" role="status" aria-busy="true" aria-label="Loading infrastructure">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <InfraCardSkeleton key={i} />
-          ))}
+        <div role="status" aria-busy="true" aria-label="Loading infrastructure">
+          <InfraRowsSkeleton />
         </div>
       ) : count === 0 && !firstRun ? (
         <EmptyState
@@ -206,18 +204,12 @@ export default function DashboardPage() {
                     View all
                   </Link>
                 </div>
-                <ul className="stagger grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-                  {infrastructures.map((infra, i) => (
-                    <li key={infra.id} style={{ '--i': i } as React.CSSProperties} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
-                      <InfraCard infra={infra} appCount={appsByInfra ? (appsByInfra.get(infra.id)?.length ?? 0) : null} />
-                    </li>
-                  ))}
-                  {canCreateInfra && (
-                    <li style={{ '--i': count } as React.CSSProperties} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
-                      <AddInfraCard clouds={cloudList} />
-                    </li>
-                  )}
-                </ul>
+                <InfraRows
+                  items={infrastructures}
+                  appCountOf={(id) => (appsByInfra ? (appsByInfra.get(id)?.length ?? 0) : null)}
+                  addHref={canCreateInfra ? '/dashboard/infrastructures/new' : undefined}
+                  addHint={cloudList}
+                />
               </section>
 
               <div className="min-w-0 space-y-6">
