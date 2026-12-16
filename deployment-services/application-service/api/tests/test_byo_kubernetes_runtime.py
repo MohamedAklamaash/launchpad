@@ -314,3 +314,120 @@ def test_the_kubernetes_client_never_follows_a_redirect(monkeypatch):
         target.shutdown()
         redirector.shutdown()
     assert hits == []
+
+
+@pytest.fixture
+def opted_in(settings, monkeypatch):
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"byo"})
+    monkeypatch.setattr("api.runtimes.registry.is_dev_mode", lambda mode: False)
+    monkeypatch.setattr("shared.k8s.client.is_dev_mode", lambda mode: False)
+    monkeypatch.setattr("api.k8s.deployer.is_dev_mode", lambda mode: False)
+
+
+def test_the_real_runtime_has_every_operation_the_services_dispatch(byo_app, opted_in):
+    """runtime_logs_service, app_metrics_service and application_sleep_service call these on
+    real_runtime_for(infra) before any Kubernetes code runs; a missing one is an AttributeError in prod."""
+    from api.runtimes.registry import real_runtime_for
+
+    app, _ = byo_app
+    runtime = real_runtime_for(app.infrastructure)
+    for operation in ("deploy", "rollback", "logs", "metrics", "sleep", "wake"):
+        assert callable(getattr(runtime, operation, None)), operation
+
+
+def test_sleep_scales_the_deployment_to_zero_and_wake_restores_it(byo_app, cluster, opted_in):
+    from api.runtimes.kubernetes import BrokeredKubernetesRuntime
+    from api.services.application_sleep_service import ApplicationSleepService
+
+    app, environment = byo_app
+    log, _ = cluster
+    app.status, app.runtime_refs, app.service_arn = "ACTIVE", {"namespace": "launchpad", "deployment": "orders"}, None
+    app.save()
+    # A cluster connected without a registry can still be operated; only deploys need one.
+    environment.ecr_repository_url = None
+    environment.save(update_fields=["ecr_repository_url"])
+
+    ApplicationSleepService().sleep_application(app)
+    app.refresh_from_db()
+    assert app.status == "SLEEPING" and app.is_sleeping and app.desired_count == 1
+    patches = [c for c in log if len(c) > 2 and c[2] == "patch_namespaced_deployment"]
+    assert patches[-1][3][:2] == ["orders", "launchpad"] and patches[-1][3][2] == {"spec": {"replicas": 0}}
+
+    app.desired_count = 3
+    app.save()
+    ApplicationSleepService().wake_application(app)
+    app.refresh_from_db()
+    assert app.status == "ACTIVE" and not app.is_sleeping
+    patches = [c for c in log if len(c) > 2 and c[2] == "patch_namespaced_deployment"]
+    assert patches[-1][3][2] == {"spec": {"replicas": 3}}
+    assert isinstance(BrokeredKubernetesRuntime(), BrokeredKubernetesRuntime)
+
+
+def test_logs_read_the_pods_of_the_app_namespace(byo_app, cluster, opted_in, monkeypatch):
+    from api.runtimes.kubernetes import BrokeredKubernetesRuntime
+
+    app, _ = byo_app
+    log, _ = cluster
+
+    class Core(FakeK8sApi):
+        def list_namespaced_pod(self, namespace, **kwargs):
+            self.log.append(["k8s", self.name, "list_namespaced_pod", [namespace], kwargs])
+            return k8s_client.V1PodList(items=[])
+
+    monkeypatch.setattr(k8s_client, "CoreV1Api", lambda _c: Core("CoreV1Api", log))
+    result = BrokeredKubernetesRuntime().logs(app, container="app", minutes=15)
+    assert result.container == "app" and result.compute_type == "byo_k8s" and result.events == []
+    listed = [c for c in log if len(c) > 2 and c[2] == "list_namespaced_pod"]
+    assert listed and listed[0][3] == ["launchpad"] and listed[0][4]["label_selector"] == "app=orders"
+
+
+@pytest.mark.parametrize("status,reason", [(404, "metrics_server_not_installed"), (403, "role_missing_metrics_grant")])
+def test_metrics_say_why_when_metrics_server_is_absent_or_forbidden(byo_app, cluster, opted_in, monkeypatch, status, reason):
+    from datetime import UTC, datetime, timedelta
+
+    from kubernetes.client.rest import ApiException
+
+    from api.runtimes.kubernetes import BrokeredKubernetesRuntime
+
+    app, _ = byo_app
+
+    class Custom:
+        def list_namespaced_custom_object(self, *a, **k):
+            raise ApiException(status=status)
+
+    monkeypatch.setattr(k8s_client, "CustomObjectsApi", lambda _c: Custom())
+    end = datetime.now(UTC)
+    result = BrokeredKubernetesRuntime().metrics(app, time_range="1h", start=end - timedelta(hours=1), end=end, period=60)
+    assert result.unavailable["cpu_percent"] == reason and result.unavailable["memory_percent"] == reason
+    assert result.unavailable["request_count"] == "not_reported_by_cluster"
+    assert result.series["cpu_percent"] == []
+
+
+def test_metrics_report_pod_usage_relative_to_the_app_limits(byo_app, cluster, opted_in, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from api.runtimes.kubernetes import (
+        BrokeredKubernetesRuntime,
+        parse_cpu_cores,
+        parse_memory_bytes,
+    )
+
+    app, _ = byo_app  # 0.25 cpu, 0.5 GiB
+    seen = {}
+
+    class Custom:
+        def list_namespaced_custom_object(self, group, version, namespace, plural, **kwargs):
+            seen.update(group=group, version=version, namespace=namespace, plural=plural, **kwargs)
+            return {"items": [{"containers": [
+                {"name": "orders-app", "usage": {"cpu": "125m", "memory": "256Mi"}},
+                {"name": "orders-nginx", "usage": {"cpu": "900m", "memory": "900Mi"}},
+            ]}]}
+
+    monkeypatch.setattr(k8s_client, "CustomObjectsApi", lambda _c: Custom())
+    end = datetime.now(UTC)
+    result = BrokeredKubernetesRuntime().metrics(app, time_range="1h", start=end - timedelta(hours=1), end=end, period=60)
+    assert seen == {"group": "metrics.k8s.io", "version": "v1beta1", "namespace": "launchpad", "plural": "pods",
+                    "label_selector": "app=orders"}
+    assert result.series["cpu_percent"][0]["v"] == 50.0 and result.series["memory_percent"][0]["v"] == 50.0
+    assert "cpu_percent" not in result.unavailable
+    assert parse_cpu_cores("250000000n") == 0.25 and parse_memory_bytes("1Gi") == 2**30 and parse_cpu_cores("bad") == 0.0

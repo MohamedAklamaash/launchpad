@@ -406,26 +406,106 @@ def test_destroy_forgets_the_token(monkeypatch):
 
 @pytest.mark.parametrize("error,message", [
     ("status_401", "rejected the Launchpad ServiceAccount token"),
+    ("status_403", "refused it (HTTP 403)"),
+    ("status_500", "answered with an error (HTTP 500)"),
     ("ssl", "did not verify against the CA"),
     ("retried_ssl", "did not verify against the CA"),
+    ("ssl_name", "not issued for the host name"),
     ("timeout", "did not answer over HTTPS"),
+    ("refused", "refused the connection"),
+    ("reset", "closed before it answered"),
 ])
 def test_probe_maps_failures_to_fixed_messages(monkeypatch, error, message):
+    """Every failure class gets its own fixed message (DNS is refused earlier, by pin()), and the
+    upstream text, which could carry the token, never reaches the message."""
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.byo import cluster, policy_data
     from kubernetes.client.rest import ApiException
-    from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, SSLError
+    from urllib3.exceptions import (
+        ConnectTimeoutError,
+        MaxRetryError,
+        NewConnectionError,
+        ProtocolError,
+        SSLError,
+    )
 
     infra = _onboarded()
-    raised = {"status_401": ApiException(status=401, reason=TOKEN), "ssl": SSLError(TOKEN),
-              "retried_ssl": MaxRetryError(None, "/version/", reason=SSLError(TOKEN)),
-              "timeout": ConnectTimeoutError(TOKEN)}[error]
+    raised = {
+        "status_401": ApiException(status=401, reason=TOKEN), "status_403": ApiException(status=403, reason=TOKEN),
+        "status_500": ApiException(status=500, reason=TOKEN), "ssl": SSLError(TOKEN),
+        "retried_ssl": MaxRetryError(None, "/version/", reason=SSLError(TOKEN)),
+        "ssl_name": MaxRetryError(None, "/version/", reason=SSLError(
+            f"[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for {TOKEN}")),
+        "timeout": ConnectTimeoutError(TOKEN),
+        "refused": MaxRetryError(None, "/version/", reason=NewConnectionError(None, f"Connection refused {TOKEN}")),
+        "reset": ProtocolError("Connection aborted.", ConnectionResetError(104, TOKEN)),
+    }[error]
     monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
     monkeypatch.setattr("shared.k8s.client._enforce_mock_real_gate", lambda *a: None)
-    with patch("kubernetes.client.VersionApi.get_code", side_effect=raised), \
+    with patch("kubernetes.client.rest.RESTClientObject.request", side_effect=raised), \
             pytest.raises(ProvisioningUnavailable) as caught:
         cluster.probe(infra, policy_data)
     assert message in str(caught.value) and TOKEN not in str(caught.value)
+
+
+class _Answer:
+    def __init__(self, status, body):
+        self.status, self.data = status, json.dumps(body).encode()
+
+
+def test_probe_runs_over_the_transport_and_reads_the_reviews(monkeypatch):
+    """The probe is plain Kubernetes REST through transport_for(): /version, then one
+    SelfSubjectAccessReview per required grant, denied ones named."""
+    from api.cloud_providers.byo import cluster, policy_data
+
+    infra = _onboarded()
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
+    monkeypatch.setattr("shared.k8s.client._enforce_mock_real_gate", lambda *a: None)
+    seen = []
+
+    def request(self, method, url, query_params=None, headers=None, body=None, **_):
+        seen.append((method, url.split(":6443", 1)[-1] if ":6443" in url else url, headers.get("Authorization"), body))
+        if url.endswith("/version"):
+            return _Answer(200, {"gitVersion": "v1.31.2"})
+        attributes = body["spec"]["resourceAttributes"]
+        denied = attributes["resource"] == "pods" and attributes.get("subresource") == "log"
+        return _Answer(201, {"status": {"allowed": not denied}})
+
+    with patch("kubernetes.client.rest.RESTClientObject.request", request):
+        version, missing = cluster.probe(infra, policy_data)
+    assert version == "v1.31.2" and missing == ["get pods/log"]
+    assert seen[0][0:2] == ("GET", "/version")
+    assert all(auth == f"Bearer {TOKEN}" for _, _, auth, _ in seen)
+    assert {call[1] for call in seen[1:]} == {"/apis/authorization.k8s.io/v1/selfsubjectaccessreviews"}
+    assert all(call[3]["spec"]["resourceAttributes"]["namespace"] == "launchpad" for call in seen[1:])
+
+
+def test_direct_transport_returns_4xx_as_a_status_and_the_body(monkeypatch):
+    from api.cloud_providers.byo.transport import (
+        DirectTransport,
+        connect_mode,
+        transport_for,
+    )
+    from kubernetes.client.rest import ApiException
+
+    infra = _onboarded()
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
+    monkeypatch.setattr("shared.k8s.client._enforce_mock_real_gate", lambda *a: None)
+    assert connect_mode(infra) == "direct" and isinstance(transport_for(infra), DirectTransport)
+    forbidden = ApiException(status=403, reason="Forbidden")
+    forbidden.body = json.dumps({"kind": "Status", "code": 403, "message": "secrets is forbidden"}).encode()
+    with patch("kubernetes.client.rest.RESTClientObject.request", side_effect=forbidden):
+        status, body = transport_for(infra).request("GET", "/api/v1/namespaces/launchpad/secrets", {"limit": 10})
+    assert status == 403 and body["message"] == "secrets is forbidden"
+
+
+def test_unknown_connect_mode_is_refused():
+    from api.cloud_providers.byo.transport import transport_for
+
+    infra = _onboarded()
+    infra.provider_identity = {**infra.provider_identity, "connect_mode": "carrier-pigeon"}
+    with pytest.raises(ValueError, match="connect mode"):
+        transport_for(infra)
 
 
 def test_required_checks_cover_every_rule():

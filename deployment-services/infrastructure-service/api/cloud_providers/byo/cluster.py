@@ -129,44 +129,70 @@ def required_checks(policy_data) -> list[tuple[str, str, str, str | None, str | 
     return checks
 
 
+def translate_error(error) -> ProvisioningUnavailable:
+    """One fixed message per failure class, so a customer can tell DNS, TLS, firewall, auth and RBAC
+    apart from the dashboard. Never carries the upstream text, which could hold the token."""
+    from kubernetes.client.rest import ApiException
+    from urllib3.exceptions import (
+        MaxRetryError,
+        NewConnectionError,
+        ProtocolError,
+        SSLError,
+    )
+
+    if isinstance(error, ApiException):
+        if error.status == 401:
+            return ProvisioningUnavailable(msg.BYO_TOKEN_REJECTED)
+        if error.status == 403:
+            return ProvisioningUnavailable(msg.BYO_FORBIDDEN)
+        return ProvisioningUnavailable(msg.byo_api_error(error.status or 0))
+    cause = error.reason if isinstance(error, MaxRetryError) else error
+    if isinstance(cause, SSLError | ssl.SSLError):
+        text = str(cause).lower()
+        if "hostname mismatch" in text or "doesn't match" in text or "certificateerror" in text or "ip address mismatch" in text:
+            return ProvisioningUnavailable(msg.BYO_TLS_NAME_MISMATCH)
+        return ProvisioningUnavailable(msg.BYO_TLS_FAILED)
+    text = str(cause).lower()
+    if isinstance(cause, NewConnectionError | ConnectionRefusedError) or "connection refused" in text:
+        return ProvisioningUnavailable(msg.BYO_CONNECTION_REFUSED)
+    if isinstance(cause, ProtocolError | ConnectionResetError) or "connection reset" in text or "remote end closed" in text:
+        return ProvisioningUnavailable(msg.BYO_CONNECTION_RESET)
+    return ProvisioningUnavailable(msg.BYO_UNREACHABLE)
+
+
 def probe(infra, policy_data) -> tuple[str, list[str]]:
     """Connects with the sealed token and asks the API server what it may do in the namespace.
 
     Returns the server's version and every (verb resource) the Role is missing.
     """
-    from api.common.envs.application import app_config
-    from kubernetes import client as k8s
-    from kubernetes.client.rest import ApiException
-    from shared.k8s.client import k8s_api_client
-    from urllib3.exceptions import HTTPError, MaxRetryError, SSLError
+    from api.cloud_providers.byo.transport import transport_for
 
     identity = _identity(infra)
-    reached = access(infra)
     namespace = identity["namespace"]
-    try:
-        with k8s_api_client(
-            infra, app_config.mode, endpoint=reached["endpoint"], ca_data=reached["ca_data"],
-            token=reached["token"], tls_server_name=reached["tls_server_name"],
-        ) as api:
-            version = k8s.VersionApi(api).get_code().git_version
-            authz = k8s.AuthorizationV1Api(api)
-            missing = []
-            for group, resource, verb, sub, object_name in required_checks(policy_data):
-                review = k8s.V1SelfSubjectAccessReview(spec=k8s.V1SelfSubjectAccessReviewSpec(
-                    resource_attributes=k8s.V1ResourceAttributes(
-                        namespace=namespace, group=group, resource=resource, verb=verb, subresource=sub,
-                        name=object_name,
-                    ),
-                ))
-                if not authz.create_self_subject_access_review(review).status.allowed:
-                    missing.append(f"{verb} {resource}/{sub}" if sub else f"{verb} {resource}")
-    except ApiException as e:
-        if e.status == 401:
-            raise ProvisioningUnavailable(msg.BYO_TOKEN_REJECTED) from None
-        raise ProvisioningUnavailable(msg.byo_api_error(e.status or 0)) from None
-    except (HTTPError, OSError) as e:
-        cause = e.reason if isinstance(e, MaxRetryError) else e
-        if isinstance(cause, SSLError | ssl.SSLError):
-            raise ProvisioningUnavailable(msg.BYO_TLS_FAILED) from None
-        raise ProvisioningUnavailable(msg.BYO_UNREACHABLE) from None
-    return str(version or "unknown"), missing
+    with transport_for(infra) as transport:
+        status, version_body = transport.request("GET", "/version")
+        if status != 200:
+            raise translate_error(_api_exception(status))
+        missing = []
+        for group, resource, verb, sub, object_name in required_checks(policy_data):
+            attributes = {"namespace": namespace, "group": group, "resource": resource, "verb": verb}
+            if sub:
+                attributes["subresource"] = sub
+            if object_name:
+                attributes["name"] = object_name
+            status, review = transport.request(
+                "POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews",
+                body={"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview",
+                      "spec": {"resourceAttributes": attributes}},
+            )
+            if status not in (200, 201):
+                raise translate_error(_api_exception(status))
+            if not (review.get("status") or {}).get("allowed"):
+                missing.append(f"{verb} {resource}/{sub}" if sub else f"{verb} {resource}")
+    return str(version_body.get("gitVersion") or "unknown"), missing
+
+
+def _api_exception(status):
+    from kubernetes.client.rest import ApiException
+
+    return ApiException(status=status, reason="")

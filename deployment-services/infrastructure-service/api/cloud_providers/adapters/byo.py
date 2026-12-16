@@ -1,6 +1,7 @@
 import json
 import re
 import uuid
+from contextlib import contextmanager
 
 from api.cloud_providers.adapters.base import (
     IdentityCallbackAdapter,
@@ -182,12 +183,15 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
     def cluster_access(self, infra, environment) -> dict:
         return cluster.access(infra)
 
+    @contextmanager
     def cluster_ops(self, infra):
-        """A context manager yielding the ClusterOps teardown uses (byo/ops.py). Direct API access
-        today; an agent-mode infrastructure returns the agent transport here."""
-        from api.cloud_providers.byo.ops import direct_ops
+        """The ClusterOps teardown uses (byo/ops.py), over whichever transport the infrastructure's
+        connect mode selects (byo/transport.py): direct API access or the in-cluster agent."""
+        from api.cloud_providers.byo.ops import ClusterOps
+        from api.cloud_providers.byo.transport import transport_for
 
-        return direct_ops(infra)
+        with transport_for(infra) as transport:
+            yield ClusterOps(transport, infra.provider_identity["namespace"])
 
     def teardown(self, infra):
         if self.teardown_is_simulated(infra):

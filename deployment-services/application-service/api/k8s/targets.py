@@ -44,6 +44,8 @@ class K8sApis:
     core: object
     apps: object
     networking: object
+    # Aggregated APIs the cluster may or may not serve (metrics.k8s.io); callers handle 404.
+    custom: object = None
 
 
 def _apis_from(api_client) -> K8sApis:
@@ -51,6 +53,7 @@ def _apis_from(api_client) -> K8sApis:
         core=k8s.CoreV1Api(api_client),
         apps=k8s.AppsV1Api(api_client),
         networking=k8s.NetworkingV1Api(api_client),
+        custom=k8s.CustomObjectsApi(api_client),
     )
 
 
@@ -208,10 +211,16 @@ def runs_on_kubernetes_objects(application) -> bool:
 
 
 def app_namespace(application, slug: str) -> str:
-    """Where a deployed app lives: recorded at deploy time in runtime_refs, else the per-app default."""
+    """Where a deployed app lives: recorded at deploy time in runtime_refs, else what its target
+    says (one shared namespace for a cluster the customer brings, app-<slug> otherwise)."""
     refs = getattr(application, "runtime_refs", None)
     recorded = refs.get("namespace") if isinstance(refs, dict) else None
-    return recorded or f"app-{slug}"
+    if recorded:
+        return recorded
+    try:
+        return ClusterTarget.for_infrastructure(None, application.infrastructure, None).namespace_for(slug)
+    except K8sTargetUnavailable:
+        return f"app-{slug}"
 
 
 def needs_platform_session(infrastructure) -> bool:
