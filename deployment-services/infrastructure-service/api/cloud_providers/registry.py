@@ -24,3 +24,7 @@ def provider_capabilities():
 
 def missing_adapters():
     return sorted(set(PROVIDER_IDS) - set(ADAPTERS))
+
+
+def discovery_providers():
+    return sorted(provider_id for provider_id, adapter in ADAPTERS.items() if adapter.discovers())
