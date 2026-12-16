@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wraps the real dockerd (see Dockerfile): forward localhost:4566 to Floci first.
+socat TCP-LISTEN:4566,fork,reuseaddr,bind=127.0.0.1 TCP:floci:4566 &
+exec /usr/local/bin/dockerd.real "$@"

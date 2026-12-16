@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# End-to-end run of the in-account flow on Floci (a free local AWS emulator), test hosts only:
+# onboarding -> provisioning (incl. the CodeBuild builder, source bucket, ECR) -> build from a
+# public GitHub repo -> deploy -> URL outputs -> second deploy -> rollback -> delete -> destroy.
+# Every step is recorded as PASS, FAIL, GAP (a known emulator gap, docs/LOCAL_AWS_EMULATOR.md)
+# or SKIP in $E2E_OUT/results.tsv, and summarized at the end. Exit 1 on any FAIL.
+#
+#   cd deploy/ec2 && TAG=<published sha> floci/e2e-inaccount.sh
+#   E2E_PREFIX (default lp-inacct: compose project <prefix>-app), E2E_KEEP=1 keeps the stack,
+#   E2E_REPO / E2E_BRANCH / E2E_CONTEXT / E2E_PORT pick the sample app (default: this repo's
+#   examples/hello-launchpad), E2E_OUT (default ./floci-e2e-out).
+# Nothing publishes a port except Floci on 127.0.0.1:4566 (see floci/docker-compose.floci.yml).
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/.."
+
+: "${TAG:?set TAG to a published image sha (publish.yml short sha)}"
+prefix="${E2E_PREFIX:-lp-inacct}"
+out="${E2E_OUT:-$PWD/floci-e2e-out}"
+repo_url="${E2E_REPO:-https://github.com/MohamedAklamaash/launchpad}"
+branch="${E2E_BRANCH:-main}"
+context="${E2E_CONTEXT:-examples/hello-launchpad}"
+port="${E2E_PORT:-8080}"
+account=222222222222
+region=us-east-1
+aws_cli="${AWS_CLI_IMAGE:-amazon/aws-cli:2.42.3}"
+build_image="$prefix-codebuild:floci"
+fwd="$prefix-fwd"
+mkdir -p "$out"
+results="$out/results.tsv"
+: > "$results"
+export COMPOSE_PROJECT_NAME="$prefix-app"
+C="docker compose -p $COMPOSE_PROJECT_NAME -f docker-compose.prod.yml -f floci/docker-compose.app-overlay.yml"
+
+record() { printf '%s\t%s\t%s\n' "$1" "$2" "${3:-}" | tee -a "$results"; }
+json() {
+    python3 -c "import json,sys
+try: print(json.loads(sys.stdin.read().strip().splitlines()[-1]).get('$1') or '')
+except Exception: print('')"
+}
+driver() { $C exec -T -e E2E_TOKEN="$token" -e E2E_API=http://localhost:8000/api gateway python - "$@" < floci/e2e_inaccount.py; }
+aws_customer() {
+    docker run --rm -i --network lpfloci-net -e AWS_ENDPOINT_URL=http://floci:4566 -e AWS_DEFAULT_REGION=$region \
+        -e AWS_ACCESS_KEY_ID=$account -e AWS_SECRET_ACCESS_KEY=x -e AWS_PAGER= "$aws_cli" "$@"
+}
+
+teardown() {
+    [ "${E2E_KEEP:-0}" = 1 ] && { echo "E2E_KEEP=1: stack left up ($COMPOSE_PROJECT_NAME, lpfloci)"; return; }
+    $C down -v --remove-orphans >/dev/null 2>&1 || true
+    docker rm -f "$fwd" >/dev/null 2>&1 || true
+    docker compose -f floci/docker-compose.floci.yml down -v >/dev/null 2>&1 || true
+    docker ps -aq --filter label=lpfloci.owner=lp-floci | xargs -r docker rm -f >/dev/null 2>&1 || true
+    docker volume ls -q | grep '^floci-aws-lpfloci' | xargs -r docker volume rm >/dev/null 2>&1 || true
+    docker image rm "$build_image" >/dev/null 2>&1 || true
+}
+summary() {
+    echo "== summary ($results)"
+    for s in PASS GAP SKIP FAIL; do printf '%s %s\n' "$s" "$(grep -c "	$s	" "$results" || true)"; done
+}
+trap 'teardown; summary' EXIT
+
+free_gb="$(df -BG --output=avail / | tail -1 | tr -dc 0-9)"
+[ "$free_gb" -ge 4 ] && record preflight PASS "${free_gb}G free" || { record preflight FAIL "only ${free_gb}G free"; exit 1; }
+
+echo "== stack"
+docker compose -f floci/docker-compose.floci.yml up -d --wait >/dev/null
+docker build -q -t "$build_image" floci/codebuild-image >/dev/null
+python3 gen-env.py --dummy >/dev/null
+sed -i -e "s|^TAG=.*|TAG=$TAG|" -e "s|^DOCKER_USERNAME=.*|DOCKER_USERNAME=${DOCKER_USERNAME:-mohamedaklamaash}|" .env
+grep -q '^COMPOSE_PROJECT_NAME=' .env || echo "COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME" >> .env
+floci/bootstrap-platform.sh ./env >/dev/null
+sed -i '/^CODEBUILD_BUILD_IMAGE=/d' env/infrastructure.env && echo "CODEBUILD_BUILD_IMAGE=$build_image" >> env/infrastructure.env
+$C up -d --wait postgres redis rabbitmq >/dev/null
+$C exec -T postgres bash /opt/launchpad/postgres-roles.sh >/dev/null
+$C exec -T rabbitmq sh /opt/launchpad/rabbitmq-init.sh >/dev/null
+if $C up -d --wait auth-service gateway application-service application-worker infrastructure-service infrastructure-worker >"$out/up.log" 2>&1; then
+    record stack PASS "TAG=$TAG"
+else
+    record stack FAIL "see $out/up.log"; exit 1
+fi
+# The onboarding script accepts only https:// or localhost callbacks: a forwarder on both networks.
+docker rm -f "$fwd" >/dev/null 2>&1 || true
+docker run -d --name "$fwd" --network lpfloci-net alpine/socat:1.8.0.1 TCP-LISTEN:8000,fork,reuseaddr TCP:gateway:8000 >/dev/null
+docker network connect "${COMPOSE_PROJECT_NAME}_internal" "$fwd"
+
+echo "== sign-in (auth-service, as a GitHub login would)"
+cid="$($C ps -q auth-service)"
+docker cp demo/seed-user.mjs "$cid:/app/services/auth-service/e2e-seed-user.mjs" >/dev/null
+token="$($C exec -T -e DEMO_EMAIL=e2e@inaccount.example -e DEMO_USERNAME=e2e-inaccount -e DEMO_GITHUB_ID=97000000077 \
+    auth-service node e2e-seed-user.mjs 2>/dev/null | sed -n 's/^DEMO_TOKENS //p' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')" \
+    && record sign-in PASS || { record sign-in FAIL; exit 1; }
+
+echo "== onboarding"
+infra_json="$(driver create-infra "e2e-inaccount" "$account" "$region" ecs_fargate)" || { record onboarding FAIL "$infra_json"; exit 1; }
+infra_id="$(json infra_id <<<"$infra_json")"
+if docker run --rm --network "container:$fwd" \
+    -e AWS_ENDPOINT_URL=http://floci:4566 -e AWS_ACCESS_KEY_ID=$account -e AWS_SECRET_ACCESS_KEY=x -e AWS_DEFAULT_REGION=$region \
+    -e LAUNCHPAD_INFRA_ID="$infra_id" -e LAUNCHPAD_ONBOARDING_TOKEN="$(json onboarding_token <<<"$infra_json")" \
+    -e LAUNCHPAD_EXTERNAL_ID="$infra_id" -e LAUNCHPAD_EXPECTED_ACCOUNT_ID=$account -e LAUNCHPAD_COMPUTE_TYPE=ecs_fargate \
+    -e LAUNCHPAD_PLATFORM_ACCOUNT_ID="$(json platform_account_id <<<"$infra_json")" \
+    -e LAUNCHPAD_PLATFORM_USER="$(json platform_user <<<"$infra_json")" -e LAUNCHPAD_TRUST_MODE=external_id \
+    -e LAUNCHPAD_CALLBACK_URL=http://localhost:8000/api/infrastructures/onboarding/callback \
+    -v "$PWD/../../app_scripts/create_aws_role.sh:/s.sh:ro" --entrypoint bash "$aws_cli" /s.sh >"$out/onboarding.log" 2>&1; then
+    record onboarding PASS "policy v$(json policy_version <<<"$infra_json"), external_id trust"
+else
+    record onboarding FAIL "see $out/onboarding.log"; exit 1
+fi
+
+echo "== provisioning"
+if prov="$(driver wait-provisioned "$infra_id")"; then
+    record provisioning PASS "applied policy v$(json policy_version <<<"$prov")"
+else
+    record provisioning FAIL "$prov"; exit 1
+fi
+env_json="$(driver environment "$infra_id")"
+echo "$env_json" > "$out/environment.json"
+project="$(json build_project <<<"$env_json")" bucket="$(json build_source_bucket <<<"$env_json")"
+[ -n "$project" ] && [ -n "$bucket" ] && record builder-outputs PASS "$project, $bucket" \
+    || record builder-outputs FAIL "environment has no build outputs: $env_json"
+aws_customer codebuild batch-get-projects --names "$project" --query 'projects[0].environment.image' --output text \
+    >"$out/project.txt" 2>&1 && record codebuild-project PASS "image $(cat "$out/project.txt")" \
+    || record codebuild-project FAIL "$(tail -1 "$out/project.txt")"
+aws_customer s3api head-bucket --bucket "$bucket" --expected-bucket-owner $account >/dev/null 2>&1 \
+    && record source-bucket PASS || record source-bucket FAIL "$bucket"
+repo_name="$(json ecr_repository_url <<<"$env_json")"; repo_name="${repo_name##*/}"
+aws_customer ecr describe-repositories --repository-names "$repo_name" >/dev/null 2>&1 \
+    && record ecr-repository PASS "$repo_name" || record ecr-repository FAIL "$repo_name"
+
+echo "== build + deploy"
+app_id="$(driver create-app "$infra_id" hello "$repo_url" "$branch" "$context" "$port" | json app_id)"
+if d1="$(driver deploy "$app_id")"; then
+    record build PASS "in-account CodeBuild, task $(json build_task_id <<<"$d1"), digest $(json image_digest <<<"$d1" | cut -c1-19)"
+    record deploy PASS "$(json deployment_url <<<"$d1")"
+else
+    record build FAIL "$d1"; record deploy SKIP "no image"
+fi
+logs="$(driver build-logs "$app_id" || true)"
+case "$(json events <<<"$logs")" in
+    ''|0) record build-logs GAP "Floci writes no CodeBuild log events (stream exists, empty)" ;;
+    *) record build-logs PASS "$(json events <<<"$logs") events" ;;
+esac
+
+echo "== URL outputs"
+env_json="$(driver environment "$infra_id")"
+alb="$(json alb_dns <<<"$env_json")"; cdn="$(json cdn_domain <<<"$env_json")"
+code="$(docker run --rm --network lpfloci-net curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' -H "Host: $alb" http://floci:80/ || true)"
+[ "$code" = 200 ] && record alb-url PASS "$alb -> 200" || record alb-url FAIL "$alb -> ${code:-no answer}"
+if [ -n "$cdn" ]; then record cdn-url GAP "$cdn recorded; *.cloudfront.net does not resolve to Floci"
+else record cdn-url FAIL "no CDN domain output"; fi
+
+echo "== second deploy + rollback"
+if [ -n "${d1:-}" ] && d2="$(driver deploy "$app_id")"; then
+    record redeploy PASS "deployment $(json deployments <<<"$d2")"
+    rb="$(driver rollback "$app_id")" && record rollback PASS "to $(json rolled_back_to <<<"$rb")" \
+        || record rollback FAIL "$rb"
+else
+    record redeploy FAIL "${d2:-}"; record rollback SKIP
+fi
+
+echo "== delete + destroy"
+del="$(driver delete-app "$app_id")" && record delete-app PASS || record delete-app FAIL "$del"
+gone="$(driver destroy "$infra_id")" && record destroy PASS "$(json status <<<"$gone")" || record destroy FAIL "$gone"
+left="$(aws_customer codebuild batch-get-projects --names "$project" --query 'length(projects)' --output text 2>/dev/null || echo '?')"
+[ "$left" = 0 ] && record builder-removed PASS || record builder-removed FAIL "codebuild projects left: $left"
+
+! grep -q "	FAIL	" "$results"
