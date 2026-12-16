@@ -31,7 +31,7 @@ from api.views.infrastructure_internal import (
     infrastructure_runtime_operation,
     infrastructure_session_credentials,
 )
-from api.views.nuke import infrastructure_nuke
+from api.views.nuke import infrastructure_nuke, infrastructure_nuke_plan
 from api.views.oidc import jwks, openid_configuration
 from api.views.ops_metrics import ops_metrics_view
 from api.views.provisioning_logs import provisioning_logs
@@ -65,6 +65,7 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/exit-export/', exit_export, name='exit-export'),
     path('infrastructures/<str:infra_id>/exit/', infrastructure_complete_exit, name='infrastructure-complete-exit'),
     path('infrastructures/<str:infra_id>/nuke/', infrastructure_nuke, name='infrastructure-nuke'),
+    path('infrastructures/<str:infra_id>/nuke/plan/', infrastructure_nuke_plan, name='infrastructure-nuke-plan'),
     path('infrastructures/<str:infra_id>/cfn-verify/', infrastructure_cfn_verify, name='infrastructure-cfn-verify'),
     path('infrastructures/<str:infra_id>/cfn-refresh/', infrastructure_cfn_refresh, name='infrastructure-cfn-refresh'),
     path('infrastructures/onboarding/callback/', infrastructure_onboarding_callback, name='infrastructure-onboarding-callback'),

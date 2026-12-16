@@ -99,23 +99,13 @@ export function CloudPolicySections() {
           </h3>
           <p className="text-sm text-muted-foreground">
             The script creates one namespace and a <code className="font-mono text-xs">{BYO_POLICY.serviceAccount}</code> ServiceAccount
-            with a Role that covers that namespace only (policy v{BYO_POLICY.version}). No API access to Secrets; the namespace must be
-            new, because a Deployment can mount any Secret in its own namespace. The only ClusterRole is optional and read only: with
-            <code className="font-mono text-xs"> --discovery</code> the script binds <code className="font-mono text-xs">{BYO_POLICY.clusterRole}</code> so
-            the dashboard can list what already runs in the rest of the cluster.
+            with a Role that covers that namespace only (policy v{BYO_POLICY.version}). No ClusterRole and no API access to Secrets; the
+            namespace must be new, because a Deployment can mount any Secret in its own namespace.
           </p>
           <GrantList
             label="Role rules in your namespace"
             grants={BYO_POLICY.rules.map((r) => ({
               name: `${r.verbs.join(', ')} ${r.resources.map((res) => (r.group === 'core' ? res : `${res}.${r.group}`)).join(', ')}${r.names.length ? ` (only ${r.names.join(', ')})` : ''}`,
-              why: r.why,
-              computeTypes: [],
-            }))}
-          />
-          <GrantList
-            label="Optional cluster-wide read access (--discovery)"
-            grants={BYO_POLICY.discoveryRules.map((r) => ({
-              name: `${r.verbs.join(', ')} ${r.resources.map((res) => (r.group === 'core' ? res : `${res}.${r.group}`)).join(', ')}`,
               why: r.why,
               computeTypes: [],
             }))}

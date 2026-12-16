@@ -29,6 +29,7 @@ NOT_TENANT_SCOPED = {
     "custom-domain-attach": "internal S2S, X-INTERNAL-TOKEN only",
     "custom-domain-detach": "internal S2S, X-INTERNAL-TOKEN only",
     "nuke-applications": "internal S2S, X-INTERNAL-TOKEN only",
+    "teardown-inventory": "internal S2S, X-INTERNAL-TOKEN only",
     "applications-for-mirror": "internal S2S, X-INTERNAL-TOKEN only",
     "health": "health probe",
     "liveness": "health probe",

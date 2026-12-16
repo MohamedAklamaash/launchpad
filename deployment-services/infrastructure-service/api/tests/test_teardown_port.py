@@ -40,6 +40,8 @@ def test_every_adapter_returns_a_teardown_port_with_unique_steps(provider_id):
 def test_simulated_teardown_walks_every_phase_and_emits_each_resource(provider_id):
     infra = _infra(provider_id)
     port = ADAPTERS[provider_id].teardown(infra)
+    if port.legacy_nuke:
+        pytest.skip("still driven by the pre-port Nuke pipeline")
     assert isinstance(port, SimulatedTeardown)
     emitted = []
     ctx = TeardownContext(infra=infra, mock=True, emit=emitted.append)

@@ -19,6 +19,10 @@ def initial_steps() -> list[dict]:
     ]
 
 
+PHASES = ("PENDING", "DESTROYING", "SWEEPING", "VERIFYING", "ACCESS_REVOKED", "DELETED")
+PHASE_CHOICES = [(p, p.replace("_", " ").title()) for p in PHASES]
+
+
 class NukeRun(models.Model):
     STATUS_CHOICES = [
         ("PENDING", "Pending"),
@@ -35,6 +39,14 @@ class NukeRun(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING")
     steps = models.JSONField(default=list)
     leftovers = models.JSONField(default=list)
+    # Teardown state machine (api/services/teardown_orchestrator.py, docs/TEARDOWN.md).
+    phase = models.CharField(max_length=20, choices=PHASE_CHOICES, default="PENDING")
+    provider = models.CharField(max_length=20, blank=True, default="")
+    options = models.JSONField(default=dict)
+    # Per-resource progress: Resource.to_dict() rows, latest status per (kind, id).
+    resources = models.JSONField(default=list)
+    # Verify/access reports and, once DELETED, the "nothing left" certificate.
+    report = models.JSONField(default=dict)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -45,6 +57,14 @@ class NukeRun(models.Model):
         indexes = [
             models.Index(fields=["infrastructure_id", "created_at"], name="nuke_infra_created_idx"),
         ]
+
+    def record_resource(self, resource: dict) -> None:
+        key = (resource.get("kind"), resource.get("id"))
+        for i, existing in enumerate(self.resources):
+            if (existing.get("kind"), existing.get("id")) == key:
+                self.resources[i] = resource
+                return
+        self.resources.append(resource)
 
     def step(self, key: str) -> dict | None:
         return next((s for s in self.steps if s["key"] == key), None)

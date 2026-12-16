@@ -69,6 +69,28 @@ audit_logger = logging.getLogger("audit.nuke")
 _SNAPSHOT_NOT_FOUND_CODES = {"DBSnapshotNotFound", "DBSnapshotNotFoundFault", "DBClusterSnapshotNotFoundFault"}
 
 
+_LEGACY_STEP_PHASES = {
+    "terraform_teardown": "DESTROYING", "leftovers": "SWEEPING", "state_backend": "SWEEPING",
+    "verify": "VERIFYING", "deployment_role": "ACCESS_REVOKED",
+}
+
+
+def _legacy_certificate(infra, run) -> dict:
+    role = (run.step("deployment_role") or {}).get("detail") or {}
+    customer_step = isinstance(role, dict) and role.get("action") == "customer_delete_required"
+    mock = bool(infra.is_mock) or is_dev_mode(app_config.mode)
+    return {
+        "infrastructure_id": str(infra.id), "infrastructure_name": infra.name, "provider": infra.cloud_provider,
+        "account": infra.code, "region": infra.region or "", "issued_at": timezone.now().isoformat(),
+        "checker": "launchpad", "checked_scopes": [], "deleted": 0, "retained": [],
+        "manual": [{"kind": "aws:iam_role", "type": "aws:iam_role", "id": "LaunchpadDeploymentRole", "status": "manual",
+                    "owner": "access", "billable": False, "link": role.get("console_url", ""),
+                    "reason": "delete the role from your account", "manual_commands": []}] if customer_step else [],
+        "usd_per_day_remaining": 0.0, "nothing_billable_left": not run.leftovers,
+        "access_removed": not customer_step, "simulated": mock,
+    }
+
+
 def _park_environment_error(infra_id: str, message: str) -> None:
     Environment.objects.filter(infrastructure_id=infra_id).update(
         status="ERROR", error_message=_capped_error(message),
@@ -87,6 +109,14 @@ class NukeWorker:
         run = NukeRun.objects.filter(infrastructure_id=infra_id).order_by('-created_at').first()
         if not run:
             logger.error(f"Nuke: no NukeRun row for {infra_id}; refusing to run untracked")
+            return
+
+        from api.cloud_providers.registry import adapter_for
+        from api.services.teardown_orchestrator import TeardownOrchestrator
+
+        port = adapter_for(infra.cloud_provider).teardown(infra)
+        if not port.legacy_nuke:
+            TeardownOrchestrator(infra, run, port).run_all()
             return
 
         run.status = 'RUNNING'
@@ -122,8 +152,9 @@ class NukeWorker:
         if resumable and existing and existing['status'] == 'success':
             return True
 
+        run.phase = _LEGACY_STEP_PHASES.get(key, run.phase)
         run.set_step(key, 'running', None)
-        run.save(update_fields=['steps', 'updated_at'])
+        run.save(update_fields=['steps', 'phase', 'updated_at'])
         try:
             detail = step_fn(ctx)
         except PolicyRefreshRequiredForNuke as e:
@@ -166,8 +197,10 @@ class NukeWorker:
             return
 
         run.status = 'COMPLETED'
+        run.phase = 'DELETED'
         run.finished_at = timezone.now()
-        run.save(update_fields=['status', 'finished_at', 'updated_at'])
+        run.report["certificate"] = _legacy_certificate(infra, run)
+        run.save(update_fields=['status', 'phase', 'report', 'finished_at', 'updated_at'])
 
         user_id, name = infra.user_id, infra.name
         with transaction.atomic():

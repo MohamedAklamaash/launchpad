@@ -1,15 +1,13 @@
 {
-  "version": 3,
+  "version": 2,
   "version_hashes": {
     "1": "1f92a79411574eea433ca087e28ec2d0db9218d009ff6c34c8d8a6a82b7d4f97",
-    "2": "9cc62e756bc9d23c71bf2c66cd8ed095b60de1024059bd06a06cbf7c164888f1",
-    "3": "73b0adaf2dee43b6d7dd961592a3caa4ed819317f3e5310bfdcb9b89ea153271"
+    "2": "9cc62e756bc9d23c71bf2c66cd8ed095b60de1024059bd06a06cbf7c164888f1"
   },
   "document_hashes": {
     "byo_k8s": {
       "1": "e82f3da571cb7066d35e0f2b530ae4606dfc2bfce994286fd7098dec72f8cbff",
-      "2": "009c14771058453cd66ee87edef81491024d5c310f1e129d64b7826ac7c3fa5d",
-      "3": "aa6529bc5e0e73e083774816521d4f13d0183ec534d7c6248e8159a8332293f8"
+      "2": "009c14771058453cd66ee87edef81491024d5c310f1e129d64b7826ac7c3fa5d"
     }
   },
   "notes": [
@@ -17,22 +15,20 @@
     "One namespace only: a Role and RoleBinding inside the namespace the script creates. No ClusterRole, no cluster-scoped grant, no access to Secrets.",
     "The Role, RoleBinding, token Secret and pull secret are owned by the ServiceAccount (ownerReferences), so deleting the ServiceAccount removes all of Launchpad's access in one call; that is the only RBAC object Launchpad may delete, and only by name.",
     "The verbs are exactly the calls Launchpad makes: deploys (application-service api/k8s/deployer.py, runtime logs) and teardown (infrastructure-service api/cloud_providers/byo/teardown.py); the kind lane in CI deploys, rolls back, reads logs, tears down and revokes with only these grants.",
-    "Changing any rule requires bumping version; cloud_policy_generate.py binds each released version to a content hash.",
-    "v3: read-only discovery. In its own namespace the token can already list what the deploy and teardown rules cover, so the dashboard's inventory of the namespace (workloads, services, ingresses, volume claims, pods) needs no new grant. Seeing the rest of the cluster (nodes, namespaces, workloads and ingresses everywhere, volumes, storage classes) is optional: create_k8s_service_account.sh --discovery creates the launchpad-discovery ClusterRole (get and list only, defined under discovery.cluster_rules) bound to the same ServiceAccount, and --no-discovery removes it. No Secrets, no ConfigMaps, no pods/exec or pods/log outside the namespace. Launchpad probes what it may read before each inventory and shows 'no access' for the rest; it never assumes the ClusterRole exists from the policy version."
+    "Changing any rule requires bumping version; cloud_policy_generate.py binds each released version to a content hash."
   ],
   "cannot": [
     "Cannot touch any namespace except the one the script created, or create, list or delete namespaces.",
     "Cannot read, create or change Secrets through the Kubernetes API. A Deployment it creates could mount a Secret of that namespace, which is why the script insists on a new namespace that holds only Launchpad's objects.",
     "Cannot create or change Roles, RoleBindings, ClusterRoles or anything else that grants access. It can delete only its own ServiceAccount, by name, which removes its own access.",
-    "Cannot exec into pods or port-forward. Without the optional --discovery ClusterRole it cannot read nodes, persistent volumes or anything outside its namespace; with it, it can list (never change) nodes, namespaces, workloads, services, ingresses, volumes and storage classes cluster-wide, and still no Secrets or ConfigMaps."
+    "Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources."
   ],
   "names": {
     "default_namespace": "launchpad",
     "service_account": "launchpad-deployer",
     "role": "launchpad-deployer",
     "token_secret": "launchpad-deployer-token",
-    "pull_secret": "launchpad-registry",
-    "cluster_role": "launchpad-discovery"
+    "pull_secret": "launchpad-registry"
   },
   "rules": [
     {
@@ -176,165 +172,5 @@
       ],
       "why": "Teardown only: revoke Launchpad's own access. Deleting the launchpad-deployer ServiceAccount also removes the Role, RoleBinding, token and pull secret it owns."
     }
-  ],
-  "discovery": {
-    "scope": "namespace",
-    "optional_scope": "cluster",
-    "notes": "What the dashboard's inventory reads. The namespace reads rely on the Role above; the cluster-wide reads exist only when the customer ran the script with --discovery, which creates the ClusterRole below. Every call is a GET; nothing is created or changed.",
-    "cluster_rules": [
-      {
-        "api_group": "",
-        "resources": [
-          "nodes"
-        ],
-        "verbs": [
-          "get",
-          "list"
-        ],
-        "why": "Node count, Kubernetes version and capacity of the cluster."
-      },
-      {
-        "api_group": "",
-        "resources": [
-          "namespaces"
-        ],
-        "verbs": [
-          "get",
-          "list"
-        ],
-        "why": "The namespaces that exist, so the inventory can say what else runs in the cluster."
-      },
-      {
-        "api_group": "apps",
-        "resources": [
-          "daemonsets",
-          "deployments",
-          "statefulsets"
-        ],
-        "verbs": [
-          "get",
-          "list"
-        ],
-        "why": "Workloads in every namespace: name, replicas, images and rollout status (environment variables are discarded)."
-      },
-      {
-        "api_group": "",
-        "resources": [
-          "services"
-        ],
-        "verbs": [
-          "get",
-          "list"
-        ],
-        "why": "Services in every namespace, including LoadBalancer services and their addresses."
-      },
-      {
-        "api_group": "networking.k8s.io",
-        "resources": [
-          "ingresses",
-          "ingressclasses"
-        ],
-        "verbs": [
-          "get",
-          "list"
-        ],
-        "why": "Ingresses and their hosts in every namespace, and the ingress classes installed."
-      },
-      {
-        "api_group": "",
-        "resources": [
-          "persistentvolumeclaims",
-          "persistentvolumes"
-        ],
-        "verbs": [
-          "get",
-          "list"
-        ],
-        "why": "Volumes and claims: size, storage class and what they are bound to."
-      },
-      {
-        "api_group": "storage.k8s.io",
-        "resources": [
-          "storageclasses"
-        ],
-        "verbs": [
-          "get",
-          "list"
-        ],
-        "why": "The storage classes available."
-      }
-    ],
-    "reads": [
-      {
-        "service": "cluster",
-        "label": "Cluster (version, nodes)",
-        "api": "kubernetes",
-        "calls": [
-          "GET /version",
-          "GET /api/v1/nodes"
-        ],
-        "grant": "launchpad-discovery ClusterRole (nodes)",
-        "discards": [
-          "status.images",
-          "metadata.annotations"
-        ]
-      },
-      {
-        "service": "namespaces",
-        "label": "Namespaces",
-        "api": "kubernetes",
-        "calls": [
-          "GET /api/v1/namespaces"
-        ],
-        "grant": "launchpad-discovery ClusterRole (namespaces)",
-        "discards": [
-          "metadata.annotations"
-        ]
-      },
-      {
-        "service": "workloads",
-        "label": "Workloads",
-        "api": "kubernetes",
-        "calls": [
-          "GET /apis/apps/v1/namespaces/{namespace}/deployments",
-          "GET /apis/apps/v1/deployments (cluster-wide, optional)",
-          "GET .../statefulsets",
-          "GET .../daemonsets"
-        ],
-        "grant": "Role launchpad-deployer (own namespace); ClusterRole (cluster-wide)",
-        "discards": [
-          "spec.template.spec.containers.env",
-          "spec.template.spec.volumes",
-          "metadata.annotations"
-        ]
-      },
-      {
-        "service": "services_ingresses",
-        "label": "Services and ingresses",
-        "api": "kubernetes",
-        "calls": [
-          "GET /api/v1/namespaces/{namespace}/services",
-          "GET /apis/networking.k8s.io/v1/namespaces/{namespace}/ingresses",
-          "cluster-wide forms (optional)"
-        ],
-        "grant": "Role launchpad-deployer (own namespace); ClusterRole (cluster-wide)",
-        "discards": [
-          "metadata.annotations"
-        ]
-      },
-      {
-        "service": "volumes",
-        "label": "Volumes",
-        "api": "kubernetes",
-        "calls": [
-          "GET /api/v1/namespaces/{namespace}/persistentvolumeclaims",
-          "GET /api/v1/persistentvolumes (optional)"
-        ],
-        "grant": "Role launchpad-deployer (own namespace); ClusterRole (cluster-wide)",
-        "discards": [
-          "metadata.annotations"
-        ]
-      }
-    ]
-  }
+  ]
 }

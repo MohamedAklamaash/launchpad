@@ -26,6 +26,7 @@ EXEMPT_EXACT_PATHS = [
     "/api/v1/internal/infrastructures/runtime-operation/",
     "/api/v1/internal/infrastructures/session-credentials/",
     "/api/v1/internal/applications/nuke/",
+    "/api/v1/internal/applications/teardown-inventory/",
     "/api/v1/internal/applications/mirror/",
 ]
 

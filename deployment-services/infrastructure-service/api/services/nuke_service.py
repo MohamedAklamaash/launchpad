@@ -1,5 +1,6 @@
 import logging
 
+from api.cloud_providers.teardown import TeardownOptions
 from api.models.environment import Environment
 from api.models.infrastructure import Infrastructure
 from api.models.nuke_run import NukeRun, initial_steps
@@ -11,6 +12,7 @@ from api.services.org_authz import (
     find_infra_with_capability,
     orgs_enabled,
 )
+from api.services.teardown_orchestrator import plan as teardown_plan
 from django.db import transaction
 
 logger = logging.getLogger(__name__)
@@ -23,8 +25,13 @@ def _serialize(run: NukeRun) -> dict:
     return {
         "infrastructure_id": str(run.infrastructure_id),
         "status": run.status,
+        "phase": run.phase,
+        "provider": run.provider,
+        "options": run.options,
         "steps": run.steps,
         "leftovers": run.leftovers,
+        "resources": run.resources,
+        "report": run.report,
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
     }
@@ -35,7 +42,36 @@ class NukeService:
         self.infra_service = InfrastructureService()
         self.repo = self.infra_service.repo
 
-    def start_nuke(self, user_id, infra_id, confirm_name: str, actor=None) -> dict | None:
+    def _authorized_infra(self, user_id, infra_id, actor):
+        if orgs_enabled():
+            return find_infra_with_capability(actor, infra_id, Capability.DELETE_INFRASTRUCTURE)
+        infra = self.repo.get_by_id(user_id, infra_id)
+        if infra and not InfrastructurePermissions.can_delete_infrastructure(infra, user_id):
+            raise PermissionError("Only the infrastructure owner can delete it")
+        return infra
+
+    def plan(self, user_id, infra_id, retain_snapshots: bool = False, actor=None) -> dict | None:
+        """Dry run: the checklist of everything a run would delete. Never mutates."""
+        infra = self._authorized_infra(user_id, infra_id, actor)
+        if not infra:
+            return None
+        port = self._port(infra, retain_snapshots)
+        result = teardown_plan(infra, TeardownOptions(retain_snapshots=retain_snapshots))
+        result["legacy"] = port.legacy_nuke
+        return result
+
+    @staticmethod
+    def _port(infra, retain_snapshots: bool):
+        from api.cloud_providers.registry import adapter_for
+
+        port = adapter_for(infra.cloud_provider).teardown(infra)
+        if not port.available:
+            raise ValueError(port.message)
+        if retain_snapshots and not port.supports_retained_snapshots:
+            raise ValueError("Keeping database snapshots is not supported for this infrastructure yet.")
+        return port
+
+    def start_nuke(self, user_id, infra_id, confirm_name: str, actor=None, retain_snapshots: bool = False) -> dict | None:
         if orgs_enabled():
             infra = find_infra_with_capability(actor, infra_id, Capability.DELETE_INFRASTRUCTURE)
             if not infra:
@@ -50,6 +86,8 @@ class NukeService:
             raise ValueError("This infrastructure has exited and can no longer be nuked.")
         if not confirm_name or confirm_name != infra.name:
             raise ValueError("confirm_name does not match the infrastructure's name.")
+        self._port(infra, retain_snapshots)
+        options = {"retain_snapshots": bool(retain_snapshots)}
 
         env = Environment.objects.filter(infrastructure_id=infra_id).first()
         if env and env.status in ('PROVISIONING', 'UPDATING', 'DESTROYING'):
@@ -66,7 +104,8 @@ class NukeService:
                 run.confirm_name = confirm_name
                 run.finished_at = None
                 run.leftovers = []
-                run.save(update_fields=['status', 'confirm_name', 'finished_at', 'leftovers', 'updated_at'])
+                run.options = options
+                run.save(update_fields=['status', 'confirm_name', 'finished_at', 'leftovers', 'options', 'updated_at'])
             else:
                 run = NukeRun.objects.create(
                     infrastructure_id=infra_id,
@@ -74,7 +113,9 @@ class NukeService:
                     user_id=user_id,
                     confirm_name=confirm_name,
                     status='PENDING',
-                    steps=initial_steps(),
+                    provider=infra.cloud_provider,
+                    options=options,
+                    steps=[] if not self._port(infra, retain_snapshots).legacy_nuke else initial_steps(),
                 )
             if env:
                 env.status = 'DESTROYING'

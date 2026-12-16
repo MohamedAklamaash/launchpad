@@ -84,6 +84,13 @@ async def infrastructure_nuke_status(infra_id: UUID, request: Request):
     )
 
 
+@router.get("/{infra_id}/nuke/plan", summary="Dry run: everything deleting this infrastructure would remove")
+async def infrastructure_nuke_plan(infra_id: UUID, request: Request):
+    return await proxy_request(
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/nuke/plan/", request
+    )
+
+
 @router.post("/{infra_id}/cfn-verify", summary="Verify a CloudFormation-onboarded connection",
              status_code=202)
 async def infrastructure_cfn_verify(infra_id: UUID, request: Request):

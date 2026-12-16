@@ -232,6 +232,16 @@ def test_nuke_status_matrix(factory, org, role):
     assert resp.status_code == (200 if _allowed(role, Capability.DELETE_INFRASTRUCTURE) else 403)
 
 
+@pytest.mark.parametrize("role", ROLES)
+def test_nuke_plan_matrix(factory, org, role, monkeypatch):
+    from api.views.nuke import infrastructure_nuke_plan
+
+    monkeypatch.setattr("api.services.teardown_orchestrator.application_inventory", lambda infra_id: [])
+    infra = make_infra(organization=org)
+    resp = call(factory, infrastructure_nuke_plan, _as(org, role), infra_id=infra.id)
+    assert resp.status_code == (200 if _allowed(role, Capability.DELETE_INFRASTRUCTURE) else 403)
+
+
 # ── COSTS ────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)

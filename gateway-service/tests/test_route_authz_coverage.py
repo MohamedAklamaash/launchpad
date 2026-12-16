@@ -98,6 +98,7 @@ DJANGO = {
         "api/v1/infrastructures/<str:infra_id>/exit/": r("authz", infra("test_complete_exit_matrix")),
         "api/v1/infrastructures/<str:infra_id>/nuke/": r(
             "authz", infra("test_nuke_start_matrix"), infra("test_nuke_status_matrix")),
+        "api/v1/infrastructures/<str:infra_id>/nuke/plan/": r("authz", infra("test_nuke_plan_matrix")),
         "api/v1/infrastructures/<str:infra_id>/cfn-verify/": r(
             "authz", infra("test_cfn_verify_and_refresh_are_owner_only")),
         "api/v1/infrastructures/<str:infra_id>/cfn-refresh/": r(
@@ -154,6 +155,8 @@ DJANGO = {
             "internal", f"{APP_TESTS}/test_custom_domains_internal_views.py::test_attach_rejects_invalid_body"),
         "api/v1/internal/applications/nuke/": r(
             "internal", f"{APP_TESTS}/test_nuke_applications.py::test_nuke_deletes_every_application_and_returns_log_groups"),
+        "api/v1/internal/applications/teardown-inventory/": r(
+            "internal", f"{APP_TESTS}/test_teardown_inventory_internal.py::test_needs_the_internal_token_but_no_user_jwt"),
         "api/v1/internal/applications/mirror/": r(
             "internal", f"{APP_TESTS}/test_applications_mirror_internal.py::test_needs_the_internal_token_but_no_user_jwt"),
         "api/v1/internal/applications/<uuid:app_id>/summary/": r(

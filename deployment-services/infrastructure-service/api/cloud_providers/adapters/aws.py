@@ -30,6 +30,11 @@ class AwsAdapter(CloudProviderAdapter):
     def terraform_scope(self, infra) -> str:
         return self.normalize_code(infra.code)
 
+    def teardown(self, infra):
+        from api.cloud_providers.teardown import LegacyNukeTeardown
+
+        return LegacyNukeTeardown(self.demo_teardown_resources)
+
     def terraform_identity(self, infra) -> dict:
         from shared.tag_contract import tags_for
 
