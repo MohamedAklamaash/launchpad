@@ -425,6 +425,9 @@ jobs:
       - name: TypeScript
         run: npx tsc --noEmit
 
+      - name: Unit tests (node --test)
+        run: pnpm test:unit
+
       # Lint + tsc don't catch build-time failures: Vercel was broken for three weeks
       # while CI stayed green. Build through a no-op adapter, standalone output on, the
       # same path Vercel's adapter takes (see scripts/ci-noop-adapter.mjs).
