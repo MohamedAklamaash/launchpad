@@ -14,8 +14,11 @@ Every secret that must be shared or must match between files is generated once a
   - each service's database / RabbitMQ / Redis / Mongo password in its connection URL equals the
     one in data.env that the init scripts create the account with
 
-Values only a human can supply (GitHub OAuth, SMTP, AWS keys, platform-builder outputs, DNS
-writer keys) stay as CHANGE_ME so check-env.sh refuses to deploy until they are filled in.
+Values only a human can supply (GitHub OAuth, SMTP, Docker Hub) stay as CHANGE_ME so check-env.sh
+refuses to deploy until they are filled in. No platform AWS value is needed: trust is keyless,
+images build in each customer's account and app URLs/DNS/TLS live there too. The legacy paths'
+values (external_id platform user, platform builder, platform DNS zone) are commented out in the
+templates; dns-writer.env is written only with --legacy-dns.
 
   gen-env.py [--out DIR] [--force]          real host: generate secrets, leave CHANGE_ME for the rest
   gen-env.py --dummy [--out DIR] [--force]  TEST HOSTS ONLY: fill the human-supplied values with
@@ -89,11 +92,16 @@ def main() -> int:
     ap.add_argument("--out", default=str(HERE / "env"))
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--dummy", action="store_true")
+    ap.add_argument("--legacy-dns", action="store_true",
+                    help="also write dns-writer.env (legacy platform DNS zone, RUNBOOK §4f)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    templates = sorted((HERE / "env").glob("*.env.example"))
+    templates = sorted(
+        t for t in (HERE / "env").glob("*.env.example")
+        if args.legacy_dns or t.name != "dns-writer.env.example"
+    )
     names = {t.name[: -len(".example")] for t in templates}
 
     existing = [n for n in names if (out / n).exists()]
