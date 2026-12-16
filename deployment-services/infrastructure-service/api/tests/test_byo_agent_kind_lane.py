@@ -75,6 +75,7 @@ def server(settings):
 
     # Django's live server wraps the app in a static-files handler that needs STATIC_URL to be a string.
     settings.STATIC_URL = settings.STATIC_URL or "/static/"
+    settings.ROOT_URLCONF = "api.tests.lane_urls"
     live = LiveServer("0.0.0.0:0")
     yield live
     live.stop()
