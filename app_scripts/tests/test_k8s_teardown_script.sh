@@ -33,7 +33,8 @@ seed() {
   STATE_DIR="$(mktemp -d)"
   mkdir -p "$STATE_DIR/bin"
   cp "$SCRIPT_DIR/fake_kubectl_cluster.py" "$STATE_DIR/bin/kubectl"
-  chmod +x "$STATE_DIR/bin/kubectl"
+  cp "$SCRIPT_DIR/fake_curl.sh" "$STATE_DIR/bin/curl"
+  chmod +x "$STATE_DIR/bin/kubectl" "$STATE_DIR/bin/curl"
   python3 - "$STATE_DIR/cluster.json" "$INFRA_ID" "${1-launchpad}" <<'PY'
 import json, sys
 path, infra, managed = sys.argv[1:]
@@ -90,6 +91,19 @@ assert ("Service", "web-public") in kinds and ("PersistentVolume", "pv-keep") in
 assert all(set(x) >= {"kind", "id", "name", "location", "billable", "usd_per_day", "status", "reason", "manual_commands"} for x in r["leftovers"])
 assert {x["status"] for x in r["leftovers"] if x["name"] == "pv-keep"} == {"retained"}
 assert r["usd_per_day_total"] > 0.6
+PY
+
+python3 -I - "$STATE_DIR/report.json" "$REPO_ROOT/deployment-services/infrastructure-service" <<'PY' \
+  && pass "JSON report round-trips through Launchpad's VerifyReport.from_dict" || fail "VerifyReport contract"
+import json, sys
+sys.path.insert(0, sys.argv[2])
+from api.cloud_providers.teardown import VerifyReport
+raw = json.load(open(sys.argv[1]))
+report = VerifyReport.from_dict(raw)
+assert report.checker == "customer_script"
+assert report.ok == raw["ok"] and report.usd_per_day_total == raw["usd_per_day_total"], (report.to_dict(), raw)
+assert [r.id for r in report.leftovers] == [r["id"] for r in raw["leftovers"]]
+assert {r.status for r in report.leftovers} <= {"present", "retained", "manual", "deleted", "failed"}
 PY
 
 echo "# --dry-run lists exactly what would go and changes nothing"
@@ -185,6 +199,43 @@ assert_contains "$LAST_LOG" "clusterrole cluster/launchpad-extra: labelled launc
 ARGS="--yes --delete-retained-volumes" run
 assert_contains "$(mutations)" "delete clusterrole/launchpad-extra" "removal deletes the stray"
 assert_eq "$LAST_EXIT" 0 "and ends clean"
+
+echo "# --report-to sends the certificate to Launchpad; the token never reaches argv or output"
+REPORT_URL="https://launchpad.example/api/infrastructures/nuke/customer-report"
+REPORT_TOKEN="rtok-never-printed-0123456789"
+LOGS="$(mktemp -d)"
+trap 'rm -rf "$STATE_DIR" "$LOGS"' EXIT
+report_env=(LAUNCHPAD_REPORT_TOKEN="$REPORT_TOKEN" FAKE_CURL_LOG="$LOGS/curl-body.log"
+            FAKE_CURL_ARGV_LOG="$LOGS/curl-argv.log" FAKE_CURL_HEADERS_LOG="$LOGS/curl-headers.log")
+seed; rm -f "${LOGS:?}"/*
+ARGS="--verify --report-to $REPORT_URL" run "${report_env[@]}" FAKE_CURL_CODE=200
+assert_eq "$LAST_EXIT" 2 "a delivered report keeps the check's exit code"
+assert_contains "$LAST_LOG" "Launchpad stored the report" "says the report was stored"
+assert_eq "$(cat "$LOGS/curl-headers.log")" "X-Launchpad-Report-Token: $REPORT_TOKEN" "token travels in the header file"
+assert_not_contains "$(cat "$LOGS/curl-argv.log")" "$REPORT_TOKEN" "token is not on curl's command line"
+assert_not_contains "$LAST_LOG" "$REPORT_TOKEN" "token is not printed"
+python3 - "$LOGS/curl-body.log" "$INFRA_ID" <<'PY' && pass "body is {infra_id, report}" || fail "report body shape"
+import json, sys
+body = json.loads(open(sys.argv[1]).read())
+assert body["infra_id"] == sys.argv[2] and body["report"]["checker"] == "customer_script", body
+assert body["report"]["ok"] is False and body["report"]["leftovers"], body
+PY
+seed; rm -f "${LOGS:?}"/*
+ARGS="--yes --delete-retained-volumes --report-to $REPORT_URL" run "${report_env[@]}" FAKE_CURL_CODE=200
+assert_eq "$LAST_EXIT" 0 "full removal with a delivered report exits 0"
+assert_eq "$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).read())["report"]["ok"])' "$LOGS/curl-body.log")" \
+  "True" "the delivered certificate says nothing left"
+seed; rm -f "${LOGS:?}"/*
+ARGS="--verify --report-to $REPORT_URL" run "${report_env[@]}" FAKE_CURL_CODE=401 FAKE_CURL_BODY='{"error": "Report token expired"}'
+assert_eq "$LAST_EXIT" 4 "a refused report exits 4"
+assert_contains "$LAST_LOG" "Report token expired" "shows Launchpad's reason"
+seed; rm -f "${LOGS:?}"/*
+ARGS="--yes --report-to http://launchpad.example/x" run "${report_env[@]}"
+assert_eq "$LAST_EXIT" 1 "a plain-http report URL is refused"
+assert_eq "$(mutations)" "" "refused before any change"
+ARGS="--yes --report-to $REPORT_URL" run
+assert_eq "$LAST_EXIT" 1 "--report-to without LAUNCHPAD_REPORT_TOKEN is refused"
+assert_eq "$(mutations)" "" "missing token refused before any change"
 
 echo "# unreachable cluster and mock"
 seed

@@ -38,6 +38,9 @@ Options:
   --keep-retained-volumes    Keep Retain volumes without asking; they are reported as left over.
   --timeout SECONDS          How long to wait for the namespace and volumes to go (default 300).
   --json FILE                Also write the final check as JSON (the certificate Launchpad stores).
+  --report-to URL            Send the final check to Launchpad (the dashboard's certificate shows this
+                             command with the URL and a one-time report token). The token is read from
+                             LAUNCHPAD_REPORT_TOKEN, never from the command line.
   --mock                     Demo mode: no kubectl calls; reports a clean simulated cluster.
 
 Environment variables:
@@ -45,6 +48,11 @@ Environment variables:
   LAUNCHPAD_INFRA_ID         Infrastructure id from the dashboard. Checked against the namespace's
                              launchpad.dev/infra label, and used to find labelled objects elsewhere.
   LAUNCHPAD_K8S_CONTEXT      kubectl context to use. Default: the current context.
+  LAUNCHPAD_REPORT_URL       Same as --report-to.
+  LAUNCHPAD_REPORT_TOKEN     The report token from the dashboard (needed with --report-to).
+
+Exit codes: 0 nothing billable left, 2 something billable left, 3 incomplete check or a namespace
+stuck terminating, 4 the check finished but Launchpad could not be told (--report-to), 1 setup error.
 
 Cost estimates are rough list prices: a cloud load balancer is about $0.60 a day (MetalLB and
 other on-premises load balancers cost nothing), and a volume about $0.10 per GB per month.
@@ -71,6 +79,7 @@ RETAINED="${LAUNCHPAD_DELETE_RETAINED_VOLUMES:-ask}"
 [ "$RETAINED" = 1 ] && RETAINED=delete
 TIMEOUT="${LAUNCHPAD_NAMESPACE_TIMEOUT:-300}"
 JSON_OUT=""
+REPORT_URL="${LAUNCHPAD_REPORT_URL:-}"
 MOCK_MODE="${LAUNCHPAD_MOCK:-0}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -84,6 +93,8 @@ while [ $# -gt 0 ]; do
     --timeout=*) TIMEOUT="${1#*=}" ;;
     --json) JSON_OUT="${2:-}"; shift ;;
     --json=*) JSON_OUT="${1#*=}" ;;
+    --report-to) REPORT_URL="${2:-}"; shift ;;
+    --report-to=*) REPORT_URL="${1#*=}" ;;
     --mock) MOCK_MODE=1 ;;
     *) _fail "Unknown option: $1 (try --help)" ;;
   esac
@@ -101,6 +112,17 @@ INFRA_ID="${LAUNCHPAD_INFRA_ID:-}"
 [ -z "$INFRA_ID" ] || [[ "$INFRA_ID" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] \
   || _fail "LAUNCHPAD_INFRA_ID must be the infrastructure id from the dashboard (got '$INFRA_ID')."
 
+WORK_DIR="$(umask 077; mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+if [ -n "$REPORT_URL" ]; then
+  _report_url_ok "$REPORT_URL" \
+    || _fail "--report-to must be an https:// URL (or http://localhost for testing), got '$REPORT_URL'."
+  [ -n "${LAUNCHPAD_REPORT_TOKEN:-}" ] || _fail "--report-to needs LAUNCHPAD_REPORT_TOKEN. Copy the full command from the dashboard again."
+  [ -n "$INFRA_ID" ] || _fail "--report-to needs LAUNCHPAD_INFRA_ID. Copy the full command from the dashboard again."
+  command -v curl >/dev/null 2>&1 || _fail "curl is required to send the report to Launchpad."
+  [ -n "$JSON_OUT" ] || JSON_OUT="$WORK_DIR/report.json"
+fi
+
 KUBECTL=(kubectl)
 [ -z "${LAUNCHPAD_K8S_CONTEXT:-}" ] || KUBECTL+=(--context "$LAUNCHPAD_K8S_CONTEXT")
 _reset_report
@@ -110,7 +132,8 @@ if [ "$MOCK_MODE" = "1" ]; then
   CHECKED_SCOPES+=("namespace $NAMESPACE (simulated)")
   _print_report
   _write_json
-  exit 0
+  _post_report
+  _finish
 fi
 
 command -v kubectl >/dev/null 2>&1 || _fail "kubectl is not installed or not on PATH."
@@ -132,7 +155,8 @@ echo ""
 
 if [ "$MODE" = "verify" ]; then
   _verify
-  exit "$VERIFY_EXIT"
+  _post_report
+  _finish
 fi
 
 _check_namespace_is_ours
@@ -157,8 +181,8 @@ _delete_labelled_cluster_objects
 echo ""
 echo "==> Final check (read-only)"
 _verify
-[ "${NAMESPACE_STUCK:-0}" = 1 ] && exit 3
-exit "$VERIFY_EXIT"
+_post_report
+_finish
 }
 
 ########################################
@@ -169,6 +193,51 @@ _fail() {
   echo "" >&2
   echo "ERROR: $*" >&2
   exit 1
+}
+
+_finish() {
+  [ "${NAMESPACE_STUCK:-0}" = 1 ] && exit 3
+  [ "${REPORT_FAILED:-0}" = 1 ] && exit 4
+  exit "$VERIFY_EXIT"
+}
+
+_report_url_ok() {
+  local url="$1" rest authority host
+  case "$url" in https://?*) return 0 ;; esac
+  rest="${url#http://}"
+  [ "$rest" != "$url" ] || return 1
+  authority="${rest%%/*}"
+  host="${authority%%:*}"
+  case "$host" in localhost|127.0.0.1) return 0 ;; esac
+  return 1
+}
+
+# Sends the final check to Launchpad, which stores it as this infrastructure's certificate. The
+# token goes in a header read from a mode-0600 file, never on curl's command line.
+_post_report() {
+  local code body message
+  [ -n "$REPORT_URL" ] || return 0
+  [ -s "$JSON_OUT" ] || { REPORT_FAILED=1; echo "ERROR: no report to send." >&2; return 0; }
+  (umask 077; printf 'X-Launchpad-Report-Token: %s\n' "$LAUNCHPAD_REPORT_TOKEN" > "$WORK_DIR/headers")
+  { printf '{"infra_id":%s,"report":' "$(_json_str "$INFRA_ID")"; cat "$JSON_OUT"; printf '}'; } > "$WORK_DIR/body.json"
+  echo ""
+  echo "Sending the report to Launchpad..."
+  code="$(curl -sS -o "$WORK_DIR/response" -w '%{http_code}' --connect-timeout 5 --max-time 30 -X POST "$REPORT_URL" \
+    -H 'Content-Type: application/json' -H @"$WORK_DIR/headers" -d @"$WORK_DIR/body.json" || true)"
+  code="${code:-000}"
+  if [ "$code" = 200 ]; then
+    echo "Launchpad stored the report: the dashboard's certificate now shows this check."
+    return 0
+  fi
+  REPORT_FAILED=1
+  body="$(cat "$WORK_DIR/response" 2>/dev/null || true)"
+  message="$(printf '%s' "$body" | sed -n 's/.*"error"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  echo "ERROR: Launchpad did not accept the report (HTTP $code). ${message:-}" >&2
+  case "$code" in
+    000) echo "       Could not reach $REPORT_URL. The check above still stands; run the same command again to send it." >&2 ;;
+    401) echo "       The report token is wrong or expired. Copy the command from the dashboard's certificate again." >&2 ;;
+    404) echo "       Launchpad does not know this infrastructure's teardown. Check LAUNCHPAD_INFRA_ID." >&2 ;;
+  esac
 }
 
 _step() {
@@ -651,7 +720,7 @@ _write_json() {
     done
     printf ']}\n'
   } > "$JSON_OUT"
-  echo "Report written to $JSON_OUT"
+  case "$JSON_OUT" in "$WORK_DIR"/*) ;; *) echo "Report written to $JSON_OUT" ;; esac
 }
 
 main "$@"
