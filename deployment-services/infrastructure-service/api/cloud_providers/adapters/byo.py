@@ -155,6 +155,16 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         Infrastructure.objects.filter(id=infra.id).update(provider_identity=identity)
         infra.provider_identity = identity
 
+    def discovery_port(self):
+        from api.cloud_providers.byo.discovery import ByoDiscovery
+
+        return ByoDiscovery(self)
+
+    def discovery_credentials(self, infra) -> dict:
+        """The port reaches the cluster through byo/transport.py, which opens the sealed token itself;
+        nothing is handed through the service."""
+        return {}
+
     def discovery_scope(self, infra) -> str:
         identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
         return identity.get("discovery_scope") or DISCOVERY_NAMESPACE
