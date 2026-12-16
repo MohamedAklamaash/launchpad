@@ -165,7 +165,9 @@ class Allowlist:
 
     @staticmethod
     def _verb(method: str, name: str | None, query: list) -> str:
-        if any(k in _WATCH_PARAMS for k, _ in query):
+        # Long-lived streams never fit a request/response command; the clients send
+        # watch=false / follow=false routinely, so only a true value is refused.
+        if any(k in _WATCH_PARAMS and str(v).lower() in ("1", "true", "yes") for k, v in query):
             raise Refused("watch and follow are not allowed")
         if method == "GET":
             return "get" if name else "list"

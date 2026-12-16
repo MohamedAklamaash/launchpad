@@ -125,6 +125,8 @@ def allowlist():
     ("POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", []),
     ("GET", "/api/v1/namespaces/launchpad/pods", [("labelSelector", "app=orders")]),
     ("GET", "/api/v1/namespaces/launchpad/pods/orders-abc/log", [("tailLines", "100")]),
+    ("GET", "/api/v1/namespaces/launchpad/pods/orders-abc/log", [("follow", "False"), ("timestamps", "True")]),
+    ("GET", "/api/v1/namespaces/launchpad/pods", [("watch", "false")]),
     ("POST", "/apis/apps/v1/namespaces/launchpad/deployments", []),
     ("PATCH", "/apis/apps/v1/namespaces/launchpad/deployments/orders", []),
     ("DELETE", "/apis/apps/v1/namespaces/launchpad/deployments/orders", []),
