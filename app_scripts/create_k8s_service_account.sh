@@ -657,7 +657,7 @@ spec:
   template:
     metadata:
       labels:
-$(_labels | sed 's/^  //')
+$(_labels | sed 's/^/    /')
         app.kubernetes.io/name: $AGENT_NAME
       annotations:
         launchpad.dev/agent-token-fingerprint: "${AGENT_TOKEN_FINGERPRINT:-dry-run}"

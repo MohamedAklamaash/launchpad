@@ -331,6 +331,20 @@ assert_contains "$(applied)" 'value: "cHVibGljLWtleQ=="' "public key from Launch
 assert_contains "$(applied)" '"namespace_rules":[{"apiGroups":["apps"]' "allowlist in the ConfigMap is the Role's rules"
 assert_contains "$(applied)" "readOnlyRootFilesystem: true" "agent container is locked down"
 assert_not_contains "$(applied)" "LAUNCHPAD_AGENT_ALLOW_HTTP" "no plain-http switch for an https Launchpad"
+# Every applied document must be valid YAML with the expected top-level keys (kubectl would refuse otherwise).
+yaml_check="$(applied | python3 -c '
+import sys
+try:
+    import yaml
+except ImportError:
+    print("skipped"); sys.exit(0)
+docs = [d for d in yaml.safe_load_all(sys.stdin) if d]
+bad = [d for d in docs if not isinstance(d, dict) or "kind" not in d or "metadata" not in d]
+deploy = next((d for d in docs if d.get("kind") == "Deployment"), None)
+labels = deploy["spec"]["template"]["metadata"]["labels"] if deploy else {}
+print("ok" if not bad and deploy and labels.get("launchpad.dev/managed") == "true" and labels.get("app.kubernetes.io/name") == "launchpad-agent" else "bad: %r %r" % (bad, labels))
+' 2>&1)"
+case "$yaml_check" in ok|skipped) pass "applied manifests are valid YAML with pod labels in place ($yaml_check)" ;; *) fail "manifest YAML: $yaml_check" ;; esac
 agent_owner_refs="$(applied | awk '/name: launchpad-agent/{f=1} f && /kind: ServiceAccount/{c++} END{print c+0}')"
 [ "$agent_owner_refs" -ge 3 ] && pass "agent Secret, ConfigMap and Deployment are owned by the ServiceAccount" || fail "agent objects lack ownerReferences ($agent_owner_refs)"
 assert_not_contains "$LAST_LOG" "$AGENT_TOKEN" "agent token never printed"
