@@ -270,13 +270,33 @@ class ByoTeardown(TeardownPort):
         )
 
     def revoke_access(self, ctx):
+        """Deletes Launchpad's ServiceAccount (its Role, RoleBinding, token, pull secret and, in
+        agent mode, the agent itself go with it). In agent mode Launchpad then forgets the agent's
+        token, so the agent can never poll again and the transport answers 401: the proof
+        verify_access_revoked needs, since the agent that could have asked the cluster is gone."""
+        from api.cloud_providers.byo import agent
+
+        agent_mode = agent.is_agent_mode(ctx.infra)
+        results = [self._delete_service_account(ctx, agent_mode)]
+        if agent_mode:
+            agent.forget(ctx.infra)
+            forgotten = Resource(
+                kind="byo:agent-token", id=f"{ctx.infra.id}/agent", name="in-cluster agent token",
+                location=self._namespace(ctx), billable=False, owner="access", status="deleted",
+                reason="Launchpad no longer accepts the in-cluster agent; its next poll is refused and it exits",
+            )
+            ctx.emit(forgotten)
+            results.append(forgotten)
+        return results
+
+    def _delete_service_account(self, ctx, agent_mode: bool) -> Resource:
         names = self._names()
         account = names["service_account"]
+        namespace = self._namespace(ctx)
         try:
             with self._ops(ctx) as ops:
                 ops.delete("serviceaccounts", account)
         except Forbidden:
-            namespace = self._namespace(ctx)
             manual = replace(
                 self._access_resource(ctx, "manual"),
                 reason="policy version 1 cannot delete its own ServiceAccount",
@@ -286,14 +306,25 @@ class ByoTeardown(TeardownPort):
                 ),
             )
             ctx.emit(manual)
-            return [manual]
+            return manual
         except ProvisioningUnavailable as e:
-            # A resumed run: the ServiceAccount is already gone, so the cluster rejects the token.
+            # A resumed run: the ServiceAccount (or the agent's token) is already gone, so the
+            # cluster or Launchpad rejects the credential.
             if str(e) != msg.BYO_TOKEN_REJECTED:
-                raise
+                if not agent_mode:
+                    raise
+                # The agent died with an earlier delete, or is offline: Launchpad cannot confirm.
+                manual = replace(
+                    self._access_resource(ctx, "manual"),
+                    reason="the in-cluster agent is not answering, so Launchpad cannot confirm its ServiceAccount is gone",
+                    manual_commands=(f"kubectl -n {namespace} delete serviceaccount {account} --ignore-not-found",
+                                     self._script(ctx, "--verify")),
+                )
+                ctx.emit(manual)
+                return manual
         revoked = self._access_resource(ctx, "deleted")
         ctx.emit(revoked)
-        return [revoked]
+        return revoked
 
     def verify_access_revoked(self, ctx):
         try:
