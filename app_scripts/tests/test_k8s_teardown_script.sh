@@ -207,7 +207,7 @@ LOGS="$(mktemp -d)"
 trap 'rm -rf "$STATE_DIR" "$LOGS"' EXIT
 report_env=(LAUNCHPAD_REPORT_TOKEN="$REPORT_TOKEN" FAKE_CURL_LOG="$LOGS/curl-body.log"
             FAKE_CURL_ARGV_LOG="$LOGS/curl-argv.log" FAKE_CURL_HEADERS_LOG="$LOGS/curl-headers.log")
-seed; rm -f "$LOGS"/*
+seed; rm -f "${LOGS:?}"/*
 ARGS="--verify --report-to $REPORT_URL" run "${report_env[@]}" FAKE_CURL_CODE=200
 assert_eq "$LAST_EXIT" 2 "a delivered report keeps the check's exit code"
 assert_contains "$LAST_LOG" "Launchpad stored the report" "says the report was stored"
@@ -220,16 +220,16 @@ body = json.loads(open(sys.argv[1]).read())
 assert body["infra_id"] == sys.argv[2] and body["report"]["checker"] == "customer_script", body
 assert body["report"]["ok"] is False and body["report"]["leftovers"], body
 PY
-seed; rm -f "$LOGS"/*
+seed; rm -f "${LOGS:?}"/*
 ARGS="--yes --delete-retained-volumes --report-to $REPORT_URL" run "${report_env[@]}" FAKE_CURL_CODE=200
 assert_eq "$LAST_EXIT" 0 "full removal with a delivered report exits 0"
 assert_eq "$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).read())["report"]["ok"])' "$LOGS/curl-body.log")" \
   "True" "the delivered certificate says nothing left"
-seed; rm -f "$LOGS"/*
+seed; rm -f "${LOGS:?}"/*
 ARGS="--verify --report-to $REPORT_URL" run "${report_env[@]}" FAKE_CURL_CODE=401 FAKE_CURL_BODY='{"error": "Report token expired"}'
 assert_eq "$LAST_EXIT" 4 "a refused report exits 4"
 assert_contains "$LAST_LOG" "Report token expired" "shows Launchpad's reason"
-seed; rm -f "$LOGS"/*
+seed; rm -f "${LOGS:?}"/*
 ARGS="--yes --report-to http://launchpad.example/x" run "${report_env[@]}"
 assert_eq "$LAST_EXIT" 1 "a plain-http report URL is refused"
 assert_eq "$(mutations)" "" "refused before any change"
