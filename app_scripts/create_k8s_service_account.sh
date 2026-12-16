@@ -75,6 +75,8 @@ Environment variables (the dashboard's command sets the first five for you):
                                   enforces NetworkPolicy, so app pods admit traffic from it.
   LAUNCHPAD_REGISTRY              Registry path your images are pushed to and pulled from,
                                   e.g. ghcr.io/acme/launchpad. Needed before your first deploy.
+  LAUNCHPAD_REGISTRY_INSECURE=1   The registry speaks plain HTTP (an in-cluster or lab registry your
+                                  nodes already trust). In-cluster builds then push without TLS.
   LAUNCHPAD_REGISTRY_USERNAME     Registry user with push and pull access.
   LAUNCHPAD_REGISTRY_PASSWORD     Its password or access token (stored encrypted by Launchpad). If it is
                                   not set, the script asks for it on the terminal without echoing it.
@@ -99,7 +101,7 @@ USAGE
 fi
 
 # BEGIN GENERATED: byo-policy — source: deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json
-POLICY_VERSION=3
+POLICY_VERSION=4
 DEFAULT_NAMESPACE="launchpad"
 SERVICE_ACCOUNT="launchpad-deployer"
 ROLE_NAME="launchpad-deployer"
@@ -136,11 +138,14 @@ ROLE_RULES=$(cat <<'RULES'
   verbs: ["delete", "get", "list"]
 - apiGroups: ["batch"]
   resources: ["cronjobs", "jobs"]
-  verbs: ["delete", "get", "list"]
+  verbs: ["create", "delete", "get", "list"]
 - apiGroups: [""]
   resources: ["serviceaccounts"]
   verbs: ["delete"]
   resourceNames: ["launchpad-deployer"]
+- apiGroups: ["metrics.k8s.io"]
+  resources: ["pods"]
+  verbs: ["get", "list"]
 RULES
 )
 DISCOVERY_RULES=$(cat <<'RULES'
@@ -168,7 +173,7 @@ DISCOVERY_RULES=$(cat <<'RULES'
 RULES
 )
 ROLE_RULES_JSON=$(cat <<'RULES_JSON'
-[{"apiGroups":["apps"],"resources":["deployments"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":[""],"resources":["configmaps","services"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":["networking.k8s.io"],"resources":["ingresses"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":["networking.k8s.io"],"resources":["networkpolicies"],"verbs":["create","delete","get","list"]},{"apiGroups":[""],"resources":["events","pods"],"verbs":["get","list"]},{"apiGroups":[""],"resources":["pods/log"],"verbs":["get"]},{"apiGroups":[""],"resources":["persistentvolumeclaims"],"verbs":["delete","get","list"]},{"apiGroups":["apps"],"resources":["daemonsets","statefulsets"],"verbs":["delete","get","list"]},{"apiGroups":["autoscaling"],"resources":["horizontalpodautoscalers"],"verbs":["delete","get","list"]},{"apiGroups":["batch"],"resources":["cronjobs","jobs"],"verbs":["delete","get","list"]},{"apiGroups":[""],"resources":["serviceaccounts"],"verbs":["delete"],"resourceNames":["launchpad-deployer"]}]
+[{"apiGroups":["apps"],"resources":["deployments"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":[""],"resources":["configmaps","services"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":["networking.k8s.io"],"resources":["ingresses"],"verbs":["create","delete","get","list","patch"]},{"apiGroups":["networking.k8s.io"],"resources":["networkpolicies"],"verbs":["create","delete","get","list"]},{"apiGroups":[""],"resources":["events","pods"],"verbs":["get","list"]},{"apiGroups":[""],"resources":["pods/log"],"verbs":["get"]},{"apiGroups":[""],"resources":["persistentvolumeclaims"],"verbs":["delete","get","list"]},{"apiGroups":["apps"],"resources":["daemonsets","statefulsets"],"verbs":["delete","get","list"]},{"apiGroups":["autoscaling"],"resources":["horizontalpodautoscalers"],"verbs":["delete","get","list"]},{"apiGroups":["batch"],"resources":["cronjobs","jobs"],"verbs":["create","delete","get","list"]},{"apiGroups":[""],"resources":["serviceaccounts"],"verbs":["delete"],"resourceNames":["launchpad-deployer"]},{"apiGroups":["metrics.k8s.io"],"resources":["pods"],"verbs":["get","list"]}]
 RULES_JSON
 )
 DISCOVERY_RULES_JSON=$(cat <<'RULES_JSON'
@@ -225,6 +230,12 @@ INGRESS_NAMESPACE="${LAUNCHPAD_INGRESS_NAMESPACE:-}"
 [ -z "$INGRESS_NAMESPACE" ] || _dns_label "$INGRESS_NAMESPACE" \
   || _fail "LAUNCHPAD_INGRESS_NAMESPACE must be a DNS label (got '$INGRESS_NAMESPACE')."
 REGISTRY="${LAUNCHPAD_REGISTRY:-}"
+REGISTRY_INSECURE=false
+case "${LAUNCHPAD_REGISTRY_INSECURE:-0}" in
+  1|true|yes) REGISTRY_INSECURE=true ;;
+  0|false|no|"") ;;
+  *) _fail "LAUNCHPAD_REGISTRY_INSECURE must be 1 or 0 (got '$LAUNCHPAD_REGISTRY_INSECURE')." ;;
+esac
 if [ -n "$REGISTRY" ]; then
   [[ "$REGISTRY" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+$ ]] \
     || _fail "LAUNCHPAD_REGISTRY must look like registry.example.com/org/path (got '$REGISTRY')."
@@ -336,7 +347,7 @@ echo "  Namespace:        $NAMESPACE"
 echo "  ServiceAccount:   $SERVICE_ACCOUNT"
 echo "  Ingress class:    $INGRESS_CLASS"
 echo "  Ingress traffic:  ${INGRESS_NAMESPACE:-not detected (set LAUNCHPAD_INGRESS_NAMESPACE if your CNI enforces NetworkPolicy)}"
-echo "  Registry:         ${REGISTRY:-none yet (set LAUNCHPAD_REGISTRY before your first deploy)}"
+echo "  Registry:         ${REGISTRY:-none yet (set LAUNCHPAD_REGISTRY before your first deploy)}${REGISTRY:+$([ "$REGISTRY_INSECURE" = true ] && echo ' (plain HTTP)')}"
 echo "  Policy version:   $POLICY_VERSION"
 case "$DISCOVERY" in
   on) echo "  Discovery:        cluster-wide, read only (ClusterRole $CLUSTER_ROLE)" ;;
@@ -815,12 +826,12 @@ _post_callback() {
   resp="$WORK_DIR/response"
   if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     kind="onboarding"
-    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s,"discovery":%s,"connect_mode":"%s"},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
+    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s,"registry_insecure":%s,"discovery":%s,"connect_mode":"%s"},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" \
       "$(_json_escape "$CLUSTER_ID")" "$(_json_escape "$SERVER")" "$(_json_escape "$CA_DATA")" \
       "$(_json_escape "$NAMESPACE")" "$(_json_escape "$SERVICE_ACCOUNT")" "$(_json_escape "$CLUSTER_UID")" \
       "$(_json_escape "$INGRESS_CLASS")" "$(_json_or_null "$INGRESS_NAMESPACE")" "$(_json_or_null "$REGISTRY")" \
-      "$(_discovery_json)" "$CONNECT_MODE" "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
+      "$REGISTRY_INSECURE" "$(_discovery_json)" "$CONNECT_MODE" "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
       "$(_json_or_null "${LAUNCHPAD_REGISTRY_PASSWORD:-}")" "$POLICY_VERSION" "$mock_json" > "$payload")
     echo "Reporting the connection to Launchpad..."
     code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 60 -X POST "$LAUNCHPAD_CALLBACK_URL" \

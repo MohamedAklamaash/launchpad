@@ -70,6 +70,15 @@ kubectl -n ingress-nginx wait --for=condition=complete job/ingress-nginx-admissi
 kubectl -n ingress-nginx wait --for=condition=complete job/ingress-nginx-admission-patch --timeout=180s
 kubectl -n ingress-nginx wait --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
 
+echo "==> builder images (pre-pulled once, loaded into kind)"
+BUILDKIT_IMAGE="${BUILDKIT_IMAGE:-moby/buildkit:v0.18.2-rootless}"
+BUILD_FETCH_IMAGE="${BUILD_FETCH_IMAGE:-busybox:1.37.0}"
+for image in "$BUILDKIT_IMAGE" "$BUILD_FETCH_IMAGE"; do
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
+    kind load docker-image --name "$CLUSTER" "$image" >/dev/null
+done
+export BUILDKIT_IMAGE BUILD_FETCH_IMAGE
+
 echo "==> sample images"
 for version in v1 v2; do
     docker build -q --build-arg "APP_VERSION=$version" -t "$IMAGE:$version" "$here/sample-app" >/dev/null
@@ -134,6 +143,7 @@ for _ in $(seq 1 50); do [ -s "$work/callback-port" ] && break; sleep 0.1; done
 byo_env=(LAUNCHPAD_INFRA_ID=00000000-0000-4000-8000-000000000000 LAUNCHPAD_ONBOARDING_TOKEN=kind-lane
          LAUNCHPAD_CLUSTER_ID=kind-lane LAUNCHPAD_NAMESPACE=lp-byo "LAUNCHPAD_REGISTRY=$REGISTRY:5000/$BYO_REPO"
          "LAUNCHPAD_REGISTRY_USERNAME=$REGISTRY_USER" "LAUNCHPAD_REGISTRY_PASSWORD=$REGISTRY_PASSWORD"
+         LAUNCHPAD_REGISTRY_INSECURE=1
          "LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:$(cat "$work/callback-port")/api/infrastructures/onboarding/callback")
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script.log"
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script-rerun.log"
@@ -143,6 +153,7 @@ if grep -qF -e "$token" -e "$REGISTRY_PASSWORD" "$work/byo-script.log" "$work/by
     echo "FAIL: the script printed the ServiceAccount token or the registry password" >&2; exit 1
 fi
 for allowed in "create deployments -n lp-byo" "patch deployments -n lp-byo" "get pods --subresource=log -n lp-byo" \
+               "create jobs.batch -n lp-byo" "list pods.metrics.k8s.io -n lp-byo" \
                "create ingresses.networking.k8s.io -n lp-byo" "delete networkpolicies.networking.k8s.io -n lp-byo" \
                "list services -n lp-byo" "delete persistentvolumeclaims -n lp-byo" \
                "delete serviceaccounts/launchpad-deployer -n lp-byo"; do
@@ -186,9 +197,11 @@ export LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS=true
 (cd "$repo/deployment-services/infrastructure-service" && \
     LAUNCHPAD_BYO_CALLBACK="$work/byo-callback.json" LAUNCHPAD_BYO_ACCESS_OUT="$work/byo-access.json" \
     "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_byo_kind_lane.py -rA)
+LANE_HOST_IP="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep -E '^[0-9]+\.' | head -1)"
 cd "$repo/deployment-services/application-service"
 LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_KIND_INGRESS_URL="http://127.0.0.1:$HOST_PORT" \
-    LAUNCHPAD_KIND_IMAGE="$IMAGE" LAUNCHPAD_BYO_ACCESS="$work/byo-access.json" \
+    LAUNCHPAD_KIND_IMAGE="$IMAGE" LAUNCHPAD_BYO_ACCESS="$work/byo-access.json" LAUNCHPAD_AGENT_HOST_IP="$LANE_HOST_IP" \
+    LAUNCHPAD_KIND_SAMPLE_APP="$here/sample-app" \
     LAUNCHPAD_BYO_IMAGE="$REGISTRY:5000/$BYO_REPO" "${PYTHON:-python3}" -m pytest -q \
     -p no:cacheprovider api/tests/test_k8s_kind_lane.py api/tests/test_k8s_kind_brokered_access.py \
     api/tests/test_byo_kind_lane.py -rA

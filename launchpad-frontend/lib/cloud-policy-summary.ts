@@ -274,7 +274,7 @@ export const AZURE_POLICY = {
 } as const;
 
 export const BYO_POLICY = {
-  "version": 3,
+  "version": 4,
   "serviceAccount": "launchpad-deployer",
   "rules": [
     {
@@ -408,12 +408,13 @@ export const BYO_POLICY = {
         "jobs"
       ],
       "verbs": [
+        "create",
         "delete",
         "get",
         "list"
       ],
       "names": [],
-      "why": "Teardown only: delete scheduled and one-off jobs left in the namespace."
+      "why": "Build images inside your cluster: a rootless BuildKit Job per build, read while it runs, removed afterwards; teardown also removes CronJobs and Jobs left in the namespace."
     },
     {
       "group": "core",
@@ -427,6 +428,18 @@ export const BYO_POLICY = {
         "launchpad-deployer"
       ],
       "why": "Teardown only: revoke Launchpad's own access. Deleting the launchpad-deployer ServiceAccount also removes the Role, RoleBinding, token and pull secret it owns."
+    },
+    {
+      "group": "metrics.k8s.io",
+      "resources": [
+        "pods"
+      ],
+      "verbs": [
+        "get",
+        "list"
+      ],
+      "names": [],
+      "why": "Show CPU and memory of each app's pods in the dashboard when your cluster runs metrics-server."
     }
   ],
   "clusterRole": "launchpad-discovery",

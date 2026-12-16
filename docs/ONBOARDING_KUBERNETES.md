@@ -5,11 +5,12 @@ the deploy path (deploy, roll out, roll back, logs, delete) run in CI against a 
 [kind](https://kind.sigs.k8s.io) cluster using only the access this script grants. They have not
 yet been run against a managed cluster (EKS, GKE, AKS, ...) by the Launchpad team.
 
-**Image builds.** On AWS, images are built by a CodeBuild project in your own account. There is
-no builder on your side for a bring-your-own cluster yet: on demo deployments builds are
-simulated, and outside demo a real build is refused unless the Launchpad operator turns on the
-legacy builder, which builds on Launchpad's side and pushes to your registry. Your apps, their
-namespace and their images otherwise stay in your cluster and your registry.
+**Image builds run inside your cluster.** Each deploy runs one rootless BuildKit Job in the
+Launchpad namespace: it fetches the build context from Launchpad over a single-use URL (the source
+comes from GitHub with your sealed token), builds your Dockerfile and pushes the image to the
+registry you named, using the same pull secret as a push credential (mounted as a file, so Launchpad
+still needs no Secrets API access). Build logs are the Job pod's logs, shown in the dashboard like
+any other build. Nothing is built on Launchpad's side. See *Builds* below.
 
 ## What happens
 
@@ -124,7 +125,7 @@ The script is safe to run again. Each run brings the Role back to exactly the cu
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: byo-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json -->
-Policy version **3**.
+Policy version **4**.
 
 **Role `launchpad-deployer` bound to ServiceAccount `launchpad-deployer`** (namespace scope only; default namespace `launchpad`)
 
@@ -139,8 +140,9 @@ Policy version **3**.
 | `core` | `persistentvolumeclaims` | delete, get, list | Teardown only: delete volume claims in the namespace so their volumes are released, and report which volume each one was bound to. |
 | `apps` | `daemonsets`, `statefulsets` | delete, get, list | Teardown only: delete any workload left in the namespace. |
 | `autoscaling` | `horizontalpodautoscalers` | delete, get, list | Teardown only: delete autoscalers left in the namespace. |
-| `batch` | `cronjobs`, `jobs` | delete, get, list | Teardown only: delete scheduled and one-off jobs left in the namespace. |
+| `batch` | `cronjobs`, `jobs` | create, delete, get, list | Build images inside your cluster: a rootless BuildKit Job per build, read while it runs, removed afterwards; teardown also removes CronJobs and Jobs left in the namespace. |
 | `core` | `serviceaccounts` (only `launchpad-deployer`) | delete | Teardown only: revoke Launchpad's own access. Deleting the launchpad-deployer ServiceAccount also removes the Role, RoleBinding, token and pull secret it owns. |
+| `metrics.k8s.io` | `pods` | get, list | Show CPU and memory of each app's pods in the dashboard when your cluster runs metrics-server. |
 
 **Optional ClusterRole `launchpad-discovery`, bound to the same ServiceAccount only when you run the script with `--discovery`** (read only: get and list; `--no-discovery` removes it)
 
@@ -179,6 +181,28 @@ controller publishes.
 
 Launchpad does not create ResourceQuotas or LimitRanges in a cluster you bring: set them on the
 namespace yourself if you want a ceiling.
+
+## Builds
+
+Images are built by a Job in your namespace, so your cluster needs:
+
+- outbound access to pull the two build images once: `moby/buildkit:<version>-rootless` and
+  `busybox` (set `BUILDKIT_IMAGE` / `BUILD_FETCH_IMAGE` on Launchpad to mirrors if your nodes cannot
+  reach Docker Hub), plus whatever base images your Dockerfiles use;
+- outbound HTTPS to Launchpad from pods (the init container fetches the build context);
+- a registry your nodes can pull from and the Job can push to. A plain-HTTP registry (a lab or
+  in-cluster registry your nodes already trust) works with `LAUNCHPAD_REGISTRY_INSECURE=1` when you
+  run the connect script;
+- user namespaces for the rootless builder. Launchpad sets no seccomp profile on the build pod
+  (Pod Security *baseline* forbids `Unconfined`), which works on clusters with the default kubelet
+  settings. If your kubelet enables `seccompDefault`, or a cluster policy forces the `RuntimeDefault`
+  profile, the build fails at `unshare`; allow the Launchpad namespace to run without a forced
+  profile.
+
+Air-gapped clusters: builds need the context download and base-image pulls, so they cannot run
+fully offline. Mirror the build images and your base images into a registry the cluster reaches,
+and allow pods to reach Launchpad; or build elsewhere and point your Dockerfile's `FROM` at the
+mirror.
 
 ## Refresh the policy
 

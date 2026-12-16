@@ -1,4 +1,5 @@
 from .application import Application
+from .build_context import BuildContext
 from .build_log_access import BuildLogAccess
 from .custom_domain_route import CustomDomainRoute
 from .database import Database
@@ -12,7 +13,7 @@ from .runtime_log_access import RuntimeLogAccess
 from .user import User
 
 __all__ = [
-    "Application", "BuildLogAccess", "CustomDomainRoute", "Database", "Deployment",
+    "Application", "BuildContext", "BuildLogAccess", "CustomDomainRoute", "Database", "Deployment",
     "Environment", "Infrastructure", "InfrastructureUserRole", "Membership", "Organization",
     "RuntimeLogAccess", "User",
 ]

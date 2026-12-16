@@ -132,6 +132,10 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
             if not is_mock:
                 _check_registry_host(registry)
             public["registry"] = registry
+            insecure = identity.get("registry_insecure", False)
+            if insecure not in (True, False, None, "true", "false", "1", "0", 1, 0):
+                raise IdentityError("identity.registry_insecure must be true or false")
+            public["registry_insecure"] = insecure in (True, "true", "1", 1)
 
         credentials = credentials if isinstance(credentials, dict) else {}
         public["connect_mode"] = connect_mode

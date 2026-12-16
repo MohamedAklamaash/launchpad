@@ -23,6 +23,9 @@ ACCESS = os.environ.get("LAUNCHPAD_BYO_ACCESS", "")
 INGRESS_URL = os.environ.get("LAUNCHPAD_KIND_INGRESS_URL", "http://127.0.0.1:18480")
 # Pushed to the lane's authenticated registry; the cluster can pull it only with the scripted pull secret.
 IMAGE = os.environ.get("LAUNCHPAD_BYO_IMAGE", "")
+# For the in-cluster build: where pods reach this process, and the sample app to build.
+HOST_IP = os.environ.get("LAUNCHPAD_AGENT_HOST_IP", "")
+SAMPLE_APP = os.environ.get("LAUNCHPAD_KIND_SAMPLE_APP", "")
 INTERNAL_TOKEN = "kind-lane-internal-token"
 
 pytestmark = [
@@ -245,3 +248,42 @@ def test_infrastructure_nuke_removes_a_deployed_app_from_the_cluster(byo_app, br
             with pytest.raises(ApiException) as caught:
                 read()
             assert caught.value.status == 404
+@pytest.mark.skipif(not (HOST_IP and SAMPLE_APP), reason="needs the lane's host address and sample app")
+def test_in_cluster_build_pushes_to_the_registry_and_the_image_deploys(byo_app, lane, settings, monkeypatch):
+    """A rootless BuildKit Job in the app namespace builds the sample app from a context it fetched
+    from this process over a single-use URL, pushes to the lane's registry with the scripted pull
+    secret as its credential, reports the digest, and the pushed image then rolls out."""
+    import tarfile
+
+    from pytest_django.live_server_helper import LiveServer
+
+    from api.builds.registry import start_build, wait_for_build
+    from api.k8s.deployer import K8sDeployer
+    from api.models.build_context import BuildContext
+
+    app, environment, infra = byo_app
+    environment.ecr_repository_url = IMAGE
+    environment.save(update_fields=["ecr_repository_url"])
+    assert infra.provider_identity.get("registry_insecure") is True, "the lane registry is plain HTTP"
+
+    def sample_source(application, sha, dest):
+        with tarfile.open(dest, "w:gz") as tar:
+            tar.add(SAMPLE_APP, arcname=f"repo-{sha[:7]}", filter=lambda t: None if "__pycache__" in t.name else t)
+
+    monkeypatch.setattr("api.builds.k8s_buildkit.fetch_source_tarball", sample_source)
+    settings.ALLOWED_HOSTS = ["*"]
+    server = LiveServer("0.0.0.0:0")
+    try:
+        port = server.url.rsplit(":", 1)[-1]
+        settings.BUILD_CONTEXT_PUBLIC_URL = f"http://{HOST_IP}:{port}/api/v1"
+        handle = start_build(app, infra, "b" * 40)
+        assert BuildContext.objects.filter(build_id=handle.build_id).exists()
+        result = wait_for_build(handle, timeout=600)
+        assert result.image_digest and result.image_digest.startswith("sha256:")
+        assert not BuildContext.objects.filter(build_id=handle.build_id).exists(), "the context was fetched once and is gone"
+    finally:
+        server.stop()
+
+    slug = app.name
+    K8sDeployer(None, app, environment).deploy(f"{IMAGE}@{result.image_digest}", [])
+    _get(f"/{slug}/", "version=")

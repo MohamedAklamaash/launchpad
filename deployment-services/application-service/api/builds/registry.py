@@ -37,9 +37,11 @@ def _backends() -> dict[str, BuildBackend]:
     from aws.platform_builder import PlatformKanikoBuilder
 
     from api.builds.brokered import BrokeredBuilder
+    from api.builds.k8s_buildkit import InClusterBuildKitBuilder
     from api.builds.simulated import SimulatedBuilder
 
-    backends = {b.id: b for b in (SimulatedBuilder(), CodeBuildBuilder(), PlatformKanikoBuilder())}
+    backends = {b.id: b for b in (SimulatedBuilder(), CodeBuildBuilder(), PlatformKanikoBuilder(),
+                                  InClusterBuildKitBuilder())}
     # Every other build service in the catalog runs in the customer's account through
     # infrastructure-service's broker (Cloud Build, ACR Tasks).
     for provider in PROVIDERS.values():
@@ -68,7 +70,10 @@ def select_backend(infrastructure, environment) -> BuildBackend:
     provider = get_provider(infrastructure.cloud_provider)
     label = provider.label if provider else str(infrastructure.cloud_provider)
     in_account = backends.get(provider.build_service) if provider and provider.build_service else None
-    if in_account is not None and environment.build_project and getattr(environment, "build_source_bucket", None):
+    if in_account is not None and (
+        not getattr(in_account, "needs_build_outputs", True)
+        or (environment.build_project and getattr(environment, "build_source_bucket", None))
+    ):
         return in_account
     if legacy_platform_builder_enabled():
         return backends["platform_kaniko"]

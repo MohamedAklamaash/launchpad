@@ -110,6 +110,8 @@ INTERNAL_AUTH_EXEMPT_PATHS = [
 ]
 INTERNAL_AUTH_EXEMPT_PREFIXES = [
     "/api/v1/webhooks/",
+    # The in-cluster builder's init container fetches a build's source once, by single-use token.
+    "/api/v1/builds/context/",
 ]
 INTERNAL_AUTH_HEADER_NAME = "X-INTERNAL-TOKEN"
 INTERNAL_AUTH_TOKEN = app_config.internal_api_token
@@ -151,6 +153,12 @@ def _origin_only(raw: str) -> str:
     return raw.strip().rstrip("/")
 
 PUBLIC_GATEWAY_URL = _origin_only(os.environ.get("PUBLIC_GATEWAY_URL", "http://localhost:8000"))
+# In-cluster image builds on a Kubernetes cluster the customer brings (api/builds/k8s_buildkit.py):
+# the API base the build pod fetches its source context from (default: PUBLIC_GATEWAY_URL/api), and
+# the images it runs (override both to mirrors on an air-gapped cluster).
+BUILD_CONTEXT_PUBLIC_URL = os.environ.get("BUILD_CONTEXT_PUBLIC_URL", "").strip()
+BUILDKIT_IMAGE = os.environ.get("BUILDKIT_IMAGE", "").strip()
+BUILD_FETCH_IMAGE = os.environ.get("BUILD_FETCH_IMAGE", "").strip()
 
 DJANGO_PORT = app_config.django_port
 
