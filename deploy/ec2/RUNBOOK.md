@@ -385,6 +385,34 @@ them needs no Launchpad AWS keys. Design and threat model: `docs/KEYLESS_TRUST.m
    affected customers to revoke the role's active sessions (IAM console: *Revoke active sessions*),
    which cuts off credentials already issued.
 
+## 4h. Cost safety nets: kill switch, trial mode, deleting everything
+
+Details in `docs/TEARDOWN.md`.
+
+- **Pause the platform** (stops every new provisioning run and deploy; running apps and deleting
+  are untouched). Hard stop: set `LAUNCHPAD_KILL_SWITCH=1` (and a `LAUNCHPAD_KILL_SWITCH_REASON`) in
+  `infrastructure.env` and `application.env`, then restart both services. At runtime, with
+  `PLATFORM_ADMIN_TOKEN` set in infrastructure.env (the image has no curl; the token is read from
+  the container's own environment):
+
+  ```bash
+  docker compose exec infrastructure-service python -c '
+  import json, os, urllib.request
+  body = json.dumps({"paused": True, "reason": "runaway spend", "by": "ops"}).encode()
+  req = urllib.request.Request("http://127.0.0.1:8003/api/v1/admin/kill-switch/", data=body, method="POST",
+      headers={"Authorization": "Bearer " + os.environ["PLATFORM_ADMIN_TOKEN"], "Content-Type": "application/json"})
+  print(urllib.request.urlopen(req).read().decode())'
+  ```
+
+  `{"paused": false}` resumes; a GET to the same URL reads the state. The gateway does not route
+  this endpoint.
+- **Trial mode** is off unless a user or an organization sets a timer; the infrastructure worker
+  sends warnings and starts the deletion. Tune with `TTL_*` in infrastructure.env.
+- **A customer's "Delete everything"** ends with a certificate on the run
+  (`GET /api/infrastructures/{id}/nuke`). Leftovers only the customer can remove come with a
+  removal command whose script reports back; it needs `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` at or past
+  #424.
+
 ## 5. Checks `smoke.sh` cannot do (do them once, then after risky changes)
 
 - Log in with GitHub, create an org, invite someone: the email arrives with an
