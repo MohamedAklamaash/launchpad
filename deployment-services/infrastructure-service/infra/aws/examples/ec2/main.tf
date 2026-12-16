@@ -31,8 +31,9 @@ module "network" {
   region = "us-east-1"
   scope  = "123456789012"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad:infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad:managed" = "true"
   }
   cidr = "10.0.0.0/16"
 }
@@ -43,8 +44,9 @@ module "identity" {
   region = "us-east-1"
   scope  = "123456789012"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad:infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad:managed" = "true"
   }
 }
 
@@ -54,8 +56,9 @@ module "registry" {
   region = "us-east-1"
   scope  = "123456789012"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad:infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad:managed" = "true"
   }
 }
 
@@ -65,8 +68,9 @@ module "compute" {
   region = "us-east-1"
   scope  = "123456789012"
   labels = {
-    "managed-by"      = "launchpad"
-    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "managed-by"        = "launchpad"
+    "launchpad:infra"   = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+    "launchpad:managed" = "true"
   }
   network_id        = module.network.network_id
   subnet_id         = module.network.subnet_id

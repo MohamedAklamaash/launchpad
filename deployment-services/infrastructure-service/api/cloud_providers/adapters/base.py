@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from django.conf import settings
 from shared.cloud_catalog import GA, get_provider, is_vm
+from shared.tag_contract import tags_for
 
 
 class OnboardingRejected(Exception):
@@ -336,7 +337,7 @@ class CloudProviderAdapter:
             "scope": self.terraform_scope(infra),
             "cidr": metadata.get("vpc_cidr", "10.0.0.0/16"),
             "compute_type": infra.compute_type,
-            "labels": {"managed-by": "launchpad", "launchpad-infra": str(infra.id)},
+            "labels": {"managed-by": "launchpad", **tags_for(self.provider_id, infra.id)},
             "in_account_build": self.builds_in_account(infra),
             **self.terraform_identity(infra),
         }
@@ -351,6 +352,41 @@ class CloudProviderAdapter:
         if teardown:
             ctx["deletion_protection"] = False
         return render_root(layout, ctx, databases, modules_source)
+
+    def teardown(self, infra):
+        """The TeardownPort for this infrastructure (api/cloud_providers/teardown.py). Demo and
+        mock infrastructures get the simulated one; a provider overrides this for its real path."""
+        from api.cloud_providers.teardown import SimulatedTeardown, UnavailableTeardown
+
+        if self.teardown_is_simulated(infra):
+            return SimulatedTeardown(self.demo_teardown_resources)
+        return UnavailableTeardown(f"{self.label} has no real teardown yet; delete the resources by hand.")
+
+    @staticmethod
+    def teardown_is_simulated(infra) -> bool:
+        from api.common.envs.application import app_config
+        from shared.mode import is_dev_mode
+
+        return bool(getattr(infra, "is_mock", False)) or is_dev_mode(app_config.mode)
+
+    _DEMO_TEARDOWN_FIELDS = (
+        "cluster_arn", "alb_arn", "target_group_arn", "ecr_repository_url", "build_project",
+        "build_source_bucket", "build_log_group", "cdn_distribution_id", "vpc_id",
+    )
+
+    def demo_teardown_resources(self, infra) -> list:
+        from api.cloud_providers.teardown import Resource
+
+        environment = infra.environments.first()
+        resources = [
+            Resource(kind=f"{self.provider_id}:{name}", id=value, location=infra.region or "", owner="terraform")
+            for name in self._DEMO_TEARDOWN_FIELDS
+            if environment is not None and (value := getattr(environment, name, None))
+        ]
+        resources.append(Resource(
+            kind=f"{self.provider_id}:access", id=f"launchpad-access-{infra.id}", owner="access", billable=False,
+        ))
+        return resources
 
     def demo_authenticate(self, infra) -> None:
         return None
