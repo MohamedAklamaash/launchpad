@@ -191,7 +191,7 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
                 {domain.status === 'PENDING' && (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
-                      {domain.dns_mode === 'zone'
+                      {domain.ownership_txt.written
                         ? 'Launchpad added these records to the DNS zone in your cloud account. Verify once they resolve, usually within a few minutes.'
                         : 'Add these records at your DNS provider, then verify.'}{' '}
                       Expires {new Date(domain.expires_at).toLocaleString()} if not verified.

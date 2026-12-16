@@ -58,8 +58,9 @@ _app_service_internal_client = ResilientHttpClient(
 
 
 NO_ROUTING_MESSAGE = (
-    "Custom domains need this infrastructure's HTTPS app URL first. Run the Refresh policy "
-    "command on the infrastructure page, wait for the update to finish, then add the domain."
+    "Custom domains need this infrastructure's HTTPS app URL in your account first. If the "
+    "infrastructure page says its policy is behind, run the Refresh policy command and wait for "
+    "the update to finish; otherwise custom domains are not available for this target yet."
 )
 
 
@@ -142,7 +143,7 @@ class CustomDomainService:
                     "hostname": hostname, "cert_arn": cert_arn, "mode": mode,
                 },
                 headers={"X-INTERNAL-TOKEN": settings.INTERNAL_AUTH_TOKEN},
-                timeout=(2, 8),
+                timeout=(2, 25 if mode == "cdn" else 8),
             )
         except Exception as e:
             raise CustomDomainUpstreamError(str(type(e).__name__)) from e

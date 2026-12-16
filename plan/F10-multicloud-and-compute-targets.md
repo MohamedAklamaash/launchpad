@@ -53,6 +53,12 @@ These need the owner. Everything else below is decided with the reasoning, and i
    `TXT` records unless `_acme-challenge` is CNAME-delegated. Either way it is a platform-dns
    `terraform apply` in the DNS account, plus re-running that README's guard tests. Blocks
    packages 1 and 1b.
+   **Superseded (owner direction, 2026-12-11; #340, #344, #347).** App URLs, DNS and TLS moved
+   into the customer's account: the platform zone and writer are a legacy flag-gated path, off
+   by default, so nothing widens their policy. Records now go into the customer's own DNS zone
+   (AWS: Route53, CNAME/TXT/A/AAAA, policy v12) and certificates into the customer's own
+   certificate service; see `docs/APP_URLS_AND_DOMAINS.md`. Packages 1 and 1b below are replaced
+   by per-provider `customer_dns()` / CDN adapter hooks.
 5. **Script refs.** One `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` for all three onboarding scripts,
    or one per script?
 6. **Ordering of the deploy-failure explainer** (package 12). Before or after GCP? It is
@@ -144,8 +150,8 @@ application-service gets a `Runtime` port with two implementations: `ecs`, and o
 parameterised by cluster access and ingress flavour.
 
 Terraform keeps the durable account-level resources (network, cluster, registry, IAM); the
-SDK does per-app runtime and polling. The DNS writer stays Route53 and platform-owned, and
-`desired_state` gains A records (owner decision 4).
+SDK does per-app runtime and polling. (Superseded: DNS and TLS are in the customer's account,
+`docs/APP_URLS_AND_DOMAINS.md`; the platform DNS writer is legacy, see owner decision 4.)
 
 **C. A Crossplane or Pulumi rewrite.** Rejected: it discards verified Terraform plus the
 lock and redaction machinery.
@@ -245,8 +251,8 @@ WD = one worker session. For calibration, F7 took about 8 PRs and F9 about 13 ti
 | # | Package | Deps | Gate | WD |
 |---|---|---|---|---|
 | 0 | Ports plus AWS adapters behind them, zero behaviour change. Adds `Environment.runtime_outputs` (JSON), `environment.updated` v4, `Infrastructure.provider_identity` (JSON) + `region`. `/capabilities` becomes providers × compute. The generator writes `policies/<provider>.json`, with `required_version_for(provider, compute_type)` | — | golden HCL plus ECS/EKS deploy fixtures byte-identical | 6–8 |
-| 1 | DNS A-record support; provider-neutral `deploy_errors.py` | 0, owner decision 4 | ledger tests | 2 |
-| 1b | TLS for k8s targets: platform-side ACME DNS-01 through the existing zone writer (today's ACM validation record, generalised), cert pushed as a k8s Secret and rotated. Covers the per-infra wildcard and F1b custom domains; cloud-managed certs optional later | 1, 2, owner decision 4 | kind + pebble ACME server | 5 |
+| 1 | ~~DNS A-record support~~ (superseded: customer-account DNS, decision 4); provider-neutral `deploy_errors.py` | 0 | ledger tests | 2 |
+| 1b | **Superseded** (decision 4): TLS comes from the customer's own CDN/certificate service. Original text: TLS for k8s targets: platform-side ACME DNS-01 through the existing zone writer (today's ACM validation record, generalised), cert pushed as a k8s Secret and rotated. Covers the per-infra wildcard and F1b custom domains; cloud-managed certs optional later | 1, 2, owner decision 4 | kind + pebble ACME server | 5 |
 | 2 | k8s runtime generalisation: ingress flavour, hostname from Ingress status, pluggable bearer | 0 | **kind in CI** deploying sidecar + app | 5–7 |
 | 3 | BYO onboarding: encrypted kubeconfig, connectivity probe, frontend provider step | 1b, 2, owner decision 3 | kind E2E; pre-review | 5 |
 | 4 | GCP broker (WIF), `create_gcp_identity.sh` with a stubbed-`gcloud` test (like `test_multi_infra_trust_policy.sh`), `policies/gcp.json` | 0 | fakes; REAL-GCP list | 5 |
