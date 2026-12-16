@@ -70,9 +70,11 @@ def lane(monkeypatch, settings):
 
 
 @pytest.fixture
-def server():
+def server(settings):
     from pytest_django.live_server_helper import LiveServer
 
+    # Django's live server wraps the app in a static-files handler that needs STATIC_URL to be a string.
+    settings.STATIC_URL = settings.STATIC_URL or "/static/"
     live = LiveServer("0.0.0.0:0")
     yield live
     live.stop()
