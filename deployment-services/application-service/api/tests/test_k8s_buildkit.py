@@ -6,7 +6,7 @@ import io
 import json
 import tarfile
 import uuid
-from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import MagicMock
 
 import kubernetes.client as k8s_client
@@ -75,7 +75,7 @@ def cluster(monkeypatch):
             log.append(("delete_job", namespace, name))
 
     class Core:
-        pods = []
+        pods: ClassVar[list] = []
 
         def list_namespaced_pod(self, namespace, label_selector=None, **kwargs):
             log.append(("list_pods", namespace, label_selector))
@@ -112,7 +112,7 @@ def test_byo_picks_the_in_cluster_builder_without_provisioned_build_outputs(byo)
     from api.builds.k8s_buildkit import InClusterBuildKitBuilder
     from api.builds.registry import select_backend
 
-    app, infra, environment = byo
+    _app, infra, environment = byo
     assert environment.build_project is None
     assert isinstance(select_backend(infra, environment), InClusterBuildKitBuilder)
 
