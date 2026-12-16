@@ -271,6 +271,10 @@ def test_in_cluster_build_pushes_to_the_registry_and_the_image_deploys(byo_app, 
             tar.add(SAMPLE_APP, arcname=f"repo-{sha[:7]}", filter=lambda t: None if "__pycache__" in t.name else t)
 
     monkeypatch.setattr("api.builds.k8s_buildkit.fetch_source_tarball", sample_source)
+    # The lane pre-loads the builder images into kind under its own tags (no pulls from inside the cluster).
+    for name in ("BUILDKIT_IMAGE", "BUILD_FETCH_IMAGE"):
+        if os.environ.get(name):
+            setattr(settings, name, os.environ[name])
     settings.ALLOWED_HOSTS = ["*"]
     settings.STATIC_URL = settings.STATIC_URL or "/static/"
     settings.ROOT_URLCONF = "api.tests.lane_urls"
