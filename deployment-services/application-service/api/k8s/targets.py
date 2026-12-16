@@ -46,6 +46,8 @@ class K8sApis:
     networking: object
     # Aggregated APIs the cluster may or may not serve (metrics.k8s.io); callers handle 404.
     custom: object = None
+    # batch/v1 Jobs: in-cluster image builds on a cluster the customer brings.
+    batch: object = None
 
 
 def _apis_from(api_client) -> K8sApis:
@@ -54,6 +56,7 @@ def _apis_from(api_client) -> K8sApis:
         apps=k8s.AppsV1Api(api_client),
         networking=k8s.NetworkingV1Api(api_client),
         custom=k8s.CustomObjectsApi(api_client),
+        batch=k8s.BatchV1Api(api_client),
     )
 
 
