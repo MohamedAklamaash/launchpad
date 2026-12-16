@@ -139,9 +139,10 @@ price, and its first 100 minutes a month are free.
    - [ ] **KMS**: the two keys show *Pending deletion* (a 10-day window). That is expected.
    - [ ] **CloudTrail > Trails**: the `*-baseline-trail` is gone.
    - [ ] **IAM > Roles**: `LaunchpadDeploymentRole` is gone, or kept on purpose; no `*-ecs-task-exec-role` or `*-build-role` left.
-   - [ ] **IAM > Identity providers**: the `launchpad1.aklamaash.me` OIDC provider that keyless setup
-     created. Neither Nuke nor `delete_aws_role.sh` removes it today. It is free; delete it by hand
-     once no infrastructure in the account uses Launchpad. `verify_cleanup.sh` lists it.
+   - [ ] **IAM > Identity providers**: no `launchpad1.aklamaash.me` OIDC provider. Nuke of the last
+     infrastructure (and `delete_aws_role.sh`) removes it when the setup script tagged it and no role
+     still trusts it; Nuke reports `oidc_provider: deleted / kept / absent`. If it is kept, the
+     reason says why. It is free; `verify_cleanup.sh` lists it if it is still there.
    - [ ] **S3**: no `launchpad-tf-state-<account>-<region>` bucket (unless another infrastructure uses it).
    - [ ] **Billing > Bills** the next day: the NAT, ELB and Fargate line items stop.
 

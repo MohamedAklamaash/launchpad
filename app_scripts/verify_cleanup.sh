@@ -170,14 +170,15 @@ for role in $leftover_roles; do
   FOUND=$((FOUND + 1))
   echo "  [left over, free]        IAM role $role"
 done
-# Keyless trust's IAM OIDC provider is named after Launchpad's issuer host. It is free,
-# and nothing deletes it automatically yet.
+# Keyless trust's IAM OIDC provider is named after Launchpad's issuer host. Nuke (last
+# infrastructure) and delete_aws_role.sh remove it when they tagged it and no role still
+# trusts it, so one that is still here is either still in use or predates the tag.
 providers=$(aws iam list-open-id-connect-providers \
   --query "OpenIDConnectProviderList[?contains(Arn, 'launchpad')].Arn" --output text 2>/dev/null || true)
 for provider in $providers; do
   [ "$provider" = "None" ] && continue
   FOUND=$((FOUND + 1))
-  echo "  [left over, free]        IAM OIDC provider $provider (keyless trust; delete it once no infrastructure here uses Launchpad)"
+  echo "  [left over, free]        IAM OIDC provider $provider (keyless trust; kept while a role trusts it or if created before policy v13; delete it by hand once nothing here uses Launchpad)"
 done
 buckets=$(aws s3api list-buckets \
   --query "Buckets[?starts_with(Name, 'launchpad-tf-state-${ACCOUNT_ID}-')].Name" --output text 2>/dev/null || true)
