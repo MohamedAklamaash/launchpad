@@ -56,9 +56,19 @@ def test_gcp_gce_has_no_project_wide_compute_admin_and_its_custom_role_is_condit
 
 
 def test_gcp_gce_narrowing_flags_only_gce_infrastructures():
-    assert gcp.required_version_for("gce") == gcp.current_version()
-    assert gcp.required_version_for("cloud_run") < gcp.current_version()
-    assert gcp.required_version_for("gke_autopilot") < gcp.current_version()
+    hashes = gcp.document_hashes()
+    assert hashes["gce"]["3"] != hashes["gce"]["2"], "v3 narrowed the gce grants"
+    assert hashes["cloud_run"]["3"] == hashes["cloud_run"]["2"]
+    assert hashes["gke_autopilot"]["3"] == hashes["gke_autopilot"]["2"]
+
+
+def test_gcp_keyless_trust_flags_every_gcp_infrastructure():
+    """v4 adds the trust check's role, the federation APIs and the state bucket to every document:
+    each infrastructure must re-run the setup command to get keyless access."""
+    for compute_type in gcp.COMPUTE_TYPES:
+        assert gcp.required_version_for(compute_type) == gcp.current_version() == 4
+        assert "roles/iam.workloadIdentityPoolViewer" in gcp.deployer_project_roles(compute_type)
+        assert {"sts.googleapis.com", "iamcredentials.googleapis.com"} <= set(gcp.apis())
     assert gcp.custom_roles("cloud_run") == {} and gcp.deployer_role_conditions("cloud_run") == {}
 
 

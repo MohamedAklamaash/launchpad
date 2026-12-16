@@ -151,6 +151,8 @@ def test_vm_entries_are_preview_even_on_a_ga_provider(settings):
 
 
 AWS_VM_POLICY_VERSION = 10
+# GCP's VM grants landed in v2 and were narrowed in v3; v4 (keyless trust) later changed every GCP document.
+VM_POLICY_VERSIONS = {"aws": AWS_VM_POLICY_VERSION, "gcp": 2, "azure": 2}
 
 
 @pytest.mark.parametrize("provider,compute", VM_IDS.items())
@@ -158,7 +160,7 @@ def test_vm_policy_documents_exist_and_leave_existing_types_unflagged(provider, 
     """Introducing the VM document did not change any other compute type's document. AWS's
     VM grants landed in v10; v11 (in-account builds) later changed every AWS document."""
     adapter = adapter_for(provider)
-    intro = AWS_VM_POLICY_VERSION if provider == "aws" else adapter.current_policy_version()
+    intro = VM_POLICY_VERSIONS[provider]
     assert adapter.required_policy_version(compute) >= intro
     if provider == "aws":
         hashes = aws_policy_data.document_hashes()
@@ -166,6 +168,8 @@ def test_vm_policy_documents_exist_and_leave_existing_types_unflagged(provider, 
             if other != compute:
                 assert hashes[str(intro)][other] == hashes[str(intro - 1)][other]
         return
+    hashes = adapter.policy_module().document_hashes()
+    assert str(intro) in hashes[compute] and str(intro - 1) not in hashes[compute]
     for other in PROVIDERS[provider].compute_ids():
         if other != compute:
-            assert adapter.required_policy_version(other) < intro
+            assert hashes[other][str(intro)] == hashes[other][str(intro - 1)]

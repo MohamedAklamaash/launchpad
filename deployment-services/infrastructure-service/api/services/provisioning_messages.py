@@ -3,8 +3,12 @@ these, so keep every message that reaches Environment.error_message here."""
 import re
 
 GCP_NO_CREDENTIAL = (
-    "Google Cloud onboarding stores no credential yet (a service account key or Workload Identity "
-    "Federation is still to come), so Launchpad cannot run Terraform in this project."
+    "This Google Cloud infrastructure was connected before keyless access (Workload Identity Federation): "
+    "re-run the setup command from the dashboard to give Launchpad access"
+)
+GCP_NO_STATE_BUCKET = (
+    "The Terraform state bucket the setup command creates in your project is missing or unreadable: "
+    "re-run the setup command from the dashboard"
 )
 AZURE_NO_SECRET = "Azure has no sealed client secret for this infrastructure: re-run the onboarding script"
 AZURE_NO_PLATFORM_APP = (
@@ -124,6 +128,12 @@ _LABEL = r"(?:AWS|Google Cloud|Azure|Your Kubernetes cluster)"
 _K8S_NAME = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 MARKER_PATTERNS = (
     re.escape(GCP_NO_CREDENTIAL),
+    re.escape(GCP_NO_STATE_BUCKET),
+    r"(?:The Google token exchange \(workload identity provider\)|Reading the workload identity pool|Impersonating "
+    r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com|Reading the GKE cluster) "
+    r"(?:failed(?: \(HTTP \d{3}\)|: [A-Za-z]+)|returned (?:no token|a malformed response))",
+    r"The Google token exchange returned no token",
+    r"Launchpad refuses this workload identity pool: [A-Za-z0-9 :;,'.()_-]+\. Re-run the setup command from the dashboard\.",
     re.escape(AZURE_NO_SECRET),
     re.escape(AZURE_NO_PLATFORM_APP),
     re.escape(NO_OIDC_ISSUER),
