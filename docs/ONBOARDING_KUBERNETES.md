@@ -109,24 +109,49 @@ reports the new version. It does not send a new token.
 
 ## Undo
 
-The Role, RoleBinding, token Secret and registry pull secret are owned by the
-`launchpad-deployer` ServiceAccount (Kubernetes `ownerReferences`), so deleting the
-ServiceAccount removes all of Launchpad's access at once and revokes the token. Every object the
-script creates is labelled `launchpad.dev/managed=true` and `launchpad.dev/infra=<infrastructure id>`.
+**Remove Launchpad completely** (apps, volumes, load balancers and Launchpad's access), then
+check that nothing is left:
 
-Remove Launchpad's access and keep your apps running (replace `launchpad` if you chose another
-namespace):
+```bash
+curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned ref>/app_scripts/delete_k8s_service_account.sh -o delete_k8s_service_account.sh
+LAUNCHPAD_INFRA_ID=<infrastructure id> bash delete_k8s_service_account.sh --dry-run   # what would go
+LAUNCHPAD_INFRA_ID=<infrastructure id> bash delete_k8s_service_account.sh             # asks you to type the namespace
+LAUNCHPAD_INFRA_ID=<infrastructure id> bash delete_k8s_service_account.sh --verify    # read-only leftover report
+```
+
+The script:
+
+- refuses a namespace that `create_k8s_service_account.sh` did not create (or that belongs to another infrastructure);
+- deletes LoadBalancer Services first, so their cloud or MetalLB address is released;
+- then deletes the namespace with everything in it;
+- asks about each volume whose reclaim policy is `Retain` and that was bound to a claim there. Such a volume outlives the namespace and keeps costing money. On yes it is switched to `Delete`, so your storage driver removes the disk behind it as well;
+- deletes cluster-wide objects labelled `launchpad.dev/infra=<id>`.
+
+If the namespace is stuck terminating, the script never removes finalizers itself. It names the objects holding the namespace and prints the exact commands, then exits 3.
+
+`--verify` changes nothing. It lists what is left, with a rough cost per day, and exits:
+
+| Exit | Meaning |
+|---|---|
+| 0 | nothing billable is left |
+| 2 | something billable is left |
+| 3 | the check was incomplete |
+
+`--json FILE` writes the same report as the certificate Launchpad stores. Run `bash delete_k8s_service_account.sh --help` for every option.
+
+**Remove only Launchpad's access** and keep your apps running: `bash delete_k8s_service_account.sh --keep-apps`,
+or by hand (replace `launchpad` if you chose another namespace):
 
 ```bash
 kubectl -n launchpad delete serviceaccount launchpad-deployer
 ```
 
-To remove everything Launchpad deployed as well, delete the namespace: `kubectl delete namespace launchpad`.
-A volume whose reclaim policy is `Retain` outlives its claim and the namespace; find it with
-`kubectl get pv -o custom-columns=NAME:.metadata.name,NS:.spec.claimRef.namespace,POLICY:.spec.persistentVolumeReclaimPolicy`.
-
-Clusters connected with policy version 1 have no owner references yet: run the **Refresh policy**
-command once, or delete the RoleBinding, Role, both Secrets and the ServiceAccount by name.
+The Role, RoleBinding, token Secret and registry pull secret are owned by the
+`launchpad-deployer` ServiceAccount (Kubernetes `ownerReferences`), so deleting it removes all of
+Launchpad's access at once and revokes the token. Every object the script creates is labelled
+`launchpad.dev/managed=true` and `launchpad.dev/infra=<infrastructure id>`. Clusters connected with
+policy version 1 have no owner references yet: the removal script also deletes those objects by
+name, or run the **Refresh policy** command once.
 
 ## Security notes
 
