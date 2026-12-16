@@ -9,7 +9,7 @@ import types
 import urllib.request
 import uuid
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import jwt
 import pytest
@@ -243,14 +243,17 @@ def test_exchange_failures_name_the_step_and_survive_log_redaction(monkeypatch, 
 
 
 @pytest.mark.parametrize("message", [
-    "Launchpad refuses this workload identity pool: provider lp-abc trusts Launchpad without pinning assertion.sub "
-    "to one infrastructure. Re-run the setup command from the dashboard.",
+    ("Launchpad refuses this workload identity pool: provider lp-abc trusts Launchpad without pinning assertion.sub "
+     "to one infrastructure. Re-run the setup command from the dashboard."),
     "Reading the workload identity pool failed (HTTP 403)",
     "Reading the GKE cluster failed (HTTP 404)",
 ])
 def test_every_gcp_message_survives_log_redaction(message):
     from api.services.log_redaction import redact_provisioning_text
-    from api.services.provisioning_messages import GCP_NO_CREDENTIAL, GCP_NO_STATE_BUCKET
+    from api.services.provisioning_messages import (
+        GCP_NO_CREDENTIAL,
+        GCP_NO_STATE_BUCKET,
+    )
 
     for text in (message, GCP_NO_CREDENTIAL, GCP_NO_STATE_BUCKET):
         assert redact_provisioning_text(text).text == text
@@ -331,7 +334,7 @@ def test_real_mode_proves_the_exchange_before_burning_the_token(settings, monkey
 
 def _fetch(url, bearer):
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {bearer}"})
-    with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310
+    with urllib.request.urlopen(request, timeout=5) as response:
         return json.loads(response.read())
 
 
@@ -344,7 +347,8 @@ def test_terraform_runs_get_a_refreshing_external_account_credential(google):
         assert "GOOGLE_OAUTH_ACCESS_TOKEN" not in env, "a static token would win over the refreshing credential"
         path = env["GOOGLE_APPLICATION_CREDENTIALS"]
         assert oct(os.stat(path).st_mode & 0o777) == "0o600"
-        config = json.load(open(path))
+        with open(path) as f:
+            config = json.load(f)
         audience = federation.audience(NUMBER, infra.id)
         assert config["type"] == "external_account" and config["audience"] == audience
         assert config["token_url"] == "https://sts.googleapis.com/v1/token"

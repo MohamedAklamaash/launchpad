@@ -129,9 +129,11 @@ _K8S_NAME = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 MARKER_PATTERNS = (
     re.escape(GCP_NO_CREDENTIAL),
     re.escape(GCP_NO_STATE_BUCKET),
-    r"(?:The Google token exchange \(workload identity provider\)|Reading the workload identity pool|Impersonating "
-    r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com|Reading the GKE cluster) "
-    r"(?:failed(?: \(HTTP \d{3}\)|: [A-Za-z]+)|returned (?:no token|a malformed response))",
+    (
+        r"(?:The Google token exchange \(workload identity provider\)|Reading the workload identity pool|Impersonating "
+        r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com|Reading the GKE cluster) "
+        r"(?:failed(?: \(HTTP \d{3}\)|: [A-Za-z]+)|returned (?:no token|a malformed response))"
+    ),
     r"The Google token exchange returned no token",
     r"Launchpad refuses this workload identity pool: [A-Za-z0-9 :;,'.()_-]+\. Re-run the setup command from the dashboard\.",
     re.escape(AZURE_NO_SECRET),
