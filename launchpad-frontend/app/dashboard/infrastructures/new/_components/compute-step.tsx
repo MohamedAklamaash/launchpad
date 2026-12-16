@@ -1,12 +1,14 @@
+import dynamic from 'next/dynamic';
 import { Input } from '@/components/ui/input';
 import { ChoiceCard, ChoiceGroup } from '@/components/ui/choice-card';
 import { Field, fieldHintId } from '@/components/ui/field';
 import { COMPUTE_KINDS, type ProviderCompute } from '@/lib/cloud-providers';
 import { COMPUTE_REGISTRY } from '@/lib/providers';
 import { PreviewChip } from '@/components/provider-mark';
-import { CostEstimateLine } from '@/components/cost-estimate';
 import type { CostEstimate } from '@/lib/cost';
 import type { ComputeType } from '@/types/infrastructure';
+
+const CostEstimateLine = dynamic(() => import('@/components/cost-estimate').then((m) => m.CostEstimateLine));
 
 type ComputeStepProps = {
   computeType: ComputeType;

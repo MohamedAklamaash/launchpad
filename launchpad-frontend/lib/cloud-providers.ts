@@ -1,6 +1,5 @@
 import type { AwsRegion, PlatformCapabilities } from '@/lib/api/infrastructures';
 import { adapterFor, COMPUTE_REGISTRY, DEFAULT_PROVIDER, isCloudProvider } from '@/lib/providers';
-import { parseCostEstimate, type CostEstimate } from '@/lib/cost';
 import type { CloudProvider, ComputeKind, ComputeType } from '@/types/infrastructure';
 
 export { adapterFor, isCloudProvider };
@@ -13,8 +12,8 @@ export interface ProviderCompute {
   kind: ComputeKind;
   status: ProviderStatus;
   enabled: boolean;
-  /** What the target costs per day while it exists (list prices); absent on deployments that do not send it. */
-  baselineCost?: CostEstimate;
+  /** The raw `baseline_cost` (list prices per day); the wizard parses it with parseCostEstimate so other pages do not load lib/cost. Absent on deployments that do not send it. */
+  baselineCost?: unknown;
 }
 
 export const COMPUTE_KINDS: Record<ComputeKind, { label: string; noun: string; order: number }> = {
@@ -138,7 +137,7 @@ function normalizeProvider(raw: RawProvider): ProviderCapability | null {
       const d = COMPUTE_REGISTRY[c.id as ComputeType]!;
       const kind: ComputeKind = isComputeKind(c.kind) ? c.kind : d.kind;
       const status: ProviderStatus = c.status === 'preview' || c.status === 'ga' ? c.status : d.preview ? 'preview' : 'ga';
-      return { id: c.id as ComputeType, label: c.label || d.label, kind, status, enabled: c.enabled !== false, baselineCost: parseCostEstimate(c.baseline_cost) };
+      return { id: c.id as ComputeType, label: c.label || d.label, kind, status, enabled: c.enabled !== false, baselineCost: c.baseline_cost };
     });
   const databases = (raw.databases ?? [])
     .filter((d): d is { engine: string; label?: string; versions?: unknown; instance_classes?: unknown } => typeof d.engine === 'string')

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Skeleton } from '@/components/ui/skeleton';
-import { infrastructureApi } from '@/lib/api/infrastructures';
+import { infrastructureOpsApi } from '@/lib/api/infrastructure-ops';
 import { computeLabel } from '@/lib/cloud-providers';
 import { formatAsOf, formatPerDay, formatPerMonth, sortRunning } from '@/lib/cost';
 import { adapterFor } from '@/lib/providers';
@@ -16,7 +16,7 @@ export function StillRunning() {
 
   useEffect(() => {
     let cancelled = false;
-    infrastructureApi.getRunningCosts()
+    infrastructureOpsApi.getRunningCosts()
       .then((c) => { if (!cancelled) setCosts(c); })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { organizationApi } from "@/lib/api/organizations";
+import { infrastructureOpsApi } from "@/lib/api/infrastructure-ops";
 import { roleCan } from "@/lib/org-matrix";
 import { describeHours, MAX_TTL_HOURS } from "@/lib/ttl";
 import type { OrgRole } from "@/types/organization";
@@ -21,7 +21,7 @@ export function OrgTtlDefault({ myRole }: { myRole: OrgRole }) {
 
   useEffect(() => {
     let cancelled = false;
-    organizationApi
+    infrastructureOpsApi
       .getTtlDefault()
       .then((d) => {
         if (cancelled) return;
@@ -41,7 +41,7 @@ export function OrgTtlDefault({ myRole }: { myRole: OrgRole }) {
     if (!valid || !dirty) return;
     setSaving(true);
     try {
-      const d = await organizationApi.setTtlDefault(parsed);
+      const d = await infrastructureOpsApi.setTtlDefault(parsed);
       setSaved(d.default_ttl_hours ?? null);
       toast.success(d.default_ttl_hours ? `New infrastructure deletes itself after ${describeHours(d.default_ttl_hours)}` : "Automatic deletion is off by default");
     } catch (error: unknown) {

@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, CostHints, NukePlan, NukeReportToken, NukeStatus, ProvisioningLogs, RunningCosts, TtlState } from '@/types/infrastructure';
+import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, NukeStatus, ProvisioningLogs } from '@/types/infrastructure';
 
 export interface AwsRegion {
   value: string;
@@ -100,11 +100,6 @@ export const infrastructureApi = {
     return data;
   },
 
-  getNukePlan: async (id: string, retainSnapshots: boolean): Promise<NukePlan> => {
-    const { data } = await apiClient.get(`/api/infrastructures/${id}/nuke/plan`, { params: { retain_snapshots: retainSnapshots } });
-    return data;
-  },
-
   startNuke: async (id: string, confirmName: string, retainSnapshots = false): Promise<NukeStatus> => {
     const { data } = await apiClient.post(`/api/infrastructures/${id}/nuke`, { confirm_name: confirmName, retain_snapshots: retainSnapshots });
     return data;
@@ -112,33 +107,6 @@ export const infrastructureApi = {
 
   getNukeStatus: async (id: string): Promise<NukeStatus> => {
     const { data } = await apiClient.get(`/api/infrastructures/${id}/nuke`);
-    return data;
-  },
-
-  getCostHints: async (id: string): Promise<CostHints> => {
-    const { data } = await apiClient.get(`/api/infrastructures/${id}/cost-hints`);
-    return data;
-  },
-
-  getRunningCosts: async (): Promise<RunningCosts> => {
-    const { data } = await apiClient.get('/api/infrastructures/running-costs');
-    return data;
-  },
-
-  /** Deletes everything `hours` from now (1 to 720); null turns the timer off. */
-  setTtl: async (id: string, hours: number | null): Promise<TtlState> => {
-    const { data } = await apiClient.post(`/api/infrastructures/${id}/ttl`, { hours });
-    return data;
-  },
-
-  /** Adds `hours` to the time left (the server caps it at 720 hours from now); 400 when no timer is running. */
-  extendTtl: async (id: string, hours: number): Promise<TtlState> => {
-    const { data } = await apiClient.post(`/api/infrastructures/${id}/ttl`, { extend_hours: hours });
-    return data;
-  },
-
-  getNukeReportToken: async (id: string, origin: string): Promise<NukeReportToken> => {
-    const { data } = await apiClient.post(`/api/infrastructures/${id}/nuke/report-token`, { origin });
     return data;
   },
 

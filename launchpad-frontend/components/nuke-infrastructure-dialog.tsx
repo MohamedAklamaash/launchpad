@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { downloadableCommand, NukeCustomerRun } from '@/components/nuke-customer-run';
 import { Check, CircleAlert, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { infrastructureApi } from '@/lib/api/infrastructures';
+import { infrastructureOpsApi } from '@/lib/api/infrastructure-ops';
 import type { NukePhase, NukePlan, NukeResource, NukeResourceOwner, NukeResourceStatus, NukeStatus } from '@/types/infrastructure';
 import { toast } from 'sonner';
 
@@ -187,7 +188,7 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
     let cancelled = false;
     setPlanLoading(true);
     setPlanError(null);
-    infrastructureApi.getNukePlan(infraId, retainSnapshots)
+    infrastructureOpsApi.getNukePlan(infraId, retainSnapshots)
       .then((p) => { if (!cancelled) setPlan(p); })
       .catch((error: unknown) => {
         if (cancelled) return;

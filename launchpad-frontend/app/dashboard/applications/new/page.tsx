@@ -3,6 +3,7 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -15,7 +16,6 @@ import { Infrastructure } from '@/types/infrastructure';
 import { computeSizing } from '@/lib/cloud-providers';
 import { toast } from 'sonner';
 import { RepositoryStep, type Inspection } from './_components/repository-step';
-import { SettingsStep } from './_components/settings-step';
 import { Stepper } from './_components/stepper';
 import { WizardSummary } from './_components/wizard-summary';
 import {
@@ -30,6 +30,9 @@ import {
   type SizePresetId,
 } from './_lib/constants';
 import { readableCreateError } from './_lib/create-error';
+
+// The second step; loaded when the wizard reaches it.
+const SettingsStep = dynamic(() => import('./_components/settings-step').then((m) => m.SettingsStep));
 
 function NewApplicationPageInner() {
   const router = useRouter();

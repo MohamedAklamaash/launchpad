@@ -5,7 +5,7 @@ import { Loader2, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CommandBlock } from '@/components/ui/command-block';
 import { Notice } from '@/components/ui/notice';
-import { infrastructureApi } from '@/lib/api/infrastructures';
+import { infrastructureOpsApi } from '@/lib/api/infrastructure-ops';
 import { getOnboardingMisconfiguration, withPinnedScriptDownloads } from '@/lib/onboarding-scripts';
 import type { CustomerVerify, NukeReportToken } from '@/types/infrastructure';
 
@@ -37,7 +37,7 @@ export function NukeCustomerRun({
     setLoading(true);
     setError(null);
     try {
-      setToken(await infrastructureApi.getNukeReportToken(infraId, window.location.origin));
+      setToken(await infrastructureOpsApi.getNukeReportToken(infraId, window.location.origin));
       onIssued();
     } catch (e: unknown) {
       const err = e as { response?: { data?: { error?: string } } };

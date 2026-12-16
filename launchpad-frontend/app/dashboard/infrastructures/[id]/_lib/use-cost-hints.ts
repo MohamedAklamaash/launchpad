@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { infrastructureApi } from '@/lib/api/infrastructures';
+import { infrastructureOpsApi } from '@/lib/api/infrastructure-ops';
 import { parseCostEstimate, type CostEstimate } from '@/lib/cost';
 import type { IdleHint } from '@/types/infrastructure';
 
@@ -15,7 +15,7 @@ export function useCostHints(id: string, enabled: boolean): InfraCostHints | nul
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    infrastructureApi.getCostHints(id)
+    infrastructureOpsApi.getCostHints(id)
       .then((h) => { if (!cancelled) setHints({ estimate: parseCostEstimate(h.estimate), idle: h.idle }); })
       .catch(() => { });
     return () => { cancelled = true; };

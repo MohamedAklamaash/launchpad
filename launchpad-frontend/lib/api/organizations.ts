@@ -56,16 +56,6 @@ export const organizationApi = {
     await apiClient.delete(`/api/organizations/${id}/invitations/${invitationId}`);
   },
 
-  getTtlDefault: async (): Promise<{ default_ttl_hours: number | null }> => {
-    const { data } = await apiClient.get('/api/organizations/ttl-default');
-    return data;
-  },
-
-  setTtlDefault: async (hours: number | null): Promise<{ default_ttl_hours: number | null }> => {
-    const { data } = await apiClient.put('/api/organizations/ttl-default', { default_ttl_hours: hours });
-    return data;
-  },
-
   transferOwnership: async (id: string, newOwnerAccountId: string): Promise<void> => {
     await apiClient.post(`/api/organizations/${id}/transfer-ownership`, {
       new_owner_account_id: newOwnerAccountId,

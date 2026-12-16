@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { infrastructureApi } from '@/lib/api/infrastructures';
+import { infrastructureOpsApi } from '@/lib/api/infrastructure-ops';
 import { MAX_TTL_HOURS, remainingLabel } from '@/lib/ttl';
 
 const TICK_MS = 60_000;
@@ -66,13 +66,13 @@ export function TtlPanel({
           </div>
           {canManage && (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => apply(() => infrastructureApi.extendTtl(infraId, 24), 'Extended by 1 day')}>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => apply(() => infrastructureOpsApi.extendTtl(infraId, 24), 'Extended by 1 day')}>
                 Extend by 1 day
               </Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => apply(() => infrastructureApi.extendTtl(infraId, 168), 'Extended by 7 days')}>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => apply(() => infrastructureOpsApi.extendTtl(infraId, 168), 'Extended by 7 days')}>
                 Extend by 7 days
               </Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => apply(() => infrastructureApi.setTtl(infraId, null), 'Automatic deletion is off')}>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => apply(() => infrastructureOpsApi.setTtl(infraId, null), 'Automatic deletion is off')}>
                 Turn off
               </Button>
             </div>
@@ -83,7 +83,7 @@ export function TtlPanel({
           className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
           onSubmit={(e) => {
             e.preventDefault();
-            if (validHours) void apply(() => infrastructureApi.setTtl(infraId, parsed), `Deletes itself in ${parsed} hour${parsed === 1 ? '' : 's'}`);
+            if (validHours) void apply(() => infrastructureOpsApi.setTtl(infraId, parsed), `Deletes itself in ${parsed} hour${parsed === 1 ? '' : 's'}`);
           }}
         >
           <div className="min-w-0 text-sm">

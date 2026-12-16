@@ -681,6 +681,156 @@ const findInfra = (id) => INFRAS.find((i) => i.id === id);
 const findApp = (id) => APPS.find((a) => a.id === id);
 const notFound = (res, req, what) => send(res, req, 404, { error: `${what} not found` });
 
+// ---- Teardown, cost and trial-mode fixtures -------------------------------------------------------
+// Nuke state per infrastructure id (none | running | failed | failed-policy | completed-clean | completed-manual).
+// Defaults: production has no run (dialog shows the plan), warehouse-edge has no run and a 409 plan (no teardown for
+// the provider), robotics-eu RUNNING, ml-research FAILED (customer action), eu-staging FAILED (policy refresh),
+// factory-floor COMPLETED with manual items. `PUT /__fixture/nuke/<id>/<state>` switches one (completed-clean for any).
+const NUKE_STATE = {
+  [IDS.infra.prod]: 'none',
+  [IDS.infra.pending]: 'none',
+  [IDS.infra.eks]: 'running',
+  [IDS.infra.gcp]: 'failed',
+  [IDS.infra.azure]: 'failed-policy',
+  [IDS.infra.byo]: 'completed-manual',
+};
+
+function resource(kind, id, o = {}) {
+  return {
+    kind, type: kind, id, name: o.name ?? '', location: o.location ?? '', billable: o.usd != null && o.usd > 0, usd_per_day: o.usd ?? null,
+    owner: o.owner ?? 'terraform', status: o.status ?? 'present', reason: o.reason ?? '', manual_commands: o.cmds ?? [], link: o.link ?? '',
+  };
+}
+
+const PLAN_RESOURCES = [
+  resource('aws_vpc', 'vpc-0a7f3c91d2e4b5861', { name: 'launchpad-production', location: 'us-east-1' }),
+  resource('aws_nat_gateway', 'nat-0e11c2d3a4b5f6071', { name: 'launchpad-production-nat', location: 'us-east-1', usd: 1.08 }),
+  resource('aws_lb', 'arn:aws:elasticloadbalancing:us-east-1:482910376512:loadbalancer/app/launchpad-production/7c2e91f0a3b4d5e6', { name: 'launchpad-production', location: 'us-east-1', usd: 0.54 }),
+  resource('aws_ecs_cluster', 'launchpad-production', { location: 'us-east-1', usd: 0 }),
+  resource('aws_db_instance', 'launchpad-production-postgres', { name: 'orders-db', location: 'us-east-1', usd: 0.41 }),
+  resource('aws_ecr_repository', '482910376512.dkr.ecr.us-east-1.amazonaws.com/launchpad-production', { owner: 'sweep', location: 'us-east-1', reason: '37 images, not owned by Terraform' }),
+  resource('aws_cloudwatch_log_group', '/ecs/launchpad-production/fleet-api', { owner: 'sweep', location: 'us-east-1' }),
+  resource('aws_iam_role', 'LaunchpadDeploymentRole', { owner: 'access', location: 'global', status: 'manual', reason: 'An AWS role cannot delete itself.', cmds: ['bash delete_aws_role.sh --account-id 482910376512'] }),
+  resource('aws_iam_openid_connect_provider', 'launchpad1.aklamaash.me', { owner: 'access', location: 'global' }),
+  resource('sealed_credential', 'provider-identity', { owner: 'data', name: 'Sealed credentials and provider identity' }),
+  resource('github:webhook', 'acme-robotics/fleet-api', { owner: 'access', status: 'manual', name: 'Webhook on acme-robotics/fleet-api', reason: 'Launchpad never edits your repositories; remove the webhook you added.', link: 'https://github.com/acme-robotics/fleet-api/settings/hooks' }),
+];
+
+function nukePlan(id, retain) {
+  const resources = PLAN_RESOURCES.map((r) => (retain && r.kind === 'aws_db_instance' ? { ...r, status: 'retained', reason: 'Final snapshot kept at your request' } : r));
+  return {
+    infrastructure_id: id, provider: 'aws', options: { retain_snapshots: retain }, resources,
+    usd_per_day: Math.round(resources.reduce((s, r) => s + (r.usd_per_day ?? 0), 0) * 100) / 100,
+    shared_with: id === IDS.infra.prod ? ['staging-aws (us-east-2)'] : [], legacy: false,
+  };
+}
+
+const NUKE_STEPS = {
+  running: [
+    ['apps', 'Delete applications', 'success'], ['custom_domains', 'Remove custom domains', 'success'], ['destroy', 'Destroy resources', 'success'],
+    ['sweep', 'Sweep for strays', 'running'], ['verify', 'Verify nothing is left', 'pending'], ['revoke_access', 'Remove access', 'pending'],
+  ],
+};
+
+const RUNNING_RESOURCES = [
+  resource('aws_ecs_service', 'fleet-api', { location: 'eu-west-1', status: 'deleted' }),
+  resource('aws_eks_cluster', 'launchpad-robotics-eu', { location: 'eu-west-1', usd: 2.4, status: 'deleted' }),
+  resource('aws_nat_gateway', 'nat-0aa1c2d3a4b5f6071', { location: 'eu-west-1', usd: 1.08, status: 'present' }),
+  resource('aws_security_group', 'sg-0d73e4f5a6b7c8293', { location: 'eu-west-1', status: 'failed', reason: 'DependencyViolation: has a dependent object' }),
+  resource('aws_ecr_repository', 'launchpad-robotics-eu', { owner: 'sweep', location: 'eu-west-1', status: 'present' }),
+  resource('aws_iam_role', 'LaunchpadDeploymentRole', { owner: 'access', location: 'global', status: 'manual', reason: 'An AWS role cannot delete itself.' }),
+];
+
+const GCP_LEFTOVERS = [
+  resource('google_compute_network', 'lp-ml-research-vpc', { name: 'lp-ml-research-vpc', location: 'us-central1', usd: 0, status: 'failed', reason: 'The network resource is already being used by firewall rules',
+    cmds: ['gcloud compute networks delete lp-ml-research-vpc --project acme-robotics-ml --quiet'] }),
+  resource('google_iam_workload_identity_pool', 'launchpad-pool', { owner: 'access', location: 'global', status: 'manual', usd: 0.12, reason: 'Needs your identity to delete.',
+    cmds: ['bash delete_gcp_launchpad.sh --project acme-robotics-ml'], link: 'https://console.cloud.google.com/iam-admin/workload/pools?project=acme-robotics-ml' }),
+];
+
+const AZURE_LEFTOVERS = [
+  resource('azurerm_container_app_environment', 'lp-eu-staging-env', { location: 'westeurope', usd: 0.9, status: 'failed', reason: 'AuthorizationFailed: the client does not have authorization to perform action Microsoft.App/managedEnvironments/delete' }),
+];
+
+const CERT_BASE = (id, name, provider, account, region) => ({
+  infrastructure_id: id, infrastructure_name: name, provider, account, region, issued_at: iso(BOOT - 12 * MIN), checker: 'launchpad',
+  checked_scopes: [`${provider} account ${account}`, `region ${region}`, 'tag launchpad:infra'], deleted: 14, retained: [], manual: [],
+  usd_per_day_remaining: 0, nothing_billable_left: true, access_removed: true, simulated: false,
+});
+
+function nukeStatus(id) {
+  const state = NUKE_STATE[id] ?? 'none';
+  if (state === 'none') return null;
+  const inf = findInfra(id);
+  const base = { infrastructure_id: id, provider: inf.cloud_provider, options: { retain_snapshots: false }, started_at: iso(BOOT - 20 * MIN), finished_at: null, report: {}, resources: [], leftovers: [] };
+  if (state === 'running') {
+    return { ...base, status: 'RUNNING', phase: 'SWEEPING', resources: RUNNING_RESOURCES,
+      steps: NUKE_STEPS.running.map(([key, label, status]) => ({ key, label, status, detail: null })) };
+  }
+  if (state === 'failed') {
+    return { ...base, status: 'FAILED', phase: 'VERIFYING', finished_at: iso(BOOT - 2 * MIN), leftovers: GCP_LEFTOVERS, resources: GCP_LEFTOVERS,
+      steps: [
+        { key: 'destroy', label: 'Destroy resources', status: 'failed', detail: 'terraform destroy exited 1: Error deleting Network: resourceInUseByAnotherResource' },
+        { key: 'revoke_access', label: 'Remove access', status: 'customer_action_required', detail: 'Launchpad can no longer reach project acme-robotics-ml (403 on iam.googleapis.com). Run the removal script in your own project to finish, then retry.' },
+      ] };
+  }
+  if (state === 'failed-policy') {
+    return { ...base, status: 'FAILED', phase: 'DESTROYING', finished_at: iso(BOOT - 2 * MIN), leftovers: AZURE_LEFTOVERS, resources: AZURE_LEFTOVERS,
+      steps: [{ key: 'destroy', label: 'Destroy resources', status: 'policy_refresh_required', detail: null }] };
+  }
+  const steps = ['apps', 'destroy', 'sweep', 'verify', 'revoke_access'].map((key) => ({ key, label: key, status: 'success', detail: null }));
+  if (state === 'completed-clean') {
+    const c = { ...CERT_BASE(id, inf.name, inf.cloud_provider, inf.code, inf.region), simulated: true };
+    return { ...base, status: 'COMPLETED', phase: 'DELETED', finished_at: iso(BOOT - 12 * MIN), steps, report: { certificate: c } };
+  }
+  const c = {
+    ...CERT_BASE(id, inf.name, inf.cloud_provider, inf.code, 'cluster factory-k3s'), deleted: 9, access_removed: false, nothing_billable_left: false, usd_per_day_remaining: 0.07,
+    retained: [resource('volume', 'pvc-3f1a9c7e-2b44-4d1e-8a60-5c9d7e21b0a4', { name: 'fleet-api-data (Retain volume)', usd: 0.07, status: 'retained', reason: 'Retain reclaim policy; Launchpad cannot delete volumes outside its namespace',
+      cmds: ['kubectl delete pv pvc-3f1a9c7e-2b44-4d1e-8a60-5c9d7e21b0a4'] })],
+    manual: [
+      resource('k8s_namespace', 'launchpad', { name: 'launchpad', owner: 'access', status: 'manual', reason: 'A namespace-scoped token cannot delete its own namespace.',
+        cmds: ['bash delete_k8s_service_account.sh --namespace launchpad --service-account launchpad-deployer'], link: 'https://k8s.factory.acme-robotics.example/dashboard' }),
+      resource('github:webhook', 'acme-robotics/firmware-registry', { owner: 'access', status: 'manual', name: 'Webhook on acme-robotics/firmware-registry', reason: 'Launchpad never edits your repositories; remove the webhook you added.', link: 'https://github.com/acme-robotics/firmware-registry/settings/hooks' }),
+    ],
+  };
+  return { ...base, status: 'COMPLETED', phase: 'DELETED', finished_at: iso(BOOT - 12 * MIN), steps, report: { certificate: c } };
+}
+
+const baselineCost = (items) => {
+  const usd = Math.round(items.reduce((s, i) => s + i.usd_per_day, 0) * 100) / 100;
+  return { items, usd_per_day: usd, usd_per_month: Math.round(usd * 30 * 100) / 100, as_of: '2026-12-01', basis: 'list prices, on-demand, one region; your bill is the truth' };
+};
+
+const COST_ITEMS = {
+  [IDS.infra.prod]: [
+    { label: 'NAT gateway', usd_per_day: 1.08 }, { label: 'Application load balancer', usd_per_day: 0.54 },
+    { label: 'postgres database (db.t3.small)', usd_per_day: 0.82 }, { label: 'App fleet-api', usd_per_day: 1.97 }, { label: 'App telemetry-ingest', usd_per_day: 1.97 },
+  ],
+  [IDS.infra.gcp]: [{ label: 'Cloud Run baseline', usd_per_day: 0.12 }, { label: 'App sim-runner', usd_per_day: 0.46 }],
+  [IDS.infra.byo]: [{ label: 'Your cluster (not billed by Launchpad)', usd_per_day: 0 }],
+};
+
+const COMPUTE_BASELINE = {
+  ecs_fargate: [{ label: 'NAT gateway', usd_per_day: 1.08 }, { label: 'Application load balancer', usd_per_day: 0.54 }],
+  eks: [{ label: 'EKS control plane', usd_per_day: 2.4 }, { label: 'NAT gateway', usd_per_day: 1.08 }, { label: 'Application load balancer', usd_per_day: 0.54 }],
+  cloud_run: [{ label: 'Cloud Run baseline', usd_per_day: 0.12 }],
+  gke_autopilot: [{ label: 'GKE Autopilot cluster fee', usd_per_day: 2.4 }],
+  container_apps: [{ label: 'Container Apps environment', usd_per_day: 0.9 }],
+  aks: [{ label: 'AKS control plane (Free tier) and nodes', usd_per_day: 2.2 }],
+  byo_k8s: [{ label: 'Your cluster (not billed by Launchpad)', usd_per_day: 0 }],
+};
+for (const p of CAPABILITIES.providers) for (const c of p.compute) c.baseline_cost = baselineCost(COMPUTE_BASELINE[c.id] ?? []);
+
+const estimateFor = (id) => baselineCost(COST_ITEMS[id] ?? [{ label: 'Compute baseline', usd_per_day: 0.54 }]);
+
+const RUNNING_ROWS = INFRAS.map((i) => ({
+  infrastructure_id: i.id, name: i.name, provider: i.cloud_provider, compute_type: i.compute_type,
+  simulated: i.id === IDS.infra.byo || i.id === IDS.infra.pending, usd_per_day: estimateFor(i.id).usd_per_day,
+}));
+
+let ORG_TTL_DEFAULT = 72;
+findInfra(IDS.infra.gcp).expires_at = iso(BOOT + 76 * HOUR);
+
 const routes = [];
 const route = (method, pattern, handler) => {
   const keys = [];
@@ -726,6 +876,11 @@ route('POST', '/api/invitations/accept', ({ res, req }) => send(res, req, 200, {
 
 route('GET', '/api/aws/regions', ({ res, req }) => send(res, req, 200, AWS_REGIONS));
 route('GET', '/api/infrastructures/capabilities', ({ res, req }) => send(res, req, 200, CAPABILITIES));
+route('GET', '/api/infrastructures/running-costs', ({ res, req }) => {
+  const real = RUNNING_ROWS.filter((r) => !r.simulated);
+  const total = Math.round(real.reduce((x, r) => x + r.usd_per_day, 0) * 100) / 100;
+  send(res, req, 200, { infrastructures: RUNNING_ROWS, usd_per_day: total, usd_per_month: Math.round(total * 30 * 100) / 100, as_of: iso(Date.now()) });
+});
 route('POST', '/api/infrastructures/script-api-key', ({ res, req }) => send(res, req, 201, { api_key: `lpk_${hex('script-key', 40)}` }));
 route('GET', '/api/infrastructures', ({ res, req }) => send(res, req, 200, visibleInfras(req)));
 route('POST', '/api/infrastructures', ({ res, req, body }) => {
@@ -769,16 +924,57 @@ route('GET', '/api/infrastructures/:id/validation', ({ res, req, p }) => {
 });
 route('GET', '/api/infrastructures/:id/logs', ({ res, req, p }) => (PROVISIONING_LOGS[p.id] ? send(res, req, 200, provisioningLogs(p.id)) : notFound(res, req, 'Infrastructure')));
 route('GET', '/api/infrastructures/:id/costs', ({ res, req, p, q }) => (findInfra(p.id) ? send(res, req, 200, costs(p.id, q.get('months'))) : notFound(res, req, 'Infrastructure')));
-route('GET', '/api/infrastructures/:id/nuke', ({ res, req }) => send(res, req, 404, { error: 'No teardown has been started for this infrastructure.' }));
-route('POST', '/api/infrastructures/:id/nuke', ({ res, req, p }) =>
-  send(res, req, 202, {
-    infrastructure_id: p.id, status: 'RUNNING', leftovers: [], started_at: iso(Date.now()), finished_at: null,
-    steps: [
-      { key: 'apps', label: 'Stop applications', status: 'running', detail: null },
-      { key: 'terraform', label: 'Destroy Terraform resources', status: 'pending', detail: null },
-      { key: 'iam', label: 'Remove Launchpad role', status: 'pending', detail: null },
-    ],
-  }));
+route('GET', '/api/infrastructures/:id/nuke/plan', ({ res, req, p, q }) => {
+  if (!findInfra(p.id)) return notFound(res, req, 'Infrastructure');
+  if (p.id === IDS.infra.pending) return send(res, req, 409, { error: 'Google Cloud, Azure and Kubernetes teardown is not available for this infrastructure yet; only simulated infrastructures can be deleted.' });
+  send(res, req, 200, nukePlan(p.id, q.get('retain_snapshots') === 'true'));
+});
+route('GET', '/api/infrastructures/:id/nuke', ({ res, req, p }) => {
+  const s = findInfra(p.id) && nukeStatus(p.id);
+  s ? send(res, req, 200, s) : send(res, req, 404, { error: 'No teardown has been started for this infrastructure.' });
+});
+route('POST', '/api/infrastructures/:id/nuke', ({ res, req, p, body }) => {
+  if (!findInfra(p.id)) return notFound(res, req, 'Infrastructure');
+  if (body.confirm_name !== findInfra(p.id).name) return send(res, req, 400, { error: 'Invalid request' });
+  if ((NUKE_STATE[p.id] ?? 'none') === 'none') NUKE_STATE[p.id] = 'running';
+  send(res, req, 202, nukeStatus(p.id));
+});
+route('POST', '/api/infrastructures/:id/nuke/report-token', ({ res, req, p, body }) => {
+  const inf = findInfra(p.id);
+  if (!inf) return notFound(res, req, 'Infrastructure');
+  const token = `lpr_${hex(`report:${p.id}`, 40)}`;
+  const reportUrl = `${body.origin || 'http://localhost:3000'}/api/infrastructures/nuke/customer-report`;
+  send(res, req, 200, {
+    command: `LAUNCHPAD_INFRA_ID=${p.id} LAUNCHPAD_REPORT_TOKEN=${token} LAUNCHPAD_REPORT_URL=${reportUrl} bash delete_k8s_service_account.sh --namespace launchpad --service-account launchpad-deployer`,
+    report_url: reportUrl, expires_at: iso(Date.now() + 30 * DAY),
+  });
+});
+route('PUT', '/__fixture/nuke/:id/:state', ({ res, req, p }) => { NUKE_STATE[p.id] = p.state; send(res, req, 200, { id: p.id, state: p.state }); });
+route('GET', '/api/infrastructures/:id/cost-hints', ({ res, req, p }) => {
+  const inf = findInfra(p.id);
+  if (!inf) return notFound(res, req, 'Infrastructure');
+  const idle = p.id === IDS.infra.prod;
+  send(res, req, 200, {
+    infrastructure_id: p.id, estimate: estimateFor(p.id),
+    idle: { idle, idle_days: idle ? 19 : 1, threshold_days: 7, last_activity_at: iso(BOOT - (idle ? 19 : 1) * DAY), basis: 'deploys' },
+  });
+});
+route('POST', '/api/infrastructures/:id/ttl', ({ res, req, p, body }) => {
+  const inf = findInfra(p.id);
+  if (!inf) return notFound(res, req, 'Infrastructure');
+  if (body.extend_hours != null) {
+    if (!inf.expires_at) return send(res, req, 400, { error: 'this infrastructure has no timer to extend; set one with hours' });
+    inf.expires_at = iso(Math.min(Date.parse(inf.expires_at) + body.extend_hours * HOUR, Date.now() + 720 * HOUR));
+  } else {
+    inf.expires_at = body.hours == null ? null : iso(Date.now() + body.hours * HOUR);
+  }
+  send(res, req, 200, { expires_at: inf.expires_at });
+});
+route('GET', '/api/organizations/ttl-default', ({ res, req }) => send(res, req, 200, { organization_id: ORG_TEAM_ID, default_ttl_hours: ORG_TTL_DEFAULT }));
+route('PUT', '/api/organizations/ttl-default', ({ res, req, body }) => {
+  ORG_TTL_DEFAULT = body.default_ttl_hours ?? null;
+  send(res, req, 200, { organization_id: ORG_TEAM_ID, default_ttl_hours: ORG_TTL_DEFAULT });
+});
 route('POST', '/api/infrastructures/:id/cfn-verify', ({ res, req, p }) =>
   send(res, req, 202, { status: 'accepted', infrastructure_id: p.id, is_cloud_authenticated: true, policy_version: POLICY_VERSION, cfn_stack_name: findInfra(p.id)?.cfn_stack_name ?? null }));
 route('POST', '/api/infrastructures/:id/cfn-refresh', ({ res, req, p }) => {
