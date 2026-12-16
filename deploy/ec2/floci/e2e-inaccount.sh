@@ -67,6 +67,8 @@ summary() {
     for s in PASS GAP SKIP FAIL; do printf '%s %s\n' "$s" "$(grep -c "	$s	" "$results" || true)"; done
 }
 trap 'teardown; summary' EXIT
+# Anything that stops the run outside a recorded step is a failure too.
+trap 'record aborted FAIL "line $LINENO: $BASH_COMMAND"' ERR
 
 free_gb="$(df -BG --output=avail / | tail -1 | tr -dc 0-9)"
 [ "$free_gb" -ge "${E2E_MIN_FREE_GB:-3}" ] && record preflight PASS "${free_gb}G free" || { record preflight FAIL "only ${free_gb}G free"; exit 1; }
@@ -74,11 +76,15 @@ free_gb="$(df -BG --output=avail / | tail -1 | tr -dc 0-9)"
 echo "== stack"
 docker compose -p lpfloci -f floci/docker-compose.floci.yml up -d --wait >/dev/null
 docker build -q -t "$build_image" floci/codebuild-image >/dev/null
-python3 gen-env.py --dummy >/dev/null
+python3 gen-env.py --dummy --force >/dev/null
 sed -i -e "s|^TAG=.*|TAG=$TAG|" -e "s|^DOCKER_USERNAME=.*|DOCKER_USERNAME=${DOCKER_USERNAME:-mohamedaklamaash}|" .env
 grep -q '^COMPOSE_PROJECT_NAME=' .env || echo "COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME" >> .env
 floci/bootstrap-platform.sh ./env >/dev/null
 sed -i '/^CODEBUILD_BUILD_IMAGE=/d' env/infrastructure.env && echo "CODEBUILD_BUILD_IMAGE=$build_image" >> env/infrastructure.env
+# This lane onboards with external-id trust (bootstrap-platform.sh); keyless trust needs an OIDC
+# issuer AWS can fetch over https, which Floci cannot reach here.
+sed -i -e '/^LAUNCHPAD_OIDC_ISSUER=/d' -e '/^LAUNCHPAD_OIDC_SIGNING_KEYS=/d' env/infrastructure.env
+record keyless-trust GAP "not exercised: Floci cannot fetch Launchpad's OIDC issuer; external_id trust used"
 # publish.yml rebuilds only the services a push changed, so a service may have no image at
 # $TAG: run its newest image (:latest) under that tag instead, and say so.
 user="${DOCKER_USERNAME:-mohamedaklamaash}"
@@ -123,6 +129,12 @@ if docker run --rm --network "container:$fwd" \
 else
     record onboarding FAIL "see $out/onboarding.log"; exit 1
 fi
+
+# Emulator gap: Floci authorizes cloudfront:CreateDistribution only against Resource "*", while AWS
+# scopes it to distribution/* (the grant in policy.json). Test-only shim on the customer role.
+aws_customer iam put-role-policy --role-name LaunchpadDeploymentRole --policy-name launchpad-floci-shim \
+    --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"cloudfront:CreateDistribution","Resource":"*"}]}' \
+    && record cloudfront-create-shim GAP "Floci evaluates CreateDistribution against *, not distribution/*; shim policy added"
 
 echo "== provisioning"
 if prov="$(driver wait-provisioned "$infra_id")"; then
@@ -182,7 +194,18 @@ fi
 
 echo "== delete + destroy"
 del="$(driver delete-app "$app_id")" && record delete-app PASS || record delete-app FAIL "$del"
-gone="$(driver destroy "$infra_id")" && record destroy PASS "$(json status <<<"$gone")" || record destroy FAIL "$gone"
+if gone="$(driver destroy "$infra_id")"; then
+    record destroy PASS "$(json status <<<"$gone")"
+elif $C logs --no-log-prefix infrastructure-worker 2>&1 | grep -q "deleting CodeBuild Project.*Project not found"; then
+    # Emulator gap: Floci's DeleteProject accepts only the project name; the Terraform provider
+    # deletes by ARN. Delete it by name, then destroy again (the refresh drops it from state).
+    record destroy GAP "Floci DeleteProject rejects the project ARN the provider sends; deleted by name and retried"
+    aws_customer codebuild delete-project --name "$project" >/dev/null 2>&1 || true
+    gone="$(driver destroy "$infra_id")" && record destroy-retry PASS "$(json status <<<"$gone")" \
+        || record destroy-retry FAIL "$gone"
+else
+    record destroy FAIL "$gone"
+fi
 left="$(aws_customer codebuild batch-get-projects --names "$project" --query 'length(projects)' --output text 2>/dev/null || echo '?')"
 [ "$left" = 0 ] && record builder-removed PASS || record builder-removed FAIL "codebuild projects left: $left"
 
