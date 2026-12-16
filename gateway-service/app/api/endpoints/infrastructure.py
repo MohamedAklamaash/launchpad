@@ -99,6 +99,11 @@ async def infrastructure_nuke_customer_report(request: Request):
     )
 
 
+@router.post("/{infra_id}/ttl", summary="Set, extend or clear the trial timer (auto-delete)")
+async def infrastructure_ttl(infra_id: UUID, request: Request):
+    return await proxy_request(f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/ttl/", request)
+
+
 @router.get("/{infra_id}/nuke/plan", summary="Dry run: everything deleting this infrastructure would remove")
 async def infrastructure_nuke_plan(infra_id: UUID, request: Request):
     return await proxy_request(

@@ -48,6 +48,7 @@ class InfrastructureSerializer:
             required_policy_version=adapter.required_policy_version(instance.compute_type) if adapter else None,
             policy_refresh_required=instance.policy_refresh_required(),
             exited_at=instance.exited_at,
+            expires_at=instance.expires_at,
             platform_account_id=platform_account_id,
             platform_user=platform_user,
             onboarding_method=instance.onboarding_method,

@@ -45,12 +45,14 @@ from api.views.script_api_key import (
     infrastructure_policy_refresh_callback,
     script_api_key_issue,
 )
+from api.views.ttl import infrastructure_ttl, organization_ttl_default
 from django.urls import path
 
 urlpatterns = [
     path('infrastructures/', infrastructure_list_create, name='infrastructure-list-create'),
     path('infrastructures/script-api-key/', script_api_key_issue, name='script-api-key-issue'),
     path('infrastructures/policy-refresh/callback/', infrastructure_policy_refresh_callback, name='infrastructure-policy-refresh-callback'),
+    path('organizations/ttl-default/', organization_ttl_default, name='organization-ttl-default'),
     path('infrastructures/nuke/customer-report/', infrastructure_nuke_customer_report,
          name='infrastructure-nuke-customer-report'),
     path('infrastructures/<str:infra_id>/databases/', database_list_create, name='database-list-create'),
@@ -73,6 +75,7 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/exit-export/', exit_export, name='exit-export'),
     path('infrastructures/<str:infra_id>/exit/', infrastructure_complete_exit, name='infrastructure-complete-exit'),
     path('infrastructures/<str:infra_id>/nuke/', infrastructure_nuke, name='infrastructure-nuke'),
+    path('infrastructures/<str:infra_id>/ttl/', infrastructure_ttl, name='infrastructure-ttl'),
     path('infrastructures/<str:infra_id>/nuke/plan/', infrastructure_nuke_plan, name='infrastructure-nuke-plan'),
     path('infrastructures/<str:infra_id>/nuke/report-token/', infrastructure_nuke_report_token,
          name='infrastructure-nuke-report-token'),

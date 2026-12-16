@@ -123,6 +123,10 @@ COST_QUERY_MAX_MONTHS = int(os.environ.get('COST_QUERY_MAX_MONTHS', '3'))
 
 COST_ESTIMATE_VCPU_HOUR_USD = float(os.environ.get('COST_ESTIMATE_VCPU_HOUR_USD', '0.040478'))
 COST_ESTIMATE_GB_HOUR_USD = float(os.environ.get('COST_ESTIMATE_GB_HOUR_USD', '0.004446'))
+# Trial mode (api/services/ttl.py): warning emails this many hours before an infrastructure's
+# expires_at, and how often the worker checks.
+TTL_WARNING_HOURS = tuple(int(h) for h in os.environ.get('TTL_WARNING_HOURS', '24,1').split(',') if h.strip())
+TTL_CHECK_INTERVAL_SECONDS = int(os.environ.get('TTL_CHECK_INTERVAL_SECONDS', '300'))
 COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD = float(os.environ.get('COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD', '0.10'))
 
 # Legacy: the platform-owned Route53 zone (infra/platform-dns, the dns-writer process) that

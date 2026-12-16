@@ -8,6 +8,7 @@ from .infrastructure import Infrastructure
 from .infrastructure_certificate import InfrastructureCertificate
 from .membership import Membership
 from .nuke_run import NukeRun
+from .org_teardown_policy import OrgTeardownPolicy
 from .organization import Organization
 from .platform_dns_record import PlatformDnsRecord
 from .policy_refresh_event import PolicyRefreshEvent
@@ -17,6 +18,6 @@ from .user import User
 
 __all__ = [
     "Application", "CostReport", "CustomDomain", "Database", "Environment", "ExitExportAccess",
-    "Infrastructure", "InfrastructureCertificate", "Membership", "NukeRun", "Organization",
+    "Infrastructure", "InfrastructureCertificate", "Membership", "NukeRun", "OrgTeardownPolicy", "Organization",
     "PlatformDnsRecord", "PolicyRefreshEvent", "ReservedDnsLabel", "ScriptApiKey", "User",
 ]

@@ -10,6 +10,7 @@ from api.models.environment import Environment
 from api.repositories.infrastructure import InfrastructureRepository
 from api.serializers.infrastructure import InfrastructureSerializer
 from api.services import onboarding as onboarding_service
+from api.services import ttl
 from api.services.infra_queue import InfraQueue
 from api.services.infrastructure_permissions import InfrastructurePermissions
 from api.services.org_authz import (
@@ -173,6 +174,7 @@ class InfrastructureService:
 
         dev_mode = is_dev_mode(app_config.mode)
         infra_data.pop("is_mock", None)
+        ttl_hours = ttl.parse_hours(infra_data.pop("ttl_hours", None))
         infra_data["organization_id"], infra_data["created_by_non_owner_under_orgs"] = (
             self._creation_scope(user_id, actor)
         )
@@ -193,6 +195,7 @@ class InfrastructureService:
                 status='PENDING'
             )
 
+            ttl.apply_on_create(infra, ttl_hours)
             onboarding_token = infra.issue_onboarding_token()
             infra.mint_dns_label()
             extras = adapter.onboarding_extras(infra)

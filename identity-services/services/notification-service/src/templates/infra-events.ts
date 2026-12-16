@@ -6,7 +6,8 @@ export type InfraEvent =
     | 'database_create_success'
     | 'database_create_failure'
     | 'database_delete_success'
-    | 'database_delete_failure';
+    | 'database_delete_failure'
+    | 'ttl_warning';
 
 export const ALL_INFRA_EVENTS: InfraEvent[] = [
     'provision_success',
@@ -17,6 +18,7 @@ export const ALL_INFRA_EVENTS: InfraEvent[] = [
     'database_create_failure',
     'database_delete_success',
     'database_delete_failure',
+    'ttl_warning',
 ];
 
 export const EVENT_LABELS: Record<
@@ -79,6 +81,13 @@ export const EVENT_LABELS: Record<
         label: 'Failed',
         intro: "database couldn't be fully deleted. Here's what to do next — you can retry from the dashboard.",
     },
+    ttl_warning: {
+        eyebrow: 'Environment · Trial',
+        title: 'Your environment will be deleted soon',
+        color: '#fbbf24',
+        label: 'Expiring',
+        intro: 'reaches the end of the time you set and will be deleted automatically, with everything Launchpad created in your account. Extend it from the dashboard to keep it.',
+    },
 };
 
 const CLEAN_SUBJECTS: Record<InfraEvent, (name: string) => string> = {
@@ -90,6 +99,7 @@ const CLEAN_SUBJECTS: Record<InfraEvent, (name: string) => string> = {
     database_create_failure: (n) => `Action needed: database "${n}" couldn't be provisioned`,
     database_delete_success: (n) => `Database "${n}" has been deleted`,
     database_delete_failure: (n) => `Action needed: database "${n}" couldn't be deleted`,
+    ttl_warning: (n) => `"${n}" will be deleted automatically soon`,
 };
 
 export const DATABASE_EVENTS = new Set<InfraEvent>([

@@ -1,0 +1,112 @@
+"""Trial mode: an infrastructure that deletes itself (every trace, through the normal deletion run)
+after N hours unless someone extends it. Off by default; set per infrastructure at create or later,
+or per organization as the default for new ones. Warning emails go out before it fires."""
+import logging
+from datetime import timedelta
+
+from api.models.infrastructure import Infrastructure
+from api.models.org_teardown_policy import OrgTeardownPolicy
+from api.services.notification import NotificationService
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+audit_logger = logging.getLogger("audit.ttl")
+
+MAX_TTL_HOURS = 24 * 30
+
+
+def warning_hours() -> tuple:
+    return tuple(sorted(getattr(settings, "TTL_WARNING_HOURS", (24, 1)), reverse=True))
+
+
+def parse_hours(value) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        hours = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("ttl_hours must be a whole number of hours") from None
+    if not 1 <= hours <= MAX_TTL_HOURS:
+        raise ValueError(f"ttl_hours must be between 1 and {MAX_TTL_HOURS}")
+    return hours
+
+
+def org_default_hours(organization_id) -> int | None:
+    if not organization_id:
+        return None
+    policy = OrgTeardownPolicy.objects.filter(organization_id=organization_id).first()
+    return policy.default_ttl_hours if policy else None
+
+
+def set_org_default(organization_id, hours: int | None, by) -> dict:
+    OrgTeardownPolicy.objects.update_or_create(
+        organization_id=organization_id, defaults={"default_ttl_hours": hours, "updated_by": by},
+    )
+    audit_logger.info("org ttl default set", extra={"organization_id": str(organization_id), "hours": hours, "by": str(by)})
+    return {"organization_id": str(organization_id), "default_ttl_hours": hours}
+
+
+def set_ttl(infra: Infrastructure, hours: int | None) -> dict:
+    """Enable, extend (from now) or clear the trial timer. Warnings start over."""
+    infra.expires_at = timezone.now() + timedelta(hours=hours) if hours else None
+    infra.ttl_warnings_sent = []
+    infra.save(update_fields=["expires_at", "ttl_warnings_sent"])
+    audit_logger.info("ttl set", extra={"infrastructure_id": str(infra.id), "hours": hours})
+    return ttl_state(infra)
+
+
+def apply_on_create(infra: Infrastructure, requested_hours: int | None) -> None:
+    hours = requested_hours if requested_hours is not None else org_default_hours(infra.organization_id)
+    if hours:
+        set_ttl(infra, hours)
+
+
+def ttl_state(infra: Infrastructure) -> dict:
+    return {
+        "expires_at": infra.expires_at.isoformat() if infra.expires_at else None,
+        "warnings_sent": list(infra.ttl_warnings_sent or []),
+    }
+
+
+def _due_warning(infra, now) -> int | None:
+    left = infra.expires_at - now
+    sent = set(infra.ttl_warnings_sent or [])
+    due = [h for h in warning_hours() if left <= timedelta(hours=h) and h not in sent]
+    return min(due) if due else None
+
+
+def sweep(now=None) -> dict:
+    """Run by the infrastructure worker on an interval (one worker at a time, Redis lock)."""
+    from api.services.nuke_service import NukeService
+
+    now = now or timezone.now()
+    warned, started = [], []
+    candidates = Infrastructure.objects.filter(expires_at__isnull=False, exited_at__isnull=True)
+    for infra in candidates:
+        if infra.expires_at <= now:
+            try:
+                NukeService().begin(infra, infra.user_id, reason="ttl_expired")
+                started.append(str(infra.id))
+                audit_logger.warning("ttl expired: deletion started", extra={"infrastructure_id": str(infra.id)})
+            except ValueError as e:
+                # Already deleting, an operation in flight, or no real teardown for this provider:
+                # tried again next tick; the run (or its refusal) is visible on the dashboard.
+                logger.info("ttl expired for %s but deletion not started: %s", infra.id, e)
+            continue
+        hours = _due_warning(infra, now)
+        if hours is None:
+            continue
+        with transaction.atomic():
+            locked = Infrastructure.objects.select_for_update().get(id=infra.id)
+            if hours in (locked.ttl_warnings_sent or []):
+                continue
+            locked.ttl_warnings_sent = [*(locked.ttl_warnings_sent or []), hours]
+            locked.save(update_fields=["ttl_warnings_sent"])
+        try:
+            NotificationService.send_ttl_warning(str(infra.user_id), str(infra.id), infra.name)
+        except Exception:
+            logger.exception("ttl warning email failed for %s", infra.id)
+        warned.append(str(infra.id))
+    return {"warned": warned, "started": started}

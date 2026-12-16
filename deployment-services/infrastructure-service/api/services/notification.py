@@ -103,6 +103,10 @@ class NotificationService:
         _notify("destroy_success", user_id, infra_id, infra_name, manual_step_url=manual_step_url)
 
     @staticmethod
+    def send_ttl_warning(user_id: str, infra_id: str, infra_name: str):
+        _notify("ttl_warning", user_id, infra_id, infra_name)
+
+    @staticmethod
     def send_destroy_failure(user_id: str, infra_id: str, infra_name: str, error: str):
         _notify("destroy_failure", user_id, infra_id, infra_name, error)
 
