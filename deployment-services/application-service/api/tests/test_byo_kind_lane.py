@@ -272,6 +272,7 @@ def test_in_cluster_build_pushes_to_the_registry_and_the_image_deploys(byo_app, 
 
     monkeypatch.setattr("api.builds.k8s_buildkit.fetch_source_tarball", sample_source)
     settings.ALLOWED_HOSTS = ["*"]
+    settings.STATIC_URL = settings.STATIC_URL or "/static/"
     server = LiveServer("0.0.0.0:0")
     try:
         port = server.url.rsplit(":", 1)[-1]
