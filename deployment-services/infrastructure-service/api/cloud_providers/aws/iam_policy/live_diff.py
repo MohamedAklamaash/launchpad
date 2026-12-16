@@ -133,9 +133,15 @@ class TrustPolicyDiff:
     extra_statements: list[dict] = field(default_factory=list)
     identical: bool = False
     sibling_external_ids: int = 0
+    # web_identity: the binding is the token subject (infra:<id>) instead of the ExternalId; the
+    # external_id_* fields then describe the subject condition, and problems says what is wrong.
+    trust_mode: str = "external_id"
+    problems: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
+            "trust_mode": self.trust_mode,
+            "problems": self.problems,
             "available": self.available,
             "reason": self.reason,
             "principal_matches": self.principal_matches,
@@ -292,6 +298,75 @@ def _summarize_trust_statement(statement: dict) -> dict:
     return {k: v for k, v in statement.items() if k in ("Effect", "Action", "NotAction", "Principal", "NotPrincipal", "Condition")}
 
 
+def _launchpad_keyless_host():
+    from api.services import oidc_issuer
+
+    try:
+        return oidc_issuer.issuer_host() if oidc_issuer.configured() else None
+    except oidc_issuer.OidcIssuerError:
+        return None
+
+
+def _is_launchpad_keyless_statement(statement: dict, host) -> bool:
+    """A statement trusting Launchpad's own issuer, pinned to exact infra subjects: Launchpad's
+    keyless binding for this or a sibling infrastructure, so never drift."""
+    if not host or "NotAction" in statement or "NotPrincipal" in statement:
+        return False
+    principal = statement.get("Principal")
+    if not isinstance(principal, dict) or set(principal) != {"Federated"}:
+        return False
+    if _as_list(statement.get("Action")) != ["sts:AssumeRoleWithWebIdentity"]:
+        return False
+    if not all(str(p).endswith(f":oidc-provider/{host}") for p in _as_list(principal.get("Federated"))):
+        return False
+    equals = (statement.get("Condition") or {}).get("StringEquals") or {}
+    subjects = _as_list(equals.get(f"{host}:sub"))
+    return set(statement.get("Condition") or {}) == {"StringEquals"} and bool(subjects) \
+        and all(str(sub).startswith("infra:") and not any(c in str(sub) for c in "*?$") for sub in subjects)
+
+
+def _role_trust_statements(iam):
+    try:
+        role = iam.get_role(RoleName=ROLE_NAME)["Role"]
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") == "NoSuchEntity":
+            return None, TrustPolicyDiff(available=False, reason="role_missing")
+        return None, TrustPolicyDiff(available=False, reason=_client_error_reason(e, "GetRole"))
+    return _statements_of(_decode_policy_document(role["AssumeRolePolicyDocument"])), None
+
+
+def _diff_web_identity_trust(iam, infra) -> TrustPolicyDiff:
+    from api.cloud_providers.aws import trust
+
+    host = _launchpad_keyless_host()
+    if host is None:
+        return TrustPolicyDiff(available=False, reason="issuer_not_configured", trust_mode=trust.WEB_IDENTITY)
+    statements, unavailable = _role_trust_statements(iam)
+    if unavailable is not None:
+        unavailable.trust_mode = trust.WEB_IDENTITY
+        return unavailable
+    subject = trust.web_identity_subject(infra)
+    covering = [s for s in statements if _statement_covers_assume_role(s)]
+    ours = [s for s in covering if _is_launchpad_keyless_statement(s, host)]
+    primary = next((s for s in ours if subject in _as_list(s["Condition"]["StringEquals"].get(f"{host}:sub"))), None)
+    siblings_by_external_id = [s for s in covering if s is not primary and _external_ids_from_statement(s)]
+    extra = [_summarize_trust_statement(s) for s in covering
+             if s is not primary and s not in ours and s not in siblings_by_external_id]
+    problems = trust.web_identity_trust_problems({"Statement": covering}, infra, host)
+    subjects = _as_list(primary["Condition"]["StringEquals"].get(f"{host}:sub")) if primary else []
+    return TrustPolicyDiff(
+        available=True,
+        trust_mode=trust.WEB_IDENTITY,
+        principal_matches=primary is not None,
+        external_id_present=bool(subjects),
+        external_id_matches=subject in subjects,
+        extra_statements=extra,
+        sibling_external_ids=len([x for x in subjects if x != subject]),
+        problems=problems,
+        identical=primary is not None and not problems and not extra,
+    )
+
+
 def _diff_trust_policy(iam, infra, platform_principal_arn: str) -> TrustPolicyDiff:
     try:
         role = iam.get_role(RoleName=ROLE_NAME)["Role"]
@@ -310,7 +385,9 @@ def _diff_trust_policy(iam, infra, platform_principal_arn: str) -> TrustPolicyDi
     if narrow:
         primary = next((s for s in narrow if str(infra.id) in _external_ids_from_statement(s)), narrow[0])
 
-    extra_statements = [_summarize_trust_statement(s) for s in covering if s is not primary]
+    keyless_host = _launchpad_keyless_host()
+    extra_statements = [_summarize_trust_statement(s) for s in covering
+                        if s is not primary and not _is_launchpad_keyless_statement(s, keyless_host)]
 
     sibling_external_ids = 0
     if primary is not None:
@@ -343,8 +420,15 @@ def _diff_trust_policy(iam, infra, platform_principal_arn: str) -> TrustPolicyDi
     )
 
 
+def _keyless(infra) -> bool:
+    from api.cloud_providers.aws import trust
+
+    return trust.trust_mode(infra) == trust.WEB_IDENTITY
+
+
 def diff_live_policy(iam, infra, *, platform_principal_arn: str) -> LiveDriftReport:
     return LiveDriftReport(
         policy=_diff_managed_policy(iam, infra),
-        trust_policy=_diff_trust_policy(iam, infra, platform_principal_arn),
+        trust_policy=_diff_web_identity_trust(iam, infra) if _keyless(infra)
+        else _diff_trust_policy(iam, infra, platform_principal_arn),
     )

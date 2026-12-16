@@ -133,8 +133,16 @@ def _remove_external_id_from_trust(ctx: _NukeContext, infra: Infrastructure, ext
             return {"trust_updated": False, "reason": "role not found"}
         raise
 
+    from api.cloud_providers.aws.trust import web_identity_subject
+
     doc = role["AssumeRolePolicyDocument"]
+    if isinstance(doc, str):
+        from urllib.parse import unquote
+
+        doc = json.loads(unquote(doc))
+    subject = web_identity_subject(infra)
     changed = False
+    emptied_keyless = []
     for statement in doc.get("Statement", []):
         condition = statement.get("Condition", {}).get("StringEquals", {})
         external_ids = condition.get("sts:ExternalId")
@@ -144,6 +152,16 @@ def _remove_external_id_from_trust(ctx: _NukeContext, infra: Infrastructure, ext
         elif external_ids == external_id:
             condition["sts:ExternalId"] = []
             changed = True
+        # Keyless binding: this infrastructure's token subject (infra:<id>) under "<issuer host>:sub".
+        for key in [k for k in condition if k.endswith(":sub")]:
+            subjects = condition[key] if isinstance(condition[key], list) else [condition[key]]
+            if subject in subjects:
+                condition[key] = [x for x in subjects if x != subject]
+                changed = True
+                if not condition[key]:
+                    emptied_keyless.append(statement)
+    if emptied_keyless and len(emptied_keyless) < len(doc.get("Statement", [])):
+        doc["Statement"] = [st for st in doc["Statement"] if st not in emptied_keyless]
 
     if not changed:
         return {"trust_updated": False, "reason": "external id not present"}

@@ -100,8 +100,11 @@ customer's OIDC provider is named after it).
   (`check-env.sh` refuses it anywhere else), so a compromised gateway, notification or payment
   service cannot use it. It refuses demo, exited, unconnected and `external_id` infrastructures,
   and returns `Cache-Control: no-store`.
-- Not done yet: the evidence pack's live trust diff, the exit export and nuke's trust clean-up still
-  only know the ExternalId shape (keyless part 4).
+- The evidence pack's live trust diff, the exit export's revocation steps and nuke's trust clean-up
+  understand both modes: for a keyless infrastructure the binding checked, documented and removed is
+  its `infra:<id>` subject, and Launchpad's own statement for a sibling infrastructure on a shared
+  role (either mode) is not reported as drift. Nuke leaves the customer's IAM OIDC provider in place
+  (other roles may trust it); the exit export says how to delete it.
 - Not done: a mint-volume metric and alert (`provider_auth_mint_total` in F10's risk list).
 
 ## What was verified, and how

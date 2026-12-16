@@ -249,7 +249,72 @@ def _render_readme(infra, environment, inventory: dict, tf_facts: dict) -> str:
     return "\n".join(lines)
 
 
+def _render_keyless_revocation(infra) -> str:
+    from api.cloud_providers.aws import trust
+    from api.services import oidc_issuer
+
+    role_arns = _account_role_arns(infra)
+    subject = trust.web_identity_subject(infra)
+    try:
+        host = oidc_issuer.issuer_host()
+    except oidc_issuer.OidcIssuerError:
+        host = "<launchpad issuer host>"
+    provider_arn = f"arn:aws:iam::{infra.code}:oidc-provider/{host}"
+    return "\n".join([
+        "# Revoking Launchpad's access",
+        "",
+        (
+            "Launchpad's only access to your account is the role below, which trusts Launchpad's OIDC "
+            f"issuer (`{host}`) for tokens whose subject is `{subject}`. Launchpad holds no AWS keys for "
+            "this account: removing that subject from the trust policy revokes it immediately."
+        ),
+        "",
+        "## Step 1: check whether another infrastructure shares this role",
+        "",
+        "```",
+        f"aws iam get-role --role-name {ROLE_NAME} --query 'Role.AssumeRolePolicyDocument.Statement'",
+        "```",
+        "",
+        (
+            f"- If the statement trusting `{provider_arn}` lists only `{subject}` under `{host}:sub`, and "
+            "no other statement is present, no other infrastructure uses this role: go to Step 3."
+        ),
+        "- Otherwise go to Step 2 and do not delete the role.",
+        "",
+        "## Step 2: remove only this infrastructure's subject (other infrastructures present)",
+        "",
+        (
+            f"Rewrite the trust policy from Step 1 with `{subject}` removed from the `{host}:sub` list "
+            "(drop that statement if the list becomes empty), keeping every other statement as is:"
+        ),
+        "",
+        "```",
+        f"aws iam update-assume-role-policy --role-name {ROLE_NAME} --policy-document file://trust.json",
+        "```",
+        "",
+        "## Step 3: delete the role (only when this was the last infrastructure on it)",
+        "",
+        f"1. Detach and delete the policy `{role_arns['policy_name']}` from the role `{ROLE_NAME}`.",
+        f"2. Delete the role: `aws iam delete-role --role-name {ROLE_NAME}`.",
+        f"   (Role ARN: `{role_arns['role_arn']}`)",
+        (
+            "3. If no other role in this account trusts Launchpad's issuer, delete the OIDC identity "
+            f"provider too: `aws iam delete-open-id-connect-provider --open-id-connect-provider-arn {provider_arn}`."
+        ),
+        (
+            "4. Nothing else Launchpad ever created in your account depends on this role "
+            "existing — your applications, load balancer, and any managed database keep "
+            "running unaffected."
+        ),
+        "",
+    ])
+
+
 def _render_revocation(infra) -> str:
+    from api.cloud_providers.aws import trust
+
+    if trust.trust_mode(infra) == trust.WEB_IDENTITY:
+        return _render_keyless_revocation(infra)
     role_arns = _account_role_arns(infra)
     infra_id = str(infra.id)
     platform_principal_arn = settings.LAUNCHPAD_PLATFORM_PRINCIPAL_ARN

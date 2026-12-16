@@ -115,7 +115,8 @@ def web_identity_subject(infra) -> str:
 
 
 def trust_mode(infra) -> str:
-    identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+    identity = getattr(infra, "provider_identity", None)
+    identity = identity if isinstance(identity, dict) else {}
     mode = identity.get("trust_mode")
     return mode if mode in TRUST_MODES else EXTERNAL_ID
 

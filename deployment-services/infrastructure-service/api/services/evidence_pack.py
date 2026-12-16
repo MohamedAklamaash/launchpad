@@ -130,7 +130,39 @@ def _capability_narrative_lines() -> list[str]:
     return [note if note.startswith("  ") else f"- {note}" for note in iam_policy.notes()]
 
 
+def _keyless(infra) -> bool:
+    from api.cloud_providers.aws import trust
+
+    return trust.trust_mode(infra) == trust.WEB_IDENTITY
+
+
+def _expected_keyless_trust_policy_document(infra) -> dict:
+    from api.cloud_providers.aws import trust
+    from api.services import oidc_issuer
+
+    try:
+        host = oidc_issuer.issuer_host()
+    except oidc_issuer.OidcIssuerError:
+        host = "<launchpad issuer host>"
+    return {
+        "Version": iam_policy.IAM_POLICY_LANGUAGE_VERSION,
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Principal": {"Federated": f"arn:aws:iam::{infra.code}:oidc-provider/{host}"},
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {"StringEquals": {
+                    f"{host}:aud": trust.WEB_IDENTITY_AUDIENCE,
+                    f"{host}:sub": [trust.web_identity_subject(infra)],
+                }},
+            }
+        ],
+    }
+
+
 def _expected_trust_policy_document(infra) -> dict:
+    if _keyless(infra):
+        return _expected_keyless_trust_policy_document(infra)
     return {
         "Version": iam_policy.IAM_POLICY_LANGUAGE_VERSION,
         "Statement": [
@@ -240,9 +272,15 @@ def _drift_summary_markdown(drift: dict, compute_type: str) -> str:
     if not trust.get("available"):
         lines.append(f"- Trust policy: unavailable ({trust.get('reason')}).")
     elif trust.get("identical"):
-        lines.append("- Trust policy: matches the expected shape (correct ExternalId and principal).")
+        if trust.get("trust_mode") == "web_identity":
+            lines.append("- Trust policy: matches the expected keyless shape (Launchpad's OIDC issuer, "
+                         "aud and this infrastructure's subject pinned with StringEquals).")
+        else:
+            lines.append("- Trust policy: matches the expected shape (correct ExternalId and principal).")
     else:
         lines.append("- Trust policy: does not match the expected shape — see `drift.json`.")
+        for problem in trust.get("problems") or []:
+            lines.append(f"  - {problem}")
         if trust.get("extra_statements"):
             lines.append(
                 f"  **{_plural(len(trust['extra_statements']), 'additional statement', 'additional statements')} "
@@ -250,7 +288,14 @@ def _drift_summary_markdown(drift: dict, compute_type: str) -> str:
                 "principal other than Launchpad assume the role, or widen who Launchpad's own "
                 "statement trusts."
             )
-    if trust.get("sibling_external_ids"):
+    if trust.get("sibling_external_ids") and trust.get("trust_mode") == "web_identity":
+        lines.append(
+            f"  This role's keyless statement also lists "
+            f"{_plural(trust['sibling_external_ids'], 'other infrastructure subject', 'other infrastructure subjects')} — "
+            "expected when this AWS account hosts more than one Launchpad infrastructure "
+            "and not counted as drift."
+        )
+    elif trust.get("sibling_external_ids"):
         lines.append(
             f"  This role's trust statement also lists "
             f"{_plural(trust['sibling_external_ids'], 'other ExternalId', 'other ExternalIds')} — "
@@ -335,6 +380,10 @@ def _render_evidence_markdown(infra, manifest: dict, drift: dict, limitations: l
         "## Trust policy",
         "",
         (
+            f"Launchpad assumes `LaunchpadDeploymentRole` with `sts:AssumeRoleWithWebIdentity`, using a "
+            f"5-minute token signed by its own OIDC issuer whose subject is `infra:{infra.id}`; it holds no "
+            "AWS keys for this account. See `trust-policy.expected.json` for the exact expected shape."
+            if _keyless(infra) else
             f"Launchpad assumes `LaunchpadDeploymentRole` with `ExternalId` set to this "
             f"infrastructure's id (`{infra.id}`). See `trust-policy.expected.json` for the "
             "exact expected shape."
