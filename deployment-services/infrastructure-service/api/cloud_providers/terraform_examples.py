@@ -51,8 +51,11 @@ def example_databases(provider_id):
 
 
 def example_infra(provider_id, compute_type):
+    # At the current policy version, so the examples (and CI's terraform validate) include every
+    # role the policy grants, the in-account build role among them.
     return SimpleNamespace(
-        id=EXAMPLE_INFRA_ID, compute_type=compute_type, metadata={}, **EXAMPLE_INFRAS[provider_id],
+        id=EXAMPLE_INFRA_ID, compute_type=compute_type, metadata={},
+        policy_version=ADAPTERS[provider_id].current_policy_version(), **EXAMPLE_INFRAS[provider_id],
     )
 
 

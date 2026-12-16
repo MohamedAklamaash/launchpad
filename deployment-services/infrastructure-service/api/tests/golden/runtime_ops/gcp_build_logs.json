@@ -1,0 +1,27 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:deployer",
+      "body": {
+        "filter": "resource.type=\"build\" AND resource.labels.build_id=\"6f0b6d0e-5c1a-4b2e-9f3d-1a2b3c4d5e6f\"",
+        "orderBy": "timestamp asc",
+        "pageSize": 50,
+        "resourceNames": [
+          "projects/acme-prod-123"
+        ]
+      },
+      "form": null,
+      "method": "POST",
+      "query": null,
+      "url": "https://logging.googleapis.com/v2/entries:list"
+    }
+  ],
+  "result": {
+    "entries": [
+      {
+        "message": "Step 1/4 : FROM node",
+        "timestamp": "2026-12-10T00:00:01Z"
+      }
+    ]
+  }
+}

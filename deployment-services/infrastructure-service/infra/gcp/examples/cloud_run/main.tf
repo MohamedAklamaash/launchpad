@@ -65,6 +65,20 @@ module "registry" {
   }
 }
 
+module "build" {
+  source = "../../modules/cloud_build"
+  name   = "lp-b02f4af344f8"
+  region = "us-central1"
+  scope  = "acme-shop-prod"
+  labels = {
+    "managed-by"      = "launchpad"
+    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+  }
+  repository    = module.registry.repository_id
+  builder_email = "launchpad-builder@acme-shop-prod.iam.gserviceaccount.com"
+  source_bucket = "lp-build-9d9fb456a27a4091fdca"
+}
+
 module "compute" {
   source = "../../modules/cloud_run"
   name   = "lp-b02f4af344f8"
@@ -142,6 +156,12 @@ output "cluster_arn" { value = module.compute.cluster_id }
 output "alb_dns" { value = module.compute.endpoint }
 
 output "ecr_repository_url" { value = module.registry.registry_url }
+
+output "build_project" { value = module.build.build_project }
+
+output "build_source_bucket" { value = module.build.build_source_bucket }
+
+output "build_log_group" { value = module.build.build_log_group }
 
 output "db_00000001_endpoint" { value = module.db_00000001.endpoint }
 

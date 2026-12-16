@@ -1,0 +1,47 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:deployer",
+      "body": {
+        "images": [
+          "us-central1-docker.pkg.dev/acme-prod-123/lp-b02f4af344f8/shop-api:3f9a2c1"
+        ],
+        "options": {
+          "logging": "CLOUD_LOGGING_ONLY"
+        },
+        "serviceAccount": "projects/acme-prod-123/serviceAccounts/launchpad-builder@acme-prod-123.iam.gserviceaccount.com",
+        "source": {
+          "storageSource": {
+            "bucket": "lp-build-126883033841fe483cce",
+            "object": "build-src/0193a6f2-build-7d11.tar.gz"
+          }
+        },
+        "steps": [
+          {
+            "args": [
+              "build",
+              "--network=cloudbuild",
+              "-t",
+              "us-central1-docker.pkg.dev/acme-prod-123/lp-b02f4af344f8/shop-api:3f9a2c1",
+              "-f",
+              "Dockerfile",
+              "."
+            ],
+            "name": "gcr.io/cloud-builders/docker"
+          }
+        ],
+        "tags": [
+          "launchpad"
+        ],
+        "timeout": "1800s"
+      },
+      "form": null,
+      "method": "POST",
+      "query": null,
+      "url": "https://cloudbuild.googleapis.com/v1/projects/acme-prod-123/locations/us-central1/builds"
+    }
+  ],
+  "result": {
+    "build_ref": "6f0b6d0e-5c1a-4b2e-9f3d-1a2b3c4d5e6f"
+  }
+}

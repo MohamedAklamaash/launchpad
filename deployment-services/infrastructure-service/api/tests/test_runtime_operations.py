@@ -43,17 +43,27 @@ PARAMS = {
     "lines": 50,
     "since": "2026-12-10T00:00:00Z",
     "until": "2026-12-10T01:00:00Z",
+    "build_id": "0193a6f2-build-7d11",
+    "build_ref": "{build_ref}",
+    "source": "{source}",
+    "dockerfile": "Dockerfile",
+    "image_name": "shop-api:3f9a2c1",
+    "timeout_seconds": 1800,
 }
 SETUP = {
     "gcp": {
         "registry": f"us-central1-docker.pkg.dev/{PROJECT}/lp-b02f4af344f8",
         "secret": f"projects/{PROJECT}/secrets/lp-db-credentials",
         "revision": "shop-api-00002-abc",
+        "build_ref": "6f0b6d0e-5c1a-4b2e-9f3d-1a2b3c4d5e6f",
+        "source": "build-src/0193a6f2-build-7d11.tar.gz",
     },
     "azure": {
         "registry": "lpb02f4af344f8.azurecr.io",
         "secret": "https://lp-b02f4af344f8-kv.vault.azure.net/secrets/lp-db-credentials",
         "revision": "shop-api--rev2",
+        "build_ref": "ca1",
+        "source": "source/202612100000/x.tar.gz",
     },
 }
 
@@ -106,6 +116,16 @@ CANNED = {
         {"timeStamp": "2026-12-10T00:05:00Z", "total": 42.0}]}]}]})],
     ("azure", "domain"): [(200, AZ_APP)],
     ("azure", "registry_login"): [(200, {"refresh_token": "fake"})],
+    ("gcp", "build_upload"): [(200, {"access_token": "downscoped-token", "token_type": "Bearer"})],
+    ("gcp", "build_start"): [(200, {"name": "operations/build/x", "metadata": {"build": {"id": "6f0b6d0e-5c1a-4b2e-9f3d-1a2b3c4d5e6f"}}})],
+    ("gcp", "build_status"): [(200, {"status": "SUCCESS", "results": {"images": [{"digest": "sha256:" + "ab" * 32}]}})],
+    ("gcp", "build_logs"): [(200, {"entries": [{"timestamp": "2026-12-10T00:00:01Z", "textPayload": "Step 1/4 : FROM node"}]})],
+    ("gcp", "build_cancel"): [(200, {})],
+    ("azure", "build_upload"): [(200, {"uploadUrl": "https://acr.blob.core.windows.net/source/x.tar.gz?sig=s", "relativePath": "source/202612100000/x.tar.gz"})],
+    ("azure", "build_start"): [(200, {"properties": {"runId": "ca1", "status": "Queued"}})],
+    ("azure", "build_status"): [(200, {"properties": {"status": "Failed", "outputImages": []}})],
+    ("azure", "build_logs"): [(200, {"logLink": "https://acr.blob.core.windows.net/logs/ca1.log?sig=s"})],
+    ("azure", "build_cancel"): [(202, {})],
 }
 
 
@@ -169,12 +189,27 @@ def _run(provider, compute, operation):
     adapter = ADAPTERS[provider]
     infra, environment = _infra(provider, compute)
     spec = ro.load_operations(provider)[operation]
-    ctx = ro.operation_context(provider, adapter.runtime_context(infra, environment),
-                               ro.validate_params(spec["params"], _params(provider, spec["params"])))
+    if spec.get("context") == "build":
+        _enable_builds(infra, environment)
+        with patch.object(type(adapter), "_verify_build_bucket", lambda *a: None, create=True):
+            base = adapter.build_context(infra, environment)
+    else:
+        base = adapter.runtime_context(infra, environment)
+    ctx = ro.operation_context(provider, base, ro.validate_params(spec["params"], _params(provider, spec["params"])))
     session = FakeSession(CANNED[(provider, operation)])
     result = ro.run_operation(operation, spec["steps"], ctx, token_for=lambda aud: f"token:{aud}",
                               session=session, sleep=lambda _s: None, clock=lambda: 0)
     return {"requests": session.requests, "result": result}
+
+
+def _enable_builds(infra, environment):
+    from api.models.environment import Environment
+    from api.models.infrastructure import Infrastructure
+
+    Infrastructure.objects.filter(id=infra.id).update(policy_version=ADAPTERS[infra.cloud_provider].current_policy_version())
+    Environment.objects.filter(id=environment.id).update(build_project="build-project", build_source_bucket="source")
+    infra.refresh_from_db()
+    environment.refresh_from_db()
 
 
 def _check(name, recording):
@@ -198,7 +233,8 @@ def test_operation_requests_and_results_are_pinned(provider, compute, operation)
     _check(f"{provider}_{operation}", recording)
 
 
-RUNTIME_OPERATIONS = ["deploy", "domain", "logs", "metrics", "rollback", "sleep", "wake"]
+RUNTIME_OPERATIONS = ["build_cancel", "build_logs", "build_start", "build_status", "build_upload",
+                      "deploy", "domain", "logs", "metrics", "rollback", "sleep", "wake"]
 
 
 def test_both_providers_offer_the_same_runtime_operations():

@@ -6,6 +6,10 @@ GCP_NO_CREDENTIAL = (
     "This Google Cloud infrastructure was connected before keyless access (Workload Identity Federation): "
     "re-run the setup command from the dashboard to give Launchpad access"
 )
+GCP_NO_BUILD_BUCKET = (
+    "The build source bucket the setup command creates in your project is missing, unreadable or not in your "
+    "project: re-run the Refresh policy command from the dashboard"
+)
 GCP_NO_STATE_BUCKET = (
     "The Terraform state bucket the setup command creates in your project is missing, unreadable or not in your project: "
     "re-run the setup command from the dashboard"
@@ -133,6 +137,7 @@ _K8S_NAME = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 MARKER_PATTERNS = (
     re.escape(GCP_NO_CREDENTIAL),
     re.escape(GCP_NO_STATE_BUCKET),
+    re.escape(GCP_NO_BUILD_BUCKET),
     (
         r"(?:The Google token exchange \(workload identity provider\)|Reading the workload identity pool|Impersonating "
         r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com|Reading the GKE cluster) "

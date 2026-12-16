@@ -3,6 +3,7 @@ import os
 import re
 import tempfile
 from contextlib import contextmanager
+from typing import ClassVar
 
 from api.cloud_providers.adapters.base import (
     BindingMismatch,
@@ -294,6 +295,28 @@ class GcpAdapter(IdentityCallbackAdapter):
             "apis": listed(policy.apis()),
         }
 
+    _verified_buckets: ClassVar[dict] = {}
+    BUCKET_RECHECK_SECONDS = 600
+
+    def _verify_build_bucket(self, infra, bucket) -> None:
+        """A look-alike source bucket in another project would receive the customer's source, and the
+        builder would build whatever it holds: check the owner, at most every BUCKET_RECHECK_SECONDS."""
+        import time
+
+        from api.cloud_providers.gcp import federation
+
+        key, now = (str(infra.id), bucket), time.monotonic()
+        if now - self._verified_buckets.get(key, float("-inf")) < self.BUCKET_RECHECK_SECONDS:
+            return
+        try:
+            federation.verify_bucket_owner(bucket, infra.provider_identity["project_number"],
+                                           self._deployer_token(infra).token)
+        except federation.FederationError:
+            from api.services.provisioning_messages import GCP_NO_BUILD_BUCKET
+
+            raise ProvisioningUnavailable(GCP_NO_BUILD_BUCKET) from None
+        self._verified_buckets[key] = now
+
     def terraform_identity(self, infra) -> dict:
         policy, project = self.policy_module(), self.terraform_scope(infra)
         return {
@@ -309,6 +332,7 @@ class GcpAdapter(IdentityCallbackAdapter):
         if not self.builds_in_account(infra) or not getattr(environment, "build_project", None):
             raise ProvisioningUnavailable(msg.no_builder(self.label))
         identity = self.terraform_identity(infra)
+        self._verify_build_bucket(infra, identity["build_bucket"])
         return {
             "project": self.terraform_scope(infra),
             "region": infra.region,

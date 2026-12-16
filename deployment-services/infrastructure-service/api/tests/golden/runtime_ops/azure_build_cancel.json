@@ -1,0 +1,17 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:arm",
+      "body": null,
+      "form": null,
+      "method": "POST",
+      "query": {
+        "api-version": "2019-06-01-preview"
+      },
+      "url": "https://management.azure.com/subscriptions/6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/resourceGroups/launchpad-acme/providers/Microsoft.ContainerRegistry/registries/lpb02f4af344f8/runs/ca1/cancel"
+    }
+  ],
+  "result": {
+    "cancelled": true
+  }
+}
