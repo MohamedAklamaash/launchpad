@@ -161,13 +161,15 @@ if grep -qF -e "$token" -e "$REGISTRY_PASSWORD" "$work/byo-script.log" "$work/by
     echo "FAIL: the script printed the ServiceAccount token or the registry password" >&2; exit 1
 fi
 for allowed in "create deployments -n lp-byo" "patch deployments -n lp-byo" "get pods --subresource=log -n lp-byo" \
-               "create jobs.batch -n lp-byo" "list pods.metrics.k8s.io -n lp-byo" \
+               "create jobs.batch -n lp-byo" \
                "create ingresses.networking.k8s.io -n lp-byo" "delete networkpolicies.networking.k8s.io -n lp-byo" \
                "list services -n lp-byo" "delete persistentvolumeclaims -n lp-byo" \
                "delete serviceaccounts/launchpad-deployer -n lp-byo"; do
     # shellcheck disable=SC2086
     [ "$(kubectl auth can-i $allowed --as="$sa")" = yes ] || { echo "FAIL: Role lacks: $allowed" >&2; exit 1; }
 done
+# metrics.k8s.io is not served on kind (no metrics-server), so kubectl cannot name its resources here;
+# the connection check below asks the API server about that grant with a raw SelfSubjectAccessReview.
 for denied in "create namespaces" "delete namespaces" "get secrets -n lp-byo" "create deployments -n default" \
               "create roles -n lp-byo" "create rolebindings -n lp-byo" "list nodes" "create pods/exec -n lp-byo" \
               "delete serviceaccounts/default -n lp-byo" "delete roles -n lp-byo" "delete rolebindings -n lp-byo" \
