@@ -71,7 +71,7 @@ export const azure: ProviderAdapter = {
   mark: { fill: '#0067b8', ink: '#ffffff' },
   compute: {
     container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers on Azure Container Apps', endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
-    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'AKS cluster', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
+    aks: { label: 'AKS', kind: 'kubernetes', blurb: 'Managed cluster with an ingress controller', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
     azure_vm: { label: 'Azure VM (Docker host)', kind: 'vm', blurb: 'One Azure VM running Docker behind Caddy', endpointLabel: 'VM host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {
