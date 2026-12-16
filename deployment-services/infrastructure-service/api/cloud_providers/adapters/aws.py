@@ -94,6 +94,17 @@ class AwsAdapter(CloudProviderAdapter):
             return None
         return settings.DATABASE_ENGINE_VERSIONS[engine], settings.DATABASE_INSTANCE_CLASSES[engine]
 
+    def discovery_port(self):
+        from api.cloud_providers.aws.discovery import AwsDiscoveryPort
+
+        return AwsDiscoveryPort()
+
+    def discovery_regions(self, infra) -> tuple:
+        from api.mock.aws_fixtures import resolve_region
+
+        region = infra.region or resolve_region(infra)
+        return (region,) if region else ()
+
     def demo_authenticate(self, infra) -> None:
         from api.cloud_providers.aws.authenticate import authenticate_infrastructure
 

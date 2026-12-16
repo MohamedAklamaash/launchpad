@@ -1,0 +1,283 @@
+"""Inventory API: viewer-and-up role gate and tenant isolation through org capabilities, the
+snapshot cache (TTL, refresh), region scoping, filters and pagination, the demo inventory, and
+how a denied section reaches the response."""
+import uuid
+from datetime import timedelta
+
+import pytest
+from api.cloud_providers import discovery as d
+from api.cloud_providers.registry import ADAPTERS
+from api.models.discovery_snapshot import DiscoverySnapshot
+from api.services import discovery_service
+from api.tests.org_authz_support import (
+    add_member,
+    call,
+    make_infra,
+    make_org,
+    token_user,
+)
+from django.utils import timezone
+
+pytestmark = pytest.mark.django_db
+
+
+def _view():
+    from api.views.discovery import infrastructure_inventory
+
+    return infrastructure_inventory
+
+
+def _summary_view():
+    from api.views.discovery import inventory_summary
+
+    return inventory_summary
+
+
+@pytest.fixture
+def demo(orgs_on, settings):
+    settings.DEMO_MODE = True
+    org = make_org()
+    infra = make_infra(organization=org, is_mock=True, region="us-east-1")
+    return org, infra
+
+
+def _member(org, role):
+    return token_user(org=org, account_id=add_member(org, role))
+
+
+# ── authz ────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("role", ["owner", "admin", "developer", "viewer"])
+def test_every_org_role_can_read_the_inventory(factory, demo, role):
+    org, infra = demo
+    resp = call(factory, _view(), _member(org, role), infra_id=str(infra.id))
+    assert resp.status_code == 200, resp.data
+    assert resp.data["provider"] == "aws" and resp.data["simulated"] is True
+    assert set(resp.data["summary"]) == set(d.CATEGORIES)
+
+
+def test_outsider_and_missing_id_are_the_same_404(factory, demo):
+    org, infra = demo
+    outsider = _member(make_org(), "owner")
+    assert call(factory, _view(), outsider, infra_id=str(infra.id)).status_code == 404
+    assert call(factory, _view(), _member(org, "owner"), infra_id=str(uuid.uuid4())).status_code == 404
+    assert call(factory, _view(), _member(org, "owner"), infra_id="not-a-uuid").status_code == 404
+
+
+def test_removed_member_gets_404(factory, demo):
+    org, infra = demo
+    removed = token_user(org=org, account_id=add_member(org, "owner", removed=True))
+    assert call(factory, _view(), removed, infra_id=str(infra.id)).status_code == 404
+
+
+# ── states ───────────────────────────────────────────────────────────────────────
+
+def test_unconnected_infrastructure_is_409(factory, demo):
+    org, infra = demo
+    infra.is_cloud_authenticated = False
+    infra.save(update_fields=["is_cloud_authenticated"])
+    resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
+    assert resp.status_code == 409 and resp.data["code"] == "infrastructure_not_connected"
+
+
+def test_demo_infrastructure_is_refused_in_production(factory, demo, monkeypatch):
+    org, infra = demo
+    monkeypatch.setattr("api.services.discovery_service.is_production_deploy", lambda: True)
+    resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
+    assert resp.status_code == 409 and resp.data["code"] == "infrastructure_not_connected"
+
+
+def test_provider_without_a_port_is_409(factory, demo, monkeypatch):
+    org, infra = demo
+    monkeypatch.setattr(type(ADAPTERS["aws"]), "discovery_port", lambda self: None)
+    resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
+    assert resp.status_code == 409 and resp.data["code"] == "discovery_unavailable"
+
+
+# ── demo inventory, filters, pagination ──────────────────────────────────────────
+
+def test_demo_inventory_is_realistic_deterministic_and_marked_simulated(factory, demo):
+    org, infra = demo
+    first = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id)).data
+    again = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id)).data
+    assert first["items"] == again["items"] and again["cached"] is True and first["cached"] is False
+    assert first["regions_scanned"] == ["us-east-1"] and first["default_regions"] == ["us-east-1"]
+    assert "us-west-2" in first["available_regions"]
+    assert first["summary"][d.KUBERNETES] >= 1 and first["summary"][d.DATABASES] >= 2
+    assert first["partial"] is False and first["denied_actions"] == []
+    assert "eks:ListClusters" in first["read_actions"]
+    kinds = {item["kind"] for item in first["items"]}
+    assert {"eks:cluster", "ecs:cluster", "rds:db", "elasticloadbalancing:loadbalancer"} <= kinds
+    for item in first["items"]:
+        assert item["console_url"].startswith("https://us-east-1.console.aws.amazon.com/")
+        assert item["region"] == "us-east-1"
+    labels = {s["category"]: s["label"] for s in first["sections"]}
+    assert "EKS" in labels[d.KUBERNETES] and "ECS" in labels[d.CONTAINERS]
+    for section in first["sections"]:
+        assert section["access"][0]["status"] == "ok" and section["actions"]
+
+
+def test_active_environment_rows_are_flagged_launchpad_managed(factory, demo):
+    from api.models.database import Database
+    from api.models.environment import Environment
+
+    org, infra = demo
+    env = Environment.objects.get(infrastructure=infra)
+    env.cluster_arn = "arn:aws:ecs:us-east-1:123456789012:cluster/infra-x"
+    env.alb_dns = "lp-abc-alb-1234567890.us-east-1.elb.amazonaws.com"
+    env.save()
+    Database.objects.create(name="orders", environment=env, engine="postgres", engine_version="16",
+                            instance_class="db.t4g.micro", allocated_storage=20, status="ACTIVE",
+                            organization_id=org.id)
+    managed = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id), path="/x/?managed=true").data
+    assert managed["page"]["total"] == 3
+    assert {i["kind"] for i in managed["items"]} == {"ecs:cluster", "rds:db", "elasticloadbalancing:loadbalancer"}
+    assert all(i["launchpad_infra_id"] == str(infra.id) for i in managed["items"])
+    existing = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id), path="/x/?managed=false").data
+    assert existing["page"]["total"] >= 4 and not any(i["launchpad_managed"] for i in existing["items"])
+
+
+def test_filters_and_pagination_apply_to_the_cached_rows(factory, demo):
+    org, infra = demo
+    user = _member(org, "developer")
+    everything = call(factory, _view(), user, infra_id=str(infra.id)).data
+    total = everything["page"]["total"]
+    assert total == sum(everything["summary"].values()) and len(everything["items"]) == total
+
+    only_dbs = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?category=databases").data
+    assert only_dbs["page"]["total"] == everything["summary"][d.DATABASES]
+    assert all(i["category"] == d.DATABASES for i in only_dbs["items"])
+
+    paged = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?page_size=2&page=2").data
+    assert paged["page"] == {"number": 2, "size": 2, "total": total} and len(paged["items"]) == min(2, total - 2)
+
+    name = everything["items"][0]["name"]
+    found = call(factory, _view(), user, infra_id=str(infra.id), path=f"/x/?q={name}").data
+    assert found["page"]["total"] >= 1 and all(name.lower() in i["name"].lower() or name.lower() in i["id"].lower()
+                                              for i in found["items"])
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?category=buckets").status_code == 400
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?managed=maybe").status_code == 400
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?page=x").status_code == 400
+
+
+# ── regions ──────────────────────────────────────────────────────────────────────
+
+def test_regions_are_the_infrastructures_plus_the_users_from_the_catalog_and_capped(factory, demo, settings):
+    org, infra = demo
+    user = _member(org, "viewer")
+    resp = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?regions=eu-west-1,us-east-1")
+    assert resp.status_code == 200 and resp.data["regions_scanned"] == ["us-east-1", "eu-west-1"]
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?regions=mars-1").status_code == 400
+    settings.DISCOVERY_MAX_REGIONS = 2
+    resp = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?regions=eu-west-1,eu-west-2")
+    assert resp.status_code == 400 and "at most 2" in resp.data["error"]
+
+
+def test_each_region_set_has_its_own_snapshot(factory, demo):
+    org, infra = demo
+    user = _member(org, "viewer")
+    call(factory, _view(), user, infra_id=str(infra.id))
+    call(factory, _view(), user, infra_id=str(infra.id), path="/x/?regions=eu-west-1")
+    keys = sorted(DiscoverySnapshot.objects.filter(infrastructure=infra).values_list("regions_key", flat=True))
+    assert keys == ["us-east-1", "us-east-1,eu-west-1"]
+
+
+# ── cache and refresh ────────────────────────────────────────────────────────────
+
+def test_snapshot_is_served_until_its_ttl_then_reread(factory, demo, settings, monkeypatch):
+    org, infra = demo
+    user = _member(org, "viewer")
+    calls = []
+    port = ADAPTERS["aws"].discovery_port()
+    original = type(port).demo_inventory
+    monkeypatch.setattr(type(port), "demo_inventory", lambda self, i, s: calls.append(1) or original(self, i, s))
+
+    assert call(factory, _view(), user, infra_id=str(infra.id)).data["cached"] is False
+    assert call(factory, _view(), user, infra_id=str(infra.id)).data["cached"] is True
+    assert len(calls) == 1
+    DiscoverySnapshot.objects.update(fetched_at=timezone.now() - timedelta(seconds=settings.DISCOVERY_CACHE_TTL_SECONDS + 1))
+    assert call(factory, _view(), user, infra_id=str(infra.id)).data["cached"] is False
+    assert len(calls) == 2
+
+
+def test_refresh_rereads_under_its_own_budget(factory, demo, monkeypatch):
+    org, infra = demo
+    user = _member(org, "viewer")
+    call(factory, _view(), user, infra_id=str(infra.id))
+    budget_calls = []
+    monkeypatch.setattr("api.views.discovery.customer_call_budget",
+                        lambda user_id, bucket, limit, window: budget_calls.append(bucket) or None)
+    resp = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?refresh=1")
+    assert resp.status_code == 200 and resp.data["cached"] is False and budget_calls == ["discovery-refresh"]
+
+    monkeypatch.setattr("api.views.discovery.customer_call_budget", lambda *a, **k: 42)
+    resp = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?refresh=1")
+    assert resp.status_code == 429 and resp.data["code"] == "refresh_too_soon" and resp["Retry-After"] == "42"
+
+
+# ── denied reads reach the response as data ──────────────────────────────────────
+
+def test_denied_section_is_reported_with_the_actions_to_grant(factory, demo, monkeypatch):
+    org, infra = demo
+    port = ADAPTERS["aws"].discovery_port()
+    denied = d.SectionAccess(category=d.KUBERNETES, status=d.ACCESS_DENIED, region="us-east-1",
+                             actions=port.actions_for(d.KUBERNETES), message="AccessDeniedException")
+
+    def partial(self, i, scope):
+        return d.build_inventory("aws", i.code, scope, [
+            d.Section(category=d.KUBERNETES, label="Kubernetes clusters (EKS)", access=(denied,)),
+        ], labels=self.section_labels(), simulated=True)
+
+    monkeypatch.setattr(type(port), "demo_inventory", partial)
+    resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
+    assert resp.status_code == 200 and resp.data["partial"] is True
+    k8s = next(s for s in resp.data["sections"] if s["category"] == d.KUBERNETES)
+    assert k8s["denied"] is True and k8s["access"][0]["status"] == "denied"
+    assert resp.data["denied_actions"] == list(port.actions_for(d.KUBERNETES))
+
+
+def test_real_read_failures_are_502_and_never_cached(factory, orgs_on, settings, monkeypatch):
+    settings.DEMO_MODE = False
+    org = make_org()
+    infra = make_infra(organization=org, is_mock=False, region="us-east-1")
+    monkeypatch.setattr(type(ADAPTERS["aws"]), "discovery_credentials",
+                        lambda self, i: (_ for _ in ()).throw(RuntimeError("sts down")))
+    resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
+    assert resp.status_code == 502 and resp.data["code"] == "discovery_failed"
+    assert not DiscoverySnapshot.objects.filter(infrastructure=infra).exists()
+
+
+# ── organization summary ─────────────────────────────────────────────────────────
+
+def test_org_summary_counts_cached_snapshots_only(factory, demo):
+    org, infra = demo
+    other = make_infra(organization=org, is_mock=True, region="us-west-2")
+    foreign = make_infra(organization=make_org(), is_mock=True, region="us-west-2")
+    user = _member(org, "viewer")
+    before = call(factory, _summary_view(), user).data
+    assert before["accounts_scanned"] == 0 and sorted(before["accounts_unscanned"]) == sorted([str(infra.id), str(other.id)])
+    assert sum(before["counts"].values()) == 0
+
+    call(factory, _view(), user, infra_id=str(infra.id))
+    call(factory, _view(), user, infra_id=str(other.id))
+    after = call(factory, _summary_view(), user).data
+    assert after["accounts_scanned"] == 2 and after["accounts_unscanned"] == []
+    assert after["counts"][d.KUBERNETES] >= 2 and after["simulated"] is True
+    assert after["existing"] + after["launchpad_managed"] == sum(after["counts"].values())
+    assert not DiscoverySnapshot.objects.filter(infrastructure=foreign).exists()
+
+
+def test_service_filters_and_pagination_helpers():
+    scope = d.DiscoveryScope(regions=("r1", "r2"))
+    items = [
+        d.InventoryItem(id=f"a{i}", kind="eks:cluster", category=d.KUBERNETES, name=f"cluster-{i}",
+                        region="r1" if i % 2 else "r2", launchpad_managed=bool(i % 3))
+        for i in range(7)
+    ]
+    inventory = d.build_inventory("aws", "1", scope, [d.Section(category=d.KUBERNETES, label="k", items=tuple(items))])
+    assert len(discovery_service.filter_items(inventory, region="r1")) == 3
+    assert len(discovery_service.filter_items(inventory, managed=False)) == 3
+    assert [i.id for i in discovery_service.filter_items(inventory, query="CLUSTER-4")] == ["a4"]
+    page = discovery_service.paginate(items, page=3, page_size=3)
+    assert page["number"] == 3 and page["total"] == 7 and [i.id for i in page["items"]] == ["a6"]
+    assert discovery_service.paginate(items, page=0, page_size=10**6)["size"] == discovery_service.MAX_PAGE_SIZE

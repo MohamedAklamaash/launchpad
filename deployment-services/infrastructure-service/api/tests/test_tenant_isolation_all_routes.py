@@ -25,7 +25,7 @@ pytestmark = pytest.mark.django_db
 
 METHODS = ("get", "post", "put", "patch", "delete")
 # Isolation for these is pinned in test_org_authz_matrix (only the caller's visible rows).
-LIST_ROUTES = {"infrastructure-list-create", "infrastructure-running-costs"}
+LIST_ROUTES = {"infrastructure-list-create", "infrastructure-running-costs", "inventory-summary"}
 
 NOT_TENANT_SCOPED = {
     "organization-ttl-default": "scoped to the caller's own organization from the token; authz in test_org_ttl_default_matrix",
@@ -181,6 +181,29 @@ def test_list_never_includes_a_foreign_infrastructure(factory, org):
     assert listed.status_code == 200
     rows = listed.data if isinstance(listed.data, list) else listed.data.get("results", listed.data)
     assert {str(row["id"]) for row in rows} == {str(own["infra_id"])}
+
+
+def test_inventory_summary_counts_only_the_callers_organization(factory, org, settings):
+    """The Overview summary aggregates cached discovery snapshots; a foreign organization's
+    snapshot never reaches it, and no snapshot is read from a cloud account to build it."""
+    from api.models.discovery_snapshot import DiscoverySnapshot
+    from api.views.discovery import inventory_summary
+
+    settings.DEMO_MODE = True
+    own = _stack(org)
+    foreign = _stack(make_org())
+    for ids in (own, foreign):
+        DiscoverySnapshot.objects.create(
+            infrastructure_id=ids["infra_id"], regions_key="us-east-1", fetched_at=timezone.now(),
+            payload={"provider": "aws", "account_id": "1", "regions_scanned": ["us-east-1"], "fetched_at": "x",
+                     "simulated": True, "partial": False, "sections": [{
+                         "category": "kubernetes", "label": "k", "truncated": False, "access": [],
+                         "items": [{"id": str(ids["infra_id"]), "kind": "eks:cluster", "category": "kubernetes",
+                                    "name": "c"}]}]},
+        )
+    summary = call(factory, inventory_summary, _owner(org))
+    assert summary.status_code == 200
+    assert summary.data["accounts_scanned"] == 1 and summary.data["counts"]["kubernetes"] == 1
 
 
 @pytest.mark.parametrize("target", ["foreign_invitee", "uninvited_user", "not_a_uuid"])

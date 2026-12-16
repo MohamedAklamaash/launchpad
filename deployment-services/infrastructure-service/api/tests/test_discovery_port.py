@@ -8,7 +8,7 @@ from api.cloud_providers.registry import ADAPTERS, discovery_providers
 
 
 def _infra(code="123456789012", region="us-east-2"):
-    return types.SimpleNamespace(id="0193a4f0-1111-7000-8000-000000000001", code=code, region=region)
+    return types.SimpleNamespace(id="0193a4f0-1111-7000-8000-000000000001", code=code, region=region, metadata={})
 
 
 def _scope(**extra):
@@ -112,5 +112,6 @@ def test_every_adapter_exposes_the_discovery_hooks():
             assert all(isinstance(a, str) and ":" in a or "/" in a or "." in a for a in port.required_actions())
         assert adapter.discovers() is (port is not None)
         assert adapter.discovery_regions(_infra(region="r1")) == ("r1",)
-        assert adapter.discovery_regions(_infra(region=None)) == ()
+        fallback = adapter.discovery_regions(_infra(region=None))
+        assert fallback == () or (len(fallback) == 1 and fallback[0] in adapter.catalog.region_ids())
     assert discovery_providers() == sorted(p for p, a in ADAPTERS.items() if a.discovers())
