@@ -16,6 +16,7 @@ export const gcp: ProviderAdapter = {
   idPattern: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/,
   idMaxLength: 30,
   idInputMode: 'text',
+  idWhere: 'Project picker at the top of the Google Cloud console: the ID, not the display name or number.',
   cloudShell: 'Google Cloud Shell',
   credentialsHint: 'Google Cloud Shell, signed in to project',
   defaultRegion: 'us-central1',

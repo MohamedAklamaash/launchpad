@@ -39,6 +39,7 @@ export const aws: ProviderAdapter = {
   idPattern: /^\d{12}$/,
   idMaxLength: 12,
   idInputMode: 'numeric',
+  idWhere: 'Top-right account menu in the AWS console, or run aws sts get-caller-identity in CloudShell.',
   cloudShell: 'AWS CloudShell',
   credentialsHint: 'a shell with AWS credentials for account',
   defaultRegion: 'us-east-1',
