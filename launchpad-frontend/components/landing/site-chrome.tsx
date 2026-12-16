@@ -5,7 +5,7 @@ import { buttonVariants } from '@/components/ui/button-variants';
 import { LINKS } from '@/lib/landing-content';
 import { cn } from '@/lib/utils';
 
-export const container = 'mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8';
+export const container = 'mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8';
 
 const NAV = [
   { href: '/security', label: 'Security' },

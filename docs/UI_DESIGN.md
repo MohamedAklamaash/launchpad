@@ -3,6 +3,8 @@
 One design language for every surface: landing, docs, sign-in, the dashboard shell and
 every page inside it. Tokens live in `launchpad-frontend/app/globals.css`; this file is
 the reasoning and the rules. When the two disagree, fix whichever is wrong in the same PR.
+`docs/UI_STANDARDS.md` is the bar a PR is reviewed against: what we took from the reference
+product, component rules, copy rules, what to avoid, and the sources of the third-party marks.
 
 ## Direction: the control room
 
@@ -18,9 +20,10 @@ It is not a marketing surface.
   decoration.
 - **Data is set in mono.** Regions, account ids, ARNs, SHAs, versions, instance classes
   and costs use Geist Mono with tabular numerals, so columns align and ids read as ids.
-- **Provider identity comes from the registry.** AWS, Google Cloud and Azure marks,
-  labels and colours come from `lib/providers/*` (`ProviderAdapter.mark`, `.shortLabel`, `.label`,
-  `.compute[*]`). A component never names a provider.
+- **Provider identity comes from the registry.** AWS, Google Cloud, Azure and Kubernetes
+  marks, labels and colours come from `lib/providers/*` (`ProviderAdapter.mark`, the official
+  mark as path data from `lib/providers/marks.ts`, `.shortLabel`, `.label`, `.compute[*]`).
+  A component never names a provider.
 - **One memorable thing per screen.** The status rail on a list, the timeline on a detail
   page, the setup command on onboarding. Everything else stays out of its way.
 
@@ -52,7 +55,8 @@ Scale (`@theme` in `globals.css`):
 | `text-3xl`–`5xl` | 34–60 | landing and docs headings only |
 
 Rules: sentence case everywhere, including buttons and headings. No all-caps tracking
-labels. Numbers that change in place (costs, counts, durations) get `tabular`.
+labels. The `.eyebrow` above a title is Geist Mono 12px. Numbers that change in place
+(costs, counts, durations) get `tabular`.
 
 ## Colour
 
@@ -81,17 +85,17 @@ Hue separation is deliberate: cobalt (258) vs amber (65) vs red (27) vs green (1
 "in progress" can never be misread as "failed" or "warning", including for most colour
 vision deficiencies, because the dot is always paired with a text label.
 
-**Provider colours** are not tokens. They come from `adapter.mark` and appear only inside
-the provider mark itself (a 16–24px square). Never tint a card, border or chart series by
-provider.
+**Provider colours** are not tokens. They appear only inside the official provider mark
+(`adapter.mark`, 14–32px, on the page background, never in a tinted square). Never tint a
+card, border or chart series by provider.
 
 ## Space, radius, elevation
 
 - **Space:** Tailwind's 4px scale. Page gutters `px-4 sm:px-6 lg:px-8`; page top `py-6
   lg:py-8`; sections `space-y-8`; inside a card `p-4` (dense) or `p-5`; between a label
   and its control `gap-1.5`.
-- **Radius:** `--radius` is 9px (`rounded-lg`, cards and dialogs). Controls use
-  `rounded-md` (7px), chips `rounded-sm` (5px), marks and avatars `rounded-xs`/full.
+- **Radius:** `--radius` is 6px (`rounded-lg`, cards and dialogs). Controls use
+  `rounded-md` (5px), chips `rounded-sm` (4px), avatars `rounded-full`.
   Never mix radii inside one component.
 - **Elevation:** four levels, all tokens (`--elev-1..4` → `shadow-card`, `shadow-raised`,
   `shadow-popover`, `shadow-overlay`). In dark mode shadows are nearly invisible, so the
