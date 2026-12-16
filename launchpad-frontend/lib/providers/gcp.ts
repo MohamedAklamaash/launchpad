@@ -1,4 +1,5 @@
 import { cloudShellScriptEnv } from './script-env';
+import { MARKS } from './marks';
 import type { ProviderAdapter } from './types';
 
 const ID_VAR = 'LAUNCHPAD_GCP_PROJECT_ID';
@@ -48,16 +49,16 @@ export const gcp: ProviderAdapter = {
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md#disconnect',
   connectedHint: 'Simulated provisioning has started (Preview). The infrastructure page shows live progress.',
   shortLabel: 'GCP',
-  mark: { fill: '#1a73e8', ink: '#ffffff' },
+  mark: MARKS.gcp,
   compute: {
     cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'Managed cluster, billed per pod', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
     gce: { label: 'Compute Engine (Docker host)', kind: 'vm', blurb: 'One Compute Engine VM running Docker behind Caddy', endpointLabel: 'VM external IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {
-    postgres: { label: 'Cloud SQL for PostgreSQL', versions: ['16', '15'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },
-    mysql: { label: 'Cloud SQL for MySQL', versions: ['8.0'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },
-    redis: { label: 'Memorystore for Redis', versions: ['7.2'], instanceClasses: ['BASIC_M1', 'STANDARD_M1'], storage: false },
+    postgres: { label: 'Cloud SQL for PostgreSQL', mark: MARKS.postgresql, versions: ['16', '15'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },
+    mysql: { label: 'Cloud SQL for MySQL', mark: MARKS.mysql, versions: ['8.0'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },
+    redis: { label: 'Memorystore for Redis', mark: MARKS.redis, versions: ['7.2'], instanceClasses: ['BASIC_M1', 'STANDARD_M1'], storage: false },
   },
   createExtras: () => ({}),
   onboarding: {

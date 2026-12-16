@@ -1,3 +1,4 @@
+import { MARKS } from './marks';
 import type { ProviderAdapter, ScriptEnvSource } from './types';
 
 // The script's read-only account preflight checks this region (SCP access, quotas, leftovers)
@@ -71,17 +72,17 @@ export const aws: ProviderAdapter = {
     applies: (infra) => infra.provider_trust?.default_mode === 'web_identity' && infra.provider_trust.mode !== 'web_identity',
   },
   shortLabel: 'AWS',
-  mark: { fill: '#232f3e', ink: '#ffffff' },
+  mark: MARKS.aws,
   compute: {
     ecs_fargate: { label: 'ECS Fargate', kind: 'containers', blurb: 'Serverless containers on ECS', endpointLabel: 'Load balancer', endpointScheme: 'http', cdn: { label: 'CloudFront', hostSuffix: '.cloudfront.net' }, provisionMinutes: '5 to 10', sizing: 'ladder', costs: 'actual', databases: true },
     eks: { label: 'EKS', kind: 'kubernetes', blurb: 'Managed cluster with automatic node management', endpointLabel: 'Load balancer', endpointScheme: 'http', provisionMinutes: '15 to 20', sizing: 'range', costs: 'estimate', databases: false },
     ec2: { label: 'EC2 (Docker host)', kind: 'vm', blurb: 'One EC2 instance running Docker behind Caddy', endpointLabel: 'Instance host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: false, preview: true },
   },
   databases: {
-    postgres: { label: 'PostgreSQL', versions: ['17', '16', '15'], instanceClasses: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'], storage: true },
-    mysql: { label: 'MySQL', versions: ['8.4', '8.0'], instanceClasses: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'], storage: true },
-    redis: { label: 'Redis', versions: ['7.1'], instanceClasses: ['cache.t3.micro', 'cache.t3.small', 'cache.t3.medium', 'cache.r6g.large'], storage: false },
-    docdb: { label: 'MongoDB (DocumentDB)', versions: ['5.0.0'], instanceClasses: ['db.t3.medium', 'db.r6g.large'], storage: true },
+    postgres: { label: 'PostgreSQL', mark: MARKS.postgresql, versions: ['17', '16', '15'], instanceClasses: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'], storage: true },
+    mysql: { label: 'MySQL', mark: MARKS.mysql, versions: ['8.4', '8.0'], instanceClasses: ['db.t3.micro', 'db.t3.small', 'db.t3.medium', 'db.r6g.large'], storage: true },
+    redis: { label: 'Redis', mark: MARKS.redis, versions: ['7.1'], instanceClasses: ['cache.t3.micro', 'cache.t3.small', 'cache.t3.medium', 'cache.r6g.large'], storage: false },
+    docdb: { label: 'MongoDB (DocumentDB)', mark: MARKS.mongodb, versions: ['5.0.0'], instanceClasses: ['db.t3.medium', 'db.r6g.large'], storage: true },
   },
   createExtras: (region) => ({ metadata: { aws_region: region } }),
   onboarding: {

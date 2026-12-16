@@ -1,3 +1,4 @@
+import { MARKS } from './marks';
 import type { ProviderAdapter, ScriptEnvSource } from './types';
 
 const GUIDE = 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_KUBERNETES.md';
@@ -82,7 +83,7 @@ export const byo: ProviderAdapter = {
     'Your apps run in that namespace on capacity you already have, behind your ingress controller. Nothing else in the cluster changes.',
   ],
   shortLabel: 'K8s',
-  mark: { fill: '#326ce5', ink: '#ffffff' },
+  mark: MARKS.kubernetes,
   compute: {
     byo_k8s: {
       label: 'Kubernetes (your cluster)',

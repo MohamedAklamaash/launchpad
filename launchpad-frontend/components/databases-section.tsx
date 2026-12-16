@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { databaseApi } from '@/lib/api/databases';
 import { DatabaseCreate, DatabaseEngine, ManagedDatabase } from '@/types/database';
 import { PolicyRefreshDialog } from '@/components/policy-refresh-dialog';
+import { BrandMarkIcon } from '@/components/brand-mark';
 import { adapterFor, type DatabaseEngineSpec } from '@/lib/providers';
 import { useProviders } from '@/lib/use-providers';
 import { computeLabel, computeSupportsDatabases } from '@/lib/cloud-providers';
@@ -64,6 +65,7 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, simulate
     if (!cap && !fallback) return undefined;
     return {
       label: cap?.label ?? fallback?.label ?? engine,
+      mark: fallback?.mark,
       versions: cap?.versions ?? fallback?.versions ?? [],
       instanceClasses: cap?.instanceClasses ?? fallback?.instanceClasses ?? [],
       storage: fallback?.storage ?? true,
@@ -189,7 +191,11 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, simulate
               <StatusRail status={db.status} />
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <DatabaseIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  {specOf(db.engine)?.mark ? (
+                    <BrandMarkIcon mark={specOf(db.engine)!.mark!} size={16} />
+                  ) : (
+                    <DatabaseIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
                   <span className="truncate text-sm font-medium text-foreground">{db.name}</span>
                   <span className="text-xs text-muted-foreground">{specOf(db.engine)?.label ?? db.engine}</span>
                   <span className="font-mono text-xs text-muted-foreground">
