@@ -1,19 +1,19 @@
 import { ChevronDown, Search } from 'lucide-react';
+import { Field, fieldHintId } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { RegionDropdown } from '../_lib/use-region-dropdown';
-import { Field } from './field';
 
-type RegionStepProps = {
+type RegionFieldProps = {
   dropdown: RegionDropdown;
   selectedRegion: string;
   selectedRegionLabel: string;
   set: (k: string, v: string | number) => void;
 };
 
-export function RegionStep({ dropdown, selectedRegion, selectedRegionLabel, set }: RegionStepProps) {
+export function RegionField({ dropdown, selectedRegion, selectedRegionLabel, set }: RegionFieldProps) {
   const { regionSearch, setRegionSearch, dropdownOpen, setDropdownOpen, dropdownRef, filteredRegions } = dropdown;
   return (
-    <Field id="infra-region" label="Region">
+    <Field id="infra-region" label="Region" hint="Can’t be changed later">
       <div className="relative" ref={dropdownRef} onKeyDown={(e) => {
         if (e.key === 'Escape') { setDropdownOpen(false); return; }
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -30,6 +30,7 @@ export function RegionStep({ dropdown, selectedRegion, selectedRegionLabel, set 
           type="button"
           aria-haspopup="listbox"
           aria-expanded={dropdownOpen}
+          aria-describedby={fieldHintId('infra-region')}
           onClick={() => { setDropdownOpen((o) => !o); setRegionSearch(''); }}
           className="flex h-8 w-full items-center justify-between rounded-md border border-input px-2.5 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
         >
@@ -76,6 +77,9 @@ export function RegionStep({ dropdown, selectedRegion, selectedRegionLabel, set 
           </div>
         )}
       </div>
+      <p className="text-xs text-muted-foreground">
+        Pick the region closest to your users. If your organization restricts regions, pick one it allows: the setup command checks it before changing anything.
+      </p>
     </Field>
   );
 }

@@ -29,6 +29,16 @@ for (const provider of providers().filter((p) => p.available)) {
         await page.getByLabel(/^name/i).fill(name);
         const code = boxes.nth(1);
         await code.fill(idLike((await code.getAttribute('placeholder')) ?? '000000000000'));
+
+        // The region sits with the account (it is the one irreversible choice); a provider with no
+        // regions (a cluster you bring) has no region control.
+        const region = provider.regions[0];
+        if (region) {
+          await page.getByRole('button', { name: /region/i, expanded: false }).click();
+          await page.getByRole('textbox', { name: /search regions/i }).fill(region);
+          await page.getByRole('option', { name: new RegExp(escapeRe(region)) }).first().click();
+        }
+        await expectAccessible(page, 'wizard: account and region');
         await next.click();
 
         // The card shows the kind ("Kubernetes") separately, so match the label without its "(…)" suffix.
@@ -37,16 +47,7 @@ for (const provider of providers().filter((p) => p.available)) {
           .getByRole('button', { name: new RegExp(escapeRe(computeName)) });
         await expect(option, `capabilities advertise ${compute.id} as enabled, but the wizard does not offer "${computeName}"`).toBeVisible();
         await option.click();
-
-        // A provider with no regions (a cluster you bring) ends the wizard at the compute step.
-        const region = provider.regions[0];
-        if (region) await next.click();
-        if (region) {
-          await page.getByRole('button', { name: /region/i, expanded: false }).click();
-          await page.getByRole('textbox', { name: /search regions/i }).fill(region);
-          await page.getByRole('option', { name: new RegExp(escapeRe(region)) }).first().click();
-        }
-        await expectAccessible(page, 'wizard: region');
+        await expectAccessible(page, 'wizard: compute');
         await page.getByRole('button', { name: /create infrastructure/i }).click();
 
         const command = page.getByLabel('Onboarding command');

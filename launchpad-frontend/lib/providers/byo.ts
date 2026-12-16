@@ -41,6 +41,7 @@ export const byo: ProviderAdapter = {
   idPattern: /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/,
   idMaxLength: 63,
   idInputMode: 'text',
+  idWhere: 'Any name you like; it only labels the cluster in Launchpad.',
   cloudShell: 'Your terminal',
   credentialsHint: 'a terminal where kubectl is signed in, as a cluster admin, to cluster',
   defaultRegion: '',

@@ -42,6 +42,7 @@ export const azure: ProviderAdapter = {
   idPattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   idMaxLength: 36,
   idInputMode: 'text',
+  idWhere: 'Azure portal > Subscriptions, or run az account show --query id in Cloud Shell.',
   cloudShell: 'Azure Cloud Shell',
   credentialsHint: 'Azure Cloud Shell, signed in to subscription',
   defaultRegion: 'eastus',

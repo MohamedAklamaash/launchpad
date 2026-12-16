@@ -28,7 +28,7 @@ export function ChoiceGroup({
 
 export function RecommendedChip({ className }: { className?: string }) {
   return (
-    <span className={cn('rounded-sm border border-success/40 bg-success-soft px-1.5 py-px font-mono text-[0.6875rem] leading-4 text-success', className)}>
+    <span className={cn('rounded-sm border border-success/40 bg-background px-1.5 py-px font-mono text-[0.6875rem] leading-4 text-success', className)}>
       Recommended
     </span>
   );

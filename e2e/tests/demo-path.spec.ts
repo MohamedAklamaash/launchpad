@@ -63,15 +63,14 @@ test('2:00-4:00 new GCP infrastructure: Kubernetes vs containers, europe-west1, 
     await page.getByLabel(/^name/i).fill(`demo-path-${Date.now().toString(36)}`);
     const code = page.locator('form').getByRole('textbox').nth(1);
     await code.fill(idLike((await code.getAttribute('placeholder')) ?? 'demo-project-123'));
+    await page.getByRole('button', { name: /region/i, expanded: false }).click();
+    await page.getByRole('textbox', { name: /search regions/i }).fill('europe-west1');
+    await page.getByRole('option', { name: /europe-west1/ }).first().click();
     await page.getByRole('button', { name: /^next/i }).click();
     const computeGroup = page.getByRole('group', { name: /compute target/i });
     for (const kind of kinds) await expect(computeGroup.getByText(new RegExp(kind, 'i')).first()).toBeVisible();
     await shot(page, info, '03-compute-choice');
     await computeGroup.getByRole('button', { name: new RegExp(escapeRe(gke.label.replace(/\s*\([^)]*\)$/, ''))) }).click();
-    await page.getByRole('button', { name: /^next/i }).click();
-    await page.getByRole('button', { name: /region/i, expanded: false }).click();
-    await page.getByRole('textbox', { name: /search regions/i }).fill('europe-west1');
-    await page.getByRole('option', { name: /europe-west1/ }).first().click();
     await page.getByRole('button', { name: /create infrastructure/i }).click();
 
     const command = page.getByLabel('Onboarding command');

@@ -93,6 +93,8 @@ export interface ProviderAdapter {
   idPattern: RegExp;
   idMaxLength: number;
   idInputMode: 'numeric' | 'text';
+  /** Where to find the id, one sentence, shown under the field in the wizard. */
+  idWhere?: string;
   cloudShell: string;
   credentialsHint: string;
   defaultRegion: string;

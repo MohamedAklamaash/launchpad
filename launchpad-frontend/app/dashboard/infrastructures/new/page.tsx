@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/page-header';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { infrastructureApi, AwsRegion } from '@/lib/api/infrastructures';
-import { adapterFor, DEFAULT_PROVIDER } from '@/lib/providers';
+import { adapterFor, DEFAULT_PROVIDER, type ComputeDescriptor } from '@/lib/providers';
+import type { ProviderCapability } from '@/lib/cloud-providers';
 import { useProviders } from '@/lib/use-providers';
 import { CloudProvider, ComputeType, InfrastructureCreate, InfrastructureCreateResponse } from '@/types/infrastructure';
 import { toast } from 'sonner';
@@ -15,10 +16,25 @@ import { useRegionDropdown } from './_lib/use-region-dropdown';
 import { Stepper } from './_components/stepper';
 import { ProviderStep } from './_components/provider-step';
 import { AccountStep } from './_components/account-step';
-import { RegionStep } from './_components/region-step';
 import { ComputeStep } from './_components/compute-step';
 import { ConnectAccountView } from './_components/connect-account-view';
-import { WizardSummary } from './_components/wizard-summary';
+import { BeforeYouCreate, WizardSummary } from './_components/wizard-summary';
+
+/** The compute to preselect: the deployment's default, else the registry's recommended one, else the first enabled. */
+function defaultComputeFor(provider: CloudProvider, caps: ProviderCapability | undefined): ComputeType {
+  const adapter = adapterFor(provider);
+  const enabled = caps?.compute.filter((c) => c.enabled) ?? [];
+  const fromCaps = enabled.find((c) => c.id === caps?.defaultCompute) ?? enabled.find((c) => adapter.compute[c.id]?.recommended) ?? enabled[0];
+  if (fromCaps) return fromCaps.id;
+  const entries = Object.entries(adapter.compute) as [ComputeType, ComputeDescriptor][];
+  return (entries.find(([, d]) => d.recommended) ?? entries[0])[0];
+}
+
+function defaultRegionFor(provider: CloudProvider, caps: ProviderCapability | undefined): string {
+  const regionList = caps?.regions ?? [];
+  const preferred = adapterFor(provider).defaultRegion;
+  return regionList.length === 0 || regionList.some((r) => r.value === preferred) ? preferred : regionList[0].value;
+}
 
 export default function NewInfrastructurePage() {
   const router = useRouter();
@@ -32,7 +48,7 @@ export default function NewInfrastructurePage() {
     cloud_provider: DEFAULT_PROVIDER as CloudProvider,
     name: '',
     code: '',
-    compute_type: 'ecs_fargate' as ComputeType,
+    compute_type: defaultComputeFor(DEFAULT_PROVIDER, undefined),
     region: adapterFor(DEFAULT_PROVIDER).defaultRegion,
     max_cpu: 4,
     max_memory: 8,
@@ -44,6 +60,19 @@ export default function NewInfrastructurePage() {
   useEffect(() => {
     if (legacyRegions) infrastructureApi.listRegions().then(setFallbackRegions).catch(() => { });
   }, [legacyRegions]);
+
+  // Capabilities arrive after first paint: once they do, make sure the preselected compute is one
+  // this deployment offers (it is registry-driven, never a literal compute id here).
+  useEffect(() => {
+    if (!provider) return;
+    const enabled = provider.compute.filter((c) => c.enabled).map((c) => c.id);
+    if (enabled.length > 0 && !enabled.includes(formData.compute_type)) {
+      const next = defaultComputeFor(provider.id, provider);
+      setFormData((p) => ({ ...p, compute_type: next }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the capabilities for the chosen provider change
+  }, [provider]);
+
   const meta = adapterFor(formData.cloud_provider);
   const regions = useMemo(
     () => (legacyRegions ? fallbackRegions : provider?.regions ?? []),
@@ -58,12 +87,7 @@ export default function NewInfrastructurePage() {
   const selectProvider = (id: CloudProvider) => {
     if (id === formData.cloud_provider) return;
     const caps = providers.find((p) => p.id === id);
-    const enabled = caps?.compute.filter((c) => c.enabled) ?? [];
-    const firstCompute = (enabled.find((c) => c.id === caps?.defaultCompute) ?? enabled[0])?.id ?? formData.compute_type;
-    const regionList = caps?.regions ?? [];
-    const preferred = adapterFor(id).defaultRegion;
-    const region = regionList.length === 0 || regionList.some((r) => r.value === preferred) ? preferred : regionList[0].value;
-    setFormData((p) => ({ ...p, cloud_provider: id, code: '', compute_type: firstCompute, region }));
+    setFormData((p) => ({ ...p, cloud_provider: id, code: '', compute_type: defaultComputeFor(id, caps), region: defaultRegionFor(id, caps) }));
   };
 
   const enabledCompute = provider?.compute.filter((c) => c.enabled).map((c) => c.id) ?? [];
@@ -72,13 +96,12 @@ export default function NewInfrastructurePage() {
     provider: !!provider?.available,
     name: formData.name.trim().length > 0,
     code: meta.idPattern.test(code),
+    region: !hasRegions || formData.region.length > 0,
     compute: enabledCompute.includes(formData.compute_type),
     cpu: formData.max_cpu > 0,
     memory: formData.max_memory > 0,
-    region: !hasRegions || formData.region.length > 0,
   };
-  const stepValid = [checks.provider, checks.name && checks.code, checks.compute && checks.cpu && checks.memory, checks.region]
-    .slice(0, steps.length);
+  const stepValid = [checks.provider, checks.name && checks.code && checks.region, checks.compute && checks.cpu && checks.memory];
   const firstInvalid = stepValid.findIndex((v) => !v);
   const gate = firstInvalid === -1 ? steps.length - 1 : firstInvalid;
   const allReady = Object.values(checks).every(Boolean);
@@ -109,7 +132,6 @@ export default function NewInfrastructurePage() {
       };
       const infra = await infrastructureApi.create(payload);
       setCreatedInfra(infra);
-      toast.success(`${meta.accountNoun[0].toUpperCase()}${meta.accountNoun.slice(1)} added. Run the script to finish onboarding.`);
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: string } } };
       toast.error(error.response?.data?.error || 'Could not create the infrastructure');
@@ -155,6 +177,7 @@ export default function NewInfrastructurePage() {
                 name={formData.name}
                 code={formData.code}
                 codeInvalid={code !== '' && !checks.code}
+                region={hasRegions ? { dropdown: regionDropdown, selected: formData.region, selectedLabel: selectedRegionLabel } : undefined}
                 set={set}
               />
             )}
@@ -163,21 +186,15 @@ export default function NewInfrastructurePage() {
               <ComputeStep
                 computeType={formData.compute_type}
                 options={provider?.compute ?? []}
+                providerLabel={meta.label}
                 maxCpu={formData.max_cpu}
                 maxMemory={formData.max_memory}
                 set={set}
               />
             )}
-
-            {step === 3 && (
-              <RegionStep
-                dropdown={regionDropdown}
-                selectedRegion={formData.region}
-                selectedRegionLabel={selectedRegionLabel}
-                set={set}
-              />
-            )}
           </div>
+
+          {isLast && <BeforeYouCreate provider={formData.cloud_provider} computeType={formData.compute_type} className="lg:hidden" />}
 
           <div className="flex items-center gap-3">
             <Button type="button" variant="outline" size="lg" onClick={back}>
