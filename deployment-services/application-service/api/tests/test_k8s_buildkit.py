@@ -121,8 +121,8 @@ def test_start_parks_the_context_once_and_runs_a_rootless_buildkit_job(byo, clus
     from api.builds.registry import start_build
     from api.models.build_context import BuildContext
 
-    app, infra, environment = byo
-    log, created, _ = cluster
+    app, infra, _environment = byo
+    _log, created, _ = cluster
     handle = start_build(app, infra, "a" * 40)
     assert handle.task_ref.startswith("k8s-build:lp-build-") and handle.state["namespace"] == "launchpad"
 
@@ -156,8 +156,8 @@ def test_wait_reads_the_digest_from_the_termination_message(byo, cluster):
     from api.builds.k8s_buildkit import InClusterBuildKitBuilder
     from api.builds.registry import start_build
 
-    app, infra, environment = byo
-    log, created, core = cluster
+    app, infra, _environment = byo
+    _log, created, core = cluster
     handle = start_build(app, infra, "a" * 40)
     digest = "sha256:" + "e" * 64
     created["status"] = k8s_client.V1Job(status=k8s_client.V1JobStatus(succeeded=1))
@@ -178,7 +178,7 @@ def test_a_failed_job_is_summarized_from_its_logs_and_a_timeout_deletes_it(byo, 
     from api.builds.port import BuildError
     from api.builds.registry import start_build
 
-    app, infra, environment = byo
+    app, infra, _environment = byo
     log, created, core = cluster
     handle = start_build(app, infra, "a" * 40)
     core.pods = [k8s_client.V1Pod(metadata=k8s_client.V1ObjectMeta(name="lp-build-x-abcde"), status=k8s_client.V1PodStatus())]
@@ -196,8 +196,8 @@ def test_a_failed_job_is_summarized_from_its_logs_and_a_timeout_deletes_it(byo, 
 def test_build_logs_read_the_pod_by_container_with_offset_tokens(byo, cluster):
     from api.builds.registry import log_source, start_build
 
-    app, infra, environment = byo
-    log, created, core = cluster
+    app, infra, _environment = byo
+    _log, _created, core = cluster
     handle = start_build(app, infra, "a" * 40)
     core.pods = [k8s_client.V1Pod(metadata=k8s_client.V1ObjectMeta(name="lp-build-x-abcde"), status=k8s_client.V1PodStatus())]
     source = log_source(app, handle.task_ref, None)
