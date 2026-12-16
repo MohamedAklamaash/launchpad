@@ -183,3 +183,47 @@ def test_writes_stay_at_or_under_the_hostname_and_aliases_target_cloudfront():
     assert txt["ResourceRecords"] == [{"Value": '"tok"'}]
     assert alias["AliasTarget"] == {"HostedZoneId": "Z2FDTNDATAQYW2", "DNSName": TARGET + ".",
                                     "EvaluateTargetHealth": False}
+
+
+def _second_infra_in_the_same_account(infra):
+    from api.models.environment import Environment
+    from api.models.infrastructure import Infrastructure
+    from api.models.user import User
+
+    user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="b", role="super_admin")
+    other = Infrastructure.objects.create(
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        code=infra.code, is_mock=True, compute_type="ecs_fargate", region="eu-west-1",
+    )
+    Environment.objects.create(infrastructure=other, status="ACTIVE", alb_dns="lp-y.eu-west-1.elb.amazonaws.com",
+                               app_domain="dxyz.cloudfront.net")
+    return other
+
+
+def test_a_hostname_validated_elsewhere_cannot_be_claimed_over_its_records(infra):
+    """Two infrastructures (two tenants) on one AWS account reach the same Route53 zone. A second claim
+    of a live hostname would UPSERT its ownership TXT over the live one, and the live domain would
+    then fail revalidation and lose its alias to the claimant."""
+    from api.services.custom_domain_service import CustomDomainConflictError
+
+    domain, _token, _validation = _claim(infra)
+    with patch.object(CustomDomainService, "_attach", return_value={"routing_target": TARGET}), \
+            patch.object(custom_domain_cert, "certificate_status", return_value="ISSUED"):
+        CustomDomainService().verify_domain(infra.user_id, infra.id, domain.id)
+    other = _second_infra_in_the_same_account(infra)
+
+    for spelling in ("app.sub.example.com", "APP.sub.example.com."):
+        with pytest.raises(CustomDomainConflictError, match="already connected"):
+            _claim(other, hostname=spelling)
+
+    domain.refresh_from_db()
+    assert domain.status == "VALIDATED"
+    assert custom_domain_dns.verify_ownership_token(domain, infra_is_mock=True, dev_mode=True)
+    assert other.custom_domains.count() == 0
+
+
+def test_a_pending_claim_does_not_block_another_claim(infra):
+    _claim(infra)
+    other = _second_infra_in_the_same_account(infra)
+    domain, _token, _validation = _claim(other)
+    assert domain.status == "PENDING"

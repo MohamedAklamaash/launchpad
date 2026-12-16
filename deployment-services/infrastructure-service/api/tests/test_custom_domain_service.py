@@ -454,15 +454,18 @@ def test_verify_logs_when_compensating_detach_is_not_confirmed_after_lost_race(m
     loser_infra = make_infra()
     service = CustomDomainService()
 
+    # Both claims are PENDING when the winner validates: a claim of an already VALIDATED
+    # hostname is refused up front, so the race is only between two pending claims.
     winner_domain, winner_token, _ = _claim(service, winner_infra.user, winner_infra)
-    _publish_txt(winner_domain, winner_token)
-    with patch("api.services.custom_domain_service.CustomDomainService._attach", return_value={}):
-        service.verify_domain(winner_infra.user.id, winner_infra.id, winner_domain.id)
-
     with patch("shared.resilience.http_client.ResilientHttpClient.get", return_value=_ok_app_lookup(loser_infra.id)):
         loser_domain, loser_token, _ = service.claim_domain(
             loser_infra.user.id, loser_infra.id, uuid.uuid4(), winner_domain.hostname,
         )
+
+    _publish_txt(winner_domain, winner_token)
+    with patch("api.services.custom_domain_service.CustomDomainService._attach", return_value={}):
+        service.verify_domain(winner_infra.user.id, winner_infra.id, winner_domain.id)
+
     _publish_txt(loser_domain, loser_token)
 
     with (
