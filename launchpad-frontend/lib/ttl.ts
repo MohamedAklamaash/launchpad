@@ -26,12 +26,3 @@ export function remainingLabel(expiresAt: string, now: number): string | null {
   if (hours > 0) return plural(hours, 'hour');
   return plural(minutes, 'minute');
 }
-
-/**
- * The API sets the timer to N hours from now, so extending by `addHours` means asking for what is
- * left plus `addHours`, rounded up and capped at the API's maximum.
- */
-export function extendedHours(expiresAt: string | null | undefined, addHours: number, now: number): number {
-  const left = expiresAt ? Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 3_600_000)) : 0;
-  return Math.min(MAX_TTL_HOURS, (Number.isNaN(left) ? 0 : left) + addHours);
-}

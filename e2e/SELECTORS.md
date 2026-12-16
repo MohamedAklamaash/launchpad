@@ -24,7 +24,7 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 | Region | on the same step as the account id: a `button` named **Region** with `aria-expanded`, which opens a `textbox` **Search regions** and a `listbox` of `option`s whose names contain the region id. Absent for a provider with no regions |
 | Compute choice | the last step: `group` named **Compute target**, one `button` whose name contains the compute label from capabilities, minus any trailing `(…)` (the card shows the kind separately) |
 | Cost estimate | on the compute step, text starting **About $** and ending **while it exists**, plus a disclosure whose summary is **What this includes** (absent when capabilities carry no `baseline_cost`) |
-| Automatic deletion | the last step's `combobox` labelled **Delete automatically after** (first option is **Off**, or **Organization default (…)**) |
+| Automatic deletion | the last step's `combobox` labelled **Delete automatically after** (options **Off**, and **Organization default (…)** when the org has one, then 1 to 30 days) |
 | Onboarding command | the element labelled **Onboarding command** contains the full command text (`LAUNCHPAD_INFRA_ID=…`, `LAUNCHPAD_ONBOARDING_TOKEN=…`) |
 | Connected | visible text ending in **connected** (for example "GCP project connected"), then a `button` **View infrastructure** |
 

@@ -138,7 +138,7 @@ export default function NewInfrastructurePage() {
         ...(hasRegions ? { region: formData.region } : {}),
         max_cpu: formData.max_cpu,
         max_memory: formData.max_memory,
-        ...(ttlHours ? { ttl_hours: ttlHours } : {}),
+        ...(ttlHours !== null ? { ttl_hours: ttlHours } : {}),
         ...meta.createExtras(formData.region),
       };
       const infra = await infrastructureApi.create(payload);

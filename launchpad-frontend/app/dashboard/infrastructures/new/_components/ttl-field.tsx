@@ -6,7 +6,7 @@ const SELECT_CLASS =
 
 /**
  * Trial mode at create time. `value` null is "not asked for": the server then applies the
- * organization's default if there is one, so the first option says so instead of "Off".
+ * organization's default if there is one. 0 is an explicit Off that overrides that default.
  */
 export function TtlField({
   value,
@@ -18,18 +18,19 @@ export function TtlField({
   onChange: (hours: number | null) => void;
 }) {
   const hint = orgDefaultHours
-    ? 'Turn it off later from the infrastructure page.'
+    ? 'Everything Launchpad created is deleted then, unless you extend it.'
     : 'Everything Launchpad created is deleted then, unless you extend it.';
   return (
     <Field id="infra-ttl" label="Delete automatically after" optional hint={hint}>
       <select
         id="infra-ttl"
-        value={value ?? ''}
+        value={value === null ? '' : String(value)}
         onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
         aria-describedby={fieldHintId('infra-ttl')}
         className={SELECT_CLASS}
       >
         <option value="">{orgDefaultHours ? `Organization default (${describeHours(orgDefaultHours)})` : 'Off'}</option>
+        {orgDefaultHours ? <option value="0">Off</option> : null}
         {TTL_CHOICES.map((c) => (
           <option key={c.hours} value={c.hours}>{c.label}</option>
         ))}

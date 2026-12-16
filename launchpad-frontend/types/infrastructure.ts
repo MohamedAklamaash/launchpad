@@ -99,7 +99,7 @@ export interface InfrastructureCreate {
   code: string;
   compute_type: ComputeType;
   metadata?: { aws_region?: string;[key: string]: string | undefined };
-  /** Delete everything this many hours after creation. Omitted: the organization's default, if any. */
+  /** Delete everything this many hours after creation. 0 is explicitly off; omitted means the organization's default, if any. */
   ttl_hours?: number;
 }
 

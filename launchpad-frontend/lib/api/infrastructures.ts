@@ -131,6 +131,12 @@ export const infrastructureApi = {
     return data;
   },
 
+  /** Adds `hours` to the time left (the server caps it at 720 hours from now); 400 when no timer is running. */
+  extendTtl: async (id: string, hours: number): Promise<TtlState> => {
+    const { data } = await apiClient.post(`/api/infrastructures/${id}/ttl`, { extend_hours: hours });
+    return data;
+  },
+
   getNukeReportToken: async (id: string, origin: string): Promise<NukeReportToken> => {
     const { data } = await apiClient.post(`/api/infrastructures/${id}/nuke/report-token`, { origin });
     return data;
