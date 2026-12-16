@@ -258,7 +258,7 @@ test_verify_reports_leftovers() {
   setup; seed_script_group
   SCRIPT_ARGS=--verify run_teardown
   assert_exit 2 "verify with billable leftovers exits 2"
-  assert_contains "$LAST_OUT" "RESULT: billable resources remain (~\$2.66/day)" "total cost estimate"
+  assert_contains "$LAST_OUT" "RESULT: billable resources remain (~\$5.06/day)" "total cost estimate"
   assert_contains "$LAST_OUT" "az resource delete --ids \"/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.Network/publicIPAddresses/pip-1\"" "per-leftover command"
   assert_contains "$LAST_OUT" "az group delete --name \"$HIDDEN\" --yes" "hidden group command"
   assert_contains "$LAST_OUT" "az ad app delete --id" "app registration command"
@@ -305,7 +305,7 @@ for item in doc["leftovers"]:
 billable = [i for i in doc["leftovers"] if i["billable"] and i["status"] == "present"]
 assert doc["ok"] == (not billable and not doc["unchecked_scopes"]), doc["ok"]
 if expect == "leftovers":
-    assert not doc["ok"] and abs(doc["usd_per_day_total"] - 2.66) < 0.001, doc["usd_per_day_total"]
+    assert not doc["ok"] and abs(doc["usd_per_day_total"] - 5.06) < 0.001, doc["usd_per_day_total"]
     assert any(i["kind"] == "azure:Microsoft.Network/publicIPAddresses" and i["usd_per_day"] == 0.12 for i in doc["leftovers"])
 elif expect == "unchecked":
     assert doc["unchecked_scopes"] and not doc["ok"]

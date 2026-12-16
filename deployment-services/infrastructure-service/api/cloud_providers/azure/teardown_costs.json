@@ -1,10 +1,11 @@
 {
   "_doc": [
-    "Rough list-price estimates, USD per day, eastus, fetched from public price pages; not checked against a bill. Used by delete_azure_launchpad.sh --verify and the Azure TeardownPort."
+    "Rough list-price estimates, USD per day, eastus, fetched from public price pages; not checked against a bill. Used by delete_azure_launchpad.sh --verify and the Azure TeardownPort.",
+    "microsoft.containerservice/managedclusters: the AKS Standard-tier fee ($0.10/h) that the aks module sets; the nodes are in the MC_ group's VM scale set."
   ],
   "currency": "USD",
   "per_day": {
-    "microsoft.containerservice/managedclusters": 0.0,
+    "microsoft.containerservice/managedclusters": 2.4,
     "microsoft.compute/virtualmachines": 0.25,
     "microsoft.compute/virtualmachinescalesets": 2.3,
     "microsoft.compute/disks": 0.05,
@@ -24,6 +25,7 @@
     "microsoft.network/privatednszones": 0.02
   },
   "billable": [
+    "microsoft.containerservice/managedclusters",
     "microsoft.compute/virtualmachines",
     "microsoft.compute/virtualmachinescalesets",
     "microsoft.compute/disks",

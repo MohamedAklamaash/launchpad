@@ -664,7 +664,7 @@ _say_retained() {
 # BEGIN GENERATED COSTS (azure/teardown_costs.json)
 _type_cost_per_day() {
   case "$1" in
-    microsoft.containerservice/managedclusters) echo 0.00 ;;
+    microsoft.containerservice/managedclusters) echo 2.40 ;;
     microsoft.compute/virtualmachines) echo 0.25 ;;
     microsoft.compute/virtualmachinescalesets) echo 2.30 ;;
     microsoft.compute/disks) echo 0.05 ;;
@@ -687,6 +687,7 @@ _type_cost_per_day() {
 }
 _type_is_billable() {
   case "$1" in
+    microsoft.containerservice/managedclusters) return 0 ;;
     microsoft.compute/virtualmachines) return 0 ;;
     microsoft.compute/virtualmachinescalesets) return 0 ;;
     microsoft.compute/disks) return 0 ;;
