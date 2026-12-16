@@ -1317,8 +1317,8 @@ def _domain(infra, hostname, status):
 
 
 def test_custom_domains_step_repeats_teardown_until_every_domain_is_disabled(make_nuke_run, monkeypatch):
-    from api.models.custom_domain import CustomDomain
     from api.cloud_providers.aws.teardown import nuke as nuke_worker
+    from api.models.custom_domain import CustomDomain
     from api.services.custom_domain_service import CustomDomainService
     from api.services.nuke_worker import _NukeContext, _teardown_custom_domains
 
