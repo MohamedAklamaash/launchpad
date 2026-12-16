@@ -23,11 +23,17 @@ Which callback fires is decided by the credentials present:
   - LAUNCHPAD_API_KEY set          -> policy-refresh callback (attributed refresh)
 
 Environment variables (all optional unless noted):
-  LAUNCHPAD_PLATFORM_ACCOUNT_ID    Launchpad platform AWS account ID the trust policy must name as
-                                   principal. Required unless LAUNCHPAD_MOCK=1. The dashboard's
-                                   generated command sets this for you.
-  LAUNCHPAD_PLATFORM_USER          Launchpad platform IAM user name. Required unless LAUNCHPAD_MOCK=1.
+  LAUNCHPAD_TRUST_MODE             How Launchpad reaches your account: "web_identity" (keyless: your
+                                   account trusts Launchpad's OIDC issuer; no Launchpad AWS keys) or
+                                   "external_id" (default: a Launchpad IAM user with ExternalId).
                                    The dashboard's generated command sets this for you.
+  LAUNCHPAD_OIDC_ISSUER            Launchpad's OIDC issuer (https origin). Required for web_identity;
+                                   when set, an existing keyless trust on the role is always kept.
+  LAUNCHPAD_PLATFORM_ACCOUNT_ID    Launchpad platform AWS account ID the trust policy must name as
+                                   principal. Required for external_id unless LAUNCHPAD_MOCK=1. The
+                                   dashboard's generated command sets this for you.
+  LAUNCHPAD_PLATFORM_USER          Launchpad platform IAM user name. Required for external_id unless
+                                   LAUNCHPAD_MOCK=1. The dashboard's generated command sets this for you.
   LAUNCHPAD_EXTERNAL_ID            Per-customer ExternalId binding the trust policy (defaults to LAUNCHPAD_INFRA_ID)
   LAUNCHPAD_REGION                 AWS region for deployment (default: us-east-1)
   LAUNCHPAD_COMPUTE_TYPE           Infra compute target: "ecs_fargate" (default), "eks" or "ec2".
@@ -58,10 +64,15 @@ REQUIRED_PERMISSIONS="sts:GetCallerIdentity
 iam:GetRole iam:CreateRole iam:UpdateAssumeRolePolicy iam:UpdateRole iam:TagRole
 iam:GetPolicy iam:GetPolicyVersion iam:ListPolicyVersions
 iam:CreatePolicy iam:CreatePolicyVersion iam:DeletePolicyVersion iam:AttachRolePolicy"
+# Keyless trust (LAUNCHPAD_TRUST_MODE=web_identity) also manages the IAM OIDC identity provider.
+OIDC_REQUIRED_PERMISSIONS="iam:GetOpenIDConnectProvider iam:CreateOpenIDConnectProvider
+iam:AddClientIDToOpenIDConnectProvider iam:TagOpenIDConnectProvider"
 
 _print_required_permissions() {
   echo "IAM permissions your AWS identity needs for this script (an administrator has them all):"
   printf '  %s\n' $REQUIRED_PERMISSIONS
+  [ "${TRUST_MODE:-}" = web_identity ] && printf '  %s\n' $OIDC_REQUIRED_PERMISSIONS
+  return 0
 }
 
 # An organization SCP, a permissions boundary, or an MFA-required session can each
@@ -122,9 +133,54 @@ if [ "$MOCK_MODE" = "1" ]; then MOCK_JSON=true; else MOCK_JSON=false; fi
 # value to render a trust policy with (nothing real is ever created), so it falls back
 # to the same placeholder core/settings.py uses for LAUNCHPAD_PLATFORM_PRINCIPAL_ARN in
 # MODE=dev.
+TRUST_MODE="${LAUNCHPAD_TRUST_MODE:-external_id}"
+case "$TRUST_MODE" in
+  external_id|web_identity) ;;
+  *)
+    echo "ERROR: LAUNCHPAD_TRUST_MODE must be \"web_identity\" or \"external_id\" (got \"${TRUST_MODE}\")." >&2
+    exit 1
+    ;;
+esac
+# Launchpad's OIDC issuer: the IAM OIDC provider is named after its host, and so are the trust
+# policy's condition keys (<host>:aud, <host>:sub). Validated strictly because it is written into
+# the trust policy document.
+OIDC_ISSUER="${LAUNCHPAD_OIDC_ISSUER:-}"
+OIDC_HOST=""
+if [ -n "$OIDC_ISSUER" ]; then
+  OIDC_HOST="${OIDC_ISSUER#https://}"
+  if [ "$MOCK_MODE" = "1" ] && [ "$OIDC_HOST" = "$OIDC_ISSUER" ]; then
+    OIDC_HOST="${OIDC_ISSUER#http://}"
+  fi
+  case "$OIDC_HOST" in
+    ""|*[!a-z0-9.:-]*|"$OIDC_ISSUER")
+      echo "ERROR: LAUNCHPAD_OIDC_ISSUER must be an https:// origin with no path (got \"${OIDC_ISSUER}\")." >&2
+      echo "       Copy the command again from the Launchpad dashboard." >&2
+      exit 1
+      ;;
+  esac
+fi
+if [ "$TRUST_MODE" = "web_identity" ]; then
+  if [ -z "$OIDC_ISSUER" ]; then
+    echo "ERROR: LAUNCHPAD_TRUST_MODE=web_identity needs LAUNCHPAD_OIDC_ISSUER (Launchpad's issuer URL)." >&2
+    echo "       Copy the command again from the Launchpad dashboard." >&2
+    exit 1
+  fi
+  case "${LAUNCHPAD_INFRA_ID:-}" in
+    ""|*[!A-Za-z0-9-]*)
+      echo "ERROR: LAUNCHPAD_TRUST_MODE=web_identity needs LAUNCHPAD_INFRA_ID (your infrastructure id)." >&2
+      exit 1
+      ;;
+  esac
+fi
+
 if [ "$MOCK_MODE" = "1" ]; then
   TRUSTED_ACCOUNT_ID="${LAUNCHPAD_PLATFORM_ACCOUNT_ID:-000000000000}"
   PLATFORM_USER="${LAUNCHPAD_PLATFORM_USER:-dev-placeholder}"
+elif [ "$TRUST_MODE" = "web_identity" ]; then
+  # Keyless: no Launchpad IAM user. Only an existing ExternalId statement for other
+  # infrastructures on this role is kept, with the principal it already names.
+  TRUSTED_ACCOUNT_ID="${LAUNCHPAD_PLATFORM_ACCOUNT_ID:-}"
+  PLATFORM_USER="${LAUNCHPAD_PLATFORM_USER:-}"
 else
   if [ -z "${LAUNCHPAD_PLATFORM_ACCOUNT_ID:-}" ]; then
     echo "ERROR: LAUNCHPAD_PLATFORM_ACCOUNT_ID is required (the Launchpad platform AWS" >&2
@@ -232,8 +288,12 @@ fi
 echo "=========================================="
 echo "Launchpad AWS Role Setup"
 echo "AWS account:      ${ACCOUNT_ID}"
-echo "Platform account: ${TRUSTED_ACCOUNT_ID}"
-echo "Platform user:    ${PLATFORM_USER}"
+if [ "$TRUST_MODE" = "web_identity" ]; then
+  echo "Trust:            keyless (Launchpad OIDC issuer ${OIDC_ISSUER})"
+else
+  echo "Platform account: ${TRUSTED_ACCOUNT_ID}"
+  echo "Platform user:    ${PLATFORM_USER}"
+fi
 echo "Region:           none (IAM is global)"
 [ "$MOCK_MODE" = "1" ] && echo "Mode:             MOCK (no AWS calls)"
 [ "$COMPUTE_TYPE" = "eks" ] && echo "Compute type:     EKS"
@@ -254,7 +314,12 @@ else
 fi
 
 POLICY_ARN="arn:aws:iam::${ACCOUNT_ID}:policy/${POLICY_NAME}"
-PLATFORM_PRINCIPAL_ARN="arn:aws:iam::${TRUSTED_ACCOUNT_ID}:user/${PLATFORM_USER}"
+PLATFORM_PRINCIPAL_ARN=""
+if [ -n "$TRUSTED_ACCOUNT_ID" ] && [ -n "$PLATFORM_USER" ]; then
+  PLATFORM_PRINCIPAL_ARN="arn:aws:iam::${TRUSTED_ACCOUNT_ID}:user/${PLATFORM_USER}"
+fi
+OIDC_PROVIDER_ARN=""
+[ -n "$OIDC_HOST" ] && OIDC_PROVIDER_ARN="arn:aws:iam::${ACCOUNT_ID}:oidc-provider/${OIDC_HOST}"
 
 ########################################
 # EXISTING ROLE STATE
@@ -270,6 +335,7 @@ PLATFORM_PRINCIPAL_ARN="arn:aws:iam::${TRUSTED_ACCOUNT_ID}:user/${PLATFORM_USER}
 # run happens to be for an ecs_fargate infra.
 ROLE_EXISTS=0
 EXISTING_EXTERNAL_IDS=""
+EXISTING_SUBJECTS=""
 EXISTING_COMPUTE_TYPES=""
 LEGACY_EKS_DETECTED=""
 
@@ -307,14 +373,31 @@ if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-
   # query, a permissions issue, a throttle) — not evidence of "no existing ExternalIds".
   # Treating it as the latter is exactly the bug this script exists to fix: it would
   # silently proceed to overwrite the trust policy with only this run's id.
-  EXTERNAL_ID_QUERY="Role.AssumeRolePolicyDocument.Statement[?Principal.AWS=='${PLATFORM_PRINCIPAL_ARN}' && Effect=='Allow'].Condition.StringEquals.\"sts:ExternalId\""
-  EXISTING_EXTERNAL_IDS=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$EXTERNAL_ID_QUERY" --output text)
-  [ "$EXISTING_EXTERNAL_IDS" = "None" ] && EXISTING_EXTERNAL_IDS=""
+  # Keyless runs carry no platform user: the ExternalId statement other infrastructures may
+  # still rely on keeps the principal it already names.
+  if [ -z "$PLATFORM_PRINCIPAL_ARN" ]; then
+    PRINCIPAL_QUERY="Role.AssumeRolePolicyDocument.Statement[?Effect=='Allow' && Action=='sts:AssumeRole'].Principal.AWS | [0]"
+    PLATFORM_PRINCIPAL_ARN=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$PRINCIPAL_QUERY" --output text)
+    [ "$PLATFORM_PRINCIPAL_ARN" = "None" ] && PLATFORM_PRINCIPAL_ARN=""
+  fi
+  if [ -n "$PLATFORM_PRINCIPAL_ARN" ]; then
+    EXTERNAL_ID_QUERY="Role.AssumeRolePolicyDocument.Statement[?Principal.AWS=='${PLATFORM_PRINCIPAL_ARN}' && Effect=='Allow'].Condition.StringEquals.\"sts:ExternalId\""
+    EXISTING_EXTERNAL_IDS=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$EXTERNAL_ID_QUERY" --output text)
+    [ "$EXISTING_EXTERNAL_IDS" = "None" ] && EXISTING_EXTERNAL_IDS=""
+  fi
+
+  # The keyless statement's subjects (infra:<id>, one per infrastructure on this role), read the
+  # same way and for the same reason as the ExternalIds above.
+  if [ -n "$OIDC_PROVIDER_ARN" ]; then
+    SUBJECT_QUERY="Role.AssumeRolePolicyDocument.Statement[?Principal.Federated=='${OIDC_PROVIDER_ARN}' && Effect=='Allow'].Condition.StringEquals.\"${OIDC_HOST}:sub\""
+    EXISTING_SUBJECTS=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$SUBJECT_QUERY" --output text)
+    [ "$EXISTING_SUBJECTS" = "None" ] && EXISTING_SUBJECTS=""
+  fi
 
   # Statements naming any other principal are replaced by the update below. Only used for
   # a warning, so a failed or non-numeric read (e.g. a Statement stored as a single object
   # rather than a list) falls back to 0 instead of aborting the run.
-  FOREIGN_TRUST_QUERY="length(Role.AssumeRolePolicyDocument.Statement[?Principal.AWS!='${PLATFORM_PRINCIPAL_ARN}'])"
+  FOREIGN_TRUST_QUERY="length(Role.AssumeRolePolicyDocument.Statement[?Principal.AWS!='${PLATFORM_PRINCIPAL_ARN}' && Principal.Federated!='${OIDC_PROVIDER_ARN}'])"
   FOREIGN_TRUST_STATEMENTS=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$FOREIGN_TRUST_QUERY" --output text 2>/dev/null) || FOREIGN_TRUST_STATEMENTS=0
   case "$FOREIGN_TRUST_STATEMENTS" in
     ''|*[!0-9]*) FOREIGN_TRUST_STATEMENTS=0 ;;

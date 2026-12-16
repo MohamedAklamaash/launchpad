@@ -50,11 +50,15 @@ const MISSING = [
 const CREDENTIALS = [
   {
     title: 'Sessions into your account',
-    body: 'Launchpad calls sts:AssumeRole with your ExternalId and gets a session that lasts up to 2 hours. Sessions are held in worker memory and are never written to a database or disk.',
+    body: 'Where the deployment has an OIDC issuer, new connections are keyless. Launchpad signs a 5-minute token (aud sts.amazonaws.com, sub infra:<your infrastructure id>) with a key only its backend holds, sealed at rest, and calls sts:AssumeRoleWithWebIdentity. AWS STS checks the signature against the public keys at https://<dashboard host>/.well-known/jwks.json and against the conditions in your trust policy, then returns a session that lasts up to 2 hours. Sessions are held in worker memory and are never written to a database or disk. Older connections call sts:AssumeRole with your ExternalId instead.',
   },
   {
-    title: 'The platform IAM user',
-    body: 'The principal in your trust policy is a Launchpad IAM user in Launchpad’s own AWS account. That user has long-lived access keys, held by the Launchpad backend. Anyone with those keys and your ExternalId could assume your role, which is why the trust policy names both.',
+    title: 'Keyless trust: who can mint a token',
+    body: 'Launchpad holds no AWS keys for a keyless connection. Whoever controls Launchpad’s signing key, or its domain (and so the published public keys), could mint tokens for every connected account. That is the same trust root as the dashboard itself. A captured token works for 5 minutes, for that one infrastructure only. This path is covered by unit and emulator tests and has not been verified against real AWS.',
+  },
+  {
+    title: 'The platform IAM user (older connections)',
+    body: 'Infrastructures connected before keyless trust keep the old model until their owner re-runs the Refresh policy command from the dashboard. Their trust policy names a Launchpad IAM user in Launchpad’s own AWS account. That user has long-lived access keys, held by the Launchpad backend. Anyone with those keys and your ExternalId could assume your role, which is why that trust policy names both. Once Launchpad confirms it can assume the role through the issuer, the ExternalId trust is removed.',
   },
   {
     title: 'Image pushes',
@@ -106,7 +110,7 @@ export default function SecurityPage() {
           <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">What Launchpad can do in your account</h1>
           <p className="mt-4 text-base text-muted-foreground">
             On AWS, Launchpad works through one IAM role in your account. That role has administrator-level access, because its policy grants
-            iam:*. Only Launchpad’s platform IAM user can assume it, and only with your infrastructure’s ExternalId. We recommend a
+            iam:*. Only a token signed by Launchpad for your infrastructure can assume it (older connections: Launchpad’s platform IAM user, with your infrastructure’s ExternalId). We recommend a
             dedicated AWS account for Launchpad.
           </p>
           </div>

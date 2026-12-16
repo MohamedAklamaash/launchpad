@@ -13,6 +13,7 @@ from .policy_data import (
     statements,
     statements_hash,
     version,
+    web_identity_trust,
 )
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "statements",
     "statements_hash",
     "version",
+    "web_identity_trust",
 ]

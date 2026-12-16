@@ -74,6 +74,10 @@ def _script_region() -> str:
     lines += [
         "# Review before running. To narrow scope, edit launchpad-policy.json before this script runs.",
         f"POLICY_VERSION={policy_data.version()}",
+        "# Keyless trust binding: Launchpad's tokens carry exactly this audience and subject prefix.",
+        f"WEB_IDENTITY_AUDIENCE=\"{policy_data.web_identity_trust()['audience']}\"",
+        f"WEB_IDENTITY_SUBJECT_PREFIX=\"{policy_data.web_identity_trust()['subject_prefix']}\"",
+        f"WEB_IDENTITY_ACTION=\"{policy_data.web_identity_trust()['action']}\"",
         'case "$COMPUTE_TYPE" in',
         f"  {'|'.join(base_types)})",
         '    cat > "$WORK_DIR/launchpad-policy.json" <<\'EOF\'',
@@ -114,6 +118,24 @@ def _docs_eks_region() -> str:
 
 def _docs_cli_region() -> str:
     return "cat > deployment-policy.json <<'EOF'\n" + policy_data.document_json() + "\nEOF"
+
+
+def _docs_web_identity_trust_region() -> str:
+    binding = policy_data.web_identity_trust()
+    host = "<LAUNCHPAD_ISSUER_HOST>"
+    trust = {
+        "Version": policy_data.IAM_POLICY_LANGUAGE_VERSION,
+        "Statement": [{
+            "Effect": "Allow",
+            "Principal": {"Federated": f"arn:aws:iam::<YOUR_ACCOUNT_ID>:oidc-provider/{host}"},
+            "Action": binding["action"],
+            "Condition": {"StringEquals": {
+                f"{host}:aud": binding["audience"],
+                f"{host}:sub": [f"{binding['subject_prefix']}<YOUR_INFRA_ID>"],
+            }},
+        }],
+    }
+    return "```json\n" + json.dumps(trust, indent=2) + "\n```"
 
 
 def _docs_version_region() -> str:
@@ -239,6 +261,7 @@ REGIONS = [
     (DOCS_PATH, "<!--", "deployment policy (eks)", _docs_eks_region),
     (DOCS_PATH, "#", "deployment policy (cli)", _docs_cli_region),
     (DOCS_PATH, "<!--", "policy version", _docs_version_region),
+    (DOCS_PATH, "<!--", "web identity trust policy", _docs_web_identity_trust_region),
 ]
 
 
@@ -291,6 +314,10 @@ def _assert_invariants() -> None:
                 f"the default policy document contains {policy_data.ACCOUNT_ID_PLACEHOLDER} "
                 f"but the {policy_data.DEFAULT_COMPUTE_TYPE} branch never substitutes it"
             )
+
+    for key, value in policy_data.web_identity_trust().items():
+        if not re.fullmatch(r"[A-Za-z0-9.:/_-]+", value):
+            raise DriftError(f"web_identity_trust.{key} {value!r} is unsafe to embed in the shell script")
 
     for statement in policy_data.statements():
         if statement.get("Effect") != "Allow":

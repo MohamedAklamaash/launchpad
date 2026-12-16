@@ -1,4 +1,16 @@
-import type { ProviderAdapter } from './types';
+import type { ProviderAdapter, ScriptEnvSource } from './types';
+
+function trustEnv(infra: ScriptEnvSource): string[] {
+  const trust = infra.provider_trust;
+  if (trust?.default_mode === 'web_identity') {
+    return ['export LAUNCHPAD_TRUST_MODE=web_identity', `export LAUNCHPAD_OIDC_ISSUER=${trust.issuer}`];
+  }
+  return [
+    `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`,
+    `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`,
+    ...(trust?.issuer ? [`export LAUNCHPAD_OIDC_ISSUER=${trust.issuer}`] : []),
+  ];
+}
 
 export const aws: ProviderAdapter = {
   id: 'aws',
@@ -37,6 +49,13 @@ export const aws: ProviderAdapter = {
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/USER_ONBOARDING_GUIDE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md#revoking-access',
   connectedHint: 'Provisioning has started. It takes about 5-10 minutes on Fargate and 15-20 on EKS.',
+  trustMigration: {
+    title: 'Switch to keyless trust',
+    detail:
+      'Re-running the Refresh policy command moves this account to Launchpad’s own OIDC issuer, so Launchpad no longer uses an IAM user’s keys to reach it. Nothing else changes: same role, same permissions. Once Launchpad confirms it can assume the role the new way, the old ExternalId trust is removed.',
+    action: 'Refresh policy',
+    applies: (infra) => infra.provider_trust?.default_mode === 'web_identity' && infra.provider_trust.mode !== 'web_identity',
+  },
   shortLabel: 'AWS',
   mark: { fill: '#232f3e', ink: '#ffffff' },
   compute: {
@@ -69,11 +88,10 @@ export const aws: ProviderAdapter = {
         `export LAUNCHPAD_INFRA_ID=${infra.id}`,
         `export LAUNCHPAD_CALLBACK_URL=${callbackUrl}`,
         `export LAUNCHPAD_ONBOARDING_TOKEN=${token}`,
-        `export LAUNCHPAD_EXTERNAL_ID=${infra.id}`,
+        ...(infra.provider_trust?.default_mode === 'web_identity' ? [] : [`export LAUNCHPAD_EXTERNAL_ID=${infra.id}`]),
         `export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`,
         `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
-        `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`,
-        `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`,
+        ...trustEnv(infra),
       ];
       if (infra.is_mock) {
         exports.push(`export LAUNCHPAD_MOCK=1`, `export LAUNCHPAD_ACCOUNT_ID=${infra.code}`);
@@ -86,8 +104,7 @@ export const aws: ProviderAdapter = {
       `export LAUNCHPAD_API_KEY=${apiKey}`,
       `export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`,
       `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
-      `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`,
-      `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`,
+      ...trustEnv(infra),
     ],
   },
 };

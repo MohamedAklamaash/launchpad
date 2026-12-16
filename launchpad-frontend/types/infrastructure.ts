@@ -60,8 +60,10 @@ export interface Infrastructure {
   invited_users?: InvitedUserSummary[];
   onboarding_method?: 'script' | 'cloudformation';
   cfn_stack_name?: string | null;
-  platform_account_id: string;
-  platform_user: string;
+  platform_account_id: string | null;
+  platform_user: string | null;
+  /** AWS only: how Launchpad assumes the role, and which mode new commands should use. Null for other providers. */
+  provider_trust?: ProviderTrust | null;
   metadata?: { aws_region?: string; [key: string]: string | undefined };
   exited_at?: string | null;
   created_at: string;
@@ -92,6 +94,16 @@ export interface InfrastructureCreate {
   code: string;
   compute_type: ComputeType;
   metadata?: { aws_region?: string;[key: string]: string | undefined };
+}
+
+export type AwsTrustMode = 'external_id' | 'web_identity';
+
+export interface ProviderTrust {
+  mode: AwsTrustMode;
+  default_mode: AwsTrustMode;
+  issuer?: string;
+  audience?: string;
+  subject?: string;
 }
 
 export interface ProviderConsentStatus {

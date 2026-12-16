@@ -110,10 +110,59 @@ transient gap, not a permissions hole.
 ## Manual Setup
 
 If you prefer to configure the role by hand instead of running the script, follow these
-instructions. **You must include the `ExternalId` condition** — the backend always
-presents it on AssumeRole, so a trust policy without it will fail with `AccessDenied`.
+instructions. Which trust policy you need depends on what your infrastructure's page shows:
+**keyless** (the default on deployments with Launchpad's OIDC issuer) or **AssumeRole with
+ExternalId** (infrastructures connected before keyless trust, or deployments without it).
 
-### Trust Policy for Cross-Account Role
+### Trust policy, keyless (OIDC web identity)
+
+Launchpad holds no AWS keys. Your account trusts Launchpad's OIDC issuer (shown as
+`LAUNCHPAD_OIDC_ISSUER` in the dashboard's command, for example
+`https://launchpad1.aklamaash.me`), and only for tokens issued for your infrastructure.
+
+1. Create the IAM OIDC identity provider once per account. IAM looks up the TLS certificate
+   thumbprint itself when you leave it out:
+   ```bash
+   aws iam create-open-id-connect-provider --url "$LAUNCHPAD_OIDC_ISSUER" --client-id-list sts.amazonaws.com
+   ```
+2. Create role `LaunchpadDeploymentRole` with this trust policy. Replace
+   `<LAUNCHPAD_ISSUER_HOST>` with the issuer without `https://`, and `<YOUR_INFRA_ID>` with the
+   infrastructure UUID from the dashboard. The `sub` condition plays the part of the ExternalId:
+   a token issued for any other Launchpad infrastructure does not match it. Several
+   infrastructures in one account share the role by listing several subjects.
+
+<!-- BEGIN GENERATED: web identity trust policy — source: deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json -->
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::<YOUR_ACCOUNT_ID>:oidc-provider/<LAUNCHPAD_ISSUER_HOST>"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "<LAUNCHPAD_ISSUER_HOST>:aud": "sts.amazonaws.com",
+          "<LAUNCHPAD_ISSUER_HOST>:sub": [
+            "infra:<YOUR_INFRA_ID>"
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+<!-- END GENERATED -->
+
+Launchpad's tokens live 5 minutes and are only ever sent to AWS STS. How they are signed, and
+the threat model: [`KEYLESS_TRUST.md`](KEYLESS_TRUST.md).
+
+### Trust Policy for Cross-Account Role (AssumeRole with ExternalId)
+
+**You must include the `ExternalId` condition** — the backend always presents it on
+AssumeRole, so a trust policy without it will fail with `AccessDenied`.
 
 Create role `LaunchpadDeploymentRole` with this trust policy. Replace
 `<YOUR_INFRA_ID>` with the infrastructure UUID shown in the dashboard (this is the

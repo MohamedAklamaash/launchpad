@@ -44,7 +44,7 @@ export function Permissions() {
           <SectionHead id="perm-title" label={`Permissions · Policy v${IAM_POLICY_SUMMARY.policyVersion}`} title="What the role can do, in full">
             <p>
               The policy grants iam:*, so this role is effectively an administrator of the account it lives in. The only thing standing
-              between it and anyone else is the trust policy: one Launchpad IAM user, and an ExternalId equal to your infrastructure id.
+              between it and anyone else is the trust policy: tokens signed by Launchpad’s OIDC issuer for your infrastructure id, or on older connections one Launchpad IAM user and an ExternalId.
             </p>
             <p className="font-medium text-foreground">We recommend a dedicated AWS account for Launchpad.</p>
           </SectionHead>
