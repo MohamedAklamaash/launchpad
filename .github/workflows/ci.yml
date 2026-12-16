@@ -85,6 +85,17 @@ jobs:
           app_scripts/create_gcp_service_account.sh app_scripts/create_azure_service_principal.sh
           app_scripts/tests/test_gcp_azure_scripts.sh app_scripts/tests/fake_gcloud.sh app_scripts/tests/fake_az.sh
 
+      # delete_gcp_launchpad.sh against the stubbed `gcloud`: only labelled or lp-<hash> resources,
+      # dependency order with retries, shared access kept while another infra uses the project,
+      # verifier exit codes, cost total and VerifyReport JSON.
+      - name: GCP teardown script tests
+        run: bash app_scripts/tests/test_gcp_teardown_script.sh
+
+      - name: GCP teardown script is shellcheck-clean
+        run: >-
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
+          app_scripts/delete_gcp_launchpad.sh app_scripts/tests/test_gcp_teardown_script.sh
+
       # create_k8s_service_account.sh against stubbed `kubectl` / `curl`: the Role is exactly
       # byo/policy.json and namespace-scoped, idempotent reruns, preflight refusals change nothing,
       # mock and dry-run, and the token and registry password reaching only the callback body.
@@ -114,6 +125,18 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
           app_scripts/verify_cleanup.sh app_scripts/tests/test_verify_cleanup.sh
+
+      # delete_azure_launchpad.sh against a stubbed `az`: dry run changes nothing, access goes first,
+      # a script-created group is deleted whole and a customer's group only loses tagged resources,
+      # hidden node groups and Key Vaults are cleaned, and --verify exits 0 / 2 / 3 with costs.
+      - name: Azure teardown script tests
+        run: bash app_scripts/tests/test_azure_teardown_script.sh
+
+      - name: Azure teardown script is shellcheck-clean
+        run: >-
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
+          app_scripts/delete_azure_launchpad.sh app_scripts/tests/test_azure_teardown_script.sh
+          app_scripts/tests/fake_az.sh
 
   check-cfn-template:
     name: CFN template lint
