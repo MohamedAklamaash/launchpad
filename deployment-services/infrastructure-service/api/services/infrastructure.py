@@ -174,7 +174,7 @@ class InfrastructureService:
 
         dev_mode = is_dev_mode(app_config.mode)
         infra_data.pop("is_mock", None)
-        ttl_hours = ttl.parse_hours(infra_data.pop("ttl_hours", None))
+        ttl_hours = ttl.parse_create_hours(infra_data.pop("ttl_hours", None))
         infra_data["organization_id"], infra_data["created_by_non_owner_under_orgs"] = (
             self._creation_scope(user_id, actor)
         )

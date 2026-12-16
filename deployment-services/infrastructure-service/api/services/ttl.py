@@ -57,10 +57,33 @@ def set_ttl(infra: Infrastructure, hours: int | None) -> dict:
     return ttl_state(infra)
 
 
+OFF = 0
+
+
+def parse_create_hours(value) -> int | None:
+    """On create: absent/null = the organization's default, 0 = explicitly off, else 1-720."""
+    if value in (0, "0"):
+        return OFF
+    return parse_hours(value)
+
+
 def apply_on_create(infra: Infrastructure, requested_hours: int | None) -> None:
+    if requested_hours == OFF:
+        return
     hours = requested_hours if requested_hours is not None else org_default_hours(infra.organization_id)
     if hours:
         set_ttl(infra, hours)
+
+
+def extend_ttl(infra: Infrastructure, hours: int) -> dict:
+    """Add hours to the remaining time (capped at MAX_TTL_HOURS from now). Warnings start over."""
+    now = timezone.now()
+    start = max(infra.expires_at or now, now)
+    infra.expires_at = min(start + timedelta(hours=hours), now + timedelta(hours=MAX_TTL_HOURS))
+    infra.ttl_warnings_sent = []
+    infra.save(update_fields=["expires_at", "ttl_warnings_sent"])
+    audit_logger.info("ttl extended", extra={"infrastructure_id": str(infra.id), "hours": hours})
+    return ttl_state(infra)
 
 
 def ttl_state(infra: Infrastructure) -> dict:

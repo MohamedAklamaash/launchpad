@@ -32,7 +32,8 @@ def _deletable_infra(request, infra_id):
     summary="Set, extend or clear the trial timer (auto-delete)",
     description=(
         "Body {hours: N} deletes this infrastructure, with everything Launchpad created, N hours from "
-        "now unless extended again (1-720); {hours: null} turns it off. Warning emails go out "
+        "now unless extended again (1-720); {extend_hours: N} adds N hours to the time left (capped "
+        "at 720 from now); {hours: null} turns it off. Warning emails go out "
         "TTL_WARNING_HOURS before it fires."
     ),
     parameters=[OpenApiParameter("infra_id", OpenApiTypes.STR, OpenApiParameter.PATH)],
@@ -46,7 +47,12 @@ def infrastructure_ttl(request: HttpRequest, infra_id):
             return Response({'error': 'Infrastructure not found'}, status=status.HTTP_404_NOT_FOUND)
         if infra.exited_at is not None:
             return Response({'error': 'This infrastructure has exited'}, status=status.HTTP_409_CONFLICT)
-        hours = ttl.parse_hours(request.data.get("hours") if isinstance(request.data, dict) else None)
+        body = request.data if isinstance(request.data, dict) else {}
+        if body.get("extend_hours") is not None:
+            if infra.expires_at is None:
+                raise ValueError("this infrastructure has no timer to extend; set one with hours")
+            return Response(ttl.extend_ttl(infra, ttl.parse_hours(body["extend_hours"])))
+        hours = ttl.parse_hours(body.get("hours"))
     except PermissionError as e:
         return Response({'error': str(e)}, status=status.HTTP_403_FORBIDDEN)
     except ValueError as e:

@@ -112,3 +112,34 @@ def test_ttl_endpoint_sets_and_clears(infra):
     resp = post({"hours": 12})
     assert resp.status_code == 200 and resp.data["expires_at"]
     assert post({"hours": None}).data["expires_at"] is None
+
+
+def test_zero_on_create_overrides_the_org_default(infra):
+    from api.services import ttl
+
+    org_id = uuid.uuid4()
+    infra.organization_id = org_id
+    ttl.set_org_default(org_id, 72, by=infra.user_id)
+    ttl.apply_on_create(infra, ttl.parse_create_hours(0))
+    assert infra.expires_at is None
+    assert ttl.parse_create_hours(None) is None
+
+
+def test_extend_adds_to_the_time_left_and_caps(infra):
+    from api.services import ttl
+
+    ttl.set_ttl(infra, 10)
+    before = infra.expires_at
+    ttl.extend_ttl(infra, 24)
+    assert infra.expires_at - before == timedelta(hours=24)
+    ttl.extend_ttl(infra, ttl.MAX_TTL_HOURS)
+    assert infra.expires_at - timezone.now() <= timedelta(hours=ttl.MAX_TTL_HOURS)
+
+
+def test_extend_needs_a_running_timer(infra):
+    from api.views.ttl import infrastructure_ttl
+    from rest_framework.test import APIRequestFactory, force_authenticate
+
+    request = APIRequestFactory().post(f"/api/v1/infrastructures/{infra.id}/ttl/", {"extend_hours": 24}, format="json")
+    force_authenticate(request, user=infra.user)
+    assert infrastructure_ttl(request, infra_id=str(infra.id)).status_code == 400

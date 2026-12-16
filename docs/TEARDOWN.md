@@ -154,10 +154,12 @@ Off by default. An infrastructure with `expires_at` is deleted automatically, th
 deletion run (every trace, certificate included), when that time passes unless someone extends it.
 
 - Per infrastructure: `ttl_hours` (1–720) on create, or `POST /api/infrastructures/{id}/ttl
-  {"hours": N}` to set or extend (from now) and `{"hours": null}` to turn it off. Owner/admin
-  (`DELETE_INFRASTRUCTURE`). `expires_at` is on the infrastructure payload.
+  {"hours": N}` to set it N hours from now, `{"extend_hours": N}` to add N hours to the time left,
+  `{"hours": null}` to turn it off (`DELETE_INFRASTRUCTURE`). On create, omitting `ttl_hours` uses
+  the organization default and `ttl_hours: 0` is explicitly off. `expires_at` is on the
+  infrastructure payload.
 - Per organization: `GET/PUT /api/organizations/ttl-default {"default_ttl_hours": N|null}` sets the
-  default for new infrastructures (owner/admin; `OrgTeardownPolicy`).
+  default for new infrastructures (`DELETE_INFRASTRUCTURE`; `OrgTeardownPolicy`).
 - The infrastructure worker sweeps every `TTL_CHECK_INTERVAL_SECONDS` (300): a `ttl_warning` email
   at each of `TTL_WARNING_HOURS` (24,1) before expiry, once each (extending starts them over), then
   `NukeService.begin(..., reason="ttl_expired")`. If an operation is in flight or the provider has no
