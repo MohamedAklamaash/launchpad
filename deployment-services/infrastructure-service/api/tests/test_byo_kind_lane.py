@@ -164,7 +164,6 @@ def test_discovery_reads_the_namespace_and_the_cluster_with_the_scripted_grants(
     redirects): with the --discovery ClusterRole the inventory lists nodes, namespaces and the lane's
     own objects, read only, and nothing secret-looking comes back."""
     from api.cloud_providers import discovery as d
-    from api.cloud_providers.byo import discovery as byo
     from api.cloud_providers.registry import adapter_for
 
     infra, payload = _onboarded()
