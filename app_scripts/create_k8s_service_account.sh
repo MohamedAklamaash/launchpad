@@ -65,6 +65,9 @@ Environment variables (the dashboard's command sets the first five for you):
   LAUNCHPAD_CONNECT_MODE          "direct" (default) or "agent".
   LAUNCHPAD_AGENT_IMAGE           Agent mode: the agent image to run, if you mirror it into your own
                                   registry (default: the image Launchpad names in its reply).
+  LAUNCHPAD_ROTATE_AGENT_TOKEN=1  Agent mode, with LAUNCHPAD_API_KEY: ask Launchpad for a new agent
+                                  token and key, install them and restart the agent. The old token
+                                  stops working at once.
   LAUNCHPAD_AGENT_URL             Agent mode: the Launchpad API address the agent dials
                                   (default: derived from the callback URL, https://<launchpad>/api).
   LAUNCHPAD_INGRESS_CLASS         IngressClass for your apps. Default: the cluster's default class.
@@ -656,6 +659,8 @@ spec:
       labels:
 $(_labels | sed 's/^  //')
         app.kubernetes.io/name: $AGENT_NAME
+      annotations:
+        launchpad.dev/agent-token-fingerprint: "${AGENT_TOKEN_FINGERPRINT:-dry-run}"
     spec:
       serviceAccountName: $SERVICE_ACCOUNT
       automountServiceAccountToken: true
@@ -822,9 +827,11 @@ _post_callback() {
       -H 'Content-Type: application/json' -d @"$payload" || true)"
   else
     kind="policy-refresh"
-    printf '{"infra_id":"%s","provider":"byo","account_id":"%s","caller_arn":"%s","script":"create_k8s_service_account.sh","discovery":%s,"policy_version":%s,"mock":%s}' \
+    local rotate=false
+    [ "$CONNECT_MODE" = "agent" ] && [ "${LAUNCHPAD_ROTATE_AGENT_TOKEN:-0}" = "1" ] && rotate=true
+    printf '{"infra_id":"%s","provider":"byo","account_id":"%s","caller_arn":"%s","script":"create_k8s_service_account.sh","discovery":%s,"rotate_agent_token":%s,"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$CLUSTER_ID")" \
-      "$(_json_escape "$CALLER")" "$(_discovery_json)" "$POLICY_VERSION" "$mock_json" > "$payload"
+      "$(_json_escape "$CALLER")" "$(_discovery_json)" "$rotate" "$POLICY_VERSION" "$mock_json" > "$payload"
     headers="$WORK_DIR/headers"
     (umask 077; printf 'X-API-Key: %s\n' "$LAUNCHPAD_API_KEY" > "$headers")
     echo "Reporting the policy refresh to Launchpad..."
@@ -836,8 +843,10 @@ _post_callback() {
   echo "Callback HTTP status: $code"
   case "$code" in
     200|201|202)
-      if [ "$kind" = "onboarding" ] && [ "$CONNECT_MODE" = "agent" ] && [ "$MOCK_MODE" != "1" ]; then
-        _install_agent "$body"
+      if [ "$CONNECT_MODE" = "agent" ] && [ "$MOCK_MODE" != "1" ]; then
+        if [ "$kind" = "onboarding" ] || [ "${LAUNCHPAD_ROTATE_AGENT_TOKEN:-0}" = "1" ]; then
+          _install_agent "$body"
+        fi
       fi
       _print_done
       if [ "$kind" = "onboarding" ] && [ "$CONNECT_MODE" = "agent" ]; then
@@ -845,6 +854,8 @@ _post_callback() {
         echo "Go back to the dashboard: it shows Connected once the agent checks in, then checks the Role."
       elif [ "$kind" = "onboarding" ]; then
         echo "Launchpad is connected. Go back to the dashboard: it checks the cluster and moves on by itself."
+      elif [ "$CONNECT_MODE" = "agent" ] && [ "${LAUNCHPAD_ROTATE_AGENT_TOKEN:-0}" = "1" ]; then
+        echo "Refresh recorded and the agent re-keyed: the old token no longer works; the agent restarts with the new one."
       else
         echo "Refresh recorded. Deploys can continue."
       fi
@@ -866,7 +877,8 @@ _install_agent() {
   AGENT_TOKEN="$(_json_field "$body" token)"
   AGENT_PUBLIC_KEY="$(_json_field "$body" public_key)"
   AGENT_IMAGE="${LAUNCHPAD_AGENT_IMAGE:-$(_json_field "$body" image)}"
-  case "$AGENT_TOKEN" in lpa_*) ;; *) _fail "Launchpad accepted the connection but sent no agent token. Is this Launchpad new enough for agent mode? Run the command again." ;; esac
+  case "$AGENT_TOKEN" in lpa_*) ;; *) _fail "Launchpad accepted the request but sent no agent token. Is this Launchpad new enough for agent mode? Run the command again." ;; esac
+  AGENT_TOKEN_FINGERPRINT="$(printf '%s' "$AGENT_TOKEN" | sha256sum | cut -c1-16)"
   [ -n "$AGENT_PUBLIC_KEY" ] || _fail "Launchpad sent no agent public key. Run the command again."
   [[ "$AGENT_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9./_:@-]*$ ]] || _fail "The agent image name is invalid ('$AGENT_IMAGE'). Set LAUNCHPAD_AGENT_IMAGE."
   _step "Agent $AGENT_NAME: token Secret, ConfigMap and Deployment (image $AGENT_IMAGE)"

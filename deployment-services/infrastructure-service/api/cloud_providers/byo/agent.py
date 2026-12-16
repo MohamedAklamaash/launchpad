@@ -67,6 +67,27 @@ def issue_material() -> dict:
     }
 
 
+def rotate(infra, *, image: str, rules: dict) -> dict:
+    """Mints the agent's token and signing key (first install or rotation), persists only the hash,
+    the public key and the sealed signing key, and returns what the script installs, once. Any
+    previous token stops authenticating immediately."""
+    from api.models.infrastructure import Infrastructure
+    from api.services.provider_onboarding import (
+        open_provider_credential,
+        seal_provider_credential,
+    )
+
+    material = issue_material()
+    secret = json.loads(open_provider_credential(infra.provider_credential)) if infra.provider_credential else {}
+    secret["agent_signing_key"] = material["signing_key"]
+    identity = {**(infra.provider_identity or {}), "agent_token_hash": material["token_hash"],
+                "agent_public_key": material["public_key"]}
+    sealed = seal_provider_credential(json.dumps(secret, sort_keys=True))
+    Infrastructure.objects.filter(id=infra.id).update(provider_identity=identity, provider_credential=sealed)
+    infra.provider_identity, infra.provider_credential = identity, sealed
+    return {"token": material["token"], "public_key": material["public_key"], "image": image, "rules": rules}
+
+
 def is_agent_mode(infra) -> bool:
     identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
     return identity.get("connect_mode") == "agent"

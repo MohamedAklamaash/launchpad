@@ -186,6 +186,12 @@ When Launchpad's policy version moves, the dashboard shows a **Refresh policy** 
 the same script with a script API key instead of the one-time token; it re-applies the Role and
 reports the new version. It does not send a new token.
 
+## Rotate the agent token (agent mode)
+
+Run the **Refresh Role** command with `LAUNCHPAD_ROTATE_AGENT_TOKEN=1`. Launchpad mints a new agent
+token and signing key, the script installs them and the agent restarts with the new token; the old
+one stops working the moment Launchpad answers. Nothing is printed.
+
 ## Undo
 
 **From the dashboard (Delete everything).** Launchpad empties its namespace with its own token:

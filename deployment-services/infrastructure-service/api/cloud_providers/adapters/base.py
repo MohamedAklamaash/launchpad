@@ -161,6 +161,11 @@ class CloudProviderAdapter:
     def check_binding(self, infra, public) -> None:
         """Checks beyond the payload itself, run before the onboarding token is burned."""
 
+    def refresh_response_extras(self, infra, data) -> dict:
+        """Extra fields for the policy-refresh callback's reply (e.g. a rotated agent credential the
+        script must install). Called after apply_policy_refresh; default none."""
+        return {}
+
     def apply_policy_refresh(self, infra, data) -> None:
         """Provider-specific effects of a policy-refresh callback; raises OnboardingRejected."""
 

@@ -195,30 +195,26 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
 
     def complete_onboarding(self, data, infra) -> dict:
         from api.cloud_providers.byo import agent
-        from api.models.infrastructure import Infrastructure
-        from api.services.provider_onboarding import (
-            open_provider_credential,
-            seal_provider_credential,
-        )
 
         result = super().complete_onboarding(data, infra)
         if not agent.is_agent_mode(infra) or infra.is_mock:
             return result
         # Agent mode: mint the agent token and signing key now, return the token and the install
         # data once (the script writes them into the cluster); persist only the hash and the public key.
-        material = agent.issue_material()
-        secret = json.loads(open_provider_credential(infra.provider_credential)) if infra.provider_credential else {}
-        secret["agent_signing_key"] = material["signing_key"]
-        identity = {**(infra.provider_identity or {}), "agent_token_hash": material["token_hash"],
-                    "agent_public_key": material["public_key"]}
-        Infrastructure.objects.filter(id=infra.id).update(
-            provider_identity=identity, provider_credential=seal_provider_credential(json.dumps(secret, sort_keys=True)),
-        )
-        infra.provider_identity, infra.provider_credential = identity, None
-        return {**result, "agent": {
-            "token": material["token"], "public_key": material["public_key"], "image": agent.setting("BYO_AGENT_IMAGE"),
-            "rules": {"namespace_rules": self.policy_module().rules(), "cluster_rules": self.agent_cluster_rules(infra)},
-        }}
+        return {**result, "agent": agent.rotate(infra, image=agent.setting("BYO_AGENT_IMAGE"),
+                                                 rules={"namespace_rules": self.policy_module().rules(),
+                                                        "cluster_rules": self.agent_cluster_rules(infra)})}
+
+    def refresh_response_extras(self, infra, data) -> dict:
+        """A refresh run with rotate_agent_token re-keys the agent: a new token (hash kept) and signing
+        key, returned once for the script to install; the old token stops working at once."""
+        from api.cloud_providers.byo import agent
+
+        if not data.get("rotate_agent_token") or not agent.is_agent_mode(infra) or infra.is_mock:
+            return {}
+        return {"agent": agent.rotate(infra, image=agent.setting("BYO_AGENT_IMAGE"),
+                                      rules={"namespace_rules": self.policy_module().rules(),
+                                             "cluster_rules": self.agent_cluster_rules(infra)})}
 
     def agent_cluster_rules(self, infra) -> list:
         """Cluster-wide reads the agent may forward: the discovery ClusterRole's rules, and only when

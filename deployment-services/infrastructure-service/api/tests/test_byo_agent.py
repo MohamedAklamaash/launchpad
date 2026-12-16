@@ -442,3 +442,40 @@ def test_relay_rejects_an_unsafe_path_or_method(fast):
     for method, path in (("GET", "https://evil/x"), ("TRACE", "/version"), ("GET", "/a b")):
         request = APIRequestFactory().post("/internal", {"infrastructure_id": str(infra.id), "method": method, "path": path}, format="json")
         assert infrastructure_agent_relay(request).status_code == 400
+
+
+# ── rotation ───────────────────────────────────────────────────────────────────────
+
+def test_refresh_with_rotate_rekeys_the_agent_and_the_old_token_stops_at_once(fast):
+    from agent import Refused, Verifier
+    from api.cloud_providers.byo import agent
+    from api.cloud_providers.registry import adapter_for
+
+    infra, response = _onboard()
+    old_token, old_key = response.data["agent"]["token"], response.data["agent"]["public_key"]
+    assert _poll(infra, old_token).status_code == 204
+
+    assert adapter_for("byo").refresh_response_extras(infra, {"discovery": False}) == {}, "no rotation unless asked"
+    extras = adapter_for("byo").refresh_response_extras(infra, {"rotate_agent_token": True})
+    new_token, new_key = extras["agent"]["token"], extras["agent"]["public_key"]
+    assert new_token != old_token and new_key != old_key and extras["agent"]["rules"]["namespace_rules"]
+    infra.refresh_from_db()
+    assert infra.provider_identity["agent_token_hash"] == agent.hash_token(new_token)
+    assert _poll(infra, old_token).status_code == 401
+    assert _poll(infra, new_token).status_code == 204
+
+    command = agent.sign_command(infra, "GET", "/version")
+    Verifier(new_key, str(infra.id)).verify(command)
+    with pytest.raises(Refused, match="signature"):
+        Verifier(old_key, str(infra.id)).verify(command)
+
+
+def test_rotation_is_refused_for_direct_mode_and_demo_infrastructures(fast):
+    from api.cloud_providers.registry import adapter_for
+
+    identity = _agent_identity(server="https://k8s.acme.example:6443", connect_mode="direct",
+                               ca_data=base64.b64encode(b"-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n").decode())
+    with patch("api.cloud_providers.adapters.byo.pin"), patch("api.cloud_providers.byo.cluster.normalize_ca", return_value="Q0E="):
+        direct, response = _onboard(identity, credentials={"token": "A" * 40})
+    assert response.status_code == 202
+    assert adapter_for("byo").refresh_response_extras(direct, {"rotate_agent_token": True}) == {}

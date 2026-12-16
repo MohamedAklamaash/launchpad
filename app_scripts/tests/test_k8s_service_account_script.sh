@@ -383,6 +383,30 @@ assert_exit_nonzero "unknown connect mode refused"
 assert_eq "$(applied)" "" "nothing applied"
 teardown
 
+
+echo "# agent mode: refresh with LAUNCHPAD_ROTATE_AGENT_TOKEN=1 asks for and installs a new token"
+setup
+ROTATED_BODY='{"status":"recorded","event_id":"e1","agent":{"token":"lpa_rotated-token-never-printed_abcdef0123456789","public_key":"bmV3LWtleQ==","image":"registry.example/launchpad-k8s-agent:v1"}}'
+SCRIPT_ARGS="--agent" run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" LAUNCHPAD_API_KEY=lp_key_secret \
+  LAUNCHPAD_CLUSTER_ID=onprem LAUNCHPAD_ROTATE_AGENT_TOKEN=1 FAKE_CURL_BODY="$ROTATED_BODY" FAKE_CURL_CODE=201
+assert_exit_zero "rotation refresh succeeds"
+assert_eq "$(payload | json 'd["rotate_agent_token"]')" "True" "refresh asks Launchpad to rotate"
+assert_contains "$(applied)" "$(printf '%s' "lpa_rotated-token-never-printed_abcdef0123456789" | base64 | tr -d '\n')" "new token installed in the Secret"
+assert_contains "$(applied)" 'value: "bmV3LWtleQ=="' "new public key installed"
+assert_contains "$(applied)" "launchpad.dev/agent-token-fingerprint" "pod template carries the token fingerprint, so the agent restarts"
+assert_not_contains "$LAST_LOG" "lpa_rotated" "rotated token never printed"
+assert_contains "$LAST_LOG" "re-keyed" "says the agent was re-keyed"
+teardown
+
+echo "# agent mode: a plain refresh neither asks for nor installs a token"
+setup
+SCRIPT_ARGS="--agent" run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" LAUNCHPAD_API_KEY=lp_key_secret \
+  LAUNCHPAD_CLUSTER_ID=onprem FAKE_CURL_CODE=201
+assert_exit_zero "plain agent-mode refresh succeeds"
+assert_eq "$(payload | json 'd["rotate_agent_token"]')" "False" "no rotation unless asked"
+assert_not_contains "$(applied)" "kind: Deployment" "no agent Deployment re-applied on a plain refresh"
+teardown
+
 if [ "$FAILURES" -gt 0 ]; then
   echo "$FAILURES failure(s)"
   exit 1
