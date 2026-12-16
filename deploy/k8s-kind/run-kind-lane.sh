@@ -404,4 +404,18 @@ wait "$agent_infra_pid" || agent_infra_exit=$?
 cat "$work/agent-infra.log"
 [ "$agent_app_exit" = 0 ] || { echo "FAIL: application-service agent-mode lane failed" >&2; exit 1; }
 [ "$agent_infra_exit" = 0 ] || { echo "FAIL: infrastructure-service agent-mode lane failed" >&2; exit 1; }
-echo "    agent mode proven: deploy, roll out, roll back, logs, sleep, wake, delete and revocation through the agent"
+echo "    agent mode proven: deploy, roll out, roll back, logs, sleep, wake, delete, teardown and revocation through the agent"
+
+echo "==> agent mode: the customer removal script finishes what the agent could not (namespace, discovery binding)"
+agent_infra_id="$("${PYTHON:-python3}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["infra_id"])' "$agent_ready")"
+env LAUNCHPAD_NAMESPACE="$(${PYTHON:-python3} -c 'import json,sys; print(json.load(open(sys.argv[1]))["namespace"])' "$agent_ready")" \
+    LAUNCHPAD_INFRA_ID="$agent_infra_id" bash "$repo/app_scripts/delete_k8s_service_account.sh" --yes --delete-retained-volumes \
+    --timeout 120 --json "$work/agent-certificate.json" > "$work/agent-remove.log" 2>&1 \
+    || { cat "$work/agent-remove.log"; echo "FAIL: agent-mode removal did not finish cleanly" >&2; exit 1; }
+"${PYTHON:-python3}" - "$work/agent-certificate.json" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1]))
+assert report["ok"] is True and report["leftovers"] == [] and report["unchecked_scopes"] == [], report
+PY
+kubectl get clusterrolebinding launchpad-discovery >/dev/null 2>&1 && { echo "FAIL: agent-mode discovery binding survived" >&2; exit 1; }
+echo "    agent-mode cluster: nothing left (namespace, agent, access, discovery binding)"
