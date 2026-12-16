@@ -119,7 +119,7 @@ def footprint(infra):
     cloud.add(None, f"{G}/healthChecks/k8s2-hc", {})
     cloud.posts[f"{net}/removePeering"] = lambda body: (cloud.items[net].update(peerings=[]),
                                                        SimpleNamespace(status_code=200, content=b"{}", text="{}",
-                                                                       json=lambda: {}))[1]
+                                                                       json=dict))[1]
     bucket = ADAPTERS["gcp"].terraform_identity(infra)["state_bucket"]
     objects = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o"
     cloud.collection(objects, "items")

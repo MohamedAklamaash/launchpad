@@ -113,3 +113,17 @@ def delete_in_order(ctx, resources, delete):
     if waiting:
         raise Retryable(f"{len(waiting)} resource(s) still in use: {', '.join(waiting[:5])}", RETRY_AFTER_SECONDS)
     return outcomes
+
+
+def sweep_until_empty(ctx, scan, delete):
+    """Delete everything `scan()` finds, then list again: cloud deletes are asynchronous, so while
+    anything is still listed the step raises Retryable and the orchestrator runs it again later."""
+    found = scan()
+    if not found:
+        return []
+    outcomes = delete_in_order(ctx, found, delete)
+    remaining = scan()
+    if remaining:
+        names = ", ".join(r.name or r.id for r in remaining[:5])
+        raise Retryable(f"{len(remaining)} deletion(s) still running: {names}", RETRY_AFTER_SECONDS)
+    return outcomes

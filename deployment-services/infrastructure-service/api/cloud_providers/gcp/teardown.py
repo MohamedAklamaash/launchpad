@@ -230,15 +230,15 @@ class GcpTeardown(TeardownPort):
         number = self.project_number or "<project number>"
         provider = federation.provider_name(number, self.infra_id).rsplit("/", 1)[-1]
         first = self._script_command()
+        member = federation.principal(number, self.infra_id)
+        deployer = f"{policy.service_account_ids()['deployer']}@{self.project}.iam.gserviceaccount.com"
         items = [
             ("iam.workloadIdentityPoolProvider", provider,
-             f"gcloud iam workload-identity-pools providers delete {provider} --workload-identity-pool launchpad "
-             f"--location global --project {self.project} --quiet"),
-            ("iam.impersonationBinding", federation.principal(number, self.infra_id),
-             f"gcloud iam service-accounts remove-iam-policy-binding "
-             f"{policy.service_account_ids()['deployer']}@{self.project}.iam.gserviceaccount.com "
-             f"--member {federation.principal(number, self.infra_id)} --role roles/iam.workloadIdentityUser "
-             f"--project {self.project} --quiet"),
+             (f"gcloud iam workload-identity-pools providers delete {provider} --workload-identity-pool launchpad "
+              f"--location global --project {self.project} --quiet")),
+            ("iam.impersonationBinding", member,
+             (f"gcloud iam service-accounts remove-iam-policy-binding {deployer} --member {member} "
+              f"--role roles/iam.workloadIdentityUser --project {self.project} --quiet")),
         ]
         if not ctx.scope_siblings:
             items.append(("iam.workloadIdentityPool", "launchpad",
@@ -289,7 +289,7 @@ class GcpTeardown(TeardownPort):
         self.client.call("DELETE", resource.id)
 
     def sweep(self, ctx):
-        return rt.delete_in_order(ctx, [self._resource(f) for f in self._scan(rt.Scan())], self._delete)
+        return rt.sweep_until_empty(ctx, lambda: [self._resource(f) for f in self._scan(rt.Scan())], self._delete)
 
     def verify(self, ctx):
         scan = rt.Scan()
