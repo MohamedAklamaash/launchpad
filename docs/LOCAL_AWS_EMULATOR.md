@@ -105,6 +105,13 @@ To get a token without auth-service, seed the `User`, `Organization` (id
   setting, and Docker-published ports bypass the host firewall. Running k3s in another
   container's network namespace avoids the port but k3s then fails to find its node IP. The
   EKS path is untested.
+- **AssumeRoleWithWebIdentity (keyless trust) is not enforced** (Floci 2.6.0, checked 2026-12-16): it
+  returns credentials for any token: a garbage string, a forged signature, a subject or audience the
+  trust policy does not list, or an expired token. IAM OIDC providers and federated trust policies are
+  stored and returned faithfully. So the lane proves the plumbing (the script's real AWS CLI calls and
+  JMESPath queries, the provider and the merged trust document, Launchpad's unsigned STS call and its
+  `iam:GetRole` trust check, which did refuse a subject the role does not list) but nothing about
+  STS's own checks. Those need real AWS (`docs/KEYLESS_TRUST.md`).
 - Not checked: NAT egress, security-group filtering
   (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_ENABLED`), CloudFormation quick-create, and
   full IAM parity. A pass here does not prove `policy.json` is sufficient on AWS.
