@@ -18,7 +18,7 @@ export function CloudsStrip({ className }: { className?: string }) {
       {preview.length > 0 && (
         <p className="text-xs text-muted-foreground">
           {preview.join(' and ')} {preview.length === 1 ? 'is' : 'are'} in Preview: tested with stubbed cloud tools and simulated
-          provisioning, not yet on a real account.
+          provisioning, not yet verified on a real account.
         </p>
       )}
     </div>

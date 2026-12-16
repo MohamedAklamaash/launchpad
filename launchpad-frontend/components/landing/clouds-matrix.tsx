@@ -72,7 +72,7 @@ export function CloudsMatrix() {
         {preview.length > 0 && (
           <p className="mt-5 max-w-2xl text-sm text-muted-foreground">
             <span className="font-medium text-foreground">{preview.join(' and ')}</span> {preview.length === 1 ? 'is' : 'are'} in Preview: tested with
-            stubbed cloud tools and simulated provisioning, not yet on a real account.{ga.length > 0 && ` Use ${ga.join(' or ')} for anything real.`}
+            stubbed cloud tools and simulated provisioning, opened for real accounts only when the operator turns them on, and not yet verified on one.{ga.length > 0 && ` Use ${ga.join(' or ')} for anything real.`}
           </p>
         )}
       </div>

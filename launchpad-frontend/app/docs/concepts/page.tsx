@@ -45,7 +45,7 @@ export default function Concepts() {
         </p>
         <Table caption="What runs where" head={['Where', 'What']} rows={WHERE} />
         <p>
-          Google Cloud, Azure and bring-your-own Kubernetes are in Preview. They are simulated end to end on demo deployments and have never been run against a
+          Google Cloud, Azure and bring-your-own Kubernetes are in Preview. They are simulated end to end on demo deployments, opened for real accounts only when the operator lists them, and have never been verified against a
           real cloud account, so use AWS for anything real.
         </p>
       </Section>

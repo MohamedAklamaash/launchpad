@@ -208,7 +208,7 @@ export const FIT = {
   notYet: [
     'You need a SOC 2 or ISO attestation.',
     'You need SSO, SAML or SCIM.',
-    'You need Google Cloud, Azure or your own Kubernetes cluster today: all three are in Preview, simulated on demo deployments only, and cannot be connected anywhere else yet.',
+    'You need Google Cloud, Azure or your own Kubernetes cluster for production today: all three are in Preview, simulated on demo deployments, opened for real accounts only when the operator turns them on, and never verified against a real cloud account.',
     'Your app has no Dockerfile and you rely on buildpacks.',
     'You need highly available managed databases.',
     'You need a status page or an SLA.',
