@@ -60,7 +60,9 @@ def create_infra(name, account, region, compute):
             infra = call("POST", "/infrastructures/", body)
             break
         except ApiError as e:
-            if e.status != 403 or time.time() > deadline:   # 403 until the org events land
+            # 403 until the org events land; 400 "User Synchronization Required" until the user's.
+            pending = e.status == 403 or (e.status == 400 and "Synchronization" in str(e))
+            if not pending or time.time() > deadline:
                 raise
             time.sleep(3)
     # The onboarding values the dashboard renders into the script command; the shell exports them.

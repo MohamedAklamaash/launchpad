@@ -108,6 +108,14 @@ docker run -d --name "$fwd" --network lpfloci-net alpine/socat:1.8.0.1 TCP-LISTE
 docker network connect "${COMPOSE_PROJECT_NAME}_internal" "$fwd"
 
 echo "== sign-in (auth-service, as a GitHub login would)"
+# On a fresh broker, an event published before a consumer binds its queue is dropped: wait for
+# every mirror's user and org queues to have a consumer before the sign-in publishes.
+for _ in $(seq 1 60); do
+    ready="$($C exec -T rabbitmq rabbitmqctl -q list_queues name consumers 2>/dev/null \
+        | awk '$1 ~ /^(application|infrastructure)-service\.(auth|org)-events$/ && $2 > 0' | wc -l)"
+    [ "$ready" -ge 4 ] && break
+    sleep 2
+done
 cid="$($C ps -q auth-service)"
 docker cp demo/seed-user.mjs "$cid:/app/services/auth-service/e2e-seed-user.mjs" >/dev/null
 token="$($C exec -T -e DEMO_EMAIL=e2e@inaccount.example -e DEMO_USERNAME=e2e-inaccount -e DEMO_GITHUB_ID=97000000077 \
@@ -130,11 +138,18 @@ else
     record onboarding FAIL "see $out/onboarding.log"; exit 1
 fi
 
-# Emulator gap: Floci authorizes cloudfront:CreateDistribution only against Resource "*", while AWS
-# scopes it to distribution/* (the grant in policy.json). Test-only shim on the customer role.
-aws_customer iam put-role-policy --role-name LaunchpadDeploymentRole --policy-name launchpad-floci-shim \
-    --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"cloudfront:CreateDistribution","Resource":"*"}]}' \
-    && record cloudfront-create-shim GAP "Floci evaluates CreateDistribution against *, not distribution/*; shim policy added"
+# Product bug found by this lane (policy v12/v13): AWS has no resource type for
+# cloudfront:CreateDistribution, so the distribution/* grant can never allow it; policy v14 moves
+# it to "*". Until a v14 image runs here, a test-only shim stands in for that grant.
+if aws_customer iam get-policy-version --policy-arn "arn:aws:iam::$account:policy/LaunchpadDeploymentPolicy" \
+        --version-id "$(aws_customer iam get-policy --policy-arn "arn:aws:iam::$account:policy/LaunchpadDeploymentPolicy" --query Policy.DefaultVersionId --output text)" \
+        --query 'PolicyVersion.Document.Statement[?Resource==`*`].Action[]' --output text | grep -qw cloudfront:CreateDistribution; then
+    record cloudfront-create-grant PASS "policy grants CreateDistribution on *"
+else
+    aws_customer iam put-role-policy --role-name LaunchpadDeploymentRole --policy-name launchpad-floci-shim \
+        --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"cloudfront:CreateDistribution","Resource":"*"}]}'
+    record cloudfront-create-grant FAIL "product bug: CreateDistribution granted only on distribution/* (fix: policy v14); shim added to continue"
+fi
 
 echo "== provisioning"
 if prov="$(driver wait-provisioned "$infra_id")"; then
