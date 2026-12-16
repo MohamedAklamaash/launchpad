@@ -372,7 +372,11 @@ _delete_namespace() {
   # Recorded now: once the claims are gone, only the volumes' claimRef points back here.
   BOUND_BEFORE="$(_bound_volumes)"
   _step "Delete namespace $NAMESPACE and everything in it"
-  _k delete namespace "$NAMESPACE" --wait=false | sed 's/^/    /'
+  if [ "$NS_STATE" = "Terminating" ]; then
+    echo "    already terminating (an earlier run); waiting for it"
+  else
+    _k delete namespace "$NAMESPACE" --wait=false | sed 's/^/    /'
+  fi
   deadline=$((SECONDS + TIMEOUT))
   while :; do
     phase="$(_read get namespace "$NAMESPACE" -o jsonpath='{.status.phase}' || true)"

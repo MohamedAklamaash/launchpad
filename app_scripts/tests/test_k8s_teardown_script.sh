@@ -165,6 +165,9 @@ assert_contains "$LAST_LOG" "kubectl -n launchpad patch configmap/held --type=me
   "prints the exact manual command"
 assert_not_contains "$(mutations)" "finalizers" "never removes a finalizer itself"
 assert_not_contains "$(mutations)" "persistentvolume" "does not touch volumes while the namespace is stuck"
+set_state 's["stuck"] = False; s["namespace"] = None; s["objects"] = []; s["services"] = []; s["pvcs"] = []; s["pvs"] = [v for v in s["pvs"] if v["name"] != "pv-data"]'
+ARGS="--yes --delete-retained-volumes --timeout 0" run
+assert_eq "$LAST_EXIT" 0 "a re-run after the holder's controller finished ends clean"
 
 echo "# --keep-apps revokes access only"
 seed
