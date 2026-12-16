@@ -59,7 +59,7 @@ def document(compute_type: str) -> dict:
         "Description": load()["description"],
         "Actions": actions(compute_type),
         "NotActions": [],
-        "DataActions": [],
+        "DataActions": data_actions(compute_type),
         "NotDataActions": [],
         "AssignableScopes": [SCOPE_PLACEHOLDER],
     }
@@ -73,8 +73,12 @@ def document_hash(compute_type: str) -> str:
     return hashlib.sha256(document_json(compute_type).encode()).hexdigest()
 
 
+def _with_condition(document_by_type: dict) -> dict:
+    return {**document_by_type, "role_assignment_condition": role_assignment_condition()}
+
+
 def content_hash() -> str:
-    grants = {compute_type: document(compute_type) for compute_type in COMPUTE_TYPES}
+    grants = _with_condition({compute_type: document(compute_type) for compute_type in COMPUTE_TYPES})
     return hashlib.sha256(json.dumps(grants, sort_keys=True).encode()).hexdigest()
 
 
@@ -89,3 +93,26 @@ def web_identity_trust() -> dict:
     """The federated identity credential the script puts on the customer's app: Launchpad's issuer,
     subject <subject_prefix><infrastructure id>, this audience. Tokens and script read the same data."""
     return dict(load()["web_identity_trust"])
+
+
+def data_actions(compute_type: str) -> list[str]:
+    _check_compute_type(compute_type)
+    raw = load()
+    entries = raw.get("data_actions", []) + raw.get("compute_type_data_actions", {}).get(compute_type, [])
+    return sorted({entry["action"] for entry in entries})
+
+
+def assignable_roles() -> list[dict]:
+    return [dict(role) for role in load().get("role_assignment_condition", {}).get("assignable_roles", [])]
+
+
+def role_assignment_condition() -> str:
+    """The ABAC condition (version 2.0) on Launchpad's own role assignment: its roleAssignments write and
+    delete are allowed only for the built-in roles in assignable_roles."""
+    ids = ", ".join(role["id"] for role in assignable_roles())
+    return (
+        "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR "
+        f"(@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {{{ids}}})) AND "
+        "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR "
+        f"(@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {{{ids}}}))"
+    )

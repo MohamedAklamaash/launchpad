@@ -79,9 +79,9 @@ test_gcp_fresh_run_grants_exactly_the_policy() {
   assert_contains "$(calls gcloud)" "services enable artifactregistry.googleapis.com" "gcp: enables the policy's APIs"
   [ -f "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER" ] && [ -f "$STATE_DIR/gcloud/sa/$GCP_RUNTIME" ] \
     && pass "gcp: creates both service accounts" || fail "gcp: service accounts missing"
-  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" \
+  assert_eq "$(cut -f1 "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER" | sort)" \
     "$(policy_roles deployer_project_roles gke_autopilot)" "gcp: deployer has exactly the gke_autopilot roles"
-  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_RUNTIME")" \
+  assert_eq "$(cut -f1 "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_RUNTIME" | sort)" \
     "$(policy_roles runtime_project_roles gke_autopilot)" "gcp: runtime has exactly its roles"
   assert_eq "$(cat "$STATE_DIR/gcloud/sa-bindings")" \
     "$GCP_RUNTIME serviceAccount:$GCP_DEPLOYER roles/iam.serviceAccountUser
@@ -198,7 +198,14 @@ test_azure_fresh_run() {
     "['$scope']" "azure: role assignable only to the resource group"
   assert_eq "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["Name"])' "$STATE_DIR/az/role.json")" \
     "Launchpad Deployer launchpad-demo 11111111" "azure: role name scoped to group and subscription"
-  assert_not_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.Authorization" "azure: role cannot assign roles"
+  assert_eq "$(python3 -c 'import json,sys; print(" ".join(a for a in json.load(open(sys.argv[1]))["Actions"] if a.startswith("Microsoft.Authorization")))' "$STATE_DIR/az/role.json")" \
+    "Microsoft.Authorization/roleAssignments/delete Microsoft.Authorization/roleAssignments/read Microsoft.Authorization/roleAssignments/write" \
+    "azure: the only Authorization actions are role assignments"
+  assert_contains "$(cat "$STATE_DIR/az/assignment-condition")" "GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4d97b98b-1d4f-4787-a291-c67834d212e7}" \
+    "azure: Launchpad's assignment may assign only AcrPull and Network Contributor"
+  assert_eq "$(cat "$STATE_DIR/az/assignment-condition-version")" "2.0" "azure: ABAC condition version 2.0"
+  assert_contains "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["DataActions"])' "$STATE_DIR/az/role.json")" \
+    "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*" "azure: Terraform state data access"
   assert_contains "$(cat "$STATE_DIR/az/role.json")" "Microsoft.ContainerService/managedClusters/*" "azure aks: AKS actions present"
   assert_eq "$(cat "$STATE_DIR/az/assignment")" "$scope" "azure: role assigned at the resource group"
   assert_eq "$(payload_field "['identity']['client_id']")" "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" "azure: callback client id"
@@ -476,10 +483,10 @@ test_gcp_second_compute_type_keeps_the_first_ones_roles() {
   run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
   run_gcp LAUNCHPAD_COMPUTE_TYPE=gke_autopilot
   assert_exit_zero "gcp union: second compute type succeeds"
-  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" \
+  assert_eq "$(cut -f1 "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER" | sort)" \
     "$( (policy_roles deployer_project_roles cloud_run; policy_roles deployer_project_roles gke_autopilot) | sort -u)" \
     "gcp union: deployer holds both compute types' roles"
-  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_RUNTIME")" \
+  assert_eq "$(cut -f1 "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_RUNTIME" | sort)" \
     "$( (policy_roles runtime_project_roles cloud_run; policy_roles runtime_project_roles gke_autopilot) | sort -u)" \
     "gcp union: runtime holds both compute types' roles"
   assert_contains "$(cat "$STATE_DIR/gcloud/sa/$GCP_DEPLOYER")" "launchpad:compute-types=cloud_run+gke_autopilot" \
@@ -572,7 +579,12 @@ test_gcp_cloud_run_creates_no_custom_role() {
   setup
   run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
   assert_not_contains "$(calls gcloud)" "iam roles" "gcp cloud_run: no custom role"
-  assert_not_contains "$(calls gcloud)" "condition-from-file" "gcp cloud_run: no conditional binding"
+  assert_eq "$(calls gcloud | grep -o 'condition-[a-z_]*\.json' | sort -u)" "condition-launchpad_secrets.json" \
+    "gcp cloud_run: the only conditional binding is the lp-* secrets one"
+  assert_eq "$(grep -c 'secretmanager' "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" "1" "gcp: deployer gets Secret Manager once"
+  assert_contains "$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_RUNTIME")" "roles/secretmanager.secretAccessor	launchpad-secrets-v6" \
+    "gcp: runtime reads secrets only under the lp-* condition"
+  assert_contains "$(cat "$STATE_DIR/gcloud/condition-roles_secretmanager.admin.json")" "startsWith('lp-')" "gcp: secrets condition pins lp-*"
   teardown
 }
 
@@ -880,6 +892,20 @@ test_azure_keyless_refresh_keeps_the_secret_unless_launchpad_switched() {
 }
 
 
+test_azure_replaces_an_assignment_without_the_condition() {
+  setup
+  run_azure
+  printf '' > "$STATE_DIR/az/assignment-condition"
+  run_azure
+  assert_exit_zero "azure: rerun with an old unconditioned assignment succeeds"
+  assert_eq "$(cat "$STATE_DIR/az/assignment-ops")" "deleted" "azure: the unconditioned assignment is replaced"
+  assert_contains "$(cat "$STATE_DIR/az/assignment-condition")" "roleAssignments/write" "azure: the new assignment carries the condition"
+  run_azure
+  assert_eq "$(cat "$STATE_DIR/az/assignment-ops")" "deleted" "azure: a conditioned assignment is left alone"
+  teardown
+}
+
+
 test_gcp_fresh_run_grants_exactly_the_policy
 test_gcp_rerun_is_idempotent
 test_gcp_rerun_removes_stale_roles
@@ -930,6 +956,7 @@ test_gcp_undo_needs_a_target
 test_gcp_refuses_a_state_bucket_owned_by_another_project
 test_gcp_undo_keeps_shared_objects_when_listing_fails
 test_azure_keyless_refresh_keeps_the_secret_unless_launchpad_switched
+test_azure_replaces_an_assignment_without_the_condition
 
 if [ "$FAILURES" -ne 0 ]; then
   echo ""

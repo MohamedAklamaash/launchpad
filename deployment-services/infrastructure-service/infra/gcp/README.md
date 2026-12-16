@@ -2,8 +2,9 @@
 
 **Status: never applied.** Launchpad has no GCP project to run these against. They pass
 `terraform fmt` and `terraform validate` in CI (job `check-terraform`) and nothing more.
-GCP in the dashboard is Preview and runs on the demo simulation; see *What real validation
-needs* below before treating any of this as working.
+The real path is wired end to end (keyless trust, state bucket, apply/destroy, runtimes, Cloud Build)
+and an operator can turn it on (`docs/MULTICLOUD_REAL.md`), but it has never run against a real
+project; see *What real validation needs* below.
 
 ## Module interface
 
@@ -52,9 +53,9 @@ The rendered roots for every compute type are committed under `examples/` and pi
 `api/tests/test_terraform_layout.py`; regenerate with
 `python -m api.cloud_providers.terraform_examples --write` from `infrastructure-service/`.
 
-It is **off** unless `REAL_PROVISIONING_PROVIDERS` lists the provider, and unreachable today
-anyway: Preview providers refuse onboarding outside demo deployments, and demo
-infrastructures take the simulation path. Differences from AWS, on purpose:
+It is **off** unless `REAL_PROVISIONING_PROVIDERS` lists the provider (with Launchpad's OIDC issuer
+configured, GCP's only trust); demo infrastructures take the simulation path. Terraform authenticates
+with an `external_account` credential fed by a loopback endpoint of fresh Launchpad tokens. Differences from AWS, on purpose:
 - a failed apply is **not** auto-destroyed (the message says resources stay in the account);
 - no nuke parity (F10 defers it); Cloud SQL keeps `deletion_protection = true`, so destroying
   an infrastructure that still has a Cloud SQL database fails until that is lifted.
@@ -67,29 +68,24 @@ an allowlist of request templates pinned by `api/tests/golden/runtime_ops/gcp_*.
 - `roles/run.admin`: services, traffic, and `setIamPolicy` for public `run.invoker`;
 - `logging.viewer` and `monitoring.viewer`.
 
-All three are in v1. Execution refuses today, because there is no credential.
+All three are in v1. Execution uses the deployer's keyless token (Workload Identity Federation).
 
 Unverified until a real run:
 - `scaling.scalingMode: MANUAL` with `manualInstanceCount: 0` as sleep;
 - domain mappings, which are a Cloud Run preview feature.
 
-## Image push (none yet)
+## Image builds
 
-There is no GCP `registry_login`. The only GCP token Launchpad could mint is the deployer service account's
-`cloud-platform` token, and giving it to application-service for a docker push would hand over the deployer's
-whole power. A push-only identity (an `artifactregistry.writer` service account, impersonated) has to exist first.
+Cloud Build in the customer's project (policy v5): the `build` layout role (`modules/cloud_build`) lets
+`launchpad-builder` push to this infrastructure's repository; builds run through the broker's build
+operations, and application-service uploads the source with a token downscoped to one object.
 
 ## What real validation needs
 
-1. A GCP project with billing, and a credential. GCP onboarding today returns identity only
-   (no key; WIF is the roadmap), so `GcpAdapter.provisioning_credentials` refuses with that
-   message and the worker never runs Terraform. `ensure_state_backend` is not implemented for
-   GCP either (base-class refusal); the GCS bucket name is fixed (`lp-tfstate-<hash of the
-   project id>`) and its bootstrap must check the bucket belongs to the customer's project.
-2. Grants missing from `api/cloud_providers/gcp/policy.json` v1:
-   - Secret Manager (`roles/secretmanager.admin`): `cloud_sql` and `memorystore` write their
-     connection secret there. v1 deliberately grants no Secret Manager.
-   - A Terraform state bucket (GCS): create it plus object read/write on it.
-   Each is a `version` bump and a `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` bump.
+1. A GCP project with billing, and the setup command run with keyless access. Policy v6 carries
+   every grant the modules need as far as the code shows: the state bucket (v4), Cloud Build (v5),
+   Secret Manager for `lp-*` secrets (v6).
+2. Unconfirmed until a real run: that IAM conditions on Secret Manager and on the `gce` custom role
+   evaluate as intended at create time; the Cloud Run `MANUAL` scaling sleep; domain mappings.
 3. A first `apply` per compute type (`gke_autopilot`, `cloud_run`) with and without each
    database engine, then `destroy`, checking that outputs land on the Environment row.

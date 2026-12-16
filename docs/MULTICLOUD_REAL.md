@@ -56,8 +56,14 @@ refused; existing ones stop provisioning and deploying, and their resources stay
 account.
 
 **Script ref.** Customers run the onboarding scripts at `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF`. Move it past
-the keyless changes (#384 Azure, #388 GCP policy v4) in the same release, or new GCP and Azure
-connections get the old scripts.
+these changes in the same release: keyless Azure (#384), GCP policy v4–v6 (keyless, Cloud Build, Secret
+Manager), Azure policy v3 (Key Vault, state storage, the role-assignment condition). Otherwise new GCP
+and Azure connections get the old scripts, and the stale-policy flag never clears.
+
+**Grants for a first real apply.** GCP v6 and Azure v3 carry every grant the Terraform modules need, as
+far as the code shows (`infra/{gcp,azure}/README.md`). Azure's role may create role assignments, but an
+ABAC condition on Launchpad's own assignment limits that to AcrPull and Network Contributor. Both still
+need a real run to confirm.
 
 ## Image builds
 

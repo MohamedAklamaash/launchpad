@@ -105,7 +105,7 @@ type in that project would otherwise drop the old roles without adding the v3 cu
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: gcp-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json -->
-Policy version **5**.
+Policy version **6**.
 
 **APIs the script enables**
 
@@ -120,6 +120,7 @@ Policy version **5**.
 | `logging.googleapis.com` | Runtime logs in the dashboard. |
 | `monitoring.googleapis.com` | Metrics in the dashboard. |
 | `redis.googleapis.com` | Memorystore for Redis databases. |
+| `secretmanager.googleapis.com` | Secret Manager: your databases' connection secrets (lp-* secrets only). |
 | `servicenetworking.googleapis.com` | Private IP connectivity for Cloud SQL and Memorystore. |
 | `sqladmin.googleapis.com` | Cloud SQL for PostgreSQL and MySQL databases. |
 | `storage.googleapis.com` | The Terraform state bucket the script creates for Launchpad in your project. |
@@ -137,6 +138,7 @@ Policy version **5**.
 | `roles/logging.viewer` | all | Read your apps' logs for the dashboard. Read only. |
 | `roles/monitoring.viewer` | all | Read your apps' metrics for the dashboard. Read only. |
 | `roles/redis.admin` | all | Create, resize and delete the Memorystore databases you add. |
+| `roles/secretmanager.admin` | all | Store each database's connection secret (lp-* secrets only, by IAM condition). |
 | `roles/servicenetworking.networksAdmin` | all | Peer the VPC with Google services so databases get private IPs. |
 | `roles/container.admin` | GKE Autopilot (Kubernetes) | Create the GKE Autopilot cluster and deploy your apps into it. |
 | `roles/run.admin` | Cloud Run | Create and update the Cloud Run services that run your apps. |
@@ -197,13 +199,14 @@ Bound with the IAM condition `launchpad-named-compute-v3`: Only VMs, disks and f
 | `roles/cloudsql.client` | all | Connect your apps to their Cloud SQL databases. |
 | `roles/logging.logWriter` | all | Write your apps' logs. |
 | `roles/monitoring.metricWriter` | all | Write your apps' metrics. |
+| `roles/secretmanager.secretAccessor` | all | Your apps read their database connection secrets (lp-* secrets only, by IAM condition). |
 | `roles/container.defaultNodeServiceAccount` | GKE Autopilot (Kubernetes) | Autopilot nodes run as launchpad-runtime. |
 
 **What Launchpad cannot do**
 
 - Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.
 - Cannot act as any service account except launchpad-runtime (your apps) and launchpad-builder (image builds).
-- Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).
+- Cannot read your billing account, nor Cloud Storage data outside its own Terraform state and build source buckets. Secret Manager: only lp-* secrets, the ones Terraform creates for your databases (an IAM condition), though it can list secret names.
 - Cannot touch other projects.
 - Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.
 - On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.

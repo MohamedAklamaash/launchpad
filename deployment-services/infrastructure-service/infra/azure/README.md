@@ -48,9 +48,9 @@ The rendered roots for every compute type are committed under `examples/` and pi
 `api/tests/test_terraform_layout.py`; regenerate with
 `python -m api.cloud_providers.terraform_examples --write` from `infrastructure-service/`.
 
-It is **off** unless `REAL_PROVISIONING_PROVIDERS` lists the provider, and unreachable today
-anyway: Preview providers refuse onboarding outside demo deployments, and demo
-infrastructures take the simulation path. Differences from AWS, on purpose:
+It is **off** unless `REAL_PROVISIONING_PROVIDERS` lists the provider; demo infrastructures take
+the simulation path. With keyless trust (default), Terraform reads fresh Launchpad tokens from a loopback
+endpoint (`ARM_OIDC_REQUEST_URL`). Differences from AWS, on purpose:
 - a failed apply is **not** auto-destroyed (the message says resources stay in the account);
 - no nuke parity (F10 defers it); Cloud SQL keeps `deletion_protection = true`, so destroying
   an infrastructure that still has a Cloud SQL database fails until that is lifted.
@@ -61,12 +61,11 @@ application-service runs Container Apps deploy, rollback, stop/start, logs, metr
 the internal `runtime-operation` broker. The broker renders `api/cloud_providers/azure/runtime_operations.json`, pinned
 by `api/tests/golden/runtime_ops/azure_*.json`.
 
-Beyond `Microsoft.App/containerApps/*` (v1), a real run needs grants v1 lacks:
-- AcrPull for the workloads identity, already listed above;
-- AcrPush on the registry for the Launchpad service principal: the platform builder pushes images with the ACR
-  refresh token that the broker's `registry_login` exchanges for the principal's ARM token;
-- *Log Analytics Reader* on the environment's workspace for the `api.loganalytics.io` log query;
-- `Microsoft.KeyVault` secret read for the identity when apps reference database secrets.
+Grants these rely on (v3): `Microsoft.App/containerApps/*`; AcrPull for the workloads identity (made by
+the `acr` module under the role-assignment condition); `Microsoft.OperationalInsights/workspaces/*`, which
+includes the workspace query the logs operation runs; Key Vault secret read for the identity through the
+vault's access policy (`keyvault` module). Images build with ACR Tasks inside the registry
+(`build_*` operations), so the principal needs no AcrPush.
 
 Unverified until a real run:
 - the accepted cpu/memory pairs;
@@ -74,25 +73,15 @@ Unverified until a real run:
 
 ## What real validation needs
 
-1. An Azure subscription and a run of the onboarding script (it creates the resource group,
-   the custom role and the service principal whose sealed secret the worker uses).
-2. Grants missing from `api/cloud_providers/azure/policy.json` v1:
-   - Key Vault (`Microsoft.KeyVault/vaults/*` plus secret set): `keyvault` and the database
-     modules store connection secrets there. v1 deliberately grants no Key Vault.
-   - `Microsoft.Authorization/roleAssignments/write`, narrowly: `acr` grants AcrPull to the
-     workload identity, and the AKS cluster identity needs Network Contributor on the
-     resource group to bind the `aks` ingress static IP. v1 has no Authorization action, by
-     design; the alternative is the script making those two assignments itself.
-   - A Terraform state backend. `api/cloud_providers/azure/state_backend.py` creates it with
-     idempotent ARM PUTs (storage account `lptf<hash>` with shared keys and public blob access
-     off, then container `tfstate`), which needs `Microsoft.Storage/storageAccounts/*`; the
-     azurerm backend then authenticates with Entra ID (`use_azuread_auth`), which needs
-     *Storage Blob Data Contributor* on that account.
-   Each is a `version` bump and a `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` bump.
-   - Inside an AKS cluster: the service principal needs an *Azure Kubernetes Service RBAC*
-     role (e.g. Cluster Admin) on the cluster for the bearer that
-     `internal/infrastructures/cluster-access/` mints (`api/cloud_providers/azure/cluster_access.py`)
-     to be authorized. That is another role assignment v1 cannot make.
-3. Unconfirmed (needs a real run): whether AKS creates its node resource group with an
-   RG-scoped principal, and the Container Apps subnet size (the module uses a /23).
+1. An Azure subscription and a run of the setup command (keyless by default: an app registration
+   with a federated credential; no secret).
+2. Policy v3 carries what the modules need as far as the code shows: Key Vault (access-policy model;
+   destroy leaves the vault soft-deleted because purging is a subscription-scope action), the state
+   storage account plus blob data actions (Entra ID auth), AKS data actions for the brokered bearer,
+   and `roleAssignments` read/write/delete limited by an ABAC condition on Launchpad's own assignment
+   to AcrPull and Network Contributor (the `acr` module's AcrPull for the workload identity; the `aks`
+   module's Network Contributor and kubelet AcrPull).
+3. Unconfirmed (needs a real run): that the ABAC condition is accepted on a custom role at
+   resource-group scope in every tenant; whether AKS creates its node resource group with an RG-scoped
+   principal; the Container Apps subnet size (the module uses a /23).
 4. A first `apply` per compute type with and without each database engine, then `destroy`.

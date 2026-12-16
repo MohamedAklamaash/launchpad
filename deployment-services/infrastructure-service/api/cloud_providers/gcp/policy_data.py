@@ -65,10 +65,14 @@ def _deployer_entries(compute_type: str) -> list[dict]:
 
 
 def deployer_role_conditions(compute_type: str) -> dict[str, dict]:
-    """Role -> {title, description, expression} for the deployer roles bound with a condition."""
+    """Role -> {title, description, expression} for the roles (deployer's and runtime's) bound with a
+    condition. The script binds a role with its condition whichever account gets it."""
     _check_compute_type(compute_type)
-    conditions = load().get("conditions", {})
-    return {e["role"]: conditions[e["condition"]] for e in _deployer_entries(compute_type) if "condition" in e}
+    raw = load()
+    conditions = raw.get("conditions", {})
+    entries = _deployer_entries(compute_type) + raw["runtime_project_roles"] \
+        + raw["compute_type_runtime_roles"].get(compute_type, [])
+    return {e["role"]: conditions[e["condition"]] for e in entries if "condition" in e}
 
 
 def custom_role_id(role: str) -> str | None:
