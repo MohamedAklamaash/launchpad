@@ -116,7 +116,10 @@ def byo_app(schema_db, settings, monkeypatch, lane, broker):
     yield app, environment, infra
     from api.k8s.deployer import delete_runtime_resources
 
-    app.refresh_from_db()
+    try:
+        app.refresh_from_db()
+    except Application.DoesNotExist:
+        return  # the nuke test already removed it, cluster objects included
     if app.runtime_refs:
         delete_runtime_resources(None, infra, environment, app.runtime_refs)
 
