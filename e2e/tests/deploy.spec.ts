@@ -119,3 +119,25 @@ for (const provider of providers().filter((p) => p.available)) {
     });
   });
 }
+
+// In-account builds (the AWS CodeBuild project per infrastructure): a seeded AWS app's build log
+// names the infrastructure's own source bucket, build project and log group. Other providers
+// join this list when their in-account builder lands (Cloud Build, ACR Tasks).
+const IN_ACCOUNT_BUILDERS = ['aws'];
+for (const provider of providers().filter((p) => p.available && IN_ACCOUNT_BUILDERS.includes(p.id))) {
+  test(`${provider.label} build log shows the build running in the customer's account`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/dashboard/applications');
+    const app = await appOn(page, provider.id);
+    test.skip(!app, `no Active app on ${provider.label} (run the demo seed)`);
+
+    await page.goto(`/dashboard/applications/${app!.id}`);
+    const history = page.getByRole('region', { name: /deployment history/i });
+    await history.getByRole('listitem').first().getByRole('button', { name: /build logs/i }).click();
+    const buildLog = page.getByRole('dialog').getByRole('log', { name: 'Build logs' });
+    await expect(buildLog.getByText(/^Staging the source in \S+-build-src-\d{12}$/)).toBeVisible({ timeout: 30_000 });
+    await expect(buildLog.getByText(/^Starting build project \S+-build$/)).toBeVisible();
+    await expect(buildLog.getByText(/^Build output also goes to the log group \/launchpad\/build\//)).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+}
