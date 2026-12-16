@@ -332,7 +332,7 @@ export const BYO_POLICY = {
 } as const;
 
 export const GCP_POLICY = {
-  "version": 6,
+  "version": 7,
   "apis": [
     {
       "api": "artifactregistry.googleapis.com",
@@ -413,6 +413,11 @@ export const GCP_POLICY = {
       "computeTypes": []
     },
     {
+      "role": "roles/container.clusterViewer",
+      "why": "Discovery: list the GKE clusters already in your project and read their version, node count and status. Read only; no cluster credentials.",
+      "computeTypes": []
+    },
+    {
       "role": "roles/iam.workloadIdentityPoolViewer",
       "why": "Read the workload identity pool, so Launchpad can refuse a provider that trusts its issuer without pinning one infrastructure.",
       "computeTypes": []
@@ -430,6 +435,11 @@ export const GCP_POLICY = {
     {
       "role": "roles/redis.admin",
       "why": "Create, resize and delete the Memorystore databases you add.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/run.viewer",
+      "why": "Discovery: list the Cloud Run services already in your project and read their URL, revision and status. Read only.",
       "computeTypes": []
     },
     {
@@ -499,6 +509,69 @@ export const GCP_POLICY = {
     }
   ],
   "actAsOnlyOn": "launchpad-runtime and launchpad-builder",
+  "discovery": [
+    {
+      "service": "gke",
+      "label": "GKE clusters",
+      "api": "container.googleapis.com",
+      "calls": [
+        "projects.locations.clusters.list"
+      ],
+      "grant": "roles/container.clusterViewer",
+      "discards": [
+        "masterAuth"
+      ]
+    },
+    {
+      "service": "cloud_run",
+      "label": "Cloud Run services",
+      "api": "run.googleapis.com",
+      "calls": [
+        "projects.locations.services.list"
+      ],
+      "grant": "roles/run.viewer",
+      "discards": [
+        "template.containers.env",
+        "template.volumes"
+      ]
+    },
+    {
+      "service": "cloud_sql",
+      "label": "Cloud SQL instances",
+      "api": "sqladmin.googleapis.com",
+      "calls": [
+        "instances.list"
+      ],
+      "grant": "roles/cloudsql.admin",
+      "discards": [
+        "serverCaCert",
+        "settings.databaseFlags"
+      ]
+    },
+    {
+      "service": "memorystore",
+      "label": "Memorystore for Redis",
+      "api": "redis.googleapis.com",
+      "calls": [
+        "projects.locations.instances.list"
+      ],
+      "grant": "roles/redis.admin",
+      "discards": [
+        "authString"
+      ]
+    },
+    {
+      "service": "load_balancers",
+      "label": "Load balancers",
+      "api": "compute.googleapis.com",
+      "calls": [
+        "forwardingRules.aggregatedList",
+        "globalForwardingRules.list"
+      ],
+      "grant": "roles/compute.networkAdmin",
+      "discards": []
+    }
+  ],
   "cannot": [
     "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
     "Cannot act as any service account except launchpad-runtime (your apps) and launchpad-builder (image builds).",

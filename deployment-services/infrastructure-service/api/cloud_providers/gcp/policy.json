@@ -1,12 +1,13 @@
 {
-  "version": 6,
+  "version": 7,
   "version_hashes": {
     "1": "9f67924a88e569f08674414e83499d10fd341687066c83357a131f14407cc209",
     "2": "c089e8f0b41e2618fa3ccbb81d477d279e2295554976e85ccc94785e1a7cc745",
     "3": "5314d20bf0e791efe5d8e9c8b19484716c3a1530b653b0f883fb960cf9a3c6f4",
     "4": "0c36d8f9ad779fb04c9a18fe3bcfd11402cead1ada2d12fd02edc628cb366e2a",
     "5": "2b9b7fe251af098811d9d6d7253b4117bb5f941cf35038dd8238a525dba13705",
-    "6": "927daf3726b5c367e7ef8eae5db3b30b960afdb89b1625edc7afce79f8c8fb89"
+    "6": "927daf3726b5c367e7ef8eae5db3b30b960afdb89b1625edc7afce79f8c8fb89",
+    "7": "37f1c9f8fc826160c1013b6d1f0543991f22b360c415b8b7fce13e35bca08eba"
   },
   "document_hashes": {
     "gke_autopilot": {
@@ -15,7 +16,8 @@
       "3": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
       "4": "50916d360582cf33865e286fab7c566a6d1c1f6a85dbd994cf3951f6880c7c51",
       "5": "4f29dc7cff8c14edec7d59edcc258e3cd75047c274cc252f1bbfa4a1e1dc3161",
-      "6": "380117365aa4e7df6d6b3fad1d6fac3254d3a40ff4799baa0e6c6225da2d1dd8"
+      "6": "380117365aa4e7df6d6b3fad1d6fac3254d3a40ff4799baa0e6c6225da2d1dd8",
+      "7": "62887c5ca182a0bb61d3a37c78fce2136d78049124f1c148f886513e04561099"
     },
     "cloud_run": {
       "1": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
@@ -23,14 +25,16 @@
       "3": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
       "4": "9619b8bd0693acccaedbbca32b76bb5249ca2d0640bfc94dc09225eef3246947",
       "5": "ec2f89504b4681204d7807d2e3c7feb3c1c0bd9150707061d5d228117d59bed9",
-      "6": "c5a1f77ab570f95cef2add41de06d70aa8907c0f86f60ba1262e0fa5f31e3a72"
+      "6": "c5a1f77ab570f95cef2add41de06d70aa8907c0f86f60ba1262e0fa5f31e3a72",
+      "7": "0668aba8738b3be4a9569ec8a9984f84b1c80f6603d1e0e47fee887e97ac3c20"
     },
     "gce": {
       "2": "054a5fbee2a8bdf7ecefb263e71045622363c28639c5995065dae57ab28b553c",
       "3": "a1772726c7560ebc8867ae3ce143458e1de4fade956ed2a55da03777d1b1fd23",
       "4": "05f10dbabe602aa21634a066973acc306e7a7a4cf699551852dd3ea9f838a0f5",
       "5": "c9cd59aeb0209af87ca36f4cf36db812dcab04bd2c2eb503e3b125b8a4d42172",
-      "6": "766bca7243c9137dadeb3bcf0eb01740e07a853a469effa476c31335dadff2b0"
+      "6": "766bca7243c9137dadeb3bcf0eb01740e07a853a469effa476c31335dadff2b0",
+      "7": "e429619bfe7d5c0addff57677fa132d8d45be7633d1fa1e5f0dada71024b26d1"
     }
   },
   "notes": [
@@ -41,7 +45,8 @@
     "A role entry may name a condition (conditions) and may be a project custom role (custom_roles); __LAUNCHPAD_PROJECT_ID__ is substituted by the script.",
     "v4: keyless trust. A workload identity pool (launchpad) with one OIDC provider per infrastructure trusts Launchpad's issuer only for assertion.sub == 'infra:<id>'; launchpad-deployer is impersonable only by that subject (roles/iam.workloadIdentityUser on principal://.../subject/infra:<id>). No service account key exists. Adds the sts, iamcredentials and storage APIs, roles/iam.workloadIdentityPoolViewer (the trust check), and object access to one Terraform state bucket the script creates.",
     "v5: in-account image builds. Cloud Build runs as a third service account, launchpad-builder, that can only write logs, read the build source bucket (lp-build-<hash>, objects deleted after a day) and push to this infrastructure's Artifact Registry repository (that binding is set by Terraform). launchpad-deployer may start builds (cloudbuild.builds.editor), act as launchpad-builder and no other new account, and create objects in the source bucket.",
-    "v6: what a first real apply with a database needs. roles/secretmanager.admin for the deployer and roles/secretmanager.secretAccessor for launchpad-runtime, both bound with the condition launchpad-secrets-v6 (lp-* secrets only); the Secret Manager API."
+    "v6: what a first real apply with a database needs. roles/secretmanager.admin for the deployer and roles/secretmanager.secretAccessor for launchpad-runtime, both bound with the condition launchpad-secrets-v6 (lp-* secrets only); the Secret Manager API.",
+    "v7: read-only discovery. The dashboard lists what already exists in the project (GKE clusters, Cloud Run services, Cloud SQL and Memorystore instances, load balancer forwarding rules) with roles/container.clusterViewer and roles/run.viewer, both predefined read-only roles; the other inventories come from grants the deployer already holds. Discovery never reads Secret Manager payloads, cluster credentials or environment variables (the Cloud Run API returns a service's definition, which Launchpad discards except for name, region, URL, revision and status)."
   ],
   "cannot": [
     "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
@@ -142,6 +147,10 @@
       "why": "Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules."
     },
     {
+      "role": "roles/container.clusterViewer",
+      "why": "Discovery: list the GKE clusters already in your project and read their version, node count and status. Read only; no cluster credentials."
+    },
+    {
       "role": "roles/iam.workloadIdentityPoolViewer",
       "why": "Read the workload identity pool, so Launchpad can refuse a provider that trusts its issuer without pinning one infrastructure."
     },
@@ -156,6 +165,10 @@
     {
       "role": "roles/redis.admin",
       "why": "Create, resize and delete the Memorystore databases you add."
+    },
+    {
+      "role": "roles/run.viewer",
+      "why": "Discovery: list the Cloud Run services already in your project and read their URL, revision and status. Read only."
     },
     {
       "role": "roles/secretmanager.admin",
@@ -327,6 +340,73 @@
       {
         "role": "roles/storage.objectViewer",
         "why": "Read the source tarball of a build."
+      }
+    ]
+  },
+  "discovery": {
+    "scope": "project",
+    "notes": "What the dashboard's inventory reads, with the grant each read relies on. Every call is a list or get; the per-region loop uses the region of the infrastructure plus the regions the user picks, never every region.",
+    "reads": [
+      {
+        "service": "gke",
+        "label": "GKE clusters",
+        "api": "container.googleapis.com",
+        "calls": [
+          "projects.locations.clusters.list"
+        ],
+        "role": "roles/container.clusterViewer",
+        "discards": [
+          "masterAuth"
+        ]
+      },
+      {
+        "service": "cloud_run",
+        "label": "Cloud Run services",
+        "api": "run.googleapis.com",
+        "calls": [
+          "projects.locations.services.list"
+        ],
+        "role": "roles/run.viewer",
+        "discards": [
+          "template.containers.env",
+          "template.volumes"
+        ]
+      },
+      {
+        "service": "cloud_sql",
+        "label": "Cloud SQL instances",
+        "api": "sqladmin.googleapis.com",
+        "calls": [
+          "instances.list"
+        ],
+        "role": "roles/cloudsql.admin",
+        "discards": [
+          "serverCaCert",
+          "settings.databaseFlags"
+        ]
+      },
+      {
+        "service": "memorystore",
+        "label": "Memorystore for Redis",
+        "api": "redis.googleapis.com",
+        "calls": [
+          "projects.locations.instances.list"
+        ],
+        "role": "roles/redis.admin",
+        "discards": [
+          "authString"
+        ]
+      },
+      {
+        "service": "load_balancers",
+        "label": "Load balancers",
+        "api": "compute.googleapis.com",
+        "calls": [
+          "forwardingRules.aggregatedList",
+          "globalForwardingRules.list"
+        ],
+        "role": "roles/compute.networkAdmin",
+        "discards": []
       }
     ]
   }

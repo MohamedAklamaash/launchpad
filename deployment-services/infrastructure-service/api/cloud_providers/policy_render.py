@@ -37,3 +37,39 @@ def ts_value(value) -> str:
 def shell_by_name_block(lines: list[str]) -> list[str]:
     """Assignments the onboarding script reads by indirect name, which shellcheck cannot see."""
     return ["# shellcheck disable=SC2034  # read by name, per compute type", "{", *lines, "}"]
+
+
+def discovery_rows(discovery: dict | None) -> list[dict]:
+    """The read-only inventory calls a provider's policy.json declares under "discovery", one row per
+    service: what is listed, through which API calls, relying on which grant, and which response fields
+    Launchpad discards before anything is stored or shown."""
+    if not discovery:
+        return []
+    return [
+        {
+            "service": read["service"],
+            "label": read["label"],
+            "api": read["api"],
+            "calls": list(read["calls"]),
+            "grant": read["role"] if "role" in read else read["action"],
+            "discards": list(read.get("discards", [])),
+        }
+        for read in discovery["reads"]
+    ]
+
+
+def md_discovery_section(rows: list[dict], grant_key: str, grant_heading: str) -> list[str]:
+    if not rows:
+        return []
+    lines = [
+        "**What the dashboard's inventory reads** (list and get calls only; nothing is created or changed)",
+        "",
+        f"| Inventory | API calls | {grant_heading} it relies on | Discarded from the response |",
+        "|---|---|---|---|",
+    ]
+    for row in rows:
+        calls = ", ".join(f"`{c}`" for c in row["calls"])
+        discards = ", ".join(f"`{d}`" for d in row["discards"]) or "nothing sensitive is returned"
+        lines.append(f"| {md_cell(row['label'])} | {calls} | `{row['grant']}` | {discards} |")
+    lines.append("")
+    return lines

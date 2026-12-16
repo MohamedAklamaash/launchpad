@@ -24,6 +24,13 @@ Your apps, databases and images then live in **your** project and are billed to 
 
 `launchpad-deployer` can run workloads as `launchpad-runtime` and as no other service account.
 
+Once the project is connected, the dashboard also shows what already exists in it: GKE clusters,
+Cloud Run services, Cloud SQL and Memorystore instances and load balancers, marked as created by
+Launchpad or not. That inventory is read only (the calls are listed under *Exactly what is granted*),
+covers the whole project because the roles are project-scoped, and never touches Secret Manager
+payloads, cluster credentials or environment variables. A read the deployer is not allowed to make
+shows as "no access" for that one inventory.
+
 ### Keyless access (Workload Identity Federation)
 
 Launchpad holds **no key** for your project. When the dashboard's command carries
@@ -105,7 +112,7 @@ type in that project would otherwise drop the old roles without adding the v3 cu
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: gcp-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json -->
-Policy version **6**.
+Policy version **7**.
 
 **APIs the script enables**
 
@@ -134,10 +141,12 @@ Policy version **6**.
 | `roles/cloudbuild.builds.editor` | all | Start, watch and cancel the Cloud Build builds of your app images. |
 | `roles/cloudsql.admin` | all | Create, resize and delete the Cloud SQL databases you add. |
 | `roles/compute.networkAdmin` | all | Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules. |
+| `roles/container.clusterViewer` | all | Discovery: list the GKE clusters already in your project and read their version, node count and status. Read only; no cluster credentials. |
 | `roles/iam.workloadIdentityPoolViewer` | all | Read the workload identity pool, so Launchpad can refuse a provider that trusts its issuer without pinning one infrastructure. |
 | `roles/logging.viewer` | all | Read your apps' logs for the dashboard. Read only. |
 | `roles/monitoring.viewer` | all | Read your apps' metrics for the dashboard. Read only. |
 | `roles/redis.admin` | all | Create, resize and delete the Memorystore databases you add. |
+| `roles/run.viewer` | all | Discovery: list the Cloud Run services already in your project and read their URL, revision and status. Read only. |
 | `roles/secretmanager.admin` | all | Store each database's connection secret (lp-* secrets only, by IAM condition). |
 | `roles/servicenetworking.networksAdmin` | all | Peer the VPC with Google services so databases get private IPs. |
 | `roles/container.admin` | GKE Autopilot (Kubernetes) | Create the GKE Autopilot cluster and deploy your apps into it. |
@@ -201,6 +210,16 @@ Bound with the IAM condition `launchpad-named-compute-v3`: Only VMs, disks and f
 | `roles/monitoring.metricWriter` | all | Write your apps' metrics. |
 | `roles/secretmanager.secretAccessor` | all | Your apps read their database connection secrets (lp-* secrets only, by IAM condition). |
 | `roles/container.defaultNodeServiceAccount` | GKE Autopilot (Kubernetes) | Autopilot nodes run as launchpad-runtime. |
+
+**What the dashboard's inventory reads** (list and get calls only; nothing is created or changed)
+
+| Inventory | API calls | Role it relies on | Discarded from the response |
+|---|---|---|---|
+| GKE clusters | `projects.locations.clusters.list` | `roles/container.clusterViewer` | `masterAuth` |
+| Cloud Run services | `projects.locations.services.list` | `roles/run.viewer` | `template.containers.env`, `template.volumes` |
+| Cloud SQL instances | `instances.list` | `roles/cloudsql.admin` | `serverCaCert`, `settings.databaseFlags` |
+| Memorystore for Redis | `projects.locations.instances.list` | `roles/redis.admin` | `authString` |
+| Load balancers | `forwardingRules.aggregatedList`, `globalForwardingRules.list` | `roles/compute.networkAdmin` | nothing sensitive is returned |
 
 **What Launchpad cannot do**
 

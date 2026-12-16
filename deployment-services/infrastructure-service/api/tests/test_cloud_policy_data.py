@@ -69,14 +69,34 @@ def test_gcp_gce_narrowing_flags_only_gce_infrastructures():
 
 def test_gcp_keyless_trust_flags_every_gcp_infrastructure():
     """v4 adds the trust check's role, the federation APIs and the state bucket to every document, and
-    v5 the in-account builder: each infrastructure must re-run the setup command to get them."""
+    v5 the in-account builder, v7 the discovery viewer roles: each infrastructure must re-run the setup
+    command to get them."""
     for compute_type in gcp.COMPUTE_TYPES:
-        assert gcp.required_version_for(compute_type) == gcp.current_version() == 6
+        assert gcp.required_version_for(compute_type) == gcp.current_version() == 7
         assert "roles/cloudbuild.builds.editor" in gcp.deployer_project_roles(compute_type)
         assert "roles/iam.workloadIdentityPoolViewer" in gcp.deployer_project_roles(compute_type)
         assert {"sts.googleapis.com", "iamcredentials.googleapis.com"} <= set(gcp.apis())
     assert gcp.custom_roles("cloud_run") == {}
     assert set(gcp.deployer_role_conditions("cloud_run")) == {"roles/secretmanager.admin", "roles/secretmanager.secretAccessor"}
+
+
+def test_gcp_v7_discovery_uses_predefined_viewer_roles_on_every_compute_type():
+    """The inventory must list GKE clusters and Cloud Run services whatever the infrastructure's own
+    compute type is, through read-only predefined roles; every declared read names a role the deployer
+    holds, and no read relies on a role that is not granted."""
+    discovery = gcp.discovery()
+    assert discovery["scope"] == "project"
+    viewer_roles = {"roles/container.clusterViewer", "roles/run.viewer"}
+    for compute_type in gcp.COMPUTE_TYPES:
+        roles = set(gcp.deployer_project_roles(compute_type))
+        assert viewer_roles <= roles
+        assert {read["role"] for read in discovery["reads"]} <= roles
+        assert gcp.document(compute_type)["discovery"] == discovery
+    assert {read["service"] for read in discovery["reads"]} == {
+        "gke", "cloud_run", "cloud_sql", "memorystore", "load_balancers"}
+    for read in discovery["reads"]:
+        assert read["calls"] and all(call.rsplit(".", 1)[-1] in {"list", "aggregatedList"} for call in read["calls"])
+    assert "roles/secretmanager.secretAccessor" not in gcp.deployer_project_roles("cloud_run")
 
 
 def test_gcp_compute_roles_stay_with_their_compute_type():
