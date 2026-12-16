@@ -76,7 +76,7 @@ export function DocsShell({
   return (
     <div className="landing min-h-dvh bg-background text-foreground">
       <SiteHeader />
-      <div className={cn(container, 'grid gap-8 py-10 sm:py-14 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-14 xl:grid-cols-[14rem_minmax(0,1fr)_11rem]')}>
+      <div className={cn(container, 'grid grid-cols-[minmax(0,1fr)] gap-8 py-10 sm:py-14 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-14 xl:grid-cols-[14rem_minmax(0,1fr)_11rem]')}>
         <aside className="lg:sticky lg:top-20 lg:self-start">
           <details className="group rounded-lg border border-border lg:hidden">
             <summary className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-sm font-medium marker:content-none">

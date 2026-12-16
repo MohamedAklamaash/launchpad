@@ -59,30 +59,74 @@ export function SiteHeader() {
   );
 }
 
+const FOOTER_COLUMNS: { title: string; links: { href: string; label: string; external?: boolean }[] }[] = [
+  {
+    title: 'Product',
+    links: [
+      { href: '/#how-it-works', label: 'How it works' },
+      { href: '/#costs', label: 'What it costs' },
+      { href: '/#clouds', label: 'Clouds and compute' },
+      { href: '/pricing', label: 'Pricing' },
+    ],
+  },
+  {
+    title: 'Docs',
+    links: [
+      { href: '/docs/quickstart', label: 'Quickstart' },
+      { href: '/docs/concepts', label: 'Concepts' },
+      { href: '/docs/roles', label: 'Roles and permissions' },
+      { href: '/docs/troubleshooting', label: 'Troubleshooting' },
+    ],
+  },
+  {
+    title: 'Security',
+    links: [
+      { href: '/security', label: 'Security and permissions' },
+      { href: LINKS.iamDoc, label: 'IAM policy', external: true },
+      { href: LINKS.keylessDoc, label: 'Keyless trust', external: true },
+      { href: LINKS.securityPolicy, label: 'Report a vulnerability', external: true },
+    ],
+  },
+  {
+    title: 'Launchpad',
+    links: [
+      { href: LINKS.repo, label: 'Source on GitHub', external: true },
+      { href: LINKS.newIssue, label: 'Open an issue', external: true },
+      { href: '/login', label: 'Sign in' },
+    ],
+  },
+];
+
 export function SiteFooter() {
   return (
-    <footer className="border-t border-border py-10">
-      <div className={cn(container, 'flex flex-col gap-6 text-sm text-muted-foreground sm:flex-row sm:items-start sm:justify-between')}>
-        <div className="max-w-sm">
+    <footer className="border-t border-border py-12">
+      <div className={cn(container, 'grid gap-10 md:grid-cols-[minmax(0,1.2fr)_repeat(4,minmax(0,1fr))]')}>
+        <div className="max-w-xs">
           <span className="flex items-center gap-2.5 font-display text-base font-semibold text-foreground">
             <LogoMark size={18} />
             Launchpad
           </span>
-          <p className="mt-2 text-xs">Deploy to your own cloud account. Source on GitHub.</p>
-          <p className="mt-3 text-xs text-faint">
-            AWS, Google Cloud, Microsoft Azure, Kubernetes, GitHub, Docker, PostgreSQL, MySQL, Redis and MongoDB are trademarks of their
-            owners, shown to identify your own accounts and tools. No endorsement is implied.
-          </p>
+          <p className="mt-2 text-xs text-muted-foreground">Deploy from GitHub into a cloud account you own. Source on GitHub.</p>
         </div>
-        <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
-          <Link href="/security" className="transition-colors hover:text-foreground">Security</Link>
-          <Link href="/pricing" className="transition-colors hover:text-foreground">Pricing</Link>
-          <Link href="/docs" className="transition-colors hover:text-foreground">Docs</Link>
-          <Link href="/docs/troubleshooting" className="transition-colors hover:text-foreground">Troubleshooting</Link>
-          <a href={LINKS.iamDoc} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-foreground">IAM policy</a>
-          <a href={LINKS.repo} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-foreground">GitHub</a>
-          <Link href="/login" className="transition-colors hover:text-foreground">Sign in</Link>
-        </nav>
+        {FOOTER_COLUMNS.map((col) => (
+          <nav key={col.title} aria-label={col.title} className="text-sm">
+            <p className="eyebrow mb-3">{col.title}</p>
+            <ul className="space-y-2">
+              {col.links.map((l) => (
+                <li key={l.href}>
+                  <NavItem {...l} className="text-muted-foreground transition-colors hover:text-foreground" />
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ))}
+      </div>
+      <div className={cn(container, 'mt-10 flex flex-col gap-3 border-t border-border pt-6 text-xs text-faint sm:flex-row sm:items-start sm:justify-between')}>
+        <p className="max-w-2xl">
+          AWS, Google Cloud, Microsoft Azure, Kubernetes, GitHub, Docker, PostgreSQL, MySQL, Redis and MongoDB are trademarks of their
+          owners, shown to identify your own accounts and tools. No endorsement is implied.
+        </p>
+        <p className="shrink-0">© {new Date().getFullYear()} Launchpad</p>
       </div>
     </footer>
   );
