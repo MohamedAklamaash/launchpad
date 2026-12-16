@@ -22,9 +22,15 @@ export function DeleteDialog({ open, onOpenChange, appName, actionLoading, pendi
         <DialogHeader>
           <DialogTitle className="text-base font-semibold">Delete application</DialogTitle>
           <DialogDescription>
-            Delete <span className="text-foreground font-mono">{appName}</span>? This can’t be undone.
+            Delete <span className="text-foreground font-mono">{appName}</span>? This cannot be undone.
           </DialogDescription>
         </DialogHeader>
+        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>The running service, its URL and any custom domains stop. The GitHub webhook is removed.</li>
+          <li>Environment variables and the deploy history are deleted.</li>
+          <li>Managed databases attached to it are not deleted; detach or delete them from the infrastructure page.</li>
+          <li>Built images stay in your registry until the infrastructure is deleted.</li>
+        </ul>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button variant="destructive" disabled={actionLoading}

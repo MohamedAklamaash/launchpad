@@ -180,7 +180,7 @@ function ApplicationsPageInner() {
           title="No infrastructure yet"
           description={
             canCreateInfra
-              ? 'Applications deploy into a connected cloud account. Add one first, then come back here to deploy.'
+              ? 'Applications run inside a cloud account you connect. Connect one first (one script, usually 5 to 10 minutes to provision), then deploy here.'
               : 'Applications deploy into a connected cloud account. An owner or admin needs to add one or give you access.'
           }
           action={
@@ -198,7 +198,7 @@ function ApplicationsPageInner() {
           title="No applications yet"
           description={
             canDeploy
-              ? 'Connect a GitHub repository and Launchpad builds and deploys it into your cloud.'
+              ? 'Pick a GitHub repository with a Dockerfile. Launchpad builds the image in your cloud account, pushes it to your registry and runs it behind an HTTPS URL. Every later push to the branch deploys on its own.'
               : 'Applications deployed to your infrastructure will show up here.'
           }
           action={canDeploy && hasReadyInfra ? deployButton : undefined}

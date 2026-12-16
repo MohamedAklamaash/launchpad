@@ -57,11 +57,6 @@ export function ActionBar({
           <Sun className="size-3.5" /> {pendingAction === 'wake' ? 'Waking…' : 'Wake up'}
         </Button>
       )}
-      {canDeployNow && app.status === 'FAILED' && !app.infrastructure_exited && (
-        <Button size="sm" onClick={() => onAction(() => applicationApi.deploy(appId), 'Retry queued', 'retry')} disabled={actionLoading}>
-          <RefreshCw className={`size-3.5 ${pendingAction === 'retry' ? 'animate-spin' : ''}`} /> {pendingAction === 'retry' ? 'Queuing…' : 'Retry'}
-        </Button>
-      )}
       {app.auto_deploy_paused && canRollbackRole && hasRollbackAccess && !app.infrastructure_exited && (
         <Button variant="outline" size="sm"
           onClick={() => onAction(() => applicationApi.resumeAutoDeploy(appId), 'Auto-deploy resumed. The next push will deploy.')} disabled={actionLoading}>
