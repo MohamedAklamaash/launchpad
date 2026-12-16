@@ -296,8 +296,8 @@ def _infra(provider, compute, is_mock=False):
     ("azure", "container_apps", "real"),
     ("aws", "ecs_fargate", None),
     ("aws", "eks", None),
-    ("gcp", "gke_autopilot", "preview"),
-    ("azure", "aks", "preview"),
+    ("gcp", "gke_autopilot", "kubernetes"),
+    ("azure", "aks", "kubernetes"),
     ("aws", "ec2", "preview"),
     ("gcp", "gce", "preview"),
 ])
@@ -310,6 +310,10 @@ def test_runtime_selection_matrix(real_mode, provider, compute, expected):
             registry.select_runtime(app)
     elif expected == "real":
         assert isinstance(registry.select_runtime(app), ServerlessRuntime)
+    elif expected == "kubernetes":
+        from api.runtimes.kubernetes import BrokeredKubernetesRuntime
+
+        assert isinstance(registry.select_runtime(app), BrokeredKubernetesRuntime)
     else:
         assert registry.select_runtime(app) is None
 

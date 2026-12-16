@@ -1,0 +1,86 @@
+# Google Cloud, Azure and your own Kubernetes for real (Preview)
+
+**Read this first.** AWS is the only provider Launchpad has run against a real cloud account. Google
+Cloud, Azure and bring-your-own Kubernetes are **Preview**:
+- every real path below is tested against stubbed clouds (recorded request shapes, a stubbed `gcloud`
+  and `az`, `terraform validate` in CI);
+- bring-your-own Kubernetes is also proven on a kind cluster in CI;
+- none of them has run against a real Google Cloud project or Azure tenant.
+
+The first customer to turn one on is the first real run. Expect rough edges, and use a dedicated
+project or resource group.
+
+## What "real" means per provider
+
+| | Google Cloud | Azure | Your Kubernetes |
+|---|---|---|---|
+| How Launchpad reaches the account | **Keyless only.** Workload Identity Federation: a pool `launchpad`, one OIDC provider per infrastructure pinned to `assertion.sub == 'infra:<id>'`, impersonating `launchpad-deployer` (`docs/ONBOARDING_GCP.md`) | **Keyless by default.** A federated identity credential on the customer's app registration (issuer = Launchpad, subject `infra:<id>`, audience `api://AzureADTokenExchange`). Launchpad's multi-tenant app (consent) and a sealed client secret remain behind `AZURE_DEFAULT_TRUST_MODE` (`docs/ONBOARDING_AZURE.md`) | A namespace-scoped ServiceAccount token, sealed with AES-256-GCM (`docs/ONBOARDING_KUBERNETES.md`) |
+| What Launchpad stores | Project id/number, provider name, bucket name: no credential | Tenant, subscription, resource group, app id: no credential (keyless) | The sealed token |
+| Terraform state | `lp-tfstate-<hash>` GCS bucket the script creates in the customer's project | A storage account Launchpad creates in the customer's resource group | none (no Terraform) |
+| Provisioning | `infra/gcp` layout through `LayoutProvisioner` (VPC, GKE Autopilot or Cloud Run, Artifact Registry, Cloud SQL / Memorystore) | `infra/azure` layout (VNet, AKS or Container Apps, ACR, flexible servers / Redis) | a connection check |
+| Deploys | GKE: the cloud-neutral Kubernetes deployer with brokered cluster access. Cloud Run: allowlisted runtime operations | AKS: the Kubernetes deployer. Container Apps: allowlisted runtime operations | the Kubernetes deployer |
+| Destroy / Nuke | `terraform destroy` with the same brokered credentials (nothing is auto-destroyed after a failed apply) | same | removes Launchpad's objects from the namespace |
+| Docker-host VMs (`gce`, `azure_vm`) | **Refused**: no real VM runtime exists | **Refused** | n/a |
+
+Short-lived credentials only:
+- Launchpad signs 5-minute OIDC tokens (`api/services/oidc_issuer.py`).
+- A Terraform run reads fresh ones from a loopback endpoint inside the worker
+  (`api/services/oidc_token_server.py`), through Google's `external_account` credential or
+  azurerm's `ARM_OIDC_REQUEST_URL`.
+
+## Turning it on (operator)
+
+Both Django services read the same list. With Launchpad's OIDC issuer already configured (RUNBOOK
+§4g), add to **both** `deploy/ec2/env/infrastructure.env` and `deploy/ec2/env/application.env`:
+
+```
+REAL_PROVISIONING_PROVIDERS=gcp,azure,byo
+```
+
+and to `infrastructure.env` only (optional; this is the default):
+
+```
+AZURE_DEFAULT_TRUST_MODE=web_identity
+```
+
+`PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` must be set, which it already is on a generated host. Then:
+- `check-env.sh` refuses unknown ids, lists that differ between the two files, and `gcp` without
+  `LAUNCHPAD_OIDC_*`;
+- `GET /api/infrastructures/capabilities` lists each listed provider as `available: true`, and the
+  wizard offers it.
+
+Leave `VM_ENABLED` unset.
+
+**Rollback:** remove the provider from both lists. New infrastructures of that provider are then
+refused; existing ones stop provisioning and deploying, and their resources stay in the customer's
+account.
+
+**Script ref.** Customers run the onboarding scripts at `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF`. Move it past
+the keyless changes (#384 Azure, #388 GCP policy v4) in the same release, or new GCP and Azure
+connections get the old scripts.
+
+## Image builds
+
+Images build in the customer's own account through the `BuildBackend` registry
+(`application-service/api/builds/`):
+- AWS uses CodeBuild.
+- Google Cloud (Cloud Build) and Azure (ACR Tasks) builders are listed in the catalog. Until they
+  land, a real build on those providers is refused with a clear message, unless the operator turns
+  on the legacy platform builder.
+- Bring-your-own Kubernetes builds still need the legacy platform builder.
+
+## First real run checklist
+
+Do this with a throwaway project or subscription, and with the owner watching the cost:
+
+1. Create the infrastructure in the dashboard and copy the setup command.
+2. Run it in Cloud Shell. Check the preflight output, then the objects it lists: pool, provider and
+   state bucket on GCP; app registration and federated credential on Azure.
+3. Confirm the callback succeeds. A `federation_pending` answer means "wait a minute and re-run".
+4. Watch provisioning. On failure nothing is rolled back: the error names the step, and the
+   resources stay until you destroy.
+5. Deploy the sample app (`docs/REAL_RUN.md`) and open its URL.
+6. Destroy the infrastructure, then run the Disconnect command (GCP: `--undo`; Azure:
+   `az ad app delete`).
+7. Record what worked and what did not in `plan/README.md`. Only then may any doc call a path
+   "verified".

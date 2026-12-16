@@ -317,6 +317,9 @@ jobs:
           # Tunnel mode refuses a placeholder or dummy connector token.
           ! LAUNCHPAD_TEST_HOST=1 EDGE_MODE=tunnel deploy/ec2/check-env.sh "$d/env"
 
+      - name: check-env.sh rules for Preview providers in production (REAL_PROVISIONING_PROVIDERS)
+        run: bash deploy/ec2/tests/test_real_providers_env.sh
+
       - name: Production stack refuses mock AWS; set-real-mode.sh flips a demo host safely
         run: bash deploy/ec2/tests/test_production_guard.sh
 

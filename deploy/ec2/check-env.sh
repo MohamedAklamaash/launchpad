@@ -109,6 +109,30 @@ except (binascii.Error, ValueError):
     ok = False
 sys.exit(0 if ok else 1)' || bad "infrastructure.env PROVIDER_CREDENTIAL_ENCRYPTION_KEYS must be base64 32-byte keys (comma list); it is required once REAL_PROVISIONING_PROVIDERS lists a provider"
 fi
+# Preview providers for real (docs/MULTICLOUD_REAL.md): known ids only, the same list in both Django
+# services (one decides what customers can create, the other what it deploys), and GCP's only trust is
+# keyless, so it needs Launchpad's OIDC issuer.
+app_real_providers="$(val "$dir/application.env" REAL_PROVISIONING_PROVIDERS)"
+norm_providers() { tr ',' '\n' <<<"$1" | tr -d ' ' | tr '[:upper:]' '[:lower:]' | grep -v '^$' | sort -u | tr '\n' ',' ; }
+for p in $(tr ',' ' ' <<<"$real_providers"); do
+    case "$(tr '[:upper:]' '[:lower:]' <<<"$p")" in
+        gcp|azure|byo) ;;
+        *) bad "infrastructure.env REAL_PROVISIONING_PROVIDERS lists '$p'; known Preview providers are gcp, azure, byo" ;;
+    esac
+done
+[ "$(norm_providers "$real_providers")" = "$(norm_providers "$app_real_providers")" ] \
+    || bad "REAL_PROVISIONING_PROVIDERS must be the same in infrastructure.env and application.env"
+if grep -qi '\bgcp\b' <<<"$real_providers"; then
+    { [ -n "$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_ISSUER)" ] && [ -n "$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_SIGNING_KEYS)" ]; } \
+        || bad "infrastructure.env REAL_PROVISIONING_PROVIDERS lists gcp, which needs LAUNCHPAD_OIDC_ISSUER and LAUNCHPAD_OIDC_SIGNING_KEYS (keyless is its only trust)"
+fi
+case "$(val "$dir/infrastructure.env" AZURE_DEFAULT_TRUST_MODE)" in
+    ''|web_identity|consent|client_secret) ;;
+    *) bad "infrastructure.env AZURE_DEFAULT_TRUST_MODE must be web_identity, consent or client_secret" ;;
+esac
+if [ -n "$real_providers" ] && [[ "$(val "$dir/infrastructure.env" VM_ENABLED | tr '[:upper:]' '[:lower:]')" = true ]]; then
+    echo "WARN: VM_ENABLED=true lets customers create Docker-host infrastructures that no real runtime can deploy to" >&2
+fi
 # Azure consent onboarding (optional): both values or neither; the certificate is a sealed value or a
 # file reference, never an inline PEM. Checked without printing either.
 azure_app="$(val "$dir/infrastructure.env" AZURE_PLATFORM_CLIENT_ID)"

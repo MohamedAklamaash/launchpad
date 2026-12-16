@@ -24,6 +24,8 @@ REAL_RUNTIMES = {
     (CONTAINERS, "gcp"): ServerlessRuntime("Google Cloud"),
     (CONTAINERS, "azure"): ServerlessRuntime("Azure"),
     (KUBERNETES, "byo"): BrokeredKubernetesRuntime(),
+    (KUBERNETES, "gcp"): BrokeredKubernetesRuntime(),
+    (KUBERNETES, "azure"): BrokeredKubernetesRuntime(),
 }
 
 

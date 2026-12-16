@@ -156,7 +156,7 @@ class InfrastructureService:
         if adapter is None:
             raise ValueError(f"cloud_provider must be one of: {', '.join(PROVIDER_IDS)}.")
         if not adapter.available():
-            raise ValueError(f"{adapter.label} is in Preview and is only available on demo deployments for now.")
+            raise ValueError(adapter.unavailable_message())
         infra_data["cloud_provider"] = adapter.provider_id
         infra_data.setdefault("compute_type", adapter.catalog.default_compute)
         raw_region = infra_data.pop("region", None)

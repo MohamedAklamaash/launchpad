@@ -54,7 +54,18 @@ class CloudProviderAdapter:
         return self.catalog.label
 
     def available(self) -> bool:
-        return self.catalog.status == GA or bool(getattr(settings, "DEMO_MODE", False))
+        """GA providers everywhere; Preview providers on demo deployments, and in production when the
+        operator lists them in REAL_PROVISIONING_PROVIDERS and this deployment can reach them for real."""
+        if self.catalog.status == GA or bool(getattr(settings, "DEMO_MODE", False)):
+            return True
+        return self.provider_id in settings.REAL_PROVISIONING_PROVIDERS and self.real_path_configured()
+
+    def real_path_configured(self) -> bool:
+        """Whether this deployment has what the provider's real trust needs (an issuer, an app...)."""
+        return False
+
+    def unavailable_message(self) -> str:
+        return f"{self.label} is in Preview and is not enabled on this deployment."
 
     def compute_enabled(self, compute_type) -> bool:
         if is_vm(compute_type):
@@ -115,7 +126,7 @@ class CloudProviderAdapter:
             return OnboardingRejected.from_response(refused)
         if not self.available():
             return OnboardingRejected(409, {
-                "error": f"{self.label} is in Preview and is only available on demo deployments for now.",
+                "error": self.unavailable_message(),
                 "code": "provider_preview_unavailable",
             })
         return None

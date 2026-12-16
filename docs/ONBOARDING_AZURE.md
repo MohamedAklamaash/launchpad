@@ -3,7 +3,8 @@
 **Status: Preview.** The Azure onboarding script and role are tested against a stubbed `az`,
 and the Azure flow runs end to end in Launchpad's demo mode. They have not yet been run
 against a real Azure subscription by the Launchpad team. AWS is the verified provider.
-Outside demo deployments Azure cannot be selected.
+Outside demo deployments Azure can be selected only when the Launchpad operator turns its real path on
+(`docs/MULTICLOUD_REAL.md`); that path is mock-verified and has never run against a real tenant.
 
 **Image builds.** On AWS, images are built by a CodeBuild project in your own account. Azure
 has no builder in your own subscription yet: on demo deployments builds are simulated, and outside
@@ -89,8 +90,8 @@ The script does steps 2.1 to 2.5 above for an app registration it creates,
 `launchpad-<resource group>`, then creates one client secret and sends it straight to
 Launchpad over HTTPS.
 
-Real provisioning and deploys are not enabled yet in either mode; on demo deployments they are
-simulated.
+Real provisioning and deploys run only when the operator turns Azure on (`docs/MULTICLOUD_REAL.md`);
+on demo deployments they are simulated.
 
 ## Before you start
 

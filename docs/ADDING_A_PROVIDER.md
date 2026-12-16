@@ -12,9 +12,10 @@ root; `IS` = `deployment-services/infrastructure-service`, `AS` =
 `deployment-services/application-service`, `FE` = `launchpad-frontend`.
 
 A new provider starts as **Preview**. It runs end to end on demo deployments (simulated), and by
-default `available()` refuses it everywhere else. A real path opens only when the adapter allows
-it and the provider id is listed in `REAL_PROVISIONING_PROVIDERS`. Today only `byo` does this;
-GCP and Azure stay demo-only.
+default `available()` refuses it everywhere else. A real path opens only when the provider id is
+listed in `REAL_PROVISIONING_PROVIDERS` and the adapter's `real_path_configured()` says this
+deployment can reach it (GCP: Launchpad's OIDC issuer; Azure and `byo`: always). GCP, Azure and
+`byo` all do this today, and none has run against a real account (`docs/MULTICLOUD_REAL.md`).
 
 ## 1. Catalog entry
 
@@ -64,9 +65,13 @@ The ports a provider usually overrides:
   `brokers_runtime` and `run_runtime_operation`, for runtimes that reach the account through
   infrastructure-service instead of holding credentials.
 - **Exit and evidence:** `exit_context`; files come from `exit.json` and `exit_render`.
-- **Gates:** `available` (GA, or Preview on demo; `byo` also when listed in
-  `REAL_PROVISIONING_PROVIDERS`) and `compute_enabled` (a VM target needs demo mode, or
-  `VM_ENABLED` plus a real provisioner).
+- **Gates:** `available` (GA, Preview on demo, or listed in `REAL_PROVISIONING_PROVIDERS` with
+  `real_path_configured()`), `unavailable_message`, and `compute_enabled` (a VM target needs demo
+  mode, or `VM_ENABLED` plus a real provisioner).
+- **Keyless trust:** `default_trust_mode` / `trust_status` (what the dashboard exports to the script),
+  and `terraform_session`, which can swap a short-lived token for a loopback endpoint that serves
+  fresh Launchpad OIDC tokens for one run (`api/services/oidc_token_server.py`; Azure keyless and
+  GCP use it).
 
 ## 3. Policy data
 
