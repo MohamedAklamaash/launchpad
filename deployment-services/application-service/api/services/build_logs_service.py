@@ -82,6 +82,7 @@ def _mock_build_lines(app, build_id) -> list[str]:
     return [
         "Mock build (dev mode): nothing was built or pushed. A real build streams the builder's output here.",
         f"Fetching {getattr(app, 'project_remote_url', '') or 'the repository'} at {branch} ({commit})",
+        *_builder_lines(app),
         f"Building {dockerfile} (context {context}) with the build service in your cloud account",
         "Resolving base image layers",
         "Running the Dockerfile's build steps",
@@ -89,6 +90,22 @@ def _mock_build_lines(app, build_id) -> list[str]:
         "Build finished",
         *_simulated_deploy_lines(app, build_id),
     ]
+
+
+def _builder_lines(app) -> list[str]:
+    """The in-account builder this infrastructure would use, from its mirrored build outputs."""
+    from api.models.environment import Environment
+
+    env = Environment.objects.filter(infrastructure_id=app.infrastructure_id).first()
+    if env is None or not env.build_project:
+        return []
+    lines = []
+    if env.build_source_bucket:
+        lines.append(f"Staging the source in {env.build_source_bucket}")
+    lines.append(f"Starting build project {env.build_project}")
+    if env.build_log_group:
+        lines.append(f"Build output also goes to the log group {env.build_log_group}")
+    return lines
 
 
 def _simulated_deploy_lines(app, build_id) -> list[str]:

@@ -466,3 +466,20 @@ def test_other_providers_have_no_cdn_yet(provider):
 
     infra = SimpleNamespace(compute_type="anything", policy_version=99)
     assert adapter_for(provider).app_cdn_enabled(infra) is False
+
+
+@pytest.mark.django_db
+def test_build_image_override_is_rendered_only_when_set(settings):
+    settings.CODEBUILD_BUILD_IMAGE = "public.ecr.aws/acme/codebuild-dind:1.2"
+    config = TerraformWorker._generate_config(
+        {**VARS, "in_account_build": True}, *ARGS, ComputeType.ECS_FARGATE, ACCOUNT_ID,
+    )
+    assert 'build_image        = "public.ecr.aws/acme/codebuild-dind:1.2"' in config
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("image", ['x"\n}\nresource "y" {', "a b", "-leading"])
+def test_a_hostile_build_image_is_refused(settings, image):
+    settings.CODEBUILD_BUILD_IMAGE = image
+    with pytest.raises(ValueError, match="CODEBUILD_BUILD_IMAGE"):
+        TerraformWorker._generate_config({**VARS, "in_account_build": True}, *ARGS, ComputeType.ECS_FARGATE, ACCOUNT_ID)

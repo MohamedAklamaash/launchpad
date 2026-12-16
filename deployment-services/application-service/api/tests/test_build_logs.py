@@ -612,3 +612,26 @@ def test_redis_down_fails_closed_503(factory, make_app, harness, monkeypatch):
     deployment = _record_deployment(stack)
     resp = _get_deployment_logs(factory, stack.owner, str(stack.app.id), str(deployment.id))
     assert resp.status_code == 503
+
+
+@pytest.mark.django_db
+def test_mock_build_names_the_in_account_builder_from_the_mirrored_outputs(factory, make_app, harness):
+    from api.models.environment import Environment
+
+    stack = make_app()
+    Environment.objects.update_or_create(
+        infrastructure_id=stack.app.infrastructure_id,
+        defaults={
+            "build_project": "infra-1111-2222-build", "build_source_bucket": "infra-1111-2222-build-src-1",
+            "build_log_group": "/launchpad/build/infra-1111-2222",
+        },
+    )
+    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{MOCK_TASK_ID_PREFIX}mock-build-1")
+
+    messages = [e["message"] for e in _get_deployment_logs(
+        factory, stack.owner, str(stack.app.id), str(deployment.id)).data["events"]]
+
+    assert "Staging the source in infra-1111-2222-build-src-1" in messages
+    assert "Starting build project infra-1111-2222-build" in messages
+    assert "Build output also goes to the log group /launchpad/build/infra-1111-2222" in messages
+    harness.logs.get_log_events.assert_not_called()

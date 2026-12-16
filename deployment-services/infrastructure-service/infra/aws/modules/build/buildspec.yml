@@ -6,6 +6,8 @@ version: 0.2
 #   LP_DOCKERFILE   Dockerfile path, relative to the build context
 #   LP_IMAGE        full image reference to push (this infrastructure's ECR repository)
 # Every value is quoted below; none is ever evaluated as shell.
+# CodeBuild's standard images start dockerd themselves in privileged mode; a custom image
+# (var.build_image) may not, so the first step starts it when no daemon answers.
 
 env:
   shell: bash
@@ -14,6 +16,7 @@ phases:
   pre_build:
     commands:
       - set -euo pipefail
+      - 'if ! docker info >/dev/null 2>&1; then (dockerd >/tmp/dockerd.log 2>&1 &); for i in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 1; done; fi'
       - mkdir -p /tmp/lp-src
       - aws s3 cp --only-show-errors "$LP_SOURCE_URI" /tmp/lp-src.tar.gz
       - tar -xzf /tmp/lp-src.tar.gz -C /tmp/lp-src --no-same-owner
