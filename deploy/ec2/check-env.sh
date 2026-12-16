@@ -30,7 +30,18 @@ if [ -n "$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_ISSUER)" ] \
     keyless=1
 fi
 KEYLESS_OPTIONAL="AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN"
-keyless_optional() { [ "$keyless" = 1 ] && [ "$1" = infrastructure.env ] && [[ " $KEYLESS_OPTIONAL " == *" $2 "* ]]; }
+# application-service reaches keyless infrastructures through infrastructure-service's session
+# broker, so its platform keys are optional too once SESSION_BROKER_TOKEN is set there.
+APP_KEYLESS_OPTIONAL="AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY"
+app_broker="$(val "$dir/application.env" SESSION_BROKER_TOKEN)"
+keyless_optional() {
+    [ "$keyless" = 1 ] || return 1
+    case "$1" in
+        infrastructure.env) [[ " $KEYLESS_OPTIONAL " == *" $2 "* ]] ;;
+        application.env) [ -n "$app_broker" ] && [[ "$app_broker" != *CHANGE_ME* ]] && [[ " $APP_KEYLESS_OPTIONAL " == *" $2 "* ]] ;;
+        *) return 1 ;;
+    esac
+}
 
 for tpl in "$here"/env/*.env.example; do
     name="$(basename "$tpl" .example)"
@@ -231,9 +242,17 @@ is_placeholder() {
 }
 platform_vars() {
     case "$1" in
-        application.env) echo AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PLATFORM_BUILDER_SOURCE_BUCKET \
-            PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER PLATFORM_BUILDER_TASK_DEFINITION \
-            PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID PLATFORM_BUILDER_LOG_GROUP ;;
+        # Images build in the customer's account; the legacy platform builder's values matter
+        # only while LEGACY_PLATFORM_BUILDER_ENABLED is set.
+        application.env)
+            echo AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+            local legacy
+            legacy="$(val "$dir/application.env" LEGACY_PLATFORM_BUILDER_ENABLED)"
+            if [[ "${legacy,,}" =~ ^(1|true|yes)$ ]]; then
+                echo PLATFORM_BUILDER_SOURCE_BUCKET PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER \
+                    PLATFORM_BUILDER_TASK_DEFINITION PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID \
+                    PLATFORM_BUILDER_LOG_GROUP
+            fi ;;
         infrastructure.env) echo AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN ;;
         dns-writer.env) echo PLATFORM_DNS_ZONE_ID PLATFORM_DNS_ACCOUNT_ID PLATFORM_DNS_ACCESS_KEY_ID \
             PLATFORM_DNS_SECRET_ACCESS_KEY ;;

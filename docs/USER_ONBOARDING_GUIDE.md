@@ -204,8 +204,9 @@ See [DEPLOYMENT_EDGE_CASES.md](./DEPLOYMENT_EDGE_CASES.md) for port/health-check
    - **Environment variables** — your app's config.
 2. The first deployment starts automatically. Status moves
    `CREATED → BUILDING → PUSHING_IMAGE → DEPLOYING → ACTIVE`:
-   - **BUILDING** — Launchpad builds your image with Kaniko on its own Fargate builders,
-     not in your account.
+   - **BUILDING** — your infrastructure's CodeBuild project builds the image in your own
+     AWS account; Launchpad stages the source in that infrastructure's bucket and streams
+     the build log.
    - **PUSHING_IMAGE** — image pushed to ECR.
    - **DEPLOYING** — on ECS infrastructures, an ECS service and an ALB listener rule are
      created; on Kubernetes infrastructures, a namespace, Deployment, Service and Ingress

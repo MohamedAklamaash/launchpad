@@ -60,9 +60,13 @@ set_key "$root/.env" DEPLOY_ENV production
 for f in application.env infrastructure.env dns-writer.env payment.env; do
     [ -f "$env_dir/$f" ] && set_key "$env_dir/$f" MODE prod
 done
-has_placeholder "$env_dir/application.env" AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PLATFORM_BUILDER_SOURCE_BUCKET \
-    PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER PLATFORM_BUILDER_TASK_DEFINITION \
-    PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID PLATFORM_BUILDER_LOG_GROUP \
+app_platform_vars=(AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
+if grep -Eq '^LEGACY_PLATFORM_BUILDER_ENABLED=(1|true|yes)$' "$env_dir/application.env" 2>/dev/null; then
+    app_platform_vars+=(PLATFORM_BUILDER_SOURCE_BUCKET PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER
+        PLATFORM_BUILDER_TASK_DEFINITION PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID
+        PLATFORM_BUILDER_LOG_GROUP)
+fi
+has_placeholder "$env_dir/application.env" "${app_platform_vars[@]}" \
     && set_key "$env_dir/application.env" ALLOW_NO_PLATFORM_AWS 1
 has_placeholder "$env_dir/infrastructure.env" AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN \
     && set_key "$env_dir/infrastructure.env" ALLOW_NO_PLATFORM_AWS 1

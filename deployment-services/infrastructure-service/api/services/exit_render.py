@@ -134,7 +134,8 @@ def _readme(adapter, infra, environment, inventory, data, context, terraform_not
               "`terraform/` holds the configuration Launchpad applies for this infrastructure and the modules it uses.",
               *[f"- {note}" for note in terraform_notes], "",
               "## Build", "",
-              ("Launchpad built each image on its own infrastructure, not in your account. `build/env.example` lists "
+              ("Images are built in your account by the infrastructure's CodeBuild project (`terraform/modules/build`, "
+               "with its buildspec). `build/env.example` lists "
                "each app's repository, branch, Dockerfile path and build context; `GITHUB_TOKEN` is always "
                "`<redacted>`."), "",
               "## GitHub webhooks", "",

@@ -2,7 +2,11 @@ import logging
 import os
 from pathlib import Path
 
-from api.common.envs.application import PLATFORM_AWS_ENV_VARS, app_config
+from api.common.envs.application import (
+    PLATFORM_AWS_ENV_VARS,
+    app_config,
+    legacy_platform_builder_enabled,
+)
 from api.common.envs.database import db_config
 from shared.flags import flag_default_on
 from shared.mode import enforce_production_guards, is_dev_mode
@@ -253,6 +257,14 @@ PLATFORM_BUILDER_SUBNET_IDS = os.environ.get('PLATFORM_BUILDER_SUBNET_IDS', '')
 PLATFORM_BUILDER_SECURITY_GROUP_ID = os.environ.get('PLATFORM_BUILDER_SECURITY_GROUP_ID', '')
 PLATFORM_BUILDER_LOG_GROUP = os.environ.get('PLATFORM_BUILDER_LOG_GROUP', '')
 PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS = int(os.environ.get('PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS', '1800'))
+
+# One timeout for every builder (in-account or legacy); the old name is still honoured.
+BUILD_TIMEOUT_SECONDS = int(
+    os.environ.get('BUILD_TIMEOUT_SECONDS') or os.environ.get('PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS') or '1800'
+)
+# Kaniko on Launchpad's own Fargate cluster. Off by default: images build in the customer's
+# account (api/builds). Turning it on needs every PLATFORM_BUILDER_* value and platform AWS keys.
+LEGACY_PLATFORM_BUILDER_ENABLED = legacy_platform_builder_enabled()
 
 PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA = int(os.environ.get('PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA', '2'))
 PLATFORM_BUILD_MAX_PER_USER_PER_HOUR = int(os.environ.get('PLATFORM_BUILD_MAX_PER_USER_PER_HOUR', '20'))

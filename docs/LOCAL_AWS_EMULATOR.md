@@ -21,7 +21,7 @@ Last verified 2026-12-10 with Floci `2.6.0`, the AWS CLI `2.42.3`, Terraform `1.
   `launchpad_endpoint_override.tf` with `s3_use_path_style = true`. With the variable unset,
   `main.tf`, the init command and the env are unchanged.
 - Explicit endpoints are not redirected: the EKS token signer (`shared/k8s/token.py`) and the
-  ECR registry host the platform builder writes (`aws/platform_builder_credentials.py`).
+  ECR registry host the legacy platform builder writes (`aws/platform_builder_credentials.py`).
 
 ## Recipe
 
@@ -80,8 +80,15 @@ To get a token without auth-service, seed the `User`, `Organization` (id
 
 ## Emulator gaps
 
-- **Platform builder (Kaniko on Fargate) is not emulated.** A deploy stops at the builder's
-  AssumeRole. To test the rest, push an image into the infra's ECR repo at
+- **In-account builds run only as far as the CodeBuild API.** Floci 2.6.0 serves the
+  CodeBuild control plane: `infra/aws/modules/build` applies (bucket, log group, role,
+  project) and re-applies with no diff, and `StartBuild`/`BatchGetBuilds`/`StopBuild`
+  answer. Its builds differ from AWS's: ids are `<project>:<n>` rather than a UUID, the
+  reported log stream is `<yyyy/mm/dd>/<project>/<n>` rather than `build/<uuid>`, and without
+  the Docker socket a build goes straight to `FAULT` (not tried with the socket: the CodeBuild
+  image is several GB, too big for the test host's disk). The adapter reads the stream from
+  `BatchGetBuilds` rather than deriving it, so both shapes work. To test the rest of a deploy,
+  push an image into the infra's ECR repo at
   `localhost:4566/<account>/<region>/<repo>:<slug>-<sha>`, with a private `DOCKER_CONFIG`.
   Then call `deploy_application` with `_enforce_build_budgets`, `_start_platform_build` and
   `_wait_for_platform_build` stubbed to return that sha and digest.

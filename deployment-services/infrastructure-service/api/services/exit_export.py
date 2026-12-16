@@ -206,9 +206,10 @@ def _render_readme(infra, environment, inventory: dict, tf_facts: dict) -> str:
         "## Build",
         "",
         (
-            "Launchpad built each image on its own infrastructure, not inside your AWS "
-            "account — there is no CodeBuild project or buildspec for a new deploy to "
-            "hand over. `build/env.example` lists each app's repository, branch, "
+            "Images are built in your AWS account by this infrastructure's CodeBuild "
+            "project, which `terraform/modules/build` defines along with its buildspec "
+            "(infrastructures onboarded before policy v11 have none yet). "
+            "`build/env.example` lists each app's repository, branch, "
             "Dockerfile path, and build context, with `GITHUB_TOKEN` always shown as "
             "`<redacted>` — Launchpad never stores this value in a form this export can "
             "read; supply your own and `docker build` the same path to rebuild an image "

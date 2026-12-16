@@ -237,8 +237,7 @@ def test_eks_deploy_pins_to_the_resolved_sha_not_the_requested_commit(monkeypatc
     actually check anything out."""
     from types import SimpleNamespace as NS
 
-    from aws.platform_builder import BuildHandle, BuildResult
-
+    from api.builds.port import BuildHandle, BuildResult
     from api.k8s import deployer as deployer_mod
     from api.mock import mock_k8s
     from api.models.application import Application
@@ -282,14 +281,14 @@ def test_eks_deploy_pins_to_the_resolved_sha_not_the_requested_commit(monkeypatc
         return BuildHandle(
             build_id="build-1", infrastructure=infrastructure, application_id=str(application.id),
             repository_name="repo", image_tag=f"myapp-{sha}", sha=sha,
-            destination=f"...:myapp-{sha}", is_mock=False, task_arn="task-arn-1",
+            destination=f"...:myapp-{sha}", is_mock=False, task_ref="task-arn-1",
         )
 
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build", _fake_start_build,
+        "api.services.application_deployment_service.image_build.start_build", _fake_start_build,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build",
+        "api.services.application_deployment_service.image_build.wait_for_build",
         lambda handle: BuildResult(image_tag=handle.image_tag, resolved_sha=handle.sha, image_digest=None),
     )
 
@@ -315,10 +314,10 @@ def test_rollback_pins_old_image_restores_resources_and_never_touches_the_builde
         raise AssertionError("rollback must never call the platform builder")
 
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build", _boom,
+        "api.services.application_deployment_service.image_build.start_build", _boom,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build", _boom,
+        "api.services.application_deployment_service.image_build.wait_for_build", _boom,
     )
 
     url = mock_service.rollback_application(app, old_deployment)
@@ -1000,10 +999,10 @@ def test_eks_rollback_patches_image_and_env_and_restores_resources(
         raise AssertionError("rollback must never call the platform builder")
 
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.start_build", _boom,
+        "api.services.application_deployment_service.image_build.start_build", _boom,
     )
     monkeypatch.setattr(
-        "api.services.application_deployment_service.platform_builder.wait_for_build", _boom,
+        "api.services.application_deployment_service.image_build.wait_for_build", _boom,
     )
 
     url = service.rollback_application(app, eks_old_deployment)

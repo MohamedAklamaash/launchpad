@@ -1,6 +1,7 @@
 """Real deploys to a Kubernetes cluster reached through infrastructure-service's broker (a cluster
-the customer brings today): build on the platform builder, push with the brokered registry
-credential (registry_login), then the cloud-neutral K8sDeployer. No Launchpad AWS session and no
+the customer brings today): build through api/builds (the legacy platform builder is the only
+builder that can push to a brokered registry, so BYO builds need LEGACY_PLATFORM_BUILDER_ENABLED),
+push with the brokered registry credential (registry_login), then the cloud-neutral K8sDeployer. No Launchpad AWS session and no
 cloud SDK: everything cluster-specific comes from the target data (cluster_targets.json).
 """
 import logging

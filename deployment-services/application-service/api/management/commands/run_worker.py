@@ -7,11 +7,11 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from aws.github_source import SourceFetchError
-from aws.platform_builder import BuildError
 from django.core.management.base import BaseCommand
 from django.db import connections
 from shared.observability.request_context import run_in_job_context
 
+from api.builds.port import BuildError
 from api.runtimes.registry import PreviewRuntimeUnavailable
 from api.services.application_deployment_service import BuildLimitExceeded
 

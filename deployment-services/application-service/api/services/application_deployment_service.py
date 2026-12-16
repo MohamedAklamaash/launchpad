@@ -1,7 +1,6 @@
 import logging
 import time
 
-from aws import platform_builder
 from aws.alb import ALBClient
 from aws.container_config import HOST_MODE_HEALTH_CHECK_PATH
 from aws.ecr import ECRClient
@@ -16,6 +15,7 @@ from shared.aws.app_security_group import (
 from shared.enums.orchestrator import ComputeType
 from shared.errors.deploy_errors import sanitize_deploy_error
 
+from api.builds import registry as image_build
 from api.common.host_url import (
     HostUrlNotAvailable,
     build_app_hostname,
@@ -217,16 +217,16 @@ class ApplicationDeploymentService(
 
         self._abort_if_exited(application)
 
-        handle = platform_builder.start_build(application, application.infrastructure, sha)
+        handle = image_build.start_build(application, application.infrastructure, sha)
         application.build_id = handle.build_id
-        application.build_task_id = platform_builder.task_id_from_arn(handle.task_arn)
+        application.build_task_id = handle.task_ref
         application.status = 'BUILDING'
         application.error_message = None
         application.save(update_fields=['build_id', 'build_task_id', 'status', 'error_message'])
         return handle
 
     def _wait_for_platform_build(self, application: Application, handle):
-        result = platform_builder.wait_for_build(handle)
+        result = image_build.wait_for_build(handle)
         application.status = 'PUSHING_IMAGE'
         application.save(update_fields=['status'])
         return result

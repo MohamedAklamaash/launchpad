@@ -76,6 +76,9 @@ class Provider:
     database_options: dict = field(default_factory=dict)
     # How the customer grants access, when there is more than one way. The adapter picks the default.
     trust_modes: tuple = ()
+    # The managed build service that builds images inside the customer's own account
+    # (application-service's api/builds registry maps it to an adapter). Empty: none.
+    build_service: str = ""
 
     def compute_ids(self):
         return [c.id for c in self.compute]
@@ -105,7 +108,7 @@ PROVIDERS = {
             ("docdb", "MongoDB (DocumentDB)"),
         ),
         onboarding_script="create_aws_role.sh", onboarding_shell="bash",
-        default_compute="ecs_fargate",
+        default_compute="ecs_fargate", build_service="codebuild",
         trust_modes=("external_id", "web_identity"),
     ),
     "gcp": Provider(
@@ -126,6 +129,7 @@ PROVIDERS = {
             ("redis", "Memorystore for Redis"),
         ),
         onboarding_script="create_gcp_service_account.sh", onboarding_shell="cloud-shell", default_compute="cloud_run",
+        build_service="cloud_build",
         database_options={
             "postgres": {"versions": ("16", "15"), "instance_classes": ("db-f1-micro", "db-g1-small", "db-custom-1-3840")},
             "mysql": {"versions": ("8.0",), "instance_classes": ("db-f1-micro", "db-g1-small", "db-custom-1-3840")},
@@ -150,6 +154,7 @@ PROVIDERS = {
             ("redis", "Azure Cache for Redis"),
         ),
         onboarding_script="create_azure_service_principal.sh", onboarding_shell="cloud-shell", default_compute="container_apps",
+        build_service="acr_tasks",
         trust_modes=("client_secret", "consent"),
         database_options={
             "postgres": {"versions": ("16", "15"), "instance_classes": ("B_Standard_B1ms", "GP_Standard_D2s_v3")},

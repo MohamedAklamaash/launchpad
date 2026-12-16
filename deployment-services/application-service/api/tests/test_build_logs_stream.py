@@ -18,6 +18,7 @@ import pytest
 from rest_framework.test import APIRequestFactory, force_authenticate
 from shared.enums.user_role import UserRole
 
+from api.builds.port import MOCK_TASK_ID_PREFIX
 from api.views import build_logs as build_logs_view_mod
 from api.views.build_logs import build_logs_stream, current_build_logs_stream
 
@@ -361,7 +362,7 @@ def test_events_then_build_finished_once_caught_up(factory, make_app, harness):
 def test_mock_build_streams_the_labelled_transcript_then_ends_without_any_aws_call(factory, make_app, harness):
     stack = make_app()
     deployment = _record_deployment(
-        stack, build_id="mock-build-1", build_task_id=f"{pb_mod.MOCK_TASK_ID_PREFIX}mock-build-1",
+        stack, build_id="mock-build-1", build_task_id=f"{MOCK_TASK_ID_PREFIX}mock-build-1",
     )
 
     resp = _open_deployment(factory, stack.owner, str(stack.app.id), str(deployment.id))
@@ -485,7 +486,7 @@ def test_budget_exhausted_returns_429(factory, make_app, harness, fake_redis, se
     monkeypatch.setattr("api.views.build_logs.customer_call_budget", customer_call_budget)
     settings.RATE_BUDGET_BUILD_LOGS_LIMIT = 1
     stack = make_app()
-    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{pb_mod.MOCK_TASK_ID_PREFIX}mock-build-1")
+    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{MOCK_TASK_ID_PREFIX}mock-build-1")
 
     first = _open_deployment(factory, stack.owner, str(stack.app.id), str(deployment.id))
     second = _open_deployment(factory, stack.owner, str(stack.app.id), str(deployment.id))
@@ -510,7 +511,7 @@ def test_concurrency_cap_rejects_a_second_stream_until_the_first_releases(
     monkeypatch.setattr("api.views.build_logs.release_concurrency_slot", release_concurrency_slot)
     settings.LOG_STREAM_MAX_CONCURRENT_PER_USER = 1
     stack = make_app()
-    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{pb_mod.MOCK_TASK_ID_PREFIX}mock-build-1")
+    deployment = _record_deployment(stack, build_id="mock-build-1", build_task_id=f"{MOCK_TASK_ID_PREFIX}mock-build-1")
 
     first = _open_deployment(factory, stack.owner, str(stack.app.id), str(deployment.id))
     assert first.status_code == 200
