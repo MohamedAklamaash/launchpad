@@ -55,6 +55,17 @@ jobs:
       - name: Trust-policy and exclusivity tests
         run: bash app_scripts/tests/test_multi_infra_trust_policy.sh
 
+      # The read-only account preflight in create_aws_role.sh against its own stubbed `aws`:
+      # SCP-denied region fails before any IAM call and lists the regions that work, quota
+      # shortfalls fail, unreadable checks skip, refresh runs only warn.
+      - name: AWS account preflight tests
+        run: bash app_scripts/tests/test_aws_preflight.sh
+
+      - name: AWS script and preflight test are shellcheck-clean
+        run: >-
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
+          app_scripts/create_aws_role.sh app_scripts/tests/test_aws_preflight.sh
+
       # create_gcp_service_account.sh and create_azure_service_principal.sh against stubbed
       # `gcloud` / `az` / `curl` (app_scripts/tests/fake_*.sh): exact grants, idempotent reruns,
       # mock and dry-run, and the Azure client secret reaching only the callback body.
