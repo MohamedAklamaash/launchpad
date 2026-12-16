@@ -17,11 +17,8 @@ export function TtlField({
   orgDefaultHours: number | null;
   onChange: (hours: number | null) => void;
 }) {
-  const hint = orgDefaultHours
-    ? 'Everything Launchpad created is deleted then, unless you extend it.'
-    : 'Everything Launchpad created is deleted then, unless you extend it.';
   return (
-    <Field id="infra-ttl" label="Delete automatically after" optional hint={hint}>
+    <Field id="infra-ttl" label="Delete automatically after" optional hint="Everything goes unless extended">
       <select
         id="infra-ttl"
         value={value === null ? '' : String(value)}

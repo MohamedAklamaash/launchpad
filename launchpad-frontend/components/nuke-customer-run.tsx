@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CommandBlock } from '@/components/ui/command-block';
@@ -32,6 +32,12 @@ export function NukeCustomerRun({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const misconfigured = getOnboardingMisconfiguration();
+  const tokenRef = useRef<HTMLDivElement>(null);
+
+  // The button that fetched the command is gone once it shows; keep focus inside the dialog, on the command.
+  useEffect(() => {
+    if (token) tokenRef.current?.focus();
+  }, [token]);
 
   const fetchToken = async () => {
     setLoading(true);
@@ -74,7 +80,7 @@ export function NukeCustomerRun({
           )}
           {error && <Notice tone="info" title="No removal command">{error}</Notice>}
           {token && (
-            <div className="space-y-2">
+            <div ref={tokenRef} tabIndex={-1} className="space-y-2 outline-none">
               <CommandBlock title="Removal command" label="Removal command" code={downloadableCommand(token.command)} />
               <p className="text-xs text-muted-foreground">
                 Run it in the shell you use for your account. It downloads the script, removes what is left, checks read-only and sends the result back, so this page updates on its own.

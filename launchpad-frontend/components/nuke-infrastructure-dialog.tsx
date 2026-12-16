@@ -125,7 +125,7 @@ function ManualItems({ resources }: { resources: NukeResource[] }) {
         <div key={`${r.kind}:${r.id}:${i}`} className="space-y-2">
           <p className="break-all text-xs text-foreground">
             {r.kind} {r.name || r.id}
-            <span className="text-muted-foreground">, {usd(r.usd_per_day)}</span>
+            {r.billable && <span className="text-muted-foreground">, {usd(r.usd_per_day)}</span>}
           </p>
           {r.reason && <p className="text-xs text-muted-foreground">{r.reason}</p>}
           {r.manual_commands.map((cmd, j) => (
@@ -133,7 +133,7 @@ function ManualItems({ resources }: { resources: NukeResource[] }) {
           ))}
           {r.link && (
             <a href={r.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-brand underline underline-offset-2">
-              Open in the cloud console <ExternalLink className="size-3" aria-hidden="true" />
+              Open the settings page <ExternalLink className="size-3" aria-hidden="true" />
             </a>
           )}
         </div>

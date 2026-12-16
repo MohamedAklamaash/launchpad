@@ -27,7 +27,7 @@ export function CostHints({
           title="This infrastructure looks unused"
           action={
             canDelete ? (
-              <Button size="sm" variant="destructive" onClick={onDeleteEverything}>
+              <Button size="sm" variant="outline" onClick={onDeleteEverything} className="border-destructive/40 bg-background text-destructive hover:bg-destructive/10 hover:text-destructive">
                 <Trash2 className="size-3.5" aria-hidden="true" /> Delete everything
               </Button>
             ) : undefined

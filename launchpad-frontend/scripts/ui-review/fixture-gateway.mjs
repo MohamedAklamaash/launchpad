@@ -798,7 +798,7 @@ function nukeStatus(id) {
 
 const baselineCost = (items) => {
   const usd = Math.round(items.reduce((s, i) => s + i.usd_per_day, 0) * 100) / 100;
-  return { items, usd_per_day: usd, usd_per_month: Math.round(usd * 30 * 100) / 100, as_of: '2026-12-01', basis: 'list prices, on-demand, one region; your bill is the truth' };
+  return { items, usd_per_day: usd, usd_per_month: Math.round(usd * 30 * 100) / 100, as_of: '2026-06', basis: "On-demand list prices in each provider's cheapest common US region, rounded. Estimates for the always-on baseline Launchpad creates before any app runs; traffic, storage and app compute come on top." };
 };
 
 const COST_ITEMS = {
