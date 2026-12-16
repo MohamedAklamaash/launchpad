@@ -267,6 +267,11 @@ point. Everything it already did is safe to keep. Fix the cause and run the same
 
 ## Disconnect
 
+To remove **everything** (every resource Launchpad created, down to the last billable one, and
+then this access), use the dashboard's *Delete everything* and then `delete_azure_launchpad.sh`, which also has
+a read-only `--verify` leftover report with cost estimates. See
+[`TEARDOWN_GCP_AZURE.md`](TEARDOWN_GCP_AZURE.md). The commands below remove only the access.
+
 This removes Launchpad's access. The resource group and everything in it stay.
 
 Launchpad's app:
