@@ -2,13 +2,18 @@
 
 ## Overview
 
-Launchpad deploys your applications into **your own AWS account**. You keep full
-control and ownership of your infrastructure and data. Your account never issues
-Launchpad a long-lived key: Launchpad assumes a role you create, with an ExternalId equal
-to your infrastructure id, and the temporary session credentials expire after at most
-2 hours. They are held only in worker memory, never stored. The principal that assumes the
-role is a Launchpad platform IAM user in Launchpad's own AWS account, and that user does
-have long-lived access keys.
+Launchpad deploys your applications into **your own AWS account**, and everything that
+serves them lives there too: the network, the cluster, the CodeBuild project that builds your
+images, the ECR registry, the CloudFront URL and any custom-domain certificates and records.
+Launchpad itself is only the dashboard and API.
+
+Your account never issues Launchpad a long-lived key. Launchpad assumes a role you create and
+gets temporary session credentials that expire after at most 2 hours, held only in worker
+memory. On a deployment with keyless trust (the default once the operator sets up Launchpad's
+OIDC issuer), the role trusts tokens that Launchpad signs for your infrastructure, and no
+Launchpad AWS account or IAM user is involved at all. Older connections use ExternalId trust:
+a Launchpad platform IAM user, which has long-lived keys in Launchpad's own AWS account,
+assumes the role with an ExternalId equal to your infrastructure id.
 
 Onboarding is **mostly automated**: you create an infrastructure in the dashboard,
 copy the one-time setup command it generates, run it in a shell with AWS access to
@@ -60,8 +65,8 @@ An *infrastructure* is one AWS environment (one VPC/cluster/ALB) that your apps 
   The right default for most applications.
 - **Kubernetes (EKS Auto Mode)** — a managed EKS cluster in your account; AWS manages
   nodes, autoscaling, load balancing, and upgrades. Choose it if you want
-  Kubernetes-native primitives or already operate on EKS. Applications get the same
-  `http://<alb-dns>/<app-name>` URLs either way.
+  Kubernetes-native primitives or already operate on EKS. EKS apps are served at
+  `http://<alb-dns>/<app-name>`; they don't get the CloudFront URL that ECS apps get yet.
 
 **Cost disclosure for Kubernetes**: the EKS control plane bills roughly **$0.10/hour
 (~$72/month)** even when idle, and EKS Auto Mode adds a compute premium on top of the
@@ -90,15 +95,18 @@ are pre-filled for your infrastructure):
 
 ```bash
 export LAUNCHPAD_INFRA_ID=<your-infra-uuid>
-export LAUNCHPAD_EXTERNAL_ID=<your-infra-uuid>
-export LAUNCHPAD_EXPECTED_ACCOUNT_ID=<the-aws-account-id-you-entered>
-export LAUNCHPAD_CALLBACK_URL=https://<gateway>/api/infrastructures/onboarding/callback
+export LAUNCHPAD_CALLBACK_URL=https://<launchpad-host>/api/infrastructures/onboarding/callback
 export LAUNCHPAD_ONBOARDING_TOKEN=<one-time-token>
+export LAUNCHPAD_EXPECTED_ACCOUNT_ID=<the-aws-account-id-you-entered>
 export LAUNCHPAD_COMPUTE_TYPE=<ecs_fargate|eks>
-export LAUNCHPAD_PLATFORM_ACCOUNT_ID=<launchpad-platform-account-id>
-export LAUNCHPAD_PLATFORM_USER=<launchpad-platform-iam-user>
+export LAUNCHPAD_TRUST_MODE=web_identity
+export LAUNCHPAD_OIDC_ISSUER=https://<launchpad-host>
 curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash
 ```
+
+That is the keyless shape. On a deployment without keyless trust, the command exports
+`LAUNCHPAD_EXTERNAL_ID`, `LAUNCHPAD_PLATFORM_ACCOUNT_ID` and `LAUNCHPAD_PLATFORM_USER` instead
+of the last two variables. Always copy the real command from the dashboard.
 
 Prefer to read it first? Replace the last line with `curl -fsSLO <the same URL>`, then
 `less create_aws_role.sh`, then `bash create_aws_role.sh`.
@@ -110,6 +118,9 @@ anything, and prints this list. An administrator has all of it:
 `iam:UpdateRole`, `iam:TagRole`, `iam:GetPolicy`, `iam:GetPolicyVersion`,
 `iam:ListPolicyVersions`, `iam:CreatePolicy`, `iam:CreatePolicyVersion`,
 `iam:DeletePolicyVersion`, `iam:AttachRolePolicy`
+
+With keyless trust, also: `iam:GetOpenIDConnectProvider`, `iam:CreateOpenIDConnectProvider`,
+`iam:AddClientIDToOpenIDConnectProvider`, `iam:TagOpenIDConnectProvider`.
 
 An AWS Organizations **service control policy (SCP)**, a permissions boundary, or a
 session that **requires MFA** can block these calls even for an administrator; the script
@@ -123,14 +134,21 @@ named in Step 2 — **AWS CloudShell** in that account is the simplest option.
 
 What the script does:
 
-1. Creates the IAM role **`LaunchpadDeploymentRole`** (exact name required) with a
-   trust policy that allows **only** Launchpad's platform principal to assume it, and
-   **only** when presenting your infrastructure's `ExternalId` (a confused-deputy
-   guard — see [IAM_POLICIES.md](./IAM_POLICIES.md)).
+1. Creates the IAM role **`LaunchpadDeploymentRole`** (exact name required) and its trust
+   policy, which binds the role to this one infrastructure (a confused-deputy guard; see
+   [IAM_POLICIES.md](./IAM_POLICIES.md)):
+   - **Keyless:** registers Launchpad's issuer as an IAM OpenID Connect identity provider
+     (audience `sts.amazonaws.com`) and lets the role be assumed with
+     `sts:AssumeRoleWithWebIdentity` only by tokens whose `sub` is
+     `infra:<your infrastructure id>`. Launchpad refuses to use a role whose trust policy
+     does not pin `aud` and `sub` with `StringEquals`. How it works and its threat model:
+     [KEYLESS_TRUST.md](./KEYLESS_TRUST.md).
+   - **ExternalId (older):** allows only Launchpad's platform IAM user to assume the role,
+     and only when presenting your infrastructure's `ExternalId`.
 2. Attaches **`LaunchpadDeploymentPolicy`** (the permissions Launchpad needs — VPC,
    ECS, ECR, ELB, CloudWatch Logs, S3, DynamoDB, RDS, ElastiCache, Secrets Manager, IAM,
-   KMS, plus narrower ACM, Cost Explorer, CloudWatch metrics, CloudFormation and
-   CodeBuild-cleanup grants). With
+   KMS, plus narrower ACM, Cost Explorer, CloudWatch metrics, CloudFormation, CodeBuild
+   (`infra-*` projects), CloudFront and Route53 record grants). With
    `LAUNCHPAD_COMPUTE_TYPE=eks` it also adds EKS statements scoped to the `infra-*`
    clusters Launchpad creates, plus an explicit `Deny` covering everything else. Note
    the policy also grants `iam:*`, so this scoping is a strong default rather than a
@@ -152,13 +170,19 @@ What the script does:
 
 ### What gets provisioned (in *your* account)
 
-**ECS Fargate**: VPC with public/private subnets · NAT Gateway · ECS (Fargate) cluster ·
-Application Load Balancer · ECR repository · IAM service roles · S3 + DynamoDB for
-Terraform state.
+**ECS Fargate**: VPC with public/private subnets · one NAT Gateway · ECS (Fargate) cluster ·
+Application Load Balancer · CloudFront distribution in front of it (the app URL) · ECR
+repository · CodeBuild project with its source bucket, log group and build role · IAM
+service roles · S3 + DynamoDB for Terraform state.
 
-**Kubernetes**: VPC with public/private subnets · NAT Gateway · EKS Auto Mode cluster ·
+**Kubernetes**: VPC with public/private subnets · one NAT Gateway · EKS Auto Mode cluster ·
 Application Load Balancer (created by the AWS Load Balancer Controller) · ECR repository ·
-IAM service roles · S3 + DynamoDB for Terraform state.
+CodeBuild project with its source bucket, log group and build role · IAM service roles ·
+S3 + DynamoDB for Terraform state.
+
+The CodeBuild project needs IAM policy version 11 and the CloudFront distribution version 12.
+An infrastructure onboarded on an older policy gets them after its owner runs the
+[refresh script](#keeping-iam-permissions-current--the-refresh-script).
 
 **Status** moves `PENDING → PROVISIONING → ACTIVE` (typically 5–10 minutes for Fargate,
 15–20 for Kubernetes). If it ends in `ERROR`, the dashboard shows the reason; fix it and
@@ -206,12 +230,18 @@ See [DEPLOYMENT_EDGE_CASES.md](./DEPLOYMENT_EDGE_CASES.md) for port/health-check
    `CREATED → BUILDING → PUSHING_IMAGE → DEPLOYING → ACTIVE`:
    - **BUILDING** — your infrastructure's CodeBuild project builds the image in your own
      AWS account; Launchpad stages the source in that infrastructure's bucket and streams
-     the build log.
+     the build log. Builds run on a `BUILD_GENERAL1_MEDIUM` Linux instance with a 30-minute
+     timeout, billed per build minute on your AWS bill. A new account's CodeBuild
+     concurrency quota can start at 0 or 1; the error then names the quota to raise in
+     Service Quotas.
    - **PUSHING_IMAGE** — image pushed to ECR.
    - **DEPLOYING** — on ECS infrastructures, an ECS service and an ALB listener rule are
      created; on Kubernetes infrastructures, a namespace, Deployment, Service and Ingress
      are applied and Launchpad waits for the rollout to become available.
-   - **ACTIVE** — reachable at `http://<alb-dns>/<app-name>`.
+   - **ACTIVE** — reachable at `https://d<id>.cloudfront.net/<app-name>` on ECS (or
+     `http://<alb-dns>/<app-name>` on EKS, and on ECS until the policy reaches version 12).
+     For your own domain, use **Custom domains** on the app page; see
+     [APP_URLS_AND_DOMAINS.md](./APP_URLS_AND_DOMAINS.md).
 
 ---
 
@@ -242,20 +272,28 @@ the refresh, against which account, and when:
 
 ```bash
 export LAUNCHPAD_INFRA_ID=<your-infra-uuid>
-export LAUNCHPAD_EXTERNAL_ID=<your-infra-uuid>
-export LAUNCHPAD_CALLBACK_URL=https://<gateway>/api/infrastructures/policy-refresh/callback
+export LAUNCHPAD_CALLBACK_URL=https://<launchpad-host>/api/infrastructures/policy-refresh/callback
 export LAUNCHPAD_API_KEY=<generated-key>
 export LAUNCHPAD_EXPECTED_ACCOUNT_ID=<the-aws-account-id-you-entered>
 export LAUNCHPAD_COMPUTE_TYPE=<ecs_fargate|eks>
-export LAUNCHPAD_PLATFORM_ACCOUNT_ID=<launchpad-platform-account-id>
-export LAUNCHPAD_PLATFORM_USER=<launchpad-platform-iam-user>
+export LAUNCHPAD_TRUST_MODE=web_identity
+export LAUNCHPAD_OIDC_ISSUER=https://<launchpad-host>
 curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash
 ```
+
+**Switching an older connection to keyless.** When the infrastructure page shows
+**Switch to keyless trust**, its Refresh command is the keyless one above. Running it adds
+the identity provider and the keyless trust statement; Launchpad switches only after it has
+assumed the role that way, and then removes the ExternalId statement.
 
 Click **Generate API key** next to the snippet to fill in `LAUNCHPAD_API_KEY`. The key
 is shown once and stored only as a hash; generating a new one revokes the previous key.
 The attribution callback is best-effort — if it can't reach Launchpad the IAM refresh
 still succeeded.
+
+After a refresh that raises the policy version, Launchpad updates the environment on its
+own and adds what the new version allows (for example the CodeBuild project at version 11 or
+the CloudFront URL at version 12).
 
 **On a Kubernetes infrastructure, keep `LAUNCHPAD_COMPUTE_TYPE=eks` in the refresh run.**
 The EKS statements are applied only when that variable is set; refreshing without it
@@ -277,9 +315,9 @@ Applies to ECS Fargate infrastructures only:
 | 2          | 4 – 16      |
 | 4          | 8 – 30      |
 
-Kubernetes infrastructures take free-form CPU/memory values instead of the fixed ladder,
-within the same per-app ceiling the API enforces for every compute type: 0.25–4 vCPU and
-0.5–30 GB. Your infrastructure's `max_cpu`/`max_memory` quota still applies on top.
+Kubernetes infrastructures take free-form CPU/memory values instead of the fixed ladder:
+the dashboard offers 0.25–16 vCPU and 0.5–64 GB per app. Your infrastructure's
+`max_cpu`/`max_memory` quota still applies on top.
 
 ### Infrastructure quota
 
@@ -295,11 +333,13 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
   on an application also tails this (or, on Kubernetes, your pod logs) on demand, for the
   owner, admins and developers, nothing stored — see [RUNTIME_LOGS.md](./RUNTIME_LOGS.md) for exactly what that
   does and does not do with your data.
-- **Build logs** — in the dashboard, on the deployment. Builds run in Launchpad's AWS
-  account, so there is no build log group in yours.
+  App log groups are created without a retention period, so they keep logs until you set
+  one in CloudWatch.
+- **Build logs** — in the dashboard, on the deployment, read from the CodeBuild log group
+  `/launchpad/build/<environment>` in your account, which keeps them for 30 days.
 - **Containers** — ECS → Clusters → your cluster → services/tasks.
-- **Cost** — everything runs in your account; use AWS Cost Explorer (filter ECS/ECR/ALB/
-  NAT Gateway).
+- **Cost** — everything runs in your account; use AWS Cost Explorer (filter NAT Gateway, ELB,
+  ECS/EKS, CodeBuild, ECR, CloudFront, CloudWatch).
 
 ---
 
@@ -307,11 +347,18 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
 
 - **Delete Application** — removes its ECS service, task definition, target group, and
   ALB listener rule.
-- **Delete Infrastructure** — tears down the whole environment (VPC, NAT, ALB, ECS, ECR,
-  state). You must delete all applications first. A `PENDING` infrastructure that was
-  never onboarded can be deleted immediately.
-- **Revoke Launchpad's access** — delete `LaunchpadDeploymentRole` and
-  `LaunchpadDeploymentPolicy` in your account (clean up provisioned resources first).
+- **Delete Infrastructure** — tears down the whole environment (VPC, NAT, ALB, CloudFront,
+  ECS/EKS, ECR, CodeBuild, state). You must delete all applications first. A `PENDING`
+  infrastructure that was never onboarded can be deleted immediately.
+- **Leave but keep everything running** — download the **Exit export** (inventory, the
+  Terraform and backend config, redacted task definitions, revocation steps), then use
+  **Complete exit**: Launchpad stops deploying to the infrastructure and removes its custom
+  domains (records it wrote, certificates, per-domain distributions). Your apps keep serving
+  on their CloudFront URL.
+- **Revoke Launchpad's access** — run [`delete_aws_role.sh`](../app_scripts/delete_aws_role.sh)
+  or delete `LaunchpadDeploymentRole` and `LaunchpadDeploymentPolicy` yourself (clean up
+  provisioned resources first). A keyless connection also leaves the Launchpad identity
+  provider under IAM → Identity providers; delete it once no other role trusts it.
   See [IAM_POLICIES.md](./IAM_POLICIES.md#revoking-access).
 
 ---
@@ -320,13 +367,20 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
 
 - **Short-lived sessions on your side.** Launchpad assumes `LaunchpadDeploymentRole` via
   STS; the session credentials expire (at most 2h), live only in worker memory, and are
-  never stored or returned through the API. The principal in your trust policy is a
-  Launchpad platform IAM user, which has long-lived access keys in Launchpad's account.
+  never stored or returned through the API.
+- **Who can get a session.** Keyless: anyone holding Launchpad's signing key, or controlling
+  its domain (and so the published public keys), could mint a 5-minute token for your
+  infrastructure; that is the same trust root as the dashboard. ExternalId (older): a
+  Launchpad platform IAM user with long-lived keys in Launchpad's account. Keyless trust is
+  tested with unit tests, stubbed-CLI tests and a local emulator, not yet on real AWS.
 - **The role is broad.** The policy grants `iam:*`, so the role is effectively an
   administrator of the account. Use a dedicated AWS account.
-- **Confused-deputy protection.** The role's trust policy requires both Launchpad's
-  platform principal *and* your infrastructure's `ExternalId`. Treat the setup command
-  as sensitive while onboarding.
+- **Confused-deputy protection.** The trust policy binds the role to your infrastructure:
+  `sub = infra:<id>` for keyless, or the platform principal *and* your `ExternalId`. Treat
+  the setup command as sensitive while onboarding.
+- **Builds stay in your account.** The CodeBuild build role can only write its own log group,
+  read its own source bucket and push to your infrastructure's ECR repository. The source
+  tarball is deleted after each build and a lifecycle rule removes leftovers after a day.
 - **Single-use onboarding token**, hashed at rest, 24-hour TTL.
 - **Per-app webhook secrets** with HMAC verification and delivery de-duplication.
 - **Network layout** — app tasks run in private subnets without public IPs and reach the
@@ -350,9 +404,10 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
   (re-run the bootstrap script), an unsupported region, or a service quota in your
   account. Use **Reprovision** after fixing.
 
-### Deployments fail with `AccessDenied`
+### Deployments fail with `AccessDenied`, or "no build project in your AWS account yet"
 - Run the **Refresh policy script** (re-runs `create_aws_role.sh`) — Launchpad's required
-  permissions likely widened since you onboarded.
+  permissions likely widened since you onboarded. Below policy version 11 there is no
+  CodeBuild project yet, so builds can't run until you refresh.
 
 ### Application won't deploy or isn't reachable
 - See [DEPLOYMENT_EDGE_CASES.md](./DEPLOYMENT_EDGE_CASES.md): port detection, health
@@ -362,13 +417,18 @@ totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unu
 
 ## FAQ
 
-**Do you store my AWS credentials?** Nothing your account issues is stored. We use
-temporary STS session credentials from AssumeRole (at most 2-hour lifetime, never stored)
-and never return them via the API. The Launchpad platform IAM user that assumes the role
-has long-lived keys in Launchpad's own account.
+**Do you store my AWS credentials?** No. Launchpad uses temporary STS session credentials
+(at most 2-hour lifetime, never stored) and never returns them via the API. With keyless
+trust it has no AWS keys at all, only the key it signs 5-minute tokens with. On older
+ExternalId connections, the Launchpad platform IAM user that assumes the role has long-lived
+keys in Launchpad's own account.
 
-**Why an ExternalId / onboarding token?** They prevent anyone else from binding *your*
-account to Launchpad and stop a confused-deputy attack on the assume-role.
+**Does my code or image leave my account?** Launchpad downloads the commit from GitHub and
+uploads it to the build bucket in your account; CodeBuild there builds and pushes the image to
+your ECR. Launchpad never stores your source or pulls your images.
+
+**Why `sub = infra:<id>` / an ExternalId / an onboarding token?** They prevent anyone else from
+binding *your* account to Launchpad and stop a confused-deputy attack on the assume-role.
 
 **Can I use my existing VPC?** Not yet — Launchpad provisions a dedicated VPC for isolation.
 
@@ -388,7 +448,9 @@ configured. Deleting a PostgreSQL, MySQL or DocumentDB database takes a final sn
 
 **What does it cost?** Launchpad is free during this period: no tiers, no payment details.
 AWS bills you directly for the resources in your account; the NAT gateway and load balancer
-are billed even with nothing deployed. If a charge is ever introduced, we will give notice
+are billed even with nothing deployed (and the control plane on EKS). On top of that you pay for
+Fargate tasks or EKS nodes, CodeBuild minutes, ECR image storage (the last 10 images per
+repository are kept), CloudFront requests and data out, CloudWatch logs, and any databases. If a charge is ever introduced, we will give notice
 before it begins.
 
 ---
