@@ -4,7 +4,7 @@ import { A, Section } from '@/components/docs/prose';
 
 export const metadata: Metadata = {
   title: 'Troubleshooting',
-  description: 'The errors you can hit while onboarding an AWS account, provisioning, building and deploying with Launchpad, what causes them and how to fix them.',
+  description: 'The errors you can hit while connecting an AWS account, provisioning, building in your account, deploying and adding custom domains, what causes them and how to fix them.',
   alternates: { canonical: '/docs/troubleshooting' },
 };
 
@@ -40,6 +40,8 @@ const CALLBACK: Issue[] = [
   { message: 'Onboarding token already used', fix: <>The account is probably connected already; check the infrastructure page. If it still waits for the script, get a fresh command with <B>Show setup command</B>.</> },
   { message: 'Infrastructure not found or account ID does not match', fix: 'The script ran in a different AWS account than the one entered in the dashboard. Run it in the right account.' },
   { message: 'Too many attempts, try again later', fix: 'Wait a few minutes before running the command again.' },
+  { message: 'This infrastructure uses keyless trust. Copy the current Refresh command from the dashboard; the command you ran is older and installed the AssumeRole trust instead.', fix: 'You ran a saved copy of an older command. Copy the Refresh policy command from the infrastructure page again and run that.' },
+  { message: 'This Launchpad deployment cannot use web_identity trust.', fix: 'The command asked for keyless trust, but this Launchpad deployment has no signing key set up. Copy the command from the dashboard again; it only offers modes the deployment supports.' },
 ];
 
 const PROVISION: Issue[] = [
@@ -53,11 +55,15 @@ const PROVISION: Issue[] = [
 
 const POLICY: Issue[] = [
   { message: 'IAM policy out of date', fix: 'Launchpad needs permissions your role doesn’t have yet. The owner runs the Refresh policy command from the infrastructure page.' },
-  { message: 'Launchpad\'s IAM role in your AWS account is missing the ECR push permissions. Re-run the refresh policy script and try again.', fix: 'Same fix: run the Refresh policy command, then redeploy.' },
-  { message: 'Launchpad\'s IAM role needs the logs permissions from a policy refresh.', fix: 'Logs and metrics were added in a later policy version. Run the Refresh policy command.' },
+  { message: 'Launchpad\'s IAM role in your AWS account is missing CloudWatch metrics (or Cost Explorer) permissions. Re-run the refresh policy script and try again.', fix: 'Same fix: run the Refresh policy command, then try again.' },
+  { message: 'Custom domains need this infrastructure\'s HTTPS app URL in your account first.', fix: <>Custom domains hang off the CloudFront distribution, which needs IAM policy version 12. Run <B>Refresh policy</B> and wait for the update to finish. On EKS, custom domains aren’t available yet.</> },
 ];
 
 const BUILD: Issue[] = [
+  { message: 'This infrastructure has no build project in your AWS account yet.', fix: <>Builds run in a CodeBuild project in your account, which needs IAM policy version 11. Run <B>Refresh policy</B> from the infrastructure page; Launchpad adds the project, and the next deploy builds there.</> },
+  { message: 'The build project for this infrastructure is missing from your AWS account, or Launchpad may not use it.', fix: <>The project was deleted or its permissions changed. Run <B>Refresh policy</B>, which puts it back, then deploy again.</> },
+  { message: 'Your AWS account\'s CodeBuild concurrent-build limit is reached (new accounts can start at 0 or 1).', fix: 'Wait for running builds to finish, or request a higher “Concurrently running builds” quota for CodeBuild in the AWS Service Quotas console, then deploy again.' },
+  { message: 'Image builds for <provider> infrastructures are not available yet.', fix: 'Google Cloud, Azure and Kubernetes (all Preview) have no builder in your account yet. Their builds only run, simulated, on demo deployments.' },
   { message: 'Repository owner/repo not found or no access', fix: 'The repository URL is wrong, or the GitHub account of the person who created the app can’t read it. For an organization repository, that account needs access and the organization may need to approve Launchpad’s OAuth app.' },
   { message: 'Branch or commit \'x\' not found in owner/repo', fix: 'Check the branch name in the app’s settings.' },
   { message: 'dockerfile_path must name a file, not the build context directory', fix: 'The Dockerfile path should point at the file, for example services/api/Dockerfile, relative to the repository root.' },
@@ -65,7 +71,7 @@ const BUILD: Issue[] = [
   { message: 'Build <id> timed out after N seconds', fix: 'Builds can run for 30 minutes by default. Make the build faster, for example by ordering Dockerfile steps so dependency installs come before copying source.' },
   { message: 'Build quota reached: 20 builds per hour for your account (or 40 for this organization)', fix: 'Wait for the time shown, then redeploy. The organization quota is shared by every member and by pushes.' },
   { message: 'Too many concurrent builds for this infrastructure (max 2)', fix: 'Wait for a running build to finish.' },
-  { message: 'Other build failures', fix: 'The error shows the last lines of the build log, and the full log is on the app page. A missing Dockerfile or a failing RUN step shows up there.' },
+  { message: 'Other build failures', fix: 'The error shows the last lines of the build log, and the full log is on the app page (and in the /launchpad/build log group in your CloudWatch for 30 days). A missing Dockerfile or a failing RUN step shows up there.' },
 ];
 
 const DEPLOY: Issue[] = [
@@ -81,6 +87,12 @@ const WEBHOOK: Issue[] = [
   { message: 'Pushes are received but nothing deploys', fix: 'Only pushes to the app’s branch deploy. After a rollback, auto-deploy is paused until you choose Resume auto-deploy on push.' },
 ];
 
+const DOMAINS: Issue[] = [
+  { message: '<hostname> is already an alternate domain name on another CloudFront distribution (in some AWS account).', fix: 'A CloudFront alternate name is unique across all of AWS. Remove the name from the other distribution (it may be one of yours), then verify again.' },
+  { message: 'The domain stays Pending', fix: 'Verification needs both the ownership TXT record and the certificate to be issued. If Launchpad wrote the records to your Route53 zone, wait a few minutes; otherwise check that the records shown on the app page exist at your DNS provider.' },
+  { message: 'The domain stays Disabling', fix: 'Removing a domain disables its CloudFront distribution and deletes it once the change has spread, which takes several minutes. Launchpad retries on its own.' },
+];
+
 const SIGN_IN: Issue[] = [
   { message: 'Too many failed sign-ins for this email. Try again in N minute(s).', fix: 'Ten wrong passwords in 15 minutes lock the email briefly. Wait, or use Forgot password.' },
   { message: 'This email is already linked to a different GitHub account.', fix: 'Sign in with the GitHub account you used before.' },
@@ -89,9 +101,9 @@ const SIGN_IN: Issue[] = [
 ];
 
 const OPERATOR: Issue[] = [
-  { message: 'Platform AWS is not configured on this Launchpad deployment yet, so AWS accounts cannot be connected and apps cannot be deployed. Nothing was created in your account.', fix: 'The deployment has no AWS credentials of its own yet. Nothing is wrong in your account, and nothing was created there.' },
+  { message: 'Platform AWS is not configured on this Launchpad deployment yet, so AWS accounts cannot be connected and apps cannot be deployed. Nothing was created in your account.', fix: 'Your infrastructure still uses ExternalId trust, which needs AWS credentials on the Launchpad side, and this deployment has none. If the infrastructure page offers to switch to keyless trust, run its Refresh policy command. Nothing is wrong in your account.' },
   { message: 'Onboarding is misconfigured', fix: 'The dashboard was built without a pinned version of the onboarding script, so it won’t show a command.' },
-  { message: 'Build service is temporarily unavailable', fix: 'Launchpad’s build service is unreachable or not set up on this deployment.' },
+  { message: 'Build service is temporarily unavailable', fix: 'This deployment still runs the legacy builder on Launchpad’s side, and it is not set up. Builds in your own account don’t show this.' },
   { message: 'Webhook URL is not configured on the server', fix: 'This deployment has no public URL set, so it can’t give GitHub a webhook address.' },
   { message: 'EKS support is not enabled on this platform.', fix: 'This deployment offers ECS Fargate only.' },
   { message: 'CloudFormation template hosting isn\'t configured on this deployment yet.', fix: 'Use the onboarding script instead.' },
@@ -112,6 +124,7 @@ export default function Troubleshooting() {
       <Section id="builds" title="Build failures"><Issues items={BUILD} /></Section>
       <Section id="deploys" title="Deploy failures"><Issues items={DEPLOY} /></Section>
       <Section id="webhooks" title="Auto-deploy"><Issues items={WEBHOOK} /></Section>
+      <Section id="domains" title="Custom domains"><Issues items={DOMAINS} /></Section>
       <Section id="sign-in" title="Signing in"><Issues items={SIGN_IN} /></Section>
       <Section id="platform" title="Errors only the Launchpad operator can fix">
         <p>These mean the Launchpad deployment you use is missing a setting. Nothing in your AWS account causes them; tell whoever runs it.</p>

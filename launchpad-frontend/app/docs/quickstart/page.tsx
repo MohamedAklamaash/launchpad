@@ -6,12 +6,13 @@ import { LINKS, ONBOARDING_COMMAND } from '@/lib/landing-content';
 
 export const metadata: Metadata = {
   title: 'Quickstart',
-  description: 'Sign in with GitHub, connect your AWS account, Google Cloud project or Azure subscription with the onboarding command, deploy an app from GitHub and turn on auto-deploy.',
+  description: 'Sign in with GitHub, connect your AWS account with the onboarding command, deploy an app that builds and runs in your account, and turn on auto-deploy.',
   alternates: { canonical: '/docs/quickstart' },
 };
 
 const GCP_GUIDE = `${LINKS.repo}/blob/main/docs/ONBOARDING_GCP.md`;
 const AZURE_GUIDE = `${LINKS.repo}/blob/main/docs/ONBOARDING_AZURE.md`;
+const K8S_GUIDE = `${LINKS.repo}/blob/main/docs/ONBOARDING_KUBERNETES.md`;
 
 const SCRIPT_PERMISSIONS =
   'sts:GetCallerIdentity, iam:GetRole, iam:CreateRole, iam:UpdateAssumeRolePolicy, iam:UpdateRole, iam:TagRole, iam:GetPolicy, iam:GetPolicyVersion, iam:ListPolicyVersions, iam:CreatePolicy, iam:CreatePolicyVersion, iam:DeletePolicyVersion, iam:AttachRolePolicy';
@@ -47,10 +48,11 @@ export default function Quickstart() {
         <p>In the dashboard, open <strong className="text-foreground">Infrastructure</strong> and choose <strong className="text-foreground">New infrastructure</strong>. The form has four steps:</p>
         <Steps>
           <li>
-            <strong className="text-foreground">Provider</strong>: AWS, Google Cloud or Azure. Google Cloud and Azure are in Preview: their scripts are
-            tested with stubbed cloud tools and provisioning is simulated, so use AWS for anything real. Outside demo deployments they show as not available.
+            <strong className="text-foreground">Provider</strong>: AWS, or in Preview Google Cloud, Azure or your own Kubernetes cluster. The Preview
+            scripts are tested against stubbed cloud tools and their provisioning is simulated: nothing has run in a real Google Cloud project or
+            Azure subscription, and the Kubernetes path is proven only on a local kind cluster. Use AWS for anything real. Outside demo deployments they show as not available.
           </li>
-          <li><strong className="text-foreground">Account</strong>: a name, such as production or staging, and the 12-digit AWS account ID, GCP project ID or Azure subscription ID.</li>
+          <li><strong className="text-foreground">Account</strong>: a name, such as production or staging, and the 12-digit AWS account ID (or the GCP project ID or Azure subscription ID).</li>
           <li>
             <strong className="text-foreground">Compute</strong>: serverless containers or a Kubernetes cluster. On AWS that is ECS Fargate or EKS (if your
             Launchpad deployment has EKS enabled); on Google Cloud, Cloud Run or GKE Autopilot; on Azure, Container Apps or AKS. This can’t be
@@ -63,8 +65,9 @@ export default function Quickstart() {
       <Section id="onboarding-command" title="3. Run the onboarding command in your account">
         <p>
           After you create the infrastructure, the dashboard shows a command and waits for it to connect. The rest of this step describes
-          AWS. For Google Cloud and Azure, run the command in Google Cloud Shell or Azure Cloud Shell; the steps and exactly what each script
-          grants are in <A href={GCP_GUIDE}>Connecting Google Cloud</A> and <A href={AZURE_GUIDE}>Connecting Azure</A>.
+          AWS. For Google Cloud and Azure, run the command in Google Cloud Shell or Azure Cloud Shell, and for Kubernetes wherever your kubectl reaches the cluster; the steps and exactly what each script
+          grants are in <A href={GCP_GUIDE}>Connecting Google Cloud</A>, <A href={AZURE_GUIDE}>Connecting Azure</A> and{' '}
+          <A href={K8S_GUIDE}>Connecting your Kubernetes cluster</A>.
         </p>
         <p>
           On AWS, run it in a shell signed in to that AWS account. AWS CloudShell is the easiest place, because it already has the AWS CLI and
@@ -90,9 +93,11 @@ export default function Quickstart() {
         </Note>
         <p>
           When the script finishes, Launchpad starts provisioning on its own. It takes about 5 to 10 minutes on ECS Fargate and 15 to 20 on
-          EKS. The infrastructure page shows live progress, and you get an email when it is done. Launchpad creates a VPC with public and
-          private subnets and a NAT gateway, an Application Load Balancer, an ECS cluster (or an EKS cluster), an ECR repository, a
-          multi-region CloudTrail trail and a Terraform state bucket, all in your account.
+          EKS. The infrastructure page shows live progress, and you get an email when it is done. Everything it creates is in your account:
+          a VPC with public and private subnets and one NAT gateway, an Application Load Balancer, an ECS cluster (or an EKS Auto Mode cluster),
+          an ECR repository, a CodeBuild project with its source bucket and log group, a CloudFront distribution on ECS Fargate, and an S3 bucket
+          and DynamoDB table for the Terraform state. The NAT gateway and the load balancer bill by the hour from here on; see{' '}
+          <A href="/docs/concepts#costs">what you pay for</A>.
         </p>
       </Section>
 
@@ -100,7 +105,10 @@ export default function Quickstart() {
         <p>Open <strong className="text-foreground">Applications</strong> and choose <strong className="text-foreground">Deploy application</strong>. Only accounts that have finished provisioning can be picked.</p>
         <H3>What your repository needs</H3>
         <Bullets>
-          <li>A Dockerfile. Launchpad builds it on its own build servers and pushes only the finished image to ECR in your account.</li>
+          <li>
+            A Dockerfile. CodeBuild builds it in your account and pushes the image to your ECR repository; Launchpad only downloads the commit from
+            GitHub and hands it to the build. See <A href="/docs/concepts#builds">the builder in your account</A>.
+          </li>
           <li>
             A server listening on the port you enter, between 1024 and 65535 (8080 by default). Launchpad sets <C>PORT</C> to that value and{' '}
             <C>HOST</C> to <C>0.0.0.0</C>, unless you set <C>HOST</C> yourself.
@@ -132,17 +140,22 @@ export default function Quickstart() {
         </p>
         <p>
           Creating the app starts the first deploy straight away. The status moves through Queued, Building, Pushing image and Deploying to
-          Active, and the build log streams on the app page. Your app is then reachable at its URL:
+          Active, and the build log streams on the app page from CodeBuild’s log in your account. Your app is then reachable at its URL:
         </p>
         <Bullets>
           <li>
-            <strong className="text-foreground">Path URL</strong>: <C>http://&lt;load balancer&gt;/&lt;app-name&gt;</C>. The <C>/&lt;app-name&gt;</C> prefix
-            is removed before the request reaches your app, and passed along as <C>X-Forwarded-Prefix</C> and the <C>ROOT_PATH</C> variable so your
-            app can build links.
+            On ECS Fargate: <C>https://d&lt;id&gt;.cloudfront.net/&lt;app-name&gt;</C>, served by the CloudFront distribution in your account. An
+            infrastructure on an IAM policy older than version 12 shows <C>http://&lt;load balancer&gt;/&lt;app-name&gt;</C> until its owner runs
+            Refresh policy.
+          </li>
+          <li>On EKS: <C>http://&lt;load balancer&gt;/&lt;app-name&gt;</C>. EKS has no CloudFront URL yet.</li>
+          <li>
+            Either way, the <C>/&lt;app-name&gt;</C> prefix is removed before the request reaches your app, and passed along as{' '}
+            <C>X-Forwarded-Prefix</C> and the <C>ROOT_PATH</C> variable so your app can build links.
           </li>
           <li>
-            <strong className="text-foreground">Host URL</strong>: an HTTPS hostname, on deployments where the platform domain is set up. It appears
-            once the certificate and DNS are ready.
+            To serve the app on your own domain, open <strong className="text-foreground">Custom domains</strong> on the app page. See{' '}
+            <A href="/docs/concepts#urls">App URLs and custom domains</A>.
           </li>
         </Bullets>
       </Section>
