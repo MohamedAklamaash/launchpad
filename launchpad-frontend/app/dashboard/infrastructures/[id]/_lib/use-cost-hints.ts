@@ -1,0 +1,25 @@
+import { useEffect, useState } from 'react';
+import { infrastructureApi } from '@/lib/api/infrastructures';
+import { parseCostEstimate, type CostEstimate } from '@/lib/cost';
+import type { IdleHint } from '@/types/infrastructure';
+
+export interface InfraCostHints {
+  estimate?: CostEstimate;
+  idle?: IdleHint;
+}
+
+/** What the infrastructure costs per day and whether it sat idle. Best effort: a failure shows nothing. */
+export function useCostHints(id: string, enabled: boolean): InfraCostHints | null {
+  const [hints, setHints] = useState<InfraCostHints | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    infrastructureApi.getCostHints(id)
+      .then((h) => { if (!cancelled) setHints({ estimate: parseCostEstimate(h.estimate), idle: h.idle }); })
+      .catch(() => { });
+    return () => { cancelled = true; };
+  }, [id, enabled]);
+
+  return hints;
+}

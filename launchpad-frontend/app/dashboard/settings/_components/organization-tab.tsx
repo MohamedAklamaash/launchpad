@@ -4,6 +4,7 @@ import { Users } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { OrgSecurityContact } from "@/components/org-security-contact";
+import { OrgTtlDefault } from "./org-ttl-default";
 import { ROLE_LABEL } from "@/lib/org-matrix";
 import { useOrgRole } from "@/lib/use-org-role";
 
@@ -40,6 +41,7 @@ export function OrganizationTab({
                 <Users className="size-3.5" aria-hidden="true" /> Manage members and name
               </Button>
             </Link>
+            <OrgTtlDefault myRole={orgRole.org.role} />
             <OrgSecurityContact
               orgId={orgRole.org.id}
               myRole={orgRole.org.role}

@@ -4,6 +4,8 @@ import { Field, fieldHintId } from '@/components/ui/field';
 import { COMPUTE_KINDS, type ProviderCompute } from '@/lib/cloud-providers';
 import { COMPUTE_REGISTRY } from '@/lib/providers';
 import { PreviewChip } from '@/components/provider-mark';
+import { CostEstimateLine } from '@/components/cost-estimate';
+import type { CostEstimate } from '@/lib/cost';
 import type { ComputeType } from '@/types/infrastructure';
 
 type ComputeStepProps = {
@@ -12,10 +14,11 @@ type ComputeStepProps = {
   providerLabel: string;
   maxCpu: number;
   maxMemory: number;
+  estimate?: CostEstimate;
   set: (k: string, v: string | number) => void;
 };
 
-export function ComputeStep({ computeType, options, providerLabel, maxCpu, maxMemory, set }: ComputeStepProps) {
+export function ComputeStep({ computeType, options, providerLabel, maxCpu, maxMemory, estimate, set }: ComputeStepProps) {
   const ordered = [...options].sort((a, b) => COMPUTE_KINDS[a.kind].order - COMPUTE_KINDS[b.kind].order);
   const current = COMPUTE_REGISTRY[computeType];
   return (
@@ -52,6 +55,7 @@ export function ComputeStep({ computeType, options, providerLabel, maxCpu, maxMe
             {current.costHint}.
           </p>
         )}
+        {estimate && <CostEstimateLine estimate={estimate} className="pt-2" />}
       </div>
 
       <details className="group rounded-md border border-border bg-surface-1">
