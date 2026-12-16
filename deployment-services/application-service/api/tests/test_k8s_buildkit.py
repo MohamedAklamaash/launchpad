@@ -183,8 +183,8 @@ def test_without_a_termination_message_the_digest_comes_from_the_push_log_line(b
     from api.builds.k8s_buildkit import InClusterBuildKitBuilder, digest_from_log_lines
     from api.builds.registry import start_build
 
-    app, infra, environment = byo
-    log, created, core = cluster
+    app, infra, _environment = byo
+    _log, created, core = cluster
     handle = start_build(app, infra, "a" * 40)
     digest = "sha256:" + "9" * 64
     created["status"] = k8s_client.V1Job(status=k8s_client.V1JobStatus(succeeded=1))
