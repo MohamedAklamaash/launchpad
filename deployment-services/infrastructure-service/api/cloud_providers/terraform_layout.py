@@ -79,10 +79,18 @@ class TerraformLayout:
     compute: dict
     databases: dict
     inputs: dict = field(default_factory=dict)
+    # Database engines whose instances carry Terraform-side deletion protection. A destroy first
+    # re-applies them with deletion_protection = false (ctx["deletion_protection"]), then destroys.
+    protected_engines: tuple = ()
 
     @property
     def modules_dir(self) -> Path:
         return INFRA_ROOT / self.provider_id
+
+
+def protected_addresses(layout: TerraformLayout, databases) -> list:
+    """The module addresses a destroy must first re-apply with deletion protection off."""
+    return [f"module.{db.module_name()}" for db in databases if db.engine in layout.protected_engines]
 
 
 def resource_name(entity_id) -> str:
@@ -182,6 +190,7 @@ def _role_inputs(layout: TerraformLayout, role: str, ctx: dict) -> dict:
 
 
 def render_root(layout: TerraformLayout, ctx: dict, databases=(), modules_source: str = "./modules") -> str:
+    ctx = {"deletion_protection": True, **ctx}
     compute_type = ctx["compute_type"]
     missing = {"network", "identity", "registry"} - set(layout.roles)
     if missing:
@@ -231,6 +240,7 @@ def render_root(layout: TerraformLayout, ctx: dict, databases=(), modules_source
             "engine_version": str(db.engine_version),
             "instance_class": str(db.instance_class),
             "db_name": db.name,
+            **({"deletion_protection": bool(ctx["deletion_protection"])} if db.engine in layout.protected_engines else {}),
             **_role_inputs(layout, db.engine, db_ctx),
         }))
         outputs[f"{mod}_endpoint"] = f"module.{mod}.endpoint"

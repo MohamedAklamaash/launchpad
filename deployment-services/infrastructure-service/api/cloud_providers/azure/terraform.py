@@ -24,7 +24,11 @@ LAYOUT = TerraformLayout(
         "resource_provider_registrations": "none",
         # Purging or recovering a soft-deleted vault is a subscription-scope action Launchpad's
         # resource-group role does not have: destroy leaves the vault soft-deleted (7 days).
-        "features": Block(key_vault=Block(purge_soft_delete_on_destroy=False, recover_soft_deleted_key_vaults=False)),
+        "features": Block(
+            key_vault=Block(purge_soft_delete_on_destroy=False, recover_soft_deleted_key_vaults=False),
+            # A soft-deleted workspace keeps its name for 14 days; delete it for good on destroy.
+            log_analytics_workspace=Block(permanently_delete_on_destroy=True),
+        ),
     },
     roles={"network": "vnet", "identity": "identity", "secrets": "keyvault", "registry": "acr", "build": "acr_tasks"},
     compute={"aks": "aks", "container_apps": "container_apps", "azure_vm": "vm_docker"},

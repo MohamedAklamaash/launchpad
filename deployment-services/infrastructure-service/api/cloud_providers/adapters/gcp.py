@@ -233,6 +233,7 @@ class GcpAdapter(IdentityCallbackAdapter):
 
         project, region = self.terraform_scope(infra), infra.region
         return {
+            "infra_id": str(infra.id),
             "project": project,
             "region": region,
             "runtime_sa": f"{service_account_ids()['runtime']}@{project}.iam.gserviceaccount.com",

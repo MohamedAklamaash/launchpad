@@ -16,6 +16,7 @@ LAYOUT = TerraformLayout(
            "build": "cloud_build"},
     compute={"gke_autopilot": "gke_autopilot", "cloud_run": "cloud_run", "gce": "gce_docker"},
     databases={"postgres": "cloud_sql", "mysql": "cloud_sql", "redis": "memorystore"},
+    protected_engines=("postgres", "mysql"),
     inputs={
         "postgres": {"private_services_connection": _PRIVATE_SERVICES, "storage_gb": Expr("{allocated_storage}")},
         "mysql": {"private_services_connection": _PRIVATE_SERVICES, "storage_gb": Expr("{allocated_storage}")},

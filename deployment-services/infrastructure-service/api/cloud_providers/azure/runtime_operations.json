@@ -34,7 +34,9 @@
         "body": {
           "location": "{region}",
           "tags": {
-            "managed-by": "launchpad"
+            "managed-by": "launchpad",
+            "launchpad-infra": "{infra_id}",
+            "launchpad-managed": "true"
           },
           "identity": {
             "type": "UserAssigned",

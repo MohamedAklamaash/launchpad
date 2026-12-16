@@ -341,13 +341,16 @@ class CloudProviderAdapter:
             **self.terraform_identity(infra),
         }
 
-    def render_terraform(self, infra, databases=(), modules_source="./modules") -> str:
+    def render_terraform(self, infra, databases=(), modules_source="./modules", *, teardown=False) -> str:
         from api.cloud_providers.terraform_layout import render_root
 
         layout = self.layout_for(infra.compute_type)
         if layout is None:
             raise ValueError(f"{self.label} has no Terraform layout for compute type {infra.compute_type!r}")
-        return render_root(layout, self.terraform_context(infra), databases, modules_source)
+        ctx = self.terraform_context(infra)
+        if teardown:
+            ctx["deletion_protection"] = False
+        return render_root(layout, ctx, databases, modules_source)
 
     def demo_authenticate(self, infra) -> None:
         return None

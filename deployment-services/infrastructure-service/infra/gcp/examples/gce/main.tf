@@ -108,6 +108,7 @@ module "db_00000001" {
   engine_version              = "16"
   instance_class              = "db-f1-micro"
   db_name                     = "apppostgres"
+  deletion_protection         = true
   private_services_connection = module.network.private_services_connection
   storage_gb                  = 20
 }
@@ -127,6 +128,7 @@ module "db_00000002" {
   engine_version              = "8.0"
   instance_class              = "db-f1-micro"
   db_name                     = "appmysql"
+  deletion_protection         = true
   private_services_connection = module.network.private_services_connection
   storage_gb                  = 20
 }

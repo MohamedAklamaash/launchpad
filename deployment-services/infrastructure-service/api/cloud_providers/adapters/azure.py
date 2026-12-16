@@ -529,6 +529,7 @@ class AzureAdapter(IdentityCallbackAdapter):
         if not re.fullmatch(r"[a-z0-9]{5,50}\.azurecr\.io", registry):
             raise ProvisioningUnavailable(msg.NO_REGISTRY)
         return {
+            "infra_id": str(infra.id),
             "subscription": subscription,
             "tenant": _uuid((infra.provider_identity or {}).get("tenant_id"), "tenant_id"),
             "resource_group": resource_group,

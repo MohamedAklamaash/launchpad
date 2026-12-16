@@ -53,4 +53,9 @@ resource "google_service_networking_connection" "private_services" {
   network                 = google_compute_network.this.id
   service                 = "servicenetworking.googleapis.com"
   reserved_peering_ranges = [google_compute_global_address.private_services.name]
+  # Removing the peering right after Cloud SQL or Memorystore fails while Google still holds the
+  # range ("Producer services are still using this connection"). The destroy leaves it, and the GCP
+  # teardown deletes a leftover servicenetworking peering before it retries the network.
+  # Unverified against a real project.
+  deletion_policy = "ABANDON"
 }
