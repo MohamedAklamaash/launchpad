@@ -180,7 +180,7 @@ def test_consent_credentials_carry_a_tenant_bound_assertion_never_the_key(platfo
 
 
 def test_the_flag_is_not_treated_as_a_secret_by_log_redaction():
-    assert ADAPTERS["azure"].non_secret_env == frozenset({"ARM_USE_OIDC"})
+    assert ADAPTERS["azure"].non_secret_env == frozenset({"ARM_USE_OIDC", "ARM_OIDC_REQUEST_URL"})
 
 
 def test_consent_without_the_platform_app_refuses_honestly():

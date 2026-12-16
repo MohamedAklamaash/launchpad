@@ -331,6 +331,9 @@ real tenant yet: do the *Checklist for the first real run* in that doc first.
    mode of `create_azure_service_principal.sh`. Until then, the dashboard fetches the old script,
    which ignores the consent variables and connects with a client secret (which Launchpad still
    accepts).
+   **Since keyless Azure:** with `LAUNCHPAD_OIDC_*` set (§4g), new Azure infrastructures default to
+   `web_identity` (a federated credential on the customer's own app, nothing stored; docs/ONBOARDING_AZURE.md).
+   Set `AZURE_DEFAULT_TRUST_MODE=consent` to offer Launchpad's app instead.
 6. **Rollback:** `AZURE_DEFAULT_TRUST_MODE=client_secret` makes new infrastructures use client
    secrets again. Already connected consent infrastructures keep using the app, so keep the
    certificate configured while any exist.

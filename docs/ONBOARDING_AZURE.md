@@ -10,18 +10,49 @@ has no builder in your own subscription yet: on demo deployments builds are simu
 demo a real build is refused unless the Launchpad operator turns on the legacy builder, which
 runs on Launchpad's side. Everything else this page describes lives in your subscription.
 
-## Two ways Launchpad can connect
+## Three ways Launchpad can connect
 
-| | Launchpad's app (consent) | Client secret (older) |
-|---|---|---|
-| Who Launchpad signs in as | Launchpad's own multi-tenant Microsoft Entra app | An app registration the script creates in your tenant |
-| What Launchpad stores for you | Nothing secret: your tenant, subscription and resource group ids | That app's client secret, sealed with AES-256-GCM |
-| How it signs in | A certificate Launchpad holds, never stored in your tenant | The client secret |
-| What you do | A tenant admin grants consent once, then you run the script | Run the script |
-| Used when | The Launchpad deployment has its app configured (the dashboard then shows a consent step) | Otherwise, and for infrastructures connected before the app was enabled |
+| | Keyless (federated credential, default) | Launchpad's app (consent) | Client secret (older) |
+|---|---|---|---|
+| Who Launchpad signs in as | An app registration the script creates in your tenant | Launchpad's own multi-tenant Microsoft Entra app | An app registration the script creates in your tenant |
+| What Launchpad stores for you | Nothing secret: your tenant, subscription, resource group and app ids | Nothing secret: your tenant, subscription and resource group ids | That app's client secret, sealed with AES-256-GCM |
+| How it signs in | A 5-minute token from Launchpad's OIDC issuer, exchanged through the app's federated identity credential | A certificate Launchpad holds, never stored in your tenant | The client secret |
+| What you do | Run the script | A tenant admin grants consent once, then you run the script | Run the script |
+| Used when | The Launchpad deployment runs its OIDC issuer (`LAUNCHPAD_OIDC_ISSUER`) | The deployment has its Azure app configured and the operator chose it (`AZURE_DEFAULT_TRUST_MODE=consent`) | Neither is configured, and infrastructures connected before keyless existed |
 
-Both give Launchpad the same custom role on **one resource group** and nothing else. The
+All three give Launchpad the same custom role on **one resource group** and nothing else. The
 dashboard picks the mode; the command it gives you already carries it.
+
+## What happens (keyless)
+
+The script creates the resource group, custom role, app registration and role assignment exactly
+as in the client-secret mode below, but it creates **no client secret**. Instead it adds one
+federated identity credential to the app, named `launchpad-infra-<infrastructure id>`:
+
+| Field | Value |
+|---|---|
+| Issuer | Launchpad's OIDC issuer, for example `https://launchpad1.aklamaash.me` (its keys are published at `/.well-known/jwks.json`) |
+| Subject | `infra:<infrastructure id>`: this one infrastructure, matched exactly |
+| Audience | `api://AzureADTokenExchange` |
+
+Whenever Launchpad needs access it signs a token for that subject, valid for 5 minutes, and
+exchanges it with Microsoft Entra for an access token of your app (`client_assertion`). A Terraform
+run reads fresh tokens from a loopback endpoint inside Launchpad's worker for as long as it runs,
+so no long-lived token exists. A token Launchpad signs for any other infrastructure carries another
+subject, which your credential does not accept.
+
+Before it accepts the connection, Launchpad (in real mode) exchanges a token and reads the resource
+group. A new federated credential can take a minute or two to work; until then the callback answers
+`federation_pending` and the script tells you to run it again.
+
+**Switching an older client-secret connection:** run the *Refresh role* command the dashboard shows.
+It adds the federated credential; once Launchpad has signed in with it, Launchpad deletes the sealed
+secret and the script deletes the secret from your app.
+
+**Disconnect:** `az ad app delete --id <client id>` removes the app, its federated credential and its
+role assignment (see *Disconnect* below for the role definition).
+
+Keyless Azure is **Preview**: tested against a stubbed `az` and Entra, never yet against a real tenant.
 
 ## What happens (Launchpad's app)
 

@@ -8,6 +8,7 @@
 #   FAKE_AZ_FOREIGN_APP=1         an app with the script's display name exists, owned by someone else
 #   FAKE_AZ_DUPLICATE_APP=1       two apps share the script's display name
 #   FAKE_AZ_CONSENTED=1           admin consent already created the service principal
+#   federated credentials: the last one written is kept in fic.json; `list` prints issuer<TAB>subject<TAB>audiences
 set -u
 S="$FAKE_AZ_STATE"
 mkdir -p "$S/creds"
@@ -73,6 +74,13 @@ case "$1 $2" in
         if [ "${FAKE_AZ_FOREIGN_APP:-0}" != 1 ] && [ "${FAKE_AZ_DUPLICATE_APP:-0}" != 1 ] && [ -f "$S/app" ]; then echo "$APP_ID"; fi ;;
       create) touch "$S/app"; echo "$APP_ID" ;;
       owner) [ -f "$S/app" ] && [ "${FAKE_AZ_FOREIGN_APP:-0}" != 1 ] && echo "$ME_ID" ;;
+      federated-credential)
+        case "$4" in
+          list) cat "$S/fic" 2>/dev/null || true ;;
+          create|update)
+            f="$(opt --parameters "$@")"; cp "${f#@}" "$S/fic.json"; echo "$4" >> "$S/fic-ops"
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\t".join([d["issuer"], d["subject"], ",".join(d["audiences"])]))' "$S/fic.json" > "$S/fic" ;;
+        esac ;;
       credential)
         case "$4" in
           list) cat "$S/creds/keys" 2>/dev/null || true ;;

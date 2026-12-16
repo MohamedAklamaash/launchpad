@@ -9,6 +9,20 @@ function trustEnv(clientId: string | null | undefined): string[] {
     : [];
 }
 
+function keylessEnv(infra: ScriptEnvSource): string[] {
+  return ['export LAUNCHPAD_AZURE_TRUST_MODE=web_identity', `export LAUNCHPAD_OIDC_ISSUER=${infra.provider_trust?.issuer ?? ''}`];
+}
+
+/** Keyless (federated credential) for new connections when Launchpad offers it, and for a refresh that
+ * moves a client-secret connection to it. A consent connection keeps Launchpad's app. */
+function usesKeyless(infra: ScriptEnvSource, refresh: boolean): boolean {
+  const trust = infra.provider_trust;
+  if (!trust?.issuer) return false;
+  if (trust.mode === 'web_identity') return true;
+  if (trust.default_mode !== 'web_identity') return false;
+  return refresh ? trust.mode === 'client_secret' : true;
+}
+
 function consentClientId(infra: ScriptEnvSource): string | null {
   const identity = infra.provider_identity;
   if (identity?.trust_mode === 'consent') return identity.client_id ?? null;
@@ -18,7 +32,7 @@ function consentClientId(infra: ScriptEnvSource): string | null {
 export const azure: ProviderAdapter = {
   id: 'azure',
   label: 'Azure',
-  blurb: 'A role on one resource group, granted to Launchpad’s app or a service principal. Container Apps, AKS or an Azure VM.',
+  blurb: 'A role on one resource group, granted to an app registration that trusts Launchpad keylessly (or to Launchpad’s app). Container Apps, AKS or an Azure VM.',
   accountNoun: 'Azure subscription',
   idLabel: 'Subscription ID',
   idHint: 'a GUID',
@@ -64,6 +78,13 @@ export const azure: ProviderAdapter = {
       return [access, `az role definition delete --name "${role}" \\\n  --scope ${scope}`];
     },
   },
+  trustMigration: {
+    title: 'Switch to keyless trust',
+    detail:
+      'Re-running the Refresh role command adds a federated credential to your app registration that trusts Launchpad’s OIDC issuer for this infrastructure only. Once Launchpad confirms it can sign in that way, it forgets the client secret and the command deletes it. Same app, same role.',
+    action: 'Refresh role',
+    applies: (infra) => infra.provider_trust?.default_mode === 'web_identity' && infra.provider_trust.mode === 'client_secret',
+  },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md#disconnect',
   connectedHint: 'Simulated provisioning has started (Preview). The infrastructure page shows live progress.',
@@ -103,11 +124,13 @@ export const azure: ProviderAdapter = {
     },
     bootstrapEnv: (infra, token, cb) => [
       ...cloudShellScriptEnv('azure', ID_VAR, infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb),
-      ...trustEnv(consentClientId(infra)),
+      ...(usesKeyless(infra, false) ? keylessEnv(infra) : trustEnv(consentClientId(infra))),
     ],
     refreshEnv: (infra, apiKey, cb) => [
       ...cloudShellScriptEnv('azure', ID_VAR, infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb),
-      ...trustEnv(infra.provider_identity?.trust_mode === 'consent' ? infra.provider_identity.client_id : null),
+      ...(usesKeyless(infra, true)
+        ? keylessEnv(infra)
+        : trustEnv(infra.provider_identity?.trust_mode === 'consent' ? infra.provider_identity.client_id : null)),
     ],
   },
 };

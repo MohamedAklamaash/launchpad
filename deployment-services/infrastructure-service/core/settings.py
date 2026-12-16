@@ -279,9 +279,13 @@ allow_private_k8s_endpoints()
 # Where Entra sends the admin after consent: this service's public consent callback, registered as
 # a redirect URI on Launchpad's Azure app. Its origin is also the dashboard origin.
 AZURE_CONSENT_REDIRECT_URI = os.environ.get("AZURE_CONSENT_REDIRECT_URI", "").strip()
-# Which trust new Azure infrastructures get when the platform app is configured: consent (default)
-# or client_secret (the per-customer app, kept for rollback). Without the app it is always client_secret.
-AZURE_DEFAULT_TRUST_MODE = os.environ.get("AZURE_DEFAULT_TRUST_MODE", "consent").strip().lower()
+# Which trust new Azure infrastructures get: web_identity (default; the customer's app trusts Launchpad's
+# OIDC issuer through a federated credential, nothing stored), consent (Launchpad's multi-tenant app) or
+# client_secret (rollback). Each falls back to the next when its prerequisite is missing: web_identity
+# needs LAUNCHPAD_OIDC_*, consent needs AZURE_PLATFORM_* and AZURE_CONSENT_REDIRECT_URI.
+AZURE_DEFAULT_TRUST_MODE = os.environ.get("AZURE_DEFAULT_TRUST_MODE", "web_identity").strip().lower()
+if AZURE_DEFAULT_TRUST_MODE not in ("web_identity", "consent", "client_secret"):
+    raise ValueError("AZURE_DEFAULT_TRUST_MODE must be web_identity, consent or client_secret")
 # Which trust new AWS infrastructures get once Launchpad's OIDC issuer is configured: web_identity
 # (default, keyless) or external_id (rollback: AssumeRole with the platform IAM user's keys).
 AWS_DEFAULT_TRUST_MODE = os.environ.get("AWS_DEFAULT_TRUST_MODE", "web_identity").strip().lower()

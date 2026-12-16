@@ -1,6 +1,7 @@
 import hashlib
 import re
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from typing import ClassVar
 from urllib.parse import urlencode, urlsplit
@@ -78,9 +79,58 @@ class _ConsentTrust:
         return {"ARM_CLIENT_ID": client_id, "ARM_USE_OIDC": "true", "ARM_OIDC_TOKEN": assertion}
 
 
+def _web_identity_trust() -> dict:
+    from api.cloud_providers.azure.policy_data import web_identity_trust
+
+    return web_identity_trust()
+
+
+def web_identity_subject(infra) -> str:
+    return f"{_web_identity_trust()['subject_prefix']}{infra.id}"
+
+
+class _WebIdentityTrust:
+    """The customer's own app registration with a federated identity credential that trusts
+    Launchpad's OIDC issuer for exactly subject infra:<id> and audience api://AzureADTokenExchange.
+    Nothing is stored: each use mints a 5-minute token, and a Terraform run reads fresh ones from a
+    loopback endpoint (ARM_OIDC_REQUEST_URL). Another infrastructure's token carries another subject,
+    which the credential does not match, so no tag check is needed. Mock-verified only."""
+
+    def client_credentials(self, infra, tenant_id) -> dict:
+        from api.services import oidc_issuer
+        from api.services.provisioning_messages import NO_OIDC_ISSUER
+
+        try:
+            minted = oidc_issuer.mint(web_identity_subject(infra), _web_identity_trust()["audience"])
+        except oidc_issuer.OidcIssuerError:
+            raise ProvisioningUnavailable(NO_OIDC_ISSUER) from None
+        return {
+            "ARM_CLIENT_ID": _uuid((infra.provider_identity or {}).get("client_id"), "client_id"),
+            "ARM_USE_OIDC": "true",
+            "ARM_OIDC_TOKEN": minted.token,
+        }
+
+    @contextmanager
+    def terraform_session(self, infra, credentials):
+        from api.services.oidc_token_server import serve_tokens
+
+        with serve_tokens(web_identity_subject(infra), _web_identity_trust()["audience"]) as endpoint:
+            env = {k: v for k, v in credentials.items() if k != "ARM_OIDC_TOKEN"}
+            # azurerm appends "&audience=..." to the request URL, so it must already carry a query.
+            env.update(ARM_OIDC_REQUEST_URL=f"{endpoint.url}?run=launchpad", ARM_OIDC_REQUEST_TOKEN=endpoint.bearer)
+            yield env
+
+
 CLIENT_SECRET = "client_secret"
 CONSENT = "consent"
-TRUST_MODES = {CLIENT_SECRET: _ClientSecretTrust(), CONSENT: _ConsentTrust()}
+WEB_IDENTITY = "web_identity"
+TRUST_MODES = {CLIENT_SECRET: _ClientSecretTrust(), CONSENT: _ConsentTrust(), WEB_IDENTITY: _WebIdentityTrust()}
+
+
+def _issuer_configured() -> bool:
+    from api.services import oidc_issuer
+
+    return oidc_issuer.configured()
 
 
 class AzureAdapter(IdentityCallbackAdapter):
@@ -88,7 +138,7 @@ class AzureAdapter(IdentityCallbackAdapter):
     policy_module_path = "api.cloud_providers.azure.policy_data"
     terraform_layout = LAYOUT
     engine_ports: ClassVar[dict] = {"postgres": 5432, "mysql": 3306, "redis": 6380}
-    non_secret_env: ClassVar[frozenset] = frozenset({"ARM_USE_OIDC"})
+    non_secret_env: ClassVar[frozenset] = frozenset({"ARM_USE_OIDC", "ARM_OIDC_REQUEST_URL"})
 
     def normalize_code(self, raw) -> str:
         if not isinstance(raw, str) or not raw.strip():
@@ -113,6 +163,8 @@ class AzureAdapter(IdentityCallbackAdapter):
             public["resource_group"] = resource_group
         if identity.get("trust_mode") == CONSENT:
             return self._validate_consent_identity(public, credentials), None
+        if identity.get("trust_mode") == WEB_IDENTITY:
+            return self._validate_web_identity(public, credentials), None
         secret = credentials.get("client_secret") if isinstance(credentials, dict) else None
         if secret in (None, ""):
             if not is_mock:
@@ -139,13 +191,43 @@ class AzureAdapter(IdentityCallbackAdapter):
             raise IdentityError("identity.resource_group is required")
         return {**public, "trust_mode": CONSENT}
 
-    def default_trust_mode(self):
+    def _validate_web_identity(self, public, credentials):
+        if credentials:
+            raise IdentityError("web_identity onboarding sends no credentials")
+        if not _issuer_configured():
+            raise IdentityError("this Launchpad deployment has no OIDC issuer for keyless onboarding")
+        if "resource_group" not in public:
+            raise IdentityError("identity.resource_group is required")
+        return {**public, "trust_mode": WEB_IDENTITY}
+
+    def _consent_available(self) -> bool:
         from api.cloud_providers.azure import platform_identity
 
-        if getattr(settings, "AZURE_DEFAULT_TRUST_MODE", CONSENT) == CONSENT and _redirect_uri() \
-                and platform_identity.configured():
+        return bool(_redirect_uri()) and platform_identity.configured()
+
+    def default_trust_mode(self):
+        """web_identity once Launchpad's OIDC issuer is configured (keyless, nothing stored), unless
+        AZURE_DEFAULT_TRUST_MODE names consent or client_secret; consent needs Launchpad's app."""
+        wanted = getattr(settings, "AZURE_DEFAULT_TRUST_MODE", WEB_IDENTITY)
+        if wanted == WEB_IDENTITY and _issuer_configured():
+            return WEB_IDENTITY
+        if wanted in (WEB_IDENTITY, CONSENT) and self._consent_available():
             return CONSENT
         return CLIENT_SECRET
+
+    def trust_status(self, infra):
+        mode, default = self.trust_mode(infra), self.default_trust_mode()
+        status = {"mode": mode, "default_mode": default}
+        if WEB_IDENTITY in (mode, default):
+            from api.services import oidc_issuer
+
+            try:
+                issuer = oidc_issuer.issuer() if oidc_issuer.configured() else None
+            except oidc_issuer.OidcIssuerError:
+                issuer = None
+            status.update(issuer=issuer, audience=_web_identity_trust()["audience"],
+                          subject=web_identity_subject(infra))
+        return status
 
     def onboarding_extras(self, infra) -> dict:
         from api.cloud_providers.azure import platform_identity
@@ -192,7 +274,12 @@ class AzureAdapter(IdentityCallbackAdapter):
     def check_binding(self, infra, public) -> None:
         from api.services.provider_consent import bound_tenant
 
-        if public.get("trust_mode") != CONSENT or infra.is_mock:
+        if infra.is_mock:
+            return
+        if public.get("trust_mode") == WEB_IDENTITY:
+            self._verify_federation(infra, public)
+            return
+        if public.get("trust_mode") != CONSENT:
             return
         tenant = bound_tenant(infra)
         if not tenant:
@@ -228,6 +315,50 @@ class AzureAdapter(IdentityCallbackAdapter):
             raise OnboardingRejected(409, {"error": str(e), "code": "consent_access_pending",
                                            "retry_after_seconds": 30}) from None
 
+    def _verify_federation(self, infra, public, *, error=None):
+        """Real mode only: exchange a Launchpad token through the app's federated credential and read
+        the resource group, before the onboarding token is burned. A new credential can take a minute
+        or two to propagate in Entra, so a failure asks the script to retry."""
+        from api.cloud_providers.azure.state_backend import (
+            StateBackendError,
+            verify_resource_group_access,
+        )
+
+        if not self.provisions_for_real(infra.compute_type):
+            return
+        probe = type("Probe", (), {"id": infra.id, "provider_identity": public})()
+        try:
+            credentials = {"ARM_TENANT_ID": public["tenant_id"], "ARM_SUBSCRIPTION_ID": self.normalize_code(infra.code),
+                           **TRUST_MODES[WEB_IDENTITY].client_credentials(probe, public["tenant_id"])}
+            verify_resource_group_access(credentials, public["resource_group"], infra_id=infra.id, require_tag=False)
+        except (StateBackendError, ProvisioningUnavailable) as e:
+            if error is not None:
+                raise error(str(e)) from None
+            raise OnboardingRejected(409, {"error": str(e), "code": "federation_pending",
+                                           "retry_after_seconds": 30}) from None
+
+    def _migrate_to_web_identity(self, infra, data) -> None:
+        from api.models.infrastructure import Infrastructure
+
+        if not _issuer_configured():
+            raise OnboardingRejected(409, {"error": "This Launchpad deployment has no OIDC issuer to switch to.",
+                                           "code": "web_identity_unavailable"})
+        if not infra.is_cloud_authenticated:
+            raise OnboardingRejected(409, {"error": "Finish connecting this infrastructure before switching it.",
+                                           "code": "not_onboarded"})
+        identity = dict(infra.provider_identity or {})
+        if str(data.get("tenant_id") or "").lower() != str(identity.get("tenant_id") or "") and not infra.is_mock:
+            raise OnboardingRejected(403, {"error": "tenant_id does not match this infrastructure's tenant"})
+        try:
+            client_id = _uuid(data.get("client_id"), "client_id")
+        except IdentityError as e:
+            raise OnboardingRejected(400, {"error": str(e)}) from None
+        identity.update(trust_mode=WEB_IDENTITY, client_id=client_id)
+        identity.setdefault("resource_group", self._scripted_resource_group(infra))
+        if not infra.is_mock:
+            self._verify_federation(infra, identity)
+        Infrastructure.objects.filter(id=infra.id).update(provider_identity=identity, provider_credential=None)
+
     def apply_policy_refresh(self, infra, data) -> None:
         from api.cloud_providers.azure import platform_identity
         from api.models.infrastructure import Infrastructure
@@ -236,6 +367,15 @@ class AzureAdapter(IdentityCallbackAdapter):
         current = self.trust_mode(infra)
         if reported == current:
             return
+        if reported == WEB_IDENTITY:
+            self._migrate_to_web_identity(infra, data)
+            return
+        if current == WEB_IDENTITY:
+            raise OnboardingRejected(409, {
+                "error": "This infrastructure uses keyless trust. Copy the current Refresh command from the "
+                         "dashboard and run it again.",
+                "code": "trust_mode_mismatch",
+            })
         if current == CONSENT:
             raise OnboardingRejected(409, {
                 "error": "This infrastructure uses Launchpad's Azure app. Copy the current Refresh command "
@@ -336,6 +476,16 @@ class AzureAdapter(IdentityCallbackAdapter):
         record["tag_verified_at"] = now.isoformat()
         Infrastructure.objects.filter(id=infra.id).update(provider_consent=record)
         infra.provider_consent = record
+
+    @contextmanager
+    def terraform_session(self, infra, credentials):
+        trust = TRUST_MODES[self.trust_mode(infra)]
+        session = getattr(trust, "terraform_session", None)
+        if session is None:
+            yield credentials
+            return
+        with session(infra, credentials) as env:
+            yield env
 
     def ensure_state_backend(self, infra, credentials) -> None:
         from api.cloud_providers.azure.state_backend import (

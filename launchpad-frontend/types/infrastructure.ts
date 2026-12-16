@@ -99,10 +99,12 @@ export interface InfrastructureCreate {
 }
 
 export type AwsTrustMode = 'external_id' | 'web_identity';
+/** How Launchpad reaches the account: AWS ExternalId or keyless; Azure client secret, keyless or consent. */
+export type TrustMode = AwsTrustMode | 'client_secret' | 'consent';
 
 export interface ProviderTrust {
-  mode: AwsTrustMode;
-  default_mode: AwsTrustMode;
+  mode: TrustMode;
+  default_mode: TrustMode;
   issuer?: string;
   audience?: string;
   subject?: string;

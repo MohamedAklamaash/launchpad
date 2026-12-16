@@ -575,6 +575,92 @@ test_gcp_cloud_run_creates_no_custom_role() {
 }
 
 
+ISSUER="https://launchpad.example"
+run_azure_keyless() {
+  run_azure LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER" "$@"
+}
+
+test_azure_keyless_mode_creates_a_federated_credential_and_no_secret() {
+  setup
+  run_azure_keyless
+  assert_exit_zero "azure keyless: run succeeds"
+  assert_contains "$(calls az)" "ad app create" "azure keyless: app registration created"
+  assert_not_contains "$(calls az)" "credential reset" "azure keyless: no client secret minted"
+  assert_eq "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["name"], d["issuer"], d["subject"], d["audiences"])' "$STATE_DIR/az/fic.json")" \
+    "launchpad-infra-$INFRA_ID $ISSUER infra:$INFRA_ID ['api://AzureADTokenExchange']" \
+    "azure keyless: credential trusts exactly the issuer, this infrastructure's subject and the exchange audience"
+  assert_eq "$(payload_field "['identity']['trust_mode']")" "web_identity" "azure keyless: callback trust mode"
+  assert_eq "$(payload_field "['identity']['client_id']")" "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" "azure keyless: callback names the customer's app"
+  assert_eq "$(payload_field ".get('credentials')")" "None" "azure keyless: callback carries no credentials"
+  [ -f "$STATE_DIR/az/assignment" ] && pass "azure keyless: role assigned" || fail "azure keyless: no role assignment"
+  teardown
+}
+
+test_azure_keyless_rerun_converges_and_corrects_drift() {
+  setup
+  run_azure_keyless
+  run_azure_keyless
+  assert_exit_zero "azure keyless: rerun succeeds"
+  assert_eq "$(cat "$STATE_DIR/az/fic-ops")" "create" "azure keyless: rerun leaves a matching credential alone"
+  printf '%s\t%s\t%s\n' "https://evil.example" "infra:$INFRA_ID" "api://AzureADTokenExchange" > "$STATE_DIR/az/fic"
+  run_azure_keyless
+  assert_eq "$(tail -1 "$STATE_DIR/az/fic-ops")" "update" "azure keyless: a drifted credential is corrected"
+  assert_contains "$(cut -f1 "$STATE_DIR/az/fic")" "$ISSUER" "azure keyless: issuer restored"
+  teardown
+}
+
+test_azure_keyless_refresh_switches_and_deletes_the_old_secret() {
+  setup
+  run_azure
+  assert_exit_zero "azure: legacy secret connection set up"
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_API_KEY=lp_key LAUNCHPAD_RESOURCE_GROUP=launchpad-demo LAUNCHPAD_COMPUTE_TYPE=aks \
+    LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER"
+  assert_exit_zero "azure keyless refresh: succeeds"
+  assert_eq "$(payload_field "['trust_mode']")" "web_identity" "azure keyless refresh: asks for the switch"
+  assert_eq "$(payload_field "['client_id']")" "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" "azure keyless refresh: names the app"
+  assert_eq "$(cat "$STATE_DIR/az/creds/deleted")" "key-1" "azure keyless refresh: the old secret is deleted after Launchpad accepts"
+  teardown
+}
+
+test_azure_keyless_keeps_the_secret_when_launchpad_refuses() {
+  setup
+  run_azure
+  run_script "$AZURE_SH" LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" \
+    LAUNCHPAD_API_KEY=lp_key LAUNCHPAD_RESOURCE_GROUP=launchpad-demo LAUNCHPAD_COMPUTE_TYPE=aks \
+    LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="$ISSUER" \
+    FAKE_CURL_CODE=409 FAKE_CURL_BODY='{"error":"sign-in failed","code":"federation_pending"}'
+  assert_exit_nonzero "azure keyless refresh: a refused switch fails"
+  assert_contains "$LAST_LOG" "federated credential" "azure keyless refresh: explains the propagation wait"
+  [ -f "$STATE_DIR/az/creds/deleted" ] && fail "azure keyless refresh: deleted the secret before Launchpad accepted" \
+    || pass "azure keyless refresh: the secret survives a refused switch"
+  teardown
+}
+
+test_azure_keyless_needs_the_issuer_and_the_infrastructure() {
+  setup
+  run_azure LAUNCHPAD_AZURE_TRUST_MODE=web_identity
+  assert_exit_nonzero "azure keyless: missing issuer fails"
+  assert_contains "$LAST_LOG" "LAUNCHPAD_OIDC_ISSUER" "azure keyless: names the missing issuer"
+  run_azure LAUNCHPAD_AZURE_TRUST_MODE=web_identity LAUNCHPAD_OIDC_ISSUER="http://launchpad.example"
+  assert_exit_nonzero "azure keyless: a non-https issuer fails"
+  assert_eq "$(calls az)" "" "azure keyless: nothing ran"
+  teardown
+}
+
+test_azure_keyless_dry_run_and_mock() {
+  setup
+  SCRIPT_ARGS=--dry-run run_azure_keyless
+  assert_exit_zero "azure keyless dry run: succeeds"
+  assert_contains "$LAST_LOG" "would run: az ad app federated-credential create" "azure keyless dry run: shows the credential"
+  assert_eq "$(cat "$STATE_DIR/curl.log" 2>/dev/null)" "" "azure keyless dry run: no callback"
+  SCRIPT_ARGS=--mock run_azure_keyless LAUNCHPAD_AZURE_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555
+  assert_exit_zero "azure keyless mock: succeeds"
+  assert_eq "$(payload_field "['identity']['trust_mode']")" "web_identity" "azure keyless mock: reports keyless"
+  teardown
+}
+
+
 test_gcp_fresh_run_grants_exactly_the_policy
 test_gcp_rerun_is_idempotent
 test_gcp_rerun_removes_stale_roles
@@ -605,6 +691,12 @@ test_azure_consent_mode_adopts_the_consented_principal
 test_azure_consent_mode_needs_the_platform_app_id
 test_azure_consent_dry_run_and_mock
 test_azure_consent_refresh_switches_an_existing_connection
+test_azure_keyless_mode_creates_a_federated_credential_and_no_secret
+test_azure_keyless_rerun_converges_and_corrects_drift
+test_azure_keyless_refresh_switches_and_deletes_the_old_secret
+test_azure_keyless_keeps_the_secret_when_launchpad_refuses
+test_azure_keyless_needs_the_issuer_and_the_infrastructure
+test_azure_keyless_dry_run_and_mock
 
 if [ "$FAILURES" -ne 0 ]; then
   echo ""
