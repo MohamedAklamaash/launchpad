@@ -1,12 +1,18 @@
 import logging
 
 from api.services.nuke_service import NukeService
+from django.core.exceptions import ValidationError
 from django.http import HttpRequest
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    permission_classes,
+)
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 logger = logging.getLogger(__name__)
@@ -158,4 +164,55 @@ def infrastructure_nuke_plan(request: HttpRequest, infra_id):
         return Response({'error': str(e)}, status=status.HTTP_409_CONFLICT)
     if result is None:
         return Response({'error': 'Infrastructure not found'}, status=status.HTTP_404_NOT_FOUND)
+    return Response(result, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    summary="Get the customer-run removal command for what only you can delete",
+    description=(
+        "Owner-only, after a completed run whose certificate lists customer-side items. Mints a "
+        "run-scoped token (rotating any earlier one; valid 30 days) and returns the ready-to-run "
+        "command; the script removes those items and posts its verifier report back."
+    ),
+    parameters=[OpenApiParameter("infra_id", OpenApiTypes.STR, OpenApiParameter.PATH)],
+    responses={200: OpenApiTypes.OBJECT, 403: ErrorSerializer, 404: ErrorSerializer, 409: ErrorSerializer},
+)
+@api_view(['POST'])
+def infrastructure_nuke_report_token(request: HttpRequest, infra_id):
+    from api.services.customer_report import ReportRejected
+
+    origin = request.data.get("origin") if isinstance(request.data, dict) else None
+    try:
+        result = nuke_service.issue_report_token(request.user.id, infra_id, origin=origin, actor=request.user)
+    except PermissionError as e:
+        return Response({'error': str(e)}, status=status.HTTP_403_FORBIDDEN)
+    except ReportRejected as e:
+        return Response({'error': str(e)}, status=e.status_code)
+    if result is None:
+        return Response({'error': 'Infrastructure not found'}, status=status.HTTP_404_NOT_FOUND)
+    return Response(result, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    summary="Customer-run verifier report (token-authenticated callback)",
+    description=(
+        "Posted by the provider's removal script: header X-Launchpad-Report-Token, body "
+        "{infra_id, report} where report is the script's --verify --json output. No user JWT."
+    ),
+    responses={200: OpenApiTypes.OBJECT, 400: ErrorSerializer, 401: ErrorSerializer},
+)
+@csrf_exempt
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def infrastructure_nuke_customer_report(request: HttpRequest):
+    from api.services.customer_report import ReportRejected, accept_report
+
+    body = request.data if isinstance(request.data, dict) else {}
+    try:
+        result = accept_report(body.get("infra_id"), request.headers.get("X-Launchpad-Report-Token", ""), body.get("report"))
+    except ReportRejected as e:
+        return Response({'error': str(e)}, status=e.status_code)
+    except (ValueError, ValidationError):
+        return Response({'error': 'infra_id must be a UUID'}, status=status.HTTP_400_BAD_REQUEST)
     return Response(result, status=status.HTTP_200_OK)

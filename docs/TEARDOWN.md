@@ -105,6 +105,18 @@ resumes a run (refused for a provider with no real teardown, or for `retain_snap
 does not support it); `GET /api/infrastructures/{id}/nuke` returns status, phase, steps, resources and
 report, and still answers after the infrastructure row is gone.
 
+### Customer-run verifier report
+
+Some leftovers only the customer can remove (a BYO namespace and its Retain volumes, today; an AWS
+role cannot delete itself, a GCP WIF pool or Azure app registration needs the customer's identity).
+After a completed run the owner calls `POST /api/infrastructures/{id}/nuke/report-token
+{origin}`: it mints a run-scoped token (SHA-256 stored, rotates any earlier one, valid 30 days) and
+returns the provider's ready-to-run command (`adapter.customer_verify_command`, built from
+`customer_verify_context` captured before `purge_data`). The script removes the items, runs its
+read-only verifier and posts `{infra_id, report}` with header `X-Launchpad-Report-Token` to
+`POST /api/infrastructures/nuke/customer-report` (no JWT). An `ok` report marks the certificate
+`access_removed` and `nothing_billable_left`; a failing one is stored beside it.
+
 ## Tag contract
 
 `shared/tag_contract.py`. Every resource Launchpad, Terraform or a build it starts creates carries

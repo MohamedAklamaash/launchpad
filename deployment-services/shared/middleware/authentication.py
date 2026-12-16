@@ -18,6 +18,7 @@ EXEMPT_EXACT_PATHS = [
     "/api/v1/admin/kill-switch/",
     "/api/v1/infrastructures/onboarding/callback/", "/api/v1/infrastructures/policy-refresh/callback/",
     "/api/v1/infrastructures/consent/callback/",
+    "/api/v1/infrastructures/nuke/customer-report/",
     "/api/v1/oidc/openid-configuration/", "/api/v1/oidc/jwks/",
     "/api/v1/payments/webhook/", "/api/v1/payments/success/", "/api/v1/payments/cancel/",
     "/api/v1/internal/custom-domains/attach/", "/api/v1/internal/custom-domains/detach/",

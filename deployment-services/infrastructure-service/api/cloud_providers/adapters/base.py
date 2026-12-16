@@ -379,6 +379,16 @@ class CloudProviderAdapter:
             return SimulatedTeardown(self.demo_teardown_resources)
         return UnavailableTeardown(f"{self.label} has no real teardown yet; delete the resources by hand.")
 
+    def customer_verify_context(self, infra) -> dict | None:
+        """What the customer-run removal/verify command needs once Launchpad's copy of the identity
+        is purged (captured before purge_data). None: this provider has no customer verifier."""
+        return None
+
+    def customer_verify_command(self, infra_id, context: dict, report_url: str, token: str) -> str | None:
+        """The ready-to-run command that removes what only the customer can and posts its
+        --verify report back (docs/TEARDOWN.md, customer report)."""
+        return None
+
     @staticmethod
     def teardown_is_simulated(infra) -> bool:
         from api.common.envs.application import app_config
