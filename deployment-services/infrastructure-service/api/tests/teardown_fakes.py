@@ -21,6 +21,7 @@ class FakeCloud:
         self.list_status = {}
         self.posts = {}
         self.statuses = {}
+        self.on_delete = {}
         # Page every plain list after this many items: "gcp" answers nextPageToken, "arm" nextLink.
         self.page_size = None
         self.page_style = "gcp"
@@ -81,6 +82,8 @@ class FakeCloud:
                 self.in_use[target] -= 1
                 return _response(400, text='{"error": {"errors": [{"reason": "resourceInUseByAnotherResource"}]}}')
             del self.items[target]
+            for gone in self.on_delete.get(target, ()):
+                self.items.pop(gone, None)
             return _response(200, {"status": "DONE"})
         return _response(200, {})
 
