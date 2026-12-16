@@ -4,6 +4,7 @@ import shutil
 import pytest
 from api.cloud_providers import cloud_policy_generate
 from api.cloud_providers.azure import policy_data as azure
+from api.cloud_providers.byo import policy_data as byo
 from api.cloud_providers.gcp import policy_data as gcp
 
 
@@ -159,6 +160,27 @@ def test_changing_a_released_grant_without_a_bump_fails(tmp_path, monkeypatch, p
     policy.write_text(json.dumps(raw))
     assert cloud_policy_generate.run(write=True) == 0
     assert cloud_policy_generate.run(write=False) == 0
+
+
+def test_byo_v3_discovery_cluster_role_is_read_only_optional_and_outside_the_probed_rules():
+    """The optional launchpad-discovery ClusterRole may only get and list, never touches Secrets,
+    ConfigMaps, exec or logs, and is not part of rules(): cluster.probe() checks rules() against the
+    namespace Role and must not report cluster-wide reads as missing for customers who never opted in."""
+    from api.cloud_providers.byo import cluster
+
+    rules = byo.discovery_rules()
+    assert rules and all(set(rule["verbs"]) <= {"get", "list"} for rule in rules)
+    resources = {r for rule in rules for r in rule["resources"]}
+    assert not resources & {"secrets", "configmaps", "pods", "pods/exec", "pods/log", "pods/portforward",
+                            "roles", "rolebindings", "clusterroles", "clusterrolebindings", "serviceaccounts"}
+    assert {"nodes", "namespaces", "deployments", "ingresses", "persistentvolumes"} <= resources
+    assert byo.required_version_for("byo_k8s") == byo.current_version() == 3
+    assert byo.names()["cluster_role"] == "launchpad-discovery"
+    probed = {(group, resource) for group, resource, _verb, _sub, _name in cluster.required_checks(byo)}
+    assert ("", "nodes") not in probed and ("", "namespaces") not in probed
+    assert byo.document("byo_k8s")["discovery"] == byo.discovery()
+    for rule in byo.rules():
+        assert "nodes" not in rule["resources"]
 
 
 def test_providers_are_discovered_from_their_folders():
