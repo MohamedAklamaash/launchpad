@@ -35,7 +35,11 @@ Environment variables (all optional unless noted):
   LAUNCHPAD_PLATFORM_USER          Launchpad platform IAM user name. Required for external_id unless
                                    LAUNCHPAD_MOCK=1. The dashboard's generated command sets this for you.
   LAUNCHPAD_EXTERNAL_ID            Per-customer ExternalId binding the trust policy (defaults to LAUNCHPAD_INFRA_ID)
-  LAUNCHPAD_REGION                 AWS region for deployment (default: us-east-1)
+  LAUNCHPAD_REGION                 The infrastructure's deployment region. The read-only account preflight
+                                   checks it (SCP/region access, quotas, leftovers) before any change;
+                                   unset skips the preflight. The dashboard's generated command sets it.
+  LAUNCHPAD_SKIP_PREFLIGHT         Set to "1" to skip the account preflight.
+  LAUNCHPAD_PREFLIGHT_ONLY         Set to "1" to run only the preflight and stop before any change.
   LAUNCHPAD_COMPUTE_TYPE           Infra compute target: "ecs_fargate" (default), "eks" or "ec2".
   LAUNCHPAD_INFRA_ID               Infra UUID; required for either callback
   LAUNCHPAD_CALLBACK_URL           Launchpad callback URL; required for either callback
@@ -115,6 +119,277 @@ _on_exit() {
   if [ "$rc" -ne 0 ]; then
     echo "" >&2
     echo "Launchpad setup did not finish. See the message above for what to do next." >&2
+  fi
+}
+
+########################################
+# ACCOUNT PREFLIGHT (read-only)
+########################################
+# Checks the deployment region and account before anything is created, so problems
+# that would otherwise fail provisioning 10 minutes later (an SCP denying the region,
+# a quota at zero, leftovers from an earlier run) show up here with a fix. Every call
+# is a read. Only a FAIL stops the script, before any change; WARN and SKIP never do.
+# LAUNCHPAD_SKIP_PREFLIGHT=1 skips it, LAUNCHPAD_PREFLIGHT_ONLY=1 runs it and stops.
+# Bump PREFLIGHT_VERSION when the set of checks changes.
+PREFLIGHT_VERSION=1
+PF_FAILS=0
+PF_WARNS=0
+PF_ERR=""
+
+_pf() {
+  local level="$1"
+  shift
+  # A refresh run on a working infrastructure only reports: its own VPC, IPs and load
+  # balancer already count against the quotas, and a FAIL must not block the refresh.
+  [ "$level" = FAIL ] && [ "$PF_STRICT" != 1 ] && level=WARN
+  case "$level" in
+    FAIL) PF_FAILS=$((PF_FAILS + 1)) ;;
+    WARN) PF_WARNS=$((PF_WARNS + 1)) ;;
+  esac
+  printf '  [%s] %s\n' "$level" "$1"
+  shift
+  while [ $# -gt 0 ]; do
+    printf '         %s\n' "$1"
+    shift
+  done
+}
+
+# scp | optin | denied | other, from the stderr of the last failed probe.
+_pf_kind() {
+  case "$1" in
+    *"service control policy"*) echo scp ;;
+    *OptInRequired*|*"not enabled"*|*"not subscribed"*|*UnrecognizedClient*|*"security token included in the request is invalid"*) echo optin ;;
+    *AccessDenied*|*UnauthorizedOperation*|*"not authorized"*|*"explicit deny"*) echo denied ;;
+    *) echo other ;;
+  esac
+}
+
+# Runs an AWS CLI read; the output lands in PF_OUT, stderr in PF_ERR.
+_pf_aws() {
+  PF_ERR=""
+  if PF_OUT=$(aws "$@" 2>"$WORK_DIR/pf.err"); then
+    return 0
+  fi
+  PF_ERR=$(head -c 400 "$WORK_DIR/pf.err")
+  return 1
+}
+
+_pf_region_reachable() {
+  aws ec2 describe-availability-zones --region "$1" --query 'length(AvailabilityZones)' \
+    --output text >/dev/null 2>&1
+}
+
+# Every opted-in region this identity may use, for the "pick another region" fix.
+_pf_allowed_regions() {
+  local listed="" r allowed=""
+  for r in us-east-1 us-west-2 eu-west-1 ap-south-1 eu-central-1; do
+    if listed=$(aws ec2 describe-regions --region "$r" --query 'Regions[].RegionName' --output text 2>/dev/null); then
+      break
+    fi
+  done
+  [ -n "$listed" ] || listed="us-east-1 us-east-2 us-west-1 us-west-2 eu-west-1 eu-west-2 eu-central-1 ap-south-1 ap-southeast-1 ap-southeast-2 ap-northeast-1 ca-central-1 sa-east-1"
+  for r in $listed; do
+    if _pf_region_reachable "$r"; then allowed="${allowed} ${r}"; fi
+  done
+  echo "${allowed# }"
+}
+
+# One service in the deployment region. An SCP denial is a FAIL when Launchpad needs the
+# service ($1 = need) and a WARN when only an optional feature does ($1 = optional).
+_pf_service() {
+  local need="$1" label="$2"
+  shift 2
+  if _pf_aws "$@"; then
+    _pf PASS "$label"
+    return
+  fi
+  case "$(_pf_kind "$PF_ERR")" in
+    scp)
+      if [ "$need" = need ]; then
+        _pf FAIL "$label: denied by an organization SCP" \
+          "Launchpad needs this service. Ask your AWS organization admin to allow it in ${PF_REGION}."
+      else
+        _pf WARN "$label: denied by an organization SCP" "$PF_OPTIONAL_NOTE"
+      fi ;;
+    denied) _pf SKIP "$label: your identity may not read it (Launchpad's role gets its own permissions)" ;;
+    *) _pf WARN "$label: could not check ($(printf '%s' "$PF_ERR" | tr '\n' ' ' | cut -c1-160))" ;;
+  esac
+}
+
+# Applied quota value, falling back to the AWS default when no applied value exists.
+_pf_quota() {
+  local service="$1" code="$2" value
+  value=$(aws service-quotas get-service-quota --region "$PF_REGION" --service-code "$service" --quota-code "$code" \
+    --query 'Quota.Value' --output text 2>/dev/null) ||
+  value=$(aws service-quotas get-aws-default-service-quota --region "$PF_REGION" --service-code "$service" --quota-code "$code" \
+    --query 'Quota.Value' --output text 2>/dev/null) || value=""
+  case "$value" in ""|None) echo "" ;; *) echo "${value%%.*}" ;; esac
+}
+
+# quota check: label, service, code, in-use count ("" = unknown), how many Launchpad adds.
+_pf_quota_check() {
+  local label="$1" service="$2" code="$3" used="$4" adds="$5" limit
+  limit=$(_pf_quota "$service" "$code")
+  if [ -z "$limit" ]; then
+    _pf SKIP "$label quota: not readable (Service Quotas); check it in the console if provisioning fails"
+    return
+  fi
+  if [ -n "$used" ] && [ $((used + adds)) -gt "$limit" ]; then
+    _pf FAIL "$label: ${used} of ${limit} in use, Launchpad needs ${adds} more" \
+      "Delete unused ones in ${PF_REGION}, or request an increase: Service Quotas > ${service} > ${code}."
+  elif [ -z "$used" ] && [ "$limit" -lt "$adds" ]; then
+    _pf FAIL "$label: quota is ${limit}, Launchpad needs at least ${adds}" \
+      "Request an increase: Service Quotas > ${service} > ${code} in ${PF_REGION}."
+  else
+    _pf PASS "$label: ${used:-?} of ${limit} in use"
+  fi
+}
+
+_pf_count() {
+  if _pf_aws "$@"; then
+    case "$PF_OUT" in ''|None) echo 0 ;; *) echo "$PF_OUT" ;; esac
+  else
+    echo ""
+  fi
+}
+
+_preflight_aws() {
+  PF_REGION="$LAUNCHPAD_REGION"
+  # First onboarding (or a manual run): everything is checked and a FAIL stops the script.
+  PF_STRICT=0
+  { [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ] || [ "$CALLBACK_CONFIGURED" != 1 ]; } && PF_STRICT=1
+  PF_OPTIONAL_NOTE="Only an optional feature needs it; provisioning still works."
+  echo ""
+  echo "Account preflight v${PREFLIGHT_VERSION}, region ${PF_REGION} (read-only; a read your identity may not make is skipped)"
+
+  # 1. The region itself. An SCP that denies the region denies everything Launchpad does
+  #    there, for this identity and for LaunchpadDeploymentRole alike.
+  if _pf_aws ec2 describe-availability-zones --region "$PF_REGION" \
+      --query "length(AvailabilityZones[?State=='available'])" --output text; then
+    if [ "${PF_OUT:-0}" -lt 2 ]; then
+      _pf FAIL "Region ${PF_REGION}: ${PF_OUT} availability zone(s) available; Launchpad's network needs 2"
+    else
+      _pf PASS "Region ${PF_REGION} is usable (${PF_OUT} availability zones)"
+    fi
+  else
+    case "$(_pf_kind "$PF_ERR")" in
+      scp|optin)
+        local why allowed
+        if [ "$(_pf_kind "$PF_ERR")" = scp ]; then
+          why="denied by a service control policy (SCP) from your AWS organization"
+        else
+          why="not enabled for this account"
+        fi
+        echo "         checking which regions you can use..."
+        allowed=$(_pf_allowed_regions)
+        if [ -n "$allowed" ]; then
+          _pf FAIL "Region ${PF_REGION} is ${why}." \
+            "Regions that work for this account: ${allowed}" \
+            "Fix: in the Launchpad dashboard, create a new infrastructure in one of those regions" \
+            "(the region cannot be changed later), then run the command it gives you." \
+            "Or ask your AWS organization admin to allow ${PF_REGION}."
+        else
+          _pf FAIL "Region ${PF_REGION} is ${why}, and no other region answered either." \
+            "Ask your AWS organization admin which regions this account may use."
+        fi
+        PF_REGION_DEAD=1 ;;
+      denied) _pf SKIP "Region ${PF_REGION}: your identity may not call ec2:DescribeAvailabilityZones" ;;
+      *) _pf WARN "Region ${PF_REGION}: could not check ($(printf '%s' "$PF_ERR" | tr '\n' ' ' | cut -c1-160))" ;;
+    esac
+  fi
+
+  if [ "${PF_REGION_DEAD:-0}" != 1 ]; then
+    # 2. Each service Launchpad provisions, one cheap read each. SCPs are often written per
+    #    service ("deny everything except ...") rather than per region.
+    _pf_service need "VPC and networking (EC2)" ec2 describe-vpcs --region "$PF_REGION" --max-items 1
+    _pf_service need "ECS" ecs list-clusters --region "$PF_REGION" --max-items 1
+    _pf_service need "Load balancers (ELB)" elbv2 describe-load-balancers --region "$PF_REGION" --page-size 1 --max-items 1
+    _pf_service need "Container registry (ECR)" ecr describe-repositories --region "$PF_REGION" --max-items 1
+    _pf_service need "Image builds (CodeBuild)" codebuild list-projects --region "$PF_REGION"
+    _pf_service need "Logs (CloudWatch Logs)" logs describe-log-groups --region "$PF_REGION" --limit 1
+    _pf_service need "Encryption keys (KMS)" kms list-keys --region "$PF_REGION" --limit 1
+    _pf_service need "Secrets Manager" secretsmanager list-secrets --region "$PF_REGION" --max-results 1
+    _pf_service need "Terraform lock table (DynamoDB)" dynamodb list-tables --region "$PF_REGION" --max-items 1
+    _pf_service need "Audit trail (CloudTrail)" cloudtrail describe-trails --region "$PF_REGION"
+    [ "$COMPUTE_TYPE" = "eks" ] && _pf_service need "EKS" eks list-clusters --region "$PF_REGION" --max-items 1
+    # CloudFront's API and the certificates it serves live in us-east-1, whatever the
+    # deployment region: a region-deny SCP that exempts global services can still deny these.
+    _pf_service need "App URL (CloudFront)" cloudfront list-distributions --max-items 1
+    PF_OPTIONAL_NOTE="Only custom domains need ACM in us-east-1; the default CloudFront URL still works."
+    _pf_service optional "Custom-domain certificates (ACM in us-east-1)" acm list-certificates --region us-east-1 --max-items 1
+
+    if [ "$PF_STRICT" = 1 ]; then
+    # 3. Quotas Launchpad's network, cluster and builds consume. Only a sure shortfall
+    #    fails; an unreadable quota is skipped.
+    local vpcs eips igws albs dists builds
+    vpcs=$(_pf_count ec2 describe-vpcs --region "$PF_REGION" --query 'length(Vpcs)' --output text)
+    eips=$(_pf_count ec2 describe-addresses --region "$PF_REGION" --query 'length(Addresses)' --output text)
+    igws=$(_pf_count ec2 describe-internet-gateways --region "$PF_REGION" --query 'length(InternetGateways)' --output text)
+    albs=$(_pf_count elbv2 describe-load-balancers --region "$PF_REGION" --query 'length(LoadBalancers)' --output text)
+    dists=$(_pf_count cloudfront list-distributions --query 'DistributionList.Quantity' --output text)
+    _pf_quota_check "VPCs" vpc L-F678F1CE "$vpcs" 1
+    _pf_quota_check "Internet gateways" vpc L-A4707A72 "$igws" 1
+    _pf_quota_check "Elastic IPs (one for the NAT gateway)" ec2 L-0263D0A3 "$eips" 1
+    _pf_quota_check "NAT gateways per availability zone" vpc L-FE5A380F "" 1
+    _pf_quota_check "Application Load Balancers" elasticloadbalancing L-53DA6B97 "$albs" 1
+    _pf_quota_check "Fargate On-Demand vCPUs" fargate L-3032A538 "" 1
+    _pf_quota_check "CloudFront distributions" cloudfront L-24B04930 "$dists" 1
+    # The build project uses BUILD_GENERAL1_MEDIUM (infra/aws/modules/build). Documented
+    # default 1, but AWS sets it per account and new accounts can start at 0.
+    builds=$(_pf_quota codebuild L-2DC20C30)
+    if [ -z "$builds" ]; then
+      _pf SKIP "CodeBuild concurrent-build quota: not readable. New accounts can start at 0;" \
+        "if the first build fails with a quota message, request an increase in Service Quotas."
+    elif [ "$builds" -lt 1 ]; then
+      _pf FAIL "CodeBuild concurrent builds (Linux/Medium): quota is ${builds}; new accounts can start at 0" \
+        "Request an increase: Service Quotas > AWS CodeBuild > \"Concurrently running builds for Linux/Medium environment\"" \
+        "(L-2DC20C30), or open an AWS support case. Builds fail until it is at least 1."
+    else
+      _pf PASS "CodeBuild concurrent builds (Linux/Medium): ${builds}"
+    fi
+
+    # 4. Leftovers from an earlier infrastructure in this region: they still cost money.
+    if _pf_aws resourcegroupstaggingapi get-resources --region "$PF_REGION" --tag-filters Key=launchpad:infra \
+        --query 'ResourceTagMappingList[].Tags[?Key==`launchpad:infra`].Value[]' --output text; then
+      local others="" id
+      for id in $(printf '%s' "$PF_OUT" | tr '\t' '\n' | sort -u); do
+        [ "$id" = "None" ] || [ "$id" = "${LAUNCHPAD_INFRA_ID:-}" ] && continue
+        others="${others} ${id}"
+      done
+      if [ -n "$others" ]; then
+        _pf WARN "Resources from other Launchpad infrastructure(s) are still in ${PF_REGION}:${others}" \
+          "If those were test runs, Nuke them from the dashboard; 'bash verify_cleanup.sh' lists what is left."
+      else
+        _pf PASS "No leftovers from earlier Launchpad infrastructures in ${PF_REGION}"
+      fi
+    else
+      _pf SKIP "Leftover check: tagging API not readable"
+    fi
+    fi
+
+    # 5. The default VPC is not used (Launchpad builds its own 10.0.0.0/16 VPC); report an
+    #    overlap only so a later VPC peering plan is not surprised.
+    if _pf_aws ec2 describe-vpcs --region "$PF_REGION" --filters Name=cidr,Values=10.0.0.0/16 \
+        --query 'Vpcs[].VpcId' --output text && [ -n "$PF_OUT" ] && [ "$PF_OUT" != None ]; then
+      _pf INFO "VPC(s) already using 10.0.0.0/16: ${PF_OUT}. No conflict; only matters if you peer them later."
+    fi
+  fi
+
+  # 6. What this costs while it runs (static, us-east-1 AWS Price List of 2026-12-16; see docs/REAL_RUN.md).
+  case "$COMPUTE_TYPE" in
+    eks) PF_COST="about \$6/day or more (~\$180/month): EKS control plane (\$2.40/day), nodes, NAT gateway, load balancer" ;;
+    *) PF_COST="about \$2.60/day (~\$80/month) for one 0.25 vCPU app and no database: NAT gateway \$1.08, load balancer ~\$0.60, public IPs \$0.36, Fargate \$0.30, Container Insights, KMS, logs" ;;
+  esac
+  _pf INFO "Estimated cost while running: ${PF_COST}." \
+    "Prices vary by region and traffic. It starts when provisioning finishes; Nuke stops it."
+
+  echo "Preflight v${PREFLIGHT_VERSION}: ${PF_FAILS} failed, ${PF_WARNS} warning(s)."
+  if [ "$PF_FAILS" -gt 0 ]; then
+    echo "" >&2
+    echo "ERROR: preflight found ${PF_FAILS} problem(s) that would make provisioning fail (see FAIL above)." >&2
+    echo "       Nothing was changed in your account. Fix them and re-run the same command." >&2
+    echo "       To continue anyway: export LAUNCHPAD_SKIP_PREFLIGHT=1 and re-run." >&2
+    exit 1
   fi
 }
 
@@ -257,7 +532,14 @@ if [ "$CALLBACK_CONFIGURED" = "1" ] && ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
-# IAM is global; this only gives the AWS CLI a region so it does not prompt for one.
+# The infrastructure's deployment region, which the dashboard's command sets. IAM itself
+# is global; the preflight checks this region, and the AWS CLI gets it so it never prompts.
+REGION_GIVEN="${LAUNCHPAD_REGION:-}"
+if [ -n "$REGION_GIVEN" ] && ! printf '%s' "$REGION_GIVEN" | grep -Eq '^[a-z]{2}(-gov)?-[a-z]+-[0-9]$'; then
+  echo "ERROR: LAUNCHPAD_REGION '${REGION_GIVEN}' is not an AWS region name (like us-west-2)." >&2
+  echo "       Copy the command again from the Launchpad dashboard." >&2
+  exit 1
+fi
 LAUNCHPAD_REGION="${LAUNCHPAD_REGION:-us-east-1}"
 export AWS_REGION="$LAUNCHPAD_REGION"
 
@@ -294,7 +576,11 @@ else
   echo "Platform account: ${TRUSTED_ACCOUNT_ID}"
   echo "Platform user:    ${PLATFORM_USER}"
 fi
-echo "Region:           none (IAM is global)"
+if [ -n "$REGION_GIVEN" ]; then
+  echo "Deploy region:    ${REGION_GIVEN} (the role itself is global)"
+else
+  echo "Region:           none (IAM is global)"
+fi
 [ "$MOCK_MODE" = "1" ] && echo "Mode:             MOCK (no AWS calls)"
 [ "$COMPUTE_TYPE" = "eks" ] && echo "Compute type:     EKS"
 echo "=========================================="
@@ -311,6 +597,22 @@ if [ "$MOCK_MODE" = "1" ]; then
   echo "Mock mode: skipping AWS CLI; using account ${ACCOUNT_ID}."
 else
   _print_required_permissions
+fi
+
+if [ "$MOCK_MODE" = "1" ]; then
+  :
+elif [ "${LAUNCHPAD_SKIP_PREFLIGHT:-}" = "1" ]; then
+  echo "Account preflight skipped (LAUNCHPAD_SKIP_PREFLIGHT=1)."
+elif [ -z "$REGION_GIVEN" ]; then
+  echo "Account preflight skipped: LAUNCHPAD_REGION is not set, so the deployment region is unknown."
+  echo "  (Commands copied from the Launchpad dashboard set it.)"
+else
+  _preflight_aws
+fi
+if [ "${LAUNCHPAD_PREFLIGHT_ONLY:-}" = "1" ]; then
+  echo ""
+  echo "LAUNCHPAD_PREFLIGHT_ONLY=1: stopping before any change. Nothing was changed in your account."
+  exit 0
 fi
 
 POLICY_ARN="arn:aws:iam::${ACCOUNT_ID}:policy/${POLICY_NAME}"

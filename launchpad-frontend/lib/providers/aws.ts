@@ -1,5 +1,13 @@
 import type { ProviderAdapter, ScriptEnvSource } from './types';
 
+// The script's read-only account preflight checks this region (SCP access, quotas, leftovers)
+// before it changes anything; without it the preflight is skipped. Only a well-formed region
+// name is ever pasted into the shell command.
+function regionEnv(infra: ScriptEnvSource): string[] {
+  const region = infra.region ?? '';
+  return /^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(region) ? [`export LAUNCHPAD_REGION=${region}`] : [];
+}
+
 function trustEnv(infra: ScriptEnvSource): string[] {
   const trust = infra.provider_trust;
   if (trust?.default_mode === 'web_identity') {
@@ -91,6 +99,7 @@ export const aws: ProviderAdapter = {
         ...(infra.provider_trust?.default_mode === 'web_identity' ? [] : [`export LAUNCHPAD_EXTERNAL_ID=${infra.id}`]),
         `export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`,
         `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
+        ...regionEnv(infra),
         ...trustEnv(infra),
       ];
       if (infra.is_mock) {
@@ -104,6 +113,7 @@ export const aws: ProviderAdapter = {
       `export LAUNCHPAD_API_KEY=${apiKey}`,
       `export LAUNCHPAD_EXPECTED_ACCOUNT_ID=${infra.code}`,
       `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
+      ...regionEnv(infra),
       ...trustEnv(infra),
     ],
   },

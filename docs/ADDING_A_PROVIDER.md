@@ -157,6 +157,23 @@ dashboard's `LAUNCHPAD_*` exports, creates the scoped identity, and posts
   such runs;
 - no secrets on argv.
 
+**Account preflight.** Before it changes anything, the script should check, read-only, the
+things that would otherwise fail provisioning minutes later. `create_aws_role.sh`
+(`_preflight_aws`, `PREFLIGHT_VERSION`) is the reference:
+
+- the deployment region (`LAUNCHPAD_REGION`, which the dashboard exports) and the services the
+  provider's Terraform uses are reachable, so an organization policy denial (an AWS SCP) fails
+  with the regions that do work;
+- the quotas the first provisioning consumes;
+- leftovers from earlier infrastructures;
+- a cost-while-running line.
+
+Print `[PASS]`/`[WARN]`/`[FAIL]`/`[SKIP]`/`[INFO]` lines. Only `FAIL` stops the script, and only on
+a first onboarding, before any change; refresh runs only warn. A read the customer's identity may
+not make is a `SKIP`. Honour `LAUNCHPAD_SKIP_PREFLIGHT=1` and `LAUNCHPAD_PREFLIGHT_ONLY=1`, skip
+under `LAUNCHPAD_MOCK=1`, and bump the version when the checks change. The GCP, Azure and BYO
+scripts have no preflight yet.
+
 Test it against a stubbed CLI, like `app_scripts/tests/test_k8s_service_account_script.sh` with
 `fake_kubectl.sh`, and add the test to the `test-onboarding-script` job.
 
