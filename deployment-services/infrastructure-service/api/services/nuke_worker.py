@@ -1,5 +1,5 @@
 import logging
-import time  # noqa: F401
+import time
 from typing import ClassVar
 
 import boto3
@@ -228,10 +228,10 @@ class _NukeContext:
             self.infra.refresh_from_db()
         return self._credentials
 
-    def boto_client(self, service: str):
+    def boto_client(self, service: str, region: str | None = None):
         creds = self.credentials()
         return boto3.client(
-            service, region_name=self.region,
+            service, region_name=region or self.region,
             aws_access_key_id=creds.get("aws_access_key_id"),
             aws_secret_access_key=creds.get("aws_secret_access_key"),
             aws_session_token=creds.get("aws_session_token"),
@@ -248,6 +248,9 @@ class _NukeContext:
 
     def step_apps(self) -> dict:
         return _nuke_applications(str(self.infra.id))
+
+    def step_custom_domains(self) -> dict:
+        return _teardown_custom_domains(self)
 
     def step_databases(self) -> dict:
         return _cleanup_database_snapshots(self)
@@ -269,6 +272,7 @@ class _NukeContext:
 
     STEPS: ClassVar = [
         ("apps", lambda ctx: ctx.step_apps(), True),
+        ("custom_domains", lambda ctx: ctx.step_custom_domains(), True),
         ("databases", lambda ctx: ctx.step_databases(), True),
         ("terraform_teardown", lambda ctx: ctx.step_terraform_teardown(), True),
         ("leftovers", lambda ctx: ctx.step_leftovers(), False),
@@ -276,6 +280,35 @@ class _NukeContext:
         ("verify", lambda ctx: ctx.step_verify(), False),
         ("deployment_role", lambda ctx: ctx.step_deployment_role(), False),
     ]
+
+
+CUSTOM_DOMAIN_TEARDOWN_TIMEOUT_SECONDS = 25 * 60
+CUSTOM_DOMAIN_TEARDOWN_POLL_SECONDS = 30
+
+
+def _teardown_custom_domains(ctx: "_NukeContext") -> dict:
+    """Custom domains own resources Terraform does not: a CloudFront distribution, a us-east-1
+    certificate and records in the customer's zone. Their teardown is asynchronous (a distribution
+    must be disabled and deployed before it can be deleted), so this step repeats it until every
+    domain is DISABLED, and fails, before the deployment role is touched, if they are not."""
+    from api.models.custom_domain import CustomDomain
+    from api.services.custom_domain_service import CustomDomainService
+
+    service = CustomDomainService()
+    pending = CustomDomain.objects.filter(infrastructure=ctx.infra).exclude(status='DISABLED')
+    total = pending.count()
+    deadline = time.monotonic() + (0 if ctx.mock else CUSTOM_DOMAIN_TEARDOWN_TIMEOUT_SECONDS)
+    while True:
+        service.teardown_for_infrastructure(ctx.infra)
+        left = sorted(pending.values_list("hostname", flat=True))
+        if not left:
+            return {"removed": total}
+        if time.monotonic() >= deadline:
+            raise RuntimeError(
+                f"custom domain(s) still being removed: {', '.join(left)}. Their CloudFront distributions "
+                "take several minutes to disable; run the nuke again shortly"
+            )
+        time.sleep(CUSTOM_DOMAIN_TEARDOWN_POLL_SECONDS)
 
 
 def _nuke_applications(infra_id: str) -> dict:
@@ -391,14 +424,31 @@ def _verify_nothing_left(ctx: _NukeContext) -> dict:
     infra_id = str(ctx.infra.id)
     leftovers = []
     leftovers.extend(_tagged_leftovers(ctx, infra_id))
+    if ctx.region != GLOBAL_EDGE_REGION:
+        leftovers.extend(_tagged_leftovers(ctx, infra_id, region=GLOBAL_EDGE_REGION))
+    leftovers.extend(_custom_domain_leftovers(ctx))
     leftovers.extend(_untagged_leftovers(ctx, infra_id))
 
     ctx.run.leftovers = leftovers
     return {"leftovers_found": len(leftovers)}
 
 
-def _tagged_leftovers(ctx: _NukeContext, infra_id: str) -> list:
-    tagging = ctx.boto_client("resourcegroupstaggingapi")
+# CloudFront distributions (global) and the certificates they use are listed in us-east-1.
+GLOBAL_EDGE_REGION = "us-east-1"
+
+
+def _custom_domain_leftovers(ctx: _NukeContext) -> list:
+    from api.models.custom_domain import CustomDomain
+
+    return [
+        {"type": "custom_domain", "id": d.hostname,
+         "reason": f"custom domain still {d.status.lower()} (distribution, certificate or zone records may remain)"}
+        for d in CustomDomain.objects.filter(infrastructure=ctx.infra).exclude(status='DISABLED')
+    ]
+
+
+def _tagged_leftovers(ctx: _NukeContext, infra_id: str, region: str | None = None) -> list:
+    tagging = ctx.boto_client("resourcegroupstaggingapi", region=region)
     leftovers = []
     try:
         paginator = tagging.get_paginator("get_resources")

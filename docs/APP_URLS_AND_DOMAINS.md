@@ -66,6 +66,13 @@ The dashboard's *Custom domains* panel on an app, or
    - Launchpad then deletes the records it wrote (`CustomDomain.dns_records` lists exactly
      those), then the certificate.
 
+**Nuke.** Custom domains are torn down in their own step, right after the apps and before
+Terraform or the deployment role. The step repeats the teardown above until every domain is
+DISABLED (up to 25 minutes, the distribution disable being the slow part). If any domain remains,
+the nuke stops there with access intact, so running it again finishes the job. The final check
+also scans us-east-1, where CloudFront distributions and their certificates are listed, and lists
+any custom domain not yet DISABLED.
+
 **What Launchpad can write.** The policy limits record changes to `CNAME`/`TXT`/`A`/`AAAA`. The
 code refuses any name that is not the claimed hostname, its `_launchpad-challenge.` label, or
 its ACM validation name. The cross-account rule that one hostname can be VALIDATED only once is

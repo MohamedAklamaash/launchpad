@@ -1,5 +1,9 @@
 # Platform builder — Kaniko on Fargate
 
+> **Legacy, not used by default.** Images build in each customer's own account (a CodeBuild
+> project per infrastructure, `api/builds/` in application-service). This stack runs only with
+> `LEGACY_PLATFORM_BUILDER_ENABLED=true` (`deploy/ec2/aws/PLATFORM-AWS-CHECKLIST.md`).
+
 **Platform-owned, like `infra/platform-dns/`.** Everything under
 `deployment-services/infrastructure-service/infra/aws/` provisions the *customer's*
 account; this provisions Launchpad's own, to build customer images instead of asking the
