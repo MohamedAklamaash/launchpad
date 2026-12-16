@@ -24,7 +24,7 @@ LAYOUT = TerraformLayout(
         "resource_provider_registrations": "none",
         "features": Block(),
     },
-    roles={"network": "vnet", "identity": "identity", "secrets": "keyvault", "registry": "acr"},
+    roles={"network": "vnet", "identity": "identity", "secrets": "keyvault", "registry": "acr", "build": "acr_tasks"},
     compute={"aks": "aks", "container_apps": "container_apps", "azure_vm": "vm_docker"},
     databases={"postgres": "postgres_flexible", "mysql": "mysql_flexible", "redis": "redis_cache"},
     inputs={
@@ -39,5 +39,6 @@ LAYOUT = TerraformLayout(
             "storage_gb": Expr("{allocated_storage}"),
         },
         "redis": {"subnet_id": Expr('module.network.database_subnet_ids["redis"]')},
+        "build": {"registry_id": Expr("module.registry.registry_id"), "registry_url": Expr("module.registry.registry_url")},
     },
 )

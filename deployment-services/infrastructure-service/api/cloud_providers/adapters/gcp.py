@@ -3,6 +3,7 @@ import os
 import re
 import tempfile
 from contextlib import contextmanager
+from typing import ClassVar
 
 from api.cloud_providers.adapters.base import (
     BindingMismatch,
@@ -39,6 +40,8 @@ class GcpAdapter(IdentityCallbackAdapter):
     provider_id = "gcp"
     policy_module_path = "api.cloud_providers.gcp.policy_data"
     terraform_layout = LAYOUT
+    # v5 adds launchpad-builder, the build source bucket and roles/cloudbuild.builds.editor.
+    in_account_build_min_policy_version = 5
 
     def normalize_code(self, raw) -> str:
         if not isinstance(raw, str) or not raw.strip():
@@ -292,8 +295,53 @@ class GcpAdapter(IdentityCallbackAdapter):
             "apis": listed(policy.apis()),
         }
 
+    _verified_buckets: ClassVar[dict] = {}
+    BUCKET_RECHECK_SECONDS = 600
+
+    def _verify_build_bucket(self, infra, bucket) -> None:
+        """A look-alike source bucket in another project would receive the customer's source, and the
+        builder would build whatever it holds: check the owner, at most every BUCKET_RECHECK_SECONDS."""
+        import time
+
+        from api.cloud_providers.gcp import federation
+
+        key, now = (str(infra.id), bucket), time.monotonic()
+        if now - self._verified_buckets.get(key, float("-inf")) < self.BUCKET_RECHECK_SECONDS:
+            return
+        try:
+            federation.verify_bucket_owner(bucket, infra.provider_identity["project_number"],
+                                           self._deployer_token(infra).token)
+        except federation.FederationError:
+            from api.services.provisioning_messages import GCP_NO_BUILD_BUCKET
+
+            raise ProvisioningUnavailable(GCP_NO_BUILD_BUCKET) from None
+        self._verified_buckets[key] = now
+
     def terraform_identity(self, infra) -> dict:
-        return {"state_bucket": self.policy_module().state_bucket(self.terraform_scope(infra))}
+        policy, project = self.policy_module(), self.terraform_scope(infra)
+        return {
+            "state_bucket": policy.state_bucket(project),
+            "build_bucket": policy.build_bucket(project),
+            "builder_email": f"{policy.service_account_ids()['builder']}@{project}.iam.gserviceaccount.com",
+        }
+
+    def build_context(self, infra, environment) -> dict:
+        """Cloud Build in the customer's project, running as launchpad-builder (policy v5)."""
+        from api.services import provisioning_messages as msg
+
+        if not self.builds_in_account(infra) or not getattr(environment, "build_project", None):
+            raise ProvisioningUnavailable(msg.no_builder(self.label))
+        identity = self.terraform_identity(infra)
+        self._verify_build_bucket(infra, identity["build_bucket"])
+        return {
+            "project": self.terraform_scope(infra),
+            "region": infra.region,
+            "bucket": identity["build_bucket"],
+            "builder_sa": identity["builder_email"],
+            "cloudbuild_base": "https://cloudbuild.googleapis.com",
+            "logging_base": "https://logging.googleapis.com",
+            "storage_upload_base": "https://storage.googleapis.com/upload/storage/v1",
+        }
 
     def demo_names(self, infra, region, compute_type):
         project = infra.code

@@ -115,6 +115,7 @@ def document(compute_type: str) -> dict:
         "deployer_roles_on_runtime_sa": deployer_roles_on_runtime_sa(),
         "runtime_project_roles": runtime_project_roles(compute_type),
         **({"web_identity_trust": load()["web_identity_trust"]} if "web_identity_trust" in load() else {}),
+        **({"build": load()["build"]} if "build" in load() else {}),
     }
 
 
@@ -169,3 +170,17 @@ def state_bucket(project_id: str) -> str:
 
 def state_bucket_roles() -> list[str]:
     return _roles(load()["web_identity_trust"]["state_bucket_roles"])
+
+
+def build() -> dict:
+    """In-account image builds: launchpad-builder's grants and the source bucket the script creates."""
+    return json.loads(json.dumps(load()["build"]))
+
+
+def build_bucket(project_id: str) -> str:
+    spec = load()["build"]
+    return f"{spec['source_bucket_prefix']}{_digest(project_id, spec['source_bucket_hash_length'])}"
+
+
+def build_roles(key: str) -> list[str]:
+    return _roles(load()["build"][key])

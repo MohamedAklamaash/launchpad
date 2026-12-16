@@ -211,7 +211,8 @@ class CloudProviderAdapter:
 
     def builds_in_account(self, infra) -> bool:
         floor = self.in_account_build_min_policy_version
-        if floor is None or self.layout_for(infra.compute_type) is not None:
+        layout = self.layout_for(infra.compute_type)
+        if floor is None or (layout is not None and "build" not in layout.roles):
             return False
         return infra.policy_version is not None and infra.policy_version >= floor
 
@@ -289,6 +290,13 @@ class CloudProviderAdapter:
 
         raise ProvisioningUnavailable(msg.no_runtime(self.label))
 
+    def build_context(self, infra, environment) -> dict:
+        """Values the provider's in-account build operations render from (runtime_operations.json
+        operations with "context": "build"): where builds run, the source store, the builder identity."""
+        from api.services import provisioning_messages as msg
+
+        raise ProvisioningUnavailable(msg.no_builder(self.label))
+
     def terraform_scope(self, infra) -> str:
         raise NotImplementedError
 
@@ -329,6 +337,7 @@ class CloudProviderAdapter:
             "cidr": metadata.get("vpc_cidr", "10.0.0.0/16"),
             "compute_type": infra.compute_type,
             "labels": {"managed-by": "launchpad", "launchpad-infra": str(infra.id)},
+            "in_account_build": self.builds_in_account(infra),
             **self.terraform_identity(infra),
         }
 

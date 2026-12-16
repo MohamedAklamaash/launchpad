@@ -1,0 +1,27 @@
+{
+  "requests": [
+    {
+      "authorization": null,
+      "body": null,
+      "form": {
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "options": "{\"accessBoundary\":{\"accessBoundaryRules\":[{\"availablePermissions\":[\"inRole:roles/storage.objectCreator\"],\"availableResource\":\"//storage.googleapis.com/projects/_/buckets/lp-build-126883033841fe483cce\",\"availabilityCondition\":{\"expression\":\"resource.name == 'projects/_/buckets/lp-build-126883033841fe483cce/objects/build-src/0193a6f2-build-7d11.tar.gz'\"}}]}}",
+        "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "subject_token": "token:deployer",
+        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+      },
+      "method": "POST",
+      "query": null,
+      "url": "https://sts.googleapis.com/v1/token"
+    }
+  ],
+  "result": {
+    "source": "build-src/0193a6f2-build-7d11.tar.gz",
+    "upload_bearer": "downscoped-token",
+    "upload_headers": {
+      "Content-Type": "application/gzip"
+    },
+    "upload_method": "POST",
+    "upload_url": "https://storage.googleapis.com/upload/storage/v1/b/lp-build-126883033841fe483cce/o?uploadType=media&name=build-src%2F0193a6f2-build-7d11.tar.gz"
+  }
+}

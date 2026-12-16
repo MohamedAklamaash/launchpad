@@ -84,7 +84,7 @@ def test_root_emits_the_environment_outputs(adapter, with_databases):
     databases = example_databases(adapter.provider_id) if with_databases else []
     hcl = adapter.render_terraform(example_infra(adapter.provider_id, compute_type), databases)
     outputs = set(re.findall(r'^output "([^"]+)"', hcl, flags=re.MULTILINE))
-    expected = set(ENVIRONMENT_OUTPUTS)
+    expected = set(ENVIRONMENT_OUTPUTS) | (set(BUILD_OUTPUT_KEYS) if "build" in adapter.terraform_layout.roles else set())
     for db in databases:
         expected |= {f"{db.module_name()}_{key}" for key in ("endpoint", "port", "secret_arn")}
     assert outputs == expected

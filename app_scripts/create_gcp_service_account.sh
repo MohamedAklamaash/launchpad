@@ -16,9 +16,11 @@ infrastructure).
 
 Safe to run repeatedly. Every run converges the project to the current Launchpad policy:
   - enables the Google APIs Launchpad needs
-  - creates two service accounts if missing:
+  - creates three service accounts if missing:
       launchpad-deployer  the identity Launchpad uses
       launchpad-runtime   the identity your apps run as
+      launchpad-builder   the identity Cloud Build runs your image builds as (logs, read the
+                          build source bucket, push to the infrastructure's repository only)
   - grants the policy's roles (project scope) for this compute type and for every other
     compute type the project already serves (recorded on launchpad-deployer's description),
     and removes any other role from those two accounts
@@ -32,6 +34,8 @@ Safe to run repeatedly. Every run converges the project to the current Launchpad
     subject impersonate launchpad-deployer
   - creates the Terraform state bucket lp-tfstate-<hash of the project id> (uniform access,
     public access prevented, versioned) and lets launchpad-deployer use only that bucket
+  - creates the build source bucket lp-build-<hash of the project id> (objects deleted after
+    a day); launchpad-deployer may upload to it and launchpad-builder may read it
   - reports the project to Launchpad (onboarding token, or a script API key for a refresh)
 
 No service account key is created. Nothing is deleted except stale roles on the two
@@ -121,12 +125,21 @@ fi
 PREFLIGHT_VERSION=1
 
 # BEGIN GENERATED: gcp-policy — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json
-POLICY_VERSION=4
+POLICY_VERSION=5
 DEPLOYER_SA_ID="launchpad-deployer"
 DEPLOYER_SA_NAME="Launchpad deployer"
 RUNTIME_SA_ID="launchpad-runtime"
 RUNTIME_SA_NAME="Launchpad workloads"
-REQUIRED_APIS="artifactregistry.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com iam.googleapis.com iamcredentials.googleapis.com logging.googleapis.com monitoring.googleapis.com redis.googleapis.com servicenetworking.googleapis.com sqladmin.googleapis.com storage.googleapis.com sts.googleapis.com"
+BUILDER_SA_ID="launchpad-builder"
+BUILDER_SA_NAME="Launchpad image builder"
+BUILDER_PROJECT_ROLES="roles/logging.logWriter"
+DEPLOYER_ROLES_ON_BUILDER_SA="roles/iam.serviceAccountUser"
+BUILD_BUCKET_PREFIX="lp-build-"
+BUILD_BUCKET_HASH_LENGTH=20
+BUILD_BUCKET_LIFECYCLE_DAYS=1
+DEPLOYER_BUILD_BUCKET_ROLES="roles/storage.objectCreator"
+BUILDER_BUILD_BUCKET_ROLES="roles/storage.objectViewer"
+REQUIRED_APIS="artifactregistry.googleapis.com cloudbuild.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com iam.googleapis.com iamcredentials.googleapis.com logging.googleapis.com monitoring.googleapis.com redis.googleapis.com servicenetworking.googleapis.com sqladmin.googleapis.com storage.googleapis.com sts.googleapis.com"
 DEPLOYER_ROLES_ON_RUNTIME_SA="roles/iam.serviceAccountUser"
 COMPUTE_TYPES="gke_autopilot cloud_run gce"
 WIF_POOL_ID="launchpad"
@@ -154,13 +167,13 @@ CONDITION_LAUNCHPAD_NAMED_COMPUTE=$(cat <<'JSON'
 }
 JSON
 )
-DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GKE_AUTOPILOT="roles/container.admin"
 RUNTIME_ROLES_GKE_AUTOPILOT="roles/artifactregistry.reader roles/cloudsql.client roles/container.defaultNodeServiceAccount roles/logging.logWriter roles/monitoring.metricWriter"
-DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_CLOUD_RUN="roles/run.admin"
 RUNTIME_ROLES_CLOUD_RUN="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
-DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer"
 RUNTIME_ROLES_GCE="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
 }
@@ -218,6 +231,8 @@ fi
 
 DEPLOYER_EMAIL="${DEPLOYER_SA_ID}@${PROJECT_ID}.iam.gserviceaccount.com"
 RUNTIME_EMAIL="${RUNTIME_SA_ID}@${PROJECT_ID}.iam.gserviceaccount.com"
+BUILDER_EMAIL="${BUILDER_SA_ID}@${PROJECT_ID}.iam.gserviceaccount.com"
+BUILD_BUCKET="${BUILD_BUCKET_PREFIX}$(_sha256 "$PROJECT_ID" | cut -c1-"$BUILD_BUCKET_HASH_LENGTH")"
 STATE_BUCKET="${STATE_BUCKET_PREFIX}$(_sha256 "$PROJECT_ID" | cut -c1-"$STATE_BUCKET_HASH_LENGTH")"
 POOL_NAME="projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${WIF_POOL_ID}"
 PROVIDER_ID=""
@@ -274,6 +289,7 @@ if [ "$MOCK_MODE" != "1" ]; then
   _step "Service accounts"
   _ensure_service_account "$DEPLOYER_SA_ID" "$DEPLOYER_SA_NAME"
   _ensure_service_account "$RUNTIME_SA_ID" "$RUNTIME_SA_NAME"
+  _ensure_service_account "$BUILDER_SA_ID" "$BUILDER_SA_NAME"
 
   # Every infrastructure in this project shares launchpad-deployer, so it holds the grants of
   # every compute type the project serves. Granting only this run's type would strip the
@@ -297,12 +313,22 @@ if [ "$MOCK_MODE" != "1" ]; then
   _converge_project_roles "$DEPLOYER_EMAIL" "$DEPLOYER_ROLES"
   _step "Roles for $RUNTIME_SA_ID"
   _converge_project_roles "$RUNTIME_EMAIL" "$RUNTIME_ROLES"
+  _step "Roles for $BUILDER_SA_ID"
+  _converge_project_roles "$BUILDER_EMAIL" "$BUILDER_PROJECT_ROLES"
 
   _step "Let $DEPLOYER_SA_ID run workloads as $RUNTIME_SA_ID (and nothing else)"
   for role in $DEPLOYER_ROLES_ON_RUNTIME_SA; do
     _run gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_EMAIL" \
       --project "$PROJECT_ID" --member "serviceAccount:$DEPLOYER_EMAIL" --role "$role" --quiet
   done
+
+  _step "Let $DEPLOYER_SA_ID start builds as $BUILDER_SA_ID"
+  for role in $DEPLOYER_ROLES_ON_BUILDER_SA; do
+    _run gcloud iam service-accounts add-iam-policy-binding "$BUILDER_EMAIL" \
+      --project "$PROJECT_ID" --member "serviceAccount:$DEPLOYER_EMAIL" --role "$role" --quiet
+  done
+  _step "Build source bucket gs://$BUILD_BUCKET"
+  _ensure_build_bucket
 
   if [ "$KEYLESS" = "1" ]; then
     _step "Workload identity pool $WIF_POOL_ID"
@@ -545,26 +571,47 @@ _ensure_provider() {
 }
 
 _ensure_state_bucket() {
-  local out role owner
-  if out="$(gcloud storage buckets describe "gs://$STATE_BUCKET" --format='value(name)' 2>&1)"; then
-    # Bucket names are global and this one is derived from the project id, so anyone could create it
-    # first in their own project and receive this project's Terraform state. Use it only if it is ours.
-    owner="$(gcloud storage buckets describe "gs://$STATE_BUCKET" --raw --format='value(projectNumber)' 2>/dev/null || true)"
-    [ "$owner" = "$PROJECT_NUMBER" ] \
-      || _fail "The bucket $STATE_BUCKET exists but does not belong to project $PROJECT_ID. Launchpad will not store state in it. Tell Launchpad support."
-    echo "    exists (in this project)"
-  else
-    case "$out" in
-      *403*|*"does not have"*|*AccessDenied*)
-        _fail "The bucket name $STATE_BUCKET is taken by another project. Tell Launchpad support; nothing else is wrong." ;;
-    esac
-    _run gcloud storage buckets create "gs://$STATE_BUCKET" --project "$PROJECT_ID" --location "$REGION" \
-      --uniform-bucket-level-access --public-access-prevention --quiet
-  fi
+  local role
+  _ensure_bucket "$STATE_BUCKET"
   _run gcloud storage buckets update "gs://$STATE_BUCKET" --versioning --quiet
   for role in $STATE_BUCKET_ROLES; do
     _run gcloud storage buckets add-iam-policy-binding "gs://$STATE_BUCKET" \
       --member "serviceAccount:$DEPLOYER_EMAIL" --role "$role" --quiet
+  done
+}
+
+_ensure_bucket() {
+  local bucket="$1" out owner
+  if out="$(gcloud storage buckets describe "gs://$bucket" --format='value(name)' 2>&1)"; then
+    # Bucket names are global and these are derived from the project id, so anyone could create one
+    # first in their own project and receive this project's Terraform state or source code. Use it
+    # only if it is ours.
+    owner="$(gcloud storage buckets describe "gs://$bucket" --raw --format='value(projectNumber)' 2>/dev/null || true)"
+    [ "$owner" = "$PROJECT_NUMBER" ] \
+      || _fail "The bucket $bucket exists but does not belong to project $PROJECT_ID. Launchpad will not use it. Tell Launchpad support."
+    echo "    exists (in this project)"
+    return 0
+  fi
+  case "$out" in
+    *403*|*"does not have"*|*AccessDenied*)
+      _fail "The bucket name $bucket is taken by another project. Tell Launchpad support; nothing else is wrong." ;;
+  esac
+  _run gcloud storage buckets create "gs://$bucket" --project "$PROJECT_ID" --location "$REGION" \
+    --uniform-bucket-level-access --public-access-prevention --quiet
+}
+
+_ensure_build_bucket() {
+  local role lifecycle="$WORK_DIR/build-bucket-lifecycle.json"
+  _ensure_bucket "$BUILD_BUCKET"
+  printf '{"rule":[{"action":{"type":"Delete"},"condition":{"age":%s}}]}\n' "$BUILD_BUCKET_LIFECYCLE_DAYS" > "$lifecycle"
+  _run gcloud storage buckets update "gs://$BUILD_BUCKET" --lifecycle-file "$lifecycle" --quiet
+  for role in $DEPLOYER_BUILD_BUCKET_ROLES; do
+    _run gcloud storage buckets add-iam-policy-binding "gs://$BUILD_BUCKET" \
+      --member "serviceAccount:$DEPLOYER_EMAIL" --role "$role" --quiet
+  done
+  for role in $BUILDER_BUILD_BUCKET_ROLES; do
+    _run gcloud storage buckets add-iam-policy-binding "gs://$BUILD_BUCKET" \
+      --member "serviceAccount:$BUILDER_EMAIL" --role "$role" --quiet
   done
 }
 
@@ -712,7 +759,7 @@ _undo() {
   if [ "$(_wif_state gcloud iam workload-identity-pools describe "$WIF_POOL_ID" --project "$PROJECT_ID" --location global)" = ACTIVE ]; then
     _run gcloud iam workload-identity-pools delete "$WIF_POOL_ID" --project "$PROJECT_ID" --location global --quiet
   fi
-  for id in "$DEPLOYER_EMAIL" "$RUNTIME_EMAIL"; do
+  for id in "$DEPLOYER_EMAIL" "$RUNTIME_EMAIL" "$BUILDER_EMAIL"; do
     if gcloud iam service-accounts describe "$id" --project "$PROJECT_ID" >/dev/null 2>&1; then
       _run gcloud iam service-accounts delete "$id" --project "$PROJECT_ID" --quiet
     fi
@@ -725,8 +772,9 @@ _undo() {
   echo ""
   echo "Launchpad has no access to $PROJECT_ID any more. Deleted pools, providers and service accounts stay"
   echo "recoverable for about 30 days; running the setup command again restores them."
-  echo "Kept: the Terraform state bucket gs://$STATE_BUCKET. Once nothing Launchpad created is left, delete it with:"
-  echo "  gcloud storage rm --recursive gs://$STATE_BUCKET"
+  echo "Kept: the Terraform state bucket gs://$STATE_BUCKET and the build source bucket gs://$BUILD_BUCKET."
+  echo "Once nothing Launchpad created is left, delete them with:"
+  echo "  gcloud storage rm --recursive gs://$STATE_BUCKET gs://$BUILD_BUCKET"
 }
 
 _print_done() {

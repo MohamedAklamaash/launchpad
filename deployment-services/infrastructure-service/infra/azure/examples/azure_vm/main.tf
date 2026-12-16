@@ -77,6 +77,19 @@ module "registry" {
   pull_principal_id = module.identity.workload_principal_id
 }
 
+module "build" {
+  source = "../../modules/acr_tasks"
+  name   = "lp-b02f4af344f8"
+  region = "westeurope"
+  scope  = "launchpad-acme"
+  labels = {
+    "managed-by"      = "launchpad"
+    "launchpad-infra" = "0193a6f2-7c4e-7d11-9a3b-5f2e8c1d4b60"
+  }
+  registry_id  = module.registry.registry_id
+  registry_url = module.registry.registry_url
+}
+
 module "compute" {
   source = "../../modules/vm_docker"
   name   = "lp-b02f4af344f8"
@@ -154,6 +167,12 @@ output "cluster_arn" { value = module.compute.cluster_id }
 output "alb_dns" { value = module.compute.endpoint }
 
 output "ecr_repository_url" { value = module.registry.registry_url }
+
+output "build_project" { value = module.build.build_project }
+
+output "build_source_bucket" { value = module.build.build_source_bucket }
+
+output "build_log_group" { value = module.build.build_log_group }
 
 output "db_00000001_endpoint" { value = module.db_00000001.endpoint }
 

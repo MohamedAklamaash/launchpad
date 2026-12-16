@@ -385,5 +385,163 @@
         }
       }
     ]
+  },
+  "build_upload": {
+    "_doc": "A SAS URL for one blob in the registry's managed source storage; the tarball goes there and nowhere else.",
+    "params": [],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{arm_base}{registry_id}/listBuildSourceUploadUrl",
+        "audience": "arm",
+        "query": {
+          "api-version": "2019-06-01-preview"
+        },
+        "normalize": {
+          "upload_url": "body.uploadUrl",
+          "upload_method": {
+            "const": "PUT"
+          },
+          "upload_headers": {
+            "const": {
+              "x-ms-blob-type": "BlockBlob"
+            }
+          },
+          "source": "body.relativePath"
+        }
+      }
+    ]
+  },
+  "build_start": {
+    "params": [
+      "source",
+      "dockerfile",
+      "image_name",
+      "timeout_seconds"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{arm_base}{registry_id}/scheduleRun",
+        "audience": "arm",
+        "query": {
+          "api-version": "2019-06-01-preview"
+        },
+        "body": {
+          "type": "DockerBuildRequest",
+          "imageNames": [
+            "{image_name}"
+          ],
+          "isPushEnabled": true,
+          "noCache": false,
+          "sourceLocation": "{source}",
+          "dockerFilePath": "{dockerfile}",
+          "platform": {
+            "os": "Linux"
+          },
+          "timeout": "{timeout_seconds}"
+        },
+        "normalize": {
+          "build_ref": "body.properties.runId"
+        }
+      }
+    ]
+  },
+  "build_status": {
+    "params": [
+      "build_ref"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "GET",
+        "url": "{arm_base}{registry_id}/runs/{build_ref}",
+        "audience": "arm",
+        "query": {
+          "api-version": "2019-06-01-preview"
+        },
+        "normalize": {
+          "state": {
+            "path": "body.properties.status",
+            "map": {
+              "Queued": "running",
+              "Started": "running",
+              "Running": "running",
+              "Succeeded": "succeeded",
+              "Failed": "failed",
+              "Canceled": "failed",
+              "Error": "failed",
+              "Timeout": "failed"
+            },
+            "default": "running"
+          },
+          "digest": "body.properties.outputImages.0.digest",
+          "detail": "body.properties.status"
+        }
+      }
+    ]
+  },
+  "build_logs": {
+    "_doc": "A read-only SAS link to the run's log blob, which application-service reads.",
+    "params": [
+      "build_ref"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{arm_base}{registry_id}/runs/{build_ref}/listLogSasUrl",
+        "audience": "arm",
+        "query": {
+          "api-version": "2019-06-01-preview"
+        },
+        "normalize": {
+          "log_link": "body.logLink"
+        }
+      }
+    ]
+  },
+  "build_cancel": {
+    "params": [
+      "build_ref"
+    ],
+    "kinds": [
+      "containers",
+      "kubernetes"
+    ],
+    "context": "build",
+    "steps": [
+      {
+        "method": "POST",
+        "url": "{arm_base}{registry_id}/runs/{build_ref}/cancel",
+        "audience": "arm",
+        "query": {
+          "api-version": "2019-06-01-preview"
+        },
+        "normalize": {
+          "cancelled": {
+            "const": true
+          }
+        }
+      }
+    ]
   }
 }

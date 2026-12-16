@@ -70,6 +70,7 @@ PY
 }
 GCP_DEPLOYER="launchpad-deployer@demo-proj.iam.gserviceaccount.com"
 GCP_RUNTIME="launchpad-runtime@demo-proj.iam.gserviceaccount.com"
+GCP_BUILDER="launchpad-builder@demo-proj.iam.gserviceaccount.com"
 
 test_gcp_fresh_run_grants_exactly_the_policy() {
   setup
@@ -83,7 +84,8 @@ test_gcp_fresh_run_grants_exactly_the_policy() {
   assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_RUNTIME")" \
     "$(policy_roles runtime_project_roles gke_autopilot)" "gcp: runtime has exactly its roles"
   assert_eq "$(cat "$STATE_DIR/gcloud/sa-bindings")" \
-    "$GCP_RUNTIME serviceAccount:$GCP_DEPLOYER roles/iam.serviceAccountUser" "gcp: actAs only on the runtime account"
+    "$GCP_RUNTIME serviceAccount:$GCP_DEPLOYER roles/iam.serviceAccountUser
+$GCP_BUILDER serviceAccount:$GCP_DEPLOYER roles/iam.serviceAccountUser" "gcp: actAs only on the runtime and builder accounts"
   assert_not_contains "$(cat "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_DEPLOYER")" "serviceAccountUser" \
     "gcp: no project-wide actAs"
   assert_eq "$(payload_field "['provider']")" "gcp" "gcp: callback provider"
@@ -685,11 +687,12 @@ test_gcp_keyless_sets_up_pool_provider_binding_and_bucket() {
     "$GCP_DEPLOYER principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/launchpad/subject/infra:$INFRA_ID roles/iam.workloadIdentityUser" \
     "gcp keyless: only this subject may impersonate the deployer"
   assert_not_contains "$(cat "$STATE_DIR/gcloud/sa-bindings")" "principalSet://" "gcp keyless: never a whole-pool binding"
-  assert_contains "$(cat "$STATE_DIR/gcloud/bucket")" "gs://$(gcp_bucket) --project demo-proj --location us-central1 --uniform-bucket-level-access --public-access-prevention" \
+  assert_contains "$(cat "$STATE_DIR/gcloud/buckets/$(gcp_bucket)")" "gs://$(gcp_bucket) --project demo-proj --location us-central1 --uniform-bucket-level-access --public-access-prevention" \
     "gcp keyless: private state bucket in the region"
   assert_contains "$(cat "$STATE_DIR/gcloud/bucket-updates")" "--versioning" "gcp keyless: state bucket versioned"
-  assert_eq "$(cut -d' ' -f3 "$STATE_DIR/gcloud/bucket-bindings" | sort | tr '\n' ' ')" "roles/storage.legacyBucketReader roles/storage.objectAdmin " \
-    "gcp keyless: deployer gets only object access on that bucket"
+  assert_eq "$(grep "^gs://$(gcp_bucket) " "$STATE_DIR/gcloud/bucket-bindings" | cut -d' ' -f2,3 | sort | tr '\n' ' ')" \
+    "serviceAccount:$GCP_DEPLOYER roles/storage.legacyBucketReader serviceAccount:$GCP_DEPLOYER roles/storage.objectAdmin " \
+    "gcp keyless: deployer gets only object access on the state bucket"
   assert_eq "$(payload_field "['identity']['trust_mode']")" "web_identity" "gcp keyless: callback trust mode"
   assert_eq "$(payload_field "['identity']['workload_identity_provider']")" \
     "projects/123456789012/locations/global/workloadIdentityPools/launchpad/providers/$pid" "gcp keyless: callback provider name"
@@ -699,16 +702,32 @@ test_gcp_keyless_sets_up_pool_provider_binding_and_bucket() {
   teardown
 }
 
+gcp_build_bucket() { printf '%s' "demo-proj" | sha256sum | cut -c1-20 | sed 's/^/lp-build-/'; }
+
+test_gcp_builder_account_and_source_bucket() {
+  setup
+  run_gcp
+  assert_exit_zero "gcp builds: run succeeds"
+  [ -f "$STATE_DIR/gcloud/sa/$GCP_BUILDER" ] && pass "gcp builds: builder account created" || fail "gcp builds: no builder account"
+  assert_eq "$(sort "$STATE_DIR/gcloud/roles/serviceAccount:$GCP_BUILDER")" "roles/logging.logWriter" "gcp builds: builder only writes logs at project scope"
+  assert_eq "$(grep "^gs://$(gcp_build_bucket) " "$STATE_DIR/gcloud/bucket-bindings" | cut -d' ' -f2,3 | sort | tr '\n' ' ')" \
+    "serviceAccount:$GCP_BUILDER roles/storage.objectViewer serviceAccount:$GCP_DEPLOYER roles/storage.objectCreator " \
+    "gcp builds: deployer uploads, builder reads, nothing more"
+  assert_contains "$(cat "$STATE_DIR/gcloud/bucket-updates")" "gs://$(gcp_build_bucket) --lifecycle-file" "gcp builds: source objects expire"
+  assert_contains "$(calls gcloud | grep 'services enable')" "cloudbuild.googleapis.com" "gcp builds: Cloud Build API enabled"
+  teardown
+}
+
 test_gcp_keyless_matches_the_server_side_names() {
   local names
   names="$(python3 - "$REPO_ROOT" "$INFRA_ID" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("p", sys.argv[1] + "/deployment-services/infrastructure-service/api/cloud_providers/gcp/policy_data.py")
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-print(m.provider_id(sys.argv[2]), m.state_bucket("demo-proj"))
+print(m.provider_id(sys.argv[2]), m.state_bucket("demo-proj"), m.build_bucket("demo-proj"))
 PY
 )"
-  assert_eq "$names" "$(gcp_provider_id) $(gcp_bucket)" "gcp keyless: script and server derive the same provider and bucket"
+  assert_eq "$names" "$(gcp_provider_id) $(gcp_bucket) $(gcp_build_bucket)" "gcp keyless: script and server derive the same provider and buckets"
 }
 
 test_gcp_keyless_rerun_converges_and_restores_soft_deleted() {
@@ -899,6 +918,7 @@ test_azure_keyless_needs_the_issuer_and_the_infrastructure
 test_azure_keyless_dry_run_and_mock
 test_gcp_keyless_sets_up_pool_provider_binding_and_bucket
 test_gcp_keyless_matches_the_server_side_names
+test_gcp_builder_account_and_source_bucket
 test_gcp_keyless_rerun_converges_and_restores_soft_deleted
 test_gcp_preflight_blocks_on_org_policy_billing_and_region
 test_gcp_preflight_only_skip_and_refresh

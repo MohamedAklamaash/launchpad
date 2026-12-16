@@ -63,10 +63,11 @@ def test_gcp_gce_narrowing_flags_only_gce_infrastructures():
 
 
 def test_gcp_keyless_trust_flags_every_gcp_infrastructure():
-    """v4 adds the trust check's role, the federation APIs and the state bucket to every document:
-    each infrastructure must re-run the setup command to get keyless access."""
+    """v4 adds the trust check's role, the federation APIs and the state bucket to every document, and
+    v5 the in-account builder: each infrastructure must re-run the setup command to get them."""
     for compute_type in gcp.COMPUTE_TYPES:
-        assert gcp.required_version_for(compute_type) == gcp.current_version() == 4
+        assert gcp.required_version_for(compute_type) == gcp.current_version() == 5
+        assert "roles/cloudbuild.builds.editor" in gcp.deployer_project_roles(compute_type)
         assert "roles/iam.workloadIdentityPoolViewer" in gcp.deployer_project_roles(compute_type)
         assert {"sts.googleapis.com", "iamcredentials.googleapis.com"} <= set(gcp.apis())
     assert gcp.custom_roles("cloud_run") == {} and gcp.deployer_role_conditions("cloud_run") == {}

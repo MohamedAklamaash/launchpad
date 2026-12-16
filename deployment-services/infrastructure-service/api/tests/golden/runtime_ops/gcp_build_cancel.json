@@ -1,0 +1,15 @@
+{
+  "requests": [
+    {
+      "authorization": "Bearer token:deployer",
+      "body": {},
+      "form": null,
+      "method": "POST",
+      "query": null,
+      "url": "https://cloudbuild.googleapis.com/v1/projects/acme-prod-123/locations/us-central1/builds/6f0b6d0e-5c1a-4b2e-9f3d-1a2b3c4d5e6f:cancel"
+    }
+  ],
+  "result": {
+    "cancelled": true
+  }
+}

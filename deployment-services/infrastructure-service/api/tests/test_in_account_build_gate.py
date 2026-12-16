@@ -39,6 +39,13 @@ def test_aws_vm_layout_has_no_builder_module():
     assert not adapter_for("aws").builds_in_account(_infra(compute_type="ec2", policy_version=FLOOR))
 
 
-@pytest.mark.parametrize("provider,compute_type", [("gcp", "cloud_run"), ("azure", "container_apps"), ("byo", "byo_k8s")])
-def test_providers_without_a_builder_module_never_render_one(provider, compute_type):
-    assert not adapter_for(provider).builds_in_account(_infra(provider, compute_type, policy_version=99))
+def test_providers_without_a_builder_module_never_render_one():
+    assert not adapter_for("byo").builds_in_account(_infra("byo", "byo_k8s", policy_version=99))
+
+
+@pytest.mark.parametrize("provider,compute_type,floor", [("gcp", "cloud_run", 5), ("azure", "container_apps", 1)])
+def test_layout_providers_build_in_account_from_the_policy_version_that_grants_it(provider, compute_type, floor):
+    adapter = adapter_for(provider)
+    assert adapter.builds_in_account(_infra(provider, compute_type, policy_version=floor))
+    assert not adapter.builds_in_account(_infra(provider, compute_type, policy_version=floor - 1))
+    assert not adapter.builds_in_account(_infra(provider, compute_type, policy_version=None))

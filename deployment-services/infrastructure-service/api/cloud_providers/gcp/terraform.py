@@ -12,12 +12,18 @@ LAYOUT = TerraformLayout(
     backend={"bucket": "{state_bucket}", "prefix": "infra/{infra_id}"},
     provider_name="google",
     provider={"project": "{scope}", "region": "{region}"},
-    roles={"network": "vpc", "identity": "iam", "secrets": "secrets", "registry": "artifact_registry"},
+    roles={"network": "vpc", "identity": "iam", "secrets": "secrets", "registry": "artifact_registry",
+           "build": "cloud_build"},
     compute={"gke_autopilot": "gke_autopilot", "cloud_run": "cloud_run", "gce": "gce_docker"},
     databases={"postgres": "cloud_sql", "mysql": "cloud_sql", "redis": "memorystore"},
     inputs={
         "postgres": {"private_services_connection": _PRIVATE_SERVICES, "storage_gb": Expr("{allocated_storage}")},
         "mysql": {"private_services_connection": _PRIVATE_SERVICES, "storage_gb": Expr("{allocated_storage}")},
         "redis": {"private_services_connection": _PRIVATE_SERVICES},
+        "build": {
+            "repository": Expr("module.registry.repository_id"),
+            "builder_email": "{builder_email}",
+            "source_bucket": "{build_bucket}",
+        },
     },
 )
