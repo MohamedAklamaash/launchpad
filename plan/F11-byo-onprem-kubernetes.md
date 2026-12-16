@@ -74,14 +74,33 @@ bump at the end.
    should Launchpad create them (needs `statefulsets`/`persistentvolumeclaims` create grants)?
 3. **A real on-prem cluster run** needs a kubeconfig from the owner.
 
-## PRs
+## PRs (status 2026-12-17)
 
-| # | Scope | Proof |
+| PR | Scope | Proof |
 |---|---|---|
-| 1 | Real BYO runtime completeness (logs/metrics/sleep/wake), sleep without an ECS service, reachability diagnosis (DNS / TLS name / CA / firewall / auth / RBAC) with `hints/byo.json`, `transport.py` | unit tests; kind lane calls the runtime's `logs`, `sleep`, `wake` |
-| 2 | Agent protocol: models, signing, agent endpoints, relay, adapter `connect_mode`, script `--agent`, the agent image (`k8s-agent/`), security tests | replay / signature / token-theft / namespace-escape tests |
-| 3 | application-service agent transport; kind lane agent mode against a cluster whose API server the Launchpad side is forbidden to dial | kind |
-| 4 | In-cluster BuildKit builder, one-shot context URL, in-cluster registry option, policy v4 | kind: build, push, deploy, URL, rollback, logs |
-| 5 | Deploy options: exposure (ingress / NodePort / LoadBalancer), base domain, replicas, probes, metrics-server; stuck-namespace and RBAC-denial lane cases | kind |
-| 6 | Databases on BYO: in-cluster Postgres/Redis manifests via the script; bring-your-own connection string (sealed) | kind |
-| 7 | UI: wizard mode picker, command block, connect status with diagnosis; Playwright BYO path; `docs/ONBOARDING_KUBERNETES.md` rewrite | demo stack |
+| #418 (merged) | Real BYO runtime completeness (logs/metrics/sleep/wake), sleep without an ECS service, reachability diagnosis (DNS / TLS name / CA / firewall / auth / RBAC) with `hints/byo.json`, `transport.py` | unit tests; kind lane calls the runtime's `logs`, `sleep`, `wake` (green) |
+| #427 | Agent protocol: models, signing, agent endpoints, relay, adapter `connect_mode`, script `--agent`, the agent image (`k8s-agent/`), security tests, application-service `AgentAccess`, token rotation via Refresh; kind lane agent half | `k8s-agent/tests`, `test_byo_agent.py`; lane: Launchpad side forbidden to dial, pod dials out, deploy/rollback/logs/sleep/wake/delete through the agent, revocation exits it |
+| #432 (on #427) | In-cluster BuildKit builder, one-shot context URL, `LAUNCHPAD_REGISTRY_INSECURE`, BYO policy v4 (batch/jobs create, metrics.k8s.io reads) | `test_k8s_buildkit.py`; lane: build the sample app in-cluster, push to the lane registry, deploy the digest |
+| #436 (on #432) | Dashboard connect-mode picker (generic adapter data), Connection on the infra page, e2e picks agent mode, troubleshooting table | `tsc`/eslint; e2e step (not yet run: demo stack needs disk the test host lacks) |
+| #439 (on #436) | Deploy options: exposure (ingress / NodePort / LoadBalancer), base domain host, replicas, TCP app probes, URL from the target | unit tests; lane: base-domain host route through ingress-nginx |
+| not started | Databases on BYO | see *Owner decisions*; design below |
+| not started | In-cluster registry option (`--in-cluster-registry`), metrics-server in the lane | docs cover mirroring; metrics-server absence is reported honestly |
+
+Stuck-namespace proof: lp-td-byo's lane half (#413). RBAC denial: 403s in the direct half, allowlist refusals in the agent half.
+
+### Databases on BYO: design, pending the owner
+
+Two shapes, both without Launchpad touching the Secrets API:
+
+1. **Bring your own connection string.** A `Database` row with `instance_class=external`, host/port from the
+   form, the password sealed in infrastructure-service (same envelope as the registry credential), handed to
+   application-service through the runtime broker at deploy time and placed in the Deployment env like app
+   envs are today (so it is as visible as any app env: to whoever may read Deployments in the namespace).
+   Frontend: a connection-string form instead of engine/size pickers for `byo`. No cluster objects.
+2. **In-cluster Postgres/Redis.** Applied by the customer's script (`--database postgres:<name>`): a
+   StatefulSet, a Service and a PVC from vetted manifests, with a generated password written to a Secret
+   `launchpad-db-<name>` by the admin's kubectl. Launchpad records host/port and the Secret *name*; the app
+   Deployment consumes it through `secretKeyRef` (a pod may mount Secrets without Launchpad reading them).
+   Backups are the customer's (the docs would say so). Needs the Role to patch Deployments only (already granted).
+
+Either needs the owner to pick, since both widen what "database" means for a provider with no managed service.
