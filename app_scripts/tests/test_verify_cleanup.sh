@@ -83,3 +83,12 @@ echo "ok - clean account exits 0 and still scans us-east-1"
 FAKE_CLEAN=1 bash "$SCRIPT" --regions us-west-2 --infra-id abc-123 > "$WORK/out" 2>&1 || fail "infra-scoped run failed"
 grep -q 'Key=launchpad:infra,Values=abc-123' "$FAKE_LOG" || fail "--infra-id did not scope the tag filter"
 echo "ok - --infra-id scopes the tag filter"
+
+: > "$FAKE_LOG"
+set +e
+FAKE_CLEAN=1 bash "$SCRIPT" --regions us-west-2,eu-central-1 > "$WORK/out" 2>&1
+rc=$?
+set -e
+[ "$rc" = "3" ] || fail "a region that could not be checked must exit 3, got $rc"
+grep -q 'RESULT: incomplete' "$WORK/out" || fail "incomplete result not reported"
+echo "ok - an unchecked region makes the result incomplete (exit 3), never clean"

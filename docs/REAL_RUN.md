@@ -53,7 +53,7 @@ ones as you go, because they are what people will ask about.
 | 1 | Sign in with GitHub | dashboard | under 1 min | Dashboard home, your GitHub name |
 | 2 | **New infrastructure**: AWS, ECS Fargate, your region, the 12-digit account id | dashboard | 1 min | The setup command, with `LAUNCHPAD_REGION` and keyless `LAUNCHPAD_TRUST_MODE=web_identity` among the exports |
 | 3 | Paste the command into **AWS CloudShell** in that account | AWS console | 1–2 min (plus about 1 min to list allowed regions if one is denied) | `Account preflight v1, region …` with PASS lines and a cost line, then the role and policy creation, then "Launchpad was notified" |
-| 4 | Provisioning (Terraform in your account: VPC, NAT, ALB, ECS cluster, ECR, CodeBuild project, KMS, CloudTrail, CloudFront) | dashboard, infrastructure page | 5–10 min | Live provisioning logs, then **Active** |
+| 4 | Provisioning (Terraform in your account: VPC, NAT, ALB, ECS cluster, ECR, CodeBuild project, CloudFront) | dashboard, infrastructure page | 5–10 min | Live provisioning logs, then **Active** |
 | 5 | **New application**: the hello-launchpad repo, branch `main`, port 8080, smallest CPU/memory, no database | dashboard | 1 min | The app page, status Building |
 | 6 | Build (CodeBuild in your account) | build logs on the app page | 2–4 min (CodeBuild provisioning about 1 min, then the build) | Docker build output, the image pushed to your ECR |
 | 7 | Deploy (ECS service, ALB target healthy, CloudFront) | app page | 3–6 min | **Active** and an `https://….cloudfront.net` URL |
@@ -93,15 +93,12 @@ traffic:
 | Public IPv4 addresses (NAT EIP, ALB in 2 AZs) | 3 | $0.005/h each | $0.36 |
 | Fargate task (app + nginx sidecar in one task) | 0.25 vCPU, 0.5 GB | $0.04048/vCPU-h, $0.004445/GB-h | $0.30 |
 | ECS Container Insights (on for the cluster, `ecs` module) | per metric | $0.07–0.30/metric-month | about $0.10–0.30 (not confirmed) |
-| KMS keys (secrets, CloudTrail) | 2 | $1/month each | $0.07 |
-| Secrets Manager | 1+ | $0.40/secret-month | $0.01+ |
-| CloudTrail multi-region trail (`security`) | 1 | first copy of management events free; a second copy, if the account already has a trail, is $2 per 100,000 events | $0–0.50 |
 | CloudWatch Logs | | $0.50/GB ingested | cents |
 | CloudFront (default app URL) | 1 | free tier: 1 TB and 10M requests a month; no charge seen for an idle distribution | $0 |
 | CodeBuild `BUILD_GENERAL1_MEDIUM` | per build | $0.01/min, no free tier on medium | about $0.03 per build |
 | ECR storage, S3 (state, build source, trail logs), DynamoDB lock | | | cents |
-| **Total, no database** | | | **about $2.50–3.00/day (~$80/month)** |
-| RDS PostgreSQL `db.t4g.micro` + 20 GB, if you add one | 1 | $0.016/h + $0.115/GB-month | +$0.46 |
+| **Total, no database** | | | **about $2.40–2.70/day (~$75/month)** |
+| RDS PostgreSQL `db.t4g.micro` + 20 GB, if you add one (plus the master-password secret RDS manages, $0.40/month) | 1 | $0.016/h + $0.115/GB-month | +$0.50 |
 
 **Low-cost profile for the first run:**
 - one app at the smallest size (0.25 vCPU, 0.5 GB);
@@ -110,10 +107,10 @@ traffic:
 - a single NAT gateway (already the only option);
 - Nuke the same day: a 4-hour showing costs well under $1, and a forgotten weekend about $8.
 
-Two baseline costs are owner decisions, not changed here:
-- Container Insights is enabled on every cluster;
-- every infrastructure gets its own multi-region CloudTrail trail, which is a paid second copy
-  when the account already has a trail.
+Container Insights is enabled on every cluster: a baseline cost and an owner decision, not
+changed here. The ECS configuration Launchpad renders has no KMS key, no Secrets Manager secret
+and no CloudTrail trail: the `security` and `secrets` modules in `infra/aws/` are not used for ECS
+infrastructures (checked on the Floci rehearsal, 2026-12-16).
 
 The build project defaults to `BUILD_GENERAL1_MEDIUM`. `general1.small` would be half the
 price, and its first 100 minutes a month are free.
@@ -128,7 +125,8 @@ price, and its first 100 minutes a month are free.
 
    It ends with its own leftovers check (`tag:GetResources` on `launchpad:infra`).
 2. Run `bash verify_cleanup.sh --cost` in CloudShell. Exit code 0 means nothing billable is
-   left. It checks every enabled region, and us-east-1 always.
+   left, 2 that something billable is, and 3 that a region could not be checked (run it as an
+   administrator). It checks every enabled region, and us-east-1 always.
 3. Check these by hand in the console. The tagging API can miss them, or they can outlive a destroy:
    - [ ] **CloudFront** (global): no distribution with the infra's tags left Enabled.
    - [ ] **EC2 > Elastic IPs** in the region: none unassociated (an idle EIP still costs $0.005/h).
@@ -136,8 +134,8 @@ price, and its first 100 minutes a month are free.
    - [ ] **EC2 > Load balancers**: none named after the infrastructure.
    - [ ] **ECS > Clusters**: none `*-cluster` from this run.
    - [ ] **RDS**, if you added a database: no instance and no leftover manual snapshot.
-   - [ ] **KMS**: the two keys show *Pending deletion* (a 10-day window). That is expected.
-   - [ ] **CloudTrail > Trails**: the `*-baseline-trail` is gone.
+   - [ ] **Secrets Manager**, only if you added a database: its RDS-managed master-password secret is
+     gone.
    - [ ] **IAM > Roles**: `LaunchpadDeploymentRole` is gone, or kept on purpose; no `*-ecs-task-exec-role` or `*-build-role` left.
    - [ ] **IAM > Identity providers**: no `launchpad1.aklamaash.me` OIDC provider. Nuke of the last
      infrastructure (and `delete_aws_role.sh`) removes it when the setup script tagged it and no role
@@ -183,7 +181,30 @@ token, so the STS-side checks have never run anywhere:
 
 ## 6. What only the real run can confirm
 
-The Floci rehearsal exercises the code paths; these depend on AWS itself:
+**Floci rehearsal, 2026-12-16** (origin/main e7247c3, real aws-cli 2.42.3, test host): onboarding
+with the preflight, provisioning, deploy of hello-launchpad (build stubbed with a pre-pushed image),
+runtime logs, redeploy v2, rollback to v1, Nuke, and `verify_cleanup.sh`, all passed with these
+emulator workarounds:
+- CloudFront `CreateDistribution` was denied until a test-only `Resource: "*"` policy was added.
+  This was a real policy bug: the AWS Service Authorization Reference gives `CreateDistribution`
+  no resource type, so v13's `distribution/*` scope could never match. Policy **v14** (#376) grants
+  it on `*`. The release you cut must therefore carry v14. Then every infrastructure onboarded
+  earlier shows "permissions out of date" and needs the Refresh policy snippet before its
+  CloudFront URL can be created.
+- CodeBuild `DeleteProject` with a project ARN fails on Floci, which broke the automatic destroy
+  and the first Nuke attempt. Deleting the project by name, then retrying Nuke, completed it.
+- Rollback needed the documented path-style ECR shim. While the rollback failed, the app showed
+  FAILED although v2 was still serving.
+- Service Quotas on Floci answers only some quota codes, so most quota checks were SKIPs.
+
+The rehearsal fixed in the preflight:
+- the ELB probe's `--page-size` with `--max-items` (the real CLI rejects the pair);
+- STS failing in a region that is not enabled was reported as "not logged in";
+- KMS and Secrets Manager are optional (only databases use them) and CloudTrail is not checked.
+
+In `verify_cleanup.sh`, an unreadable region now gives exit 3 instead of "clean".
+
+These depend on AWS itself:
 - **SCPs and Service Quotas.** Floci has neither, so the preflight's FAIL and WARN paths are
   tested only against a stubbed CLI (`app_scripts/tests/test_aws_preflight.sh`), with error text
   from the AWS docs.
