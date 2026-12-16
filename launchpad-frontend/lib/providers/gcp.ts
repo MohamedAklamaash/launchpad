@@ -51,7 +51,7 @@ export const gcp: ProviderAdapter = {
   mark: { fill: '#1a73e8', ink: '#ffffff' },
   compute: {
     cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers on Cloud Run', endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
-    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'GKE Autopilot cluster', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
+    gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'Managed cluster, billed per pod', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
     gce: { label: 'Compute Engine (Docker host)', kind: 'vm', blurb: 'One Compute Engine VM running Docker behind Caddy', endpointLabel: 'VM external IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {

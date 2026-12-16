@@ -14,7 +14,17 @@ export function RegionStep({ dropdown, selectedRegion, selectedRegionLabel, set 
   const { regionSearch, setRegionSearch, dropdownOpen, setDropdownOpen, dropdownRef, filteredRegions } = dropdown;
   return (
     <Field id="infra-region" label="Region">
-      <div className="relative" ref={dropdownRef} onKeyDown={(e) => { if (e.key === 'Escape') setDropdownOpen(false); }}>
+      <div className="relative" ref={dropdownRef} onKeyDown={(e) => {
+        if (e.key === 'Escape') { setDropdownOpen(false); return; }
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        const items = Array.from(dropdownRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+        if (items.length === 0) return;
+        e.preventDefault();
+        const i = items.indexOf(document.activeElement as HTMLElement);
+        const next = e.key === 'ArrowDown' ? Math.min(i + 1, items.length - 1) : i - 1;
+        if (next < 0) (dropdownRef.current?.querySelector('input') as HTMLElement | null)?.focus();
+        else items[next].focus();
+      }}>
         <button
           id="infra-region"
           type="button"
