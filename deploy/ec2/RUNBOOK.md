@@ -369,10 +369,17 @@ them needs no Launchpad AWS keys. Design and threat model: `docs/KEYLESS_TRUST.m
    2. Wait at least one day, so every relying party has refetched the JWKS (AWS documents no cache
       lifetime; the endpoints send `Cache-Control: public, max-age=300`).
    3. Swap the order: `<new>,<old>`; deploy. New tokens carry the new `kid`.
-   4. After 10 more minutes (two token lifetimes), drop the old entry; deploy.
+   4. After 15 more minutes, drop the old entry; deploy. (A token lives 5 minutes, and IAM accepts it
+      up to 5 minutes past `exp` for clock skew.)
    **Compromise:** do steps 1 and 3 at once and drop the old key immediately. Tokens signed with the
-   old key stop verifying as soon as AWS refetches the JWKS; until then a stolen key can mint tokens
-   for any connected infrastructure.
+   old key stop verifying once AWS refetches the JWKS, and AWS documents no upper bound for that;
+   until then a stolen key can mint tokens for any connected infrastructure. Then, as AWS's own
+   remediation for an exposed OIDC key says: search CloudTrail in each keyless customer's account for
+   `AssumeRoleWithWebIdentity` on `LaunchpadDeploymentRole` during the exposure window (tell
+   Launchpad's own calls apart by `sourceIPAddress`, the host's egress IP; not by session name, which
+   the caller chooses), and ask
+   affected customers to revoke the role's active sessions (IAM console: *Revoke active sessions*),
+   which cuts off credentials already issued.
 
 ## 5. Checks `smoke.sh` cannot do (do them once, then after risky changes)
 
