@@ -90,7 +90,7 @@ class BrokeredLogs:
     """A CloudWatch-Logs-shaped reader over the build_logs operation, so the build-logs API reads these
     builds like any other: the forward token is the number of lines already returned."""
 
-    class exceptions:  # noqa: N801 - mirrors boto3's client.exceptions
+    class exceptions:  # mirrors boto3 client.exceptions
         class ResourceNotFoundException(Exception):
             pass
 
@@ -113,7 +113,7 @@ class BrokeredLogs:
             return [{"timestamp": 0, "message": line} for line in response.text.splitlines()[-LOG_LINES:]]
         return [{"timestamp": 0, "message": str(entry.get("message") or "")} for entry in result.get("entries") or []]
 
-    def get_log_events(self, logGroupName, logStreamName, startFromHead=True, limit=100, nextToken=None):  # noqa: N803
+    def get_log_events(self, logGroupName, logStreamName, startFromHead=True, limit=100, nextToken=None):
         offset = int(nextToken.split(":", 1)[1]) if nextToken and nextToken.startswith("o:") else 0
         events = self._lines(logStreamName)[offset:offset + limit]
         return {"events": events, "nextForwardToken": f"o:{offset + len(events)}"}
