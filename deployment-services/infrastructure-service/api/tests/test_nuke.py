@@ -3,10 +3,12 @@ step ordering/idempotent resume, the last-infra-vs-shared decision for the deplo
 role/state backend, database snapshot cleanup, verify->leftovers->failed, AccessDenied
 mapping to policy_refresh_required, and mock mode."""
 import uuid
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 from botocore.exceptions import ClientError
+from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 
@@ -876,7 +878,7 @@ def test_state_backend_kept_when_other_infra_shares_the_account_and_region(make_
 
     ctx = _NukeContext(infra=infra, run=run)
     clients = _empty_state_clients()
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _manage_state_backend(ctx)
 
     # The shared bucket itself is never deleted or emptied — only this infra's own prefix.
@@ -906,7 +908,7 @@ def test_state_backend_kept_when_other_infra_in_account_claims_a_different_regio
 
     ctx = _NukeContext(infra=infra, run=run)
     clients = _empty_state_clients()
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _manage_state_backend(ctx)
 
     # The shared bucket itself is never deleted or emptied — only this infra's own prefix.
@@ -929,7 +931,7 @@ def test_state_backend_deleted_when_last_infra_in_account_and_region(make_nuke_r
     fake_dynamodb = MagicMock()
     clients = {"s3": fake_s3, "dynamodb": fake_dynamodb}
 
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _manage_state_backend(ctx)
 
     fake_s3.delete_bucket.assert_called_once()
@@ -955,6 +957,15 @@ def _no_log_groups():
     return logs
 
 
+def _edge_or(clients, service, region):
+    """The verifier also scans us-east-1 (CloudFront, edge certificates); these tests' leftovers are regional."""
+    if region is not None and service == "resourcegroupstaggingapi":
+        empty = MagicMock()
+        empty.get_paginator.return_value.paginate.return_value = [{"ResourceTagMappingList": []}]
+        return empty
+    return clients[service]
+
+
 def test_verify_reports_tagged_leftovers(make_nuke_run):
     from api.services.nuke_worker import _NukeContext, _verify_nothing_left
 
@@ -973,7 +984,7 @@ def test_verify_reports_tagged_leftovers(make_nuke_run):
     fake_ec2.describe_security_groups.return_value = {"SecurityGroups": [{"GroupId": "sg-abc"}]}
     clients = {"resourcegroupstaggingapi": fake_tagging, "codebuild": fake_codebuild, "iam": fake_iam, "rds": MagicMock(), "logs": _no_log_groups(), "ec2": fake_ec2, **_empty_state_clients()}
 
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _verify_nothing_left(ctx)
 
     assert result["leftovers_found"] == 1
@@ -994,7 +1005,7 @@ def test_verify_clean_reports_no_leftovers(make_nuke_run):
     fake_iam.get_role.side_effect = ClientError({"Error": {"Code": "NoSuchEntity", "Message": "x"}}, "GetRole")
     clients = {"resourcegroupstaggingapi": fake_tagging, "codebuild": fake_codebuild, "iam": fake_iam, "rds": MagicMock(), "logs": _no_log_groups(), **_empty_state_clients()}
 
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _verify_nothing_left(ctx)
 
     assert result["leftovers_found"] == 0
@@ -1046,7 +1057,7 @@ def test_verify_ignores_a_nat_gateway_already_in_deleted_state(make_nuke_run):
         "NatGateways": [{"State": "deleted" if NatGatewayIds == ["nat-gone"] else "available"}]
     }
     clients = {"resourcegroupstaggingapi": tagging, "ec2": ec2}
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         leftovers = _tagged_leftovers(ctx, str(infra.id))
 
     assert [item["id"] for item in leftovers] == [live]
@@ -1098,7 +1109,7 @@ def test_cluster_log_groups_are_deleted_and_verified(make_nuke_run):
     codebuild = MagicMock()
     codebuild.batch_get_projects.return_value = {"projects": []}
     clients = {"logs": logs, "codebuild": codebuild, "iam": MagicMock(), "rds": MagicMock(), "ec2": MagicMock(), **_empty_state_clients()}
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]), \
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)), \
          patch("api.services.nuke_worker._iam_role_exists", return_value=False):
         leftovers = _untagged_leftovers(ctx, str(infra.id))
 
@@ -1125,7 +1136,7 @@ def test_kept_backend_still_deletes_this_infras_own_state_and_lock_rows(make_nuk
         "Versions": [{"Key": f"infra/{infra.id}/terraform.tfstate", "VersionId": str(v)} for v in range(12)],
         "DeleteMarkers": [],
     }]
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _manage_state_backend(ctx)
 
     assert result["action"] == "kept"
@@ -1145,7 +1156,7 @@ def test_verify_flags_this_infras_state_if_still_present(make_nuke_run):
     clients["dynamodb"].get_item.side_effect = lambda TableName, Key: (
         {"Item": Key} if Key["LockID"]["S"].endswith("-md5") else {}
     )
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         leftovers = _own_state_leftovers(ctx)
 
     assert {item["type"] for item in leftovers} == {"terraform_state", "terraform_lock"}
@@ -1164,7 +1175,7 @@ def test_leftovers_sweeps_every_tagged_task_definition_revision(make_nuke_run):
     ]
     ecs = MagicMock()
     clients = {"resourcegroupstaggingapi": tagging, "ecs": ecs}
-    with patch.object(_NukeContext, "boto_client", lambda self, service: clients[service]):
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         deleted = _delete_tagged_task_definitions(ctx)
 
     assert deleted == arns
@@ -1264,3 +1275,90 @@ def test_verify_ignores_inactive_ecs_cluster_and_deleting_task_definitions(make_
         assert _is_deleted_tombstone(ctx, "arn:aws:ecs:us-east-1:123456789012:task-definition/web:1")
         assert not _is_deleted_tombstone(ctx, "arn:aws:ecs:us-east-1:123456789012:task-definition/web:2")
 
+
+
+def test_verify_scans_the_edge_region_for_cloudfront_leftovers(make_nuke_run):
+    from api.services.nuke_worker import _NukeContext, _verify_nothing_left
+
+    _owner, infra, _env, run = make_nuke_run(name="edge-infra")
+    infra.metadata = {**(infra.metadata or {}), "aws_region": "eu-west-1"}
+    infra.save(update_fields=["metadata"])
+    ctx = _NukeContext(infra=infra, run=run)
+    regional = MagicMock()
+    regional.get_paginator.return_value.paginate.return_value = [{"ResourceTagMappingList": []}]
+    edge = MagicMock()
+    edge.get_paginator.return_value.paginate.return_value = [
+        {"ResourceTagMappingList": [{"ResourceARN": "arn:aws:cloudfront::123456789012:distribution/E1ABC"}]},
+    ]
+    fake_codebuild = MagicMock()
+    fake_codebuild.batch_get_projects.return_value = {"projects": []}
+    fake_iam = MagicMock()
+    fake_iam.get_role.side_effect = ClientError({"Error": {"Code": "NoSuchEntity", "Message": "x"}}, "GetRole")
+    clients = {"codebuild": fake_codebuild, "iam": fake_iam, "rds": MagicMock(), "logs": _no_log_groups(),
+               "ec2": MagicMock(), **_empty_state_clients()}
+
+    def client(self, service, region=None):
+        if service == "resourcegroupstaggingapi":
+            return edge if region == "us-east-1" else regional
+        return clients[service]
+
+    with patch.object(_NukeContext, "boto_client", client):
+        _verify_nothing_left(ctx)
+    assert [l["id"] for l in ctx.run.leftovers] == ["arn:aws:cloudfront::123456789012:distribution/E1ABC"]
+
+
+def _domain(infra, hostname, status):
+    from api.models.custom_domain import CustomDomain
+
+    return CustomDomain.objects.create(
+        infrastructure=infra, hostname=hostname, status=status, routing_mode="cdn",
+        expires_at=timezone.now() + timedelta(days=1),
+    )
+
+
+def test_custom_domains_step_repeats_teardown_until_every_domain_is_disabled(make_nuke_run, monkeypatch):
+    from api.models.custom_domain import CustomDomain
+    from api.services import nuke_worker
+    from api.services.custom_domain_service import CustomDomainService
+    from api.services.nuke_worker import _NukeContext, _teardown_custom_domains
+
+    _owner, infra, _env, run = make_nuke_run(name="cd-infra")
+    _domain(infra, "a.example.com", "VALIDATED")
+    _domain(infra, "b.example.com", "DISABLED")
+    calls = []
+
+    def teardown(self, infra_arg):
+        calls.append(1)
+        if len(calls) == 2:
+            CustomDomain.objects.filter(infrastructure=infra_arg).update(status="DISABLED")
+
+    monkeypatch.setattr(nuke_worker.time, "sleep", lambda *_: None)
+    ctx = _NukeContext(infra=infra, run=run)
+    ctx.mock = False
+    with patch.object(CustomDomainService, "teardown_for_infrastructure", teardown):
+        result = _teardown_custom_domains(ctx)
+    assert result == {"removed": 1} and len(calls) == 2
+
+
+def test_custom_domains_step_fails_before_the_role_is_touched(make_nuke_run, monkeypatch):
+    from api.services import nuke_worker
+    from api.services.custom_domain_service import CustomDomainService
+    from api.services.nuke_worker import _NukeContext, _teardown_custom_domains
+
+    _owner, infra, _env, run = make_nuke_run(name="cd-stuck")
+    _domain(infra, "stuck.example.com", "DISABLING")
+    monkeypatch.setattr(nuke_worker, "CUSTOM_DOMAIN_TEARDOWN_TIMEOUT_SECONDS", 0)
+    with patch.object(CustomDomainService, "teardown_for_infrastructure"), \
+            pytest.raises(RuntimeError, match="stuck.example.com"):
+        _teardown_custom_domains(_NukeContext(infra=infra, run=run))
+    steps = [key for key, _fn, _resumable in _NukeContext.STEPS]
+    assert steps.index("custom_domains") < steps.index("terraform_teardown") < steps.index("deployment_role")
+
+
+def test_verify_lists_custom_domains_not_yet_disabled(make_nuke_run):
+    from api.services.nuke_worker import _custom_domain_leftovers, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="cd-left")
+    _domain(infra, "left.example.com", "DISABLING")
+    _domain(infra, "gone.example.com", "DISABLED")
+    assert [l["id"] for l in _custom_domain_leftovers(_NukeContext(infra=infra, run=run))] == ["left.example.com"]
