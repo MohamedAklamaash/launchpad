@@ -243,6 +243,14 @@ class CustomDomainService:
                 f"{normalized} is already connected to an application on Launchpad. "
                 "Delete it there before claiming it here."
             )
+        # A domain still being torn down deletes its records when it finishes, including the ACM
+        # validation CNAME, which is identical for every claim of this hostname in one account: a new
+        # claim made meanwhile would lose the record its certificate renews with.
+        if CustomDomain.objects.filter(hostname=normalized, status='DISABLING').exists():
+            raise CustomDomainConflictError(
+                f"{normalized} is still being removed from an application on Launchpad. "
+                "Try again once that finishes."
+            )
 
     def claim_domain(self, user_id, infra_id, application_id, hostname, authorization_header=None, actor=None):
         infra = self._get_infra_or_raise(user_id, infra_id, actor, Capability.CUSTOM_DOMAINS)

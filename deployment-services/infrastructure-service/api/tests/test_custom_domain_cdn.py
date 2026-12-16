@@ -227,3 +227,21 @@ def test_a_pending_claim_does_not_block_another_claim(infra):
     other = _second_infra_in_the_same_account(infra)
     domain, _token, _validation = _claim(other)
     assert domain.status == "PENDING"
+
+
+def test_a_hostname_still_being_torn_down_cannot_be_claimed_yet(infra):
+    """The live domain's teardown deletes the ACM validation CNAME, which a new claim in the same
+    account shares, so the claim waits until the teardown has finished."""
+    from api.services.custom_domain_service import CustomDomainConflictError
+
+    domain, _token, _validation = _claim(infra)
+    domain.status = "DISABLING"
+    domain.save(update_fields=["status"])
+    other = _second_infra_in_the_same_account(infra)
+    with pytest.raises(CustomDomainConflictError, match="still being removed"):
+        _claim(other)
+
+    domain.status = "DISABLED"
+    domain.save(update_fields=["status"])
+    claimed, _token, _validation = _claim(other)
+    assert claimed.status == "PENDING"
