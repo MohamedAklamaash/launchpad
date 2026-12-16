@@ -116,7 +116,10 @@ def byo_app(schema_db, settings, monkeypatch, lane, broker):
     yield app, environment, infra
     from api.k8s.deployer import delete_runtime_resources
 
-    app.refresh_from_db()
+    try:
+        app.refresh_from_db()
+    except Application.DoesNotExist:
+        return  # the nuke test already removed it, cluster objects included
     if app.runtime_refs:
         delete_runtime_resources(None, infra, environment, app.runtime_refs)
 
@@ -208,3 +211,37 @@ def test_deploy_rollout_rollback_logs_delete_with_only_the_scripted_role(byo_app
                 read()
             assert caught.value.status == 404
         assert apis.networking.read_namespaced_network_policy("default-deny-ingress", namespace)
+
+
+def test_infrastructure_nuke_removes_a_deployed_app_from_the_cluster(byo_app, broker, lane, monkeypatch):
+    """The code behind POST /internal/applications/nuke/, which the teardown orchestrator's `apps`
+    step calls: a really deployed app is removed from the cluster and its record deleted."""
+    from kubernetes.client.rest import ApiException
+
+    from api.k8s.deployer import K8sDeployer
+    from api.k8s.targets import ClusterTarget
+    from api.models.application import Application
+    from api.services.application_service import ApplicationService
+
+    published = []
+    monkeypatch.setattr("api.services.application_service.ApplicationEventProducer.publish_application_deleted",
+                        lambda app_id: published.append(app_id))
+    app, environment, infra = byo_app
+    slug, namespace = app.name, lane["identity"]["namespace"]
+    K8sDeployer(None, app, environment).deploy(f"{IMAGE}:byo-v1", [])
+    _get(f"/{slug}/", "version=v1")
+
+    result = ApplicationService().nuke_applications_for_infrastructure(str(infra.id))
+    assert result["errors"] == [] and result["deleted_count"] == 1, result
+    assert published == [str(app.id)]
+    assert not Application.objects.filter(id=app.id).exists()
+
+    target = ClusterTarget.for_infrastructure(None, infra, environment)
+    with target.connect(target.prepare()) as apis:
+        for read in (lambda: apis.apps.read_namespaced_deployment(slug, namespace),
+                     lambda: apis.core.read_namespaced_service(slug, namespace),
+                     lambda: apis.networking.read_namespaced_ingress(slug, namespace),
+                     lambda: apis.core.read_namespaced_config_map(f"{slug}-nginx", namespace)):
+            with pytest.raises(ApiException) as caught:
+                read()
+            assert caught.value.status == 404
