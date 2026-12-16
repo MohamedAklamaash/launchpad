@@ -18,11 +18,8 @@ import base64
 import json
 import os
 import subprocess
-import sys
 import time
-import types
 import uuid
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -45,11 +42,9 @@ pytestmark = [
 
 @pytest.fixture
 def lane(monkeypatch, settings):
-    previous = sys.modules.get("api.services.infra_queue")
-    fake = types.ModuleType("api.services.infra_queue")
-    fake.InfraQueue = MagicMock()
-    fake.InfraQueue.enqueue_provision.return_value = True
-    sys.modules["api.services.infra_queue"] = fake
+    # The real module stays importable (api/routes.py imports its queue names when the live server
+    # resolves its first URL); only the enqueue is stubbed, since no worker runs here.
+    monkeypatch.setattr("api.services.infra_queue.InfraQueue.enqueue_provision", staticmethod(lambda *a, **k: True))
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     monkeypatch.setattr("api.messaging.producer.producer.infra_producer", MagicMock())
     for real_mode in ("api.services.terraform_worker.is_dev_mode", "api.views.aws_availability.is_dev_mode",
@@ -63,10 +58,6 @@ def lane(monkeypatch, settings):
     settings.BYO_AGENT_CONNECT_WAIT_SECONDS = 240
     settings.ALLOWED_HOSTS = ["*"]
     yield
-    if previous is not None:
-        sys.modules["api.services.infra_queue"] = previous
-    else:
-        sys.modules.pop("api.services.infra_queue", None)
 
 
 @pytest.fixture
