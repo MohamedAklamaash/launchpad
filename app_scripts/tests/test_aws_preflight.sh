@@ -24,7 +24,7 @@ scp() {
   echo "An error occurred (UnauthorizedOperation) when calling the $1 operation: You are not authorized to perform this operation. User: arn:aws:sts::111122223333:assumed-role/Admin/me is not authorized to perform: ec2:$1 with an explicit deny in a service control policy" >&2
   exit 254
 }
-if [ "$1 $2" = "sts get-caller-identity" ] && [ "${FAKE_STS_REGIONAL_FAIL:-0}" = 1 ] && [ "$region" != us-east-1 ]; then
+if [ "$1 $2" = "sts get-caller-identity" ] && [ "${FAKE_STS_REGIONAL_FAIL:-0}" = 1 ] && [ "$region" != "${FAKE_STS_OK_REGION:-us-east-1}" ]; then
   echo "An error occurred (InvalidClientTokenId) when calling the GetCallerIdentity operation: The security token included in the request is invalid" >&2
   exit 254
 fi
@@ -116,6 +116,13 @@ run LAUNCHPAD_REGION=ap-east-1 FAKE_STS_REGIONAL_FAIL=1 FAKE_SCP_REGIONS="ap-eas
 grep -q 'probably not logged in' "$OUT" && fail "a regional STS failure was reported as a login problem"
 grep -q 'Region ap-east-1 is denied' "$OUT" || fail "regional STS failure did not reach the region check"
 echo "ok - a failing regional STS endpoint falls back to us-east-1"
+
+# 2c. The owner's case: an SCP denies us-east-1 (STS included); CloudShell's own region works.
+run AWS_REGION=eu-west-1 LAUNCHPAD_REGION=us-east-1 FAKE_STS_REGIONAL_FAIL=1 FAKE_STS_OK_REGION=eu-west-1 FAKE_SCP_REGIONS="us-east-1"
+[ "$RC" = 1 ] || fail "us-east-1 denied: expected exit 1, got $RC"
+grep -q 'probably not logged in' "$OUT" && fail "STS fallback ignored CloudShell's own region"
+grep -q 'Region us-east-1 is denied' "$OUT" || fail "us-east-1 denial did not reach the region check"
+echo "ok - STS falls back to CloudShell's own region when us-east-1 is denied"
 
 # 3. CodeBuild concurrency 0 (new accounts) fails.
 run LAUNCHPAD_REGION=us-west-2 FAKE_CODEBUILD_QUOTA=0.0

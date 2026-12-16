@@ -550,6 +550,9 @@ if [ -n "$REGION_GIVEN" ] && ! printf '%s' "$REGION_GIVEN" | grep -Eq '^[a-z]{2}
   exit 1
 fi
 LAUNCHPAD_REGION="${LAUNCHPAD_REGION:-us-east-1}"
+# CloudShell's own region (it sets AWS_REGION), kept for the STS fallback below: the console
+# opened there, so STS works there even when the deployment region is denied.
+CALLER_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 export AWS_REGION="$LAUNCHPAD_REGION"
 
 # Use a temp dir + trap so policy JSON files don't pollute PWD on failure / Ctrl-C.
@@ -565,10 +568,11 @@ if [ "$MOCK_MODE" = "1" ]; then
   fi
   ACCOUNT_ID="$LAUNCHPAD_ACCOUNT_ID"
 else
-  # Retried in us-east-1: STS's regional endpoint in a region that is not enabled (or that an
-  # SCP denies) fails too, and that must reach the preflight's region message, not read as
-  # "not logged in".
+  # Retried in CloudShell's own region, then us-east-1: STS's regional endpoint in a region
+  # that is not enabled (or that an SCP denies) fails too, and that must reach the
+  # preflight's region message, not read as "not logged in".
   if ! ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text 2>"$WORK_DIR/sts.err") &&
+     ! ACCOUNT_ID=$(aws sts get-caller-identity --region "$CALLER_REGION" --query Account --output text 2>>"$WORK_DIR/sts.err") &&
      ! ACCOUNT_ID=$(aws sts get-caller-identity --region us-east-1 --query Account --output text 2>>"$WORK_DIR/sts.err"); then
     echo "ERROR: could not read your AWS identity ('aws sts get-caller-identity' failed):" >&2
     sed 's/^/  /' "$WORK_DIR/sts.err" >&2
