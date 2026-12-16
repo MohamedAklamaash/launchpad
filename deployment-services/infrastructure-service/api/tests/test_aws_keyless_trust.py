@@ -669,3 +669,12 @@ def test_exact_trust_policy_is_accepted_including_sibling_subjects(make_infra):
     other_provider = _doc(condition, federated=f"arn:aws:iam::{ACCOUNT}:oidc-provider/other.example")
     assert trust.web_identity_trust_problems(other_provider, infra, HOST) == [
         "no statement trusts Launchpad's OIDC provider"]
+
+
+def test_problems_never_echo_the_roles_own_values(make_infra):
+    """Any tenant can name any account id, so the refusal must not reveal the role's contents."""
+    infra = make_infra()
+    secretish = "infra:victim-*-9f1c"
+    condition = {"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com", f"{HOST}:sub": [secretish]}}
+    problems = trust.web_identity_trust_problems(_doc(condition), infra, HOST)
+    assert problems and not any("victim" in p for p in problems), problems

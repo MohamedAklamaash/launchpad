@@ -105,9 +105,10 @@ def web_identity_trust_problems(trust_document, infra, issuer_host) -> list:
             problems.append(f"{issuer_host}:aud must equal exactly {WEB_IDENTITY_AUDIENCE}")
         if not subjects:
             problems.append(f"{issuer_host}:sub is missing")
-        for subject in subjects:
-            if not str(subject).startswith(SUBJECT_PREFIX) or any(c in str(subject) for c in _WILDCARDS):
-                problems.append(f"{issuer_host}:sub value {subject!r} is not an exact infra:<id>")
+        # The role may not be the caller's (any tenant can name any account id), so its values are
+        # never echoed back: the caller learns which rule failed, not what the role contains.
+        if any(not str(s).startswith(SUBJECT_PREFIX) or any(c in str(s) for c in _WILDCARDS) for s in subjects):
+            problems.append(f"{issuer_host}:sub lists a value that is not an exact infra:<id>")
         if subjects and web_identity_subject(infra) not in subjects:
             problems.append(f"{issuer_host}:sub does not list {web_identity_subject(infra)}")
     return problems
