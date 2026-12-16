@@ -25,8 +25,10 @@ platform-builder design was validated on one real AWS account in us-east-1. The 
 (CodeBuild builds, the CloudFront URL, custom domains in your Route53 zone, keyless trust) are
 tested with mocks and a local AWS emulator and have not yet run on real AWS. Every Preview target is tested against stubbed cloud tools and runs
 end to end on demo deployments, where provisioning and deploys are simulated. None of them has run
-against a real cloud account yet. Bring-your-own Kubernetes is the exception: it deploys for real
-when the operator opts in, and it is proven on a kind cluster in CI, not yet on a managed cluster.
+against a real cloud account yet. An operator can switch Google Cloud, Azure and bring-your-own
+Kubernetes to real provisioning and deploys (keyless for GCP and Azure; `docs/MULTICLOUD_REAL.md`),
+but those paths are mock-verified only. Bring-your-own Kubernetes is also proven on a kind cluster in CI,
+not yet on a managed cluster.
 No customers yet. Not SOC 2 or ISO certified.
 
 **Cost:** Launchpad is free during this period (no tiers, no payment details). You pay your

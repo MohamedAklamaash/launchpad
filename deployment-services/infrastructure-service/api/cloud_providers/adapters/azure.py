@@ -200,6 +200,11 @@ class AzureAdapter(IdentityCallbackAdapter):
             raise IdentityError("identity.resource_group is required")
         return {**public, "trust_mode": WEB_IDENTITY}
 
+    def real_path_configured(self) -> bool:
+        """Every Azure trust mode can run for real; keyless needs the issuer, consent the platform app,
+        and the client secret nothing (default_trust_mode picks the best one configured)."""
+        return True
+
     def _consent_available(self) -> bool:
         from api.cloud_providers.azure import platform_identity
 

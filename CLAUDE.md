@@ -9,7 +9,9 @@ AWS account of its own:
 - App URLs, DNS and TLS live there too (CloudFront, the customer's Route53 zone and ACM;
   `docs/APP_URLS_AND_DOMAINS.md`).
 Google Cloud, Azure and bring-your-own Kubernetes are **Preview**: simulated end to end on demo
-deployments, never run against a real cloud account (BYO is proven on kind only). Every provider
+deployments, and real-capable in production when the operator lists them in `REAL_PROVISIONING_PROVIDERS`
+(GCP and Azure keyless through Launchpad's OIDC issuer; `docs/MULTICLOUD_REAL.md`), but never run against a
+real cloud account (BYO is proven on kind only). Every provider
 plugs in through one registry: see *Providers and compute* and `docs/ADDING_A_PROVIDER.md`.
 
 ## Services
@@ -50,16 +52,18 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
 | Provider | Compute ids (kind) | Status and gate |
 |---|---|---|
 | `aws` | `ecs_fargate` (containers, default), `eks` (kubernetes), `ec2` (vm) | GA; `eks` needs `EKS_ENABLED` (+ `EKS_PUBLIC_ACCESS_CIDRS` outside dev); `ec2` is Preview |
-| `gcp` | `gke_autopilot`, `cloud_run`, `gce` | Preview: available only on demo deployments (`DEMO_MODE`) |
-| `azure` | `aks`, `container_apps`, `azure_vm` | Preview: available only on demo deployments |
+| `gcp` | `gke_autopilot`, `cloud_run`, `gce` | Preview: demo, or real when `gcp` is in `REAL_PROVISIONING_PROVIDERS` and `LAUNCHPAD_OIDC_*` is set (keyless only: Workload Identity Federation, one provider per infra, `api/cloud_providers/gcp/federation.py`) |
+| `azure` | `aks`, `container_apps`, `azure_vm` | Preview: demo, or real when `azure` is in `REAL_PROVISIONING_PROVIDERS`; trust `web_identity` (federated credential, default with the issuer), `consent` or `client_secret` (`AZURE_DEFAULT_TRUST_MODE`) |
 | `byo` | `byo_k8s` | Preview: demo, or real when `byo` is in `REAL_PROVISIONING_PROVIDERS`; stores a namespace-scoped ServiceAccount token sealed with AES-256-GCM under `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` (`Infrastructure.provider_credential`) |
 
 - VM targets (`ec2`/`gce`/`azure_vm`, "Docker host") need demo mode, or `VM_ENABLED` plus the provider in
   `REAL_PROVISIONING_PROVIDERS`; even then there is no real VM runtime, so deploys are refused. Modules are validate-only.
-- `REAL_PROVISIONING_PROVIDERS` (comma list, needs `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` outside dev) gates
-  every non-AWS real path: `LayoutProvisioner` (GCP/Azure Terraform, never applied), the serverless and
-  cluster-access brokers (mock-verified), and BYO. GCP onboarding stores no credential, so its real paths
-  refuse regardless.
+- `REAL_PROVISIONING_PROVIDERS` (comma list, the same value in infrastructure- and application-service, needs
+  `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` outside dev) gates every non-AWS real path: availability in
+  `/capabilities` (`adapter.available()` = GA, demo, or listed + `real_path_configured()`), `LayoutProvisioner`
+  (GCP/Azure Terraform; runs get fresh OIDC tokens from a loopback endpoint, `api/services/oidc_token_server.py`,
+  through the `terraform_session` port), the serverless and cluster-access brokers, and BYO. All mock-verified,
+  never applied to a real account.
 - Never describe a Preview target as verified on a real cloud account.
 
 ## Auth model

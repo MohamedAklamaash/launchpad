@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# check-env.sh rules for REAL_PROVISIONING_PROVIDERS (Preview providers for real): known ids, the same
+# list in infrastructure.env and application.env, gcp only with Launchpad's OIDC issuer.
+set -uo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+python3 "$here/gen-env.py" --dummy --out "$work/env" >/dev/null
+fails=0
+ok() { echo "ok - $1"; }
+no() { echo "FAIL - $1"; fails=$((fails + 1)); }
+set_key() { local f="$work/env/$1"; grep -v "^$2=" "$f" > "$f.tmp"; mv "$f.tmp" "$f"; chmod 600 "$f"; [ -z "$3" ] || echo "$2=$3" >> "$f"; }
+refused() { if check; then no "$1 (accepted)"; elif grep -q "$2" "$work/out"; then ok "$1"; else no "$1 (wrong reason)"; cat "$work/out"; fi; }
+check() { LAUNCHPAD_TEST_HOST=1 "$here/check-env.sh" "$work/env" >"$work/out" 2>&1; }
+
+check && ok "generated env passes with no Preview provider" || { no "baseline"; cat "$work/out"; }
+
+set_key infrastructure.env REAL_PROVISIONING_PROVIDERS gcp,azure,byo
+set_key application.env REAL_PROVISIONING_PROVIDERS gcp,azure,byo
+check && ok "gcp,azure,byo with the issuer passes" || { no "all three"; cat "$work/out"; }
+
+set_key application.env REAL_PROVISIONING_PROVIDERS "azure, gcp,BYO"
+check && ok "order, case and spaces do not matter" || { no "normalised compare"; cat "$work/out"; }
+
+set_key application.env REAL_PROVISIONING_PROVIDERS azure
+refused "lists must match" "must be the same"
+set_key application.env REAL_PROVISIONING_PROVIDERS gcp,azure,byo
+
+set_key infrastructure.env REAL_PROVISIONING_PROVIDERS gcp,azure,byo,oracle
+set_key application.env REAL_PROVISIONING_PROVIDERS gcp,azure,byo,oracle
+refused "unknown provider refused" "lists 'oracle'"
+set_key infrastructure.env REAL_PROVISIONING_PROVIDERS gcp
+set_key application.env REAL_PROVISIONING_PROVIDERS gcp
+
+issuer="$(grep '^LAUNCHPAD_OIDC_SIGNING_KEYS=' "$work/env/infrastructure.env" | cut -d= -f2-)"
+set_key infrastructure.env LAUNCHPAD_OIDC_SIGNING_KEYS ""
+refused "gcp needs the issuer" "keyless is its only trust"
+set_key infrastructure.env LAUNCHPAD_OIDC_SIGNING_KEYS "$issuer"
+
+set_key infrastructure.env REAL_PROVISIONING_PROVIDERS azure
+set_key application.env REAL_PROVISIONING_PROVIDERS azure
+check && ok "azure alone passes" || { no "azure alone"; cat "$work/out"; }
+
+set_key infrastructure.env AZURE_DEFAULT_TRUST_MODE keyless
+refused "Azure trust mode validated" "AZURE_DEFAULT_TRUST_MODE must be"
+set_key infrastructure.env AZURE_DEFAULT_TRUST_MODE web_identity
+
+set_key infrastructure.env VM_ENABLED true
+check; grep -q "WARN: VM_ENABLED=true" "$work/out" && ok "VM_ENABLED warns" || no "VM_ENABLED does not warn"
+
+[ "$fails" = 0 ] && echo "All real-provider env checks passed." || { echo "$fails failed."; exit 1; }

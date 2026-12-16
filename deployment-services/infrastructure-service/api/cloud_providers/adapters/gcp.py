@@ -110,6 +110,10 @@ class GcpAdapter(IdentityCallbackAdapter):
     def default_trust_mode(self):
         return WEB_IDENTITY if _issuer_configured() else None
 
+    def real_path_configured(self) -> bool:
+        """GCP's only real trust is keyless: it needs Launchpad's OIDC issuer."""
+        return _issuer_configured()
+
     def apply_policy_refresh(self, infra, data) -> None:
         """A refresh run that set up keyless access moves an infrastructure connected before it, once
         Launchpad has exchanged a token through the new provider (real mode)."""

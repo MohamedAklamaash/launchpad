@@ -57,8 +57,8 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         """Real (non-demo) clusters are opt-in, like every Preview provider's real path."""
         return self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
 
-    def available(self) -> bool:
-        return super().available() or self.enabled()
+    def real_path_configured(self) -> bool:
+        return True
 
     def normalize_code(self, raw) -> str:
         if not isinstance(raw, str) or not raw.strip():

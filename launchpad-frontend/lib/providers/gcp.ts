@@ -59,7 +59,7 @@ export const gcp: ProviderAdapter = {
   },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md#disconnect',
-  connectedHint: 'Simulated provisioning has started (Preview). The infrastructure page shows live progress.',
+  connectedHint: 'Provisioning has started (Preview; simulated on demo deployments). The infrastructure page shows live progress.',
   shortLabel: 'GCP',
   mark: MARKS.gcp,
   compute: {

@@ -1,6 +1,6 @@
-"""F10 demo contract: provider catalog, /capabilities, and create-time validation for
-aws | gcp | azure. AWS behaviour must not change; GCP and Azure are Preview and only
-creatable on demo deployments."""
+"""F10 contract: provider catalog, /capabilities, and create-time validation for aws | gcp | azure | byo.
+AWS behaviour must not change. GCP, Azure and BYO are Preview: creatable on demo deployments, and in
+production only when listed in REAL_PROVISIONING_PROVIDERS with their real trust configured."""
 import pytest
 from api.tests.org_authz_support import (
     add_member,
@@ -236,3 +236,77 @@ def test_policy_refresh_flag_never_crashes_for_preview_providers(demo):
 def test_get_provider_is_case_insensitive():
     assert get_provider("GCP").id == "gcp"
     assert get_provider(None) is None
+
+
+# ── production: Preview providers for real ───────────────────────────────────────
+
+@pytest.fixture
+def production(settings, monkeypatch):
+    import base64
+    import os
+
+    from api.services import oidc_issuer
+    from api.services.provider_onboarding import _credential_keys
+    from api.tests.test_oidc_issuer import _pem
+    from shared.crypto.github_token import seal
+
+    settings.DEMO_MODE = False
+    settings.EKS_ENABLED = False
+    settings.VM_ENABLED = False
+    monkeypatch.setenv("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.setenv("LAUNCHPAD_OIDC_ISSUER", "https://launchpad.example.test")
+    monkeypatch.setenv("LAUNCHPAD_OIDC_SIGNING_KEYS", seal(_pem(), _credential_keys(), aad=oidc_issuer.SIGNING_KEY_AAD))
+    oidc_issuer._load_keys.cache_clear()
+    yield settings
+    oidc_issuer._load_keys.cache_clear()
+
+
+def _capabilities():
+    from api.views.capabilities import list_capabilities
+    from rest_framework.test import APIRequestFactory
+
+    return list_capabilities(APIRequestFactory().get("/x/")).data["providers"]
+
+
+def test_production_offers_a_preview_provider_only_when_the_operator_lists_it(production):
+    production.REAL_PROVISIONING_PROVIDERS = frozenset()
+    assert {p["id"]: p["available"] for p in _capabilities()} == {"aws": True, "gcp": False, "azure": False, "byo": False}
+    production.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp", "azure", "byo"})
+    providers = {p["id"]: p for p in _capabilities()}
+    assert {k: p["available"] for k, p in providers.items()} == {"aws": True, "gcp": True, "azure": True, "byo": True}
+    assert {k: p["status"] for k, p in providers.items()} == {"aws": "ga", "gcp": "preview", "azure": "preview", "byo": "preview"}
+    assert providers["gcp"]["onboarding"]["default_trust_mode"] == "web_identity"
+    assert providers["azure"]["onboarding"]["default_trust_mode"] == "web_identity"
+
+
+def test_vm_targets_stay_refused_in_production_even_when_their_provider_is_real(production):
+    production.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp", "azure"})
+    enabled = {c["id"]: c["enabled"] for p in _capabilities() for c in p["compute"]}
+    assert enabled["gce"] is False and enabled["azure_vm"] is False and enabled["ec2"] is False
+    assert enabled["gke_autopilot"] and enabled["cloud_run"] and enabled["aks"] and enabled["container_apps"]
+
+
+def test_gcp_needs_the_issuer_to_be_real(production, monkeypatch):
+    from api.services import oidc_issuer
+
+    production.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp", "azure"})
+    monkeypatch.delenv("LAUNCHPAD_OIDC_SIGNING_KEYS")
+    oidc_issuer._load_keys.cache_clear()
+    available = {p["id"]: p["available"] for p in _capabilities()}
+    assert available["gcp"] is False, "keyless is GCP's only trust"
+    assert available["azure"] is True, "Azure falls back to consent or a client secret"
+
+
+def test_production_create_follows_the_gate(factory, creator, production):
+    production.REAL_PROVISIONING_PROVIDERS = frozenset()
+    refused = _create(factory, creator, GCP_BODY)
+    assert refused.status_code == 400
+    assert "Preview and is not enabled on this deployment" in str(refused.data)
+    production.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp", "azure"})
+    for body in (GCP_BODY, AZURE_BODY):
+        created = _create(factory, creator, {**body, "compute_type": "gke_autopilot" if body is GCP_BODY else "aks"})
+        assert created.status_code == 201, created.data
+        assert created.data["provider_status"] == "preview"
+        assert created.data["provider_trust"]["default_mode"] == "web_identity"
+    vm = _create(factory, creator, {**GCP_BODY, "name": "vm", "compute_type": "gce"})
+    assert vm.status_code == 400 and "not enabled" in str(vm.data)

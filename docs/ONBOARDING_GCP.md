@@ -3,6 +3,8 @@
 **Status: Preview.** The GCP onboarding script and policy are tested against a stubbed
 `gcloud`, and the GCP flow runs end to end in Launchpad's demo mode. They have not yet been
 run against a real Google Cloud project by the Launchpad team. AWS is the verified provider.
+Outside demo deployments Google Cloud can be selected only when the Launchpad operator turns its real
+path on (`docs/MULTICLOUD_REAL.md`); that path is mock-verified only.
 
 **Image builds.** On AWS, images are built by a CodeBuild project in your own account. Google Cloud
 has no builder in your own project yet: on demo deployments builds are simulated, and outside
