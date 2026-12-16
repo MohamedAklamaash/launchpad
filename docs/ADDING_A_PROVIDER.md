@@ -111,6 +111,14 @@ its outputs are named after the environment columns the worker reads.
 `byo` has no layout: the cluster already exists, so its provisioner only checks it can reach
 the cluster and records the endpoint.
 
+## 4b. App URLs and custom domains (optional)
+
+A provider that can put a CDN in the customer's account in front of its load balancer sets
+`app_cdn_computes` and `app_cdn_min_policy_version` on its adapter, and its Terraform outputs
+`app_domain` / `origin_verify_header`. For custom domains it sets `cdn_certificate_region`
+and implements `customer_dns()` for its DNS service. Without them, apps keep their endpoint
+URL and custom domains stay unavailable. See `docs/APP_URLS_AND_DOMAINS.md`.
+
 ## 5. Demo simulation
 
 On demo deployments every provider runs without cloud calls. A `SimulatedCloudAdapter`

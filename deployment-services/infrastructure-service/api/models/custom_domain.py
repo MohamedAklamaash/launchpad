@@ -87,6 +87,14 @@ class CustomDomain(models.Model):
     expires_at = models.DateTimeField()
     last_verified_at = models.DateTimeField(null=True, blank=True)
     verification_failure_count = models.PositiveIntegerField(default=0)
+    # alb (legacy: certificate on the load balancer) or cdn (own distribution, us-east-1 cert).
+    routing_mode = models.CharField(max_length=8, default='alb')
+    # Where the hostname must point once verified (the domain's CloudFront distribution).
+    routing_target = models.CharField(max_length=255, null=True, blank=True)
+    # The customer's own hosted zone Launchpad writes into, and exactly what it wrote there,
+    # so every teardown path (delete, expiry, a lost validation race) removes it again.
+    dns_zone_id = models.CharField(max_length=64, null=True, blank=True)
+    dns_records = models.JSONField(default=list, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

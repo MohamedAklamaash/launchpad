@@ -161,10 +161,16 @@ class ALBClient:
         time.sleep(propagation_delay)
         return rule_arn
 
-    def create_host_forward_rule(self, listener_arn, target_group_arn, hostname, tags=None):
+    def create_host_forward_rule(self, listener_arn, target_group_arn, hostname, tags=None, origin_verify=None):
+        conditions = [{'Field': 'host-header', 'Values': [hostname]}]
+        if origin_verify:
+            conditions.append({
+                'Field': 'http-header',
+                'HttpHeaderConfig': {'HttpHeaderName': ORIGIN_VERIFY_HEADER, 'Values': [origin_verify]},
+            })
         return self._create_rule_with_retry(
             listener_arn,
-            conditions=[{'Field': 'host-header', 'Values': [hostname]}],
+            conditions=conditions,
             actions=[{'Type': 'forward', 'TargetGroupArn': target_group_arn}],
             tags=tags,
         )

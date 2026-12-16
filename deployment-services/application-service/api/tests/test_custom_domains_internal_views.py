@@ -64,7 +64,7 @@ def test_attach_returns_rule_arns_on_success():
     mock_attach.assert_called_once_with(
         infrastructure_id=uuid.UUID(body["infrastructure_id"]),
         application_id=uuid.UUID(body["application_id"]),
-        hostname="app.example.com", cert_arn="arn:a",
+        hostname="app.example.com", cert_arn="arn:a", mode="alb",
     )
 
 

@@ -65,7 +65,59 @@ def _resolve_https_listener(infra):
     return alb, https_listener_arn, http_listener_arn
 
 
-def attach_custom_domain(*, infrastructure_id, application_id, hostname: str, cert_arn: str) -> dict:
+ROUTING_MODES = ("alb", "cdn")
+
+
+def _route_result(route) -> dict:
+    return {
+        "host_forward_rule_arn": route.host_forward_rule_arn,
+        "host_redirect_rule_arn": route.host_redirect_rule_arn,
+        "routing_mode": route.routing_mode,
+        "routing_target": route.distribution_domain,
+    }
+
+
+def _attach_via_cdn(route, infra, application) -> None:
+    from aws.alb import ALBClient
+    from aws.cloudfront import CloudFrontClient, CnameInUse
+    from aws.session import create_boto3_session
+
+    environment = infra.environments.first()
+    if environment is None or not environment.alb_arn or not environment.app_domain \
+            or not environment.origin_verify_secret:
+        raise CustomDomainNotReady("This infrastructure has no CDN in front of its load balancer yet")
+
+    session = create_boto3_session(infra)
+    alb = ALBClient(session)
+    http_listener_arn = alb.get_listener_arn(environment.alb_arn, port=80)
+    if not http_listener_arn:
+        raise CustomDomainNotReady("ALB is missing its :80 listener")
+
+    tags = app_tags(infra.id, app_slug(application.name))
+    rule_arn = alb.create_host_forward_rule(
+        http_listener_arn, application.target_group_arn, route.hostname, tags=tags,
+        origin_verify=environment.origin_verify_secret,
+    )
+    try:
+        distribution_id, distribution_domain = CloudFrontClient(session).create_domain_distribution(
+            hostname=route.hostname, alb_dns=environment.alb_dns, cert_arn=route.cert_arn,
+            origin_verify=environment.origin_verify_secret, infrastructure_id=infra.id, tags=tags,
+        )
+    except CnameInUse as exc:
+        alb.delete_rule(rule_arn)
+        raise CustomDomainConflict(str(exc)) from exc
+    except Exception:
+        alb.delete_rule(rule_arn)
+        raise
+
+    route.host_forward_rule_arn = rule_arn
+    route.distribution_id = distribution_id
+    route.distribution_domain = distribution_domain
+    route.save(update_fields=['host_forward_rule_arn', 'distribution_id', 'distribution_domain'])
+
+
+def attach_custom_domain(*, infrastructure_id, application_id, hostname: str, cert_arn: str,
+                         mode: str = "alb") -> dict:
     from aws.alb import SniCertificateCapExceeded
 
     from api.models.application import Application
@@ -73,16 +125,15 @@ def attach_custom_domain(*, infrastructure_id, application_id, hostname: str, ce
     from api.models.infrastructure import Infrastructure
 
     _validate_hostname(hostname)
+    if mode not in ROUTING_MODES:
+        raise CustomDomainAttachError(f"unknown routing mode {mode!r}")
 
     existing = CustomDomainRoute.objects.filter(hostname=hostname).first()
     if existing is not None:
         if str(existing.infrastructure_id) != str(infrastructure_id) or str(existing.application_id) != str(application_id):
             raise CustomDomainConflict(f"{hostname!r} is already routed to a different application")
         if existing.host_forward_rule_arn:
-            return {
-                "host_forward_rule_arn": existing.host_forward_rule_arn,
-                "host_redirect_rule_arn": existing.host_redirect_rule_arn,
-            }
+            return _route_result(existing)
         route = existing
     else:
         route = None
@@ -105,10 +156,19 @@ def attach_custom_domain(*, infrastructure_id, application_id, hostname: str, ce
         try:
             route = CustomDomainRoute.objects.create(
                 infrastructure_id=infrastructure_id, application_id=application_id, hostname=hostname,
-                cert_arn=cert_arn, host_forward_rule_arn="", host_redirect_rule_arn=None,
+                cert_arn=cert_arn, host_forward_rule_arn="", host_redirect_rule_arn=None, routing_mode=mode,
             )
         except IntegrityError:
             raise CustomDomainConflict(f"{hostname!r} is already being attached") from None
+
+    if mode == "cdn":
+        try:
+            _attach_via_cdn(route, infra, application)
+        except Exception:
+            logger.warning("CDN attach failed for %s, removing the reservation", hostname, exc_info=True)
+            route.delete()
+            raise
+        return _route_result(route)
 
     cert_newly_attached = False
     host_forward_rule_arn = None
@@ -149,7 +209,7 @@ def attach_custom_domain(*, infrastructure_id, application_id, hostname: str, ce
     route.host_forward_rule_arn = host_forward_rule_arn
     route.host_redirect_rule_arn = host_redirect_rule_arn
     route.save(update_fields=['cert_arn', 'host_forward_rule_arn', 'host_redirect_rule_arn'])
-    return {"host_forward_rule_arn": host_forward_rule_arn, "host_redirect_rule_arn": host_redirect_rule_arn}
+    return _route_result(route)
 
 
 _ALREADY_DETACHED_ERROR_CODES = {"LoadBalancerNotFound"}
@@ -161,10 +221,51 @@ def _is_already_detached_error(error_code: str, *, infra_tearing_down: bool) -> 
     return error_code == "AccessDenied" and infra_tearing_down
 
 
+def _detach_cdn_route(route, infra, *, infra_tearing_down: bool) -> bool:
+    from aws.alb import ALBClient
+    from aws.cloudfront import CloudFrontClient
+    from aws.session import create_boto3_session
+    from botocore.exceptions import ClientError
+
+    if infra is None:
+        route.delete()
+        return True
+    try:
+        session = create_boto3_session(infra)
+        if route.host_forward_rule_arn:
+            try:
+                ALBClient(session).delete_rule(route.host_forward_rule_arn)
+            except ClientError as e:
+                if e.response.get("Error", {}).get("Code") not in ("RuleNotFound", "LoadBalancerNotFound"):
+                    raise
+            route.host_forward_rule_arn = ""
+            route.save(update_fields=['host_forward_rule_arn'])
+        if route.distribution_id and not CloudFrontClient(session).teardown(route.distribution_id):
+            logger.info("custom domain %s: distribution %s still disabling (will retry)",
+                        route.hostname, route.distribution_id)
+            return False
+    except ClientError as e:
+        code = e.response.get("Error", {}).get("Code")
+        if not _is_already_detached_error(code, infra_tearing_down=infra_tearing_down):
+            logger.warning("CDN detach failed for custom domain %s (will retry)", route.hostname, exc_info=True)
+            return False
+    except Exception:
+        logger.warning("CDN detach failed for custom domain %s (will retry)", route.hostname, exc_info=True)
+        return False
+    route.delete()
+    return True
+
+
 def _detach_route(route, *, infra_tearing_down: bool = False) -> bool:
     from botocore.exceptions import ClientError
 
     from api.models.infrastructure import Infrastructure
+
+    if route.routing_mode == "cdn":
+        return _detach_cdn_route(
+            route, Infrastructure.objects.filter(id=route.infrastructure_id).first(),
+            infra_tearing_down=infra_tearing_down,
+        )
 
     try:
         infra = Infrastructure.objects.get(id=route.infrastructure_id)

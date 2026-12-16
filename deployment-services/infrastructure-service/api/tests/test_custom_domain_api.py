@@ -94,7 +94,8 @@ def test_claim_returns_201_with_dns_instructions_and_token_once(factory, make_in
     assert body["status"] == "PENDING"
     assert body["ownership_txt"]["name"] == f"_launchpad-challenge.{body['hostname']}"
     assert body["ownership_txt"]["value"]  # the plaintext token, shown once
-    assert body["cname_to_edge"]["type"] == "CNAME"
+    assert body["routing_mode"] == "alb" and body["dns_mode"] == "manual"
+    assert body["routing_record"]["type"] == "CNAME"
 
 
 def test_claim_rejects_invalid_body(factory, make_infra):

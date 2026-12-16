@@ -250,6 +250,15 @@ class MockClient:
             rules[:] = [r for r in rules if r["RuleArn"] != rule_arn]
         return {}
 
+    def create_distribution_with_tags(self, **kwargs):
+        config = kwargs["DistributionConfigWithTags"]["DistributionConfig"]
+        seed = _suffix(config["CallerReference"])
+        return {"Distribution": {"Id": f"E{seed.upper()}", "DomainName": f"d{seed}.cloudfront.net",
+                                 "Status": "InProgress"}}
+
+    def get_distribution_config(self, **kwargs):
+        raise ClientError({"Error": {"Code": "NoSuchDistribution", "Message": "demo"}}, "GetDistributionConfig")
+
     def describe_listener_certificates(self, **kwargs):
         listener_arn = kwargs.get("ListenerArn", "listener")
         return {"Certificates": list(self._listener_certificates.get(listener_arn, []))}

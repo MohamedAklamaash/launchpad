@@ -22,6 +22,7 @@ class DnsRecordSerializer(serializers.Serializer):
     name = serializers.CharField()
     type = serializers.CharField()
     value = serializers.CharField(allow_null=True)
+    written = serializers.BooleanField(help_text="Launchpad wrote it into your Route53 zone")
 
 
 class CustomDomainResponseSerializer(serializers.Serializer):
@@ -32,9 +33,11 @@ class CustomDomainResponseSerializer(serializers.Serializer):
     expires_at = serializers.DateTimeField()
     last_verified_at = serializers.DateTimeField(allow_null=True)
     created_at = serializers.DateTimeField()
+    routing_mode = serializers.ChoiceField(choices=['cdn', 'alb'])
+    dns_mode = serializers.ChoiceField(choices=['zone', 'manual'])
     ownership_txt = DnsRecordSerializer()
-    cname_to_edge = DnsRecordSerializer()
     acm_validation = DnsRecordSerializer(allow_null=True)
+    routing_record = DnsRecordSerializer()
 
 
 class CustomDomainClaimSerializer(serializers.Serializer):
@@ -62,6 +65,11 @@ def _serialize(domain, infra, *, ownership_token: str | None = None, validation_
     if validation_record is None and domain.status == 'PENDING':
         validation_record = custom_domain_service.backfill_validation_record(infra, domain)
 
+    written = {(r["name"], r["type"]) for r in (domain.dns_records or [])}
+    txt_name = f"_launchpad-challenge.{domain.hostname}"
+    txt_value = ownership_token or next(
+        (r.get("value") for r in (domain.dns_records or []) if r["type"] == "TXT"), None,
+    )
     return {
         "id": domain.id,
         "application_id": domain.application_id,
@@ -70,21 +78,27 @@ def _serialize(domain, infra, *, ownership_token: str | None = None, validation_
         "expires_at": domain.expires_at,
         "last_verified_at": domain.last_verified_at,
         "created_at": domain.created_at,
+        "routing_mode": domain.routing_mode,
+        "dns_mode": "zone" if domain.dns_zone_id else "manual",
         "ownership_txt": {
-            "name": f"_launchpad-challenge.{domain.hostname}",
-            "type": "TXT",
-            "value": ownership_token,
-        },
-        "cname_to_edge": {
-            "name": domain.hostname,
-            "type": "CNAME",
-            "value": _edge_target(infra),
+            "name": txt_name, "type": "TXT", "value": txt_value, "written": (txt_name, "TXT") in written,
         },
         "acm_validation": (
-            {"name": validation_record["name"], "type": "CNAME", "value": validation_record["value"]}
+            {"name": validation_record["name"], "type": "CNAME", "value": validation_record["value"],
+             "written": (validation_record["name"], "CNAME") in written}
             if validation_record else None
         ),
+        "routing_record": _routing_record(domain, infra, written),
     }
+
+
+def _routing_record(domain, infra, written) -> dict:
+    if domain.routing_mode == "cdn":
+        return {
+            "name": domain.hostname, "type": "CNAME", "value": domain.routing_target,
+            "written": (domain.hostname, "A") in written,
+        }
+    return {"name": domain.hostname, "type": "CNAME", "value": _edge_target(infra), "written": False}
 
 
 def _error_response(e: Exception):
@@ -109,10 +123,14 @@ def _error_response(e: Exception):
 @extend_schema(
     summary="Claim a custom domain",
     description=(
-        "Owner only. Requests a per-domain ACM certificate and returns the DNS records "
-        "the customer must publish in their own DNS: an ownership TXT (shown once — save "
-        "it now), the ACM validation CNAME, and a CNAME to the platform edge. EKS "
-        "infrastructures are refused (host mode is not yet enabled there)."
+        "Owner only. Requests a per-domain ACM certificate in the customer's account (us-east-1 "
+        "when the infrastructure has its CloudFront URL) and returns the DNS records: an "
+        "ownership TXT (shown once, save it now) and the ACM validation CNAME. When a public "
+        "Route53 zone in the customer's account covers the hostname, Launchpad writes them "
+        "there (`written: true`, `dns_mode: zone`); otherwise the customer adds them "
+        "(`dns_mode: manual`). `routing_record` (where the hostname points) is known once "
+        "verification creates the domain's distribution. Infrastructures without a CloudFront "
+        "URL yet (policy older than v12) are refused with a hint to refresh the policy."
     ),
     parameters=[OpenApiParameter("infra_id", OpenApiTypes.STR, OpenApiParameter.PATH)],
     request=CustomDomainClaimSerializer,
