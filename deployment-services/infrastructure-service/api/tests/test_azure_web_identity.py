@@ -23,7 +23,8 @@ from api.tests.test_azure_consent import (
     _onboard,
     _refresh,
 )
-from api.tests.test_azure_platform_certificate import PEM, _sealed as _sealed_certificate
+from api.tests.test_azure_platform_certificate import PEM
+from api.tests.test_azure_platform_certificate import _sealed as _sealed_certificate
 from api.tests.test_oidc_issuer import _pem
 
 pytestmark = pytest.mark.django_db
@@ -219,7 +220,7 @@ def test_without_the_issuer_provisioning_fails_with_a_known_message(monkeypatch)
 
 def _fetch(url, bearer):
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {bearer}"} if bearer else {})
-    with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310 - loopback only
+    with urllib.request.urlopen(request, timeout=5) as response:
         return json.loads(response.read())
 
 

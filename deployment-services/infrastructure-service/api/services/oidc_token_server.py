@@ -37,7 +37,7 @@ def _handler(subject: str, audience: str, bearer: str):
     expected = f"Bearer {bearer}".encode()
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802 (http.server naming)
+        def do_GET(self):
             if self.path.split("?", 1)[0] != TOKEN_PATH:
                 self._send(404, {"error": "not found"})
                 return
@@ -61,8 +61,8 @@ def _handler(subject: str, audience: str, bearer: str):
             self.end_headers()
             self.wfile.write(data)
 
-        def log_message(self, format, *args):  # noqa: A002 - never log requests (they carry the bearer)
-            return
+        def log_message(self, format, *args):
+            return  # requests carry the run bearer: never logged
 
     return Handler
 
