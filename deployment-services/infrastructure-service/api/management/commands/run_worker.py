@@ -17,6 +17,7 @@ from api.services.worker_lock_heartbeat import (
     LockHeartbeat,
     _close_db,
 )
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
@@ -172,7 +173,6 @@ class Command(BaseCommand):
         from api.services.log_redaction import redact_provisioning_text
         from api.services.notification import NotificationService
         from api.services.terraform_worker import TerraformWorker, _capped_error
-        from django.conf import settings
         from shared.enums.orchestrator import ComputeType
 
         worker_id = str(uuid.uuid4())[:8]
@@ -441,12 +441,14 @@ class Command(BaseCommand):
         cert_check_lock_key = "infra:worker:cert_check_lock"
         custom_domain_check_lock_key = "infra:worker:custom_domain_check_lock"
         exited_republish_lock_key = "infra:worker:exited_republish_lock"
+        ttl_sweep_lock_key = "infra:worker:ttl_sweep_lock"
         mirror_reconcile_lock_key = "infra:worker:application_mirror_reconcile_lock"
         provision_counter = 0
         last_reap = time.monotonic()
         last_cert_check = time.monotonic()
         last_custom_domain_check = time.monotonic()
         last_exited_republish = 0.0
+        last_ttl_sweep = 0.0
         last_mirror_reconcile = time.monotonic()
         while running:
             try:
@@ -478,6 +480,15 @@ class Command(BaseCommand):
                         previous_future=custom_domain_future,
                         previous_started_at=custom_domain_check_started_at,
                     )
+
+                if time.monotonic() - last_ttl_sweep >= settings.TTL_CHECK_INTERVAL_SECONDS:
+                    last_ttl_sweep = time.monotonic()
+                    if r.set(ttl_sweep_lock_key, worker_id, nx=True, ex=max(settings.TTL_CHECK_INTERVAL_SECONDS - 5, 10)):
+                        try:
+                            from api.services.ttl import sweep as ttl_sweep
+                            ttl_sweep()
+                        except Exception:
+                            logger.exception("Trial (TTL) sweep failed")
 
                 if time.monotonic() - last_exited_republish >= EXITED_EVENT_REPUBLISH_INTERVAL_SECONDS:
                     last_exited_republish = time.monotonic()

@@ -27,6 +27,7 @@ METHODS = ("get", "post", "put", "patch", "delete")
 LIST_ROUTES = {"infrastructure-list-create"}
 
 NOT_TENANT_SCOPED = {
+    "organization-ttl-default": "scoped to the caller's own organization from the token; authz in test_org_ttl_default_matrix",
     "infrastructure-nuke-customer-report": "token-authenticated callback from the customer-run removal script",
     "script-api-key-issue": "scoped to the caller; issues the caller's own key",
     "infrastructure-policy-refresh-callback": "authenticated by the script API key (test_policy_refresh_callback.py)",

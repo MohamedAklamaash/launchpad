@@ -257,6 +257,25 @@ def test_nuke_report_token_matrix(factory, org, role):
     assert resp.status_code == (409 if _allowed(role, Capability.DELETE_INFRASTRUCTURE) else 403)
 
 
+@pytest.mark.parametrize("role", ROLES)
+def test_ttl_matrix(factory, org, role):
+    from api.views.ttl import infrastructure_ttl
+
+    infra = make_infra(organization=org)
+    resp = call(factory, infrastructure_ttl, _as(org, role), method="post", data={"hours": 24}, infra_id=infra.id)
+    assert resp.status_code == (200 if _allowed(role, Capability.DELETE_INFRASTRUCTURE) else 403)
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_org_ttl_default_matrix(factory, org, role):
+    from api.views.ttl import organization_ttl_default
+
+    user = _as(org, role)
+    assert call(factory, organization_ttl_default, user).status_code == 200
+    resp = call(factory, organization_ttl_default, user, method="put", data={"default_ttl_hours": 72})
+    assert resp.status_code == (200 if _allowed(role, Capability.DELETE_INFRASTRUCTURE) else 403)
+
+
 # ── COSTS ────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)

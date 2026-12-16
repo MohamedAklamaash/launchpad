@@ -147,3 +147,23 @@ cleanup and reads keep working.
   provisioning worker leaves queued jobs in the queue and the deploy worker parks queued deploys
   (no retry spent). Running apps are not touched.
 - A Redis outage reads as off (an outage must not stop the platform); the env switch is the hard stop.
+
+## Trial mode (TTL)
+
+Off by default. An infrastructure with `expires_at` is deleted automatically, through the normal
+deletion run (every trace, certificate included), when that time passes unless someone extends it.
+
+- Per infrastructure: `ttl_hours` (1–720) on create, or `POST /api/infrastructures/{id}/ttl
+  {"hours": N}` to set it N hours from now, `{"extend_hours": N}` to add N hours to the time left,
+  `{"hours": null}` to turn it off (`DELETE_INFRASTRUCTURE`). On create, omitting `ttl_hours` uses
+  the organization default and `ttl_hours: 0` is explicitly off. `expires_at` is on the
+  infrastructure payload.
+- Per organization: `GET/PUT /api/organizations/ttl-default {"default_ttl_hours": N|null}` sets the
+  default for new infrastructures (`DELETE_INFRASTRUCTURE`; `OrgTeardownPolicy`).
+- The infrastructure worker sweeps every `TTL_CHECK_INTERVAL_SECONDS` (300): a `ttl_warning` email
+  at each of `TTL_WARNING_HOURS` (24,1) before expiry, once each (extending starts them over), then
+  `NukeService.begin(..., reason="ttl_expired")`. If an operation is in flight or the provider has no
+  real teardown yet, it is retried on the next tick. A failed run is not restarted while a step waits
+  on a person (policy refresh, the customer's removal script) and otherwise only after
+  `TTL_RETRY_AFTER_HOURS` (6). An infrastructure that never finished onboarding has nothing in the
+  cloud: its rows are deleted, as `DELETE` does. The kill switch does not stop any of this.

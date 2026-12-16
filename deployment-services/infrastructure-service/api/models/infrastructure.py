@@ -71,6 +71,9 @@ class Infrastructure(models.Model):
     cfn_stack_name = models.CharField(max_length=128, null=True, blank=True)
     dns_teardown_requested_at = models.DateTimeField(null=True, blank=True)
     exited_at = models.DateTimeField(null=True, blank=True)
+    # Trial mode (api/services/ttl.py): deleted automatically at expires_at unless extended.
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    ttl_warnings_sent = models.JSONField(default=list, blank=True)
     host_readiness_version = models.PositiveIntegerField(default=0)
 
     organization_id = models.UUIDField(editable=False)

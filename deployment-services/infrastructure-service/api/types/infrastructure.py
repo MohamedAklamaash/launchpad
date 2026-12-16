@@ -59,6 +59,7 @@ class InfrastructureResponse:
     required_policy_version: int | None = None
     policy_refresh_required: bool = False
     exited_at: datetime | None = None
+    expires_at: datetime | None = None
     platform_account_id: str | None = None
     platform_user: str | None = None
     onboarding_method: str = "script"
@@ -76,6 +77,7 @@ class InfrastructureResponse:
         data['created_at'] = self.created_at.isoformat()
         data['updated_at'] = self.updated_at.isoformat()
         data['exited_at'] = self.exited_at.isoformat() if self.exited_at else None
+        data['expires_at'] = self.expires_at.isoformat() if self.expires_at else None
         data['invited_users'] = self.invited_users
         data['metadata'] = _redact_metadata(self.metadata)
         data['max_cpu'] = self.max_cpu

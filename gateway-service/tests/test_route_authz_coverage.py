@@ -99,6 +99,8 @@ DJANGO = {
         "api/v1/infrastructures/<str:infra_id>/nuke/": r(
             "authz", infra("test_nuke_start_matrix"), infra("test_nuke_status_matrix")),
         "api/v1/infrastructures/<str:infra_id>/nuke/plan/": r("authz", infra("test_nuke_plan_matrix")),
+        "api/v1/infrastructures/<str:infra_id>/ttl/": r("authz", infra("test_ttl_matrix")),
+        "api/v1/organizations/ttl-default/": r("self", infra("test_org_ttl_default_matrix")),
         "api/v1/infrastructures/<str:infra_id>/nuke/report-token/": r(
             "authz", infra("test_nuke_report_token_matrix")),
         "api/v1/infrastructures/nuke/customer-report/": r(

@@ -86,6 +86,13 @@ class NukeService:
             raise ValueError("This infrastructure has exited and can no longer be nuked.")
         if not confirm_name or confirm_name != infra.name:
             raise ValueError("confirm_name does not match the infrastructure's name.")
+        return self.begin(infra, user_id, retain_snapshots=retain_snapshots, reason="user")
+
+    def begin(self, infra, user_id, retain_snapshots: bool = False, reason: str = "user") -> dict:
+        """Start (or resume) a run once the caller is authorized: the user path above, or the TTL
+        sweep for an expired trial infrastructure (reason="ttl_expired")."""
+        infra_id = infra.id
+        confirm_name = infra.name
         self._port(infra, retain_snapshots)
         options = {"retain_snapshots": bool(retain_snapshots)}
 
@@ -126,6 +133,7 @@ class NukeService:
         InfraQueue.enqueue_nuke(str(infra_id))
         audit_logger.info("nuke started", extra={
             "infrastructure_id": str(infra_id), "user_id": str(user_id), "nuke_run_id": str(run.id),
+            "reason": reason,
         })
         return _serialize(run)
 

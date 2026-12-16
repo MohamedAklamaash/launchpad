@@ -200,7 +200,7 @@ test('clean subjects read naturally', () => {
 // exhaustiveness at compile time — this locks in that ALL_INFRA_EVENTS itself stays in sync,
 // and that every event renders without throwing.
 test('every InfraEvent renders a template and a subject without throwing', () => {
-    assert.equal(ALL_INFRA_EVENTS.length, 8);
+    assert.equal(ALL_INFRA_EVENTS.length, 9);
     for (const event of ALL_INFRA_EVENTS) {
         const html = getInfraEmailTemplate(event, 'infra-x', 'Mohamed', 'boom', undefined, 'db-x');
         assert.ok(html.length > 0, `expected non-empty html for ${event}`);
