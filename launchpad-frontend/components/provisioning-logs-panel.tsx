@@ -20,10 +20,12 @@ interface Props {
   infraId: string;
   status: InfrastructureStatus;
   connected: boolean;
+  /** Start open and load at once: used while provisioning runs or after it failed. */
+  defaultOpen?: boolean;
 }
 
-export function ProvisioningLogsPanel({ infraId, status, connected }: Props) {
-  const [expanded, setExpanded] = useState(false);
+export function ProvisioningLogsPanel({ infraId, status, connected, defaultOpen = false }: Props) {
+  const [expanded, setExpanded] = useState(defaultOpen);
   const [data, setData] = useState<ProvisioningLogs | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -52,6 +54,10 @@ export function ProvisioningLogsPanel({ infraId, status, connected }: Props) {
   }, [infraId, connected]);
 
   const live = IN_FLIGHT.includes(status) || (!failed && data !== null && IN_FLIGHT.includes(data.status));
+
+  useEffect(() => {
+    if (defaultOpen && connected) load();
+  }, [defaultOpen, connected, load]);
 
   useEffect(() => {
     if (!expanded || !live || !connected) return;
@@ -114,7 +120,7 @@ export function ProvisioningLogsPanel({ infraId, status, connected }: Props) {
                 {data.withheld_lines > 0 && <span>{data.withheld_lines} lines withheld</span>}
                 {data.truncated && <span>head clipped to storage cap</span>}
               </div>
-              <pre className="max-h-96 overflow-auto px-4 pb-4 text-xs leading-relaxed font-mono text-foreground whitespace-pre-wrap break-words">
+              <pre tabIndex={0} aria-label="Provisioning log" className="max-h-96 overflow-auto px-4 pb-4 text-xs leading-relaxed font-mono text-foreground whitespace-pre-wrap break-words">
                 {data.logs || (live ? 'Waiting for Terraform output. The first lines usually appear within a minute.' : 'No output recorded yet.')}
               </pre>
             </>
