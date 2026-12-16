@@ -17,7 +17,7 @@ export function DangerZoneGroup({ infra, onCompleteExit, onDelete, onNuke }: Dan
         <SettingsRow
           tone="danger"
           title="Complete exit"
-          description="Removes the platform DNS records for this infrastructure. Your cloud resources are untouched."
+          description="Stops Launchpad deploying here and removes its custom domains. The apps and everything else in your account keep running."
           action={
             <Button variant="outline" size="sm" onClick={onCompleteExit}
               className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive">

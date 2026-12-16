@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   title: 'Security & permissions',
   alternates: { canonical: '/security' },
   description:
-    'Every permission Launchpad has in your AWS account and what the Google Cloud and Azure (Preview) scripts grant, what lives where, what Launchpad stores, how to leave, and how to report a security issue.',
+    'Every permission Launchpad has in your AWS account and what the Preview scripts grant, how keyless trust works, what lives in your account and what Launchpad stores, how to leave, and how to report a security issue.',
 };
 
 const STORED = [
@@ -31,13 +31,15 @@ const STORED = [
   ['Environment variables', 'Encrypted at rest with Fernet in Launchpad’s database.'],
   ['Azure client secret (Preview, older connections only)', 'Azure connections made before Launchpad’s own Azure app was enabled use a client secret the script creates. It is encrypted at rest with AES-256-GCM and replaced every time you re-run the script. Connections through Launchpad’s app store no secret, and re-running the Refresh command switches an older connection over and deletes the stored secret.'],
   ['Your GitHub token', 'From GitHub sign-in, with repo scope. Encrypted at rest with AES-256-GCM in Launchpad’s database and decrypted only to fetch your repository.'],
-  ['Deploy history and build logs', 'So you can roll back and read past builds.'],
+  ['Deploy history', 'Each deploy’s commit, image tag, status and a short error summary, so you can roll back. Build and app logs stay in CloudWatch in your account; the dashboard reads them when you open them.'],
+  ['Custom domain records', 'The hostname, its certificate and distribution IDs, and exactly which DNS records Launchpad wrote, so it can remove those and nothing else.'],
 ];
 
 const NOT_STORED = [
   'Long-lived keys to your AWS account. Launchpad only ever holds temporary STS sessions for it. On Google Cloud (Preview) Launchpad stores no credential at all yet, so it cannot act in your project; on Azure (Preview) connections through Launchpad’s own app store nothing secret either. The one exception is the sealed client secret of older Azure connections listed above.',
   'Database passwords. Terraform generates them into Secrets Manager in your account (they are also in the Terraform state there), and ECS tasks reference them by ARN. Launchpad has no code path that reads them back.',
-  'Your source code after a build. The tarball is deleted from Launchpad’s bucket when the build ends.',
+  'Your source code. A Launchpad worker downloads the commit and uploads it straight to the build bucket in your account, where it is deleted after the build.',
+  'Your images. They are built and stored in your account; Launchpad never pulls or pushes them.',
 ];
 
 const MISSING = [
@@ -61,8 +63,8 @@ const CREDENTIALS = [
     body: 'Infrastructures connected before keyless trust keep the old model until their owner re-runs the Refresh policy command from the dashboard. Their trust policy names a Launchpad IAM user in Launchpad’s own AWS account. That user has long-lived access keys, held by the Launchpad backend. Anyone with those keys and your ExternalId could assume your role, which is why that trust policy names both. Once Launchpad confirms it can assume the role through the issuer, the ExternalId trust is removed.',
   },
   {
-    title: 'Image pushes',
-    body: 'The builder never sees the full session. It gets a separate 15-minute session from the same role, narrowed by a session policy to pushing into one ECR repository.',
+    title: 'Builds',
+    body: 'Builds run in a CodeBuild project in your account, under their own build role. That role can write to its own log group, read its own source bucket and push to your infrastructure’s ECR repository, nothing else. Launchpad starts and watches builds through your Launchpad role; it never holds the build role’s credentials.',
   },
   {
     title: 'Onboarding token',
@@ -80,11 +82,10 @@ const CREDENTIALS = [
 
 const SOURCE_FLOW = [
   'A push arrives on the app’s signed webhook.',
-  'A Launchpad worker downloads the repository tarball from GitHub with your GitHub token.',
-  'The tarball is uploaded to a per-build object in a Launchpad S3 bucket.',
-  'Kaniko on Launchpad’s Fargate builds the image (30-minute limit).',
-  'The image is pushed to ECR in your account with the narrowed 15-minute session.',
-  'The tarball is deleted. Build logs stay in Launchpad’s account.',
+  'A Launchpad worker downloads the commit’s tarball from GitHub with your GitHub token.',
+  'It uploads the tarball to the private build bucket in your account, through your Launchpad role.',
+  'CodeBuild in your account builds the image (30-minute limit) and pushes it to your ECR repository.',
+  'The tarball is deleted, and a lifecycle rule removes anything left after a day. Build logs stay in your CloudWatch for 30 days.',
 ];
 
 const h2 = 'text-xl font-semibold text-foreground sm:text-2xl';
@@ -170,8 +171,9 @@ export default function SecurityPage() {
         <section aria-labelledby="revoke" className="mt-16 max-w-3xl">
           <h2 id="revoke" className={h2}>Revoking access</h2>
           <ol className="mt-5 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
-            <li>Delete the infrastructure in the dashboard first, while Launchpad can still clean up what it built. In this flow databases are deleted without a final snapshot.</li>
+            <li>Delete the infrastructure in the dashboard first, while Launchpad can still clean up what it built. In this flow databases are deleted without a final snapshot. To keep your resources running instead, download the exit export and use Complete exit.</li>
             <li>Run the uninstall script, or delete the role and policy by hand in the order IAM requires.</li>
+            <li>For a keyless connection, also delete the Launchpad identity provider under IAM → Identity providers, once no other role trusts it. The uninstall script leaves it in place.</li>
             <li>Sessions already issued stay valid until they expire, up to 2 hours. Use “Revoke active sessions” on the role in the IAM console to cut them off now.</li>
             <li>Remove the GitHub webhooks that point at Launchpad from each repository.</li>
           </ol>

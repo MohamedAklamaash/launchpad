@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 const STEPS = [
   { title: 'Connect GitHub', body: 'Pick a repository and a branch.' },
   { title: 'Connect your cloud account', body: 'Run one script. It creates a scoped role you can revoke.' },
-  { title: 'Push to deploy', body: 'Launchpad builds the image and runs it in your account.' },
+  { title: 'Push to deploy', body: 'The image is built and run in your own account.' },
 ];
 
 function ProductPanel() {

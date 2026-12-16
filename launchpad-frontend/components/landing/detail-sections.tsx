@@ -24,8 +24,9 @@ export function WhatLivesWhere() {
       <div className={container}>
         <SectionHead id="arch-title" label="What lives where" title="Your account holds the running system">
           <p>
-            Apps, images, databases, secrets, logs and Terraform state are in your AWS account. Launchpad keeps the control plane, its own
-            database and the build runners. Source code passes through Launchpad’s builders; only the image lands in your registry.
+            Apps, builds, images, URLs, databases, secrets, logs and Terraform state are in your AWS account. Launchpad keeps the dashboard and
+            API, its own database and the key it signs tokens with. Your source passes through a Launchpad worker on its way from GitHub to the
+            build bucket in your account.
           </p>
         </SectionHead>
         <div className="sd mt-12">
@@ -67,9 +68,10 @@ export function Permissions() {
   );
 }
 
-const ROLE_DELETE_DOES = ['Stops every new AssumeRole call. Launchpad can no longer deploy, read logs or change anything.'];
+const ROLE_DELETE_DOES = ['Stops every new session, keyless or ExternalId. Launchpad can no longer build, deploy, read logs or change anything.'];
 const ROLE_DELETE_DOES_NOT = [
-  'Remove what was built. The VPC, NAT gateway, load balancer, services and databases keep running, and keep billing.',
+  'Remove what was built. The VPC, NAT gateway, load balancer, CloudFront distribution, build project, services and databases keep running, and keep billing.',
+  'Delete the Launchpad OpenID Connect identity provider that a keyless connection registered. Remove it under IAM → Identity providers.',
   'Remove IAM roles and policies created while the role existed, such as task execution roles.',
   'End sessions already issued. They last until they expire, up to 2 hours, unless you revoke active sessions in IAM.',
   'Remove the GitHub webhooks that point at Launchpad.',
@@ -113,6 +115,13 @@ export function Leaving() {
                 <li>task-definition.json, secrets redacted</li>
                 <li>build/env.example: CI seed</li>
               </ul>
+            </div>
+            <div className="rounded-lg border border-border bg-card p-6">
+              <h3 className="text-base font-medium text-foreground">Complete exit</h3>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Keeps everything running and makes it yours to operate: Launchpad stops deploying to the infrastructure and removes the custom
+                domains it set up. The apps keep serving on their CloudFront URL.
+              </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6">
               <h3 className="text-base font-medium text-foreground">Delete infrastructure</h3>

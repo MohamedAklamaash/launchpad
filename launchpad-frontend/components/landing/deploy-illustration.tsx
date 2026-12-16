@@ -7,8 +7,8 @@ export function DeployIllustration() {
   const compute = Object.values(adapter.compute)[0];
   const steps = [
     { title: 'git push origin main', detail: 'commit 3f9a2c1' },
-    { title: 'Build image from Dockerfile', detail: 'on Launchpad’s builders' },
-    { title: 'Push image to your registry', detail: `in your ${adapter.accountNoun}` },
+    { title: 'Build image from Dockerfile', detail: `in your ${adapter.accountNoun}` },
+    { title: 'Push image to your registry', detail: 'private, same account' },
     { title: `Running on ${compute?.label ?? adapter.label}`, detail: adapter.defaultRegion },
   ];
 
