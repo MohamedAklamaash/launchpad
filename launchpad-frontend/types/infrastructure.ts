@@ -1,3 +1,4 @@
+import type { RunningInfrastructure } from '@/lib/cost';
 import type { FailureHint } from './failure-hint';
 
 export type InfrastructureStatus = 'PENDING' | 'PROVISIONING' | 'ACTIVE' | 'UPDATING' | 'ERROR' | 'DESTROYING' | 'DESTROYED';
@@ -68,6 +69,8 @@ export interface Infrastructure {
   provider_trust?: ProviderTrust | null;
   metadata?: { aws_region?: string; [key: string]: string | undefined };
   exited_at?: string | null;
+  /** Trial mode: when Launchpad deletes everything on its own. Null or absent when off. */
+  expires_at?: string | null;
   created_at: string;
   updated_at: string;
   environment?: Environment;
@@ -96,6 +99,8 @@ export interface InfrastructureCreate {
   code: string;
   compute_type: ComputeType;
   metadata?: { aws_region?: string;[key: string]: string | undefined };
+  /** Delete everything this many hours after creation. 0 is explicitly off; omitted means the organization's default, if any. */
+  ttl_hours?: number;
 }
 
 export type AwsTrustMode = 'external_id' | 'web_identity';
@@ -171,7 +176,20 @@ export interface InfrastructureCosts {
 
 export type NukeRunStatus = 'PENDING' | 'RUNNING' | 'FAILED' | 'COMPLETED';
 
-export type NukeStepStatus = 'pending' | 'running' | 'success' | 'failed' | 'policy_refresh_required';
+export type NukeStepStatus =
+  | 'pending'
+  | 'running'
+  | 'success'
+  | 'failed'
+  | 'policy_refresh_required'
+  | 'customer_action_required'
+  | 'skipped';
+
+export type NukePhase = 'PENDING' | 'DESTROYING' | 'SWEEPING' | 'VERIFYING' | 'ACCESS_REVOKED' | 'DELETED';
+
+export type NukeResourceOwner = 'terraform' | 'sweep' | 'access' | 'data';
+
+export type NukeResourceStatus = 'present' | 'deleted' | 'failed' | 'retained' | 'manual';
 
 export interface NukeStep {
   key: string;
@@ -180,17 +198,81 @@ export interface NukeStep {
   detail: unknown;
 }
 
-export interface NukeLeftover {
+export interface NukeResource {
+  kind: string;
   type: string;
   id: string;
+  name: string;
+  location: string;
+  billable: boolean;
+  usd_per_day: number | null;
+  owner: NukeResourceOwner;
+  status: NukeResourceStatus;
   reason: string;
+  manual_commands: string[];
+  link: string;
+}
+
+export interface NukeOptions {
+  retain_snapshots?: boolean;
+}
+
+export interface NukePlan {
+  infrastructure_id: string;
+  provider: string;
+  options: NukeOptions;
+  resources: NukeResource[];
+  usd_per_day: number | null;
+  shared_with: string[];
+  legacy: boolean;
+}
+
+export interface NukeCertificate {
+  infrastructure_id: string;
+  infrastructure_name: string;
+  provider: string;
+  account: string;
+  region: string;
+  issued_at: string;
+  checker: string;
+  checked_scopes: string[];
+  deleted: number;
+  retained: NukeResource[];
+  manual: NukeResource[];
+  usd_per_day_remaining: number | null;
+  nothing_billable_left: boolean;
+  access_removed: boolean;
+  simulated: boolean;
+  /** Present once the customer-run removal script has reported back. */
+  customer_verify?: CustomerVerify;
+}
+
+export interface CustomerVerify {
+  ok: boolean;
+  leftovers: NukeResource[];
+  usd_per_day_total?: number;
+  checked_scopes?: string[];
+  unchecked_scopes?: string[];
+  checked_at?: string;
+  received_at?: string;
+}
+
+export interface NukeReportToken {
+  command: string;
+  report_url: string;
+  expires_at: string;
 }
 
 export interface NukeStatus {
   infrastructure_id: string;
   status: NukeRunStatus;
+  phase: NukePhase;
+  provider: string;
+  options: NukeOptions;
   steps: NukeStep[];
-  leftovers: NukeLeftover[];
+  leftovers: NukeResource[];
+  resources: NukeResource[];
+  report: { verify?: unknown; access?: unknown; certificate?: NukeCertificate };
   started_at: string | null;
   finished_at: string | null;
 }
@@ -209,4 +291,29 @@ export interface CfnRefreshResponse {
   change_set_id: string;
   target_compute_type: ComputeType;
   review_url: string;
+}
+
+export interface IdleHint {
+  idle: boolean;
+  idle_days: number;
+  threshold_days: number;
+  last_activity_at: string | null;
+}
+
+/** `estimate` is parsed with parseCostEstimate (lib/cost.ts), so it can be absent. */
+export interface CostHints {
+  infrastructure_id?: string;
+  estimate?: unknown;
+  idle?: IdleHint;
+}
+
+export interface RunningCosts {
+  infrastructures: RunningInfrastructure[];
+  usd_per_day: number;
+  usd_per_month: number;
+  as_of?: string;
+}
+
+export interface TtlState {
+  expires_at: string | null;
 }

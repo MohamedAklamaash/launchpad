@@ -100,8 +100,8 @@ export const infrastructureApi = {
     return data;
   },
 
-  startNuke: async (id: string, confirmName: string): Promise<NukeStatus> => {
-    const { data } = await apiClient.post(`/api/infrastructures/${id}/nuke`, { confirm_name: confirmName });
+  startNuke: async (id: string, confirmName: string, retainSnapshots = false): Promise<NukeStatus> => {
+    const { data } = await apiClient.post(`/api/infrastructures/${id}/nuke`, { confirm_name: confirmName, retain_snapshots: retainSnapshots });
     return data;
   },
 

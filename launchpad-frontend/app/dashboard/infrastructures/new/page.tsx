@@ -1,14 +1,18 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/page-header';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { infrastructureApi, AwsRegion } from '@/lib/api/infrastructures';
+import { infrastructureOpsApi } from '@/lib/api/infrastructure-ops';
 import { adapterFor, DEFAULT_PROVIDER, type ComputeDescriptor } from '@/lib/providers';
 import type { ProviderCapability } from '@/lib/cloud-providers';
 import { useProviders } from '@/lib/use-providers';
+import { parseCostEstimate } from '@/lib/cost';
+import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { CloudProvider, ComputeType, InfrastructureCreate, InfrastructureCreateResponse } from '@/types/infrastructure';
 import { toast } from 'sonner';
 import { wizardSteps } from './_lib/constants';
@@ -17,8 +21,11 @@ import { Stepper } from './_components/stepper';
 import { ProviderStep } from './_components/provider-step';
 import { AccountStep } from './_components/account-step';
 import { ComputeStep } from './_components/compute-step';
-import { ConnectAccountView } from './_components/connect-account-view';
+import { TtlField } from './_components/ttl-field';
 import { BeforeYouCreate, WizardSummary } from './_components/wizard-summary';
+
+// Only needed once the infrastructure exists; keeps the onboarding command builders out of the wizard's first load.
+const ConnectAccountView = dynamic(() => import('./_components/connect-account-view').then((m) => m.ConnectAccountView));
 
 /** The compute to preselect: the deployment's default, else the registry's recommended one, else the first enabled. */
 function defaultComputeFor(provider: CloudProvider, caps: ProviderCapability | undefined): ComputeType {
@@ -43,6 +50,8 @@ export default function NewInfrastructurePage() {
   const [fallbackRegions, setFallbackRegions] = useState<AwsRegion[]>([]);
   const [createdInfra, setCreatedInfra] = useState<InfrastructureCreateResponse | null>(null);
   const [step, setStep] = useState(0);
+  const [ttlHours, setTtlHours] = useState<number | null>(null);
+  const [orgDefaultTtl, setOrgDefaultTtl] = useState<number | null>(null);
 
   const [formData, setFormData] = useState({
     cloud_provider: DEFAULT_PROVIDER as CloudProvider,
@@ -60,6 +69,11 @@ export default function NewInfrastructurePage() {
   useEffect(() => {
     if (legacyRegions) infrastructureApi.listRegions().then(setFallbackRegions).catch(() => { });
   }, [legacyRegions]);
+
+  useEffect(() => {
+    if (!ORGS_ENABLED) return;
+    infrastructureOpsApi.getTtlDefault().then((d) => setOrgDefaultTtl(d.default_ttl_hours ?? null)).catch(() => { });
+  }, []);
 
   // Capabilities arrive after first paint: once they do, make sure the preselected compute is one
   // this deployment offers (it is registry-driven, never a literal compute id here).
@@ -128,6 +142,7 @@ export default function NewInfrastructurePage() {
         ...(hasRegions ? { region: formData.region } : {}),
         max_cpu: formData.max_cpu,
         max_memory: formData.max_memory,
+        ...(ttlHours !== null ? { ttl_hours: ttlHours } : {}),
         ...meta.createExtras(formData.region),
       };
       const infra = await infrastructureApi.create(payload);
@@ -183,14 +198,18 @@ export default function NewInfrastructurePage() {
             )}
 
             {step === 2 && (
+              <>
               <ComputeStep
                 computeType={formData.compute_type}
                 options={provider?.compute ?? []}
                 providerLabel={meta.label}
                 maxCpu={formData.max_cpu}
                 maxMemory={formData.max_memory}
+                estimate={parseCostEstimate(provider?.compute.find((c) => c.id === formData.compute_type)?.baselineCost)}
                 set={set}
               />
+              <TtlField value={ttlHours} orgDefaultHours={orgDefaultTtl} onChange={setTtlHours} />
+              </>
             )}
           </div>
 

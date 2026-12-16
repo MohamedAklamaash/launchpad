@@ -18,6 +18,7 @@ import { useProviders } from '@/lib/use-providers';
 import { AddInfraCard, InfraCard, InfraCardSkeleton } from './_components/infra-card';
 import { AttentionList, attentionItems } from './_components/attention-list';
 import { RecentDeployments } from './_components/recent-deployments';
+import { StillRunning } from './_components/still-running';
 import { QuickActions, buildQuickActions } from './_components/quick-actions';
 import { useOverviewData } from './_lib/use-overview-data';
 
@@ -221,6 +222,9 @@ export default function DashboardPage() {
               </section>
 
               <div className="min-w-0 space-y-6">
+                <Panel title="Still running" id="running-title">
+                  <StillRunning />
+                </Panel>
                 {canListDeployments && (
                   <Panel
                     title="Recent deployments"

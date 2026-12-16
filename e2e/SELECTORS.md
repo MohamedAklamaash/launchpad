@@ -23,6 +23,8 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 | Account / project / subscription id | the second textbox in the form. Its `placeholder` must be a **valid example id**: the suite randomises its digits to make a unique id |
 | Region | on the same step as the account id: a `button` named **Region** with `aria-expanded`, which opens a `textbox` **Search regions** and a `listbox` of `option`s whose names contain the region id. Absent for a provider with no regions |
 | Compute choice | the last step: `group` named **Compute target**, one `button` whose name contains the compute label from capabilities, minus any trailing `(…)` (the card shows the kind separately) |
+| Cost estimate | on the compute step, text starting **About $** and ending **while it exists**, plus a disclosure whose summary is **What this includes** (absent when capabilities carry no `baseline_cost`) |
+| Automatic deletion | the last step's `combobox` labelled **Delete automatically after** (options **Off**, and **Organization default (…)** when the org has one, then 1 to 30 days) |
 | Onboarding command | the element labelled **Onboarding command** contains the full command text (`LAUNCHPAD_INFRA_ID=…`, `LAUNCHPAD_ONBOARDING_TOKEN=…`) |
 | Connected | visible text ending in **connected** (for example "GCP project connected"), then a `button` **View infrastructure** |
 
@@ -39,6 +41,23 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 |---|---|
 | Infra page title | `heading` level 1 = the infrastructure name |
 | Status | the text **Active** is visible once provisioned |
+
+## Cost and trial mode (infrastructure page)
+| Thing | Role / name |
+|---|---|
+| Estimate | `region` named **Estimated cost**; absent when the backend sends no estimate |
+| Idle banner | a `status` titled **This infrastructure looks unused** with `button` **Delete everything** (owner only; opens the **Delete everything** dialog) |
+| Trial timer | `region` named **Automatic deletion**: when on, text **Deletes itself in …** and `button`s **Extend by 1 day**, **Extend by 7 days**, **Turn off**; when off (owner only), textbox **Hours (1 to 720)** and `button` **Turn on** |
+
+## Overview
+| Thing | Role / name |
+|---|---|
+| Still running | `region` named **Still running**: the total as **$X/day**, one `link` per infrastructure to its page (simulated ones say **Simulated** instead of a cost) |
+
+## Delete everything dialog (customer-run removal)
+| Thing | Role / name |
+|---|---|
+| Get the command | after a completed run that left items for the customer, `button` **Get the removal command**, then the element labelled **Removal command** (starts with the `curl -fsSL <pinned url> -o <script> &&` download) |
 
 ## Databases (infrastructure page)
 | Thing | Role / name |
@@ -60,6 +79,7 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 ## Organization
 | Thing | Role / name |
 |---|---|
+| Default timer | in Settings > Organization, the textbox **Hours (1 to 720, empty for off)** with `button` **Save** (owner only) |
 | Members page | `/dashboard/organizations/<id>/members` lists each member's user name |
 
 ## Phone layout

@@ -39,12 +39,12 @@ export function DangerZoneGroup({ infra, onCompleteExit, onDelete, onNuke }: Dan
       />
       <SettingsRow
         tone="danger"
-        title="Nuke infrastructure"
+        title="Delete everything"
         description="Destroys everything Launchpad created, including apps, databases without a snapshot, logs and images. Does not refuse when apps or databases exist. For an infrastructure you want gone no matter what."
         action={
           <Button variant="outline" size="sm" onClick={onNuke}
             className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive">
-            <Flame className="size-3.5" /> Nuke
+            <Flame className="size-3.5" /> Delete everything
           </Button>
         }
       />

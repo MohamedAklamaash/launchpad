@@ -20,6 +20,7 @@ import { getPolicyState } from './_lib/policy-state';
 import { useInfrastructureData } from './_lib/use-infrastructure-data';
 import { useProvisioningError } from './_lib/use-provisioning-error';
 import { useSetupCommand } from './_lib/use-setup-command';
+import { useCostHints } from './_lib/use-cost-hints';
 import { useConsentOutcome } from './_lib/use-consent-outcome';
 import { useInfraExports } from './_lib/use-infra-exports';
 import { useCompleteExit } from './_lib/use-complete-exit';
@@ -29,6 +30,8 @@ import { InfrastructureLoadingSkeleton } from './_components/loading-skeleton';
 import { InfraHeader } from './_components/infra-header';
 import { ProvisioningProgress, provisioningInFlight } from './_components/provisioning-progress';
 import { InfraSummary } from './_components/infra-summary';
+import { CostHints } from './_components/cost-hints';
+import { TtlPanel } from './_components/ttl-panel';
 import { ConnectionPanel } from './_components/connection-panel';
 import { ApplicationsSection } from './_components/applications-section';
 import { SettingsSheet } from './_components/settings-sheet';
@@ -63,6 +66,9 @@ export default function InfrastructureDetailPage() {
   const canSeeCosts = orgRole.allow('costs', legacyIsOwner);
   const canManageDatabases = orgRole.allow('databases', legacyIsOwner);
 
+  const canSetTtl = orgRole.allow('delete_infrastructure', legacyIsOwner);
+  const costHints = useCostHints(id, infra?.status === 'ACTIVE');
+
   const provisioningError = useProvisioningError(id, isOwner, infra?.status);
   const policyState = getPolicyState(infra);
   const settingsActions = useInfraSettingsActions(id, infra, loadData);
@@ -72,7 +78,7 @@ export default function InfrastructureDetailPage() {
   const provisioning = useProvisioningActions(id, loadData);
 
   const handleNuked = () => {
-    toast.success('Infrastructure nuked. Everything is removed.');
+    toast.success('Everything is deleted.');
     router.push('/dashboard/infrastructures');
   };
 
@@ -120,6 +126,12 @@ export default function InfrastructureDetailPage() {
       />
 
       <InfraSummary infra={infra} />
+
+      <CostHints hints={costHints} simulated={!!infra.is_mock} canDelete={isOwner} onDeleteEverything={() => setNukeOpen(true)} />
+
+      {!infra.exited_at && infra.status !== 'DESTROYING' && infra.status !== 'DESTROYED' && (
+        <TtlPanel infraId={id} expiresAt={infra.expires_at} canManage={canSetTtl} onChanged={loadData} />
+      )}
 
       <ConnectionPanel infra={infra} isOwner={isOwner} />
 
