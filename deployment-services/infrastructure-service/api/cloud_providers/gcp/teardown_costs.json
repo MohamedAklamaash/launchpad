@@ -1,0 +1,37 @@
+{
+  "_doc": [
+    "Rough list-price estimates, USD per day, us-central1, from Google Cloud's public pricing pages (2026-12); not checked against a bill.",
+    "Used by app_scripts/delete_gcp_launchpad.sh --verify (generated region, pinned by test_teardown_cost_tables.py) and the GCP TeardownPort.",
+    "container.cluster: the GKE cluster management fee ($0.10/h); one zonal or Autopilot cluster per billing account is covered by a monthly credit. Autopilot pods bill only while they run.",
+    "sql.instance: db-f1-micro plus 10 GB SSD. redis.instance: Basic 1 GB. compute.instance: e2-small plus a 10 GB disk.",
+    "compute.forwardingRule: one load-balancer forwarding rule. compute.address / globalAddress: a reserved, unused static IP.",
+    "Free while they exist: Cloud Run services scaled to zero, networks, subnets, routers, firewall rules, NEGs, URL maps, proxies, backend services, health checks, IAM objects."
+  ],
+  "currency": "USD",
+  "per_day": {
+    "container.cluster": 2.40,
+    "redis.instance": 1.18,
+    "compute.forwardingRule": 0.60,
+    "compute.instance": 0.40,
+    "sql.instance": 0.25,
+    "compute.address": 0.24,
+    "compute.globalAddress": 0.24,
+    "artifactregistry.repository": 0.01,
+    "storage.bucket": 0.01,
+    "storage.objects": 0.01,
+    "secretmanager.secret": 0.002
+  },
+  "billable": [
+    "artifactregistry.repository",
+    "compute.address",
+    "compute.forwardingRule",
+    "compute.globalAddress",
+    "compute.instance",
+    "container.cluster",
+    "redis.instance",
+    "secretmanager.secret",
+    "sql.instance",
+    "storage.bucket",
+    "storage.objects"
+  ]
+}
