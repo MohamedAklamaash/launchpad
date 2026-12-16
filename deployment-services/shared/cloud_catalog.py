@@ -79,6 +79,9 @@ class Provider:
     # The managed build service that builds images inside the customer's own account
     # (application-service's api/builds registry maps it to an adapter). Empty: none.
     build_service: str = ""
+    # How the tag/label contract (shared/tag_contract.py) is spelled on this cloud: "colon"
+    # (launchpad:infra), "dash" (launchpad-infra: GCP label charset) or "k8s" (launchpad.dev/infra).
+    tag_style: str = "colon"
 
     def compute_ids(self):
         return [c.id for c in self.compute]
@@ -129,7 +132,7 @@ PROVIDERS = {
             ("redis", "Memorystore for Redis"),
         ),
         onboarding_script="create_gcp_service_account.sh", onboarding_shell="cloud-shell", default_compute="cloud_run",
-        build_service="cloud_build",
+        build_service="cloud_build", tag_style="dash",
         database_options={
             "postgres": {"versions": ("16", "15"), "instance_classes": ("db-f1-micro", "db-g1-small", "db-custom-1-3840")},
             "mysql": {"versions": ("8.0",), "instance_classes": ("db-f1-micro", "db-g1-small", "db-custom-1-3840")},
@@ -154,7 +157,7 @@ PROVIDERS = {
             ("redis", "Azure Cache for Redis"),
         ),
         onboarding_script="create_azure_service_principal.sh", onboarding_shell="cloud-shell", default_compute="container_apps",
-        build_service="acr_tasks",
+        build_service="acr_tasks", tag_style="dash",
         trust_modes=("web_identity", "consent", "client_secret"),
         database_options={
             "postgres": {"versions": ("16", "15"), "instance_classes": ("B_Standard_B1ms", "GP_Standard_D2s_v3")},
@@ -167,7 +170,7 @@ PROVIDERS = {
         compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES),),
         databases=(),
         onboarding_script="create_k8s_service_account.sh", onboarding_shell="bash",
-        default_compute="byo_k8s",
+        default_compute="byo_k8s", tag_style="k8s",
     ),
 }
 

@@ -6,7 +6,7 @@ from api.common import naming
 from api.models.database import Database
 from api.validators import validate_database_name, validate_eks_public_access_cidrs
 from django.conf import settings
-from shared.aws.cost_tags import TAG_INFRA_KEY
+from shared.aws.cost_tags import TAG_INFRA_KEY, TAG_MANAGED_KEY
 from shared.enums.orchestrator import ComputeType
 
 EKS_SUPPORTED_CLUSTER_VERSIONS = {"1.29", "1.30", "1.31"}
@@ -218,6 +218,7 @@ provider "aws" {{
       Environment        = "{env_name}"
       InfraID            = "{infra_id}"
       "{TAG_INFRA_KEY}"  = "{infra_id}"
+      "{TAG_MANAGED_KEY}" = "true"
       ManagedBy          = "launchpad"
       Owner              = "{vars.get('owner', 'unknown')}"
     }}
@@ -314,6 +315,7 @@ provider "aws" {{
       Environment        = "{env_name}"
       InfraID            = "{infra_id}"
       "{TAG_INFRA_KEY}"  = "{infra_id}"
+      "{TAG_MANAGED_KEY}" = "true"
       ManagedBy          = "launchpad"
       Owner              = "{vars.get('owner', 'unknown')}"
     }}
