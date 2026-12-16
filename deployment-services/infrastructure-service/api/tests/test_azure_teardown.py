@@ -231,3 +231,22 @@ def test_an_unreadable_node_group_name_is_an_unchecked_scope(infra):
     del cloud.items[node_group]
     report = port.verify(ctx)
     assert not report.ok and any("AKS node group" in s for s in report.unchecked_scopes)
+
+
+def test_a_node_group_azure_is_still_deleting_is_not_a_leftover(infra):
+    cloud, _state, node_group = footprint(infra)
+    port, ctx = _port(infra, cloud), TeardownContext(infra=infra)
+    port.sweep(ctx)
+    cloud.items[node_group]["properties"] = {"provisioningState": "Deleting"}
+    assert port.verify(ctx).ok
+
+
+def test_no_way_to_sign_in_is_teardown_unavailable(infra):
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.teardown import TeardownUnavailable
+
+    def refuse(*_a):
+        raise ProvisioningUnavailable("no sealed client secret")
+
+    with patch.object(type(ADAPTERS["azure"]), "runtime_token", refuse), pytest.raises(TeardownUnavailable):
+        _port(infra, footprint(infra)[0]).sweep(TeardownContext(infra=infra))

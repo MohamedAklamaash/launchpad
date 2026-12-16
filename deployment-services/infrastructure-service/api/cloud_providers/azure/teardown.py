@@ -86,7 +86,8 @@ class AzureTeardown(TeardownPort):
     @property
     def client(self):
         if self._client is None:
-            self._client = rt.RestClient(lambda: self.adapter.runtime_token(self.infra, "arm"), self._session)
+            self._client = rt.RestClient(rt.unavailable_on_failure(lambda: self.adapter.runtime_token(self.infra, "arm")),
+                                         self._session)
         return self._client
 
     def _pages(self, url, params):
@@ -196,7 +197,10 @@ class AzureTeardown(TeardownPort):
             url = f"{ARM}/subscriptions/{self.subscription}/resourceGroups/{group}"
 
             def read(url=url):
-                return [self.client.call("GET", url, params={"api-version": GROUP_API})]
+                body = self.client.call("GET", url, params={"api-version": GROUP_API})
+                # A group Azure is still deleting goes on its own; it is not a leftover.
+                deleting = (body.get("properties") or {}).get("provisioningState") == "Deleting"
+                return [] if deleting else [body]
 
             for _ in scan.run(f"node group {group}", read):
                 leftovers.append(Resource(

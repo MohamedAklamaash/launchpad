@@ -10,7 +10,12 @@ import json
 from functools import cache
 from pathlib import Path
 
-from api.cloud_providers.teardown import AccessRequired, Resource, Retryable
+from api.cloud_providers.teardown import (
+    AccessRequired,
+    Resource,
+    Retryable,
+    TeardownUnavailable,
+)
 
 HTTP_TIMEOUT_SECONDS = 30
 # Only machine-readable reasons: free text such as "is disabled" also appears in unrelated denials.
@@ -49,6 +54,20 @@ def priced(table: dict, short_kind: str, **fields) -> Resource:
     per_day = table["per_day"].get(short_kind)
     billable = short_kind in table["billable"]
     return Resource(usd_per_day=per_day if billable else 0.0, billable=billable, **fields)
+
+
+def unavailable_on_failure(token):
+    """Launchpad cannot sign in to the account at all (no keyless identity, no sealed secret, the
+    consent tag removed): the port's answer is TeardownUnavailable, not a provider exception."""
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+
+    def get():
+        try:
+            return token()
+        except ProvisioningUnavailable as e:
+            raise TeardownUnavailable(str(e)) from None
+
+    return get
 
 
 class RestClient:

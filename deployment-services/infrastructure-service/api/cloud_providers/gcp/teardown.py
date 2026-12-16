@@ -54,7 +54,8 @@ class GcpTeardown(TeardownPort):
     @property
     def client(self):
         if self._client is None:
-            self._client = rt.RestClient(lambda: self.adapter._deployer_token(self.infra).token, self._session)
+            self._client = rt.RestClient(rt.unavailable_on_failure(lambda: self.adapter._deployer_token(self.infra).token),
+                                         self._session)
         return self._client
 
     def _labelled(self, item, labels_field="labels"):
