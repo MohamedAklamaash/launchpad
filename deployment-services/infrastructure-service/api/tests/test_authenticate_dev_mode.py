@@ -78,6 +78,16 @@ def test_dev_mode_synthesizes_creds_and_never_calls_boto3(make_infra):
     assert not _CRED_KEYS & infra.metadata.keys()
 
 
+def test_dev_mode_saves_the_reported_trust_mode(make_infra):
+    infra = make_infra(is_mock=True, metadata={"aws_region": "us-east-1"})
+
+    with _force_mode(True):
+        auth_mod.authenticate_infrastructure(infra, trust_mod.WEB_IDENTITY)
+
+    infra.refresh_from_db()
+    assert trust_mod.trust_mode(infra) == trust_mod.WEB_IDENTITY
+
+
 @pytest.mark.parametrize("compute_type,duration", [("ecs_fargate", 3600), ("eks", 7200)])
 def test_prod_mode_calls_real_sts_assume_role(make_infra, compute_type, duration):
     import datetime
