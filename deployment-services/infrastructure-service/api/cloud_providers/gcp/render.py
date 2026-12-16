@@ -62,12 +62,12 @@ def script_region(data, render) -> str:
         f'STATE_BUCKET_ROLES="{" ".join(data.state_bucket_roles())}"',
         f'PROJECT_PLACEHOLDER="{data.PROJECT_PLACEHOLDER}"',
         f'CUSTOM_ROLES="{" ".join(sorted(data.all_custom_roles()))}"',
-        'CONDITIONED_ROLES="' + " ".join(
+        'CONDITIONED_ROLES="' + " ".join(dict.fromkeys(
             f"{role}={name}"
             for compute_type in data.COMPUTE_TYPES
             for role, condition in sorted(data.deployer_role_conditions(compute_type).items())
             for name, known in data.all_conditions().items() if known == condition
-        ) + '"',
+        )) + '"',
     ]
     per_compute = []
     for role_id, spec in sorted(data.all_custom_roles().items()):

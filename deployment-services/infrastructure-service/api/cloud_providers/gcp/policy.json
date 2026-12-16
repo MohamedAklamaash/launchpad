@@ -1,11 +1,12 @@
 {
-  "version": 5,
+  "version": 6,
   "version_hashes": {
     "1": "9f67924a88e569f08674414e83499d10fd341687066c83357a131f14407cc209",
     "2": "c089e8f0b41e2618fa3ccbb81d477d279e2295554976e85ccc94785e1a7cc745",
     "3": "5314d20bf0e791efe5d8e9c8b19484716c3a1530b653b0f883fb960cf9a3c6f4",
     "4": "0c36d8f9ad779fb04c9a18fe3bcfd11402cead1ada2d12fd02edc628cb366e2a",
-    "5": "2b9b7fe251af098811d9d6d7253b4117bb5f941cf35038dd8238a525dba13705"
+    "5": "2b9b7fe251af098811d9d6d7253b4117bb5f941cf35038dd8238a525dba13705",
+    "6": "927daf3726b5c367e7ef8eae5db3b30b960afdb89b1625edc7afce79f8c8fb89"
   },
   "document_hashes": {
     "gke_autopilot": {
@@ -13,20 +14,23 @@
       "2": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
       "3": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
       "4": "50916d360582cf33865e286fab7c566a6d1c1f6a85dbd994cf3951f6880c7c51",
-      "5": "4f29dc7cff8c14edec7d59edcc258e3cd75047c274cc252f1bbfa4a1e1dc3161"
+      "5": "4f29dc7cff8c14edec7d59edcc258e3cd75047c274cc252f1bbfa4a1e1dc3161",
+      "6": "380117365aa4e7df6d6b3fad1d6fac3254d3a40ff4799baa0e6c6225da2d1dd8"
     },
     "cloud_run": {
       "1": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
       "2": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
       "3": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
       "4": "9619b8bd0693acccaedbbca32b76bb5249ca2d0640bfc94dc09225eef3246947",
-      "5": "ec2f89504b4681204d7807d2e3c7feb3c1c0bd9150707061d5d228117d59bed9"
+      "5": "ec2f89504b4681204d7807d2e3c7feb3c1c0bd9150707061d5d228117d59bed9",
+      "6": "c5a1f77ab570f95cef2add41de06d70aa8907c0f86f60ba1262e0fa5f31e3a72"
     },
     "gce": {
       "2": "054a5fbee2a8bdf7ecefb263e71045622363c28639c5995065dae57ab28b553c",
       "3": "a1772726c7560ebc8867ae3ce143458e1de4fade956ed2a55da03777d1b1fd23",
       "4": "05f10dbabe602aa21634a066973acc306e7a7a4cf699551852dd3ea9f838a0f5",
-      "5": "c9cd59aeb0209af87ca36f4cf36db812dcab04bd2c2eb503e3b125b8a4d42172"
+      "5": "c9cd59aeb0209af87ca36f4cf36db812dcab04bd2c2eb503e3b125b8a4d42172",
+      "6": "766bca7243c9137dadeb3bcf0eb01740e07a853a469effa476c31335dadff2b0"
     }
   },
   "notes": [
@@ -36,12 +40,13 @@
     "Changing any grant requires bumping version; generate.py binds each released version to a content hash.",
     "A role entry may name a condition (conditions) and may be a project custom role (custom_roles); __LAUNCHPAD_PROJECT_ID__ is substituted by the script.",
     "v4: keyless trust. A workload identity pool (launchpad) with one OIDC provider per infrastructure trusts Launchpad's issuer only for assertion.sub == 'infra:<id>'; launchpad-deployer is impersonable only by that subject (roles/iam.workloadIdentityUser on principal://.../subject/infra:<id>). No service account key exists. Adds the sts, iamcredentials and storage APIs, roles/iam.workloadIdentityPoolViewer (the trust check), and object access to one Terraform state bucket the script creates.",
-    "v5: in-account image builds. Cloud Build runs as a third service account, launchpad-builder, that can only write logs, read the build source bucket (lp-build-<hash>, objects deleted after a day) and push to this infrastructure's Artifact Registry repository (that binding is set by Terraform). launchpad-deployer may start builds (cloudbuild.builds.editor), act as launchpad-builder and no other new account, and create objects in the source bucket."
+    "v5: in-account image builds. Cloud Build runs as a third service account, launchpad-builder, that can only write logs, read the build source bucket (lp-build-<hash>, objects deleted after a day) and push to this infrastructure's Artifact Registry repository (that binding is set by Terraform). launchpad-deployer may start builds (cloudbuild.builds.editor), act as launchpad-builder and no other new account, and create objects in the source bucket.",
+    "v6: what a first real apply with a database needs. roles/secretmanager.admin for the deployer and roles/secretmanager.secretAccessor for launchpad-runtime, both bound with the condition launchpad-secrets-v6 (lp-* secrets only); the Secret Manager API."
   ],
   "cannot": [
     "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
     "Cannot act as any service account except launchpad-runtime (your apps) and launchpad-builder (image builds).",
-    "Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).",
+    "Cannot read your billing account, nor Cloud Storage data outside its own Terraform state and build source buckets. Secret Manager: only lp-* secrets, the ones Terraform creates for your databases (an IAM condition), though it can list secret names.",
     "Cannot touch other projects.",
     "Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.",
     "On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.",
@@ -99,6 +104,10 @@
       "why": "Memorystore for Redis databases."
     },
     {
+      "api": "secretmanager.googleapis.com",
+      "why": "Secret Manager: your databases' connection secrets (lp-* secrets only)."
+    },
+    {
       "api": "servicenetworking.googleapis.com",
       "why": "Private IP connectivity for Cloud SQL and Memorystore."
     },
@@ -149,6 +158,11 @@
       "why": "Create, resize and delete the Memorystore databases you add."
     },
     {
+      "role": "roles/secretmanager.admin",
+      "why": "Store each database's connection secret (lp-* secrets only, by IAM condition).",
+      "condition": "launchpad_secrets"
+    },
+    {
       "role": "roles/servicenetworking.networksAdmin",
       "why": "Peer the VPC with Google services so databases get private IPs."
     }
@@ -196,6 +210,11 @@
     {
       "role": "roles/monitoring.metricWriter",
       "why": "Write your apps' metrics."
+    },
+    {
+      "role": "roles/secretmanager.secretAccessor",
+      "why": "Your apps read their database connection secrets (lp-* secrets only, by IAM condition).",
+      "condition": "launchpad_secrets"
     }
   ],
   "compute_type_runtime_roles": {
@@ -213,6 +232,11 @@
       "title": "launchpad-named-compute-v3",
       "description": "Only VMs, disks and firewall rules named lp-*; other resource types the role's permissions name (operations, zones, subnetworks) pass.",
       "expression": "(resource.type == 'compute.googleapis.com/Instance' && resource.name.extract('/instances/{name}').startsWith('lp-')) || (resource.type == 'compute.googleapis.com/Disk' && resource.name.extract('/disks/{name}').startsWith('lp-')) || (resource.type == 'compute.googleapis.com/Firewall' && resource.name.extract('/firewalls/{name}').startsWith('lp-')) || (resource.type != 'compute.googleapis.com/Instance' && resource.type != 'compute.googleapis.com/Disk' && resource.type != 'compute.googleapis.com/Firewall')"
+    },
+    "launchpad_secrets": {
+      "title": "launchpad-secrets-v6",
+      "description": "Only secrets (and their versions) whose names start with lp-; other resource types the role's permissions name (the project, for creating a secret) pass.",
+      "expression": "(resource.type == 'secretmanager.googleapis.com/Secret' && resource.name.extract('/secrets/{name}').startsWith('lp-')) || (resource.type == 'secretmanager.googleapis.com/SecretVersion' && resource.name.extract('/secrets/{name}/').startsWith('lp-')) || (resource.type != 'secretmanager.googleapis.com/Secret' && resource.type != 'secretmanager.googleapis.com/SecretVersion')"
     }
   },
   "custom_roles": {

@@ -126,24 +126,28 @@ esac
   || _fail "LAUNCHPAD_RESOURCE_GROUP '$RESOURCE_GROUP' is not a valid resource group name."
 
 # BEGIN GENERATED: azure-policy — source: deployment-services/infrastructure-service/api/cloud_providers/azure/policy.json
-POLICY_VERSION=2
+POLICY_VERSION=3
 ROLE_NAME_PREFIX="Launchpad Deployer"
 ROLE_DESCRIPTION="Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh."
 COMPUTE_TYPES="aks container_apps azure_vm"
 FEDERATED_AUDIENCE="api://AzureADTokenExchange"
 FEDERATED_SUBJECT_PREFIX="infra:"
 FEDERATED_CREDENTIAL_PREFIX="launchpad-infra-"
+ROLE_ASSIGNMENT_CONDITION="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4d97b98b-1d4f-4787-a291-c67834d212e7})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4d97b98b-1d4f-4787-a291-c67834d212e7}))"
 # shellcheck disable=SC2034  # read by name, per compute type
 {
-RESOURCE_PROVIDERS_AKS="Microsoft.Cache Microsoft.ContainerRegistry Microsoft.ContainerService Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
-ACTIONS_AKS="Microsoft.Cache/redis/* Microsoft.ContainerRegistry/registries/* Microsoft.ContainerService/managedClusters/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read"
+RESOURCE_PROVIDERS_AKS="Microsoft.Cache Microsoft.ContainerRegistry Microsoft.ContainerService Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.KeyVault Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights Microsoft.Storage"
+ACTIONS_AKS="Microsoft.Authorization/roleAssignments/delete Microsoft.Authorization/roleAssignments/read Microsoft.Authorization/roleAssignments/write Microsoft.Cache/redis/* Microsoft.ContainerRegistry/registries/* Microsoft.ContainerService/managedClusters/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.KeyVault/vaults/* Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read Microsoft.Storage/storageAccounts/*"
 COMPUTE_ACTIONS_AKS="Microsoft.ContainerService/managedClusters/*"
-RESOURCE_PROVIDERS_CONTAINER_APPS="Microsoft.App Microsoft.Cache Microsoft.ContainerRegistry Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
-ACTIONS_CONTAINER_APPS="Microsoft.App/containerApps/* Microsoft.App/managedEnvironments/* Microsoft.Cache/redis/* Microsoft.ContainerRegistry/registries/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read"
+DATA_ACTIONS_AKS="Microsoft.ContainerService/managedClusters/* Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"
+RESOURCE_PROVIDERS_CONTAINER_APPS="Microsoft.App Microsoft.Cache Microsoft.ContainerRegistry Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.KeyVault Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights Microsoft.Storage"
+ACTIONS_CONTAINER_APPS="Microsoft.App/containerApps/* Microsoft.App/managedEnvironments/* Microsoft.Authorization/roleAssignments/delete Microsoft.Authorization/roleAssignments/read Microsoft.Authorization/roleAssignments/write Microsoft.Cache/redis/* Microsoft.ContainerRegistry/registries/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.KeyVault/vaults/* Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read Microsoft.Storage/storageAccounts/*"
 COMPUTE_ACTIONS_CONTAINER_APPS="Microsoft.App/containerApps/* Microsoft.App/managedEnvironments/*"
-RESOURCE_PROVIDERS_AZURE_VM="Microsoft.Cache Microsoft.Compute Microsoft.ContainerRegistry Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
-ACTIONS_AZURE_VM="Microsoft.Cache/redis/* Microsoft.Compute/disks/* Microsoft.Compute/virtualMachines/* Microsoft.ContainerRegistry/registries/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkInterfaces/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read"
+DATA_ACTIONS_CONTAINER_APPS="Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"
+RESOURCE_PROVIDERS_AZURE_VM="Microsoft.Cache Microsoft.Compute Microsoft.ContainerRegistry Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.KeyVault Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights Microsoft.Storage"
+ACTIONS_AZURE_VM="Microsoft.Authorization/roleAssignments/delete Microsoft.Authorization/roleAssignments/read Microsoft.Authorization/roleAssignments/write Microsoft.Cache/redis/* Microsoft.Compute/disks/* Microsoft.Compute/virtualMachines/* Microsoft.ContainerRegistry/registries/* Microsoft.CostManagement/*/read Microsoft.DBforMySQL/flexibleServers/* Microsoft.DBforPostgreSQL/flexibleServers/* Microsoft.Insights/diagnosticSettings/* Microsoft.Insights/metricDefinitions/read Microsoft.Insights/metrics/read Microsoft.KeyVault/vaults/* Microsoft.ManagedIdentity/userAssignedIdentities/* Microsoft.Network/networkInterfaces/* Microsoft.Network/networkSecurityGroups/* Microsoft.Network/privateDnsZones/* Microsoft.Network/privateEndpoints/* Microsoft.Network/publicIPAddresses/* Microsoft.Network/virtualNetworks/* Microsoft.OperationalInsights/workspaces/* Microsoft.Resources/deployments/* Microsoft.Resources/subscriptions/resourceGroups/read Microsoft.Storage/storageAccounts/*"
 COMPUTE_ACTIONS_AZURE_VM="Microsoft.Compute/disks/* Microsoft.Compute/virtualMachines/* Microsoft.Network/networkInterfaces/*"
+DATA_ACTIONS_AZURE_VM="Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"
 }
 # END GENERATED
 
@@ -254,7 +258,7 @@ else
 
   _step "Custom role (assignable only to $SCOPE)"
   ROLE_FILE="$WORK_DIR/role.json"
-  _role_definition "$(_lists_for ACTIONS "$SERVED_COMPUTE_TYPES")" > "$ROLE_FILE"
+  _role_definition "$(_lists_for ACTIONS "$SERVED_COMPUTE_TYPES")" "$(_lists_for DATA_ACTIONS "$SERVED_COMPUTE_TYPES")" > "$ROLE_FILE"
   if [ -n "$(az role definition list --name "$ROLE_NAME" --custom-role-only true --scope "$SCOPE" --query '[0].id' -o tsv 2>/dev/null || true)" ]; then
     _run az role definition update --role-definition "@$ROLE_FILE"
   else
@@ -296,13 +300,11 @@ else
     fi
   fi
 
-  _step "Role assignment on $RESOURCE_GROUP"
+  _step "Role assignment on $RESOURCE_GROUP (it may assign only AcrPull and Network Contributor)"
   if [ "$DRY_RUN" = "1" ]; then
-    echo "    would run: az role assignment create --assignee-object-id <service principal> --role \"$ROLE_NAME\" --scope $SCOPE"
-  elif [ -n "$(az role assignment list --assignee "$SP_OBJECT_ID" --role "$ROLE_NAME" --scope "$SCOPE" --query '[0].id' -o tsv 2>/dev/null || true)" ]; then
-    echo "    already assigned"
+    echo "    would run: az role assignment create --assignee-object-id <service principal> --role \"$ROLE_NAME\" --scope $SCOPE --condition <AcrPull/Network Contributor only> --condition-version 2.0"
   else
-    _assign_role_with_retry
+    _converge_role_assignment
   fi
   if [ "$TRUST_MODE" = "consent" ] && [ -n "${LAUNCHPAD_INFRA_ID:-}" ]; then
     _step "Tag $RESOURCE_GROUP for this infrastructure"
@@ -421,8 +423,9 @@ _served_compute_types() {
 }
 
 _role_definition() {
-  local actions
+  local actions data_actions=""
   actions="$(printf '%s\n' "$1" | sed -e 's/.*/    "&"/' -e '$!s/$/,/')"
+  [ -z "${2:-}" ] || data_actions="$(printf '%s\n' "$2" | sed -e 's/.*/    "&"/' -e '$!s/$/,/')"
   cat <<JSON
 {
   "Name": "${ROLE_NAME}",
@@ -432,7 +435,9 @@ _role_definition() {
 ${actions}
   ],
   "NotActions": [],
-  "DataActions": [],
+  "DataActions": [
+${data_actions}
+  ],
   "NotDataActions": [],
   "AssignableScopes": [
     "${SCOPE}"
@@ -449,11 +454,31 @@ _mock_uuid() {
   printf '%s-%s-4%s-8%s-%s' "${hex:0:8}" "${hex:8:4}" "${hex:13:3}" "${hex:17:3}" "${hex:20:12}"
 }
 
+# Launchpad's assignment always carries ROLE_ASSIGNMENT_CONDITION, which limits the role's own
+# roleAssignments write/delete to AcrPull and Network Contributor. An assignment made by an older
+# script (no condition, or a different one) is replaced.
+_converge_role_assignment() {
+  local current id condition
+  current="$(az role assignment list --assignee "$SP_OBJECT_ID" --role "$ROLE_NAME" --scope "$SCOPE" \
+    --query '[0].[id, condition]' -o tsv 2>/dev/null || true)"
+  id="$(printf '%s' "$current" | cut -f1)"
+  condition="$(printf '%s' "$current" | cut -f2-)"
+  if [ -n "$id" ] && [ "$condition" = "$ROLE_ASSIGNMENT_CONDITION" ]; then
+    echo "    already assigned, with the condition"
+    return 0
+  fi
+  if [ -n "$id" ]; then
+    echo "    replacing an assignment without Launchpad's current condition"
+    _run az role assignment delete --ids "$id"
+  fi
+  _assign_role_with_retry
+}
+
 _assign_role_with_retry() {
   local attempt out
   for attempt in 1 2 3 4 5 6; do
     if out="$(az role assignment create --assignee-object-id "$SP_OBJECT_ID" --assignee-principal-type ServicePrincipal \
-        --role "$ROLE_NAME" --scope "$SCOPE" 2>&1)"; then
+        --role "$ROLE_NAME" --scope "$SCOPE" --condition "$ROLE_ASSIGNMENT_CONDITION" --condition-version 2.0 2>&1)"; then
       echo "    assigned"
       return 0
     fi

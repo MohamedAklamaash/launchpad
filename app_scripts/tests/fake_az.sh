@@ -97,11 +97,18 @@ case "$1 $2" in
     esac ;;
   "role assignment")
     case "$3" in
-      list) [ -f "$S/assignment" ] && echo "/assignments/1" ;;
+      list)
+        [ -f "$S/assignment" ] || exit 0
+        case "$(opt --query "$@")" in
+          *condition*) printf '/assignments/1\t%s\n' "$(cat "$S/assignment-condition" 2>/dev/null)" ;;
+          *) echo "/assignments/1" ;;
+        esac ;;
       create)
         n=$(( $(cat "$S/assign-attempts" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$S/assign-attempts"
         if [ "$n" -le "${FAKE_AZ_PROPAGATION_FAILS:-0}" ]; then echo "(RoleDefinitionDoesNotExist) not yet" >&2; exit 1; fi
-        echo "$(opt --scope "$@")" > "$S/assignment" ;;
+        opt --scope "$@" > "$S/assignment"
+        opt --condition "$@" > "$S/assignment-condition"; opt --condition-version "$@" > "$S/assignment-condition-version" ;;
+      delete) rm -f "$S/assignment" "$S/assignment-condition"; echo deleted >> "$S/assignment-ops" ;;
     esac ;;
   *) echo "fake_az: unhandled: $*" >&2; exit 2 ;;
 esac

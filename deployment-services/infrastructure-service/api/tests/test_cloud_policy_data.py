@@ -33,7 +33,12 @@ def test_gcp_deployer_cannot_grant_itself_more_or_impersonate_other_accounts():
         assert "roles/iam.serviceAccountUser" not in roles
         assert not {"roles/owner", "roles/editor", "roles/resourcemanager.projectIamAdmin",
                     "roles/iam.securityAdmin", "roles/iam.serviceAccountTokenCreator",
-                    "roles/secretmanager.admin", "roles/secretmanager.secretAccessor"} & set(roles)
+                    "roles/secretmanager.secretAccessor"} & set(roles)
+        # Secret Manager only for the lp-* secrets Terraform creates, never unconditioned.
+        conditions = gcp.deployer_role_conditions(compute_type)
+        for secret_role in ("roles/secretmanager.admin", "roles/secretmanager.secretAccessor"):
+            if secret_role in roles or secret_role in gcp.runtime_project_roles(compute_type):
+                assert "startsWith('lp-')" in conditions[secret_role]["expression"]
     assert gcp.deployer_roles_on_runtime_sa() == ["roles/iam.serviceAccountUser"]
 
 
@@ -66,11 +71,12 @@ def test_gcp_keyless_trust_flags_every_gcp_infrastructure():
     """v4 adds the trust check's role, the federation APIs and the state bucket to every document, and
     v5 the in-account builder: each infrastructure must re-run the setup command to get them."""
     for compute_type in gcp.COMPUTE_TYPES:
-        assert gcp.required_version_for(compute_type) == gcp.current_version() == 5
+        assert gcp.required_version_for(compute_type) == gcp.current_version() == 6
         assert "roles/cloudbuild.builds.editor" in gcp.deployer_project_roles(compute_type)
         assert "roles/iam.workloadIdentityPoolViewer" in gcp.deployer_project_roles(compute_type)
         assert {"sts.googleapis.com", "iamcredentials.googleapis.com"} <= set(gcp.apis())
-    assert gcp.custom_roles("cloud_run") == {} and gcp.deployer_role_conditions("cloud_run") == {}
+    assert gcp.custom_roles("cloud_run") == {}
+    assert set(gcp.deployer_role_conditions("cloud_run")) == {"roles/secretmanager.admin", "roles/secretmanager.secretAccessor"}
 
 
 def test_gcp_compute_roles_stay_with_their_compute_type():
@@ -80,14 +86,29 @@ def test_gcp_compute_roles_stay_with_their_compute_type():
     assert "roles/run.admin" not in gcp.deployer_project_roles("gke_autopilot")
 
 
-def test_azure_role_cannot_assign_roles_or_reach_secrets():
+ACR_PULL = "7f951dda-4ed3-4680-a7ca-43fe172d538d"
+NETWORK_CONTRIBUTOR = "4d97b98b-1d4f-4787-a291-c67834d212e7"
+
+
+def test_azure_role_can_assign_only_acrpull_and_network_contributor_and_reads_no_secrets():
     for compute_type in azure.COMPUTE_TYPES:
         actions = azure.actions(compute_type)
-        assert not [a for a in actions if a.startswith(("Microsoft.Authorization", "Microsoft.KeyVault", "*"))]
-        assert not [a for a in actions if a.startswith("Microsoft.Storage")]
+        assert not [a for a in actions if a.startswith("*")]
+        assert [a for a in actions if a.startswith("Microsoft.Authorization")] == [
+            "Microsoft.Authorization/roleAssignments/delete", "Microsoft.Authorization/roleAssignments/read",
+            "Microsoft.Authorization/roleAssignments/write"], "no roleDefinitions, no elevateAccess, no locks"
+        assert [a for a in actions if a.startswith("Microsoft.KeyVault")] == ["Microsoft.KeyVault/vaults/*"]
         doc = azure.document(compute_type)
-        assert doc["AssignableScopes"] == [azure.SCOPE_PLACEHOLDER]
-        assert doc["DataActions"] == [] and doc["NotDataActions"] == []
+        assert doc["AssignableScopes"] == [azure.SCOPE_PLACEHOLDER] and doc["NotDataActions"] == []
+        assert not [a for a in doc["DataActions"] if a.startswith("Microsoft.KeyVault")], "no Key Vault data plane"
+        assert "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*" in doc["DataActions"]
+    condition = azure.role_assignment_condition()
+    assert {r["id"] for r in azure.assignable_roles()} == {ACR_PULL, NETWORK_CONTRIBUTOR}
+    for action, source in (("write", "@Request"), ("delete", "@Resource")):
+        assert f"!(ActionMatches{{'Microsoft.Authorization/roleAssignments/{action}'}})" in condition
+        assert f"{source}[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals " \
+               f"{{{ACR_PULL}, {NETWORK_CONTRIBUTOR}}}" in condition
+    assert "8e3af657-a8ff-443c-a75c-2fe8c4bcb635" not in condition, "Owner is never assignable"
 
 
 def test_azure_compute_actions_stay_with_their_compute_type():

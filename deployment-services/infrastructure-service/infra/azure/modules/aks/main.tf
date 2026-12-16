@@ -55,3 +55,18 @@ resource "azurerm_public_ip" "ingress" {
   domain_name_label   = var.name
   tags                = var.labels
 }
+
+# The cluster's own identity runs nodes in the workloads subnet and binds the ingress static IP, both
+# in this resource group: Network Contributor there. Its kubelet pulls app images from the registry in
+# the same group: AcrPull. These are the only two roles Launchpad's role-assignment condition allows.
+resource "azurerm_role_assignment" "cluster_network" {
+  scope                = data.azurerm_resource_group.scope.id
+  role_definition_name = "Network Contributor"
+  principal_id         = azurerm_kubernetes_cluster.this.identity[0].principal_id
+}
+
+resource "azurerm_role_assignment" "kubelet_pull" {
+  scope                = data.azurerm_resource_group.scope.id
+  role_definition_name = "AcrPull"
+  principal_id         = azurerm_kubernetes_cluster.this.kubelet_identity[0].object_id
+}

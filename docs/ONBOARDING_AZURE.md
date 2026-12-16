@@ -144,27 +144,32 @@ tag, and run the script again.
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: azure-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/azure/policy.json -->
-Policy version **2**. Custom role `Launchpad Deployer <resource group> <subscription prefix>`, assignable only to the resource group you connect.
+Policy version **3**. Custom role `Launchpad Deployer <resource group> <subscription prefix>`, assignable only to the resource group you connect.
 
 | Action | Only for | Why |
 |---|---|---|
-| `Microsoft.Resources/subscriptions/resourceGroups/read` | all | Read the resource group itself. |
-| `Microsoft.Resources/deployments/*` | all | Run the ARM deployments that create resources in this resource group. |
-| `Microsoft.Network/virtualNetworks/*` | all | Create the virtual network and subnets. |
+| `Microsoft.Authorization/roleAssignments/delete` | all | Remove those same AcrPull and Network Contributor assignments on destroy (the same condition applies). |
+| `Microsoft.Authorization/roleAssignments/read` | all | Read the role assignments Terraform made, to keep them in sync. |
+| `Microsoft.Authorization/roleAssignments/write` | all | Let your apps pull images (AcrPull) and the AKS cluster use its subnet and ingress IP (Network Contributor). A condition on Launchpad's own role assignment allows these two roles only. |
+| `Microsoft.Cache/redis/*` | all | Azure Cache for Redis instances you add. |
+| `Microsoft.ContainerRegistry/registries/*` | all | Private image registry for your apps. |
+| `Microsoft.CostManagement/*/read` | all | Show this resource group's cost in the dashboard. Read only. |
+| `Microsoft.DBforMySQL/flexibleServers/*` | all | Azure Database for MySQL servers you add. |
+| `Microsoft.DBforPostgreSQL/flexibleServers/*` | all | Azure Database for PostgreSQL servers you add. |
+| `Microsoft.Insights/diagnosticSettings/*` | all | Send resource logs to that workspace. |
+| `Microsoft.Insights/metricDefinitions/read` | all | List the metrics available. Read only. |
+| `Microsoft.Insights/metrics/read` | all | Read your apps' metrics. Read only. |
+| `Microsoft.KeyVault/vaults/*` | all | Create the Key Vault that holds your databases' connection secrets, and its access policies (management plane; secrets are written through those policies). |
+| `Microsoft.ManagedIdentity/userAssignedIdentities/*` | all | The managed identity your apps run as. |
 | `Microsoft.Network/networkSecurityGroups/*` | all | Network security groups for those subnets. |
-| `Microsoft.Network/publicIPAddresses/*` | all | The public IP your apps are reached on. |
 | `Microsoft.Network/privateDnsZones/*` | all | Private DNS so apps reach databases over private addresses. |
 | `Microsoft.Network/privateEndpoints/*` | all | Private endpoints for databases. |
-| `Microsoft.ContainerRegistry/registries/*` | all | Private image registry for your apps. |
-| `Microsoft.ManagedIdentity/userAssignedIdentities/*` | all | The managed identity your apps run as. |
+| `Microsoft.Network/publicIPAddresses/*` | all | The public IP your apps are reached on. |
+| `Microsoft.Network/virtualNetworks/*` | all | Create the virtual network and subnets. |
 | `Microsoft.OperationalInsights/workspaces/*` | all | Log Analytics workspace for runtime logs. |
-| `Microsoft.Insights/diagnosticSettings/*` | all | Send resource logs to that workspace. |
-| `Microsoft.Insights/metrics/read` | all | Read your apps' metrics. Read only. |
-| `Microsoft.Insights/metricDefinitions/read` | all | List the metrics available. Read only. |
-| `Microsoft.DBforPostgreSQL/flexibleServers/*` | all | Azure Database for PostgreSQL servers you add. |
-| `Microsoft.DBforMySQL/flexibleServers/*` | all | Azure Database for MySQL servers you add. |
-| `Microsoft.Cache/redis/*` | all | Azure Cache for Redis instances you add. |
-| `Microsoft.CostManagement/*/read` | all | Show this resource group's cost in the dashboard. Read only. |
+| `Microsoft.Resources/deployments/*` | all | Run the ARM deployments that create resources in this resource group. |
+| `Microsoft.Resources/subscriptions/resourceGroups/read` | all | Read the resource group itself. |
+| `Microsoft.Storage/storageAccounts/*` | all | Create the Terraform state storage account (shared keys and public blob access off) and its tfstate container. |
 | `Microsoft.ContainerService/managedClusters/*` | AKS (Kubernetes) | Create the AKS cluster and deploy your apps into it. |
 | `Microsoft.App/managedEnvironments/*` | Azure Container Apps | The Container Apps environment. |
 | `Microsoft.App/containerApps/*` | Azure Container Apps | Create and update the container apps that run your apps. |
@@ -172,11 +177,19 @@ Policy version **2**. Custom role `Launchpad Deployer <resource group> <subscrip
 | `Microsoft.Compute/disks/*` | Azure VM (Docker host) | The VM's OS disk. |
 | `Microsoft.Network/networkInterfaces/*` | Azure VM (Docker host) | The VM's network interface. |
 
+**Data actions** (Entra ID data plane, same scope): `Microsoft.ContainerService/managedClusters/*`, `Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*`
+
+**Role assignments it can make:** only AcrPull (`7f951dda-4ed3-4680-a7ca-43fe172d538d`) and Network Contributor (`4d97b98b-1d4f-4787-a291-c67834d212e7`), enforced by this condition on Launchpad's own role assignment:
+
+```
+((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4d97b98b-1d4f-4787-a291-c67834d212e7})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4d97b98b-1d4f-4787-a291-c67834d212e7}))
+```
+
 **What Launchpad cannot do**
 
 - Cannot reach anything outside the one resource group you connect.
-- Cannot assign roles or change access: the role has no Microsoft.Authorization action.
-- Cannot read Key Vault secrets or storage account data.
+- Cannot assign any role but AcrPull and Network Contributor, and only inside the resource group: an ABAC condition on its own role assignment (Owner, Contributor, User Access Administrator and every other role are refused).
+- Cannot read storage account data outside its Terraform state blobs. It can manage Key Vault access policies in the resource group, which is how Terraform stores your database secrets; keep other vaults out of that resource group.
 - Cannot make subscription-level changes.
 - Through Launchpad's own Azure app (consent), stores no secret for your tenant and only works in a resource group tagged for that infrastructure. Older connections hold one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script.
 <!-- END GENERATED -->

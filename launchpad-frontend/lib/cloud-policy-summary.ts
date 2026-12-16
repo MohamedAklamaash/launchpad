@@ -2,32 +2,77 @@
 // Generated from the policy data by cloud_policy_generate.py --write; CI fails if it drifts.
 // BEGIN GENERATED: cloud-policy-summary — source: deployment-services/infrastructure-service/api/cloud_providers/{azure,byo,gcp}/policy.json
 export const AZURE_POLICY = {
-  "version": 2,
+  "version": 3,
   "scope": "one resource group",
   "actions": [
     {
-      "action": "Microsoft.Resources/subscriptions/resourceGroups/read",
-      "why": "Read the resource group itself.",
+      "action": "Microsoft.Authorization/roleAssignments/delete",
+      "why": "Remove those same AcrPull and Network Contributor assignments on destroy (the same condition applies).",
       "computeTypes": []
     },
     {
-      "action": "Microsoft.Resources/deployments/*",
-      "why": "Run the ARM deployments that create resources in this resource group.",
+      "action": "Microsoft.Authorization/roleAssignments/read",
+      "why": "Read the role assignments Terraform made, to keep them in sync.",
       "computeTypes": []
     },
     {
-      "action": "Microsoft.Network/virtualNetworks/*",
-      "why": "Create the virtual network and subnets.",
+      "action": "Microsoft.Authorization/roleAssignments/write",
+      "why": "Let your apps pull images (AcrPull) and the AKS cluster use its subnet and ingress IP (Network Contributor). A condition on Launchpad's own role assignment allows these two roles only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Cache/redis/*",
+      "why": "Azure Cache for Redis instances you add.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.ContainerRegistry/registries/*",
+      "why": "Private image registry for your apps.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.CostManagement/*/read",
+      "why": "Show this resource group's cost in the dashboard. Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.DBforMySQL/flexibleServers/*",
+      "why": "Azure Database for MySQL servers you add.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/*",
+      "why": "Azure Database for PostgreSQL servers you add.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Insights/diagnosticSettings/*",
+      "why": "Send resource logs to that workspace.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Insights/metricDefinitions/read",
+      "why": "List the metrics available. Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Insights/metrics/read",
+      "why": "Read your apps' metrics. Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.KeyVault/vaults/*",
+      "why": "Create the Key Vault that holds your databases' connection secrets, and its access policies (management plane; secrets are written through those policies).",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/*",
+      "why": "The managed identity your apps run as.",
       "computeTypes": []
     },
     {
       "action": "Microsoft.Network/networkSecurityGroups/*",
       "why": "Network security groups for those subnets.",
-      "computeTypes": []
-    },
-    {
-      "action": "Microsoft.Network/publicIPAddresses/*",
-      "why": "The public IP your apps are reached on.",
       "computeTypes": []
     },
     {
@@ -41,13 +86,13 @@ export const AZURE_POLICY = {
       "computeTypes": []
     },
     {
-      "action": "Microsoft.ContainerRegistry/registries/*",
-      "why": "Private image registry for your apps.",
+      "action": "Microsoft.Network/publicIPAddresses/*",
+      "why": "The public IP your apps are reached on.",
       "computeTypes": []
     },
     {
-      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/*",
-      "why": "The managed identity your apps run as.",
+      "action": "Microsoft.Network/virtualNetworks/*",
+      "why": "Create the virtual network and subnets.",
       "computeTypes": []
     },
     {
@@ -56,38 +101,18 @@ export const AZURE_POLICY = {
       "computeTypes": []
     },
     {
-      "action": "Microsoft.Insights/diagnosticSettings/*",
-      "why": "Send resource logs to that workspace.",
+      "action": "Microsoft.Resources/deployments/*",
+      "why": "Run the ARM deployments that create resources in this resource group.",
       "computeTypes": []
     },
     {
-      "action": "Microsoft.Insights/metrics/read",
-      "why": "Read your apps' metrics. Read only.",
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/read",
+      "why": "Read the resource group itself.",
       "computeTypes": []
     },
     {
-      "action": "Microsoft.Insights/metricDefinitions/read",
-      "why": "List the metrics available. Read only.",
-      "computeTypes": []
-    },
-    {
-      "action": "Microsoft.DBforPostgreSQL/flexibleServers/*",
-      "why": "Azure Database for PostgreSQL servers you add.",
-      "computeTypes": []
-    },
-    {
-      "action": "Microsoft.DBforMySQL/flexibleServers/*",
-      "why": "Azure Database for MySQL servers you add.",
-      "computeTypes": []
-    },
-    {
-      "action": "Microsoft.Cache/redis/*",
-      "why": "Azure Cache for Redis instances you add.",
-      "computeTypes": []
-    },
-    {
-      "action": "Microsoft.CostManagement/*/read",
-      "why": "Show this resource group's cost in the dashboard. Read only.",
+      "action": "Microsoft.Storage/storageAccounts/*",
+      "why": "Create the Terraform state storage account (shared keys and public blob access off) and its tfstate container.",
       "computeTypes": []
     },
     {
@@ -135,8 +160,8 @@ export const AZURE_POLICY = {
   ],
   "cannot": [
     "Cannot reach anything outside the one resource group you connect.",
-    "Cannot assign roles or change access: the role has no Microsoft.Authorization action.",
-    "Cannot read Key Vault secrets or storage account data.",
+    "Cannot assign any role but AcrPull and Network Contributor, and only inside the resource group: an ABAC condition on its own role assignment (Owner, Contributor, User Access Administrator and every other role are refused).",
+    "Cannot read storage account data outside its Terraform state blobs. It can manage Key Vault access policies in the resource group, which is how Terraform stores your database secrets; keep other vaults out of that resource group.",
     "Cannot make subscription-level changes.",
     "Through Launchpad's own Azure app (consent), stores no secret for your tenant and only works in a resource group tagged for that infrastructure. Older connections hold one client secret, created by the script, sealed at rest (AES-256-GCM) and replaced every time you re-run the script."
   ]
@@ -230,7 +255,7 @@ export const BYO_POLICY = {
 } as const;
 
 export const GCP_POLICY = {
-  "version": 5,
+  "version": 6,
   "apis": [
     {
       "api": "artifactregistry.googleapis.com",
@@ -267,6 +292,10 @@ export const GCP_POLICY = {
     {
       "api": "redis.googleapis.com",
       "why": "Memorystore for Redis databases."
+    },
+    {
+      "api": "secretmanager.googleapis.com",
+      "why": "Secret Manager: your databases' connection secrets (lp-* secrets only)."
     },
     {
       "api": "servicenetworking.googleapis.com",
@@ -327,6 +356,11 @@ export const GCP_POLICY = {
       "computeTypes": []
     },
     {
+      "role": "roles/secretmanager.admin",
+      "why": "Store each database's connection secret (lp-* secrets only, by IAM condition).",
+      "computeTypes": []
+    },
+    {
       "role": "roles/servicenetworking.networksAdmin",
       "why": "Peer the VPC with Google services so databases get private IPs.",
       "computeTypes": []
@@ -375,6 +409,11 @@ export const GCP_POLICY = {
       "computeTypes": []
     },
     {
+      "role": "roles/secretmanager.secretAccessor",
+      "why": "Your apps read their database connection secrets (lp-* secrets only, by IAM condition).",
+      "computeTypes": []
+    },
+    {
       "role": "roles/container.defaultNodeServiceAccount",
       "why": "Autopilot nodes run as launchpad-runtime.",
       "computeTypes": [
@@ -386,7 +425,7 @@ export const GCP_POLICY = {
   "cannot": [
     "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
     "Cannot act as any service account except launchpad-runtime (your apps) and launchpad-builder (image builds).",
-    "Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).",
+    "Cannot read your billing account, nor Cloud Storage data outside its own Terraform state and build source buckets. Secret Manager: only lp-* secrets, the ones Terraform creates for your databases (an IAM condition), though it can list secret names.",
     "Cannot touch other projects.",
     "Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends new access; a token already issued expires within the hour.",
     "On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.",

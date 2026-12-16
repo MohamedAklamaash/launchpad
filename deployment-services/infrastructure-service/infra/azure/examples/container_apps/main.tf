@@ -26,7 +26,12 @@ provider "azurerm" {
   subscription_id                 = "6f1c2a9e-3b7d-4e58-9c1a-2d4b6e8f0a13"
   tenant_id                       = "0a4e9c7b-1d2f-4a6b-8e3c-5f7d9b1a2c4e"
   resource_provider_registrations = "none"
-  features {}
+  features {
+    key_vault {
+      purge_soft_delete_on_destroy    = false
+      recover_soft_deleted_key_vaults = false
+    }
+  }
 }
 
 module "network" {
