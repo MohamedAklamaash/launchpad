@@ -261,6 +261,11 @@ test_azure_mock_dry_run_and_refresh() {
   assert_eq "$(calls az)" "" "azure mock: no az calls"
   assert_eq "$(payload_field "['mock']")" "True" "azure mock: callback mock=true"
   assert_not_contains "$(tail -1 "$STATE_DIR/curl.log")" "credentials" "azure mock: no credentials sent"
+  local mock_client; mock_client="$(payload_field "['identity']['client_id']")"
+  [[ "$mock_client" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$ ]] \
+    && pass "azure mock: client id is a UUID" || fail "azure mock: client id '$mock_client' is not a UUID"
+  assert_not_contains "$mock_client" "$INFRA_ID" "azure mock: client id is not the infrastructure id"
+  assert_contains "$LAST_LOG" "$mock_client" "azure mock: prints the made-up client id"
   rm -f "$STATE_DIR/curl.log"
   SCRIPT_ARGS="--dry-run" run_azure
   assert_exit_zero "azure dry run: succeeds"

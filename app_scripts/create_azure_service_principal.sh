@@ -205,7 +205,7 @@ WORK_DIR="$(umask 077; mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 if [ "$MOCK_MODE" = "1" ]; then
-  CLIENT_ID="${LAUNCHPAD_INFRA_ID:-00000000-0000-0000-0000-000000000000}"
+  CLIENT_ID="$(_mock_uuid "client:${LAUNCHPAD_INFRA_ID:-manual}")"
   [ "$TRUST_MODE" = "consent" ] && CLIENT_ID="$PLATFORM_CLIENT_ID"
 else
   _step "Resource group"
@@ -413,6 +413,14 @@ ${actions}
   ]
 }
 JSON
+}
+
+# A stable, made-up app id for mock runs, so the demo terminal never shows the infrastructure id
+# where a client id belongs.
+_mock_uuid() {
+  local hex="" i
+  for i in 1 2 3 4; do hex="$hex$(printf '%08x' "$(printf '%s' "$1.$i" | cksum | cut -d' ' -f1)")"; done
+  printf '%s-%s-4%s-8%s-%s' "${hex:0:8}" "${hex:8:4}" "${hex:13:3}" "${hex:17:3}" "${hex:20:12}"
 }
 
 _assign_role_with_retry() {
