@@ -8,7 +8,7 @@ import type { ComputeDescriptor, ProviderAdapter } from './types';
 export { INTEGRATION_MARKS, MARKS } from './marks';
 export type { BrandMark, MarkId } from './marks';
 
-export type { ComputeDescriptor, ConnectionSource, ProviderDisconnect, DatabaseEngineSpec, OnboardingVariant, ProviderAdapter, ProviderExportCopy, ProviderFeatures, ProviderPolicyCopy, ScriptEnvSource } from './types';
+export type { BootstrapEnvOptions, ComputeDescriptor, ConnectModeOption, ConnectModes, ConnectionSource, ProviderDisconnect, DatabaseEngineSpec, OnboardingVariant, ProviderAdapter, ProviderExportCopy, ProviderFeatures, ProviderPolicyCopy, ScriptEnvSource } from './types';
 
 export const PROVIDER_ADAPTERS: readonly ProviderAdapter[] = [aws, gcp, azure, byo];
 

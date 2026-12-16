@@ -82,6 +82,27 @@ export interface TrustMigrationSource {
   provider_trust?: ProviderTrust | null;
 }
 
+/** One way the customer's account or cluster can be reached, when a provider offers more than one. */
+export interface ConnectModeOption {
+  id: string;
+  label: string;
+  /** One plain-words line: when to pick it. */
+  description: string;
+  /** What the mode needs from the customer, shown under the command once picked. */
+  needs?: string;
+}
+
+export interface ConnectModes {
+  /** Plain-language question the picker asks ("Is your cluster reachable from the internet?"). */
+  question: string;
+  default: string;
+  options: ConnectModeOption[];
+}
+
+export interface BootstrapEnvOptions {
+  connectMode?: string;
+}
+
 export interface ProviderAdapter {
   id: CloudProvider;
   label: string;
@@ -134,7 +155,9 @@ export interface ProviderAdapter {
     meta: Record<OnboardingVariant, { label: string; description: string }>;
     /** Copy for the admin-consent step, shown when the create response carries a consent link. */
     consent?: { title: string; description: string; action: string; granted: string };
-    bootstrapEnv: (infra: ScriptEnvSource, token: string, callbackUrl: string) => string[];
+    /** Offered before the connect command when the provider can be reached more than one way. */
+    connectModes?: ConnectModes;
+    bootstrapEnv: (infra: ScriptEnvSource, token: string, callbackUrl: string, options?: BootstrapEnvOptions) => string[];
     refreshEnv: (infra: ScriptEnvSource, apiKey: string, callbackUrl: string) => string[];
   };
 }

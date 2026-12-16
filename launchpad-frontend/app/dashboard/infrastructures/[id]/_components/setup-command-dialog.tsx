@@ -11,6 +11,7 @@ import { SetupCommand } from '../_lib/use-setup-command';
 import { Banner } from './banner';
 import { adapterFor } from '@/lib/providers';
 import { ConsentStep } from '../../new/_components/consent-step';
+import { ConnectModePicker } from '@/components/connect-mode-picker';
 
 type SetupCommandDialogProps = {
   setupCommand: SetupCommand | null;
@@ -19,9 +20,11 @@ type SetupCommandDialogProps = {
   cloudProvider?: string | null;
   onClose: () => void;
   onCopy: () => void;
+  onConnectMode?: (mode: string) => void;
 };
 
-export function SetupCommandDialog({ setupCommand, copied, infraCode, cloudProvider, onClose, onCopy }: SetupCommandDialogProps) {
+export function SetupCommandDialog({ setupCommand, copied, infraCode, cloudProvider, onClose, onCopy, onConnectMode }: SetupCommandDialogProps) {
+  const connectModes = adapterFor(cloudProvider).onboarding.connectModes;
   return (
     <Dialog open={!!setupCommand} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-lg">
@@ -38,6 +41,9 @@ export function SetupCommandDialog({ setupCommand, copied, infraCode, cloudProvi
                 copy={adapterFor(cloudProvider).onboarding.consent!}
                 granted={Boolean(setupCommand.consentStatus?.granted)}
               />
+            )}
+            {connectModes && setupCommand?.connectMode && onConnectMode && (
+              <ConnectModePicker modes={connectModes} value={setupCommand.connectMode} onChange={onConnectMode} />
             )}
             <Banner tone="warning">
               <p className="text-xs">

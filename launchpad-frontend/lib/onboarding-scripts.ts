@@ -1,5 +1,6 @@
 import { withScriptDownloads } from "@/lib/script-downloads";
 import { adapterFor, type OnboardingVariant, type ScriptEnvSource } from "@/lib/providers";
+import { adapterFor, type BootstrapEnvOptions, type OnboardingVariant, type ScriptEnvSource } from "@/lib/providers";
 
 export type { OnboardingVariant };
 
@@ -120,8 +121,9 @@ export function buildBootstrapEnvExports(
   infra: BootstrapEnvSource,
   onboardingToken: string,
   callbackUrl: string,
+  options?: BootstrapEnvOptions,
 ): string[] {
-  return adapterFor(infra.cloud_provider).onboarding.bootstrapEnv(infra, onboardingToken, callbackUrl);
+  return adapterFor(infra.cloud_provider).onboarding.bootstrapEnv(infra, onboardingToken, callbackUrl, options);
 }
 
 export function buildRefreshEnvExports(

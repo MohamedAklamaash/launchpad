@@ -50,9 +50,22 @@ for (const provider of providers().filter((p) => p.available)) {
         await expectAccessible(page, 'wizard: compute');
         await page.getByRole('button', { name: /create infrastructure/i }).click();
 
+        // A provider reached more than one way (a cluster you bring: direct or agent) asks first;
+        // the e2e picks the non-recommended answer and expects the command to carry it.
+        const modeQuestion = page.getByRole('group', { name: /reachable from the internet/i });
+        let pickedMode: string | null = null;
+        if (await modeQuestion.count()) {
+          const other = modeQuestion.getByRole('button', { pressed: false }).first();
+          await other.click();
+          await expect(other).toHaveAttribute('aria-pressed', 'true');
+          pickedMode = 'agent';
+          await expectAccessible(page, 'wizard: connect mode');
+        }
+
         const command = page.getByLabel('Onboarding command');
         await expect(command).toBeVisible();
         const text = (await command.textContent()) ?? '';
+        if (pickedMode) expect(text).toMatch(new RegExp(`LAUNCHPAD_CONNECT_MODE=${pickedMode}`));
         infraId = /LAUNCHPAD_INFRA_ID=['"]?([0-9a-f-]{36})/.exec(text)?.[1];
         expect(infraId, 'infra id in the onboarding command').toBeTruthy();
         expect(text).toMatch(/LAUNCHPAD_ONBOARDING_TOKEN=/);

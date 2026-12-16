@@ -286,6 +286,30 @@ too):
 kubectl delete clusterrolebinding,clusterrole launchpad-discovery
 ```
 
+## When the connection check fails: what the dashboard tells you
+
+The infrastructure page names the layer that failed and the next step (the same text the API
+returns as `failure_hint`). The table maps each message to its cause and fix.
+
+| Message on the infrastructure page | Layer | Cause | Fix |
+|---|---|---|---|
+| *API server address was refused: server host does not resolve* | DNS | The name in your kubeconfig only resolves on your network | `LAUNCHPAD_API_SERVER=https://<public name or IP>:6443`, or use agent mode |
+| *API server address was refused: … private or loopback address* | Network | The API server has a private address; Launchpad runs outside your network and refuses to dial it | Agent mode (nothing dials in), or a public endpoint |
+| *certificate is not issued for the host name Launchpad was given* | TLS name | The certificate does not list the address you gave | Use a name from the certificate (`openssl s_client -connect host:6443` shows them), or re-issue the API server certificate with that SAN |
+| *certificate did not verify against the CA the onboarding script reported* | TLS CA | A proxy or load balancer terminates TLS with its own certificate | Point `LAUNCHPAD_API_SERVER` at a passthrough (TCP) address, or give the script a kubeconfig whose CA is the proxy's |
+| *refused the connection on that address and port* | Firewall / port | Nothing listens there, or the port is rejected | Check the port (6443 or 443) and the firewall rule for Launchpad's address |
+| *did not answer over HTTPS within the timeout* | Firewall / route | Packets are dropped, or the address is not routable from the internet | Open the port to Launchpad's address, or use agent mode |
+| *rejected the Launchpad ServiceAccount token (HTTP 401)* | Authentication | The ServiceAccount or its token Secret was deleted, or the cluster was rebuilt | Run the connect command again (*Show setup command*) |
+| *refused it (HTTP 403)* | Authorization | The Role or RoleBinding is gone | *Refresh Role* command |
+| *The Launchpad Role in namespace … is missing: …* | RBAC | The Role was edited or is from an older policy | *Refresh Role* command |
+| *The Launchpad agent in your cluster has not checked in* | Agent | The agent pod is not running, or cannot reach Launchpad | `kubectl -n launchpad get pods -l app.kubernetes.io/name=launchpad-agent`, then `kubectl -n launchpad logs deploy/launchpad-agent`; allow outbound HTTPS to Launchpad |
+| *The Launchpad agent did not connect within the wait* | Agent | The connect command finished but the Deployment never came up (image pull, egress) | Fix the pod (`kubectl describe pod`), then click *Reprovision* |
+| *The Launchpad agent … refused a command* | Agent allowlist | Launchpad asked for something outside the Role (should not happen; a bug report is welcome) | Nothing to do on your side; the command was never run |
+| *This cluster has no container registry* | Builds | Connected without `LAUNCHPAD_REGISTRY` | Run the connect command again with the registry variables |
+
+Everything else: `kubectl -n launchpad get events --sort-by=.lastTimestamp` on your side, and the
+provisioning log on the infrastructure page on Launchpad's side.
+
 ## Security notes
 
 - The token reaches Launchpad only in the body of the HTTPS callback. It is never printed and
