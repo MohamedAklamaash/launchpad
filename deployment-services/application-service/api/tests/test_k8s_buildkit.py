@@ -81,9 +81,11 @@ def cluster(monkeypatch):
             log.append(("list_pods", namespace, label_selector))
             return k8s_client.V1PodList(items=self.pods)
 
+        log_text = "2026-12-17T10:00:00Z step 1\n2026-12-17T10:00:01Z step 2\n2026-12-17T10:00:02Z error: boom\n"
+
         def read_namespaced_pod_log(self, name, namespace, container=None, **kwargs):
             log.append(("logs", namespace, name, container))
-            return "2026-12-17T10:00:00Z step 1\n2026-12-17T10:00:01Z step 2\n2026-12-17T10:00:02Z error: boom\n"
+            return self.log_text
 
     class FakeApiClient:
         def __init__(self, configuration):
@@ -175,6 +177,24 @@ def test_wait_reads_the_digest_from_the_termination_message(byo, cluster):
     )]
     result = InClusterBuildKitBuilder().wait(handle, timeout=60, sleep=lambda s: None)
     assert result.image_digest == digest and result.resolved_sha == "a" * 40 and result.image_tag == handle.image_tag
+
+
+def test_without_a_termination_message_the_digest_comes_from_the_push_log_line(byo, cluster):
+    from api.builds.k8s_buildkit import InClusterBuildKitBuilder, digest_from_log_lines
+    from api.builds.registry import start_build
+
+    app, infra, environment = byo
+    log, created, core = cluster
+    handle = start_build(app, infra, "a" * 40)
+    digest = "sha256:" + "9" * 64
+    created["status"] = k8s_client.V1Job(status=k8s_client.V1JobStatus(succeeded=1))
+    core.pods = [k8s_client.V1Pod(metadata=k8s_client.V1ObjectMeta(name="lp-build-x-abcde"),
+                                  status=k8s_client.V1PodStatus(container_statuses=[]))]
+    core.log_text = (f"2026-12-17T10:00:00Z #8 exporting manifest {digest} done\n"
+                     f"2026-12-17T10:00:01Z #8 pushing manifest for registry.acme.example/launchpad:orders-aaa@{digest} done\n")
+    result = InClusterBuildKitBuilder().wait(handle, timeout=60, sleep=lambda s: None)
+    assert result.image_digest == digest
+    assert digest_from_log_lines(["nothing here"]) is None
 
 
 def test_a_failed_job_is_summarized_from_its_logs_and_a_timeout_deletes_it(byo, cluster):

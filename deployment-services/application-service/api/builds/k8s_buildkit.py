@@ -9,9 +9,9 @@ How one build runs:
    `buildctl-daemonless.sh` (moby/buildkit rootless) builds the Dockerfile and pushes the image to
    the customer's registry with the existing `launchpad-registry` pull secret mounted as its
    Docker config (no Secrets API access needed: a pod may mount a Secret of its namespace);
-3. the image digest comes back through the container's termination message
-   (`--metadata-file /dev/termination-log`); build logs are the Job pod's logs, served by the same
-   build-logs API as every other builder.
+3. the image digest is read from BuildKit's own log line (`pushing manifest for <image>@sha256:...`),
+   or from the container's termination message when a cluster lets the builder write it; build logs
+   are the Job pod's logs, served by the same build-logs API as every other builder.
 
 Works in both reachability modes, because every Kubernetes call goes through the infrastructure's
 target (direct access or the in-cluster agent). Needs `batch/jobs` create in the Role (BYO policy v4).
@@ -54,6 +54,7 @@ DEFAULTS = {
     "BUILD_FETCH_IMAGE": "busybox:1.37.0",
 }
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+_PUSHED_DIGEST = re.compile(r"pushing manifest for \S+@(sha256:[0-9a-f]{64})")
 
 
 def _setting(name):
@@ -99,7 +100,7 @@ def job_manifest(*, name: str, namespace: str, infra_id: str, build_id: str, con
         args=[
             "build", "--frontend", "dockerfile.v0", "--local", "context=/workspace/ctx",
             "--local", "dockerfile=/workspace/ctx", "--opt", f"filename={dockerfile}",
-            "--output", output, "--metadata-file", "/dev/termination-log", "--progress", "plain",
+            "--output", output, "--metadata-file", "/workspace/metadata.json", "--progress", "plain",
         ],
         env=[
             k8s.V1EnvVar(name="BUILDKITD_FLAGS", value="--oci-worker-no-process-sandbox"),
@@ -188,6 +189,15 @@ class PodLogs:
         return {"events": events, "nextForwardToken": f"o:{offset + len(events)}"}
 
 
+def digest_from_log_lines(lines) -> str | None:
+    found = None
+    for line in lines:
+        match = _PUSHED_DIGEST.search(line)
+        if match:
+            found = match.group(1)
+    return found
+
+
 def _epoch_ms(stamp: str) -> int:
     from datetime import datetime
 
@@ -264,7 +274,7 @@ class InClusterBuildKitBuilder(BuildBackend):
                 status = job.status
                 if status and (status.succeeded or 0) >= 1:
                     return BuildResult(image_tag=handle.image_tag, resolved_sha=handle.sha,
-                                       image_digest=self._digest(apis, namespace, name))
+                                       image_digest=self._digest(apis, namespace, name, target))
                 if status and (status.failed or 0) >= 1:
                     raise BuildError(self._failure(target, namespace, name))
             if clock() >= deadline:
@@ -276,7 +286,9 @@ class InClusterBuildKitBuilder(BuildBackend):
                 raise BuildError(f"Image build did not finish within {timeout} seconds and was cancelled")
             sleep(POLL_SECONDS)
 
-    def _digest(self, apis, namespace: str, name: str) -> str | None:
+    def _digest(self, apis, namespace: str, name: str, target=None) -> str | None:
+        """The pushed image's digest: from the termination message when the builder could write
+        one, else from BuildKit's "pushing manifest for <image>@sha256:..." log line."""
         for pod in apis.core.list_namespaced_pod(namespace, label_selector=f"job-name={name}").items:
             for container in pod.status.container_statuses or []:
                 terminated = container.state.terminated if container.state else None
@@ -288,7 +300,14 @@ class InClusterBuildKitBuilder(BuildBackend):
                 match = _DIGEST.search(digest or message)
                 if match:
                     return match.group(0)
-        return None
+        return digest_from_log_lines(line["message"] for line in self._lines(target, namespace, name)) if target else None
+
+    @staticmethod
+    def _lines(target, namespace, name) -> list:
+        try:
+            return PodLogs(target, namespace, name).lines(BUILD_CONTAINER)
+        except PodLogs.exceptions.ResourceNotFoundException:
+            return []
 
     def _failure(self, target, namespace: str, name: str) -> str:
         logs = PodLogs(target, namespace, name)
