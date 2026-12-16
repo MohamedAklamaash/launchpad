@@ -315,9 +315,9 @@ Applies to ECS Fargate infrastructures only:
 | 2          | 4 – 16      |
 | 4          | 8 – 30      |
 
-Kubernetes infrastructures take free-form CPU/memory values instead of the fixed ladder,
-within the same per-app ceiling the API enforces for every compute type: 0.25–4 vCPU and
-0.5–30 GB. Your infrastructure's `max_cpu`/`max_memory` quota still applies on top.
+Kubernetes infrastructures take free-form CPU/memory values instead of the fixed ladder:
+the dashboard offers 0.25–16 vCPU and 0.5–64 GB per app. Your infrastructure's
+`max_cpu`/`max_memory` quota still applies on top.
 
 ### Infrastructure quota
 
