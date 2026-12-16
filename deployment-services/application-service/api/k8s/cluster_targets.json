@@ -8,7 +8,9 @@
     "admitted_namespaces / static_admitted_cidrs: where the cluster's ingress traffic comes from, so the app's NetworkPolicy admits it on CNIs that enforce policy.",
     "public_address_wait_seconds: how long deploy waits for the ingress controller to publish Ingress.status (non-fatal if it never does).",
     "Values \"identity:<key>\" come from the infrastructure's provider_identity (what the onboarding script reported). A target with \"namespace\" deploys every app into that one namespace and never creates or deletes it (least-privilege Role); without it each app gets its own app-<slug> namespace.",
-    "\"access\" may be a choice keyed by an identity value: {\"by\": \"identity:connect_mode\", \"default\": \"brokered\", \"agent\": \"agent\"} (a cluster Launchpad cannot dial is reached through infrastructure-service's agent relay)."
+    "\"access\" may be a choice keyed by an identity value: {\"by\": \"identity:connect_mode\", \"default\": \"brokered\", \"agent\": \"agent\"} (a cluster Launchpad cannot dial is reached through infrastructure-service's agent relay).",
+    "service_type / public_address may be identity-keyed choices too: a cluster you bring picks ClusterIP+Ingress (default), NodePort (URL = identity node_address + allotted port) or LoadBalancer (URL from Service status) by identity exposure. base_domain: \"identity:<key>\" gives every app a host <slug>.<base domain> on the Ingress as well as the /<slug> path.",
+    "app_probes: TCP readiness/liveness probes on the app container (opt-in per target; EKS keeps its golden manifests)."
   ],
   "eks": {
     "access": "eks",
@@ -128,7 +130,8 @@
     "admitted_namespaces": [
       "ingress-nginx"
     ],
-    "public_address_wait_seconds": 60
+    "public_address_wait_seconds": 60,
+    "app_probes": true
   },
   "byo_k8s": {
     "access": {
@@ -153,7 +156,12 @@
     "image_pull_secrets": [
       "launchpad-registry"
     ],
-    "public_address": "ingress_status",
+    "public_address": {
+      "by": "identity:exposure",
+      "default": "ingress_status",
+      "nodeport": "node_port",
+      "loadbalancer": "service_status"
+    },
     "admitted_cidrs": "none",
     "host_mode_check": "none",
     "admitted_namespaces": [
@@ -168,6 +176,15 @@
       "status": "implemented; proven on kind by deploy/k8s-kind/run-kind-lane.sh",
       "agent_mode": "provider_identity.connect_mode = agent: nothing dials the API server; every call is relayed (POST internal/infrastructures/agent-relay/) to the in-cluster agent, which runs it as the same launchpad-deployer ServiceAccount (infrastructure-service api/cloud_providers/byo/agent.py, k8s-agent/)."
     },
-    "public_address_wait_seconds": 60
+    "public_address_wait_seconds": 60,
+    "service_type": {
+      "by": "identity:exposure",
+      "default": "ClusterIP",
+      "nodeport": "NodePort",
+      "loadbalancer": "LoadBalancer"
+    },
+    "node_address": "identity:node_address",
+    "base_domain": "identity:base_domain",
+    "app_probes": true
   }
 }

@@ -421,6 +421,34 @@ assert_eq "$(payload | json 'd["rotate_agent_token"]')" "False" "no rotation unl
 assert_not_contains "$(applied)" "kind: Deployment" "no agent Deployment re-applied on a plain refresh"
 teardown
 
+echo "# exposure: nodeport needs no ingress class and reports a node address; base domain rides on ingress"
+setup
+run_onboard LAUNCHPAD_EXPOSURE=nodeport FAKE_KUBECTL_INGRESS_CLASSES=""
+assert_exit_zero "nodeport exposure works without any IngressClass"
+assert_eq "$(payload | json 'd["identity"]["exposure"]')" "nodeport" "exposure reported"
+assert_eq "$(payload | json 'd["identity"]["node_address"]')" "172.18.0.2" "first node address reported"
+assert_eq "$(payload | json 'd["identity"]["ingress_class"]')" "none" "no ingress class needed"
+teardown
+setup
+run_onboard LAUNCHPAD_EXPOSURE=nodeport LAUNCHPAD_NODE_ADDRESS=nodes.acme.example
+assert_eq "$(payload | json 'd["identity"]["node_address"]')" "nodes.acme.example" "LAUNCHPAD_NODE_ADDRESS wins"
+teardown
+setup
+run_onboard LAUNCHPAD_BASE_DOMAIN=apps.acme.example
+assert_exit_zero "base domain with ingress"
+assert_eq "$(payload | json 'd["identity"]["base_domain"]')" "apps.acme.example" "base domain reported"
+assert_eq "$(payload | json 'd["identity"]["exposure"]')" "ingress" "default exposure is ingress"
+teardown
+setup
+run_onboard LAUNCHPAD_EXPOSURE=loadbalancer LAUNCHPAD_BASE_DOMAIN=apps.acme.example
+assert_exit_nonzero "a base domain needs ingress exposure"
+assert_eq "$(applied)" "" "nothing applied"
+teardown
+setup
+run_onboard LAUNCHPAD_EXPOSURE=sidedoor
+assert_exit_nonzero "unknown exposure refused"
+teardown
+
 if [ "$FAILURES" -gt 0 ]; then
   echo "$FAILURES failure(s)"
   exit 1

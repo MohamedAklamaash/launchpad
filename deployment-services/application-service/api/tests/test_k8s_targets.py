@@ -39,7 +39,9 @@ def test_every_target_names_known_strategies(target_id):
         assert access["by"].startswith("identity:") and "default" in access
     assert spec["admitted_cidrs"] in CIDR_SOURCES
     assert spec["host_mode_check"] in HOST_MODE_CHECKS
-    assert spec["public_address"] in PUBLIC_ADDRESS_SOURCES
+    address = spec["public_address"]
+    sources = [address] if isinstance(address, str) else [v for k, v in address.items() if k != "by"]
+    assert sources and all(source in PUBLIC_ADDRESS_SOURCES for source in sources)
     assert spec["ingress"]["class_name"] and spec["ingress"]["paths"]
 
 

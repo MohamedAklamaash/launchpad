@@ -151,7 +151,7 @@ for _ in $(seq 1 50); do [ -s "$work/callback-port" ] && break; sleep 0.1; done
 byo_env=(LAUNCHPAD_INFRA_ID=00000000-0000-4000-8000-000000000000 LAUNCHPAD_ONBOARDING_TOKEN=kind-lane
          LAUNCHPAD_CLUSTER_ID=kind-lane LAUNCHPAD_NAMESPACE=lp-byo "LAUNCHPAD_REGISTRY=$REGISTRY:5000/$BYO_REPO"
          "LAUNCHPAD_REGISTRY_USERNAME=$REGISTRY_USER" "LAUNCHPAD_REGISTRY_PASSWORD=$REGISTRY_PASSWORD"
-         LAUNCHPAD_REGISTRY_INSECURE=1
+         LAUNCHPAD_REGISTRY_INSECURE=1 LAUNCHPAD_BASE_DOMAIN=lane.test
          "LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:$(cat "$work/callback-port")/api/infrastructures/onboarding/callback")
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script.log"
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script-rerun.log"

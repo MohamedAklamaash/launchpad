@@ -22,6 +22,8 @@ _DNS_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
 _REGISTRY = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?(/[a-z0-9._-]+)+")
 _RESERVED_NAMESPACES = ("default", "kube-system", "kube-public", "kube-node-lease")
+EXPOSURES = ("ingress", "nodeport", "loadbalancer")
+_NODE_ADDRESS = re.compile(r"[a-z0-9]([a-z0-9.:-]{0,251}[a-z0-9])?", re.IGNORECASE)
 
 
 def _check_registry_host(registry) -> None:
@@ -118,6 +120,23 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         if not isinstance(ingress_class, str) or not _DNS_SUBDOMAIN.fullmatch(ingress_class):
             raise IdentityError("identity.ingress_class must be an IngressClass name")
         public["ingress_class"] = ingress_class
+        exposure = identity.get("exposure") or "ingress"
+        if exposure not in EXPOSURES:
+            raise IdentityError(f"identity.exposure must be one of {', '.join(EXPOSURES)}")
+        public["exposure"] = exposure
+        base_domain = identity.get("base_domain")
+        if base_domain not in (None, ""):
+            lowered = base_domain.lower() if isinstance(base_domain, str) else ""
+            if exposure != "ingress" or not _DNS_SUBDOMAIN.fullmatch(lowered):
+                raise IdentityError("identity.base_domain must be a DNS name, with exposure ingress")
+            public["base_domain"] = lowered
+        node_address = identity.get("node_address")
+        if node_address not in (None, ""):
+            if not isinstance(node_address, str) or not _NODE_ADDRESS.fullmatch(node_address):
+                raise IdentityError("identity.node_address must be an IP address or DNS name")
+            public["node_address"] = node_address.lower()
+        elif exposure == "nodeport":
+            raise IdentityError("identity.node_address is required with exposure nodeport")
         if identity.get("ingress_namespace") not in (None, ""):
             public["ingress_namespace"] = _dns_label(identity["ingress_namespace"], "ingress_namespace")
         try:

@@ -236,7 +236,7 @@ def test_callback_seals_the_token_and_never_echoes_it(_env):
         "server": "https://k8s.acme.example:6443", "namespace": "launchpad", "service_account": "launchpad-deployer",
         "ingress_class": "nginx", "cluster_uid": CLUSTER_UID, "registry": "ghcr.io/acme/launchpad", "ca_data": CA,
         "discovery_scope": "namespace",
-        "connect_mode": "direct", "registry_insecure": False,
+        "connect_mode": "direct", "registry_insecure": False, "exposure": "ingress",
     }
     served = json.dumps(InfrastructureSerializer.serialize_instance(Infrastructure.objects.get(id=infra.id)),
                         default=str)
@@ -658,3 +658,35 @@ def test_policy_refresh_updates_the_discovery_scope():
     adapter.apply_policy_refresh(infra, {"discovery": False})
     infra.refresh_from_db()
     assert adapter.discovery_scope(infra) == "namespace"
+
+
+# ── exposure, base domain, node address ─────────────────────────────────────────
+
+@pytest.mark.parametrize("identity,expected", [
+    ({}, {"exposure": "ingress"}),
+    ({"exposure": "nodeport", "node_address": "10.0.0.7"}, {"exposure": "nodeport", "node_address": "10.0.0.7"}),
+    ({"exposure": "loadbalancer"}, {"exposure": "loadbalancer"}),
+    ({"base_domain": "Apps.Acme.Example"}, {"exposure": "ingress", "base_domain": "apps.acme.example"}),
+])
+def test_exposure_choices_are_recorded_on_the_identity(identity, expected):
+    infra, token = _infra()
+    response = _post(infra, token, identity=_identity(**identity))
+    assert response.status_code == 202, response.data
+    infra.refresh_from_db()
+    for key, value in expected.items():
+        assert infra.provider_identity[key] == value
+
+
+@pytest.mark.parametrize("identity,error", [
+    ({"exposure": "sidedoor"}, "exposure must be one of"),
+    ({"exposure": "nodeport"}, "node_address is required"),
+    ({"exposure": "loadbalancer", "base_domain": "apps.acme.example"}, "base_domain"),
+    ({"base_domain": "not a domain"}, "base_domain"),
+    ({"exposure": "nodeport", "node_address": "10.0.0.7; rm -rf"}, "node_address"),
+])
+def test_bad_exposure_choices_are_rejected_without_burning_the_token(identity, error):
+    infra, token = _infra()
+    response = _post(infra, token, identity=_identity(**identity))
+    assert response.status_code == 400 and error in response.data["error"], response.data
+    infra.refresh_from_db()
+    assert infra.onboarding_token_used_at is None

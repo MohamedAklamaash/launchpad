@@ -34,12 +34,13 @@ pytestmark = [
 ]
 
 
-def _get(path: str, want: str, timeout: float = 180.0) -> str:
+def _get(path: str, want: str, timeout: float = 180.0, host: str | None = None) -> str:
     deadline = time.monotonic() + timeout
     last = ""
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(f"{INGRESS_URL}{path}", timeout=5) as response:
+            request = urllib.request.Request(f"{INGRESS_URL}{path}", headers={"Host": host} if host else {})
+            with urllib.request.urlopen(request, timeout=5) as response:
                 body = response.read().decode()
                 if want in body:
                     return body
@@ -143,6 +144,9 @@ def test_deploy_rollout_rollback_logs_delete_with_only_the_scripted_role(byo_app
     assert "version=v1" in _get(f"/{slug}/", "version=v1")
     assert "greeting=hello-from-your-cluster" in _get(f"/{slug}/", "greeting=")
     assert refs.get("public_address"), "public address resolved from Ingress.status.loadBalancer"
+    # The script was run with LAUNCHPAD_BASE_DOMAIN=lane.test: the app also answers at its own host.
+    assert refs.get("public_url") == f"http://{slug}.lane.test/", refs
+    assert "version=v1" in _get("/", "version=v1", host=f"{slug}.lane.test")
     assert broker and all(call.startswith("/api/v1/internal/infrastructures/cluster-access/") for call in broker)
 
     K8sDeployer(None, app, environment).deploy(f"{IMAGE}:byo-v2", [])

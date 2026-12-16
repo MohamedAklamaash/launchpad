@@ -73,6 +73,8 @@ export const byo: ProviderAdapter = {
     { key: 'server', label: 'API server' },
     { key: 'namespace', label: 'Namespace' },
     { key: 'service_account', label: 'ServiceAccount' },
+    { key: 'exposure', label: 'Apps reached via' },
+    { key: 'base_domain', label: 'Base domain' },
     { key: 'ingress_class', label: 'Ingress class' },
     { key: 'registry', label: 'Registry' },
   ],
