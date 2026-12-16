@@ -4,8 +4,8 @@ from api.views.cfn_onboarding import (
     infrastructure_cfn_refresh,
     infrastructure_cfn_verify,
 )
-from api.views.cost_hints import infrastructure_cost_hints, infrastructure_running_costs
 from api.views.cluster_agent import agent_poll, agent_result
+from api.views.cost_hints import infrastructure_cost_hints, infrastructure_running_costs
 from api.views.costs import infrastructure_costs
 from api.views.custom_domain import (
     custom_domain_detail,

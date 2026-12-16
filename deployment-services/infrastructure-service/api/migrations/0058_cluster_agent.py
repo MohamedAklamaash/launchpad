@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("api", "0055_nuke_run_teardown_state"),
+        ("api", "0057_infrastructure_ttl"),
     ]
 
     operations = [
