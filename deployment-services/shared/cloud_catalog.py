@@ -155,7 +155,7 @@ PROVIDERS = {
         ),
         onboarding_script="create_azure_service_principal.sh", onboarding_shell="cloud-shell", default_compute="container_apps",
         build_service="acr_tasks",
-        trust_modes=("client_secret", "consent"),
+        trust_modes=("web_identity", "consent", "client_secret"),
         database_options={
             "postgres": {"versions": ("16", "15"), "instance_classes": ("B_Standard_B1ms", "GP_Standard_D2s_v3")},
             "mysql": {"versions": ("8.0.21",), "instance_classes": ("B_Standard_B1ms", "GP_Standard_D2s_v3")},

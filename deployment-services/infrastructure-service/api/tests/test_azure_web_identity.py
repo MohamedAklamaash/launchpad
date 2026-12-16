@@ -101,6 +101,8 @@ def _keyless_infra(**kwargs):
 
 def test_new_infrastructures_default_to_keyless_once_the_issuer_is_configured(monkeypatch, settings):
     assert _default() == "web_identity"
+    azure = next(p for p in provider_capabilities() if p["id"] == "azure")["onboarding"]
+    assert azure["trust_modes"] == ["web_identity", "consent", "client_secret"]
     settings.AZURE_DEFAULT_TRUST_MODE = "consent"
     assert _default() == "consent"
     settings.AZURE_DEFAULT_TRUST_MODE = "web_identity"
