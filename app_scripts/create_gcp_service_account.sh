@@ -11,7 +11,8 @@ Usage: create_gcp_service_account.sh [--dry-run] [--mock]
 
 Connects one Google Cloud project to Launchpad. Run it in Cloud Shell (or anywhere `gcloud`
 is signed in) as someone who can manage IAM in the project (Owner, or Project IAM Admin +
-Service Usage Admin + Service Account Admin).
+Service Usage Admin + Service Account Admin, plus Role Administrator for a Compute Engine
+infrastructure).
 
 Safe to run repeatedly. Every run converges the project to the current Launchpad policy:
   - enables the Google APIs Launchpad needs
@@ -21,6 +22,9 @@ Safe to run repeatedly. Every run converges the project to the current Launchpad
   - grants the policy's roles (project scope) for this compute type and for every other
     compute type the project already serves (recorded on launchpad-deployer's description),
     and removes any other role from those two accounts
+  - for a Compute Engine (Docker host) infrastructure, creates or updates the project custom
+    role launchpadGceDeployer and binds it with an IAM condition, so it reaches only VMs,
+    disks and firewall rules whose names start with lp-
   - lets launchpad-deployer act as launchpad-runtime, and no other service account
   - reports the project to Launchpad (onboarding token, or a script API key for a refresh)
 
@@ -73,7 +77,7 @@ LAUNCHPAD_PROJECT_ID="${LAUNCHPAD_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
 LAUNCHPAD_EXPECTED_PROJECT_ID="${LAUNCHPAD_EXPECTED_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
 
 # BEGIN GENERATED: gcp-policy — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json
-POLICY_VERSION=2
+POLICY_VERSION=3
 DEPLOYER_SA_ID="launchpad-deployer"
 DEPLOYER_SA_NAME="Launchpad deployer"
 RUNTIME_SA_ID="launchpad-runtime"
@@ -81,16 +85,30 @@ RUNTIME_SA_NAME="Launchpad workloads"
 REQUIRED_APIS="artifactregistry.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com redis.googleapis.com servicenetworking.googleapis.com sqladmin.googleapis.com"
 DEPLOYER_ROLES_ON_RUNTIME_SA="roles/iam.serviceAccountUser"
 COMPUTE_TYPES="gke_autopilot cloud_run gce"
+PROJECT_PLACEHOLDER="__LAUNCHPAD_PROJECT_ID__"
+CUSTOM_ROLES="launchpadGceDeployer"
+CONDITIONED_ROLES="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer=launchpad_named_compute"
 # shellcheck disable=SC2034  # read by name, per compute type
 {
+CUSTOM_ROLE_LAUNCHPADGCEDEPLOYER_TITLE="Launchpad Docker host deployer"
+CUSTOM_ROLE_LAUNCHPADGCEDEPLOYER_DESCRIPTION="Created by create_gcp_service_account.sh. Bound to launchpad-deployer only for lp-* VMs, disks and firewall rules."
+CUSTOM_ROLE_LAUNCHPADGCEDEPLOYER_PERMISSIONS="compute.addresses.use,compute.disks.create,compute.disks.delete,compute.disks.get,compute.disks.resize,compute.disks.setLabels,compute.disks.use,compute.firewalls.create,compute.firewalls.delete,compute.firewalls.get,compute.firewalls.update,compute.globalOperations.get,compute.images.useReadOnly,compute.instances.create,compute.instances.delete,compute.instances.get,compute.instances.getSerialPortOutput,compute.instances.reset,compute.instances.setLabels,compute.instances.setMachineType,compute.instances.setMetadata,compute.instances.setServiceAccount,compute.instances.setShieldedInstanceIntegrityPolicy,compute.instances.setTags,compute.instances.start,compute.instances.stop,compute.instances.update,compute.instances.updateShieldedInstanceConfig,compute.machineTypes.get,compute.networks.updatePolicy,compute.subnetworks.use,compute.subnetworks.useExternalIp,compute.zoneOperations.get,compute.zones.get"
+CONDITION_LAUNCHPAD_NAMED_COMPUTE=$(cat <<'JSON'
+{
+  "title": "launchpad-named-compute-v3",
+  "description": "Only VMs, disks and firewall rules named lp-*; other resource types the role's permissions name (operations, zones, subnetworks) pass.",
+  "expression": "(resource.type == 'compute.googleapis.com/Instance' && resource.name.extract('/instances/{name}').startsWith('lp-')) || (resource.type == 'compute.googleapis.com/Disk' && resource.name.extract('/disks/{name}').startsWith('lp-')) || (resource.type == 'compute.googleapis.com/Firewall' && resource.name.extract('/firewalls/{name}').startsWith('lp-')) || (resource.type != 'compute.googleapis.com/Instance' && resource.type != 'compute.googleapis.com/Disk' && resource.type != 'compute.googleapis.com/Firewall')"
+}
+JSON
+)
 DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GKE_AUTOPILOT="roles/container.admin"
 RUNTIME_ROLES_GKE_AUTOPILOT="roles/artifactregistry.reader roles/cloudsql.client roles/container.defaultNodeServiceAccount roles/logging.logWriter roles/monitoring.metricWriter"
 DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_CLOUD_RUN="roles/run.admin"
 RUNTIME_ROLES_CLOUD_RUN="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
-DEPLOYER_ROLES_GCE="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.instanceAdmin.v1 roles/compute.networkAdmin roles/compute.securityAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
-COMPUTE_ROLES_GCE="roles/compute.instanceAdmin.v1 roles/compute.securityAdmin"
+DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+COMPUTE_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer"
 RUNTIME_ROLES_GCE="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
 }
 # END GENERATED
@@ -158,6 +176,9 @@ echo "                    $RUNTIME_EMAIL"
 [ "$DRY_RUN" = "1" ] && echo "  Mode:             DRY RUN (no changes, no callback)"
 echo ""
 
+WORK_DIR="$(umask 077; mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
 if [ "$MOCK_MODE" != "1" ]; then
   _step "Enabling APIs"
   # shellcheck disable=SC2086
@@ -178,6 +199,12 @@ if [ "$MOCK_MODE" != "1" ]; then
     --description "${SERVED_TYPES_PREFIX}${SERVED_COMPUTE_TYPES// /+}" --quiet
   DEPLOYER_ROLES="$(_roles_for DEPLOYER_ROLES "$SERVED_COMPUTE_TYPES")"
   RUNTIME_ROLES="$(_roles_for RUNTIME_ROLES "$SERVED_COMPUTE_TYPES")"
+
+  for role_id in $CUSTOM_ROLES; do
+    case " $DEPLOYER_ROLES " in
+      *" projects/$PROJECT_ID/roles/$role_id "*) _step "Custom role $role_id"; _ensure_custom_role "$role_id" ;;
+    esac
+  done
 
   _step "Roles for $DEPLOYER_SA_ID"
   _converge_project_roles "$DEPLOYER_EMAIL" "$DEPLOYER_ROLES"
@@ -235,7 +262,7 @@ _run() {
     printf '%s\n' "$out" | sed 's/^/    /' >&2
     case "$out" in
       *PERMISSION_DENIED*|*"does not have"*|*"Permission"*)
-        echo "You need Owner on the project, or Project IAM Admin + Service Usage Admin + Service Account Admin." >&2 ;;
+        echo "You need Owner on the project, or Project IAM Admin + Service Usage Admin + Service Account Admin (and Role Administrator for a Compute Engine infrastructure)." >&2 ;;
       *BILLING*|*"billing"*)
         echo "Enable billing on the project (https://console.cloud.google.com/billing), then run the command again." >&2 ;;
     esac
@@ -264,9 +291,52 @@ _upper() {
   printf '%s' "$1" | tr '[:lower:]' '[:upper:]'
 }
 
-_current_project_roles() {
+_resolve() {
+  printf '%s' "${1//$PROJECT_PLACEHOLDER/$PROJECT_ID}"
+}
+
+# One line per binding: "role", or "role|condition title" for a conditional binding.
+_current_bindings() {
   gcloud projects get-iam-policy "$PROJECT_ID" --flatten='bindings[].members' \
-    --filter="bindings.members:serviceAccount:$1" --format='value(bindings.role)' 2>/dev/null || true
+    --filter="bindings.members:serviceAccount:$1" \
+    --format='value(bindings.role,bindings.condition.title)' 2>/dev/null \
+    | sed -e 's/[[:space:]]*$//' -e 's/\t/|/' || true
+}
+
+_current_project_roles() {
+  _current_bindings "$1" | cut -d'|' -f1
+}
+
+_condition_name() {
+  local pair
+  for pair in $CONDITIONED_ROLES; do
+    if [ "$(_resolve "${pair%%=*}")" = "$1" ]; then printf '%s' "${pair#*=}"; return 0; fi
+  done
+  return 0
+}
+
+_binding_key() {
+  local name var title
+  name="$(_condition_name "$1")"
+  if [ -z "$name" ]; then printf '%s' "$1"; return; fi
+  var="CONDITION_$(_upper "$name")"
+  title="$(printf '%s\n' "${!var}" | sed -n 's/^  "title": "\(.*\)",$/\1/p')"
+  printf '%s|%s' "$1" "$title"
+}
+
+_ensure_custom_role() {
+  local id="$1" key state title description permissions
+  key="$(_upper "$id")"
+  title="CUSTOM_ROLE_${key}_TITLE"; description="CUSTOM_ROLE_${key}_DESCRIPTION"; permissions="CUSTOM_ROLE_${key}_PERMISSIONS"
+  state="$(gcloud iam roles describe "$id" --project "$PROJECT_ID" --format='value(deleted)' 2>/dev/null || echo missing)"
+  if [ "$state" = "missing" ]; then
+    _run gcloud iam roles create "$id" --project "$PROJECT_ID" --title "${!title}" \
+      --description "${!description}" --permissions "${!permissions}" --stage GA --quiet
+    return
+  fi
+  if [ "$state" = "True" ]; then _run gcloud iam roles undelete "$id" --project "$PROJECT_ID" --quiet; fi
+  _run gcloud iam roles update "$id" --project "$PROJECT_ID" --title "${!title}" \
+    --description "${!description}" --permissions "${!permissions}" --stage GA --quiet
 }
 
 # This run's compute type, the types recorded on the deployer's description by earlier runs,
@@ -283,7 +353,7 @@ _served_compute_types() {
     case "+$recorded+" in *"+$type+"*) served="$served $type"; continue ;; esac
     var="COMPUTE_ROLES_$(_upper "$type")"
     for role in ${!var}; do
-      if grep -qxF "$role" <<<"$DEPLOYER_CURRENT_ROLES"; then served="$served $type"; break; fi
+      if grep -qxF "$(_resolve "$role")" <<<"$DEPLOYER_CURRENT_ROLES"; then served="$served $type"; break; fi
     done
   done
   tr ' ' '\n' <<<"$served" | sort -u | tr '\n' ' ' | sed 's/ $//'
@@ -293,27 +363,41 @@ _roles_for() {
   local kind="$1" type var out=""
   for type in $2; do
     var="${kind}_$(_upper "$type")"
-    out="$out ${!var}"
+    out="$out $(_resolve "${!var}")"
   done
   tr ' ' '\n' <<<"$out" | grep -v '^$' | sort -u | tr '\n' ' ' | sed 's/ $//'
 }
 
 _converge_project_roles() {
-  local email="$1" wanted="$2" current role
-  current="$(_current_project_roles "$email")"
+  local email="$1" wanted="$2" current key role name var file want_keys="" removed=""
+  current="$(_current_bindings "$email")"
+  for role in $wanted; do want_keys="$want_keys"$'\n'"$(_binding_key "$role")"; done
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    grep -qxF "$key" <<<"$want_keys" && continue
+    role="${key%%|*}"
+    grep -qxF "$role" <<<"$removed" && continue
+    echo "    removing $key (no longer in the Launchpad policy)"
+    _run gcloud projects remove-iam-policy-binding "$PROJECT_ID" \
+      --member "serviceAccount:$email" --role "$role" --all --quiet
+    removed="$removed"$'\n'"$role"
+  done <<<"$current"
   for role in $wanted; do
-    if grep -qxF "$role" <<<"$current"; then
-      echo "    $role already granted"
+    key="$(_binding_key "$role")"
+    if grep -qxF "$key" <<<"$current" && ! grep -qxF "$role" <<<"$removed"; then
+      echo "    $key already granted"
+      continue
+    fi
+    name="$(_condition_name "$role")"
+    if [ -n "$name" ]; then
+      var="CONDITION_$(_upper "$name")"
+      file="$WORK_DIR/condition-$name.json"
+      printf '%s\n' "${!var}" > "$file"
+      _run gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+        --member "serviceAccount:$email" --role "$role" --condition-from-file "$file" --quiet
     else
       _run gcloud projects add-iam-policy-binding "$PROJECT_ID" \
         --member "serviceAccount:$email" --role "$role" --condition=None --quiet
-    fi
-  done
-  for role in $current; do
-    if ! grep -qxF "$role" <<<"${wanted// /$'\n'}"; then
-      echo "    removing $role (no longer in the Launchpad policy)"
-      _run gcloud projects remove-iam-policy-binding "$PROJECT_ID" \
-        --member "serviceAccount:$email" --role "$role" --all --quiet
     fi
   done
 }
@@ -332,8 +416,6 @@ _json_escape() {
 _post_callback() {
   local resp payload code body mock_json=false kind
   [ "$MOCK_MODE" = "1" ] && mock_json=true
-  WORK_DIR="$(umask 077; mktemp -d)"
-  trap 'rm -rf "$WORK_DIR"' EXIT
   payload="$WORK_DIR/payload.json"
   resp="$WORK_DIR/response"
   if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then

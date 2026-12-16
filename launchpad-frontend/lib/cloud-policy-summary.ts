@@ -230,7 +230,7 @@ export const BYO_POLICY = {
 } as const;
 
 export const GCP_POLICY = {
-  "version": 2,
+  "version": 3,
   "apis": [
     {
       "api": "artifactregistry.googleapis.com",
@@ -320,15 +320,8 @@ export const GCP_POLICY = {
       ]
     },
     {
-      "role": "roles/compute.instanceAdmin.v1",
-      "why": "Create the Docker host VM and its boot disk. Project-wide: it covers every VM and disk in the project.",
-      "computeTypes": [
-        "gce"
-      ]
-    },
-    {
-      "role": "roles/compute.securityAdmin",
-      "why": "Create the one firewall rule that opens ports 80 and 443 to the VM. Project-wide: it covers every firewall rule in the project.",
+      "role": "projects/PROJECT_ID/roles/launchpadGceDeployer",
+      "why": "Custom role: create, start, stop and delete the Docker host VM, its boot disk and its one firewall rule. Bound with a condition, so it reaches only VMs, disks and firewall rules whose names start with lp-. No snapshots, images, project metadata or IAM changes.",
       "computeTypes": [
         "gce"
       ]
@@ -365,12 +358,13 @@ export const GCP_POLICY = {
   ],
   "actAsOnlyOn": "launchpad-runtime",
   "cannot": [
-    "Cannot grant itself or anyone else more access, except on a Compute Engine (Docker host) infrastructure (last line): no Project IAM Admin, Owner or Editor role.",
-    "Cannot act as any service account except launchpad-runtime, except on a Compute Engine (Docker host) infrastructure (last line).",
-    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account, except on a Compute Engine (Docker host) infrastructure (last line).",
+    "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
+    "Cannot act as any service account except launchpad-runtime.",
+    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
     "Cannot touch other projects.",
     "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.",
-    "On a Compute Engine (Docker host) infrastructure the granted roles reach the whole project: roles/compute.instanceAdmin.v1 and roles/compute.securityAdmin cover every VM, disk and firewall rule in the project. That is enough to read any disk, to run code on any VM and so act as its service account, and to share disk images and snapshots. Launchpad itself creates one VM, its disk and one firewall rule for ports 80 and 443. Give a Compute Engine infrastructure its own project."
+    "On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.",
+    "Every Launchpad infrastructure in a project shares launchpad-deployer, which holds the grants of every compute type the project serves."
   ]
 } as const;
 // END GENERATED

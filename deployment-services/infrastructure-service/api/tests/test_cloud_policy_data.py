@@ -37,6 +37,31 @@ def test_gcp_deployer_cannot_grant_itself_more_or_impersonate_other_accounts():
     assert gcp.deployer_roles_on_runtime_sa() == ["roles/iam.serviceAccountUser"]
 
 
+def test_gcp_gce_has_no_project_wide_compute_admin_and_its_custom_role_is_conditioned():
+    roles = gcp.deployer_project_roles("gce")
+    assert not {"roles/compute.instanceAdmin.v1", "roles/compute.instanceAdmin", "roles/compute.securityAdmin",
+                "roles/compute.admin"} & set(roles)
+    conditions = gcp.deployer_role_conditions("gce")
+    custom = [role for role in roles if gcp.custom_role_id(role)]
+    assert custom and set(custom) <= set(conditions)
+    expression = conditions[custom[0]]["expression"]
+    for resource_type in ("Instance", "Disk", "Firewall"):
+        assert f"resource.type == 'compute.googleapis.com/{resource_type}'" in expression
+        assert f"resource.type != 'compute.googleapis.com/{resource_type}'" in expression
+    permissions = gcp.custom_roles("gce")[gcp.custom_role_id(custom[0])]["permissions"]
+    assert not [p for p in permissions if p.endswith(".setIamPolicy") or ".snapshots." in p
+                or p in {"compute.images.create", "compute.projects.setCommonInstanceMetadata",
+                         "compute.instances.osAdminLogin", "compute.disks.createSnapshot"}]
+    assert not [p for p in permissions if p.endswith(".list")], "list permissions fail closed under a name condition"
+
+
+def test_gcp_gce_narrowing_flags_only_gce_infrastructures():
+    assert gcp.required_version_for("gce") == gcp.current_version()
+    assert gcp.required_version_for("cloud_run") < gcp.current_version()
+    assert gcp.required_version_for("gke_autopilot") < gcp.current_version()
+    assert gcp.custom_roles("cloud_run") == {} and gcp.deployer_role_conditions("cloud_run") == {}
+
+
 def test_gcp_compute_roles_stay_with_their_compute_type():
     assert "roles/container.admin" in gcp.deployer_project_roles("gke_autopilot")
     assert "roles/container.admin" not in gcp.deployer_project_roles("cloud_run")

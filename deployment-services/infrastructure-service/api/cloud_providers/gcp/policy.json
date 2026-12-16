@@ -1,35 +1,41 @@
 {
-  "version": 2,
+  "version": 3,
   "version_hashes": {
     "1": "9f67924a88e569f08674414e83499d10fd341687066c83357a131f14407cc209",
-    "2": "c089e8f0b41e2618fa3ccbb81d477d279e2295554976e85ccc94785e1a7cc745"
+    "2": "c089e8f0b41e2618fa3ccbb81d477d279e2295554976e85ccc94785e1a7cc745",
+    "3": "5314d20bf0e791efe5d8e9c8b19484716c3a1530b653b0f883fb960cf9a3c6f4"
   },
   "document_hashes": {
     "gke_autopilot": {
       "1": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
-      "2": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15"
+      "2": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15",
+      "3": "cb9e0eaa65812e1a718e2ccf9055dd625536b3ae6d02e7c57748ed2929491b15"
     },
     "cloud_run": {
       "1": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
-      "2": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803"
+      "2": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803",
+      "3": "8fdc2014ae3c03a5f9434eed9c01a4a30a4c8fa69ee99e0ad296b05d0e739803"
     },
     "gce": {
-      "2": "054a5fbee2a8bdf7ecefb263e71045622363c28639c5995065dae57ab28b553c"
+      "2": "054a5fbee2a8bdf7ecefb263e71045622363c28639c5995065dae57ab28b553c",
+      "3": "a1772726c7560ebc8867ae3ce143458e1de4fade956ed2a55da03777d1b1fd23"
     }
   },
   "notes": [
     "Grants for the launchpad-deployer service account that create_gcp_service_account.sh creates in the customer's project.",
     "Project-scoped predefined roles only. No owner/editor, no resourcemanager.projectIamAdmin (it cannot grant itself more), no billing, no Secret Manager.",
     "iam.serviceAccountUser is bound on the launchpad-runtime service account only, never project-wide, so the deployer can run workloads as that one account and impersonate nothing else.",
-    "Changing any grant requires bumping version; generate.py binds each released version to a content hash."
+    "Changing any grant requires bumping version; generate.py binds each released version to a content hash.",
+    "A role entry may name a condition (conditions) and may be a project custom role (custom_roles); __LAUNCHPAD_PROJECT_ID__ is substituted by the script."
   ],
   "cannot": [
-    "Cannot grant itself or anyone else more access, except on a Compute Engine (Docker host) infrastructure (last line): no Project IAM Admin, Owner or Editor role.",
-    "Cannot act as any service account except launchpad-runtime, except on a Compute Engine (Docker host) infrastructure (last line).",
-    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account, except on a Compute Engine (Docker host) infrastructure (last line).",
+    "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
+    "Cannot act as any service account except launchpad-runtime.",
+    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
     "Cannot touch other projects.",
     "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.",
-    "On a Compute Engine (Docker host) infrastructure the granted roles reach the whole project: roles/compute.instanceAdmin.v1 and roles/compute.securityAdmin cover every VM, disk and firewall rule in the project. That is enough to read any disk, to run code on any VM and so act as its service account, and to share disk images and snapshots. Launchpad itself creates one VM, its disk and one firewall rule for ports 80 and 443. Give a Compute Engine infrastructure its own project."
+    "On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.",
+    "Every Launchpad infrastructure in a project shares launchpad-deployer, which holds the grants of every compute type the project serves."
   ],
   "service_accounts": {
     "deployer": {
@@ -124,12 +130,9 @@
     ],
     "gce": [
       {
-        "role": "roles/compute.instanceAdmin.v1",
-        "why": "Create the Docker host VM and its boot disk. Project-wide: it covers every VM and disk in the project."
-      },
-      {
-        "role": "roles/compute.securityAdmin",
-        "why": "Create the one firewall rule that opens ports 80 and 443 to the VM. Project-wide: it covers every firewall rule in the project."
+        "role": "projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer",
+        "condition": "launchpad_named_compute",
+        "why": "Custom role: create, start, stop and delete the Docker host VM, its boot disk and its one firewall rule. Bound with a condition, so it reaches only VMs, disks and firewall rules whose names start with lp-. No snapshots, images, project metadata or IAM changes."
       }
     ]
   },
@@ -166,5 +169,54 @@
     ],
     "cloud_run": [],
     "gce": []
+  },
+  "conditions": {
+    "launchpad_named_compute": {
+      "title": "launchpad-named-compute-v3",
+      "description": "Only VMs, disks and firewall rules named lp-*; other resource types the role's permissions name (operations, zones, subnetworks) pass.",
+      "expression": "(resource.type == 'compute.googleapis.com/Instance' && resource.name.extract('/instances/{name}').startsWith('lp-')) || (resource.type == 'compute.googleapis.com/Disk' && resource.name.extract('/disks/{name}').startsWith('lp-')) || (resource.type == 'compute.googleapis.com/Firewall' && resource.name.extract('/firewalls/{name}').startsWith('lp-')) || (resource.type != 'compute.googleapis.com/Instance' && resource.type != 'compute.googleapis.com/Disk' && resource.type != 'compute.googleapis.com/Firewall')"
+    }
+  },
+  "custom_roles": {
+    "launchpadGceDeployer": {
+      "title": "Launchpad Docker host deployer",
+      "description": "Created by create_gcp_service_account.sh. Bound to launchpad-deployer only for lp-* VMs, disks and firewall rules.",
+      "permissions": [
+        "compute.addresses.use",
+        "compute.disks.create",
+        "compute.disks.delete",
+        "compute.disks.get",
+        "compute.disks.resize",
+        "compute.disks.setLabels",
+        "compute.disks.use",
+        "compute.firewalls.create",
+        "compute.firewalls.delete",
+        "compute.firewalls.get",
+        "compute.firewalls.update",
+        "compute.globalOperations.get",
+        "compute.images.useReadOnly",
+        "compute.instances.create",
+        "compute.instances.delete",
+        "compute.instances.get",
+        "compute.instances.getSerialPortOutput",
+        "compute.instances.reset",
+        "compute.instances.setLabels",
+        "compute.instances.setMachineType",
+        "compute.instances.setMetadata",
+        "compute.instances.setServiceAccount",
+        "compute.instances.setShieldedInstanceIntegrityPolicy",
+        "compute.instances.setTags",
+        "compute.instances.start",
+        "compute.instances.stop",
+        "compute.instances.update",
+        "compute.instances.updateShieldedInstanceConfig",
+        "compute.machineTypes.get",
+        "compute.networks.updatePolicy",
+        "compute.subnetworks.use",
+        "compute.subnetworks.useExternalIp",
+        "compute.zoneOperations.get",
+        "compute.zones.get"
+      ]
+    }
   }
 }

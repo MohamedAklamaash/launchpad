@@ -62,7 +62,7 @@ description, and run the script again.
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: gcp-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json -->
-Policy version **2**.
+Policy version **3**.
 
 **APIs the script enables**
 
@@ -91,8 +91,50 @@ Policy version **2**.
 | `roles/servicenetworking.networksAdmin` | all | Peer the VPC with Google services so databases get private IPs. |
 | `roles/container.admin` | GKE Autopilot (Kubernetes) | Create the GKE Autopilot cluster and deploy your apps into it. |
 | `roles/run.admin` | Cloud Run | Create and update the Cloud Run services that run your apps. |
-| `roles/compute.instanceAdmin.v1` | Compute Engine (Docker host) | Create the Docker host VM and its boot disk. Project-wide: it covers every VM and disk in the project. |
-| `roles/compute.securityAdmin` | Compute Engine (Docker host) | Create the one firewall rule that opens ports 80 and 443 to the VM. Project-wide: it covers every firewall rule in the project. |
+| `projects/PROJECT_ID/roles/launchpadGceDeployer` | Compute Engine (Docker host) | Custom role: create, start, stop and delete the Docker host VM, its boot disk and its one firewall rule. Bound with a condition, so it reaches only VMs, disks and firewall rules whose names start with lp-. No snapshots, images, project metadata or IAM changes. |
+
+**Custom role `launchpadGceDeployer`** (Launchpad Docker host deployer): Created by create_gcp_service_account.sh. Bound to launchpad-deployer only for lp-* VMs, disks and firewall rules.
+
+- `compute.addresses.use`
+- `compute.disks.create`
+- `compute.disks.delete`
+- `compute.disks.get`
+- `compute.disks.resize`
+- `compute.disks.setLabels`
+- `compute.disks.use`
+- `compute.firewalls.create`
+- `compute.firewalls.delete`
+- `compute.firewalls.get`
+- `compute.firewalls.update`
+- `compute.globalOperations.get`
+- `compute.images.useReadOnly`
+- `compute.instances.create`
+- `compute.instances.delete`
+- `compute.instances.get`
+- `compute.instances.getSerialPortOutput`
+- `compute.instances.reset`
+- `compute.instances.setLabels`
+- `compute.instances.setMachineType`
+- `compute.instances.setMetadata`
+- `compute.instances.setServiceAccount`
+- `compute.instances.setShieldedInstanceIntegrityPolicy`
+- `compute.instances.setTags`
+- `compute.instances.start`
+- `compute.instances.stop`
+- `compute.instances.update`
+- `compute.instances.updateShieldedInstanceConfig`
+- `compute.machineTypes.get`
+- `compute.networks.updatePolicy`
+- `compute.subnetworks.use`
+- `compute.subnetworks.useExternalIp`
+- `compute.zoneOperations.get`
+- `compute.zones.get`
+
+Bound with the IAM condition `launchpad-named-compute-v3`: Only VMs, disks and firewall rules named lp-*; other resource types the role's permissions name (operations, zones, subnetworks) pass.
+
+```
+(resource.type == 'compute.googleapis.com/Instance' && resource.name.extract('/instances/{name}').startsWith('lp-')) || (resource.type == 'compute.googleapis.com/Disk' && resource.name.extract('/disks/{name}').startsWith('lp-')) || (resource.type == 'compute.googleapis.com/Firewall' && resource.name.extract('/firewalls/{name}').startsWith('lp-')) || (resource.type != 'compute.googleapis.com/Instance' && resource.type != 'compute.googleapis.com/Disk' && resource.type != 'compute.googleapis.com/Firewall')
+```
 
 **Granted to `launchpad-deployer` on the `launchpad-runtime` service account only**
 
@@ -110,12 +152,13 @@ Policy version **2**.
 
 **What Launchpad cannot do**
 
-- Cannot grant itself or anyone else more access, except on a Compute Engine (Docker host) infrastructure (last line): no Project IAM Admin, Owner or Editor role.
-- Cannot act as any service account except launchpad-runtime, except on a Compute Engine (Docker host) infrastructure (last line).
-- Cannot read Secret Manager secrets, Cloud Storage data or your billing account, except on a Compute Engine (Docker host) infrastructure (last line).
+- Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.
+- Cannot act as any service account except launchpad-runtime.
+- Cannot read Secret Manager secrets, Cloud Storage data or your billing account.
 - Cannot touch other projects.
 - Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.
-- On a Compute Engine (Docker host) infrastructure the granted roles reach the whole project: roles/compute.instanceAdmin.v1 and roles/compute.securityAdmin cover every VM, disk and firewall rule in the project. That is enough to read any disk, to run code on any VM and so act as its service account, and to share disk images and snapshots. Launchpad itself creates one VM, its disk and one firewall rule for ports 80 and 443. Give a Compute Engine infrastructure its own project.
+- On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.
+- Every Launchpad infrastructure in a project shares launchpad-deployer, which holds the grants of every compute type the project serves.
 <!-- END GENERATED -->
 
 ## Credentials

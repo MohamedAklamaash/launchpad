@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 
 POLICY_PATH = Path(__file__).resolve().parent / "policy.json"
+PROJECT_PLACEHOLDER = "__LAUNCHPAD_PROJECT_ID__"
+CUSTOM_ROLE_PREFIX = f"projects/{PROJECT_PLACEHOLDER}/roles/"
 
 COMPUTE_TYPES = tuple(json.loads(POLICY_PATH.read_text())["compute_type_deployer_roles"])
 DEFAULT_COMPUTE_TYPE = "cloud_run"
@@ -57,6 +59,37 @@ def compute_deployer_roles(compute_type: str) -> list[str]:
     return _roles(load()["compute_type_deployer_roles"].get(compute_type, []))
 
 
+def _deployer_entries(compute_type: str) -> list[dict]:
+    raw = load()
+    return raw["deployer_project_roles"] + raw["compute_type_deployer_roles"].get(compute_type, [])
+
+
+def deployer_role_conditions(compute_type: str) -> dict[str, dict]:
+    """Role -> {title, description, expression} for the deployer roles bound with a condition."""
+    _check_compute_type(compute_type)
+    conditions = load().get("conditions", {})
+    return {e["role"]: conditions[e["condition"]] for e in _deployer_entries(compute_type) if "condition" in e}
+
+
+def custom_role_id(role: str) -> str | None:
+    return role[len(CUSTOM_ROLE_PREFIX):] if role.startswith(CUSTOM_ROLE_PREFIX) else None
+
+
+def custom_roles(compute_type: str) -> dict[str, dict]:
+    """Project custom roles the deployer roles of this compute type refer to."""
+    defined = load().get("custom_roles", {})
+    ids = [custom_role_id(role) for role in deployer_project_roles(compute_type)]
+    return {i: {**defined[i], "permissions": sorted(defined[i]["permissions"])} for i in ids if i}
+
+
+def all_custom_roles() -> dict[str, dict]:
+    return dict(load().get("custom_roles", {}))
+
+
+def all_conditions() -> dict[str, dict]:
+    return dict(load().get("conditions", {}))
+
+
 def runtime_project_roles(compute_type: str) -> list[str]:
     _check_compute_type(compute_type)
     raw = load()
@@ -69,7 +102,13 @@ def deployer_roles_on_runtime_sa() -> list[str]:
 
 
 def document(compute_type: str) -> dict:
+    # Only present when non-empty, so compute types without them keep their released hashes.
+    extras = {
+        "deployer_role_conditions": deployer_role_conditions(compute_type),
+        "custom_roles": custom_roles(compute_type),
+    }
     return {
+        **{key: value for key, value in extras.items() if value},
         "apis": apis(),
         "service_accounts": service_account_ids(),
         "deployer_project_roles": deployer_project_roles(compute_type),
