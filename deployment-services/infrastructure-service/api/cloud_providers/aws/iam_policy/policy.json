@@ -12,7 +12,7 @@
     "9": "8fc95abd5098f938178695eab8d6d9a19a06e32dab16073aa612bc86ea1f98e1",
     "10": "54694663c8fd9956f7c87eaf14a7c331decce5604c7b6f355e0d00fdb065b1d6",
     "11": "106e64b0bc1c457542bf4d3ba4a3141c1c2e30eedc283882f557d7e31b181f92",
-    "12": "162acf916b1767e5677b23d7ccef53d99c0151f66a2b09ff8572919f628b8008"
+    "12": "bc15c95d231eb2c5f108ef58494ea642195dd4ddecc9841c20add95b1af55400"
   },
   "document_hashes": {
     "1": {
@@ -61,9 +61,9 @@
       "ecs_fargate": "79c2c49eb191166ae4bfa72056235fb30a642aeeccc1b62e166965b0070cfdec"
     },
     "12": {
-      "eks": "4ee747b3a9e28c8f4e5dc5a1f84b3c8c9c28f534ec3265690ade9f0b0ddef5e2",
-      "ec2": "13729d06d593bd19605028f21e794fa8613354de193db8c6d0ddbc5b158fc15f",
-      "ecs_fargate": "13729d06d593bd19605028f21e794fa8613354de193db8c6d0ddbc5b158fc15f"
+      "eks": "443995d17a66c1975556b0bcbb0e408e0bacc7ee9998f3417a0575c365bbcd01",
+      "ecs_fargate": "ecf248142d6beb4569f07f2d068919f1863681e87e4e31c7e2fb15d094f5b329",
+      "ec2": "ecf248142d6beb4569f07f2d068919f1863681e87e4e31c7e2fb15d094f5b329"
     }
   },
   "notes": [
@@ -296,7 +296,6 @@
       "Effect": "Allow",
       "Action": [
         "cloudfront:CreateDistribution",
-        "cloudfront:CreateDistributionWithTags",
         "cloudfront:GetDistribution",
         "cloudfront:GetDistributionConfig",
         "cloudfront:UpdateDistribution",

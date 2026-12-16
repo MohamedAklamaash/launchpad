@@ -71,7 +71,6 @@ export const IAM_POLICY_SUMMARY = {
       title: 'CloudFront, your app URLs',
       actions: [
         'cloudfront:CreateDistribution',
-        'cloudfront:CreateDistributionWithTags',
         'cloudfront:GetDistribution',
         'cloudfront:GetDistributionConfig',
         'cloudfront:UpdateDistribution',
