@@ -28,7 +28,9 @@
         },
         "body": {
           "labels": {
-            "managed-by": "launchpad"
+            "managed-by": "launchpad",
+            "launchpad-infra": "{infra_id}",
+            "launchpad-managed": "true"
           },
           "ingress": "INGRESS_TRAFFIC_ALL",
           "template": {

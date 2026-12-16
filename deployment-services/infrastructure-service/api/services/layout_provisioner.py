@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 from api.cloud_providers.adapters.base import ProvisioningUnavailable
 from api.models.database import Database
@@ -28,7 +29,31 @@ logger = logging.getLogger(__name__)
 APPLY = ["terraform", "apply", "-auto-approve", "-no-color", "-input=false"]
 OUTPUT = ["terraform", "output", "-json"]
 DESTROY = ["terraform", "destroy", "-auto-approve", "-no-color", "-input=false"]
+STATE_LIST = ["terraform", "state", "list"]
 LIVE_FOR_DESTROY = ["PENDING", "PROVISIONING", "ACTIVE", "ERROR", "DELETING"]
+
+
+class UnprotectStep:
+    def __init__(self, modules):
+        self.modules = list(modules)
+
+    def targets(self, state_addresses) -> list:
+        """Exact addresses of managed resources already in the state: their dependencies exist too,
+        so the targeted apply changes only Terraform's protection flag and creates nothing."""
+        prefixes = tuple(f"{module}." for module in self.modules)
+        return sorted({a for a in state_addresses if a.startswith(prefixes) and ".data." not in f".{a}"})
+
+    def run(self, work_dir, env, logs):
+        listed = subprocess.run(STATE_LIST, cwd=work_dir, capture_output=True, text=True, env=env, check=False)
+        targets = self.targets(listed.stdout.split()) if listed.returncode == 0 else []
+        if not targets:
+            # No state yet (state list fails) or no protected instance in it: nothing to switch off.
+            logs.append(f"[UNPROTECT] no protected database in the state\n{listed.stderr}".rstrip())
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        cmd = [*APPLY, "-refresh=false", *(f"-target={t}" for t in targets)]
+        step = subprocess.run(cmd, cwd=work_dir, capture_output=True, text=True, env=env, check=False)
+        logs.append(f"[UNPROTECT {' '.join(targets)}]\n{step.stdout}\n{step.stderr}")
+        return step
 
 
 class LayoutProvisioner:
@@ -74,11 +99,11 @@ class LayoutProvisioner:
         try:
             credentials = self.adapter.provisioning_credentials(infra)
             databases = list(Database.objects.filter(environment_id=env.id, status__in=LIVE_FOR_DESTROY))
-            config = self.adapter.render_terraform(infra, databases)
+            config = self.adapter.render_terraform(infra, databases, teardown=True)
         except (ProvisioningUnavailable, ValueError) as e:
             self._destroy_failed(env, str(e), "")
             return
-        result = self._run(infra, config, credentials, [DESTROY])
+        result = self._run(infra, config, credentials, [*self._unprotect(infra, databases), DESTROY])
         if not result["success"]:
             self._destroy_failed(env, result["error"], result["logs"])
             return
@@ -87,6 +112,15 @@ class LayoutProvisioner:
                 status="DELETED", host=None, port=None,
             )
             Environment.objects.filter(id=env.id).update(status="DESTROYED", logs=result["logs"], error_message=None)
+
+    def _unprotect(self, infra, databases) -> list:
+        """Deletion protection is checked against the state, so a destroy first applies the teardown
+        rendering (protection off) to each protected database that is in the state. Only those: a
+        targeted apply of one that was never created would create it."""
+        from api.cloud_providers.terraform_layout import protected_addresses
+
+        modules = protected_addresses(self.adapter.layout_for(infra.compute_type), databases)
+        return [UnprotectStep(modules)] if modules else []
 
     def _refuse(self, infra) -> None:
         logger.error("Refusing real Terraform for %s infrastructure %s: provider not in REAL_PROVISIONING_PROVIDERS",
@@ -185,6 +219,9 @@ class LayoutProvisioner:
             for cmd in commands:
                 if step.returncode != 0:
                     break
+                if isinstance(cmd, UnprotectStep):
+                    step = cmd.run(work_dir, env, logs)
+                    continue
                 step = subprocess.run(cmd, cwd=work_dir, capture_output=True, text=True, env=env, check=False)
                 if cmd is not OUTPUT:
                     logs.append(f"[COMMAND]\n{step.stdout}\n{step.stderr}")
