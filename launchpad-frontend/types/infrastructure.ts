@@ -176,7 +176,14 @@ export interface InfrastructureCosts {
 
 export type NukeRunStatus = 'PENDING' | 'RUNNING' | 'FAILED' | 'COMPLETED';
 
-export type NukeStepStatus = 'pending' | 'running' | 'success' | 'failed' | 'policy_refresh_required' | 'skipped';
+export type NukeStepStatus =
+  | 'pending'
+  | 'running'
+  | 'success'
+  | 'failed'
+  | 'policy_refresh_required'
+  | 'customer_action_required'
+  | 'skipped';
 
 export type NukePhase = 'PENDING' | 'DESTROYING' | 'SWEEPING' | 'VERIFYING' | 'ACCESS_REVOKED' | 'DELETED';
 

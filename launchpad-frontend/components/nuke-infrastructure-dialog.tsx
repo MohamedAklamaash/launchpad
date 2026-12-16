@@ -235,6 +235,7 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
   const certificate = status?.report?.certificate;
   const failed = status?.status === 'FAILED';
   const refreshNeeded = status?.steps.some((s) => s.status === 'policy_refresh_required') ?? false;
+  const customerStep = status?.steps.find((s) => s.status === 'customer_action_required');
   const stillBilling = status?.leftovers.reduce((sum, r) => sum + (r.usd_per_day ?? 0), 0) ?? 0;
   const manualPlanItems = plan?.resources.filter((r) => r.status === 'manual') ?? [];
   const certificateManual = certificate ? [...certificate.manual, ...certificate.retained.filter((r) => r.manual_commands.length > 0)] : [];
@@ -411,6 +412,13 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
                 <Notice tone="destructive" title={`${status.leftovers.length} resource${status.leftovers.length === 1 ? '' : 's'} still present`}>
                   <span className="tabular">Still costing {usd(stillBilling)}.</span> Retry resumes where it stopped, or remove them yourself below.
                 </Notice>
+                {customerStep && (
+                  <Notice tone="warning" title="Launchpad can no longer reach this account">
+                    {typeof customerStep.detail === 'string'
+                      ? customerStep.detail
+                      : 'Run the removal script for this provider in your own account to finish, then retry.'}
+                  </Notice>
+                )}
                 {refreshNeeded && (
                   <Notice tone="warning" title="Refresh policy first">
                     Launchpad lacks a permission it needs. Run the Refresh policy snippet from this infrastructure&rsquo;s settings, then retry.
