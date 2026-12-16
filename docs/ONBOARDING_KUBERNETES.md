@@ -5,6 +5,12 @@ the deploy path (deploy, roll out, roll back, logs, delete) run in CI against a 
 [kind](https://kind.sigs.k8s.io) cluster using only the access this script grants. They have not
 yet been run against a managed cluster (EKS, GKE, AKS, ...) by the Launchpad team.
 
+**Image builds.** On AWS, images are built by a CodeBuild project in your own account. There is
+no builder on your side for a bring-your-own cluster yet: on demo deployments builds are
+simulated, and outside demo a real build is refused unless the Launchpad operator turns on the
+legacy builder, which builds on Launchpad's side and pushes to your registry. Your apps, their
+namespace and their images otherwise stay in your cluster and your registry.
+
 ## What happens
 
 You run one script anywhere `kubectl` reaches your cluster. It creates one namespace for your

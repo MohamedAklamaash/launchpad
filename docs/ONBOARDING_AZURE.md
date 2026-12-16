@@ -5,6 +5,11 @@ and the Azure flow runs end to end in Launchpad's demo mode. They have not yet b
 against a real Azure subscription by the Launchpad team. AWS is the verified provider.
 Outside demo deployments Azure cannot be selected.
 
+**Image builds.** On AWS, images are built by a CodeBuild project in your own account. Azure
+has no builder in your own subscription yet: on demo deployments builds are simulated, and outside
+demo a real build is refused unless the Launchpad operator turns on the legacy builder, which
+runs on Launchpad's side. Everything else this page describes lives in your subscription.
+
 ## Two ways Launchpad can connect
 
 | | Launchpad's app (consent) | Client secret (older) |

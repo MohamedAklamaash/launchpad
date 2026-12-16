@@ -4,6 +4,11 @@
 `gcloud`, and the GCP flow runs end to end in Launchpad's demo mode. They have not yet been
 run against a real Google Cloud project by the Launchpad team. AWS is the verified provider.
 
+**Image builds.** On AWS, images are built by a CodeBuild project in your own account. Google Cloud
+has no builder in your own project yet: on demo deployments builds are simulated, and outside
+demo a real build is refused unless the Launchpad operator turns on the legacy builder, which
+runs on Launchpad's side. Everything else this page describes lives in your project.
+
 ## What happens
 
 You run one script in your own project, in Cloud Shell. It sets up two service accounts that
