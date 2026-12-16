@@ -61,9 +61,11 @@ payload() { cat "$STATE_DIR/curl.log" 2>/dev/null || true; }
 json() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read().splitlines()[-1]); print(eval(sys.argv[1], {"d": d}))' "$1"; }
 
 expected_rules() {
-  python3 - "$POLICY" <<'PY'
+  python3 - "$POLICY" "${1:-rules}" <<'PY'
 import json, sys
-for rule in json.load(open(sys.argv[1]))["rules"]:
+policy = json.load(open(sys.argv[1]))
+rules = policy["rules"] if sys.argv[2] == "rules" else policy["discovery"]["cluster_rules"]
+for rule in rules:
     print(f'- apiGroups: {json.dumps([rule["api_group"]])}')
     print(f'  resources: {json.dumps(sorted(rule["resources"]))}')
     print(f'  verbs: {json.dumps(sorted(rule["verbs"]))}')
@@ -105,6 +107,7 @@ assert_eq "$(payload | json 'd["identity"]["ingress_class"]')" "nginx" "default 
 assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "ingress-nginx" "controller namespace detected from the class"
 assert_eq "$(payload | json 'd["identity"]["cluster_uid"]')" "5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a" "kube-system UID reported"
 assert_eq "$(payload | json 'd["identity"]["registry"]')" "ghcr.io/acme/launchpad" "registry reported"
+assert_eq "$(payload | json 'd["identity"]["discovery"]')" "False" "discovery off by default"
 assert_eq "$(payload | json 'd["credentials"]["token"]')" "$SA_TOKEN" "token decoded into the callback body"
 assert_eq "$(payload | json 'd["credentials"]["registry_password"]')" "$REGISTRY_PASSWORD" "registry password in the body"
 assert_eq "$(payload | json 'd["policy_version"]')" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$POLICY")" "policy version reported"
@@ -212,6 +215,75 @@ assert_eq "$(payload | json 'd["credentials"]["token"]')" "None" "mock sends no 
 assert_eq "$(payload | json 'd["identity"]["server"]')" "https://prod-eu.k8s.mock.invalid" "mock server"
 teardown
 
+echo "# optional cluster-wide read-only discovery"
+setup
+SCRIPT_ARGS=--discovery run_onboard
+assert_exit_zero "--discovery run succeeds"
+cluster_rules="$(applied | awk '/^kind: ClusterRole$/{r=1} r&&/^rules:$/{p=1;next} p&&/^---$/{exit} p')"
+assert_eq "$cluster_rules" "$(expected_rules discovery)" "ClusterRole rules are exactly the discovery policy data"
+assert_not_contains "$cluster_rules" "secrets" "discovery ClusterRole never names secrets"
+assert_not_contains "$cluster_rules" "configmaps" "discovery ClusterRole never names configmaps"
+for verb in create delete patch update watch; do
+  assert_not_contains "$cluster_rules" "\"$verb\"" "discovery ClusterRole has no $verb verb"
+done
+assert_contains "$(applied)" "kind: ClusterRoleBinding" "ClusterRoleBinding applied"
+assert_contains "$(applied | awk '/^kind: ClusterRoleBinding$/{p=1} p')" "    name: launchpad-deployer
+    namespace: launchpad" "ClusterRoleBinding binds the same ServiceAccount"
+assert_contains "$(applied | awk '/^kind: ClusterRole$/{p=1} p&&/^---$/{exit} p')" 'launchpad.dev/managed: "true"' "ClusterRole carries the managed label"
+assert_not_contains "$(applied | awk '/^kind: ClusterRole$/{p=1} p&&/^---$/{exit} p')" "ownerReferences" "cluster-scoped objects carry no namespaced owner"
+assert_contains "$(kubectl_calls)" "auth can-i create clusterroles" "checks it may create ClusterRoles first"
+assert_eq "$(payload | json 'd["identity"]["discovery"]')" "True" "payload reports discovery on"
+assert_contains "$LAST_LOG" "cluster-wide, read only" "summary names the cluster-wide read access"
+teardown
+
+setup
+run_onboard FAKE_KUBECTL_EXISTING_CLUSTERROLE=1
+assert_exit_zero "a run without the flag keeps an earlier --discovery choice"
+assert_contains "$(applied)" "kind: ClusterRole" "existing ClusterRole is converged to the current rules"
+assert_eq "$(payload | json 'd["identity"]["discovery"]')" "True" "kept discovery is reported"
+teardown
+
+setup
+SCRIPT_ARGS=--no-discovery run_onboard FAKE_KUBECTL_EXISTING_CLUSTERROLE=1
+assert_exit_zero "--no-discovery succeeds"
+assert_not_contains "$(applied)" "kind: ClusterRole" "--no-discovery applies no ClusterRole"
+assert_contains "$(cat "$STATE_DIR/kubectl/deleted.log")" "clusterrolebinding,clusterrole launchpad-discovery" "--no-discovery deletes the ClusterRole and its binding"
+assert_eq "$(payload | json 'd["identity"]["discovery"]')" "False" "payload reports discovery off"
+teardown
+
+setup
+run_onboard
+assert_not_contains "$(cat "$STATE_DIR/kubectl/deleted.log" 2>/dev/null || true)" "clusterrole" "nothing to remove when discovery was never on"
+teardown
+
+setup
+SCRIPT_ARGS=--discovery run_onboard FAKE_KUBECTL_FOREIGN_CLUSTERROLE=1
+assert_exit_nonzero "a foreign ClusterRole of our name is refused"
+assert_contains "$LAST_LOG" "already exists and this script did not create it" "explains the foreign ClusterRole"
+assert_eq "$(applied)" "" "nothing applied when the ClusterRole is foreign"
+teardown
+
+setup
+SCRIPT_ARGS=--discovery run_onboard FAKE_KUBECTL_DENY="create clusterroles"
+assert_exit_nonzero "--discovery without cluster-admin rights is refused"
+assert_contains "$LAST_LOG" "which --discovery needs" "explains the missing ClusterRole right"
+assert_eq "$(applied)" "" "nothing applied without the ClusterRole right"
+teardown
+
+setup
+SCRIPT_ARGS="--discovery --dry-run" run_onboard
+assert_exit_zero "discovery dry run succeeds"
+assert_contains "$LAST_LOG" "kind: ClusterRole" "dry run shows the ClusterRole"
+assert_not_contains "$(kubectl_calls)" "apply" "discovery dry run applies nothing"
+teardown
+
+setup
+SCRIPT_ARGS="--mock --discovery" run_onboard LAUNCHPAD_REGISTRY= LAUNCHPAD_REGISTRY_USERNAME= LAUNCHPAD_REGISTRY_PASSWORD=
+assert_exit_zero "mock discovery run succeeds"
+assert_eq "$(kubectl_calls)" "" "mock discovery makes no kubectl calls"
+assert_eq "$(payload | json 'd["identity"]["discovery"]')" "True" "mock reports the discovery choice"
+teardown
+
 echo "# policy refresh with a script API key"
 setup
 run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" LAUNCHPAD_API_KEY=lp_key_secret \
@@ -219,6 +291,15 @@ run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL"
 assert_exit_zero "refresh succeeds"
 assert_contains "$(applied)" "kind: Role" "refresh re-applies the Role"
 assert_eq "$(payload | json 'd["script"]')" "create_k8s_service_account.sh" "refresh names the script"
+assert_eq "$(payload | json 'd["discovery"]')" "False" "refresh reports discovery off"
+teardown
+
+setup
+SCRIPT_ARGS=--discovery run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL="$CALLBACK_URL" LAUNCHPAD_API_KEY=lp_key_secret \
+  LAUNCHPAD_CLUSTER_ID=prod-eu
+assert_exit_zero "refresh with --discovery succeeds"
+assert_contains "$(applied)" "kind: ClusterRole" "refresh with --discovery creates the ClusterRole"
+assert_eq "$(payload | json 'd["discovery"]')" "True" "refresh reports discovery on"
 assert_eq "$(payload | json '"credentials" in d')" "False" "refresh sends no credentials"
 assert_not_contains "$(payload)" "$SA_TOKEN" "refresh never sends the token"
 assert_contains "$(cat "$STATE_DIR/curl-headers.log")" "X-API-Key: lp_key_secret" "API key sent as a header"

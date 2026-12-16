@@ -9,6 +9,9 @@
 # FAKE_KUBECTL_UNREACHABLE=1    every cluster call fails
 # FAKE_KUBECTL_NO_TOKEN=1       the token Secret never gets a token
 # FAKE_KUBECTL_FOREIGN_NAMESPACE  a namespace that exists without the launchpad managed-by label
+# FAKE_KUBECTL_FOREIGN_CLUSTERROLE=1  a launchpad-discovery ClusterRole exists without the launchpad.dev/managed label
+# FAKE_KUBECTL_EXISTING_CLUSTERROLE=1 a launchpad-discovery ClusterRole this script created exists already
+# deleted.log records every `delete`
 set -e
 state="${FAKE_KUBECTL_STATE:?}"
 printf '%s\n' "$*" >> "$state/calls.log"
@@ -54,6 +57,16 @@ case "$1" in
       serviceaccount)
         grep -q "kind: ServiceAccount" "$state/applied.yaml" 2>/dev/null && printf '7d2f9c4e-1b3a-4c5d-8e6f-0a1b2c3d4e5f'
         ;;
+      clusterrole)
+        if [ "${FAKE_KUBECTL_FOREIGN_CLUSTERROLE:-0}" = 1 ]; then
+          case "$*" in *managed*) printf '' ;; *) printf 'clusterrole.rbac.authorization.k8s.io/%s' "$3" ;; esac
+        elif { [ "${FAKE_KUBECTL_EXISTING_CLUSTERROLE:-0}" = 1 ] && ! grep -q "clusterrolebinding,clusterrole" "$state/deleted.log" 2>/dev/null; } \
+             || grep -q "kind: ClusterRole$" "$state/applied.yaml" 2>/dev/null; then
+          case "$*" in *managed*) printf 'true' ;; *) printf 'clusterrole.rbac.authorization.k8s.io/%s' "$3" ;; esac
+        else
+          echo "Error from server (NotFound): clusterroles.rbac.authorization.k8s.io \"$3\" not found" >&2; exit 1
+        fi
+        ;;
       secret)
         [ "${FAKE_KUBECTL_NO_TOKEN:-0}" = 1 ] && exit 0
         case "$*" in
@@ -62,6 +75,11 @@ case "$1" in
         esac
         ;;
     esac
+    ;;
+  delete)
+    shift
+    printf '%s\n' "$*" >> "$state/deleted.log"
+    echo "deleted"
     ;;
   apply)
     cat >> "$state/applied.yaml"
