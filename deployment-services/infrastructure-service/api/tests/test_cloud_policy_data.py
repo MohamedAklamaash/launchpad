@@ -94,3 +94,36 @@ def test_policy_compute_types_must_match_the_catalog(monkeypatch, provider):
     assert cloud_policy_generate._check_catalog(provider, data) == []
     monkeypatch.setattr(data, "COMPUTE_TYPES", data.COMPUTE_TYPES[:1])
     assert "differ from the catalog" in cloud_policy_generate._check_catalog(provider, data)[0]
+
+
+@pytest.mark.parametrize("provider,old,new", [
+    ("gcp", '"display_name": "Launchpad deployer"', '"display_name": "Launchpad $(id) deployer"'),
+    ("azure", '"role_name_prefix": "Launchpad Deployer"', '"role_name_prefix": "Launchpad `id` Deployer"'),
+    ("byo", '"why": "', '"why": "$HOME '),
+])
+def test_shell_expansion_characters_in_policy_data_are_refused(tmp_path, monkeypatch, capsys, provider, old, new):
+    fake_root = tmp_path / "cloud_providers"
+    for name in cloud_policy_generate.PROVIDERS:
+        shutil.copytree(cloud_policy_generate.HERE / name, fake_root / name)
+    policy = fake_root / provider / "policy.json"
+    assert old in policy.read_text()
+    policy.write_text(policy.read_text().replace(old, new, 1))
+    monkeypatch.setattr(cloud_policy_generate, "HERE", fake_root)
+    monkeypatch.setattr(cloud_policy_generate, "PROVIDERS", (provider,))
+    monkeypatch.setattr(cloud_policy_generate, "targets", list)
+
+    assert cloud_policy_generate.run(write=True) == 1
+    assert cloud_policy_generate.run(write=False) == 1
+    assert "unsafe to embed in a shell script" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("line", ['NAME="a\\"b"', 'NAME="a\\\\b"', 'NAME="$(id)"', 'NAME="`id`"'])
+def test_unsafe_rendered_shell_assignments_are_refused(line):
+    path = cloud_policy_generate.REPO_ROOT / "app_scripts" / "x.sh"
+    assert cloud_policy_generate._check_script_region(path, "x-policy", f"POLICY_VERSION=1\n{line}")
+
+
+def test_rendered_script_regions_have_no_unsafe_assignments():
+    for path, comment, name, _provider, body_fn in cloud_policy_generate.targets():
+        if comment == "#":
+            assert cloud_policy_generate._check_script_region(path, name, body_fn()) == []
