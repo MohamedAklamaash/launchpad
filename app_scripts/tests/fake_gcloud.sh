@@ -10,6 +10,15 @@
 #   FAKE_GCLOUD_BUCKET_TAKEN=1 the state bucket name belongs to another project (403 on describe)
 #   FAKE_GCLOUD_BUCKET_OWNER   projectNumber of an existing bucket (default 123456789012)
 #   FAKE_GCLOUD_PROVIDERS_LIST_FAILS=1  `providers list` fails
+#   FAKE_GCLOUD_LIST_FAILS=<text>  list calls containing <text> fail with PERMISSION_DENIED
+#   FAKE_GCLOUD_API_OFF=<text>     list calls containing <text> fail with SERVICE_DISABLED
+# Teardown resources (delete_gcp_launchpad.sh): one file per resource, $S/res/<type>/<name>, where
+# <type> is the command words before the verb joined by "-" (compute-forwarding-rules). Lines:
+#   loc=<region|zone|empty for global>  match=<exact --filter text the resource answers to>
+#   network=<name> (peerings)  <key>=<value> (describe --format='value(key)')  json=<describe --format=json>
+#   fail_delete=<n> (first n deletes fail "in use")  protected=1 (Cloud SQL deletion protection)
+#   blocked_by=<type>/<name> (delete fails "in use" while that resource exists)
+# Objects: $S/objects/<bucket>/<path>; `storage ls` and `storage rm --recursive` work on them.
 # Pools/providers: $S/pool and $S/providers/<id> hold their state (ACTIVE or DELETED); the last
 # create-oidc/update-oidc arguments are kept in $S/providers/<id>.args.
 set -u
@@ -111,5 +120,70 @@ case "$1 $2" in
     esac ;;
   "services list") printf '%s\n' ${FAKE_GCLOUD_ENABLED_APIS:-compute.googleapis.com} ;;
   "services disable") : ;;
-  *) echo "fake_gcloud: unhandled: $*" >&2; exit 2 ;;
+  "storage ls")
+    path="$S/objects/${3#gs://}"
+    if [ -d "$path" ] && [ -n "$(ls -A "$path")" ]; then find "$path" -type f | sed "s#^$S/objects/#gs://#"
+    else echo "ERROR: (gcloud.storage.ls) One or more URLs matched no objects." >&2; exit 1; fi ;;
+  "storage rm")
+    target="${4#gs://}"; [ "$3" = --recursive ] || target="${3#gs://}"
+    target="${target%/}"
+    case "$target" in
+      */*) [ -e "$S/objects/$target" ] || { echo "ERROR: 404 not found" >&2; exit 1; }; rm -rf "$S/objects/$target" ;;
+      *) [ -f "$S/buckets/$target" ] || { echo "ERROR: 404 bucket not found" >&2; exit 1; }; rm -rf "$S/buckets/$target" "$S/objects/$target" ;;
+    esac ;;
+  *)
+    words=(); verb=""; name=""
+    for a in "$@"; do
+      case "$a" in list|describe|delete|patch) verb="$a" ;; esac
+      [ -n "$verb" ] && break
+      words+=("$a")
+    done
+    [ -n "$verb" ] || { echo "fake_gcloud: unhandled: $*" >&2; exit 2; }
+    type="$(IFS=-; echo "${words[*]}")"
+    for ((i = 1; i <= $#; i++)); do [ "${!i}" = "$verb" ] && { j=$((i + 1)); name="${!j:-}"; break; }; done
+    case "$name" in --*) name="" ;; esac
+    dir="$S/res/$type"; mkdir -p "$dir"
+    val() { sed -n "s/^$1=//p" "$2" | head -1; }
+    case "$verb" in
+      list)
+        if [ -n "${FAKE_GCLOUD_LIST_FAILS:-}" ] && [[ "$args" == *"$FAKE_GCLOUD_LIST_FAILS"* ]]; then
+          echo "ERROR: (gcloud) PERMISSION_DENIED: list denied" >&2; exit 1; fi
+        if [ -n "${FAKE_GCLOUD_API_OFF:-}" ] && [[ "$args" == *"$FAKE_GCLOUD_API_OFF"* ]]; then
+          echo "ERROR: (gcloud) SERVICE_DISABLED: API has not been used in project 123456789012 before or it is disabled" >&2; exit 1; fi
+        filter="$(opt --filter "$@")"; where="$(opt --region "$@")"; [ -n "$where" ] || where="$(opt --location "$@")"
+        network="$(opt --network "$@")"
+        for f in "$dir"/*; do
+          [ -f "$f" ] || continue
+          if [ -n "$filter" ]; then
+            hit=0
+            while IFS= read -r part; do grep -qxF "match=$part" "$f" && hit=1; done <<<"${filter// OR /$'\n'}"
+            [ "$hit" = 1 ] || continue
+          fi
+          [ -z "$network" ] || [ "$(val network "$f")" = "$network" ] || continue
+          loc="$(val loc "$f")"
+          [ -z "$where" ] || [ -z "$loc" ] || [ "$loc" = "$where" ] || continue
+          case " $* " in *" --global "*) [ -z "$loc" ] || continue ;; esac
+          printf '%s\t%s\n' "$(basename "$f")" "$loc"
+        done ;;
+      describe)
+        f="$dir/$name"; [ -f "$f" ] || { echo "ERROR: (gcloud) NOT_FOUND: $name was not found" >&2; exit 1; }
+        fmt="$(opt --format "$@")"
+        case "$fmt" in json) val json "$f" ;; value\(*) key="${fmt#value(}"; val "${key%)}" "$f" ;; esac ;;
+      patch)
+        f="$dir/$name"; [ -f "$f" ] || exit 1
+        case "$*" in *--no-deletion-protection*) sed -i '/^protected=1$/d' "$f" ;; esac ;;
+      delete)
+        f="$dir/$name"; [ -f "$f" ] || { echo "ERROR: (gcloud) NOT_FOUND: The resource $name was not found" >&2; exit 1; }
+        grep -qx 'protected=1' "$f" && { echo "ERROR: (gcloud) The instance or operation is not in an appropriate state: deletion protection is enabled" >&2; exit 1; }
+        blocker="$(val blocked_by "$f")"
+        if [ -n "$blocker" ] && [ -f "$S/res/$blocker" ]; then
+          echo "ERROR: (gcloud) resourceInUseByAnotherResource: $name is already being used by $blocker" >&2; exit 1
+        fi
+        n="$(val fail_delete "$f")"
+        if [ -n "$n" ] && [ "$n" -gt 0 ]; then
+          sed -i "s/^fail_delete=.*/fail_delete=$((n - 1))/" "$f"
+          echo "ERROR: (gcloud) resourceInUseByAnotherResource: $name is already being used" >&2; exit 1
+        fi
+        rm "$f"; echo "delete $type $name" >> "$S/deletes.log" ;;
+    esac ;;
 esac
