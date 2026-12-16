@@ -68,6 +68,10 @@ fi
 same EXIT_EXPORT_REAUTH_MAX_AGE_SECONDS auth.env infrastructure.env
 same GITHUB_TOKEN_ENCRYPTION_KEYS auth.env application.env
 same METRICS_TOKEN application.env infrastructure.env
+same SESSION_BROKER_TOKEN application.env infrastructure.env
+for f in gateway.env auth.env user.env notification.env payment.env dns-writer.env; do
+    grep -qE '^SESSION_BROKER_TOKEN=' "$dir/$f" 2>/dev/null && bad "$f must not hold SESSION_BROKER_TOKEN (only application and infrastructure do)"
+done
 
 # GitHub token seal: comma list, each entry standard base64 of exactly 32 bytes. Checked
 # without printing the value.

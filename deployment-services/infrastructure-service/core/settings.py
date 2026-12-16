@@ -346,3 +346,8 @@ LOG_DIR = os.path.join(os.path.dirname(BASE_DIR), 'logs', 'infrastructure-servic
 os.makedirs(LOG_DIR, exist_ok=True)
 
 LOGGING = build_logging('infrastructure-service', LOG_DIR, quiet=('botocore', 'urllib3', 'kubernetes', 'pika'))
+
+# Second secret for the internal session-credentials broker (keyless AWS trust): held only by
+# application-service and infrastructure-service, unlike INTERNAL_API_TOKEN. Unset: the broker
+# refuses, so keyless infrastructures cannot be reached from application-service.
+SESSION_BROKER_TOKEN = os.environ.get("SESSION_BROKER_TOKEN", "").strip()

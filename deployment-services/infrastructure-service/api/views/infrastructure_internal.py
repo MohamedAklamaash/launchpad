@@ -141,10 +141,22 @@ class SessionCredentialsSerializer(serializers.Serializer):
 def infrastructure_session_credentials(request):
     """Temporary cloud credentials for application-service, for infrastructures whose trust only this
     service can exercise (keyless: it alone holds the issuer's signing key). Internal only:
-    X-INTERNAL-TOKEN, never routed by the gateway. An optional session policy can only narrow them.
+    X-INTERNAL-TOKEN plus SESSION_BROKER_TOKEN, never routed by the gateway. An optional session policy can only narrow them.
     """
+    import hmac
+
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.aws.trust import TrustUnavailable
     from api.cloud_providers.registry import adapter_for
+    from api.services.oidc_issuer import OidcIssuerError
+    from django.conf import settings
+
+    # A second secret on top of X-INTERNAL-TOKEN (which every service holds): only
+    # application-service has this one, so another compromised service cannot mint sessions.
+    expected = settings.SESSION_BROKER_TOKEN
+    presented = request.headers.get("X-Session-Broker-Token", "")
+    if not expected or not hmac.compare_digest(presented.encode(), expected.encode()):
+        return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 
     body = SessionCredentialsSerializer(data=request.data)
     if not body.is_valid():
@@ -161,7 +173,7 @@ def infrastructure_session_credentials(request):
             infra, purpose=body.validated_data["purpose"], duration_seconds=body.validated_data["duration_seconds"],
             policy=body.validated_data.get("policy"),
         )
-    except (ProvisioningUnavailable, ValueError) as e:
+    except (ProvisioningUnavailable, TrustUnavailable, OidcIssuerError, ValueError) as e:
         return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
     except ClientError as e:
         code = e.response.get("Error", {}).get("Code")

@@ -38,7 +38,8 @@ def fetch_session_credentials(infrastructure, *, purpose="runtime", duration_sec
     if policy:
         body["policy"] = policy
     try:
-        response = client.post(PATH, json=body, headers={"X-INTERNAL-TOKEN": settings.INTERNAL_AUTH_TOKEN},
+        response = client.post(PATH, json=body, headers={"X-INTERNAL-TOKEN": settings.INTERNAL_AUTH_TOKEN,
+                                                     "X-Session-Broker-Token": settings.SESSION_BROKER_TOKEN},
                                timeout=(2, 30))
     except Exception as exc:
         raise KeylessSessionError(

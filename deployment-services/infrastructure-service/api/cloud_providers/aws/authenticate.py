@@ -83,7 +83,12 @@ def authenticate_infrastructure(infrastructure: Infrastructure, mode=None) -> di
     try:
         credentials = _assume_role_with_fallback(infrastructure, mode)
         infrastructure.is_cloud_authenticated = True
-        infrastructure.save(update_fields=["is_cloud_authenticated", "updated_at"])
+        fields = ["is_cloud_authenticated", "updated_at"]
+        if mode is not None:
+            # The trust mode just proven is saved with the authentication itself, never apart from it.
+            infrastructure.provider_identity = trust.with_trust_mode(infrastructure.provider_identity, mode)
+            fields.append("provider_identity")
+        infrastructure.save(update_fields=fields)
         return credentials
 
     except Exception:

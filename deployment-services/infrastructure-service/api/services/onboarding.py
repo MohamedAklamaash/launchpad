@@ -29,7 +29,7 @@ def release_onboarding_token_claim(infra_id) -> None:
     InfraModel.objects.filter(id=infra_id).update(onboarding_token_used_at=None)
 
 
-def claim_and_authenticate(infra):
+def claim_and_authenticate(infra, mode=None):
     from api.cloud_providers.aws.authenticate import authenticate_infrastructure
     from api.models.infrastructure import Infrastructure as InfraModel
 
@@ -42,7 +42,7 @@ def claim_and_authenticate(infra):
     last_exc = None
     for attempt in range(3):
         try:
-            return authenticate_infrastructure(infra)
+            return authenticate_infrastructure(infra, mode) if mode else authenticate_infrastructure(infra)
         except ValueError as e:
             release_onboarding_token_claim(infra.id)
             raise OnboardingAssumeRoleValueError(str(e)) from e

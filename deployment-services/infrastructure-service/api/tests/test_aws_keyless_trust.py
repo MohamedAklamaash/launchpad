@@ -5,6 +5,7 @@ verifies the token (signature by kid, iss, aud against the OIDC provider's clien
 then evaluates the role's trust policy conditions (`<issuer>:aud`, `<issuer>:sub`).
 """
 import base64
+import json
 import os
 import sys
 import time
@@ -93,12 +94,30 @@ class FakeSts:
 
     def __init__(self):
         self.trust = {}            # role arn -> list of subjects its trust policy allows
+        self.loose = set()         # role arns whose trust checks aud only (the classic misconfiguration)
+        self.last_role = None
         self.client_ids = ["sts.amazonaws.com"]
         self.jwks_cache = None     # STS caches the JWKS; refetch() simulates a cache refresh
         self.calls = []
 
     def allow(self, infra):
         self.trust.setdefault(trust.role_arn(infra), []).append(trust.web_identity_subject(infra))
+
+    def allow_any_subject(self, infra):
+        self.loose.add(trust.role_arn(infra))
+
+    def trust_document(self, role):
+        account = role.split(":")[4]
+        equals = {f"{HOST}:aud": "sts.amazonaws.com"}
+        if role not in self.loose:
+            equals[f"{HOST}:sub"] = list(self.trust.get(role, []))
+        return {"Version": "2012-10-17", "Statement": [{
+            "Effect": "Allow", "Principal": {"Federated": f"arn:aws:iam::{account}:oidc-provider/{HOST}"},
+            "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": equals}}]}
+
+    def get_role(self, RoleName):
+        assert RoleName == "LaunchpadDeploymentRole"
+        return {"Role": {"AssumeRolePolicyDocument": self.trust_document(self.last_role)}}
 
     def refetch(self):
         response = Client().get("/api/v1/oidc/jwks/")
@@ -128,8 +147,10 @@ class FakeSts:
             self._fail("ExpiredToken")
         except jwt.InvalidTokenError:
             self._fail("InvalidIdentityToken")
-        if claims["aud"] != "sts.amazonaws.com" or claims["sub"] not in self.trust.get(RoleArn, []):
+        if claims["aud"] != "sts.amazonaws.com" or (
+                RoleArn not in self.loose and claims["sub"] not in self.trust.get(RoleArn, [])):
             self._fail("AccessDenied")
+        self.last_role = RoleArn
         return {"Credentials": {"AccessKeyId": "ASIAWEBIDENTITY", "SecretAccessKey": "secret",
                                 "SessionToken": "session", "Expiration": datetime.now(timezone.utc) + timedelta(hours=1)}}
 
@@ -140,8 +161,11 @@ def sts(monkeypatch):
     created = []
 
     def client(service, **kwargs):
-        assert service == "sts"
-        created.append(kwargs)
+        assert service in ("sts", "iam")
+        if service == "sts":
+            created.append(kwargs)
+        else:
+            assert kwargs["aws_session_token"] == "session", "the role is read with the session just obtained"
         return fake
 
     monkeypatch.setattr(trust.boto3, "client", client)
@@ -438,11 +462,13 @@ def test_refresh_without_mode_change_touches_nothing(make_infra, keyless, sts):
 
 # --- internal session-credentials broker -------------------------------------------------------
 
-def _session_credentials(**body):
+def _session_credentials(broker_token=True, **body):
     from api.views.infrastructure_internal import infrastructure_session_credentials
 
+    headers = {"HTTP_X_SESSION_BROKER_TOKEN": "b" * 40} if broker_token else {}
     return infrastructure_session_credentials(
-        APIRequestFactory().post("/api/v1/internal/infrastructures/session-credentials/", body, format="json"))
+        APIRequestFactory().post("/api/v1/internal/infrastructures/session-credentials/", body, format="json",
+                                 **headers))
 
 
 def test_session_credentials_need_the_internal_token(settings):
@@ -470,9 +496,10 @@ def test_session_credentials_for_a_keyless_infrastructure(make_infra, keyless, s
     assert response.status_code == 200
     assert response["Cache-Control"] == "no-store"
     assert set(response.data) == {"access_key_id", "secret_access_key", "session_token", "expiration"}
-    (call,) = sts.calls
-    assert call["RoleSessionName"] == f"launchpad-build-{infra.id}"
-    assert call["DurationSeconds"] == 900 and '"ecr:*"' in call["Policy"]
+    verify, narrowed = sts.calls
+    assert verify["Policy"] is None, "the trust is checked with an unnarrowed session first"
+    assert narrowed["RoleSessionName"] == f"launchpad-build-{infra.id}"
+    assert narrowed["DurationSeconds"] == 900 and '"ecr:*"' in narrowed["Policy"]
     assert "token" not in str(response.data).lower().replace("session_token", "")
 
 
@@ -526,3 +553,66 @@ def test_infrastructure_response_describes_its_trust_and_hides_a_missing_princip
 
 def test_trust_status_without_keyless_names_no_issuer(make_infra):
     assert ADAPTERS["aws"].trust_status(make_infra()) == {"mode": "external_id", "default_mode": "external_id"}
+
+
+def test_session_credentials_need_the_broker_secret(make_infra, keyless, sts, settings):
+    infra = make_infra(trust_mode="web_identity", authenticated=True)
+    sts.allow(infra)
+    assert _session_credentials(broker_token=False, infrastructure_id=str(infra.id)).status_code == 404
+    settings.SESSION_BROKER_TOKEN = ""
+    assert _session_credentials(infrastructure_id=str(infra.id)).status_code == 404
+    assert sts.calls == []
+
+
+# --- the customer's trust policy must pin aud and sub ---------------------------------------------
+
+def test_aud_only_trust_lets_sts_in_but_launchpad_refuses_it(make_infra, keyless, sts):
+    """Another tenant creates an infrastructure with the victim's account id. If the victim's role
+    trusted the issuer with aud only, STS would accept the attacker's token; Launchpad reads the
+    trust policy and refuses before using the session."""
+    attacker = make_infra()
+    sts.allow_any_subject(attacker)
+    with pytest.raises(trust.TrustTooBroad, match="sub is missing"):
+        trust.assume(attacker, 900, mode=trust.WEB_IDENTITY)
+
+
+def test_onboarding_against_an_aud_only_trust_is_refused(make_infra, keyless, sts, monkeypatch):
+    monkeypatch.setattr("api.cloud_providers.aws.authenticate.is_dev_mode", lambda mode: False)
+    infra = make_infra()
+    sts.allow_any_subject(infra)
+    response = _onboard(infra, infra.issue_onboarding_token(), trust_mode="web_identity")
+    assert response.status_code == 400
+    assert "pin Launchpad's tokens" in response.data["error"]
+    infra.refresh_from_db()
+    assert not infra.is_cloud_authenticated and infra.provider_identity is None
+    assert infra.onboarding_token_used_at is None
+
+
+def _doc(condition, action="sts:AssumeRoleWithWebIdentity", federated=f"arn:aws:iam::{ACCOUNT}:oidc-provider/{HOST}"):
+    return {"Statement": [{"Effect": "Allow", "Principal": {"Federated": federated}, "Action": action,
+                           "Condition": condition}]}
+
+
+@pytest.mark.parametrize("condition,problem", [
+    ({"StringLike": {f"{HOST}:sub": "infra:*", f"{HOST}:aud": "sts.amazonaws.com"}}, "StringEquals"),
+    ({"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com", f"{HOST}:sub": "infra:*"}}, "not an exact"),
+    ({"StringEquals": {f"{HOST}:aud": ["sts.amazonaws.com", "x"], f"{HOST}:sub": "infra:{id}"}}, "aud must equal"),
+    ({"StringEquals": {f"{HOST}:sub": "infra:{id}"}}, "aud must equal"),
+    ({"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com", f"{HOST}:sub": "infra:someone-else"}}, "does not list"),
+    ({}, "StringEquals"),
+])
+def test_trust_policy_shapes_that_are_refused(make_infra, condition, problem):
+    infra = make_infra()
+    condition = json.loads(json.dumps(condition).replace("{id}", str(infra.id)))
+    problems = trust.web_identity_trust_problems(_doc(condition), infra, HOST)
+    assert any(problem in p for p in problems), problems
+
+
+def test_exact_trust_policy_is_accepted_including_sibling_subjects(make_infra):
+    infra = make_infra()
+    condition = {"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com",
+                                  f"{HOST}:sub": [f"infra:{uuid.uuid4()}", f"infra:{infra.id}"]}}
+    assert trust.web_identity_trust_problems(_doc(condition), infra, HOST) == []
+    other_provider = _doc(condition, federated=f"arn:aws:iam::{ACCOUNT}:oidc-provider/other.example")
+    assert trust.web_identity_trust_problems(other_provider, infra, HOST) == [
+        "no statement trusts Launchpad's OIDC provider"]

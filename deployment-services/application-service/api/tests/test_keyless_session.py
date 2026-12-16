@@ -128,6 +128,7 @@ class _Response:
 def test_client_maps_broker_answers(monkeypatch, settings, status_code, body, message):
     settings.INFRASTRUCTURE_SERVICE_URL = "http://infra:8000"
     settings.INTERNAL_AUTH_TOKEN = "t" * 40
+    settings.SESSION_BROKER_TOKEN = "s" * 40
     sent = {}
 
     class Client:
@@ -142,5 +143,5 @@ def test_client_maps_broker_answers(monkeypatch, settings, status_code, body, me
     with pytest.raises(keyless_session.KeylessSessionError, match=message):
         keyless_session.fetch_session_credentials(_infra("web_identity"))
     assert sent["path"] == keyless_session.PATH
-    assert sent["headers"] == {"X-INTERNAL-TOKEN": "t" * 40}
+    assert sent["headers"] == {"X-INTERNAL-TOKEN": "t" * 40, "X-Session-Broker-Token": "s" * 40}
     assert sent["json"]["infrastructure_id"] == "0b0c6a3e-5d7f-4a0e-9e3c-1f2a3b4c5d6e"

@@ -35,6 +35,77 @@ class TrustUnavailable(Exception):
     """This deployment cannot use the infrastructure's trust mode (keys or issuer not configured)."""
 
 
+class TrustTooBroad(ValueError):
+    """The role trusts Launchpad's issuer without pinning aud and sub exactly, so a token minted for
+    another Launchpad infrastructure could assume it. Launchpad refuses to use such a role."""
+
+
+_WILDCARDS = ("*", "?", "$")
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _allows_web_identity(statement) -> bool:
+    actions = _as_list(statement.get("Action"))
+    return statement.get("Effect") == "Allow" and any(
+        a in ("sts:AssumeRoleWithWebIdentity", "sts:*", "*") for a in actions)
+
+
+def web_identity_trust_problems(trust_document, infra, issuer_host) -> list:
+    """Why this role's trust policy does not bind Launchpad's tokens to exact subjects, or []."""
+    provider_suffix = f":oidc-provider/{issuer_host}"
+    statements = _as_list((trust_document or {}).get("Statement"))
+    ours = [s for s in statements if _allows_web_identity(s)
+            and any(str(p).endswith(provider_suffix) for p in _as_list((s.get("Principal") or {}).get("Federated")))]
+    if not ours:
+        return ["no statement trusts Launchpad's OIDC provider"]
+    problems = []
+    for statement in ours:
+        condition = statement.get("Condition") or {}
+        if set(condition) != {"StringEquals"}:
+            problems.append("conditions other than StringEquals (StringLike, ForAnyValue, ...) are not accepted")
+            continue
+        equals = condition["StringEquals"]
+        audiences = _as_list(equals.get(f"{issuer_host}:aud"))
+        subjects = _as_list(equals.get(f"{issuer_host}:sub"))
+        if audiences != [WEB_IDENTITY_AUDIENCE]:
+            problems.append(f"{issuer_host}:aud must equal exactly {WEB_IDENTITY_AUDIENCE}")
+        if not subjects:
+            problems.append(f"{issuer_host}:sub is missing")
+        for subject in subjects:
+            if not str(subject).startswith(SUBJECT_PREFIX) or any(c in str(subject) for c in _WILDCARDS):
+                problems.append(f"{issuer_host}:sub value {subject!r} is not an exact infra:<id>")
+        if subjects and web_identity_subject(infra) not in subjects:
+            problems.append(f"{issuer_host}:sub does not list {web_identity_subject(infra)}")
+    return problems
+
+
+def verify_web_identity_trust(infra, credentials) -> None:
+    """Reads the role's trust policy with the session just obtained and refuses a role whose trust
+    lets other Launchpad subjects in. STS alone would accept an aud-only trust policy for anyone."""
+    from api.services import oidc_issuer
+
+    iam = boto3.client(
+        "iam", aws_access_key_id=credentials["AccessKeyId"], aws_secret_access_key=credentials["SecretAccessKey"],
+        aws_session_token=credentials["SessionToken"], config=Config(**_STS_CONFIG),
+    )
+    document = iam.get_role(RoleName=ROLE_NAME)["Role"]["AssumeRolePolicyDocument"]
+    if isinstance(document, str):
+        import json
+        from urllib.parse import unquote
+
+        document = json.loads(unquote(document))
+    problems = web_identity_trust_problems(document, infra, oidc_issuer.issuer_host())
+    if problems:
+        raise TrustTooBroad(
+            f"{ROLE_NAME}'s trust policy must pin Launchpad's tokens to this infrastructure: "
+            + "; ".join(problems) + ". Re-run the setup command from the dashboard.")
+
+
 def role_arn(infra) -> str:
     return f"arn:aws:iam::{infra.code}:role/{ROLE_NAME}"
 
@@ -89,18 +160,13 @@ def _external_id(infra, duration, session_name, policy):
     return sts.assume_role(**kwargs)
 
 
-def _web_identity(infra, duration, session_name, policy):
+def _assume_with_token(sts, infra, duration, session_name, policy):
     from api.services import oidc_issuer
 
-    if not oidc_issuer.configured():
-        raise TrustUnavailable("Launchpad's OIDC issuer is not configured on this deployment")
-    # Unsigned: AssumeRoleWithWebIdentity takes no AWS credentials, and resolving a credential
-    # chain here would only find none (or IMDS timeouts) in a keyless container.
-    sts = boto3.client("sts", region_name="us-east-1", config=Config(signature_version=UNSIGNED, **_STS_CONFIG))
     for attempt in range(_IDP_RETRIES + 1):
         token = oidc_issuer.mint(web_identity_subject(infra), WEB_IDENTITY_AUDIENCE)
         kwargs = {"RoleArn": role_arn(infra), "RoleSessionName": session_name, "WebIdentityToken": token.token,
-                      "DurationSeconds": duration}
+                  "DurationSeconds": duration}
         if policy:
             kwargs["Policy"] = policy
         try:
@@ -111,6 +177,23 @@ def _web_identity(infra, duration, session_name, policy):
             logger.warning("STS could not reach Launchpad's issuer for infra %s; retrying", infra.id)
             time.sleep(1 + attempt)
     raise AssertionError("unreachable")
+
+
+def _web_identity(infra, duration, session_name, policy):
+    from api.services import oidc_issuer
+
+    if not oidc_issuer.configured():
+        raise TrustUnavailable("Launchpad's OIDC issuer is not configured on this deployment")
+    # Unsigned: AssumeRoleWithWebIdentity takes no AWS credentials, and resolving a credential
+    # chain here would only find none (or IMDS timeouts) in a keyless container.
+    sts = boto3.client("sts", region_name="us-east-1", config=Config(signature_version=UNSIGNED, **_STS_CONFIG))
+    # Every use first proves the role pins aud and sub; a session narrowed by a session policy
+    # cannot read the role, so it is checked with a short unnarrowed session first.
+    response = _assume_with_token(sts, infra, duration if not policy else 900, session_name, None)
+    verify_web_identity_trust(infra, response["Credentials"])
+    if not policy:
+        return response
+    return _assume_with_token(sts, infra, duration, session_name, policy)
 
 
 _ASSUMERS = {EXTERNAL_ID: _external_id, WEB_IDENTITY: _web_identity}

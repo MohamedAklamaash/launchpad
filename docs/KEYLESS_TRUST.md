@@ -73,7 +73,7 @@ customer's OIDC provider is named after it).
 |---|---|---|
 | Signing key stolen from the host | Sealed at rest; held only in infrastructure-service memory; never logged, never in a response; startup validation reports errors without key material | Anyone with the host's env file has both the sealed key and `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS`; a `file:` key from a secret store narrows that. Compromise spans every keyless customer until the key is rotated out (RUNBOOK §4f) |
 | Token stolen in transit or from a log | Only ever sent from infrastructure-service to STS over TLS; not logged; `MintedToken` hides it from `repr`; 5-minute lifetime | STS does not deduplicate `jti`: a stolen token can be replayed until it expires, for that one infrastructure only |
-| Token for infrastructure A used against B's role | B's trust policy requires `sub = infra:<B>`; A's token says `infra:<A>` | None beyond a wrong trust policy, which the evidence pack's live diff reports |
+| Token for infrastructure A used against B's role (for example a tenant creating an infrastructure with someone else's account id) | B's trust policy requires `sub = infra:<B>`; A's token says `infra:<A>`. Because STS would accept any subject if a role trusted the issuer with `aud` only, Launchpad reads the role's trust policy with every new session and refuses one unless each statement trusting its issuer uses `StringEquals` with exactly `aud = sts.amazonaws.com` and exact `infra:<id>` subjects including this one (`trust.verify_web_identity_trust`) | A session is obtained before the check refuses it; it is discarded unused |
 | Token used for another audience or cloud | `aud` is pinned per adapter and checked by the trust policy (and by STS against the provider's client id list) | — |
 | Forged token, unknown key | STS verifies against the published JWKS only | — |
 | Issuer endpoints hijacked (DNS, TLS, Caddy) | AWS validates the issuer's TLS certificate against its trusted root CAs; HSTS; endpoints serve only public data | Someone who controls `launchpad1.aklamaash.me` can publish their own key and mint tokens. This is the same trust root as the dashboard itself |
@@ -94,10 +94,14 @@ customer's OIDC provider is named after it).
 - Minting has no public route at all. Callers are inside infrastructure-service.
 - Caddy routes the two exact paths only; every other `/.well-known/*` path still reaches the
   frontend. The site-wide CSP and security headers apply to the JSON as well, which is harmless.
-- The internal session-credentials broker is an oracle for temporary credentials of any keyless
-  infrastructure to anyone holding `INTERNAL_API_TOKEN`, as the cluster-access and runtime
-  brokers already are for Preview targets. It refuses demo, exited, unconnected and `external_id`
-  infrastructures, and returns `Cache-Control: no-store`.
+- The internal session-credentials broker hands out temporary credentials for any keyless
+  infrastructure. Besides `X-INTERNAL-TOKEN` (which every service holds) it requires
+  `SESSION_BROKER_TOKEN`, a second secret only application-service and infrastructure-service have
+  (`check-env.sh` refuses it anywhere else), so a compromised gateway, notification or payment
+  service cannot use it. It refuses demo, exited, unconnected and `external_id` infrastructures,
+  and returns `Cache-Control: no-store`.
+- Not done yet: the evidence pack's live trust diff, the exit export and nuke's trust clean-up still
+  only know the ExternalId shape (keyless part 4).
 - Not done: a mint-volume metric and alert (`provider_auth_mint_total` in F10's risk list).
 
 ## What was verified, and how

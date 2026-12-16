@@ -298,20 +298,12 @@ class AwsAdapter(CloudProviderAdapter):
 
         if str(data.get("provider") or self.provider_id).lower() != self.provider_id:
             raise OnboardingRejected(400, {"error": "provider does not match this infrastructure"})
-        from api.cloud_providers.aws import trust
 
         mode = self.reported_trust_mode(data)
         refused = mock_script_rejection(data) or aws_unavailable_response(infra, mode=mode)
         if refused is not None:
             raise OnboardingRejected.from_response(refused)
-        previous = infra.provider_identity
-        infra.provider_identity = trust.with_trust_mode(previous, mode)
         service = InfrastructureService()
-        try:
-            service.claim_and_authenticate(infra)
-        except Exception:
-            infra.provider_identity = previous
-            raise
-        Infrastructure.objects.filter(id=infra.id).update(provider_identity=infra.provider_identity)
+        service.claim_and_authenticate(infra, mode)
         version = Infrastructure.parse_reported_policy_version(data.get("policy_version"))
         return service.finish_onboarding(infra, policy_version=version)
