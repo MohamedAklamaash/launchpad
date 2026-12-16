@@ -16,8 +16,14 @@ fixed Launchpad names, and it refuses a role that is managed by a CloudFormation
 (delete the stack instead) or that carries no Launchpad tag (created by an older script).
 
 This does NOT delete resources Launchpad created in the account (VPC, ECS/EKS, load
-balancer, ...). Destroy the infrastructure from the Launchpad dashboard first; once the
-role is gone Launchpad can no longer clean those up for you.
+balancer, ...). Destroy the infrastructure from the Launchpad dashboard first ("Delete
+everything"); once the role is gone Launchpad can no longer clean those up for you.
+
+Remove Launchpad completely (LAUNCHPAD_REMOVE_ALL=1): also deletes the Terraform state
+buckets (launchpad-tf-state-<account>-<region>, every object version) and lock tables
+(launchpad-tf-locks-<account>-<region>). It first checks every region that has a state bucket,
+plus us-east-1, for resources still tagged ManagedBy=launchpad, and refuses while any remain,
+because without the role Launchpad can no longer remove them. Afterwards run verify_cleanup.sh.
 
 Environment variables (all optional):
   LAUNCHPAD_EXPECTED_ACCOUNT_ID    Abort unless you are signed in to this AWS account.
@@ -25,6 +31,14 @@ Environment variables (all optional):
   LAUNCHPAD_DELETE_UNTAGGED        Set to "1" to also remove a role that has no Launchpad tag.
   LAUNCHPAD_OIDC_ISSUER            Launchpad's issuer (https origin), to find its OIDC provider when
                                    the role is already gone.
+  LAUNCHPAD_REMOVE_ALL             Set to "1" to also delete Terraform state and lock tables (see above).
+  LAUNCHPAD_REGIONS                Extra regions to check and clean with LAUNCHPAD_REMOVE_ALL (comma list).
+  LAUNCHPAD_FORCE                  Set to "1" to remove everything even though Launchpad-tagged
+                                   resources were found (they stay, and keep costing money).
+  LAUNCHPAD_REMOVE_OIDC_PROVIDER   "1" deletes the OIDC provider without asking, "0" keeps it. Unset:
+                                   asked at the terminal (deleted with LAUNCHPAD_ASSUME_YES=1).
+  LAUNCHPAD_OTHER_INFRAS           Set by the dashboard: how many other Launchpad infrastructures use
+                                   this account. They stop working once the role is gone.
 USAGE
   exit 0
 fi
@@ -166,7 +180,62 @@ done
 OIDC_PROVIDERS="${_present# }"
 unset _present _arn
 
-if [ "$ROLE_PRESENT" = "0" ] && [ "$POLICY_PRESENT" = "0" ] && [ -z "$OIDC_PROVIDERS" ]; then
+# Remove-all: the Terraform state backend, one bucket and one lock table per region Launchpad used.
+STATE_BUCKETS=""
+LOCK_TABLES=""
+if [ "${LAUNCHPAD_REMOVE_ALL:-0}" = "1" ]; then
+  if ! STATE_BUCKETS=$(aws s3api list-buckets \
+      --query "Buckets[?starts_with(Name, 'launchpad-tf-state-${ACCOUNT_ID}-')].Name" --output text 2>&1); then
+    _abort_aws "s3:ListAllMyBuckets" "$STATE_BUCKETS"
+  fi
+  [ "$STATE_BUCKETS" = "None" ] && STATE_BUCKETS=""
+  SCAN_REGIONS="us-east-1 $(printf '%s' "${LAUNCHPAD_REGIONS:-}" | tr ',' ' ')"
+  for _bucket in $STATE_BUCKETS; do
+    SCAN_REGIONS="$SCAN_REGIONS ${_bucket#"launchpad-tf-state-${ACCOUNT_ID}-"}"
+  done
+  # shellcheck disable=SC2086  # split the space-separated list on purpose
+  SCAN_REGIONS=$(printf '%s\n' $SCAN_REGIONS | sort -u | tr '\n' ' ')
+
+  STILL_THERE=""
+  for _region in $SCAN_REGIONS; do
+    if ! _found=$(aws resourcegroupstaggingapi get-resources --region "$_region" \
+        --tag-filters Key=ManagedBy,Values=launchpad --query 'ResourceTagMappingList[].ResourceARN' \
+        --output text 2>&1); then
+      _abort_aws "tag:GetResources in ${_region}" "$_found"
+    fi
+    [ "$_found" = "None" ] || STILL_THERE="$STILL_THERE $_found"
+    _table="launchpad-tf-locks-${ACCOUNT_ID}-${_region}"
+    if _out=$(aws dynamodb describe-table --region "$_region" --table-name "$_table" \
+        --query 'Table.TableName' --output text 2>&1); then
+      LOCK_TABLES="$LOCK_TABLES ${_region}:${_table}"
+    else
+      case "$_out" in
+        *ResourceNotFoundException*) ;;
+        *) _abort_aws "dynamodb:DescribeTable ${_table}" "$_out" ;;
+      esac
+    fi
+  done
+  LOCK_TABLES="${LOCK_TABLES# }"
+  STILL_THERE="${STILL_THERE# }"
+  if [ -n "$STILL_THERE" ]; then
+    echo "" >&2
+    echo "Launchpad-created resources still exist in this account (tagged ManagedBy=launchpad):" >&2
+    for _arn in $STILL_THERE; do echo "  - ${_arn}" >&2; done
+    if [ "${LAUNCHPAD_FORCE:-0}" != "1" ]; then
+      echo "" >&2
+      echo "ERROR: Launchpad needs ${ROLE_NAME} to delete these. Use \"Delete everything\" on each" >&2
+      echo "       infrastructure in the dashboard first, then re-run this script. Nothing was changed." >&2
+      echo "       verify_cleanup.sh prints a removal command for each one. AWS can keep listing a" >&2
+      echo "       resource for a while after it is deleted; if verify_cleanup.sh reports nothing" >&2
+      echo "       billable, re-run with LAUNCHPAD_FORCE=1." >&2
+      exit 1
+    fi
+    echo "LAUNCHPAD_FORCE=1: continuing. The resources above are NOT removed by this script." >&2
+  fi
+fi
+
+if [ "$ROLE_PRESENT" = "0" ] && [ "$POLICY_PRESENT" = "0" ] && [ -z "$OIDC_PROVIDERS" ] \
+    && [ -z "$STATE_BUCKETS" ] && [ -z "$LOCK_TABLES" ]; then
   echo "Nothing to remove: ${ROLE_NAME} and ${POLICY_NAME} do not exist in account ${ACCOUNT_ID}."
   exit 0
 fi
@@ -177,7 +246,17 @@ echo "This will remove from account ${ACCOUNT_ID}:"
 for _arn in $OIDC_PROVIDERS; do
   echo "  - IAM OIDC provider ${_arn} (only if this Launchpad script created it and no other role trusts it)"
 done
+for _bucket in $STATE_BUCKETS; do
+  echo "  - S3 bucket ${_bucket} (Terraform state, every object version)"
+done
+for _entry in $LOCK_TABLES; do
+  echo "  - DynamoDB table ${_entry#*:} (Terraform locks, ${_entry%%:*})"
+done
 echo "Launchpad will no longer be able to manage this account."
+if [ "${LAUNCHPAD_OTHER_INFRAS:-0}" != "0" ]; then
+  echo "WARNING: ${LAUNCHPAD_OTHER_INFRAS} other Launchpad infrastructure(s) use this account. They stop working,"
+  echo "         and Launchpad can no longer delete what they created. Delete them first if you are leaving."
+fi
 
 if [ "${LAUNCHPAD_ASSUME_YES:-0}" != "1" ]; then
   printf 'Type the AWS account id (%s) to confirm: ' "$ACCOUNT_ID"
@@ -228,15 +307,81 @@ _remove_oidc_provider() {
   _remove "deleted IAM OIDC provider ${arn}" \
     aws iam delete-open-id-connect-provider --open-id-connect-provider-arn "$arn"
 }
+# Asked separately: the provider is free, and a customer may want to keep it for another
+# integration with the same issuer. _remove_oidc_provider still refuses one we did not create.
+_want_oidc_removal() {
+  case "${LAUNCHPAD_REMOVE_OIDC_PROVIDER:-}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  [ "${LAUNCHPAD_ASSUME_YES:-0}" = "1" ] && return 0
+  printf 'Also delete the IAM OIDC provider %s? It is free; keep it if something else uses it. [y/N] ' "$1"
+  local answer=""
+  { read -r answer </dev/tty; } 2>/dev/null || answer=""
+  case "$answer" in y|Y|yes|YES) return 0 ;; esac
+  return 1
+}
 for _arn in $OIDC_PROVIDERS; do
-  _remove_oidc_provider "$_arn"
+  if _want_oidc_removal "$_arn"; then
+    _remove_oidc_provider "$_arn"
+  else
+    echo "Kept: IAM OIDC provider ${_arn} (you chose to keep it)"
+  fi
+done
+
+# Empties a versioned bucket 1000 versions at a time (delete-objects' limit), then deletes it.
+_empty_and_delete_bucket() {
+  local bucket="$1" batch out file
+  file=$(mktemp)
+  while :; do
+    if ! batch=$(aws s3api list-object-versions --bucket "$bucket" --max-items 1000 \
+        --query '{Objects: [Versions, DeleteMarkers][][].{Key: Key, VersionId: VersionId}, Quiet: `true`}' \
+        --output json 2>&1); then
+      case "$batch" in *NoSuchBucket*) echo "Already gone: S3 bucket ${bucket}"; rm -f "$file"; return 0 ;; esac
+      rm -f "$file"
+      _abort_aws "s3:ListBucketVersions ${bucket}" "$batch"
+    fi
+    case "$batch" in *'"Key"'*) ;; *) break ;; esac
+    printf '%s' "$batch" > "$file"
+    if ! out=$(aws s3api delete-objects --bucket "$bucket" --delete "file://${file}" 2>&1); then
+      rm -f "$file"
+      _abort_aws "s3:DeleteObjectVersion ${bucket}" "$out"
+    fi
+  done
+  rm -f "$file"
+  if out=$(aws s3api delete-bucket --bucket "$bucket" 2>&1); then
+    echo "Done: deleted S3 bucket ${bucket}"
+  else
+    case "$out" in
+      *NoSuchBucket*) echo "Already gone: S3 bucket ${bucket}" ;;
+      *) _abort_aws "s3:DeleteBucket ${bucket}" "$out" ;;
+    esac
+  fi
+}
+for _bucket in $STATE_BUCKETS; do
+  _empty_and_delete_bucket "$_bucket"
+done
+for _entry in $LOCK_TABLES; do
+  if _out=$(aws dynamodb delete-table --region "${_entry%%:*}" --table-name "${_entry#*:}" 2>&1); then
+    echo "Done: deleted DynamoDB table ${_entry#*:}"
+  else
+    case "$_out" in
+      *ResourceNotFoundException*) echo "Already gone: DynamoDB table ${_entry#*:}" ;;
+      *) _abort_aws "dynamodb:DeleteTable ${_entry#*:}" "$_out" ;;
+    esac
+  fi
 done
 
 echo ""
 echo "=========================================="
 echo "Launchpad access removed from account ${ACCOUNT_ID}"
 echo "=========================================="
-echo "Resources Launchpad already created (VPC, ECS/EKS, load balancer, ...) were not touched."
+if [ "${LAUNCHPAD_REMOVE_ALL:-0}" = "1" ]; then
+  echo "Check that nothing is left (read-only): bash verify_cleanup.sh"
+else
+  echo "Resources Launchpad already created (VPC, ECS/EKS, load balancer, ...) were not touched."
+  echo "To also remove Launchpad's Terraform state: re-run with LAUNCHPAD_REMOVE_ALL=1."
+fi
 
 }
 

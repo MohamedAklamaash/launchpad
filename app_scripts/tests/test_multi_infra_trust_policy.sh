@@ -773,6 +773,65 @@ test_delete_confirms_account_id() {
   teardown
 }
 
+_seed_state_backend() {
+  mkdir -p "$STATE_DIR/buckets/launchpad-tf-state-111111111111-us-west-2" "$STATE_DIR/tables" "$STATE_DIR/tagged"
+  for n in 1 2 3 4 5; do : > "$STATE_DIR/buckets/launchpad-tf-state-111111111111-us-west-2/state-$n"; done
+  : > "$STATE_DIR/tables/us-west-2:launchpad-tf-locks-111111111111-us-west-2"
+}
+
+test_remove_all_deletes_state_backend() {
+  setup
+  _install_launchpad_role
+  _seed_state_backend
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_REMOVE_ALL=1
+  assert_exit_zero "remove-all succeeds"
+  [ ! -d "$STATE_DIR/buckets/launchpad-tf-state-111111111111-us-west-2" ] \
+    && pass "state bucket emptied (in batches) and deleted" || fail "state bucket should be gone"
+  [ ! -f "$STATE_DIR/tables/us-west-2:launchpad-tf-locks-111111111111-us-west-2" ] \
+    && pass "lock table deleted" || fail "lock table should be gone"
+  [ ! -f "$STATE_DIR/role.json" ] && pass "role is gone too" || fail "role should be deleted"
+  grep -qx us-west-2 "$STATE_DIR/tag-scans.log" && grep -qx us-east-1 "$STATE_DIR/tag-scans.log" \
+    && pass "checks the state bucket's region and us-east-1 for tagged leftovers" || fail "tag scan regions wrong"
+  assert_contains "$LAST_LOG" "verify_cleanup.sh" "points at the verifier"
+
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_REMOVE_ALL=1
+  assert_exit_zero "a second remove-all is a no-op"
+  assert_contains "$LAST_LOG" "Nothing to remove" "second run says there is nothing left"
+  teardown
+}
+
+test_remove_all_refuses_while_tagged_resources_remain() {
+  setup
+  _install_launchpad_role
+  _seed_state_backend
+  echo "arn:aws:ec2:us-west-2:111111111111:natgateway/nat-1" > "$STATE_DIR/tagged/us-west-2"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_REMOVE_ALL=1
+  assert_exit_nonzero "refuses while Launchpad-tagged resources remain"
+  assert_contains "$LAST_LOG" "natgateway/nat-1" "names the leftover"
+  assert_contains "$LAST_LOG" "Delete everything" "says to destroy from the dashboard first"
+  assert_no_call "iam.delete-role"
+  assert_no_call "s3api.delete-bucket"
+
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_REMOVE_ALL=1 LAUNCHPAD_FORCE=1
+  assert_exit_zero "LAUNCHPAD_FORCE=1 overrides"
+  assert_contains "$LAST_LOG" "NOT removed by this script" "says the leftovers stay"
+  teardown
+}
+
+test_without_remove_all_state_backend_is_kept() {
+  setup
+  _install_launchpad_role
+  _seed_state_backend
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_OTHER_INFRAS=2
+  assert_exit_zero "plain delete succeeds"
+  [ -d "$STATE_DIR/buckets/launchpad-tf-state-111111111111-us-west-2" ] \
+    && pass "state bucket kept without LAUNCHPAD_REMOVE_ALL" || fail "state bucket must be kept"
+  assert_no_call "resourcegroupstaggingapi.get-resources"
+  assert_contains "$LAST_LOG" "2 other Launchpad infrastructure(s) use this account" "warns about other infrastructures"
+  assert_contains "$LAST_LOG" "LAUNCHPAD_REMOVE_ALL=1" "says how to remove the state too"
+  teardown
+}
+
 test_single_to_list_merge
 test_dedupe_same_infra
 test_compute_type_union_never_downgrades
@@ -808,6 +867,9 @@ test_delete_finishes_a_partial_removal
 test_delete_refuses_cloudformation_managed_role
 test_delete_refuses_untagged_role_unless_forced
 test_delete_confirms_account_id
+test_remove_all_deletes_state_backend
+test_remove_all_refuses_while_tagged_resources_remain
+test_without_remove_all_state_backend_is_kept
 
 echo ""
 # ── Keyless trust (LAUNCHPAD_TRUST_MODE=web_identity) ───────────────────────────────
@@ -1071,7 +1133,20 @@ test_delete_finds_the_provider_from_the_issuer_when_the_role_is_gone() {
   teardown
 }
 
+test_delete_keeps_the_oidc_provider_when_asked() {
+  setup
+  run_keyless FAKE_CURL_CODE=202 FAKE_CURL_BODY='{"status":"accepted","trust_mode":"web_identity"}'
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_REMOVE_OIDC_PROVIDER=0
+  assert_exit_zero "delete succeeds and keeps the provider"
+  [ -f "$STATE_DIR/oidc-provider.json" ] && pass "LAUNCHPAD_REMOVE_OIDC_PROVIDER=0 keeps the OIDC provider" \
+    || fail "OIDC provider should be kept"
+  [ ! -f "$STATE_DIR/role.json" ] && pass "role is still removed" || fail "role should be deleted"
+  assert_contains "$LAST_LOG" "you chose to keep it" "says it was kept on purpose"
+  teardown
+}
+
 test_delete_removes_the_launchpad_oidc_provider_when_unused
+test_delete_keeps_the_oidc_provider_when_asked
 test_delete_keeps_a_provider_another_role_trusts
 test_delete_never_touches_a_provider_the_script_did_not_create
 test_delete_finds_the_provider_from_the_issuer_when_the_role_is_gone

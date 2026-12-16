@@ -486,6 +486,59 @@ PYEOF2
     rm -f "$POLICY_FILE" "$POLICY_DOC_FILE" "$POLICY_VERSIONS_FILE"
     ;;
 
+  # Remove-all state backend: $STATE/buckets/<bucket>/<object-version files>,
+  # $STATE/tables/<region>:<table>, $STATE/tagged/<region> (one ARN per line).
+  s3api.list-buckets)
+    names=$(ls "$STATE/buckets" 2>/dev/null | tr '\n' ' ')
+    echo "${names:-None}"
+    ;;
+
+  s3api.list-object-versions)
+    BUCKET=$(_flag --bucket "$@")
+    [ -d "$STATE/buckets/$BUCKET" ] || { echo "An error occurred (NoSuchBucket)" >&2; exit 254; }
+    python3 - "$STATE/buckets/$BUCKET" <<'PYEOF'
+import json, os, sys
+names = sorted(os.listdir(sys.argv[1]))[:2]
+print(json.dumps({"Objects": [{"Key": n, "VersionId": "v1"} for n in names], "Quiet": True}))
+PYEOF
+    ;;
+
+  s3api.delete-objects)
+    BUCKET=$(_flag --bucket "$@")
+    FILE=$(_file_arg_path --delete "$@")
+    python3 - "$STATE/buckets/$BUCKET" "$FILE" <<'PYEOF'
+import json, os, sys
+for item in json.load(open(sys.argv[2]))["Objects"]:
+    os.remove(os.path.join(sys.argv[1], item["Key"]))
+PYEOF
+    ;;
+
+  s3api.delete-bucket)
+    BUCKET=$(_flag --bucket "$@")
+    [ -d "$STATE/buckets/$BUCKET" ] || { echo "An error occurred (NoSuchBucket)" >&2; exit 254; }
+    if [ -n "$(ls "$STATE/buckets/$BUCKET")" ]; then
+      echo "An error occurred (BucketNotEmpty) when calling the DeleteBucket operation" >&2
+      exit 254
+    fi
+    rmdir "$STATE/buckets/$BUCKET"
+    ;;
+
+  resourcegroupstaggingapi.get-resources)
+    REGION=$(_flag --region "$@")
+    echo "$REGION" >> "$STATE/tag-scans.log"
+    if [ -s "$STATE/tagged/$REGION" ]; then tr '\n' '\t' < "$STATE/tagged/$REGION"; echo; else echo "None"; fi
+    ;;
+
+  dynamodb.describe-table|dynamodb.delete-table)
+    REGION=$(_flag --region "$@")
+    TABLE=$(_flag --table-name "$@")
+    if [ ! -f "$STATE/tables/$REGION:$TABLE" ]; then
+      echo "An error occurred (ResourceNotFoundException): Requested resource not found" >&2
+      exit 254
+    fi
+    if [ "$ACTION" = "delete-table" ]; then rm -f "$STATE/tables/$REGION:$TABLE"; else echo "$TABLE"; fi
+    ;;
+
   *)
     echo "fake_aws.sh: unhandled command: $SERVICE $ACTION $*" >&2
     exit 1

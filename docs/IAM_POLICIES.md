@@ -918,6 +918,17 @@ curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-
 would rather read it first. It asks you to type the account id; set
 `LAUNCHPAD_ASSUME_YES=1` to skip the prompt.)
 
+**Remove Launchpad completely.** Add `export LAUNCHPAD_REMOVE_ALL=1` to also delete
+Launchpad's Terraform state: every `launchpad-tf-state-<account>-<region>` bucket (all object
+versions) and `launchpad-tf-locks-<account>-<region>` table. Before it changes anything, the
+script checks each region that has a state bucket, plus us-east-1, for resources still tagged
+`ManagedBy=launchpad`. If any remain it lists them and stops, because without the role
+Launchpad can no longer delete them (`LAUNCHPAD_FORCE=1` overrides). The keyless-trust OIDC
+provider is free, so the script asks before deleting it. `LAUNCHPAD_REMOVE_OIDC_PROVIDER=1`
+deletes it without asking and `=0` keeps it. Either way the script never touches a provider it
+did not create or that another role still trusts. Afterwards, `bash verify_cleanup.sh` (read-only)
+lists anything left, with its cost per day and the command that removes it.
+
 To do it by hand, the order matters. IAM refuses `delete-role` while a policy is attached,
 and refuses `delete-policy` while the policy is attached anywhere or still has
 non-default versions:
