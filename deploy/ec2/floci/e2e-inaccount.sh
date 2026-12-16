@@ -81,9 +81,8 @@ sed -i -e "s|^TAG=.*|TAG=$TAG|" -e "s|^DOCKER_USERNAME=.*|DOCKER_USERNAME=${DOCK
 grep -q '^COMPOSE_PROJECT_NAME=' .env || echo "COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME" >> .env
 floci/bootstrap-platform.sh ./env >/dev/null
 sed -i '/^CODEBUILD_BUILD_IMAGE=/d' env/infrastructure.env && echo "CODEBUILD_BUILD_IMAGE=$build_image" >> env/infrastructure.env
-# This lane onboards with external-id trust (bootstrap-platform.sh); keyless trust needs an OIDC
-# issuer AWS can fetch over https, which Floci cannot reach here.
-sed -i -e '/^LAUNCHPAD_OIDC_ISSUER=/d' -e '/^LAUNCHPAD_OIDC_SIGNING_KEYS=/d' env/infrastructure.env
+# This lane onboards with external-id trust (bootstrap-platform.sh drops the OIDC settings):
+# keyless trust needs an OIDC issuer AWS can fetch over https, which Floci cannot reach here.
 record keyless-trust GAP "not exercised: Floci cannot fetch Launchpad's OIDC issuer; external_id trust used"
 # publish.yml rebuilds only the services a push changed, so a service may have no image at
 # $TAG: run its newest image (:latest) under that tag instead, and say so.
