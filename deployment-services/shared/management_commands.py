@@ -10,6 +10,7 @@ NON_SERVING_COMMANDS = frozenset(
         "test",
         "apply_dns_writer_grants",
         "inspect_dlq",
+        "reconcile_application_mirror",
     }
 )
 

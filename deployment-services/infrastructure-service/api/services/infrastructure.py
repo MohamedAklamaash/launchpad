@@ -279,8 +279,15 @@ class InfrastructureService:
             if not InfrastructurePermissions.can_delete_infrastructure(infra, user_id):
                 raise PermissionError("Only the infrastructure owner can delete it")
 
-        from api.models import Application
-        app_count = Application.objects.filter(infrastructure_id=infra_id).count()
+        from api.services import application_mirror
+        try:
+            app_count = application_mirror.reconcile(infra_id).upstream
+        except application_mirror.ApplicationMirrorUnavailable as exc:
+            logger.warning(f"Cannot confirm applications for {infra_id} before delete: {exc}")
+            raise ValueError(
+                "Cannot delete infrastructure right now: Launchpad could not confirm that it has no "
+                "applications left. Try again in a minute."
+            ) from exc
         if app_count > 0:
             raise ValueError(f"Cannot delete infrastructure. {app_count} application(s) still exist. Delete all applications first.")
 
