@@ -219,7 +219,10 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
             "available": bool(available(p.id)),
             "regions": [dict(r) for r in p.regions],
             "compute": [
-                {"id": c.id, "label": c.label, "kind": c.kind, "status": c.status, "enabled": bool(compute_enabled(c.id))}
+                {
+                    "id": c.id, "label": c.label, "kind": c.kind, "status": c.status,
+                    "enabled": bool(compute_enabled(c.id)), "baseline_cost": _baseline_cost(p.id, c.id),
+                }
                 for c in p.compute
             ],
             "databases": [
@@ -237,8 +240,16 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
     ]
 
 
+def _baseline_cost(provider_id, compute_type):
+    from shared.cloud_prices import estimate
+
+    return estimate(provider_id, compute_type)
+
+
 def _database_entry(provider_id, engine, label, database_options):
-    entry = {"engine": engine, "label": label}
+    from shared.cloud_prices import database_prices
+
+    entry = {"engine": engine, "label": label, "usd_per_day": database_prices(provider_id, engine)}
     options = database_options(provider_id, engine) if database_options else None
     if options is not None:
         versions, classes = options

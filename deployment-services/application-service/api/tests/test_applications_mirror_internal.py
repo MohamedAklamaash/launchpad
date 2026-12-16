@@ -46,7 +46,7 @@ def test_lists_the_mirror_fields_of_one_infrastructure(owner):
     assert response.status_code == 200
     assert response.data == {"count": 1, "applications": [{
         "id": str(app.id), "infrastructure_id": str(infra.id), "name": "web", "user_id": str(owner.id),
-        "alloted_cpu": 256.0, "alloted_memory": 512.0,
+        "alloted_cpu": 256.0, "alloted_memory": 512.0, "last_deployed_at": None,
     }]}
 
 

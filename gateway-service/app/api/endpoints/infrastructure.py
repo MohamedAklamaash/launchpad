@@ -27,6 +27,11 @@ async def infrastructure_list(request: Request):
     return await proxy_request(f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/", request)
 
 
+@router.get("/running-costs", summary="What is still running and what it costs per day (estimate)")
+async def infrastructure_running_costs(request: Request):
+    return await proxy_request(f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/running-costs/", request)
+
+
 @router.post("/", summary="Create a new infrastructure",
              response_model=InfraCreateResponse, status_code=201)
 async def infrastructure_create(body: InfraCreateBody, request: Request):
@@ -123,6 +128,13 @@ async def infrastructure_cfn_verify(infra_id: UUID, request: Request):
 async def infrastructure_cfn_refresh(infra_id: UUID, request: Request):
     return await proxy_request(
         f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/cfn-refresh/", request
+    )
+
+
+@router.get("/{infra_id}/cost-hints", summary="Estimated cost per day and idle hint for an infrastructure")
+async def infrastructure_cost_hints(infra_id: UUID, request: Request):
+    return await proxy_request(
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/cost-hints/", request
     )
 
 

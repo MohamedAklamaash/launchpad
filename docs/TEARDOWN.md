@@ -167,3 +167,19 @@ deletion run (every trace, certificate included), when that time passes unless s
   on a person (policy refresh, the customer's removal script) and otherwise only after
   `TTL_RETRY_AFTER_HOURS` (6). An infrastructure that never finished onboarding has nothing in the
   cloud: its rows are deleted, as `DELETE` does. The kill switch does not stop any of this.
+
+
+## Cost hints
+
+`shared/cloud_prices.json` is registry data: the always-on baseline each compute target creates
+(NAT, load balancer, control plane, public IPv4...), database prices per class, and app vCPU/GB rates,
+as dated list-price estimates (`as_of`). `test_cost_hints.py` fails when a catalog compute target or
+database engine has no price.
+
+- Before create: `/capabilities` carries `baseline_cost` per compute target and `usd_per_day` per
+  database engine/class, for the wizard's cost line.
+- Per infrastructure: `GET /api/infrastructures/{id}/cost-hints` gives the estimate (baseline +
+  databases + apps) and `idle` (costs money and no deploy for `IDLE_HINT_DAYS`, default 7; 0 turns it
+  off). Idle is measured by deploys only: Launchpad does not read request traffic cheaply yet.
+- Overview: `GET /api/infrastructures/running-costs` lists everything still running with its cost
+  per day; demo infrastructures are listed as simulated and left out of the total.
