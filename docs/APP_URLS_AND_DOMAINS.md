@@ -56,15 +56,19 @@ The dashboard's *Custom domains* panel on an app, or
      host rule on the ALB's :80 listener that requires the header.
    - The distribution's `d<id>.cloudfront.net` comes back as `routing_record`.
    - In zone mode, Launchpad writes an alias A and AAAA record (target zone `Z2FDTNDATAQYW2`),
-     which also works for an apex domain.
+     which also works for an apex domain. It never overwrites a record it didn't write: if the
+     hostname already has an A, AAAA or CNAME of the customer's, or the zone can't be read,
+     nothing is written and the target is shown to set by hand.
    - In manual mode the customer adds a CNAME. An apex domain needs their provider's ALIAS or
      ANAME, or a Route53 zone.
 3. **Remove, expire, lose a validation race, or fail re-validation.**
-   - application-service deletes the host rule, then disables the distribution and deletes it
+   - Launchpad first deletes the alias records it wrote, so the hostname never points at a
+     distribution that is gone.
+   - application-service then deletes the host rule, disables the distribution and deletes it
      once the change is deployed, which takes minutes. Until then the domain stays `DISABLING`,
      and the worker's sweep retries.
-   - Launchpad then deletes the records it wrote (`CustomDomain.dns_records` lists exactly
-     those), then the certificate.
+   - Then the remaining records Launchpad wrote are deleted (`CustomDomain.dns_records` lists
+     exactly those), then the certificate.
 
 **Nuke.** Custom domains are torn down in their own step, right after the apps and before
 Terraform or the deployment role. The step repeats the teardown above until every domain is

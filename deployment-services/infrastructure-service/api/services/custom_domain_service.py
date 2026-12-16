@@ -381,12 +381,29 @@ class CustomDomainService:
                     f"{locked.hostname!r} was just validated on another account"
                 ) from None
 
-        if locked.routing_target:
-            self._write_records(infra, locked, [
-                {"name": locked.hostname, "type": "A", "alias": locked.routing_target},
-                {"name": locked.hostname, "type": "AAAA", "alias": locked.routing_target},
-            ], credentials=credentials, dev_mode=dev_mode)
+        if locked.routing_target and locked.dns_zone_id:
+            if self._hostname_has_foreign_records(infra, locked, credentials=credentials, dev_mode=dev_mode):
+                logger.warning("%s already has A/AAAA/CNAME records Launchpad did not write; leaving them and "
+                               "showing the alias target to set by hand", locked.hostname)
+            else:
+                self._write_records(infra, locked, [
+                    {"name": locked.hostname, "type": "A", "alias": locked.routing_target},
+                    {"name": locked.hostname, "type": "AAAA", "alias": locked.routing_target},
+                ], credentials=credentials, dev_mode=dev_mode)
         return locked
+
+    def _hostname_has_foreign_records(self, infra, domain, *, credentials, dev_mode) -> bool:
+        """A record at the hostname that Launchpad did not write is the customer's: never overwritten,
+        so never deleted by teardown either. A failed lookup counts as foreign (fail closed)."""
+        ours = {(r["name"], r["type"]) for r in domain.dns_records}
+        try:
+            existing = self._customer_dns(infra, credentials, dev_mode).records_at(
+                domain.dns_zone_id, domain.hostname, ("A", "AAAA", "CNAME"),
+            )
+        except Exception:
+            logger.warning("could not read %s records in zone %s", domain.hostname, domain.dns_zone_id, exc_info=True)
+            return True
+        return any((domain.hostname, t) not in ours for t in existing)
 
     def delete_domain(self, user_id, infra_id, domain_id, actor=None):
         infra = self._get_infra_or_raise(user_id, infra_id, actor, Capability.CUSTOM_DOMAINS)
@@ -401,6 +418,11 @@ class CustomDomainService:
         except IllegalStatusTransitionError:
             return
         if domain.status == 'DISABLED':
+            return
+
+        # The hostname's alias goes first, so it never points at a distribution that is gone.
+        if domain.dns_zone_id and any(r.get("alias") for r in domain.dns_records) \
+                and not self._remove_records(infra, domain, aliases_only=True):
             return
 
         if not self._detach(infra, domain.hostname):
@@ -437,11 +459,12 @@ class CustomDomainService:
 
         domain.mark_disabled()
 
-    def _remove_records(self, infra, domain) -> bool:
+    def _remove_records(self, infra, domain, *, aliases_only: bool = False) -> bool:
+        records = [r for r in domain.dns_records if r.get("alias")] if aliases_only else domain.dns_records
         try:
             credentials, _region, dev_mode = self._credentials_and_region(infra)
             self._customer_dns(infra, credentials, dev_mode).delete(
-                domain.dns_zone_id, domain.dns_records, domain.hostname,
+                domain.dns_zone_id, records, domain.hostname,
             )
         except ClientError as e:
             infra_tearing_down = bool(infra.dns_teardown_requested_at or infra.exited_at)
@@ -455,7 +478,7 @@ class CustomDomainService:
             logger.warning("removing %s records from zone %s failed; leaving DISABLING for the next sweep",
                            domain.hostname, domain.dns_zone_id, exc_info=True)
             return False
-        domain.dns_records = []
+        domain.dns_records = [r for r in domain.dns_records if r not in records]
         domain.save(update_fields=['dns_records'])
         return True
 
