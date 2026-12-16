@@ -88,7 +88,15 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
           app_scripts/create_k8s_service_account.sh app_scripts/tests/test_k8s_service_account_script.sh
-          app_scripts/tests/fake_kubectl.sh
+          app_scripts/tests/fake_kubectl.sh app_scripts/delete_k8s_service_account.sh
+          app_scripts/tests/test_k8s_teardown_script.sh
+
+      # delete_k8s_service_account.sh against a stand-in kubectl with a small cluster model:
+      # --verify/--dry-run change nothing, LoadBalancer Services go before the namespace, Retain
+      # volumes only on consent and through their driver, foreign namespaces refused, a stuck
+      # namespace reported (never force-finalized) with exit 3, the JSON certificate shape.
+      - name: Kubernetes removal script tests
+        run: bash app_scripts/tests/test_k8s_teardown_script.sh
 
       # verify_cleanup.sh against a stubbed `aws`: billable leftovers exit 2, deleted ones the
       # tagging API still lists are skipped, an SCP-denied region is skipped, read-only calls only.

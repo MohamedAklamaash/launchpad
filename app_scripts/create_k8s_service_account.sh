@@ -54,14 +54,11 @@ Environment variables (the dashboard's command sets the first five for you):
   LAUNCHPAD_DRY_RUN=1             Same as --dry-run.
   LAUNCHPAD_MOCK=1                Same as --mock.
 
-To undo (removes Launchpad's access; replace NAMESPACE, default launchpad):
-  Keep your apps running, remove only the access:
-    kubectl -n NAMESPACE delete rolebinding,role launchpad-deployer
-    kubectl -n NAMESPACE delete secret launchpad-deployer-token launchpad-registry --ignore-not-found
+To undo: delete_k8s_service_account.sh (same directory) removes everything Launchpad deployed,
+retained volumes after asking, and Launchpad's access, then checks nothing is left (--verify is
+read-only; --keep-apps removes only the access). By hand, removing only the access:
     kubectl -n NAMESPACE delete serviceaccount launchpad-deployer
-  Remove everything Launchpad deployed as well:
-    kubectl delete namespace NAMESPACE
-  Deleting the token Secret revokes the token immediately.
+  It owns the Role, RoleBinding, token and pull secret, so they go with it and the token stops working.
 USAGE
   exit 0
 fi
@@ -475,8 +472,8 @@ _read_token() {
 _print_done() {
   echo ""
   echo "Done. Namespace $NAMESPACE is set up for Launchpad (policy v$POLICY_VERSION)."
-  echo "To undo later: kubectl -n $NAMESPACE delete rolebinding,role launchpad-deployer, then the"
-  echo "token Secret and the ServiceAccount (see --help). Deleting the token Secret revokes the token."
+  echo "To undo later: delete_k8s_service_account.sh removes everything and checks nothing is left;"
+  echo "kubectl -n $NAMESPACE delete serviceaccount $SERVICE_ACCOUNT removes only Launchpad's access."
   echo ""
 }
 
