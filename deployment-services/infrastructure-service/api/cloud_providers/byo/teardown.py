@@ -124,7 +124,17 @@ class ByoTeardown(TeardownPort):
 
     def _manual_followups(self, ctx) -> list[Resource]:
         namespace = self._namespace(ctx)
-        return [
+        followups = []
+        if self.adapter.discovery_scope(ctx.infra) == "cluster":
+            role = self._names()["cluster_role"]
+            followups.append(Resource(
+                kind="byo:clusterrolebinding", id=f"cluster/{role}", name=role, location="cluster", billable=False,
+                owner="access", status="manual",
+                reason=("cluster-wide read-only access; cluster-scoped, so it does not go with the ServiceAccount "
+                        "and grants nothing once that account is deleted"),
+                manual_commands=(f"kubectl delete clusterrolebinding,clusterrole {role}", self._script(ctx)),
+            ))
+        return followups + [
             Resource(
                 kind="byo:namespace", id=namespace, name=namespace, location="cluster", billable=False,
                 owner="sweep", status="manual",

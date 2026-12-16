@@ -237,6 +237,30 @@ ARGS="--yes --report-to $REPORT_URL" run
 assert_eq "$LAST_EXIT" 1 "--report-to without LAUNCHPAD_REPORT_TOKEN is refused"
 assert_eq "$(mutations)" "" "missing token refused before any change"
 
+echo "# cluster-wide discovery access (policy v3 --discovery)"
+assert_eq "$(sed -n 's/^DISCOVERY_ROLE="\(.*\)"$/\1/p' "$DELETE_SH")" \
+  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["names"]["cluster_role"])' \
+     "$REPO_ROOT/deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json")" \
+  "the script's ClusterRole name is policy.json names.cluster_role"
+seed
+set_state 's["discovery"] = ["launchpad/launchpad-deployer"]'
+ARGS="--verify" run
+assert_contains "$LAST_LOG" "clusterrolebinding cluster/launchpad-discovery: cluster-wide read-only access granted to launchpad/launchpad-deployer" \
+  "verify reports discovery access bound to this namespace"
+ARGS="--keep-apps --yes" run
+assert_contains "$(mutations)" "delete clusterrolebinding,clusterrole launchpad-discovery --ignore-not-found" "--keep-apps removes discovery access"
+assert_eq "$(state '"discovery" in s')" "False" "discovery binding gone after revoke"
+seed
+set_state 's["discovery"] = ["launchpad/launchpad-deployer"]'
+ARGS="--yes --delete-retained-volumes" run
+assert_eq "$LAST_EXIT" 0 "full removal with discovery ends clean"
+assert_eq "$(state '"discovery" in s')" "False" "full removal deletes discovery access"
+seed
+set_state 's["discovery"] = ["other-ns/launchpad-deployer"]'
+ARGS="--yes --delete-retained-volumes" run
+assert_eq "$(state '"discovery" in s')" "True" "another connection's discovery access is left alone"
+assert_not_contains "$LAST_LOG" "launchpad-discovery" "and not reported as ours"
+
 echo "# unreachable cluster and mock"
 seed
 ARGS="--verify" run FAKE_CLUSTER_UNREACHABLE=1
