@@ -121,6 +121,19 @@ docker cp demo/seed-user.mjs "$cid:/app/services/auth-service/e2e-seed-user.mjs"
 token="$($C exec -T -e DEMO_EMAIL=e2e@inaccount.example -e DEMO_USERNAME=e2e-inaccount -e DEMO_GITHUB_ID=97000000077 \
     auth-service node e2e-seed-user.mjs 2>/dev/null | sed -n 's/^DEMO_TOKENS //p' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')" \
     && record sign-in PASS || { record sign-in FAIL; exit 1; }
+# seed-user.mjs stores a placeholder GitHub token, which GitHub answers with 401 even for a public
+# repo. Drop it, as for a user who never stored one, so the source fetch goes unauthenticated.
+for _ in $(seq 1 30); do
+    cleared="$($C exec -T application-service python manage.py shell -c "
+from api.models.user import User
+n = 0
+for u in User.objects.filter(email='e2e@inaccount.example'):
+    meta = dict(u.metadata or {}); gh = dict(meta.get('github') or {})
+    gh.pop('token', None); meta['github'] = gh; u.metadata = meta; u.save(update_fields=['metadata']); n += 1
+print(n)" 2>/dev/null | tail -1)"
+    [ "${cleared:-0}" -ge 1 ] && break
+    sleep 2
+done
 
 echo "== onboarding"
 infra_json="$(driver create-infra "e2e-inaccount" "$account" "$region" ecs_fargate)" || { record onboarding FAIL "$infra_json"; exit 1; }
