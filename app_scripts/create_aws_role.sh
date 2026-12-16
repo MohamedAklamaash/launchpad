@@ -334,21 +334,18 @@ _preflight_aws() {
     _pf_quota_check "Application Load Balancers" elasticloadbalancing L-53DA6B97 "$albs" 1
     _pf_quota_check "Fargate On-Demand vCPUs" fargate L-3032A538 "" 1
     _pf_quota_check "CloudFront distributions" cloudfront L-24B04930 "$dists" 1
-    # CodeBuild quota codes differ per compute size; find the one the build project uses by name.
-    if _pf_aws service-quotas list-service-quotas --region "$PF_REGION" --service-code codebuild \
-        --query "Quotas[?contains(QuotaName, 'Linux/Medium')].Value | [0]" --output text &&
-        [ -n "$PF_OUT" ] && [ "$PF_OUT" != None ]; then
-      builds="${PF_OUT%%.*}"
-      if [ "$builds" -lt 1 ]; then
-        _pf FAIL "CodeBuild concurrent builds (Linux/Medium): quota is ${builds}; new accounts can start at 0" \
-          "Request an increase in Service Quotas > AWS CodeBuild > \"Concurrently running builds for Linux/Medium environment\"," \
-          "or open an AWS support case. Builds fail until it is at least 1."
-      else
-        _pf PASS "CodeBuild concurrent builds (Linux/Medium): ${builds}"
-      fi
-    else
+    # The build project uses BUILD_GENERAL1_MEDIUM (infra/aws/modules/build). Documented
+    # default 1, but AWS sets it per account and new accounts can start at 0.
+    builds=$(_pf_quota codebuild L-2DC20C30)
+    if [ -z "$builds" ]; then
       _pf SKIP "CodeBuild concurrent-build quota: not readable. New accounts can start at 0;" \
         "if the first build fails with a quota message, request an increase in Service Quotas."
+    elif [ "$builds" -lt 1 ]; then
+      _pf FAIL "CodeBuild concurrent builds (Linux/Medium): quota is ${builds}; new accounts can start at 0" \
+        "Request an increase: Service Quotas > AWS CodeBuild > \"Concurrently running builds for Linux/Medium environment\"" \
+        "(L-2DC20C30), or open an AWS support case. Builds fail until it is at least 1."
+    else
+      _pf PASS "CodeBuild concurrent builds (Linux/Medium): ${builds}"
     fi
 
     # 4. Leftovers from an earlier infrastructure in this region: they still cost money.
@@ -378,10 +375,10 @@ _preflight_aws() {
     fi
   fi
 
-  # 6. What this costs while it runs (static, us-east-1 list prices; see docs/REAL_RUN.md).
+  # 6. What this costs while it runs (static, us-east-1 AWS Price List of 2026-12-16; see docs/REAL_RUN.md).
   case "$COMPUTE_TYPE" in
-    eks) PF_COST="about \$6/day (~\$180/month): EKS control plane, nodes, NAT gateway, load balancer" ;;
-    *) PF_COST="about \$2.50/day (~\$75/month) for one small app and no database: NAT gateway, load balancer, Fargate, public IPs, KMS, logs" ;;
+    eks) PF_COST="about \$6/day or more (~\$180/month): EKS control plane (\$2.40/day), nodes, NAT gateway, load balancer" ;;
+    *) PF_COST="about \$2.60/day (~\$80/month) for one 0.25 vCPU app and no database: NAT gateway \$1.08, load balancer ~\$0.60, public IPs \$0.36, Fargate \$0.30, Container Insights, KMS, logs" ;;
   esac
   _pf INFO "Estimated cost while running: ${PF_COST}." \
     "Prices vary by region and traffic. It starts when provisioning finishes; Nuke stops it."

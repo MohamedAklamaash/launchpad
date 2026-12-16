@@ -51,13 +51,10 @@ case "$1 $2" in
   "secretsmanager list-secrets"|"dynamodb list-tables"|"cloudtrail describe-trails") echo "{}" ;;
   "service-quotas get-service-quota")
     [ "${FAKE_QUOTAS_DENIED:-0}" = 1 ] && { echo "AccessDeniedException" >&2; exit 254; }
-    echo 5 ;;
+    case "$*" in *L-2DC20C30*) echo "${FAKE_CODEBUILD_QUOTA:-1.0}" ;; *) echo 5 ;; esac ;;
   "service-quotas get-aws-default-service-quota")
     [ "${FAKE_QUOTAS_DENIED:-0}" = 1 ] && { echo "AccessDeniedException" >&2; exit 254; }
     echo 5 ;;
-  "service-quotas list-service-quotas")
-    [ "${FAKE_QUOTAS_DENIED:-0}" = 1 ] && { echo "AccessDeniedException" >&2; exit 254; }
-    echo "${FAKE_CODEBUILD_QUOTA:-1.0}" ;;
   "resourcegroupstaggingapi get-resources") echo "${FAKE_LEFTOVER:-None}" ;;
   *) echo "unexpected call: $*" >&2; exit 99 ;;
 esac
