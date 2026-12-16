@@ -7,7 +7,7 @@ const LAUNCHPAD: Box[] = [
   { title: 'Platform DNS', sub: ['hostnames for apps'] },
 ];
 
-const ROLE: Box = { title: 'LaunchpadDeploymentRole', sub: ['trusts one platform user + your ExternalId'] };
+const ROLE: Box = { title: 'LaunchpadDeploymentRole', sub: ['trusts Launchpad’s OIDC issuer + your infrastructure id'] };
 
 const YOURS: Box[] = [
   { title: 'ECR', sub: ['your images'] },

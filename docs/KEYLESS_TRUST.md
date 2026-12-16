@@ -109,9 +109,21 @@ customer's OIDC provider is named after it).
 
 ## What was verified, and how
 
-- Unit tests (`api/tests/test_oidc_issuer.py`) play the relying party: they fetch the JWKS from the
-  endpoint and verify tokens the way STS does. They cover wrong audience, expiry, an unknown key,
-  key rotation, file permissions, inline PEMs and the startup checks.
-- Not yet verified against real AWS: whether STS accepts the discovery document and the tokens.
-  The Floci emulator lane exercises the AssumeRoleWithWebIdentity plumbing but does not prove
-  signature checks (see the Floci section when it lands).
+- Unit tests play the relying party. `test_oidc_issuer.py` fetches the JWKS from the endpoint and
+  verifies tokens the way STS does (wrong audience, expiry, unknown key, rotation, file permissions,
+  inline PEMs, startup checks). `test_aws_keyless_trust.py` adds a fake STS that enforces the trust
+  policy (another infrastructure's subject, replay window, expiry, rotation with a cached JWKS) and
+  Launchpad's own trust-policy check (aud-only, StringLike, wildcard and foreign subjects refused).
+- `create_aws_role.sh` keyless mode: stubbed-CLI tests (`app_scripts/tests/test_multi_infra_trust_policy.sh`)
+  and a run with the real AWS CLI against Floci 2.6.0 (2026-12-16): first keyless onboarding, a second
+  infrastructure appended to `:sub`, migration of an ExternalId infrastructure (its ExternalId removed
+  only after the callback succeeded), and an ExternalId run on the mixed role keeping the keyless
+  statement. Launchpad's boto3 path against Floci: unsigned AssumeRoleWithWebIdentity, then
+  `iam:GetRole` with that session; a subject the role does not list was refused by Launchpad.
+- **Floci does not enforce web identity at all** (any token gets credentials), so STS's signature,
+  audience, subject and expiry checks were never exercised against an emulator.
+- **Not verified against real AWS.** Before relying on it: create an infrastructure on a real
+  account, run the keyless command, and confirm (1) onboarding succeeds; (2) a token for another
+  infrastructure is denied by STS on this role; (3) an aud-only trust policy is refused by Launchpad;
+  (4) rotation per RUNBOOK §4g keeps sessions working; (5) Cloudflare does not challenge
+  `/.well-known/*` (STS reports `InvalidIdentityToken` or `IDPCommunicationError` if it does).

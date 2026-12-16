@@ -59,8 +59,8 @@ export function CloudFormationOnboardingPanel({
 
   const paramRows: { k: string; v: string; key: string }[] = [
     { k: 'ExternalIds', v: mergedExternalIds.join(','), key: 'cfn-external-ids' },
-    { k: 'LaunchpadPlatformAccountId', v: createdInfra.platform_account_id, key: 'cfn-platform-account' },
-    { k: 'LaunchpadPlatformUser', v: createdInfra.platform_user, key: 'cfn-platform-user' },
+    { k: 'LaunchpadPlatformAccountId', v: createdInfra.platform_account_id ?? '', key: 'cfn-platform-account' },
+    { k: 'LaunchpadPlatformUser', v: createdInfra.platform_user ?? '', key: 'cfn-platform-user' },
   ];
 
   return (

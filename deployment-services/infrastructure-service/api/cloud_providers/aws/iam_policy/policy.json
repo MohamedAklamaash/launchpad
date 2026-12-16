@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "version_hashes": {
     "1": "7c217c09b949cc2f6f81b4fc7643fdfe089971ffcd212924cc1c319b2d8eeda3",
     "2": "6587ea60a3f6d1322b0d2b20d37e489cba642285f52648d2b7ea4ba9ad5164de",
@@ -12,7 +12,8 @@
     "9": "8fc95abd5098f938178695eab8d6d9a19a06e32dab16073aa612bc86ea1f98e1",
     "10": "54694663c8fd9956f7c87eaf14a7c331decce5604c7b6f355e0d00fdb065b1d6",
     "11": "106e64b0bc1c457542bf4d3ba4a3141c1c2e30eedc283882f557d7e31b181f92",
-    "12": "bc15c95d231eb2c5f108ef58494ea642195dd4ddecc9841c20add95b1af55400"
+    "12": "bc15c95d231eb2c5f108ef58494ea642195dd4ddecc9841c20add95b1af55400",
+    "13": "e5d0ae415ab70d182545e7fbe54e4923ccf32b1c14cd2e9d84e6eb84ab97ee3d"
   },
   "document_hashes": {
     "1": {
@@ -64,6 +65,11 @@
       "eks": "443995d17a66c1975556b0bcbb0e408e0bacc7ee9998f3417a0575c365bbcd01",
       "ecs_fargate": "ecf248142d6beb4569f07f2d068919f1863681e87e4e31c7e2fb15d094f5b329",
       "ec2": "ecf248142d6beb4569f07f2d068919f1863681e87e4e31c7e2fb15d094f5b329"
+    },
+    "13": {
+      "ecs_fargate": "ecf248142d6beb4569f07f2d068919f1863681e87e4e31c7e2fb15d094f5b329",
+      "ec2": "ecf248142d6beb4569f07f2d068919f1863681e87e4e31c7e2fb15d094f5b329",
+      "eks": "443995d17a66c1975556b0bcbb0e408e0bacc7ee9998f3417a0575c365bbcd01"
     }
   },
   "notes": [
@@ -169,8 +175,14 @@
     "  flow's change-set review link), and UpdateStack (nuke's non-last-infra ExternalIds",
     "  narrowing)",
     "v10: adds the ec2 (Docker host) document, identical to the base: its instance, security group, Elastic IP, host role, instance profile and ECR repository fall under the existing ec2:*, iam:* and ecr:* grants. ecs_fargate and eks documents are unchanged, so their infrastructures are not flagged.",
-    "v12: app URLs, DNS and TLS live in your account. cloudfront distribution actions (distribution/* only) put an HTTPS CloudFront URL (d<id>.cloudfront.net) in front of your load balancer, and per-domain distributions serve custom domains with an ACM certificate in us-east-1 (the existing launchpad-tagged acm grants). The managed cache/origin-request policies are read, never created. route53: when a custom domain falls in a hosted zone of yours, Launchpad writes its ACM validation, ownership and alias/CNAME records there; ChangeResourceRecordSets is limited to CNAME, TXT, A and AAAA records. Without a matching zone the records are shown for you to add."
+    "v12: app URLs, DNS and TLS live in your account. cloudfront distribution actions (distribution/* only) put an HTTPS CloudFront URL (d<id>.cloudfront.net) in front of your load balancer, and per-domain distributions serve custom domains with an ACM certificate in us-east-1 (the existing launchpad-tagged acm grants). The managed cache/origin-request policies are read, never created. route53: when a custom domain falls in a hosted zone of yours, Launchpad writes its ACM validation, ownership and alias/CNAME records there; ChangeResourceRecordSets is limited to CNAME, TXT, A and AAAA records. Without a matching zone the records are shown for you to add.",
+    "v13: keyless trust. The role can trust Launchpad's OIDC issuer (sts:AssumeRoleWithWebIdentity) instead of a Launchpad IAM user, only for tokens with aud sts.amazonaws.com and sub infra:<your infrastructure id> (web_identity_trust). That is the trust policy; the grants in every document are unchanged, so no infrastructure is flagged."
   ],
+  "web_identity_trust": {
+    "audience": "sts.amazonaws.com",
+    "subject_prefix": "infra:",
+    "action": "sts:AssumeRoleWithWebIdentity"
+  },
   "statements": [
     {
       "Effect": "Allow",

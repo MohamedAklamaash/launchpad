@@ -53,6 +53,20 @@ _file_arg_path() {
   printf '%s' "${raw#file://}"
 }
 
+# IAM rejects a trust policy whose Federated principal does not exist (MalformedPolicyDocument).
+_require_federated_provider() {
+  python3 - "$1" "$STATE/oidc-provider.json" <<'PYEOF' || exit 254
+import json, os, sys
+doc = json.load(open(sys.argv[1]))
+known = json.load(open(sys.argv[2]))["Arn"] if os.path.exists(sys.argv[2]) else None
+for s in doc.get("Statement", []):
+    federated = (s.get("Principal") or {}).get("Federated")
+    if federated and federated != known:
+        print(f"An error occurred (MalformedPolicyDocument): Invalid principal in policy: {federated}", file=sys.stderr)
+        sys.exit(1)
+PYEOF
+}
+
 case "$SERVICE.$ACTION" in
   sts.get-caller-identity)
     if [ -n "${FAKE_AWS_STS_FAIL:-}" ]; then
@@ -82,11 +96,14 @@ import json, re, sys
 
 with open(sys.argv[1]) as f:
     role = json.load(f)
-ours = re.search(r"!='([^']+)'", sys.argv[2]).group(1)
+ours_aws = re.search(r"Principal\.AWS!='([^']*)'", sys.argv[2]).group(1)
+federated = re.search(r"Principal\.Federated!='([^']*)'", sys.argv[2])
+ours_federated = federated.group(1) if federated else None
 statements = role["Role"]["AssumeRolePolicyDocument"].get("Statement", [])
 if isinstance(statements, dict):
     statements = [statements]
-print(len([s for s in statements if (s.get("Principal") or {}).get("AWS") != ours]))
+print(len([s for s in statements if (s.get("Principal") or {}).get("AWS") != ours_aws
+           and (s.get("Principal") or {}).get("Federated") != ours_federated]))
 PYEOF2
         ;;
       *ExternalId*)
@@ -114,6 +131,41 @@ for s in statements:
 # --output text on an empty result prints nothing; on a found value it prints the
 # tokens separated by whitespace, matching what create_aws_role.sh word-splits on.
 print(" ".join(tokens))
+PYEOF
+        ;;
+      *Principal.Federated==*)
+        # The keyless statement's subjects: Statement[?Principal.Federated=='<arn>'].Condition
+        # .StringEquals."<host>:sub"
+        python3 - "$ROLE_FILE" "$QUERY" <<'PYEOF'
+import json, re, sys
+
+role = json.load(open(sys.argv[1]))
+arn = re.search(r"Principal\.Federated=='([^']+)'", sys.argv[2]).group(1)
+key = re.search(r'StringEquals\."([^"]+)"', sys.argv[2]).group(1)
+statements = role["Role"]["AssumeRolePolicyDocument"].get("Statement", [])
+if isinstance(statements, dict):
+    statements = [statements]
+tokens = []
+for s in statements:
+    if s.get("Effect") == "Allow" and (s.get("Principal") or {}).get("Federated") == arn:
+        value = (s.get("Condition") or {}).get("StringEquals", {}).get(key)
+        tokens.extend(value if isinstance(value, list) else [value] if value else [])
+print(" ".join(tokens))
+PYEOF
+        ;;
+      *"Action=='sts:AssumeRole'].Principal.AWS"*)
+        python3 - "$ROLE_FILE" <<'PYEOF'
+import json, sys
+
+role = json.load(open(sys.argv[1]))
+statements = role["Role"]["AssumeRolePolicyDocument"].get("Statement", [])
+if isinstance(statements, dict):
+    statements = [statements]
+for s in statements:
+    if s.get("Effect") == "Allow" and s.get("Action") == "sts:AssumeRole" and (s.get("Principal") or {}).get("AWS"):
+        print(s["Principal"]["AWS"])
+        sys.exit(0)
+print("None")
 PYEOF
         ;;
       *compute-types*)
@@ -152,6 +204,40 @@ PYEOF
         exit 1
         ;;
     esac
+    ;;
+
+  iam.get-open-id-connect-provider)
+    ARN=$(_flag --open-id-connect-provider-arn "$@")
+    if [ ! -f "$STATE/oidc-provider.json" ] || [ "$(python3 -c "import json;print(json.load(open('$STATE/oidc-provider.json'))['Arn'])")" != "$ARN" ]; then
+      echo "An error occurred (NoSuchEntity) when calling the GetOpenIDConnectProvider operation: OpenIDConnect Provider not found for arn $ARN" >&2
+      exit 254
+    fi
+    cat "$STATE/oidc-provider.json"
+    ;;
+
+  iam.create-open-id-connect-provider)
+    URL=$(_flag --url "$@")
+    CLIENT_ID=$(_flag --client-id-list "$@")
+    if _flag --thumbprint-list "$@" >/dev/null; then echo "thumbprint" > "$STATE/oidc-thumbprint-passed"; fi
+    python3 - "$STATE/oidc-provider.json" "$URL" "$CLIENT_ID" "${FAKE_AWS_ACCOUNT_ID:-111111111111}" <<'PYEOF'
+import json, sys
+path, url, client_id, account = sys.argv[1:]
+assert url.startswith("https://"), url
+host = url[len("https://"):]
+json.dump({"Arn": f"arn:aws:iam::{account}:oidc-provider/{host}", "Url": host, "ClientIDList": [client_id]},
+          open(path, "w"))
+PYEOF
+    ;;
+
+  iam.add-client-id-to-open-id-connect-provider)
+    CLIENT_ID=$(_flag --client-id "$@")
+    python3 - "$STATE/oidc-provider.json" "$CLIENT_ID" <<'PYEOF'
+import json, sys
+provider = json.load(open(sys.argv[1]))
+if sys.argv[2] not in provider["ClientIDList"]:
+    provider["ClientIDList"].append(sys.argv[2])
+json.dump(provider, open(sys.argv[1], "w"))
+PYEOF
     ;;
 
   iam.tag-role)
@@ -193,6 +279,7 @@ PYEOF
 
   iam.create-role)
     DOC_PATH=$(_file_arg_path --assume-role-policy-document "$@")
+    _require_federated_provider "$DOC_PATH"
     MAX_SESSION=$(_flag --max-session-duration "$@" || echo 3600)
     python3 - "$ROLE_FILE" "$DOC_PATH" "$MAX_SESSION" <<'PYEOF'
 import json, sys
@@ -208,6 +295,7 @@ PYEOF
 
   iam.update-assume-role-policy)
     DOC_PATH=$(_file_arg_path --policy-document "$@")
+    _require_federated_provider "$DOC_PATH"
     python3 - "$ROLE_FILE" "$DOC_PATH" <<'PYEOF'
 import json, sys
 role_file, doc_path = sys.argv[1], sys.argv[2]

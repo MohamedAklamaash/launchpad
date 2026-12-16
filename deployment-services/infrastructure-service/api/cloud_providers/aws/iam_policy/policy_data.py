@@ -33,6 +33,12 @@ def compute_type_statements() -> dict[str, list[dict]]:
     return json.loads(json.dumps(load().get("compute_type_statements", {})))
 
 
+def web_identity_trust() -> dict[str, str]:
+    """The keyless trust binding: Launchpad mints tokens with exactly this audience and subject
+    prefix, and the script's trust policy conditions require exactly them."""
+    return dict(load()["web_identity_trust"])
+
+
 def version_hashes() -> dict[str, str]:
     return dict(load()["version_hashes"])
 
@@ -74,7 +80,8 @@ def required_version_for(compute_type: str) -> int:
 
 def statements_hash() -> str:
     canonical = json.dumps(
-        {"statements": statements(), "compute_type_statements": compute_type_statements()},
+        {"statements": statements(), "compute_type_statements": compute_type_statements(),
+         "web_identity_trust": web_identity_trust()},
         sort_keys=True,
         separators=(",", ":"),
     )

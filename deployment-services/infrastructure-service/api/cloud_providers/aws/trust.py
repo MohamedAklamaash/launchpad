@@ -15,6 +15,7 @@ import logging
 import time
 
 import boto3
+from api.cloud_providers.aws.iam_policy import web_identity_trust
 from botocore import UNSIGNED
 from botocore.config import Config
 from botocore.exceptions import ClientError
@@ -25,8 +26,10 @@ EXTERNAL_ID = "external_id"
 WEB_IDENTITY = "web_identity"
 TRUST_MODES = (EXTERNAL_ID, WEB_IDENTITY)
 ROLE_NAME = "LaunchpadDeploymentRole"
-WEB_IDENTITY_AUDIENCE = "sts.amazonaws.com"
-SUBJECT_PREFIX = "infra:"
+# The binding lives in policy.json (web_identity_trust) so these tokens and the script's trust
+# conditions cannot drift apart.
+WEB_IDENTITY_AUDIENCE = web_identity_trust()["audience"]
+SUBJECT_PREFIX = web_identity_trust()["subject_prefix"]
 _IDP_RETRIES = 2
 _STS_CONFIG = {"connect_timeout": 5, "read_timeout": 10, "retries": {"max_attempts": 2}}
 

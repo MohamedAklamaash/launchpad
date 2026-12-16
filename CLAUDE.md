@@ -1,7 +1,8 @@
 # Launchpad
 
 PaaS that deploys customer applications into the customer's own cloud account. AWS (GA) works
-through cross-account IAM AssumeRole (`LaunchpadDeploymentRole`, ExternalId = infrastructure id).
+through `LaunchpadDeploymentRole` in the customer account: keyless (the role trusts Launchpad's own OIDC
+issuer, `sts:AssumeRoleWithWebIdentity`, `sub=infra:<id>`) or legacy AssumeRole with ExternalId = infrastructure id.
 Google Cloud, Azure and bring-your-own Kubernetes are **Preview**: simulated end to end on demo
 deployments, never run against a real cloud account (BYO is proven on kind only). Every provider
 plugs in through one registry: see *Providers and compute* and `docs/ADDING_A_PROVIDER.md`.
@@ -60,6 +61,16 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
 
 - **User auth:** JWT issued by auth-service; Django services verify it in `shared/middleware/authentication.py`.
 - **Service-to-service:** gateway injects `X-INTERNAL-TOKEN`; enforced by `shared/middleware/internal_auth.py` with per-service exempt paths/prefixes in each `core/settings.py`.
+- **Keyless AWS trust:** infrastructure-service is an OIDC issuer (`api/services/oidc_issuer.py`;
+  `/.well-known/{openid-configuration,jwks.json}` via Caddy → gateway `/api/oidc/*`; keys in
+  `LAUNCHPAD_OIDC_SIGNING_KEYS`, sealed, first signs, all published; RUNBOOK §4g). Per-infra trust mode in
+  `provider_identity.trust_mode` (`api/cloud_providers/aws/trust.py`): `web_identity` (unsigned
+  AssumeRoleWithWebIdentity, 5-min token `sub=infra:<id>`, `aud=sts.amazonaws.com`; every session first checks
+  the role's trust pins aud+sub with `StringEquals`) or `external_id` (absent = this; platform IAM user keys).
+  New infras default to `web_identity` once the issuer is set (`AWS_DEFAULT_TRUST_MODE=external_id` rolls back);
+  the Refresh callback migrates after proving the new trust. application-service gets keyless sessions from
+  `internal/infrastructures/session-credentials/` (`X-INTERNAL-TOKEN` + `SESSION_BROKER_TOKEN`). Then production
+  needs no `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN` or platform keys in infrastructure-service. `docs/KEYLESS_TRUST.md`.
 - **Onboarding token:** single-use, SHA-256-hashed token on `Infrastructure` (`issue_onboarding_token()`), burned by the onboarding callback.
 - **Organizations (F9):** `ORGS_ENABLED` defaults on in auth-service, the three Django services and the frontend (`NEXT_PUBLIC_ORGS_ENABLED`, on unless `false`); roles come from org Membership, not `invited_users`. Rollout order and rollback caveats: `plan/F9-teams-and-orgs.md` *Cutover checklist*.
 - **Token lifetimes:** 15-minute access JWT, 30-day refresh token (`JWT_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN`); refresh tokens rotate on use.
@@ -126,9 +137,9 @@ callback; `IdentityCallbackAdapter.complete_onboarding` validates the identity, 
 finishes onboarding (`docs/ONBOARDING_{GCP,AZURE,KUBERNETES}.md`).
 
 1. Dashboard `POST /api/infrastructures/` → gateway → infrastructure-service creates infra + PENDING environment (with the chosen `compute_type`), mints onboarding token (returned once).
-2. Frontend renders a `create_aws_role.sh` command with `LAUNCHPAD_INFRA_ID`, `LAUNCHPAD_ONBOARDING_TOKEN`, `LAUNCHPAD_EXTERNAL_ID`, `LAUNCHPAD_CALLBACK_URL`, `LAUNCHPAD_COMPUTE_TYPE`, `LAUNCHPAD_PLATFORM_ACCOUNT_ID`, `LAUNCHPAD_PLATFORM_USER` exported. `LAUNCHPAD_COMPUTE_TYPE` defaults to `ecs_fargate`; `eks` adds the scoped EKS statements to the IAM policy. `LAUNCHPAD_PLATFORM_ACCOUNT_ID`/`LAUNCHPAD_PLATFORM_USER` are parsed server-side from `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN` (infrastructure-service `core/settings.py`) and returned on the infra create/detail/list response as `platform_account_id`/`platform_user`. The script has no hardcoded default for either (outside `LAUNCHPAD_MOCK=1`), so a stale value here can no longer name the wrong AWS principal in the customer's trust policy.
+2. Frontend renders a `create_aws_role.sh` command with `LAUNCHPAD_INFRA_ID`, `LAUNCHPAD_ONBOARDING_TOKEN`, `LAUNCHPAD_EXTERNAL_ID`, `LAUNCHPAD_CALLBACK_URL`, `LAUNCHPAD_COMPUTE_TYPE`, `LAUNCHPAD_PLATFORM_ACCOUNT_ID`, `LAUNCHPAD_PLATFORM_USER` exported, or, when the infra's `provider_trust.default_mode` is `web_identity`, `LAUNCHPAD_TRUST_MODE=web_identity` + `LAUNCHPAD_OIDC_ISSUER` instead of the platform/ExternalId ones (the script then creates the IAM OIDC provider and a trust statement with `<issuer host>:aud`/`:sub` from `policy.json`'s `web_identity_trust`, and drops the infra's own ExternalId once the callback succeeds). `LAUNCHPAD_COMPUTE_TYPE` defaults to `ecs_fargate`; `eks` adds the scoped EKS statements to the IAM policy. `LAUNCHPAD_PLATFORM_ACCOUNT_ID`/`LAUNCHPAD_PLATFORM_USER` are parsed server-side from `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN` (infrastructure-service `core/settings.py`) and returned on the infra create/detail/list response as `platform_account_id`/`platform_user`. The script has no hardcoded default for either (outside `LAUNCHPAD_MOCK=1`), so a stale value here can no longer name the wrong AWS principal in the customer's trust policy.
 3. Customer runs the script in their AWS account: creates role + policy, then POSTs `{infra_id, account_id, onboarding_token}` to `/api/infrastructures/onboarding/callback` (no JWT; token-authenticated).
-4. Callback verifies `infra.code == account_id` and the token hash, runs `authenticate_infrastructure` (AssumeRole with ExternalId), burns the token, publishes `infra.created` to RabbitMQ, enqueues provisioning.
+4. Callback verifies `infra.code == account_id` and the token hash, runs `authenticate_infrastructure` in the reported `trust_mode` (AssumeRole with ExternalId, or AssumeRoleWithWebIdentity), burns the token, publishes `infra.created` to RabbitMQ, enqueues provisioning.
 5. Re-running `create_aws_role.sh` with a script API key (the dashboard's *Refresh policy* snippet) refreshes the IAM policy + trust policy in place for already-onboarded accounts and posts the policy-refresh callback.
 
 ## Dev environment

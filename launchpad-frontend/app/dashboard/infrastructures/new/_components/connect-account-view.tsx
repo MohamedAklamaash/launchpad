@@ -65,8 +65,8 @@ export function ConnectAccountView({ createdInfra }: { createdInfra: Infrastruct
     ? buildQuickCreateLink({
       computeType: recommendedComputeType,
       externalIds: mergedExternalIds,
-      platformAccountId: createdInfra.platform_account_id,
-      platformUser: createdInfra.platform_user,
+      platformAccountId: createdInfra.platform_account_id ?? '',
+      platformUser: createdInfra.platform_user ?? '',
     })
     : null;
 

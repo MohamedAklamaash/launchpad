@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 12,
+  policyVersion: 13,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -153,7 +153,11 @@ export const IAM_POLICY_SUMMARY = {
     },
   ] satisfies PolicyGroup[],
   trust: {
-    principal: 'One Launchpad platform IAM user (arn:aws:iam::<platform-account>:user/<platform-user>)',
-    condition: 'sts:ExternalId equals your infrastructure id',
+    principal: 'Launchpad’s OIDC issuer, through an IAM OIDC identity provider in your account (sts:AssumeRoleWithWebIdentity)',
+    condition: 'aud equals sts.amazonaws.com and sub equals infra:<your infrastructure id>; each token lives 5 minutes',
+    legacy: {
+      principal: 'One Launchpad platform IAM user (arn:aws:iam::<platform-account>:user/<platform-user>)',
+      condition: 'sts:ExternalId equals your infrastructure id',
+    },
   },
 } as const;

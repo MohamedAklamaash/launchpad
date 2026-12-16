@@ -71,6 +71,15 @@ export function TrustPolicy() {
         <span className="text-muted-foreground">Condition: </span>
         {trust.condition}
       </dd>
+      <dt className="mt-3 text-muted-foreground">Older connections, until their owner re-runs the refresh command</dt>
+      <dd className="mt-2 break-words text-foreground">
+        <span className="text-muted-foreground">Principal: </span>
+        {trust.legacy.principal}
+      </dd>
+      <dd className="break-words text-foreground">
+        <span className="text-muted-foreground">Condition: </span>
+        {trust.legacy.condition}
+      </dd>
     </dl>
   );
 }

@@ -1,4 +1,4 @@
-import type { CloudProvider, ComputeKind, ComputeType, ProviderIdentity } from '@/types/infrastructure';
+import type { CloudProvider, ComputeKind, ComputeType, ProviderIdentity, ProviderTrust } from '@/types/infrastructure';
 
 export type OnboardingVariant = 'bootstrap' | 'refresh';
 
@@ -11,6 +11,7 @@ export interface ScriptEnvSource {
   platform_user?: string | null;
   is_mock?: boolean;
   consent?: { client_id: string } | null;
+  provider_trust?: ProviderTrust | null;
   provider_identity?: ProviderIdentity | null;
 }
 
@@ -68,6 +69,10 @@ export interface ProviderDisconnect {
   commands?: (infra: ConnectionSource) => string[];
 }
 
+export interface TrustMigrationSource {
+  provider_trust?: ProviderTrust | null;
+}
+
 export interface ProviderAdapter {
   id: CloudProvider;
   label: string;
@@ -90,6 +95,13 @@ export interface ProviderAdapter {
   identityFields: { key: keyof ProviderIdentity; label: string }[];
   disconnect: ProviderDisconnect;
   connectedHint: string;
+  /** Shown on the infrastructure page when the account can move to a safer trust mode. */
+  trustMigration?: {
+    title: string;
+    detail: string;
+    action: string;
+    applies: (infra: TrustMigrationSource) => boolean;
+  };
   /** Replaces the wizard's generic "what happens next" copy when the provider is not a cloud account. */
   nextSteps?: string[];
   guideUrl: string;

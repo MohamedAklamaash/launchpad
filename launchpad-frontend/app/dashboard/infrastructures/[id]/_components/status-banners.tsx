@@ -37,6 +37,21 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
           </div>
         </Banner>
       )}
+      {isOwner && infra.is_cloud_authenticated && adapter.trustMigration?.applies(infra) && (
+        <section aria-labelledby="trust-migration-title">
+          <Banner>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <h2 id="trust-migration-title" className="text-sm font-medium">{adapter.trustMigration.title}</h2>
+                <p className="text-xs text-muted-foreground">{adapter.trustMigration.detail}</p>
+              </div>
+              <Button size="sm" variant="outline" onClick={onRefreshPermissions}>
+                <ShieldCheck className="size-3.5" /> {adapter.trustMigration.action}
+              </Button>
+            </div>
+          </Banner>
+        </section>
+      )}
       {infra.is_mock && (
         <Banner>
           This is a simulated infrastructure. No real cloud resources exist, and its {inSentence(computeEndpoint(infra.compute_type).label)} and
