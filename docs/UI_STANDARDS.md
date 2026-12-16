@@ -95,9 +95,10 @@ the type scale) is unchanged and documented in `UI_DESIGN.md`.
   name. Focus is trapped and restored.
 - **Pages.** `PageHeader`: title 26px, one-sentence description, meta badges, actions on the right.
   Breadcrumbs above the title on detail pages, built from the entity names.
-- **Landing frames.** A screenshot of the real dashboard, 2× PNG under 180 KB, inside a 1px hairline
+- **Landing frames.** A screenshot of the real dashboard, 2× WebP under 180 KB, inside a 1px hairline
   frame with the page's `bg-surface-1` behind it, `priority` only on the hero image, `alt` that says what
-  the frame shows. Light capture by default; a dark capture only where the frame sits on a dark panel.
+  the frame shows. The light capture is shown in both themes (one request, no theme flash); the dark
+  captures are kept beside it for a panel that is dark in both themes.
 
 ## Copy rules
 
@@ -118,9 +119,10 @@ Landing and docs frames are rendered from the real UI, not drawn.
 2. Capture with Playwright at `deviceScaleFactor: 2`, light theme, the viewport the frame needs
    (1280×800 for the dashboard, 390×844 for a phone frame), after `networkidle`, with animations
    finished (`prefers-reduced-motion: reduce` in the context).
-3. Crop to the frame, export PNG, keep each under 180 KB (`pngquant` or `oxipng` if needed), place in
+3. Export WebP (`cwebp -q 82 -m 6`; PNG only if WebP artefacts show), keep each under 180 KB, place in
    `launchpad-frontend/public/product/` with the page and theme in the name, and reference through
-   `next/image` with explicit `width`/`height` so nothing shifts.
+   `next/image` with explicit `width`/`height` so nothing shifts. `scripts/ui-review/product-shots.mjs`
+   does the capture; `ProductFrame` (`components/landing/product-frame.tsx`) does the framing and cropping.
 4. Re-capture whenever the surface in the frame changes; a stale frame is a bug.
 
 ## What to avoid

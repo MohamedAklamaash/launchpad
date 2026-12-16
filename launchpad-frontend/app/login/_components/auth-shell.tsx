@@ -6,9 +6,9 @@ import { PROVIDER_ADAPTERS } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 
 const STEPS = [
-  { title: 'Connect GitHub', body: 'Pick a repository and a branch.' },
-  { title: 'Connect your cloud account', body: 'Run one script. It creates a scoped role you can revoke.' },
-  { title: 'Push to deploy', body: 'The image is built and run in your own account.' },
+  { title: 'Sign in with GitHub', body: 'Launchpad reads the repositories you choose and nothing else.', eta: '1 minute' },
+  { title: 'Connect a cloud account', body: 'Paste one command into your cloud shell. It creates a scoped role you can delete at any time.', eta: '2 minutes, then 5 to 10 to provision' },
+  { title: 'Push to deploy', body: 'The image builds in your account and goes live behind an HTTPS URL.', eta: '3 to 6 minutes for a first build' },
 ];
 
 function ProductPanel() {
@@ -18,11 +18,10 @@ function ProductPanel() {
       className="dot-grid sticky top-0 hidden h-dvh flex-col justify-center border-l border-border bg-surface-1 px-12 lg:flex xl:px-20"
     >
       <div className="reveal reveal-2 mx-auto w-full max-w-md">
-        <p className="eyebrow">How it works</p>
-        <h2 className="mt-3 text-3xl font-semibold text-foreground">Deploy from GitHub into your own cloud account.</h2>
+        <p className="eyebrow">What happens next</p>
+        <h2 className="mt-3 text-3xl font-semibold text-foreground">Deploy from GitHub into a cloud account you own.</h2>
         <p className="mt-3 text-sm text-muted-foreground">
-          Your apps, databases and data stay in an account you own. Launchpad only holds a role
-          you grant and can remove at any time.
+          Apps, databases, URLs and logs stay in your account, on your bill. Launchpad holds one role you grant and can remove.
         </p>
 
         <ol className="relative mt-8 space-y-5">
@@ -33,7 +32,10 @@ function ProductPanel() {
                 {i + 1}
               </span>
               <div>
-                <p className="text-sm font-medium text-foreground">{s.title}</p>
+                <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-foreground">
+                  {s.title}
+                  <span className="font-mono text-2xs font-normal text-muted-foreground">{s.eta}</span>
+                </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">{s.body}</p>
               </div>
             </li>

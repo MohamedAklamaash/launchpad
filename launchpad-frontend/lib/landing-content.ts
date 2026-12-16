@@ -51,9 +51,54 @@ export const ONBOARDING_COMMAND = [
 ].join('\n');
 
 export const STEPS = [
-  { title: 'Connect', body: 'Run one script in your cloud account. It creates one role for Launchpad, trusted through short-lived tokens rather than stored keys, and you can delete it at any time.' },
-  { title: 'Provision', body: 'Launchpad sets up the network, load balancer, cluster, image builder and HTTPS URL in your account with Terraform. On the Preview clouds this is simulated for now.' },
-  { title: 'Push', body: 'Push to GitHub. The build runs in your account, and Launchpad rolls the new image out there.' },
+  {
+    title: 'Connect an account',
+    body: 'Paste one command into your cloud shell. It creates a role that trusts Launchpad through 5-minute tokens, no stored keys, and calls back when it is done. You can delete the role at any time.',
+    eta: 'About 2 minutes',
+  },
+  {
+    title: 'Provision',
+    body: 'Terraform creates the network, load balancer, cluster, image builder and HTTPS URL inside your account. On the Preview clouds this is simulated for now.',
+    eta: 'Usually 5 to 10 minutes',
+  },
+  {
+    title: 'Push to deploy',
+    body: 'Pick a repository and a branch. Every push builds the Dockerfile in your account, pushes the image to your registry and rolls it out behind the URL.',
+    eta: 'A first build is 3 to 6 minutes',
+  },
+] as const;
+
+/** The three doors under the hero: what you do, what you get, where to read more. */
+export const DOORS = [
+  {
+    title: 'Connect',
+    body: 'One script, one role in your account. Nothing is created until you run it, and the role is yours to delete.',
+    href: '/security',
+    link: 'What the role can do',
+  },
+  {
+    title: 'Deploy',
+    body: 'Push to GitHub. The image builds in your account and goes live behind an HTTPS URL, with rollback to any earlier release.',
+    href: '/docs/quickstart',
+    link: 'Quickstart',
+  },
+  {
+    title: 'Operate',
+    body: 'Live build and app logs, CPU, memory and request graphs, managed PostgreSQL, MySQL, Redis and DocumentDB, four roles for your team.',
+    href: '/docs/concepts',
+    link: 'How it is put together',
+  },
+] as const;
+
+/** What the customer pays, line by line, with the trigger for each charge. Launchpad itself is free. */
+export const COST_LINES = [
+  { item: 'Launchpad', when: 'Always', cost: '$0', note: 'No plans, no card. We give notice before any charge is introduced.' },
+  { item: 'NAT gateway and load balancer', when: 'From the moment an infrastructure is provisioned', cost: 'about $2.60 a day', note: 'Billed by AWS whether or not anything is deployed. Deleting the infrastructure stops it.' },
+  { item: 'Containers', when: 'While an app runs', cost: 'per vCPU and GB hour', note: 'Fargate tasks at the size you pick; scale an app to zero and it stops billing.' },
+  { item: 'Builds', when: 'Per deploy', cost: 'per build minute', note: 'CodeBuild in your account. Each infrastructure runs at most 2 builds at once.' },
+  { item: 'EKS control plane', when: 'If you choose Kubernetes', cost: 'about $72 a month', note: 'Plus the nodes your apps need.' },
+  { item: 'Managed databases', when: 'If you add them', cost: 'per instance hour', note: 'RDS, ElastiCache or DocumentDB at the class you pick. Single-AZ.' },
+  { item: 'Logs, images, CloudFront traffic', when: 'As used', cost: 'metered', note: 'Build logs expire after 30 days; the last 10 images per app are kept.' },
 ] as const;
 
 export type Benefit = { title: string; body: string; orgsOnly?: boolean };
@@ -61,7 +106,7 @@ export type Benefit = { title: string; body: string; orgsOnly?: boolean };
 export const BENEFITS: readonly Benefit[] = [
   {
     title: 'Your cloud, your data',
-    body: 'Apps, builds, images, URLs, databases and logs all live in your account, on your own cloud bill. Launchpad runs the dashboard, not your apps.',
+    body: 'Apps, builds, images, URLs, databases and logs live in your account, on your cloud bill. Launchpad runs the dashboard, not your apps; if it goes down, they keep running.',
   },
   {
     title: 'Git push to deploy',
