@@ -43,6 +43,7 @@ export const azure: ProviderAdapter = {
   idMaxLength: 36,
   idInputMode: 'text',
   cloudShell: 'Azure Cloud Shell',
+  cloudShellUrl: 'https://shell.azure.com/',
   credentialsHint: 'Azure Cloud Shell, signed in to subscription',
   defaultRegion: 'eastus',
   previewByDefault: true,

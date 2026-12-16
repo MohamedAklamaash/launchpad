@@ -40,6 +40,7 @@ export const aws: ProviderAdapter = {
   idMaxLength: 12,
   idInputMode: 'numeric',
   cloudShell: 'AWS CloudShell',
+  cloudShellUrl: 'https://console.aws.amazon.com/cloudshell/home',
   credentialsHint: 'a shell with AWS credentials for account',
   defaultRegion: 'us-east-1',
   previewByDefault: false,

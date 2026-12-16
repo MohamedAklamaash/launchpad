@@ -17,6 +17,7 @@ export const gcp: ProviderAdapter = {
   idMaxLength: 30,
   idInputMode: 'text',
   cloudShell: 'Google Cloud Shell',
+  cloudShellUrl: 'https://shell.cloud.google.com/',
   credentialsHint: 'Google Cloud Shell, signed in to project',
   defaultRegion: 'us-central1',
   previewByDefault: true,

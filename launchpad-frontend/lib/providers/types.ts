@@ -94,6 +94,8 @@ export interface ProviderAdapter {
   idMaxLength: number;
   idInputMode: 'numeric' | 'text';
   cloudShell: string;
+  /** Where to open that shell, when it is a hosted one. */
+  cloudShellUrl?: string;
   credentialsHint: string;
   defaultRegion: string;
   previewByDefault: boolean;
