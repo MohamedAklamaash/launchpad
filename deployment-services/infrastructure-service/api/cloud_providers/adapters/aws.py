@@ -234,6 +234,9 @@ class AwsAdapter(CloudProviderAdapter):
         if not infra.is_cloud_authenticated:
             raise OnboardingRejected(409, {"error": "Finish connecting this infrastructure before switching it.",
                                            "code": "not_onboarded"})
+        if infra.exited_at is not None:
+            raise OnboardingRejected(409, {"error": "This infrastructure has exited Launchpad; its trust is not changed.",
+                                           "code": "infrastructure_exited"})
         self._switch_trust_mode(infra, reported)
 
     def brokers_session_credentials(self, infra) -> bool:
@@ -320,4 +323,4 @@ class AwsAdapter(CloudProviderAdapter):
         service = InfrastructureService()
         service.claim_and_authenticate(infra, mode)
         version = Infrastructure.parse_reported_policy_version(data.get("policy_version"))
-        return service.finish_onboarding(infra, policy_version=version)
+        return {**service.finish_onboarding(infra, policy_version=version), "trust_mode": mode}
