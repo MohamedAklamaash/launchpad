@@ -152,6 +152,25 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
 
         return direct_ops(infra)
 
+    def teardown(self, infra):
+        if self.teardown_is_simulated(infra):
+            return super().teardown(infra)
+        from api.cloud_providers.byo.teardown import ByoTeardown
+
+        return ByoTeardown(self)
+
+    def demo_teardown_resources(self, infra) -> list:
+        from api.cloud_providers.teardown import Resource
+
+        identity = getattr(infra, "provider_identity", None)
+        namespace = (identity if isinstance(identity, dict) else {}).get("namespace") or "launchpad"
+        return [
+            Resource(kind="byo:namespace-contents", id=f"{namespace}/*", name=f"apps in {namespace}",
+                     location=namespace, billable=False, owner="terraform"),
+            Resource(kind="byo:serviceaccount", id=f"{namespace}/serviceaccounts/launchpad-deployer",
+                     name="launchpad-deployer", location=namespace, billable=False, owner="access"),
+        ]
+
     def probe_cluster(self, infra):
         return cluster.probe(infra, self.policy_module())
 
