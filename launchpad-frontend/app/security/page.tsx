@@ -54,7 +54,7 @@ const CREDENTIALS = [
   },
   {
     title: 'Keyless trust: who can mint a token',
-    body: 'Launchpad holds no AWS keys for a keyless connection. Whoever controls Launchpad’s signing key, or its domain (and so the published public keys), could mint tokens for every connected account. That is the same trust root as the dashboard itself. A captured token works for 5 minutes, for that one infrastructure only. This path is covered by unit and emulator tests and has not been verified against real AWS.',
+    body: 'Launchpad holds no AWS keys for a keyless connection. Whoever controls Launchpad’s signing key, or its domain (and so the published public keys), could mint tokens for every connected account. That is the same trust root as the dashboard itself. A captured token works for 5 minutes, for that one infrastructure only. Launchpad also refuses to use a role whose trust policy does not pin aud and sub exactly, so a loose trust policy cannot let another Launchpad customer in. This path is covered by unit and emulator tests and has not been verified against real AWS.',
   },
   {
     title: 'The platform IAM user (older connections)',

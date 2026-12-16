@@ -3,12 +3,12 @@ import type { ProviderAdapter, ScriptEnvSource } from './types';
 function trustEnv(infra: ScriptEnvSource): string[] {
   const trust = infra.provider_trust;
   if (trust?.default_mode === 'web_identity') {
-    return ['export LAUNCHPAD_TRUST_MODE=web_identity', `export LAUNCHPAD_OIDC_ISSUER=${trust.issuer}`];
+    return ['export LAUNCHPAD_TRUST_MODE=web_identity', `export LAUNCHPAD_OIDC_ISSUER=${trust.issuer ?? ""}`];
   }
   return [
     `export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`,
     `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`,
-    ...(trust?.issuer ? [`export LAUNCHPAD_OIDC_ISSUER=${trust.issuer}`] : []),
+    ...(trust?.issuer ? [`export LAUNCHPAD_OIDC_ISSUER=${trust.issuer ?? ""}`] : []),
   ];
 }
 
