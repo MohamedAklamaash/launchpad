@@ -42,7 +42,7 @@ class FakeCloud:
         base = url.split("?", 1)[0]
         if (method, base) in self.deny or (method, "*") in self.deny:
             return _response(403, text='{"error": {"code": 403, "status": "PERMISSION_DENIED"}}')
-        if (method, base) in self.statuses and self.statuses[(method, base)]:
+        if self.statuses.get((method, base)):
             status, text = self.statuses[(method, base)].pop(0)
             return _response(status, text=text)
         if method == "GET" and base in self.lists:
