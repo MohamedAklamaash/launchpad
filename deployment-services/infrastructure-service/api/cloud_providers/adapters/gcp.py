@@ -279,6 +279,13 @@ class GcpAdapter(IdentityCallbackAdapter):
 
         return GcpDiscovery(self)
 
+    def teardown(self, infra):
+        if self.teardown_is_simulated(infra) or not self.provisions_for_real(infra.compute_type):
+            return super().teardown(infra)
+        from api.cloud_providers.gcp.teardown import GcpTeardown
+
+        return GcpTeardown(self, infra)
+
     def terraform_scope(self, infra) -> str:
         return self.normalize_code(infra.code)
 

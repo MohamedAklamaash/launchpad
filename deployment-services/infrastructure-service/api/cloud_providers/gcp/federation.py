@@ -239,5 +239,11 @@ class TokenCache:
         with self._lock:
             self._tokens.clear()
 
+    def forget(self, infra_id) -> None:
+        """Drop one infrastructure's tokens (its teardown revoked access)."""
+        with self._lock:
+            for key in [k for k in self._tokens if k[0] == str(infra_id)]:
+                del self._tokens[key]
+
 
 CACHE = TokenCache()

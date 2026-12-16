@@ -410,6 +410,13 @@ class AzureAdapter(IdentityCallbackAdapter):
 
         return AzureDiscovery(self)
 
+    def teardown(self, infra):
+        if self.teardown_is_simulated(infra) or not self.provisions_for_real(infra.compute_type):
+            return super().teardown(infra)
+        from api.cloud_providers.azure.teardown import AzureTeardown
+
+        return AzureTeardown(self, infra)
+
     def terraform_scope(self, infra) -> str:
         resource_group = (infra.provider_identity or {}).get("resource_group")
         if not isinstance(resource_group, str) or not _RESOURCE_GROUP.fullmatch(resource_group):
