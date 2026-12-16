@@ -29,11 +29,13 @@ export function Notice({
   return (
     <div role={tone === 'destructive' ? 'alert' : 'status'} className={cn('flex gap-3 rounded-lg border px-4 py-3 text-sm', t.box, className)}>
       <Icon className={cn('mt-0.5 size-4 shrink-0', t.icon_)} aria-hidden="true" />
-      <div className="min-w-0 flex-1 space-y-1">
-        {title && <p className="font-medium text-foreground">{title}</p>}
-        {children && <div className="text-muted-foreground">{children}</div>}
+      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+        <div className="min-w-0 flex-1 space-y-1">
+          {title && <p className="font-medium text-foreground">{title}</p>}
+          {children && <div className="text-muted-foreground">{children}</div>}
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
-      {action && <div className="shrink-0 self-center">{action}</div>}
     </div>
   );
 }

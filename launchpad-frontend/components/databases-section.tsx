@@ -174,7 +174,7 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, simulate
               ? `Databases aren’t available on ${computeLabel(computeType)} infrastructures yet.`
               : environmentActive
               ? `Launchpad can create ${engineOptions.map((o) => o.label).join(', ')} inside this ${adapter.accountNoun}.`
-              : 'You can create databases once the environment is active.'
+              : 'Databases can be created once this infrastructure is Active.'
           }
           action={
             supported && environmentActive && canManage ? (
