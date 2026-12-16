@@ -24,6 +24,14 @@ scp() {
   echo "An error occurred (UnauthorizedOperation) when calling the $1 operation: You are not authorized to perform this operation. User: arn:aws:sts::111122223333:assumed-role/Admin/me is not authorized to perform: ec2:$1 with an explicit deny in a service control policy" >&2
   exit 254
 }
+if [ "$1 $2" = "sts get-caller-identity" ] && [ "${FAKE_STS_REGIONAL_FAIL:-0}" = 1 ] && [ "$region" != us-east-1 ]; then
+  echo "An error occurred (InvalidClientTokenId) when calling the GetCallerIdentity operation: The security token included in the request is invalid" >&2
+  exit 254
+fi
+case "$*" in *--page-size*--max-items*|*--max-items*--page-size*)
+  echo "aws: [ERROR]: An error occurred (ParamValidation): Cannot specify --no-paginate along with pagination arguments: --max-items" >&2
+  exit 252 ;;
+esac
 case " ${FAKE_SCP_REGIONS:-} " in
   *" $region "*) [ "$1" = sts ] || scp "Call" ;;
 esac
@@ -91,12 +99,23 @@ echo "ok - SCP-denied region fails early with the allowed-region workaround"
 # 2. A clean account passes; PREFLIGHT_ONLY stops before IAM.
 run LAUNCHPAD_REGION=us-west-2 LAUNCHPAD_PREFLIGHT_ONLY=1
 [ "$RC" = 0 ] || fail "clean account: expected exit 0, got $RC"
-grep -q 'Account preflight v1, region us-west-2' "$OUT" || fail "preflight header missing"
-grep -q 'Preflight v1: 0 failed' "$OUT" || fail "clean account reported failures"
+grep -q 'Account preflight v2, region us-west-2' "$OUT" || fail "preflight header missing"
+grep -q 'Preflight v2: 0 failed' "$OUT" || fail "clean account reported failures"
 grep -q 'Estimated cost while running: about' "$OUT" || fail "no cost estimate line"
 grep -q 'Deploy region:    us-west-2' "$OUT" || fail "banner does not show the deploy region"
 no_iam
 echo "ok - clean account passes, cost line printed, PREFLIGHT_ONLY changes nothing"
+
+grep -q 'Load balancers (ELB)' "$OUT" && ! grep -q 'WARN\] Load balancers' "$OUT" || fail "ELB probe is not a clean PASS (real CLI rejects --page-size with --max-items)"
+grep -q 'Audit trail' "$OUT" && fail "CloudTrail probe is back, but ECS infrastructures never create a trail"
+echo "ok - every probe passes the CLI's own argument validation"
+
+# 2b. A region whose regional STS endpoint fails (not enabled) still reaches the region check.
+run LAUNCHPAD_REGION=ap-east-1 FAKE_STS_REGIONAL_FAIL=1 FAKE_SCP_REGIONS="ap-east-1"
+[ "$RC" = 1 ] || fail "regional STS failure: expected exit 1, got $RC"
+grep -q 'probably not logged in' "$OUT" && fail "a regional STS failure was reported as a login problem"
+grep -q 'Region ap-east-1 is denied' "$OUT" || fail "regional STS failure did not reach the region check"
+echo "ok - a failing regional STS endpoint falls back to us-east-1"
 
 # 3. CodeBuild concurrency 0 (new accounts) fails.
 run LAUNCHPAD_REGION=us-west-2 FAKE_CODEBUILD_QUOTA=0.0
@@ -129,7 +148,7 @@ run LAUNCHPAD_REGION=us-west-2 FAKE_CODEBUILD_SCP=1 FAKE_ACM_SCP=1
 [ "$RC" = 1 ] || fail "CodeBuild SCP: expected exit 1, got $RC"
 grep -q '\[FAIL\] Image builds (CodeBuild): denied by an organization SCP' "$OUT" || fail "CodeBuild SCP FAIL missing"
 grep -q '\[WARN\] Custom-domain certificates (ACM in us-east-1): denied' "$OUT" || fail "ACM SCP should only warn"
-grep -q 'Preflight v1: 1 failed' "$OUT" || fail "ACM denial counted as a failure"
+grep -q 'Preflight v2: 1 failed' "$OUT" || fail "ACM denial counted as a failure"
 echo "ok - needed service denied fails, optional one warns"
 
 # 7. Unreadable quotas are skipped, not failed; leftovers from another infra warn.

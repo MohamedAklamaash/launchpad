@@ -140,7 +140,7 @@ _on_exit() {
 # is a read. Only a FAIL stops the script, before any change; WARN and SKIP never do.
 # LAUNCHPAD_SKIP_PREFLIGHT=1 skips it, LAUNCHPAD_PREFLIGHT_ONLY=1 runs it and stops.
 # Bump PREFLIGHT_VERSION when the set of checks changes.
-PREFLIGHT_VERSION=1
+PREFLIGHT_VERSION=2
 PF_FAILS=0
 PF_WARNS=0
 PF_ERR=""
@@ -312,20 +312,20 @@ _preflight_aws() {
     #    service ("deny everything except ...") rather than per region.
     _pf_service need "VPC and networking (EC2)" ec2 describe-vpcs --region "$PF_REGION" --max-items 1
     _pf_service need "ECS" ecs list-clusters --region "$PF_REGION" --max-items 1
-    _pf_service need "Load balancers (ELB)" elbv2 describe-load-balancers --region "$PF_REGION" --page-size 1 --max-items 1
+    _pf_service need "Load balancers (ELB)" elbv2 describe-load-balancers --region "$PF_REGION" --max-items 1
     _pf_service need "Container registry (ECR)" ecr describe-repositories --region "$PF_REGION" --max-items 1
     _pf_service need "Image builds (CodeBuild)" codebuild list-projects --region "$PF_REGION"
     _pf_service need "Logs (CloudWatch Logs)" logs describe-log-groups --region "$PF_REGION" --limit 1
-    _pf_service need "Encryption keys (KMS)" kms list-keys --region "$PF_REGION" --limit 1
-    _pf_service need "Secrets Manager" secretsmanager list-secrets --region "$PF_REGION" --max-results 1
     _pf_service need "Terraform lock table (DynamoDB)" dynamodb list-tables --region "$PF_REGION" --max-items 1
-    _pf_service need "Audit trail (CloudTrail)" cloudtrail describe-trails --region "$PF_REGION"
     [ "$COMPUTE_TYPE" = "eks" ] && _pf_service need "EKS" eks list-clusters --region "$PF_REGION" --max-items 1
     # CloudFront's API and the certificates it serves live in us-east-1, whatever the
     # deployment region: a region-deny SCP that exempts global services can still deny these.
     _pf_service need "App URL (CloudFront)" cloudfront list-distributions --max-items 1
     PF_OPTIONAL_NOTE="Only custom domains need ACM in us-east-1; the default CloudFront URL still works."
     _pf_service optional "Custom-domain certificates (ACM in us-east-1)" acm list-certificates --region us-east-1 --max-items 1
+    PF_OPTIONAL_NOTE="Only managed databases need it; apps without a database are unaffected."
+    _pf_service optional "Database credentials (Secrets Manager)" secretsmanager list-secrets --region "$PF_REGION" --max-results 1
+    _pf_service optional "Database encryption keys (KMS)" kms list-keys --region "$PF_REGION" --limit 1
 
     if [ "$PF_STRICT" = 1 ]; then
     # 3. Quotas Launchpad's network, cluster and builds consume. Only a sure shortfall
@@ -387,7 +387,7 @@ _preflight_aws() {
   # 6. What this costs while it runs (static, us-east-1 AWS Price List of 2026-12-16; see docs/REAL_RUN.md).
   case "$COMPUTE_TYPE" in
     eks) PF_COST="about \$6/day or more (~\$180/month): EKS control plane (\$2.40/day), nodes, NAT gateway, load balancer" ;;
-    *) PF_COST="about \$2.60/day (~\$80/month) for one 0.25 vCPU app and no database: NAT gateway \$1.08, load balancer ~\$0.60, public IPs \$0.36, Fargate \$0.30, Container Insights, KMS, logs" ;;
+    *) PF_COST="about \$2.50/day (~\$75/month) for one 0.25 vCPU app and no database: NAT gateway \$1.08, load balancer ~\$0.60, public IPs \$0.36, Fargate \$0.30, Container Insights, logs" ;;
   esac
   _pf INFO "Estimated cost while running: ${PF_COST}." \
     "Prices vary by region and traffic. It starts when provisioning finishes; Nuke stops it."
@@ -565,7 +565,11 @@ if [ "$MOCK_MODE" = "1" ]; then
   fi
   ACCOUNT_ID="$LAUNCHPAD_ACCOUNT_ID"
 else
-  if ! ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text 2>"$WORK_DIR/sts.err"); then
+  # Retried in us-east-1: STS's regional endpoint in a region that is not enabled (or that an
+  # SCP denies) fails too, and that must reach the preflight's region message, not read as
+  # "not logged in".
+  if ! ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text 2>"$WORK_DIR/sts.err") &&
+     ! ACCOUNT_ID=$(aws sts get-caller-identity --region us-east-1 --query Account --output text 2>>"$WORK_DIR/sts.err"); then
     echo "ERROR: could not read your AWS identity ('aws sts get-caller-identity' failed):" >&2
     sed 's/^/  /' "$WORK_DIR/sts.err" >&2
     echo "" >&2

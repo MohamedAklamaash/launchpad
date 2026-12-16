@@ -4,7 +4,8 @@
 # Run it in AWS CloudShell after "Nuke infrastructure" (or after deleting an
 # infrastructure) has finished. It never creates, changes or deletes anything: every call
 # is a List/Describe/Get. It prints what is still there, marks what still costs money,
-# and exits 0 when nothing billable is left, 2 when something is.
+# and exits 0 when nothing billable is left, 2 when something is, 3 when a region could not
+# be checked (so "nothing left" cannot be claimed).
 #
 #   bash verify_cleanup.sh                     # every enabled region
 #   bash verify_cleanup.sh --regions us-west-2,us-east-1
@@ -37,7 +38,7 @@ if ! command -v aws >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text 2>/dev/null); then
+if ! ACCOUNT_ID=$(aws sts get-caller-identity --region "${AWS_REGION:-us-east-1}" --query Account --output text 2>/dev/null); then
   echo "ERROR: could not read your AWS identity. Run this in AWS CloudShell, or log in first." >&2
   exit 1
 fi
@@ -190,7 +191,7 @@ done
 
 if [ "$SHOW_COST" = "1" ]; then
   echo ""
-  echo "== spend, last 3 days, one line per service and day (whole account; Cost Explorer lags by up to a day)"
+  echo "== spend, last 3 days: one line per service per day, oldest day first (whole account; Cost Explorer lags by up to a day)"
   start=$(date -u -d '3 days ago' +%Y-%m-%d 2>/dev/null || date -u -v-3d +%Y-%m-%d)
   end=$(date -u +%Y-%m-%d)
   if ! aws ce get-cost-and-usage --region us-east-1 --time-period "Start=${start},End=${end}" \
@@ -208,6 +209,11 @@ fi
 if [ "$BILLABLE" -gt 0 ]; then
   echo "RESULT: ${BILLABLE} billable resource(s) still exist. Run Nuke again from the dashboard, or delete them in the console."
   exit 2
+fi
+if [ -n "$SKIPPED_REGIONS" ]; then
+  echo "RESULT: incomplete. Nothing billable found in the regions checked, but the regions under"
+  echo "        'Not checked' were not. Re-run as an administrator, or check them in the console."
+  exit 3
 fi
 if [ "$FOUND" -gt 0 ]; then
   echo "RESULT: nothing billable left. ${FOUND} free leftover(s) listed above."

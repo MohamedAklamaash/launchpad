@@ -129,8 +129,8 @@
     {
       "code": "access_denied",
       "match": "AccessDenied|UnauthorizedOperation|not authorized to perform|is not authorized",
-      "reason": "Launchpad's role in your AWS account is missing a permission, usually because Launchpad was updated since you ran the setup script.",
-      "next_step": "Run the Refresh policy snippet from the infrastructure page in AWS CloudShell, then retry."
+      "reason": "Launchpad's role in your AWS account was refused an action.",
+      "next_step": "If the infrastructure page says its permissions are out of date, run the Refresh policy snippet from that page in AWS CloudShell and retry. If they are current, the error above names the refused action: that is a gap in Launchpad's policy, so report it with the error text."
     },
     {
       "code": "expired_credentials",
