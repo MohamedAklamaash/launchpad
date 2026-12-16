@@ -1,7 +1,8 @@
 # Launchpad on one EC2 host: runbook
 
-Dashboard and API at `https://launchpad1.aklamaash.me`, one origin. Customer apps keep
-using `*.launchpad.aklamaash.me` (the platform Route53 zone, untouched by this runbook).
+Dashboard and API at `https://launchpad1.aklamaash.me`, one origin. Customer app URLs, DNS and
+TLS live in each customer's own AWS account (`docs/APP_URLS_AND_DOMAINS.md`); the old platform
+zone `*.launchpad.aklamaash.me` is a legacy path, off by default (§4f).
 
 Steps marked **APPROVAL** create billable or privileged resources. Do them yourself or
 tell the assistant to go ahead; nothing in this repo does them automatically.

@@ -51,7 +51,7 @@ stored sealed with AES-256-GCM).
 ## Architecture
 
 ```
-GitHub ──webhook──> Launchpad (control plane, database, build runners, platform DNS)
+GitHub ──webhook──> Launchpad (control plane, database, build runners)
                         │
                         │ sts:AssumeRole + ExternalId
                         ▼
@@ -85,7 +85,7 @@ See [docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md).
   encrypted at rest, Redis TLS in transit. No HA, no backup policy configured. Google Cloud
   and Azure offer their own engines in Preview.
 - **Environment variables** encrypted at rest (Fernet), applied on the next deploy.
-- **Custom domains and TLS** (beta).
+- **HTTPS app URLs and custom domains** in your account: a CloudFront URL per environment, custom domains with an ACM certificate and records in your own Route53 zone (beta, [details](docs/APP_URLS_AND_DOMAINS.md)).
 - **Cost view** from Cost Explorer (estimates on EKS and Preview targets).
 - **Evidence pack:** the expected policy against what is actually attached, with drift.
 - **Exit export:** Terraform, backend config, inventory, redacted runtime definitions and
@@ -123,7 +123,8 @@ For operators and contributors:
 - [UI design](docs/UI_DESIGN.md) - design language, components, review checklist
 - [Browser regression suite](e2e/README.md) - Playwright on a demo stack
 - [Local AWS emulator](docs/LOCAL_AWS_EMULATOR.md) - Floci lane
-- [Platform DNS isolation](docs/PLATFORM_DNS_ISOLATION.md)
+- [App URLs, DNS and TLS](docs/APP_URLS_AND_DOMAINS.md)
+- [Platform DNS isolation](docs/PLATFORM_DNS_ISOLATION.md) (legacy platform zone)
 - [Roadmap status](plan/README.md)
 
 ## Required Production Frontend Environment Variables

@@ -14,6 +14,7 @@ class AwsAdapter(CloudProviderAdapter):
     in_account_build_min_policy_version = 11
     app_cdn_computes = (ComputeType.ECS_FARGATE,)
     app_cdn_min_policy_version = 12
+    cdn_certificate_region = "us-east-1"
 
     @property
     def terraform_layout(self):
@@ -97,6 +98,11 @@ class AwsAdapter(CloudProviderAdapter):
         from api.mock.aws_fixtures import resolve_region
 
         return resolve_region(infra)
+
+    def customer_dns(self, infra, *, credentials: dict, dev_mode: bool):
+        from api.cloud_providers.aws.customer_dns import customer_dns
+
+        return customer_dns(credentials=credentials, infra_is_mock=infra.is_mock, dev_mode=dev_mode)
 
     def demo_environment_outputs(self, infra, region, compute_type) -> dict:
         from api.mock.aws_fixtures import (

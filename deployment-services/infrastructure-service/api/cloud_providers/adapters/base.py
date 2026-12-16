@@ -213,6 +213,24 @@ class CloudProviderAdapter:
 
         raise ProvisioningUnavailable(msg.no_credential(self.label))
 
+    # Custom domains. cdn: the domain gets its own distribution in the customer's account,
+    # with a certificate in this region (CloudFront requires us-east-1). alb: the legacy path
+    # (certificate on the load balancer, CNAME to the platform zone's edge name). None: the
+    # infrastructure has neither yet, so a claim is refused until its policy grants the CDN.
+    cdn_certificate_region: str | None = None
+
+    def custom_domain_mode(self, infra, environment) -> str | None:
+        if environment is not None and getattr(environment, "app_domain", None):
+            return "cdn"
+        if self.uses_platform_edge_for(infra.compute_type):
+            return "alb"
+        return None
+
+    def customer_dns(self, infra, *, credentials: dict, dev_mode: bool):
+        """Writes a custom domain's records into the customer's own DNS zone, or None when the
+        provider cannot (the dashboard then shows the records to add)."""
+        return
+
     def app_cdn_enabled(self, infra) -> bool:
         if infra.compute_type not in self.app_cdn_computes or self.app_cdn_min_policy_version is None:
             return False

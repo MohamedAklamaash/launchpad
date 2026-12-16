@@ -57,6 +57,22 @@ _app_service_internal_client = ResilientHttpClient(
 )
 
 
+NO_ROUTING_MESSAGE = (
+    "Custom domains need this infrastructure's HTTPS app URL in your account first. If the "
+    "infrastructure page says its policy is behind, run the Refresh policy command and wait for "
+    "the update to finish; otherwise custom domains are not available for this target yet."
+)
+
+
+def _cert_region(cert_arn: str, fallback: str) -> str:
+    parts = (cert_arn or "").split(":")
+    return parts[3] if len(parts) > 5 and parts[0] == "arn" and parts[2] == "acm" and parts[3] else fallback
+
+
+def ownership_record(domain, token: str) -> dict:
+    return {"name": f"{custom_domain_dns.CHALLENGE_LABEL}.{domain.hostname}", "type": "TXT", "value": token}
+
+
 class CustomDomainService:
     def __init__(self):
         self.infra_repo = InfrastructureRepository()
@@ -118,16 +134,16 @@ class CustomDomainService:
         if str(data.get("infrastructure_id")) != str(infra_id):
             raise LookupError("Application not found")
 
-    def _attach(self, infra_id, application_id, hostname, cert_arn) -> dict:
+    def _attach(self, infra_id, application_id, hostname, cert_arn, mode="alb") -> dict:
         try:
             response = _app_service_internal_client.post(
                 "/api/v1/internal/custom-domains/attach/",
                 json={
                     "infrastructure_id": str(infra_id), "application_id": str(application_id),
-                    "hostname": hostname, "cert_arn": cert_arn,
+                    "hostname": hostname, "cert_arn": cert_arn, "mode": mode,
                 },
                 headers={"X-INTERNAL-TOKEN": settings.INTERNAL_AUTH_TOKEN},
-                timeout=(2, 8),
+                timeout=(2, 25 if mode == "cdn" else 8),
             )
         except Exception as e:
             raise CustomDomainUpstreamError(str(type(e).__name__)) from e
@@ -166,13 +182,45 @@ class CustomDomainService:
         domains = CustomDomain.objects.filter(infrastructure=infra).select_related('infrastructure').order_by('-created_at')
         return infra, list(domains)
 
+    def _customer_dns(self, infra, credentials, dev_mode):
+        from api.cloud_providers.registry import adapter_for
+
+        return adapter_for(infra.cloud_provider).customer_dns(infra, credentials=credentials, dev_mode=dev_mode)
+
+    def _write_records(self, infra, domain, records, *, credentials, dev_mode) -> None:
+        """Best effort: a failure leaves the records for the customer to add by hand."""
+        if not domain.dns_zone_id or not records:
+            return
+        try:
+            self._customer_dns(infra, credentials, dev_mode).upsert(domain.dns_zone_id, records, domain.hostname)
+        except Exception:
+            logger.warning("could not write %s records into zone %s (shown to add by hand)",
+                           domain.hostname, domain.dns_zone_id, exc_info=True)
+            return
+        written = [r for r in domain.dns_records if (r["name"], r["type"]) not in {(n["name"], n["type"]) for n in records}]
+        domain.dns_records = written + records
+        domain.save(update_fields=['dns_records'])
+
+    def _find_zone(self, infra, domain, *, credentials, dev_mode) -> None:
+        try:
+            dns = self._customer_dns(infra, credentials, dev_mode)
+            zone = dns.find_zone(domain.hostname) if dns is not None else None
+        except Exception:
+            logger.warning("hosted-zone lookup failed for %s (records shown to add by hand)",
+                           domain.hostname, exc_info=True)
+            zone = None
+        if zone:
+            domain.dns_zone_id = zone["id"]
+            domain.save(update_fields=['dns_zone_id'])
+
     def backfill_validation_record(self, infra, domain) -> dict | None:
         if not domain.cert_arn:
             return None
         credentials, region, dev_mode = self._credentials_and_region(infra)
         try:
             return custom_domain_cert.describe_validation_record(
-                domain.cert_arn, domain.hostname, credentials=credentials, region=region,
+                domain.cert_arn, domain.hostname, credentials=credentials,
+                region=_cert_region(domain.cert_arn, region),
                 infra_is_mock=infra.is_mock, dev_mode=dev_mode,
             )
         except Exception:
@@ -188,6 +236,13 @@ class CustomDomainService:
             raise ValueError(
                 "Custom domains require ECS Fargate host mode — EKS custom domains are not yet enabled"
             )
+
+        from api.cloud_providers.registry import adapter_for
+
+        adapter = adapter_for(infra.cloud_provider)
+        mode = adapter.custom_domain_mode(infra, infra.environments.first())
+        if mode is None:
+            raise ValueError(NO_ROUTING_MESSAGE)
 
         _require_valid_uuid(application_id, "Application not found")
         self._verify_application(infra_id, application_id, authorization_header)
@@ -212,6 +267,10 @@ class CustomDomainService:
                 raise ValueError(str(exc)) from exc
 
         credentials, region, dev_mode = self._credentials_and_region(infra)
+        if mode == "cdn":
+            region = adapter.cdn_certificate_region or region
+        domain.routing_mode = mode
+        domain.save(update_fields=['routing_mode'])
         cert_arn = custom_domain_cert.request_certificate(
             domain.hostname, domain.id, timezone.now(), credentials=credentials, region=region,
             infra_is_mock=infra.is_mock, dev_mode=dev_mode,
@@ -222,6 +281,12 @@ class CustomDomainService:
             cert_arn, domain.hostname, credentials=credentials, region=region,
             infra_is_mock=infra.is_mock, dev_mode=dev_mode,
         )
+        if mode == "cdn":
+            self._find_zone(infra, domain, credentials=credentials, dev_mode=dev_mode)
+            records = [ownership_record(domain, ownership_token)]
+            if validation_record:
+                records.append(validation_record)
+            self._write_records(infra, domain, records, credentials=credentials, dev_mode=dev_mode)
         return domain, ownership_token, validation_record
 
     def verify_domain(self, user_id, infra_id, domain_id, actor=None):
@@ -243,6 +308,11 @@ class CustomDomainService:
             )
 
         credentials, region, _dev_mode = self._credentials_and_region(infra)
+        cert_region = _cert_region(domain.cert_arn, region)
+        if domain.dns_zone_id and not any(r["type"] == "CNAME" for r in domain.dns_records):
+            late = self.backfill_validation_record(infra, domain)
+            if late:
+                self._write_records(infra, domain, [late], credentials=credentials, dev_mode=dev_mode)
 
         with transaction.atomic():
             locked_infra = Infrastructure.objects.select_for_update().get(id=infra.id)
@@ -257,13 +327,18 @@ class CustomDomainService:
                 raise ValueError("Certificate request has not completed yet — try again shortly")
 
             cert_status = custom_domain_cert.certificate_status(
-                locked.cert_arn, credentials=credentials, region=region,
+                locked.cert_arn, credentials=credentials, region=cert_region,
                 infra_is_mock=infra.is_mock, dev_mode=dev_mode,
             )
             if cert_status != "ISSUED":
                 raise ValueError(f"Certificate is not yet issued (status={cert_status}) — publish its validation CNAME and try again")
 
-            self._attach(infra_id, locked.application_id, locked.hostname, locked.cert_arn)
+            attached = self._attach(
+                infra_id, locked.application_id, locked.hostname, locked.cert_arn, mode=locked.routing_mode,
+            )
+            if attached.get("routing_target"):
+                locked.routing_target = attached["routing_target"]
+                locked.save(update_fields=['routing_target'])
 
             try:
                 locked.mark_validated()
@@ -280,6 +355,11 @@ class CustomDomainService:
                     f"{locked.hostname!r} was just validated on another account"
                 ) from None
 
+        if locked.routing_target:
+            self._write_records(infra, locked, [
+                {"name": locked.hostname, "type": "A", "alias": locked.routing_target},
+                {"name": locked.hostname, "type": "AAAA", "alias": locked.routing_target},
+            ], credentials=credentials, dev_mode=dev_mode)
         return locked
 
     def delete_domain(self, user_id, infra_id, domain_id, actor=None):
@@ -302,12 +382,15 @@ class CustomDomainService:
                             domain.hostname, infra.id)
             return
 
+        if domain.dns_zone_id and domain.dns_records and not self._remove_records(infra, domain):
+            return
+
         if domain.cert_arn:
             infra_tearing_down = bool(infra.dns_teardown_requested_at or infra.exited_at)
             try:
                 credentials, region, dev_mode = self._credentials_and_region(infra)
                 cert_deleted = custom_domain_cert.delete_certificate(
-                    domain.cert_arn, credentials=credentials, region=region,
+                    domain.cert_arn, credentials=credentials, region=_cert_region(domain.cert_arn, region),
                     infra_is_mock=infra.is_mock, dev_mode=dev_mode,
                 )
             except ClientError as e:
@@ -327,6 +410,28 @@ class CustomDomainService:
                 return
 
         domain.mark_disabled()
+
+    def _remove_records(self, infra, domain) -> bool:
+        try:
+            credentials, _region, dev_mode = self._credentials_and_region(infra)
+            self._customer_dns(infra, credentials, dev_mode).delete(
+                domain.dns_zone_id, domain.dns_records, domain.hostname,
+            )
+        except ClientError as e:
+            infra_tearing_down = bool(infra.dns_teardown_requested_at or infra.exited_at)
+            if e.response.get("Error", {}).get("Code") != "AccessDenied" or not infra_tearing_down:
+                logger.warning("removing %s records from zone %s failed; leaving DISABLING for the next sweep",
+                               domain.hostname, domain.dns_zone_id, exc_info=True)
+                return False
+            logger.warning("cannot remove %s records from zone %s after teardown/exit; they stay in the "
+                           "customer's zone", domain.hostname, domain.dns_zone_id)
+        except Exception:
+            logger.warning("removing %s records from zone %s failed; leaving DISABLING for the next sweep",
+                           domain.hostname, domain.dns_zone_id, exc_info=True)
+            return False
+        domain.dns_records = []
+        domain.save(update_fields=['dns_records'])
+        return True
 
     def teardown_for_infrastructure(self, infra) -> None:
         for domain in CustomDomain.objects.filter(infrastructure=infra).exclude(status='DISABLED'):

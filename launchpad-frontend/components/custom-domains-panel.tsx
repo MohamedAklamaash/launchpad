@@ -23,6 +23,7 @@ function errorMessage(e: unknown, fallback: string): string {
 const STATUS_BADGE: Record<CustomDomain['status'], { variant: 'default' | 'secondary' | 'destructive'; label: string }> = {
   PENDING: { variant: 'secondary', label: 'Pending' },
   VALIDATED: { variant: 'default', label: 'Validated' },
+  DISABLING: { variant: 'secondary', label: 'Removing' },
   DISABLED: { variant: 'destructive', label: 'Disabled' },
 };
 
@@ -57,6 +58,7 @@ function CopyField({ record, warn }: { record: DnsRecord; warn?: string }) {
       <code className="data block break-all">
         {record.value || 'Still generating, refresh in a moment'}
       </code>
+      {record.written && <p className="text-xs text-success">Added to your DNS zone by Launchpad.</p>}
       {warn && <p className="text-xs text-warning">{warn}</p>}
     </div>
   );
@@ -189,14 +191,22 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
                 {domain.status === 'PENDING' && (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
-                      Add these records in your own DNS provider, then verify. Expires{' '}
-                      {new Date(domain.expires_at).toLocaleString()} if not verified.
+                      {domain.ownership_txt.written
+                        ? 'Launchpad added these records to the DNS zone in your cloud account. Verify once they resolve, usually within a few minutes.'
+                        : 'Add these records at your DNS provider, then verify.'}{' '}
+                      Expires {new Date(domain.expires_at).toLocaleString()} if not verified.
                     </p>
                     <CopyField
                       record={domain.ownership_txt}
-                      warn={domain.ownership_txt.value ? 'Shown once, save it now.' : 'Already claimed once; delete and re-claim to see it again.'}
+                      warn={
+                        domain.ownership_txt.written
+                          ? undefined
+                          : domain.ownership_txt.value
+                            ? 'Shown once, save it now.'
+                            : 'Already claimed once; delete and re-claim to see it again.'
+                      }
                     />
-                    <CopyField record={domain.cname_to_edge} />
+                    {domain.routing_mode === 'alb' && <CopyField record={domain.routing_record} />}
                     {domain.acm_validation ? (
                       <CopyField record={domain.acm_validation} />
                     ) : (
@@ -214,12 +224,29 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
                   </div>
                 )}
 
-                {domain.status === 'VALIDATED' && (
-                  <p className="text-xs text-success flex items-center gap-1.5">
-                    <ShieldCheck className="size-3.5" />
-                    Live at https://{domain.hostname}
-                    {domain.last_verified_at && ` · last verified ${new Date(domain.last_verified_at).toLocaleString()}`}
+                {domain.status === 'PENDING' && domain.routing_mode === 'cdn' && (
+                  <p className="text-xs text-muted-foreground">
+                    Verifying creates the domain&apos;s HTTPS distribution in your account; the address to point{' '}
+                    {domain.hostname} at appears then.
                   </p>
+                )}
+
+                {domain.status === 'VALIDATED' && (
+                  <div className="space-y-2">
+                    <p className="text-xs text-success flex items-center gap-1.5">
+                      <ShieldCheck className="size-3.5" />
+                      {domain.routing_record.written || domain.routing_mode === 'alb'
+                        ? `Live at https://${domain.hostname}`
+                        : `Ready: point ${domain.hostname} at the address below`}
+                      {domain.last_verified_at && ` · last verified ${new Date(domain.last_verified_at).toLocaleString()}`}
+                    </p>
+                    {domain.routing_mode === 'cdn' && domain.routing_record.value && !domain.routing_record.written && (
+                      <CopyField
+                        record={domain.routing_record}
+                        warn="A root domain (no subdomain) cannot be a CNAME: use your DNS provider's ALIAS or ANAME record, or a DNS zone in your cloud account."
+                      />
+                    )}
+                  </div>
                 )}
 
                 {domain.status === 'DISABLED' && (

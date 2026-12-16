@@ -31,6 +31,7 @@ class CustomDomainAttachRequestSerializer(serializers.Serializer):
     application_id = serializers.UUIDField()
     hostname = serializers.CharField(max_length=255)
     cert_arn = serializers.CharField(max_length=512)
+    mode = serializers.ChoiceField(choices=["alb", "cdn"], required=False, default="alb")
 
 
 class CustomDomainDetachRequestSerializer(serializers.Serializer):
