@@ -257,6 +257,11 @@ point. Everything it already did is safe to keep. Fix the cause and run the same
 
 ## Disconnect
 
+To remove **everything** (every resource Launchpad created, down to the last billable one, and
+then this access), use the dashboard's *Delete everything* and then `delete_gcp_launchpad.sh`, which also has
+a read-only `--verify` leftover report with cost estimates. See
+[`TEARDOWN_GCP_AZURE.md`](TEARDOWN_GCP_AZURE.md). The commands below remove only the access.
+
 This removes Launchpad's access. Your apps and data stay in the project. Destroy the
 infrastructure in Launchpad first, while Launchpad can still clean up.
 
