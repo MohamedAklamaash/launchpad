@@ -13,7 +13,7 @@ LAUNCHPAD_OIDC_SIGNING_KEYS  comma-separated RSA private keys (PEM, at least 204
     file:/path               a 0600 file on the host
                              The FIRST key signs; every key is published in the JWKS. Rotation:
                              append the new key, wait out the JWKS cache, move it to the front,
-                             then drop the old one after one more cache period (RUNBOOK §4f).
+                             then drop the old one after one more cache period (RUNBOOK §4g).
 
 Both unset: the issuer is off, the endpoints answer 404 and nothing is minted. Private keys are
 only ever held in memory; neither they nor minted tokens are logged or returned by a public route.

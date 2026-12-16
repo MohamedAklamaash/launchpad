@@ -35,10 +35,27 @@ if check LAUNCHPAD_TEST_HOST=1; then no "missing DEPLOY_ENV did not default to p
 fresh
 for f in application.env infrastructure.env dns-writer.env; do setkey "env/$f" MODE prod; done
 setkey .env DEPLOY_ENV production
+setkey env/infrastructure.env AWS_DEFAULT_TRUST_MODE external_id
 if check; then no "placeholder platform values passed in production"; else ok "placeholder platform values refused in production"; fi
 grep -q "infrastructure.env has placeholder platform AWS values: AWS_ACCESS_KEY_ID" "$work/out" \
     && ok "refusal lists the placeholder keys" || { no "refusal does not list the keys"; cat "$work/out"; }
 grep -q "test-aws" "$work/out" && no "refusal printed a value" || ok "refusal prints no values"
+
+# Keyless trust (the default once LAUNCHPAD_OIDC_* is set): infrastructure.env needs no platform AWS identity.
+sed -i '/^AWS_DEFAULT_TRUST_MODE=/d' "$work/host/env/infrastructure.env"
+check || true
+grep -q "infrastructure.env" "$work/out" \
+    && { no "keyless infrastructure.env still needs platform AWS values"; grep infrastructure.env "$work/out"; } \
+    || ok "keyless infrastructure.env needs no platform AWS values"
+setkey env/infrastructure.env AWS_DEFAULT_TRUST_MODE bogus
+check || true; grep -q "AWS_DEFAULT_TRUST_MODE must be" "$work/out" && ok "bad AWS_DEFAULT_TRUST_MODE refused" || no "bad trust mode passed"
+setkey env/infrastructure.env AWS_DEFAULT_TRUST_MODE web_identity
+setkey env/infrastructure.env LAUNCHPAD_OIDC_ISSUER http://launchpad.example
+check || true; grep -q "LAUNCHPAD_OIDC_ISSUER must be" "$work/out" && ok "non-https issuer refused" || no "http issuer passed"
+setkey env/infrastructure.env LAUNCHPAD_OIDC_ISSUER https://launchpad.example
+setkey env/infrastructure.env LAUNCHPAD_OIDC_SIGNING_KEYS "-----BEGIN PRIVATE KEY-----"
+check || true; grep -q "never an inline PEM" "$work/out" && ok "inline signing key refused" || no "inline PEM passed"
+grep -q "BEGIN PRIVATE" "$work/out" && no "refusal printed the key" || ok "refusal prints no key"
 
 fresh
 BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 \
@@ -57,9 +74,9 @@ grep -q "MODE=dev" "$work/backups"/launchpad-env-backup-*/env/application.env \
 grep -qE "test-|CHANGE_ME" "$work/flip" && no "set-real-mode printed a value" || ok "set-real-mode prints no values"
 check && ok "flipped env passes check-env.sh" || { no "flipped env fails check-env.sh"; cat "$work/out"; }
 
-setkey env/infrastructure.env ALLOW_NO_PLATFORM_AWS 0
+setkey env/application.env ALLOW_NO_PLATFORM_AWS 0
 check && no "placeholders passed after ALLOW_NO_PLATFORM_AWS was turned off" || ok "ALLOW_NO_PLATFORM_AWS=0 restores the hard error"
-setkey env/infrastructure.env ALLOW_NO_PLATFORM_AWS 1
+setkey env/application.env ALLOW_NO_PLATFORM_AWS 1
 
 setkey env/application.env AWS_ENDPOINT_URL http://floci:4566
 check && no "AWS_ENDPOINT_URL passed in production" || ok "AWS_ENDPOINT_URL refused in production"

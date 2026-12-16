@@ -23,11 +23,41 @@ credentials in a customer's account without a platform IAM user.
    involved. STS fetches the JWKS, checks the signature, `iss`, `aud`, `exp` and the trust
    conditions, and returns temporary credentials for the role.
 
+## Trust modes and migration
+
+Both modes coexist. Each AWS infrastructure records its mode in `provider_identity.trust_mode`
+(`api/cloud_providers/aws/trust.py`):
+
+| Mode | How Launchpad assumes the role | Needs |
+|---|---|---|
+| `external_id` | the platform IAM user calls `sts:AssumeRole` with `ExternalId` = infrastructure id | `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN` |
+| `web_identity` | infrastructure-service signs a token and calls `sts:AssumeRoleWithWebIdentity` | `LAUNCHPAD_OIDC_ISSUER`, `LAUNCHPAD_OIDC_SIGNING_KEYS` |
+
+- An infrastructure without a recorded mode is `external_id`: every infrastructure connected before
+  keyless trust keeps working unchanged.
+- New infrastructures are offered `default_trust_mode()`: `web_identity` once the issuer is
+  configured, unless `AWS_DEFAULT_TRUST_MODE=external_id` (rollback). `/capabilities` and each
+  infrastructure's `provider_trust` field tell the dashboard which command to render.
+- The setup script reports the mode it installed (`trust_mode` on both callbacks). Launchpad
+  records `web_identity` only after it has assumed the role that way: on onboarding, or on a
+  refresh callback (the migration). If that fails, nothing changes and the script is told to retry.
+- A refresh from an old script that reports `external_id` for a keyless infrastructure is refused
+  (`trust_mode_mismatch`), unless the operator rolled back with `AWS_DEFAULT_TRUST_MODE`.
+- Production needs no platform AWS values for trust once keyless is the default: the settings
+  guard, `check-platform-ready` and `check-env.sh` stop requiring them. External_id infrastructures
+  on such a deployment then fail with *Platform AWS is not configured* until they are migrated.
+
+application-service never holds the signing key. For keyless infrastructures it gets temporary
+credentials from infrastructure-service's internal `POST internal/infrastructures/session-credentials/`
+(`X-INTERNAL-TOKEN`, never routed by the gateway; optional session policy that can only narrow, used by
+the scoped ECR push credential). If an `external_id` AssumeRole is refused, it tries that broker once,
+covering a migration its mirrored copy of the infrastructure has not seen yet.
+
 Signing keys: `LAUNCHPAD_OIDC_SIGNING_KEYS`, a comma list of RSA keys (at least 2048 bits), each
 sealed with AES-256-GCM under `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` (`enc:v1:`, the same envelope
 as `GITHUB_TOKEN_ENCRYPTION_KEYS`) or a `file:` reference to a 0600 PEM. The first key signs and
 every key is published, so a new key can be published before it signs. The `kid` is the key's
-RFC 7638 thumbprint. Operator steps and rotation: `deploy/ec2/RUNBOOK.md` §4f.
+RFC 7638 thumbprint. Operator steps and rotation: `deploy/ec2/RUNBOOK.md` §4g.
 
 The issuer is provider-neutral: the adapter chooses audience and subject. GCP Workload Identity
 Federation and Azure federated identity credentials can trust the same issuer later (audiences
@@ -41,9 +71,9 @@ customer's OIDC provider is named after it).
 
 | Threat | Mitigation | Residual risk |
 |---|---|---|
-| Signing key stolen from the host | Sealed at rest; held only in infrastructure-service memory; never logged, never in a response; startup validation reports errors without key material | Anyone with the host's env file has both the sealed key and `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS`; a `file:` key from a secret store narrows that. Compromise spans every keyless customer until the key is rotated out (RUNBOOK §4f) |
+| Signing key stolen from the host | Sealed at rest; held only in infrastructure-service memory; never logged, never in a response; startup validation reports errors without key material | Anyone with the host's env file has both the sealed key and `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS`; a `file:` key from a secret store narrows that. Compromise spans every keyless customer until the key is rotated out (RUNBOOK §4g) |
 | Token stolen in transit or from a log | Only ever sent from infrastructure-service to STS over TLS; not logged; `MintedToken` hides it from `repr`; 5-minute lifetime | STS does not deduplicate `jti`: a stolen token can be replayed until it expires, for that one infrastructure only |
-| Token for infrastructure A used against B's role | B's trust policy requires `sub = infra:<B>`; A's token says `infra:<A>` | None beyond a wrong trust policy, which the evidence pack's live diff reports |
+| Token for infrastructure A used against B's role (for example a tenant creating an infrastructure with someone else's account id) | B's trust policy requires `sub = infra:<B>`; A's token says `infra:<A>`. Because STS would accept any subject if a role trusted the issuer with `aud` only, Launchpad reads the role's trust policy with every new session and refuses one unless each statement trusting its issuer uses `StringEquals` with exactly `aud = sts.amazonaws.com` and exact `infra:<id>` subjects including this one (`trust.verify_web_identity_trust`) | A session is obtained before the check refuses it; it is discarded unused |
 | Token used for another audience or cloud | `aud` is pinned per adapter and checked by the trust policy (and by STS against the provider's client id list) | — |
 | Forged token, unknown key | STS verifies against the published JWKS only | — |
 | Issuer endpoints hijacked (DNS, TLS, Caddy) | AWS validates the issuer's TLS certificate against its trusted root CAs; HSTS; endpoints serve only public data | Someone who controls `launchpad1.aklamaash.me` can publish their own key and mint tokens. This is the same trust root as the dashboard itself |
@@ -64,6 +94,14 @@ customer's OIDC provider is named after it).
 - Minting has no public route at all. Callers are inside infrastructure-service.
 - Caddy routes the two exact paths only; every other `/.well-known/*` path still reaches the
   frontend. The site-wide CSP and security headers apply to the JSON as well, which is harmless.
+- The internal session-credentials broker hands out temporary credentials for any keyless
+  infrastructure. Besides `X-INTERNAL-TOKEN` (which every service holds) it requires
+  `SESSION_BROKER_TOKEN`, a second secret only application-service and infrastructure-service have
+  (`check-env.sh` refuses it anywhere else), so a compromised gateway, notification or payment
+  service cannot use it. It refuses demo, exited, unconnected and `external_id` infrastructures,
+  and returns `Cache-Control: no-store`.
+- Not done yet: the evidence pack's live trust diff, the exit export and nuke's trust clean-up still
+  only know the ExternalId shape (keyless part 4).
 - Not done: a mint-volume metric and alert (`provider_auth_mint_total` in F10's risk list).
 
 ## What was verified, and how

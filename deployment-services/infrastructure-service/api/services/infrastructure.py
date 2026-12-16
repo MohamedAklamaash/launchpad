@@ -227,8 +227,8 @@ class InfrastructureService:
         serialized_infra["onboarding_token"] = onboarding_token
         return serialized_infra
 
-    def claim_and_authenticate(self, infra):
-        return onboarding_service.claim_and_authenticate(infra)
+    def claim_and_authenticate(self, infra, mode=None):
+        return onboarding_service.claim_and_authenticate(infra, mode)
 
     def release_onboarding_token_claim(self, infra_id) -> None:
         onboarding_service.release_onboarding_token_claim(infra_id)

@@ -14,6 +14,11 @@ from botocore.exceptions import ClientError
 from shared.mode import is_dev_mode
 
 from aws.ecr import ECRClient
+from aws.keyless_session import (
+    KeylessSessionError,
+    fetch_session_credentials,
+    uses_keyless_trust,
+)
 from aws.session import gate_mismatch
 
 logger = logging.getLogger(__name__)
@@ -118,6 +123,21 @@ def _raise_mapped_error(exc: ClientError, action: str):
 
 
 def _assume_scoped_role(infrastructure, repository_name: str, region: str) -> dict:
+    policy = _session_policy(region, infrastructure.code, repository_name)
+    if uses_keyless_trust(infrastructure):
+        try:
+            creds = fetch_session_credentials(infrastructure, purpose="build",
+                                              duration_seconds=SESSION_DURATION_SECONDS, policy=policy)
+        except KeylessSessionError as e:
+            if e.code in _ACCESS_DENIED_CODES:
+                raise PolicyRefreshRequiredError(
+                    "Launchpad could not assume its role in your AWS account. Re-run the refresh policy "
+                    "script and try again.", denied_actions=["sts:AssumeRoleWithWebIdentity"],
+                ) from None
+            raise
+        return {"AccessKeyId": creds["access_key_id"], "SecretAccessKey": creds["secret_access_key"],
+                "SessionToken": creds["session_token"],
+                "Expiration": datetime.fromisoformat(str(creds["expiration"]).replace("Z", "+00:00"))}
     sts_client = boto3.client(
         "sts",
         aws_access_key_id=app_config.aws_access_key_id,
@@ -130,7 +150,7 @@ def _assume_scoped_role(infrastructure, repository_name: str, region: str) -> di
             RoleSessionName=f"launchpad-build-{infrastructure.id}",
             ExternalId=str(infrastructure.id),
             DurationSeconds=SESSION_DURATION_SECONDS,
-            Policy=json.dumps(_session_policy(region, infrastructure.code, repository_name)),
+            Policy=json.dumps(policy),
         )
     except ClientError as e:
         _raise_mapped_error(e, "sts:AssumeRole")

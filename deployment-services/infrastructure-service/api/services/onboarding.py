@@ -29,7 +29,7 @@ def release_onboarding_token_claim(infra_id) -> None:
     InfraModel.objects.filter(id=infra_id).update(onboarding_token_used_at=None)
 
 
-def claim_and_authenticate(infra):
+def claim_and_authenticate(infra, mode=None):
     from api.cloud_providers.aws.authenticate import authenticate_infrastructure
     from api.models.infrastructure import Infrastructure as InfraModel
 
@@ -42,7 +42,7 @@ def claim_and_authenticate(infra):
     last_exc = None
     for attempt in range(3):
         try:
-            return authenticate_infrastructure(infra)
+            return authenticate_infrastructure(infra, mode) if mode else authenticate_infrastructure(infra)
         except ValueError as e:
             release_onboarding_token_claim(infra.id)
             raise OnboardingAssumeRoleValueError(str(e)) from e
@@ -73,6 +73,22 @@ def write_policy_state(infra, *, policy_version=None, cfn_stack_name=None, sibli
             from api.services.cert_bootstrap import maybe_reenqueue_after_policy_refresh
             for target_id in target_ids:
                 maybe_reenqueue_after_policy_refresh(target_id)
+
+
+def publish_infrastructure_identity(infra) -> None:
+    """Re-sends the infrastructure (an upsert in application-service) after its provider_identity
+    changed, e.g. a trust-mode switch, so application-service reaches it the new way."""
+    try:
+        from api.messaging.producer.producer import infra_producer
+        infra_producer.publish_infra_created(
+            user_id=infra.user_id, infra_id=infra.id, name=infra.name, cloud_provider=infra.cloud_provider,
+            compute_type=infra.compute_type, max_cpu=infra.max_cpu, max_memory=infra.max_memory,
+            code=infra.code, is_cloud_authenticated=infra.is_cloud_authenticated, is_mock=infra.is_mock,
+            metadata=infra.metadata or {}, organization_id=infra.organization_id, region=infra.region,
+            provider_identity=infra.provider_identity,
+        )
+    except Exception:
+        logger.exception(f"failed to publish the updated identity of infra {infra.id}")
 
 
 def finish_onboarding(infra, *, policy_version=None, cfn_stack_name=None, sibling_targets=None) -> dict:

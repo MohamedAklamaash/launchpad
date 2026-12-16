@@ -259,3 +259,8 @@ PLATFORM_BUILD_MAX_PER_USER_PER_HOUR = int(os.environ.get('PLATFORM_BUILD_MAX_PE
 PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR = int(os.environ.get('PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR', '40'))
 DEPLOY_QUOTA_PER_USER_PER_HOUR = int(os.environ.get('DEPLOY_QUOTA_PER_USER_PER_HOUR', '30'))
 DEPLOY_QUOTA_PER_ORG_PER_HOUR = int(os.environ.get('DEPLOY_QUOTA_PER_ORG_PER_HOUR', '60'))
+
+# Second secret for the internal session-credentials broker (keyless AWS trust): held only by
+# application-service and infrastructure-service, unlike INTERNAL_API_TOKEN. Unset: the broker
+# refuses, so keyless infrastructures cannot be reached from application-service.
+SESSION_BROKER_TOKEN = os.environ.get("SESSION_BROKER_TOKEN", "").strip()
