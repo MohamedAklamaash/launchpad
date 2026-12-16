@@ -733,7 +733,8 @@ class TerraformWorker(
                     "databases": databases_payload,
                 }
                 def _publish_env_delayed(**kwargs):
-                    time.sleep(3)
+                    # Event.wait, not time.sleep: a test that patches time.sleep must not see this wait.
+                    threading.Event().wait(3)
                     infra_producer.publish_environment_updated(**kwargs)
                 transaction.on_commit(lambda: threading.Thread(
                     target=_publish_env_delayed, kwargs=_env_kwargs, daemon=True
