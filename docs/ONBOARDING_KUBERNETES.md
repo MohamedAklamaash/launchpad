@@ -67,24 +67,29 @@ The script is safe to run again. Each run brings the Role back to exactly the cu
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: byo-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json -->
-Policy version **1**.
+Policy version **2**.
 
 **Role `launchpad-deployer` bound to ServiceAccount `launchpad-deployer`** (namespace scope only; default namespace `launchpad`)
 
 | API group | Resources | Verbs | Why |
 |---|---|---|---|
-| `apps` | `deployments` | create, delete, get, patch | Run each app as a Deployment, roll it out, roll it back and delete it. |
-| `core` | `configmaps`, `services` | create, delete, get, patch | The routing sidecar's config and the Service in front of each app. |
-| `networking.k8s.io` | `ingresses` | create, delete, get, patch | Route traffic from your ingress controller to each app and read its public address. |
-| `networking.k8s.io` | `networkpolicies` | create, delete, get | Deny ingress by default and admit only each app's serving port; remove an app's policy when it is deleted. |
-| `core` | `events`, `pods` | get, list | Explain a failed rollout (pod state and events) and find pods for logs. |
+| `apps` | `deployments` | create, delete, get, list, patch | Run each app as a Deployment, roll it out, roll it back and delete it; list them to tear the namespace down. |
+| `core` | `configmaps`, `services` | create, delete, get, list, patch | The routing sidecar's config and the Service in front of each app; listed at teardown so a LoadBalancer Service (and its cloud IP) is never left behind. |
+| `networking.k8s.io` | `ingresses` | create, delete, get, list, patch | Route traffic from your ingress controller to each app and read its public address. |
+| `networking.k8s.io` | `networkpolicies` | create, delete, get, list | Deny ingress by default and admit only each app's serving port; remove an app's policy when it is deleted. |
+| `core` | `events`, `pods` | get, list | Explain a failed rollout (pod state and events) and find pods for logs; wait for pods to stop at teardown. |
 | `core` | `pods/log` | get | Show runtime logs in the dashboard. |
+| `core` | `persistentvolumeclaims` | delete, get, list | Teardown only: delete volume claims in the namespace so their volumes are released, and report which volume each one was bound to. |
+| `apps` | `daemonsets`, `statefulsets` | delete, get, list | Teardown only: delete any workload left in the namespace. |
+| `autoscaling` | `horizontalpodautoscalers` | delete, get, list | Teardown only: delete autoscalers left in the namespace. |
+| `batch` | `cronjobs`, `jobs` | delete, get, list | Teardown only: delete scheduled and one-off jobs left in the namespace. |
+| `core` | `serviceaccounts` (only `launchpad-deployer`) | delete | Teardown only: revoke Launchpad's own access. Deleting the launchpad-deployer ServiceAccount also removes the Role, RoleBinding, token and pull secret it owns. |
 
 **What Launchpad cannot do**
 
 - Cannot touch any namespace except the one the script created, or create, list or delete namespaces.
 - Cannot read, create or change Secrets through the Kubernetes API. A Deployment it creates could mount a Secret of that namespace, which is why the script insists on a new namespace that holds only Launchpad's objects.
-- Cannot create Roles, RoleBindings, ClusterRoles or anything else that grants access.
+- Cannot create or change Roles, RoleBindings, ClusterRoles or anything else that grants access. It can delete only its own ServiceAccount, by name, which removes its own access.
 - Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources.
 <!-- END GENERATED -->
 
@@ -104,17 +109,24 @@ reports the new version. It does not send a new token.
 
 ## Undo
 
+The Role, RoleBinding, token Secret and registry pull secret are owned by the
+`launchpad-deployer` ServiceAccount (Kubernetes `ownerReferences`), so deleting the
+ServiceAccount removes all of Launchpad's access at once and revokes the token. Every object the
+script creates is labelled `launchpad.dev/managed=true` and `launchpad.dev/infra=<infrastructure id>`.
+
 Remove Launchpad's access and keep your apps running (replace `launchpad` if you chose another
 namespace):
 
 ```bash
-kubectl -n launchpad delete rolebinding,role launchpad-deployer
-kubectl -n launchpad delete secret launchpad-deployer-token launchpad-registry --ignore-not-found
 kubectl -n launchpad delete serviceaccount launchpad-deployer
 ```
 
-Deleting the token Secret revokes the token at once. To remove everything Launchpad deployed as
-well, delete the namespace: `kubectl delete namespace launchpad`.
+To remove everything Launchpad deployed as well, delete the namespace: `kubectl delete namespace launchpad`.
+A volume whose reclaim policy is `Retain` outlives its claim and the namespace; find it with
+`kubectl get pv -o custom-columns=NAME:.metadata.name,NS:.spec.claimRef.namespace,POLICY:.spec.persistentVolumeReclaimPolicy`.
+
+Clusters connected with policy version 1 have no owner references yet: run the **Refresh policy**
+command once, or delete the RoleBinding, Role, both Secrets and the ServiceAccount by name.
 
 ## Security notes
 

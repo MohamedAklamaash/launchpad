@@ -67,6 +67,8 @@ for rule in json.load(open(sys.argv[1]))["rules"]:
     print(f'- apiGroups: {json.dumps([rule["api_group"]])}')
     print(f'  resources: {json.dumps(sorted(rule["resources"]))}')
     print(f'  verbs: {json.dumps(sorted(rule["verbs"]))}')
+    if rule.get("resource_names"):
+        print(f'  resourceNames: {json.dumps(sorted(rule["resource_names"]))}')
 PY
 }
 
@@ -76,6 +78,15 @@ run_onboard
 assert_exit_zero "onboarding run succeeds"
 role_rules="$(applied | awk '/^kind: Role$/{r=1} r&&/^rules:$/{p=1;next} p&&/^---$/{exit} p')"
 assert_eq "$role_rules" "$(expected_rules)" "Role rules are exactly the policy data"
+sa_uid="7d2f9c4e-1b3a-4c5d-8e6f-0a1b2c3d4e5f"
+owned="$(applied | awk -v uid="$sa_uid" '/^kind: /{kind=$2} /^  name: /{name=$2} $0=="      uid: "uid{print kind"/"name}' | LC_ALL=C sort | tr '\n' ' ')"
+assert_eq "$owned" "Role/launchpad-deployer RoleBinding/launchpad-deployer Secret/launchpad-deployer-token Secret/launchpad-registry " \
+  "Role, RoleBinding, token and pull secret are owned by the ServiceAccount (one delete revokes all access)"
+for kind in Namespace ServiceAccount Role RoleBinding Secret; do
+  labelled="$(applied | awk -v k="$kind" -v id="$INFRA_ID" '/^kind: /{cur=$2; m=0; i=0} cur==k && /launchpad.dev\/managed: "true"/{m=1} cur==k && index($0, "launchpad.dev/infra: \"" id "\""){i=1} cur==k && m && i {print "yes"; exit}')"
+  assert_eq "$labelled" "yes" "$kind carries launchpad.dev/managed and launchpad.dev/infra labels"
+done
+assert_contains "$(kubectl_calls)" "get serviceaccount launchpad-deployer -o jsonpath={.metadata.uid}" "reads the ServiceAccount uid before applying owned objects"
 assert_not_contains "$(applied)" "ClusterRole" "no ClusterRole or ClusterRoleBinding"
 assert_contains "$(applied)" "kind: Namespace
 metadata:

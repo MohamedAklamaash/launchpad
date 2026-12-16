@@ -13,6 +13,7 @@ def script_region(data, render) -> str:
         f"- apiGroups: {json.dumps(rule['apiGroups'])}\n"
         f"  resources: {json.dumps(rule['resources'])}\n"
         f"  verbs: {json.dumps(rule['verbs'])}"
+        + (f"\n  resourceNames: {json.dumps(rule['resourceNames'])}" if rule.get("resourceNames") else "")
         for rule in data.rules()
     )
     return "\n".join([
@@ -35,16 +36,21 @@ def _rows(data) -> list[dict]:
             "group": rule["api_group"] or "core",
             "resources": sorted(rule["resources"]),
             "verbs": sorted(rule["verbs"]),
+            "names": sorted(rule.get("resource_names", [])),
             "why": rule["why"],
         }
         for rule in data.load()["rules"]
     ]
 
 
+def _only(row) -> str:
+    return f" (only {', '.join(f'`{n}`' for n in row['names'])})" if row["names"] else ""
+
+
 def doc_region(data, render, compute_labels: dict[str, str]) -> str:
     names = data.names()
     table = ["| API group | Resources | Verbs | Why |", "|---|---|---|---|"] + [
-        f"| `{row['group']}` | {', '.join(f'`{r}`' for r in row['resources'])} | "
+        f"| `{row['group']}` | {', '.join(f'`{r}`' for r in row['resources'])}{_only(row)} | "
         f"{', '.join(row['verbs'])} | {render.md_cell(row['why'])} |"
         for row in _rows(data)
     ]

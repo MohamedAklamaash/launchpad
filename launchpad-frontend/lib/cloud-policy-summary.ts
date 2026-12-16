@@ -168,7 +168,7 @@ export const AZURE_POLICY = {
 } as const;
 
 export const BYO_POLICY = {
-  "version": 1,
+  "version": 2,
   "serviceAccount": "launchpad-deployer",
   "rules": [
     {
@@ -180,9 +180,11 @@ export const BYO_POLICY = {
         "create",
         "delete",
         "get",
+        "list",
         "patch"
       ],
-      "why": "Run each app as a Deployment, roll it out, roll it back and delete it."
+      "names": [],
+      "why": "Run each app as a Deployment, roll it out, roll it back and delete it; list them to tear the namespace down."
     },
     {
       "group": "core",
@@ -194,9 +196,11 @@ export const BYO_POLICY = {
         "create",
         "delete",
         "get",
+        "list",
         "patch"
       ],
-      "why": "The routing sidecar's config and the Service in front of each app."
+      "names": [],
+      "why": "The routing sidecar's config and the Service in front of each app; listed at teardown so a LoadBalancer Service (and its cloud IP) is never left behind."
     },
     {
       "group": "networking.k8s.io",
@@ -207,8 +211,10 @@ export const BYO_POLICY = {
         "create",
         "delete",
         "get",
+        "list",
         "patch"
       ],
+      "names": [],
       "why": "Route traffic from your ingress controller to each app and read its public address."
     },
     {
@@ -219,8 +225,10 @@ export const BYO_POLICY = {
       "verbs": [
         "create",
         "delete",
-        "get"
+        "get",
+        "list"
       ],
+      "names": [],
       "why": "Deny ingress by default and admit only each app's serving port; remove an app's policy when it is deleted."
     },
     {
@@ -233,7 +241,8 @@ export const BYO_POLICY = {
         "get",
         "list"
       ],
-      "why": "Explain a failed rollout (pod state and events) and find pods for logs."
+      "names": [],
+      "why": "Explain a failed rollout (pod state and events) and find pods for logs; wait for pods to stop at teardown."
     },
     {
       "group": "core",
@@ -243,13 +252,81 @@ export const BYO_POLICY = {
       "verbs": [
         "get"
       ],
+      "names": [],
       "why": "Show runtime logs in the dashboard."
+    },
+    {
+      "group": "core",
+      "resources": [
+        "persistentvolumeclaims"
+      ],
+      "verbs": [
+        "delete",
+        "get",
+        "list"
+      ],
+      "names": [],
+      "why": "Teardown only: delete volume claims in the namespace so their volumes are released, and report which volume each one was bound to."
+    },
+    {
+      "group": "apps",
+      "resources": [
+        "daemonsets",
+        "statefulsets"
+      ],
+      "verbs": [
+        "delete",
+        "get",
+        "list"
+      ],
+      "names": [],
+      "why": "Teardown only: delete any workload left in the namespace."
+    },
+    {
+      "group": "autoscaling",
+      "resources": [
+        "horizontalpodautoscalers"
+      ],
+      "verbs": [
+        "delete",
+        "get",
+        "list"
+      ],
+      "names": [],
+      "why": "Teardown only: delete autoscalers left in the namespace."
+    },
+    {
+      "group": "batch",
+      "resources": [
+        "cronjobs",
+        "jobs"
+      ],
+      "verbs": [
+        "delete",
+        "get",
+        "list"
+      ],
+      "names": [],
+      "why": "Teardown only: delete scheduled and one-off jobs left in the namespace."
+    },
+    {
+      "group": "core",
+      "resources": [
+        "serviceaccounts"
+      ],
+      "verbs": [
+        "delete"
+      ],
+      "names": [
+        "launchpad-deployer"
+      ],
+      "why": "Teardown only: revoke Launchpad's own access. Deleting the launchpad-deployer ServiceAccount also removes the Role, RoleBinding, token and pull secret it owns."
     }
   ],
   "cannot": [
     "Cannot touch any namespace except the one the script created, or create, list or delete namespaces.",
     "Cannot read, create or change Secrets through the Kubernetes API. A Deployment it creates could mount a Secret of that namespace, which is why the script insists on a new namespace that holds only Launchpad's objects.",
-    "Cannot create Roles, RoleBindings, ClusterRoles or anything else that grants access.",
+    "Cannot create or change Roles, RoleBindings, ClusterRoles or anything else that grants access. It can delete only its own ServiceAccount, by name, which removes its own access.",
     "Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources."
   ]
 } as const;

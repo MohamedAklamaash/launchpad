@@ -105,7 +105,7 @@ export function CloudPolicySections() {
           <GrantList
             label="Role rules in your namespace"
             grants={BYO_POLICY.rules.map((r) => ({
-              name: `${r.verbs.join(', ')} ${r.resources.map((res) => (r.group === 'core' ? res : `${res}.${r.group}`)).join(', ')}`,
+              name: `${r.verbs.join(', ')} ${r.resources.map((res) => (r.group === 'core' ? res : `${res}.${r.group}`)).join(', ')}${r.names.length ? ` (only ${r.names.join(', ')})` : ''}`,
               why: r.why,
               computeTypes: [],
             }))}
