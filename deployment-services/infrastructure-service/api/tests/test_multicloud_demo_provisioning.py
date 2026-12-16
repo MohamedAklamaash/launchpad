@@ -261,7 +261,8 @@ def test_capabilities_list_database_options_per_provider(settings):
     providers = {p["id"]: p for p in provider_capabilities()}
     gcp_pg = next(d for d in providers["gcp"]["databases"] if d["engine"] == "postgres")
     assert gcp_pg == {"engine": "postgres", "label": "Cloud SQL for PostgreSQL", "versions": ["16", "15"],
-                      "instance_classes": ["db-f1-micro", "db-g1-small", "db-custom-1-3840"]}
+                      "instance_classes": ["db-f1-micro", "db-g1-small", "db-custom-1-3840"],
+                      "usd_per_day": {"default": 0.25, "db-f1-micro": 0.25, "db-g1-small": 0.83, "db-custom-1-3840": 1.24}}
     aws_pg = next(d for d in providers["aws"]["databases"] if d["engine"] == "postgres")
     assert aws_pg["versions"] == list(settings.DATABASE_ENGINE_VERSIONS["postgres"])
     assert aws_pg["instance_classes"] == list(settings.DATABASE_INSTANCE_CLASSES["postgres"])

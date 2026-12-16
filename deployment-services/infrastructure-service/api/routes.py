@@ -4,6 +4,7 @@ from api.views.cfn_onboarding import (
     infrastructure_cfn_refresh,
     infrastructure_cfn_verify,
 )
+from api.views.cost_hints import infrastructure_cost_hints, infrastructure_running_costs
 from api.views.costs import infrastructure_costs
 from api.views.custom_domain import (
     custom_domain_detail,
@@ -50,6 +51,7 @@ from django.urls import path
 
 urlpatterns = [
     path('infrastructures/', infrastructure_list_create, name='infrastructure-list-create'),
+    path('infrastructures/running-costs/', infrastructure_running_costs, name='infrastructure-running-costs'),
     path('infrastructures/script-api-key/', script_api_key_issue, name='script-api-key-issue'),
     path('infrastructures/policy-refresh/callback/', infrastructure_policy_refresh_callback, name='infrastructure-policy-refresh-callback'),
     path('organizations/ttl-default/', organization_ttl_default, name='organization-ttl-default'),
@@ -58,6 +60,7 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/databases/', database_list_create, name='database-list-create'),
     path('infrastructures/<str:infra_id>/databases/<str:database_id>/', database_detail, name='database-detail'),
     path('infrastructures/<str:infra_id>/costs/', infrastructure_costs, name='infrastructure-costs'),
+    path('infrastructures/<str:infra_id>/cost-hints/', infrastructure_cost_hints, name='infrastructure-cost-hints'),
     path('infrastructures/<str:infra_id>/custom-domains/', custom_domain_list_create, name='custom-domain-list-create'),
     path('infrastructures/<str:infra_id>/custom-domains/<str:domain_id>/', custom_domain_detail, name='custom-domain-detail'),
     path('infrastructures/<str:infra_id>/custom-domains/<str:domain_id>/verify/', custom_domain_verify, name='custom-domain-verify'),

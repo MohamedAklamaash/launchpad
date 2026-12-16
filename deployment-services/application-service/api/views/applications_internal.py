@@ -1,5 +1,6 @@
 import uuid
 
+from django.db.models import Max
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.decorators import (
@@ -29,8 +30,12 @@ def applications_for_mirror(request):
             rows = rows.filter(infrastructure_id=uuid.UUID(infrastructure_id))
         except ValueError:
             return Response({"error": "infrastructure_id must be a UUID"}, status=status.HTTP_400_BAD_REQUEST)
+    rows = rows.annotate(last_deployed_at=Max("deployments__created_at"))
     applications = [
-        {**row, "id": str(row["id"]), "infrastructure_id": str(row["infrastructure_id"]), "user_id": str(row["user_id"])}
-        for row in rows.values(*MIRROR_FIELDS)
+        {
+            **row, "id": str(row["id"]), "infrastructure_id": str(row["infrastructure_id"]), "user_id": str(row["user_id"]),
+            "last_deployed_at": row["last_deployed_at"].isoformat() if row["last_deployed_at"] else None,
+        }
+        for row in rows.values(*MIRROR_FIELDS, "last_deployed_at")
     ]
     return Response({"applications": applications, "count": len(applications)})

@@ -129,6 +129,8 @@ TTL_WARNING_HOURS = tuple(int(h) for h in os.environ.get('TTL_WARNING_HOURS', '2
 TTL_CHECK_INTERVAL_SECONDS = int(os.environ.get('TTL_CHECK_INTERVAL_SECONDS', '300'))
 # A failed automatic deletion is retried after this long (never while it waits on a person).
 TTL_RETRY_AFTER_HOURS = int(os.environ.get('TTL_RETRY_AFTER_HOURS', '6'))
+# Days without a deploy before an infrastructure that costs money shows the idle banner (0 = off).
+IDLE_HINT_DAYS = int(os.environ.get('IDLE_HINT_DAYS', '7'))
 COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD = float(os.environ.get('COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD', '0.10'))
 
 # Legacy: the platform-owned Route53 zone (infra/platform-dns, the dns-writer process) that

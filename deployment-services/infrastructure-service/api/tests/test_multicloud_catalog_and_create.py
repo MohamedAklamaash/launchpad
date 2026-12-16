@@ -78,10 +78,15 @@ def test_capabilities_shape_is_the_contract_shape():
     assert gcp["status"] == "preview"
     assert gcp["onboarding"] == {"script": "create_gcp_service_account.sh", "shell": "cloud-shell",
                                  "trust_modes": [], "default_trust_mode": None}
-    assert gcp["compute"][0] == {"id": "gke_autopilot", "label": "GKE Autopilot (Kubernetes)",
-                                 "kind": "kubernetes", "status": "ga", "enabled": True}
+    gke = dict(gcp["compute"][0])
+    baseline = gke.pop("baseline_cost")
+    assert gke == {"id": "gke_autopilot", "label": "GKE Autopilot (Kubernetes)",
+                   "kind": "kubernetes", "status": "ga", "enabled": True}
+    assert set(baseline) == {"items", "usd_per_day", "usd_per_month", "as_of", "basis"}
     assert gcp["regions"][0] == {"value": "us-central1", "label": "Iowa (us-central1)"}
-    assert gcp["databases"][0] == {"engine": "postgres", "label": "Cloud SQL for PostgreSQL"}
+    assert gcp["databases"][0] == {"engine": "postgres", "label": "Cloud SQL for PostgreSQL",
+                                   "usd_per_day": {"default": 0.25, "db-f1-micro": 0.25, "db-g1-small": 0.83,
+                                                   "db-custom-1-3840": 1.24}}
 
 
 # ── /capabilities ─────────────────────────────────────────────────────────────────

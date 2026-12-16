@@ -24,7 +24,8 @@ from django.utils import timezone
 pytestmark = pytest.mark.django_db
 
 METHODS = ("get", "post", "put", "patch", "delete")
-LIST_ROUTES = {"infrastructure-list-create"}
+# Isolation for these is pinned in test_org_authz_matrix (only the caller's visible rows).
+LIST_ROUTES = {"infrastructure-list-create", "infrastructure-running-costs"}
 
 NOT_TENANT_SCOPED = {
     "organization-ttl-default": "scoped to the caller's own organization from the token; authz in test_org_ttl_default_matrix",
