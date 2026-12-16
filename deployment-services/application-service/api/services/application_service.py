@@ -318,6 +318,31 @@ class ApplicationService:
 
         return result
 
+    def teardown_inventory_for_infrastructure(self, infrastructure_id: str) -> dict:
+        """Read-only: what each application left in the customer's registry and on GitHub, for the
+        teardown orchestrator's checklist and the provider's image cleanup."""
+        from api.common.naming import image_ref
+        from api.models.deployment import Deployment
+        from api.models.environment import Environment
+
+        environment = Environment.objects.filter(infrastructure_id=infrastructure_id).first()
+        registry = getattr(environment, "ecr_repository_url", None) or ""
+        applications = []
+        for app in Application.objects.filter(infrastructure_id=infrastructure_id).order_by("name"):
+            tags = sorted(set(
+                Deployment.objects.filter(application_id=app.id).values_list("image_tag", flat=True)
+            ) - {""})
+            repository = image_ref(registry, app.name, "x").rsplit(":", 1)[0] if registry else ""
+            applications.append({
+                "app_id": str(app.id),
+                "name": app.name,
+                "image_repository": repository,
+                "tags": tags,
+                "repository_url": app.project_remote_url or "",
+                "webhook_configured": bool(app.github_webhook_secret),
+            })
+        return {"applications": applications}
+
     def nuke_applications_for_infrastructure(self, infrastructure_id: str) -> dict:
         from api.common.naming import ecs_log_group_for
         from api.services.custom_domain_routing import (

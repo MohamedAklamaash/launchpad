@@ -4,10 +4,10 @@ Goal: after any infrastructure Launchpad creates, the customer (and our own test
 billable bit of it, Launchpad's access into the account, and Launchpad's own data about it, on every
 provider in the catalog (AWS, Google Cloud, Azure, bring-your-own Kubernetes).
 
-Status: the port and the tag contract exist (this page). The generic orchestrator, the per-provider
-implementations, the certificate API and the UI land in follow-up PRs; until then AWS runs the
-existing Nuke pipeline (`api/services/nuke_worker.py`) and the other providers only have the
-simulated path used by demo and mock infrastructures.
+Status: the port, the tag contract, the tag lint and the generic orchestrator exist. AWS still runs
+its pre-port Nuke steps (`LegacyNukeTeardown`, `api/services/nuke_worker.py`) until `AwsTeardown`
+lands; GCP, Azure and BYO run through the orchestrator once their ports land, and every provider's
+demo/mock infrastructures run the simulated port through it today.
 
 ## The port
 
@@ -72,6 +72,38 @@ verifier script (the BYO namespace case).
 Default: **no retained snapshots.** Databases are destroyed without a final snapshot and any earlier
 final snapshot Launchpad made is deleted. A customer who opts in (`retain_snapshots=True`) keeps
 them; they show as `retained` with their cost per day, and the certificate says so.
+
+## Orchestration
+
+`api/services/teardown_orchestrator.py` drives one run, recorded on `NukeRun`:
+
+| Step | Owner | Phase |
+|---|---|---|
+| `apps` | Launchpad (application-service deletes runtime services and app records) | DESTROYING |
+| `custom_domains` | Launchpad | DESTROYING |
+| the port's `steps()` (`destroy`, `sweep`, `verify`, `revoke_access`, `verify_access_revoked`) | provider | DESTROYING → ACCESS_REVOKED |
+| `purge_data` | Launchpad: sealed credential, provider identity, onboarding token, app mirror rows | ACCESS_REVOKED |
+| certificate, rows deleted, `infra.deleted` published | Launchpad | DELETED |
+
+- A resumable step that succeeded is skipped on retry; a retry (`POST .../nuke` again) resumes.
+- A step fails when it raises, or returns any `Resource` with `status="failed"`; those become the
+  run's leftovers. `Retryable` is retried in the worker (backoff, 30-minute deadline), then the run
+  parks as FAILED and can be retried.
+- After `verify`, the run stops (FAILED, access kept) while a leftover Launchpad could still remove is
+  present. `manual` leftovers only the customer can remove do not stop it; they go on the certificate.
+- `NukeRun.resources` holds every resource's latest status (live progress); `NukeRun.report` holds the
+  `verify` and `access` reports and, once DELETED, the `certificate` (`nothing_billable_left`,
+  `access_removed`, retained and manual items with cost per day, checked scopes, `simulated`).
+- Kept on purpose after a run: the NukeRun (it carries the certificate), audit logs, exit-export audit
+  rows, and the reserved DNS label (so a deleted app's hostname is never handed to someone else).
+- GitHub: Launchpad never writes webhooks or deploy keys to the customer's repositories. A webhook the
+  customer added by hand is listed as a `manual` `github:webhook` item with its settings link.
+
+API: `GET /api/infrastructures/{id}/nuke/plan[?retain_snapshots=true]` is the dry run (inventory only,
+mutates nothing); `POST /api/infrastructures/{id}/nuke {confirm_name, retain_snapshots}` starts or
+resumes a run (refused for a provider with no real teardown, or for `retain_snapshots` where the port
+does not support it); `GET /api/infrastructures/{id}/nuke` returns status, phase, steps, resources and
+report, and still answers after the infrastructure row is gone.
 
 ## Tag contract
 

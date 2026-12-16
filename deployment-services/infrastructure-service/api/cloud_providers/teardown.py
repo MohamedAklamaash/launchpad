@@ -97,6 +97,16 @@ class VerifyReport:
         return tuple(r for r in self.leftovers if r.status != "retained")
 
     @property
+    def blocking_launchpad(self) -> tuple:
+        """Leftovers Launchpad itself could still remove: `manual` ones only the customer can, so
+        keeping Launchpad's access for a retry would not help. They go on the certificate instead."""
+        return tuple(r for r in self.blocking if r.status != "manual")
+
+    @property
+    def launchpad_done(self) -> bool:
+        return not self.blocking_launchpad and not self.unchecked_scopes
+
+    @property
     def ok(self) -> bool:
         return not self.blocking and not self.unchecked_scopes
 
@@ -155,6 +165,12 @@ Step = tuple  # (key, label, fn(ctx) -> object, resumable)
 class TeardownPort:
     """One per provider, returned by `CloudProviderAdapter.teardown(infra)`."""
 
+    available = True
+    # The run is still driven by the pre-port AWS pipeline (api/services/nuke_worker.py).
+    legacy_nuke = False
+    # Whether options.retain_snapshots is honoured; a run asking for it is refused otherwise.
+    supports_retained_snapshots = False
+
     def inventory(self, ctx: TeardownContext) -> list[Resource]:
         raise NotImplementedError
 
@@ -186,6 +202,8 @@ class TeardownPort:
 
 
 class UnavailableTeardown(TeardownPort):
+    available = False
+
     def __init__(self, message: str):
         self.message = message
 
@@ -198,6 +216,8 @@ class UnavailableTeardown(TeardownPort):
 class SimulatedTeardown(TeardownPort):
     """Demo/mock teardown for every provider: walks the resources the simulated provisioner
     reported and marks each deleted, so demo and e2e exercise the whole state machine."""
+
+    supports_retained_snapshots = True
 
     def __init__(self, resources: Callable[[object], list[Resource]]):
         self._resources = resources
@@ -225,3 +245,16 @@ class SimulatedTeardown(TeardownPort):
 
     def revoke_access(self, ctx):
         return self._delete(ctx, "access")
+
+
+class LegacyNukeTeardown(TeardownPort):
+    """AWS until its TeardownPort lands: NukeWorker keeps running its own steps. inventory() lists
+    what Launchpad recorded for the environment; the run's verify step scans the account."""
+
+    legacy_nuke = True
+
+    def __init__(self, recorded: Callable[[object], list[Resource]]):
+        self._recorded = recorded
+
+    def inventory(self, ctx):
+        return list(self._recorded(ctx.infra))

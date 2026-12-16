@@ -64,6 +64,9 @@ class CompleteExitBody(BaseModel):
 
 class NukeStartBody(BaseModel):
     confirm_name: str = Field(description="Must exactly match the infrastructure's current name")
+    retain_snapshots: bool = Field(
+        default=False, description="Keep final database snapshots (they keep billing). Default: none kept.",
+    )
 
 
 class AppCost(BaseModel):

@@ -24,22 +24,6 @@ what a deploy needs. When the check passes the infrastructure is ready for apps.
 
 Your apps run in **your** cluster, in that namespace, behind **your** ingress controller.
 
-## What the dashboard can see
-
-Once the cluster is connected, the dashboard shows what is in Launchpad's namespace: workloads,
-services, ingresses, volume claims and pods, each marked as deployed by Launchpad or not. The
-token sees only that namespace, so by default the rest of your cluster is invisible to Launchpad
-and the dashboard says so ("no access", with the grant that would allow it).
-
-To let the dashboard list the whole cluster, read only, run the script with `--discovery`. It
-creates a `launchpad-discovery` ClusterRole bound to the same ServiceAccount with `get` and
-`list` on nodes, namespaces, workloads, services, ingresses, volumes and storage classes, and
-nothing else: no Secrets, no ConfigMaps, no exec, no logs outside the namespace. The exact rules
-are under *Exactly what is granted*. Workload definitions include environment variables; Launchpad
-keeps only name, replicas, images and status and discards the rest. A later run keeps your choice;
-`--no-discovery` deletes the ClusterRole and its binding again. Launchpad never assumes the
-ClusterRole exists: it checks what it may read before every inventory.
-
 ## Before you start
 
 - A cluster whose API server Launchpad can reach over HTTPS from the internet. Launchpad refuses
@@ -83,7 +67,7 @@ The script is safe to run again. Each run brings the Role back to exactly the cu
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: byo-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json -->
-Policy version **3**.
+Policy version **2**.
 
 **Role `launchpad-deployer` bound to ServiceAccount `launchpad-deployer`** (namespace scope only; default namespace `launchpad`)
 
@@ -101,34 +85,12 @@ Policy version **3**.
 | `batch` | `cronjobs`, `jobs` | delete, get, list | Teardown only: delete scheduled and one-off jobs left in the namespace. |
 | `core` | `serviceaccounts` (only `launchpad-deployer`) | delete | Teardown only: revoke Launchpad's own access. Deleting the launchpad-deployer ServiceAccount also removes the Role, RoleBinding, token and pull secret it owns. |
 
-**Optional ClusterRole `launchpad-discovery`, bound to the same ServiceAccount only when you run the script with `--discovery`** (read only: get and list; `--no-discovery` removes it)
-
-| API group | Resources | Verbs | Why |
-|---|---|---|---|
-| `core` | `nodes` | get, list | Node count, Kubernetes version and capacity of the cluster. |
-| `core` | `namespaces` | get, list | The namespaces that exist, so the inventory can say what else runs in the cluster. |
-| `apps` | `daemonsets`, `deployments`, `statefulsets` | get, list | Workloads in every namespace: name, replicas, images and rollout status (environment variables are discarded). |
-| `core` | `services` | get, list | Services in every namespace, including LoadBalancer services and their addresses. |
-| `networking.k8s.io` | `ingressclasses`, `ingresses` | get, list | Ingresses and their hosts in every namespace, and the ingress classes installed. |
-| `core` | `persistentvolumeclaims`, `persistentvolumes` | get, list | Volumes and claims: size, storage class and what they are bound to. |
-| `storage.k8s.io` | `storageclasses` | get, list | The storage classes available. |
-
-**What the dashboard's inventory reads** (list and get calls only; nothing is created or changed)
-
-| Inventory | API calls | Grant it relies on | Discarded from the response |
-|---|---|---|---|
-| Cluster (version, nodes) | `GET /version`, `GET /api/v1/nodes` | `launchpad-discovery ClusterRole (nodes)` | `status.images`, `metadata.annotations` |
-| Namespaces | `GET /api/v1/namespaces` | `launchpad-discovery ClusterRole (namespaces)` | `metadata.annotations` |
-| Workloads | `GET /apis/apps/v1/namespaces/{namespace}/deployments`, `GET /apis/apps/v1/deployments (cluster-wide, optional)`, `GET .../statefulsets`, `GET .../daemonsets` | `Role launchpad-deployer (own namespace); ClusterRole (cluster-wide)` | `spec.template.spec.containers.env`, `spec.template.spec.volumes`, `metadata.annotations` |
-| Services and ingresses | `GET /api/v1/namespaces/{namespace}/services`, `GET /apis/networking.k8s.io/v1/namespaces/{namespace}/ingresses`, `cluster-wide forms (optional)` | `Role launchpad-deployer (own namespace); ClusterRole (cluster-wide)` | `metadata.annotations` |
-| Volumes | `GET /api/v1/namespaces/{namespace}/persistentvolumeclaims`, `GET /api/v1/persistentvolumes (optional)` | `Role launchpad-deployer (own namespace); ClusterRole (cluster-wide)` | `metadata.annotations` |
-
 **What Launchpad cannot do**
 
 - Cannot touch any namespace except the one the script created, or create, list or delete namespaces.
 - Cannot read, create or change Secrets through the Kubernetes API. A Deployment it creates could mount a Secret of that namespace, which is why the script insists on a new namespace that holds only Launchpad's objects.
 - Cannot create or change Roles, RoleBindings, ClusterRoles or anything else that grants access. It can delete only its own ServiceAccount, by name, which removes its own access.
-- Cannot exec into pods or port-forward. Without the optional --discovery ClusterRole it cannot read nodes, persistent volumes or anything outside its namespace; with it, it can list (never change) nodes, namespaces, workloads, services, ingresses, volumes and storage classes cluster-wide, and still no Secrets or ConfigMaps.
+- Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources.
 <!-- END GENERATED -->
 
 Each app gets a Deployment (your container plus a small nginx routing sidecar), a Service, an
@@ -191,14 +153,6 @@ Launchpad's access at once and revokes the token. Every object the script create
 policy version 1 have no owner references yet: the removal script also deletes those objects by
 name, or run the **Refresh policy** command once.
 
-If you ran the script with `--discovery`, the cluster-wide read access is cluster-scoped and
-cannot be owned by the ServiceAccount, so remove it by name as well (the removal script does this
-too):
-
-```bash
-kubectl delete clusterrolebinding,clusterrole launchpad-discovery
-```
-
 ## Security notes
 
 - The token reaches Launchpad only in the body of the HTTPS callback. It is never printed and
@@ -206,9 +160,8 @@ kubectl delete clusterrolebinding,clusterrole launchpad-discovery
 - Launchpad verifies the API server's certificate against the CA the script reported, connects to
   the address it vetted (a later DNS change cannot re-point it), and gives every call a connect
   and read timeout.
-- The token can do only what the table above lists, in one namespace (plus, if you chose
-  `--discovery`, the read-only cluster-wide list and get calls of the second table). It cannot read
-  Secrets through the API, grant itself more access, or change anything outside its namespace. Because it can
+- The token can do only what the table above lists, in one namespace. It cannot read Secrets
+  through the API, grant itself more access, or see the rest of your cluster. Because it can
   create Deployments, and a Deployment can mount any Secret and run as any ServiceAccount in its
   own namespace, the script refuses a namespace it did not create: keep nothing else in it.
 - Launchpad never follows an HTTP redirect from your API server, and refuses a registry or API

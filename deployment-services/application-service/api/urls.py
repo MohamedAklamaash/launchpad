@@ -33,7 +33,7 @@ from api.views.github_repos import github_repositories, github_repository_info
 from api.views.health import health_check, liveness_check, readiness_check
 from api.views.infrastructure_validation import infrastructure_validation
 from api.views.metrics import metrics_view
-from api.views.nuke_internal import nuke_applications
+from api.views.nuke_internal import nuke_applications, teardown_inventory
 from api.views.runtime_logs import runtime_logs, runtime_logs_stream
 
 urlpatterns = [
@@ -57,6 +57,7 @@ urlpatterns = [
     path('internal/custom-domains/attach/', custom_domain_attach, name='custom-domain-attach'),
     path('internal/custom-domains/detach/', custom_domain_detach, name='custom-domain-detach'),
     path('internal/applications/nuke/', nuke_applications, name='nuke-applications'),
+    path('internal/applications/teardown-inventory/', teardown_inventory, name='teardown-inventory'),
     path('internal/applications/mirror/', applications_for_mirror, name='applications-for-mirror'),
     path('internal/applications/<uuid:app_id>/summary/', application_summary_for_custom_domains,
          name='application-summary-for-custom-domains'),
