@@ -79,9 +79,9 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
 
-  --radius-xs: 0.25rem;
-  --radius-sm: 0.3125rem;
-  --radius-md: 0.4375rem;
+  --radius-xs: 0.1875rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.3125rem;
   --radius-lg: var(--radius);
   --radius-xl: 0.875rem;
   --radius-2xl: 1.125rem;
@@ -146,7 +146,7 @@
   --chart-3: oklch(0.55 0.13 155);
   --chart-4: oklch(0.66 0.14 70);
   --chart-5: oklch(0.55 0.15 330);
-  --radius: 0.5625rem;
+  --radius: 0.375rem;
   --elev-1: 0 1px 2px oklch(0.2 0.01 75 / 5%);
   --elev-2: 0 1px 2px oklch(0.2 0.01 75 / 5%), 0 4px 12px -4px oklch(0.2 0.01 75 / 8%);
   --elev-3: 0 0 0 1px var(--border), 0 8px 24px -8px oklch(0.2 0.01 75 / 18%);
@@ -258,9 +258,9 @@
 }
 
 @layer components {
-  /* Small muted label above a field or section. Sentence case, no tracking. */
+  /* Small muted label above a title or section: mono, sentence case, no tracking (UI_STANDARDS.md). */
   .eyebrow {
-    @apply text-xs font-medium text-muted-foreground;
+    @apply font-mono text-xs font-medium text-muted-foreground;
   }
   .panel {
     background: var(--card);
