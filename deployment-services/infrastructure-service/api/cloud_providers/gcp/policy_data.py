@@ -120,6 +120,7 @@ def document(compute_type: str) -> dict:
         "runtime_project_roles": runtime_project_roles(compute_type),
         **({"web_identity_trust": load()["web_identity_trust"]} if "web_identity_trust" in load() else {}),
         **({"build": load()["build"]} if "build" in load() else {}),
+        **({"discovery": load()["discovery"]} if "discovery" in load() else {}),
     }
 
 
@@ -188,3 +189,9 @@ def build_bucket(project_id: str) -> str:
 
 def build_roles(key: str) -> list[str]:
     return _roles(load()["build"][key])
+
+
+def discovery() -> dict:
+    """Read-only inventory: which list/get calls the dashboard makes in the project and the grant each
+    relies on. Data for the adapter, the docs and the /security summary; no secrets are ever read."""
+    return json.loads(json.dumps(load()["discovery"]))

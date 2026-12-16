@@ -125,7 +125,7 @@ fi
 PREFLIGHT_VERSION=1
 
 # BEGIN GENERATED: gcp-policy — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json
-POLICY_VERSION=6
+POLICY_VERSION=7
 DEPLOYER_SA_ID="launchpad-deployer"
 DEPLOYER_SA_NAME="Launchpad deployer"
 RUNTIME_SA_ID="launchpad-runtime"
@@ -175,13 +175,13 @@ CONDITION_LAUNCHPAD_SECRETS=$(cat <<'JSON'
 }
 JSON
 )
-DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/secretmanager.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/container.clusterViewer roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.viewer roles/secretmanager.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GKE_AUTOPILOT="roles/container.admin"
 RUNTIME_ROLES_GKE_AUTOPILOT="roles/artifactregistry.reader roles/cloudsql.client roles/container.defaultNodeServiceAccount roles/logging.logWriter roles/monitoring.metricWriter roles/secretmanager.secretAccessor"
-DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/secretmanager.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/container.clusterViewer roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/run.viewer roles/secretmanager.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_CLOUD_RUN="roles/run.admin"
 RUNTIME_ROLES_CLOUD_RUN="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter roles/secretmanager.secretAccessor"
-DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/secretmanager.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudsql.admin roles/compute.networkAdmin roles/container.clusterViewer roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.viewer roles/secretmanager.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer"
 RUNTIME_ROLES_GCE="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter roles/secretmanager.secretAccessor"
 }

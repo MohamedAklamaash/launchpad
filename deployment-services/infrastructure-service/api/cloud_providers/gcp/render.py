@@ -26,6 +26,7 @@ def _rows(data, render) -> dict:
         "deployer_roles": deployer_roles,
         "runtime_roles": render.scoped_rows(raw["runtime_project_roles"], raw["compute_type_runtime_roles"], "role"),
         "act_as": [{"role": e["role"], "why": e["why"]} for e in raw["deployer_roles_on_runtime_sa"]],
+        "discovery": render.discovery_rows(raw.get("discovery")),
         "cannot": raw["cannot"],
     }
 
@@ -109,6 +110,7 @@ def doc_region(data, render, compute_labels: dict[str, str]) -> str:
         "",
         render.md_table(rows["runtime_roles"], "role", "Role", compute_labels),
         "",
+        *render.md_discovery_section(rows["discovery"], "role", "Role"),
         "**What Launchpad cannot do**",
         "",
         *render.md_bullets(rows["cannot"]),
@@ -139,5 +141,6 @@ def summary(data, render) -> dict:
         "deployerRoles": render.summary_rows(rows["deployer_roles"], "role"),
         "runtimeRoles": render.summary_rows(rows["runtime_roles"], "role"),
         "actAsOnlyOn": f'{data.service_account_ids()["runtime"]} and {data.service_account_ids()["builder"]}',
+        "discovery": rows["discovery"],
         "cannot": rows["cannot"],
     }
