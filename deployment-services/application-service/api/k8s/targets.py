@@ -207,7 +207,7 @@ def access_name_for(spec: dict, infrastructure) -> str:
     access = spec["access"]
     if isinstance(access, str):
         return access
-    key = access["by"][len(IDENTITY_PREFIX):] if access["by"].startswith(IDENTITY_PREFIX) else access["by"]
+    key = access["by"].removeprefix(IDENTITY_PREFIX)
     identity = getattr(infrastructure, "provider_identity", None)
     value = identity.get(key) if isinstance(identity, dict) else None
     chosen = access.get(str(value)) if value else None

@@ -517,7 +517,7 @@ def test_relay_refusals_surface_as_a_readable_error_not_a_kubernetes_status(rela
     from api.k8s.agent_relay_client import AgentRelayError
     from api.k8s.targets import ClusterTarget
 
-    calls, answers = relay
+    _calls, answers = relay
     answers[("GET", "/api/v1/namespaces")] = (None, "The Launchpad agent in your cluster refused a command: refused: cluster-wide writes")
     target = ClusterTarget("byo_k8s", None, _infra(connect_mode="agent", server="https://10.0.0.5:6443"), None)
     with target.connect(target.prepare()) as apis, pytest.raises(AgentRelayError, match="refused a command"):

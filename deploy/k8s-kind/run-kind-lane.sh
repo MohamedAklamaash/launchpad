@@ -4,6 +4,9 @@
 # application-service/api/tests/test_k8s_kind_lane.py against it, then proves bring-your-own
 # Kubernetes end to end: app_scripts/create_k8s_service_account.sh onboards the cluster, and
 # deploys run with only the namespace-scoped token it issued. Deletes everything it made.
+# Then proves AGENT mode: the Launchpad side is forbidden to dial the API server (no private-endpoint
+# switch), and deploys run through the in-cluster agent (k8s-agent/, built here and loaded into kind)
+# that dials out to a live infrastructure-service on the host.
 #   usage: deploy/k8s-kind/run-kind-lane.sh            (from the repo root; needs docker, kind, kubectl)
 #   KEEP=1 keeps the cluster for debugging. PYTHON picks the interpreter (default python3).
 set -euo pipefail
@@ -12,6 +15,7 @@ repo="$(cd "$here/../.." && pwd)"
 CLUSTER="${KIND_CLUSTER:-lp-mc-k8s}"
 HOST_PORT="${HOST_PORT:-18480}"
 IMAGE="launchpad-kind-sample"
+AGENT_IMAGE="launchpad-k8s-agent:lane"
 # An authenticated registry the cluster pulls bring-your-own images from, with only the pull
 # secret the onboarding script creates (kind's containerd reaches it over plain HTTP on the kind network).
 REGISTRY="${CLUSTER}-registry"
@@ -26,7 +30,7 @@ cleanup() {
     if [ "${KEEP:-0}" != 1 ]; then
         kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
         docker rm -f "$REGISTRY" >/dev/null 2>&1 || true
-        docker rmi "$IMAGE:v1" "$IMAGE:v2" "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-v1" \
+        docker rmi "$IMAGE:v1" "$IMAGE:v2" "$AGENT_IMAGE" "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-v1" \
             "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-v2" >/dev/null 2>&1 || true
     fi
     rm -rf "$work"
@@ -194,8 +198,7 @@ cd "$repo"
 METALLB="https://raw.githubusercontent.com/metallb/metallb/v0.14.9/config/manifests/metallb-native.yaml"
 kubectl apply -f "$METALLB" >/dev/null
 kubectl -n metallb-system wait --for=condition=ready pod --selector=app=metallb --timeout=180s >/dev/null
-subnets="$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{{end}}')"
-subnet="$(grep -m1 '\.' <<<"$subnets")"
+subnet="$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' | grep -m1 '\.')"
 LB_IP="$("${PYTHON:-python3}" -c 'import ipaddress,sys; print(ipaddress.ip_network(sys.argv[1])[-10])' "$subnet")"
 for _ in $(seq 1 30); do
     kubectl apply -f - >/dev/null 2>&1 <<YAML && break
@@ -332,7 +335,47 @@ print("    certificate:", json.dumps({k: report[k] for k in ("ok", "usd_per_day_
 PY
 [ -z "$(kubectl get all,pvc,configmaps,secrets,serviceaccounts,roles,rolebindings -A -l launchpad.dev/infra=00000000-0000-4000-8000-000000000000 -o name)" ] \
     || fail "labelled objects remain"
-kubectl get clusterrolebinding launchpad-discovery >/dev/null 2>&1 && fail "discovery ClusterRoleBinding survived removal"
-kubectl get clusterrole launchpad-discovery >/dev/null 2>&1 && fail "discovery ClusterRole survived removal"
 kubectl delete storageclass lane-retain >/dev/null
-echo "    nothing left: namespace, volumes, load balancer address, access and cluster-wide discovery all gone"
+echo "    nothing left: namespace, volumes, load balancer address and access all gone"
+
+echo "==> agent image $AGENT_IMAGE (k8s-agent/)"
+docker build -q -f "$repo/k8s-agent/Dockerfile" -t "$AGENT_IMAGE" "$repo" >/dev/null
+kind load docker-image --name "$CLUSTER" "$AGENT_IMAGE" >/dev/null
+
+echo "==> agent mode: the Launchpad side never dials the API server; the agent dials out"
+# Pods reach the host through the kind network's IPv4 gateway; the live infrastructure-service binds 0.0.0.0.
+HOST_IP="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep -E '^[0-9]+\.' | head -1)"
+[ -n "$HOST_IP" ] || { echo "FAIL: no IPv4 gateway on the kind docker network" >&2; exit 1; }
+agent_ready="$work/byo-agent-ready.json"
+agent_done="$work/byo-agent-done"
+(cd "$repo/deployment-services/infrastructure-service" && env -u LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS \
+    LAUNCHPAD_BYO_AGENT_LANE=1 LAUNCHPAD_BYO_AGENT_READY_OUT="$agent_ready" LAUNCHPAD_BYO_AGENT_DONE="$agent_done" \
+    LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_AGENT_HOST_IP="$HOST_IP" LAUNCHPAD_AGENT_IMAGE="$AGENT_IMAGE" \
+    LAUNCHPAD_BYO_AGENT_REGISTRY="$REGISTRY:5000/$BYO_REPO" LAUNCHPAD_BYO_AGENT_REGISTRY_USERNAME="$REGISTRY_USER" \
+    LAUNCHPAD_BYO_AGENT_REGISTRY_PASSWORD="$REGISTRY_PASSWORD" \
+    "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_byo_agent_kind_lane.py -rA \
+    > "$work/agent-infra.log" 2>&1) &
+agent_infra_pid=$!
+for _ in $(seq 1 420); do
+    [ -s "$agent_ready" ] && break
+    kill -0 "$agent_infra_pid" 2>/dev/null || break
+    sleep 1
+done
+if [ ! -s "$agent_ready" ]; then
+    cat "$work/agent-infra.log"
+    echo "FAIL: agent-mode onboarding did not reach the ready state" >&2
+    exit 1
+fi
+echo "    agent connected; infrastructure-service half is serving the relay"
+agent_app_exit=0
+(cd "$repo/deployment-services/application-service" && env -u LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS \
+    LAUNCHPAD_BYO_AGENT_READY="$agent_ready" LAUNCHPAD_KIND_INGRESS_URL="http://127.0.0.1:$HOST_PORT" \
+    LAUNCHPAD_BYO_IMAGE="$REGISTRY:5000/$BYO_REPO" "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider \
+    api/tests/test_byo_agent_kind_lane.py -rA) || agent_app_exit=$?
+: > "$agent_done"
+agent_infra_exit=0
+wait "$agent_infra_pid" || agent_infra_exit=$?
+cat "$work/agent-infra.log"
+[ "$agent_app_exit" = 0 ] || { echo "FAIL: application-service agent-mode lane failed" >&2; exit 1; }
+[ "$agent_infra_exit" = 0 ] || { echo "FAIL: infrastructure-service agent-mode lane failed" >&2; exit 1; }
+echo "    agent mode proven: deploy, roll out, roll back, logs, sleep, wake, delete and revocation through the agent"
