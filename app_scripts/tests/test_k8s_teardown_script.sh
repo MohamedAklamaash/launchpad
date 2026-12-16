@@ -92,6 +92,19 @@ assert {x["status"] for x in r["leftovers"] if x["name"] == "pv-keep"} == {"reta
 assert r["usd_per_day_total"] > 0.6
 PY
 
+python3 -I - "$STATE_DIR/report.json" "$REPO_ROOT/deployment-services/infrastructure-service" <<'PY' \
+  && pass "JSON report round-trips through Launchpad's VerifyReport.from_dict" || fail "VerifyReport contract"
+import json, sys
+sys.path.insert(0, sys.argv[2])
+from api.cloud_providers.teardown import VerifyReport
+raw = json.load(open(sys.argv[1]))
+report = VerifyReport.from_dict(raw)
+assert report.checker == "customer_script"
+assert report.ok == raw["ok"] and report.usd_per_day_total == raw["usd_per_day_total"], (report.to_dict(), raw)
+assert [r.id for r in report.leftovers] == [r["id"] for r in raw["leftovers"]]
+assert {r.status for r in report.leftovers} <= {"present", "retained", "manual", "deleted", "failed"}
+PY
+
 echo "# --dry-run lists exactly what would go and changes nothing"
 seed
 ARGS="--dry-run" run
