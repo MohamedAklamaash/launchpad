@@ -6,9 +6,6 @@ import { buttonVariants } from '@/components/ui/button-variants';
 import Link from 'next/link';
 import { AppWindow } from 'lucide-react';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
-import { ProgressSteps } from '@/components/ui/progress-steps';
-import { provisionMinutes } from '@/lib/cloud-providers';
-import { infraTimeline } from './_lib/infra-timeline';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useAuthStore } from '@/lib/store/auth';
 import { useOrgRole } from '@/lib/use-org-role';
@@ -30,7 +27,7 @@ import { useProvisioningActions } from './_lib/use-provisioning-actions';
 import { useInfraSettingsActions } from './_lib/use-infra-settings-actions';
 import { InfrastructureLoadingSkeleton } from './_components/loading-skeleton';
 import { InfraHeader } from './_components/infra-header';
-import { StatusBanners } from './_components/status-banners';
+import { ProvisioningProgress, provisioningInFlight } from './_components/provisioning-progress';
 import { InfraSummary } from './_components/infra-summary';
 import { ConnectionPanel } from './_components/connection-panel';
 import { ApplicationsSection } from './_components/applications-section';
@@ -90,7 +87,7 @@ export default function InfrastructureDetailPage() {
     />
   );
 
-  const timeline = infraTimeline(infra);
+  const inFlight = provisioningInFlight(infra);
 
   return (
     <div className="reveal space-y-6">
@@ -106,19 +103,10 @@ export default function InfrastructureDetailPage() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      {timeline && (
-        <ProgressSteps
-          steps={timeline}
-          label="Setup progress"
-          startedAt={infra.status === 'PROVISIONING' || infra.status === 'UPDATING' ? infra.updated_at : null}
-          etaMinutes={infra.is_mock ? null : provisionMinutes(infra.compute_type)}
-          note={infra.status === 'PROVISIONING' ? 'Safe to leave this page; it keeps updating, and the provisioning logs below show each step.' : undefined}
-        />
-      )}
-
-      <StatusBanners
+      <ProvisioningProgress
         infra={infra}
         isOwner={isOwner}
+        userEmail={user?.email}
         provisioningError={provisioningError}
         reissuingToken={setup.reissuingToken}
         onShowSetupCommand={setup.handleShowSetupCommand}
@@ -141,7 +129,7 @@ export default function InfrastructureDetailPage() {
 
       {canSeeCosts && <CostsPanel infraId={id} connected={infra.is_cloud_authenticated} cloudProvider={infra.cloud_provider} />}
 
-      {isOwner && <ProvisioningLogsPanel infraId={id} status={infra.status} connected={infra.is_cloud_authenticated} />}
+      {isOwner && !inFlight && infra.status !== 'ERROR' && <ProvisioningLogsPanel infraId={id} status={infra.status} connected={infra.is_cloud_authenticated} />}
 
       <SettingsSheet
         open={settingsOpen}
