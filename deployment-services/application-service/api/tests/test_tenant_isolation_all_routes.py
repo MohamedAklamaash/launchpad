@@ -24,6 +24,8 @@ METHODS = ("get", "post", "put", "patch", "delete")
 
 NOT_TENANT_SCOPED = {
     "application-github-webhook": "HMAC-signed by the per-app secret (test_github_webhook_security.py)",
+    "github-repositories": "the caller's own GitHub account, no tenant resource (test_github_repos.py)",
+    "github-repository-info": "the caller's own GitHub token against a URL they typed, no tenant resource (test_github_repos.py)",
     "custom-domain-attach": "internal S2S, X-INTERNAL-TOKEN only",
     "custom-domain-detach": "internal S2S, X-INTERNAL-TOKEN only",
     "nuke-applications": "internal S2S, X-INTERNAL-TOKEN only",

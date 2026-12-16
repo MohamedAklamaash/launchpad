@@ -124,6 +124,11 @@ DJANGO = {
                                   app("test_create_application_matrix_and_stamps_infra_org")),
         "api/v1/applications/<uuid:pk>/": r(
             "authz", app("test_application_detail_is_visible_to_every_role"), app("test_delete_application_matrix")),
+        "api/v1/applications/github/repos/": r(
+            "self", f"{APP_TESTS}/test_github_repos.py::test_repositories_view_uses_the_stored_token",
+            f"{APP_TESTS}/test_github_repos.py::test_repositories_view_without_a_github_token_is_409"),
+        "api/v1/applications/github/repo-info/": r(
+            "self", f"{APP_TESTS}/test_github_repos.py::test_repository_info_view_validates_url_and_returns_inspection"),
         "api/v1/applications/<uuid:pk>/update/": r(
             "authz", app("test_update_config_matrix"), app("test_update_env_vars_matrix"), app("test_attach_database_matrix")),
         "api/v1/applications/<uuid:pk>/deploy/": r("authz", app("test_deploy_and_retry_matrix")),

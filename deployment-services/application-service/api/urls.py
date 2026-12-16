@@ -29,6 +29,7 @@ from api.views.custom_domains_internal import (
     custom_domain_detach,
 )
 from api.views.exit_inventory import export_inventory
+from api.views.github_repos import github_repositories, github_repository_info
 from api.views.health import health_check, liveness_check, readiness_check
 from api.views.infrastructure_validation import infrastructure_validation
 from api.views.metrics import metrics_view
@@ -37,6 +38,8 @@ from api.views.runtime_logs import runtime_logs, runtime_logs_stream
 
 urlpatterns = [
     path('applications/', ApplicationListCreateView.as_view(), name='application-list-create'),
+    path('applications/github/repos/', github_repositories, name='github-repositories'),
+    path('applications/github/repo-info/', github_repository_info, name='github-repository-info'),
     path('applications/<uuid:pk>/', ApplicationDetailDeleteView.as_view(), name='application-detail-delete'),
     path('applications/<uuid:pk>/update/', ApplicationUpdateView.as_view(), name='application-update'),
     path('applications/<uuid:pk>/deploy/', ApplicationDeployView.as_view(), name='application-deploy'),

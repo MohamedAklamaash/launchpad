@@ -813,6 +813,30 @@ route('POST', '/api/infrastructures/:id/custom-domains/:dom/verify', ({ res, req
 });
 route('DELETE', '/api/infrastructures/:id/custom-domains/:dom', ({ res, req }) => send(res, req, 204));
 
+const GITHUB_REPOS = [
+  { full_name: 'mayachen-acme/hello-launchpad', html_url: 'https://github.com/mayachen-acme/hello-launchpad', default_branch: 'main', private: false, description: 'Sample app: one Dockerfile, port 8080, answers 200 on /', pushed_at: ago(2 * DAY) },
+  { full_name: 'acme-robotics/storefront', html_url: 'https://github.com/acme-robotics/storefront', default_branch: 'main', private: true, description: 'Next.js storefront', pushed_at: ago(4 * HOUR) },
+  { full_name: 'acme-robotics/orders-api', html_url: 'https://github.com/acme-robotics/orders-api', default_branch: 'develop', private: true, description: 'FastAPI service with a Dockerfile under services/api', pushed_at: ago(9 * DAY) },
+  { full_name: 'acme-robotics/no-dockerfile', html_url: 'https://github.com/acme-robotics/no-dockerfile', default_branch: 'main', private: true, description: 'A static site with no Dockerfile yet', pushed_at: ago(30 * DAY) },
+];
+route('GET', '/api/applications/github/repos', ({ res, req, q }) => {
+  const needle = (q.get('q') || '').toLowerCase();
+  send(res, req, 200, { repositories: GITHUB_REPOS.filter((r) => !needle || r.full_name.includes(needle) || r.description.toLowerCase().includes(needle)) });
+});
+route('GET', '/api/applications/github/repo-info', ({ res, req, q }) => {
+  const url = q.get('url') || '';
+  const m = /github\.com\/([^/]+)\/([^/#?]+)/.exec(url);
+  if (!m) return send(res, req, 400, { error: 'Could not parse a GitHub owner/repo from the configured remote URL', code: 'invalid_repository_url' });
+  const repo = m[2].replace(/\.git$/, '');
+  const branch = q.get('branch') || (repo === 'orders-api' ? 'develop' : 'main');
+  const layouts = {
+    'orders-api': { dockerfiles: ['services/api/Dockerfile', 'services/worker/Dockerfile'], dockerfile_path: 'services/api/Dockerfile', port: 8000 },
+    storefront: { dockerfiles: ['Dockerfile'], dockerfile_path: 'Dockerfile', port: 3000 },
+    'no-dockerfile': { dockerfiles: [], dockerfile_path: null, port: null },
+  };
+  const layout = layouts[repo] || { dockerfiles: ['Dockerfile'], dockerfile_path: 'Dockerfile', port: 8080 };
+  send(res, req, 200, { full_name: `${m[1]}/${repo}`, default_branch: repo === 'orders-api' ? 'develop' : 'main', branch, ...layout, suggested_name: repo.toLowerCase() });
+});
 route('GET', '/api/applications', ({ res, req, q }) => {
   const infraId = q.get('infrastructure_id');
   const allowed = new Set(visibleInfras(req).map((i) => i.id));

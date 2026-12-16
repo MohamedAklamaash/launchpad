@@ -79,22 +79,21 @@ for (const provider of providers().filter((p) => p.available)) {
         await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
         await expectAccessible(page, 'infrastructure page');
 
-        // First deploy on the new target (the demo seed only has apps on some compute types).
+        // First deploy on the new target, through the wizard: pick a repository from the signed-in
+        // GitHub account (the demo stack lists a fixed set), let it read the Dockerfile and port, deploy.
         const appName = `e2e-app-${Date.now().toString(36)}`;
-        const app = await pageApi<{ id: string }>(page, '/applications/', {
-          body: {
-            name: appName,
-            infrastructure_id: infraId,
-            project_remote_url: 'https://github.com/acme-robotics/storefront',
-            project_branch: 'main',
-            dockerfile_path: 'Dockerfile',
-            port: 3000,
-            alloted_cpu: 0.5,
-            alloted_memory: 1,
-            envs: {},
-          },
-        });
-        appId = app.id;
+        await page.goto(`/dashboard/applications/new?infra=${infraId}`);
+        await page.getByRole('combobox', { name: /search your repositories/i }).fill('hello');
+        await page.getByRole('option', { name: /hello-launchpad/ }).first().click();
+        await expect(page.getByText(/^Detected/)).toBeVisible();
+        await expect(page.getByLabel(/^port/i)).toHaveValue('8080');
+        await expectAccessible(page, 'app wizard: repository');
+        await page.getByRole('button', { name: /^next/i }).click();
+        await page.getByLabel(/app name/i).fill(appName);
+        await expectAccessible(page, 'app wizard: settings');
+        await page.getByRole('button', { name: /deploy application/i }).click();
+        await expect(page).toHaveURL(/\/dashboard\/applications\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+        appId = page.url().split('/').pop()!;
         const status = async () => (await pageApi<{ status: string }>(page, `/applications/${appId}/`)).status;
         if (!['CREATED', 'BUILDING', 'PUSHING_IMAGE', 'DEPLOYING'].includes(await status())) {
           await pageApi(page, `/applications/${appId}/deploy/`, { method: 'POST' });

@@ -84,7 +84,11 @@ def get_github_token_for_application(application) -> str | None:
     except Exception as e:
         logger.warning(f"Could not load application owner for GitHub token lookup: {e}")
         return None
+    return get_github_token_for_user(user)
 
+
+def get_github_token_for_user(user) -> str | None:
+    """The user's GitHub OAuth token, unsealed; None when there is none or it cannot be opened."""
     metadata = getattr(user, "metadata", None)
     github = metadata.get("github") if isinstance(metadata, dict) else None
     stored = github.get("token") if isinstance(github, dict) else None
