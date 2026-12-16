@@ -80,7 +80,6 @@ def _kubectl(*args) -> str:
 
 def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
-    from api.cloud_providers.byo import agent
     from api.cloud_providers.byo.agent import AgentTransport
     from api.models.cluster_agent import ClusterAgent
     from api.models.environment import Environment
@@ -170,19 +169,47 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
         assert time.monotonic() < deadline, "the application-service half did not finish in time"
         time.sleep(1)
 
-    # Revocation: forget the agent on Launchpad's side; the pod's next poll is 401 and it exits.
-    agent.forget(infra)
+    # Teardown through the agent (ByoTeardown over AgentTransport): empty the namespace, then revoke.
+    # Deleting the ServiceAccount through the agent garbage-collects the agent with it (its
+    # Deployment, ConfigMap and Secret are owned by that account); revoke_access also forgets the
+    # agent's token, so the transport answers 401: the proof for a cluster Launchpad cannot dial.
+    from api.cloud_providers.teardown import Retryable, TeardownContext
+
+    port = adapter_for("byo").teardown(infra)
+    emitted = []
+    ctx = TeardownContext(infra=infra, emit=emitted.append)
+    inventory = {r.id: r for r in port.inventory(ctx)}
+    assert inventory == {r.id: r for r in port.inventory(ctx)}, "inventory must not change anything"
+    assert not any("launchpad-agent" in rid for rid in inventory), "the agent is access, removed only by revoke"
+    deadline = time.monotonic() + 240
+    while True:
+        try:
+            port.destroy(ctx)
+            break
+        except Retryable:
+            assert time.monotonic() < deadline, "destroy through the agent did not finish"
+            time.sleep(3)
+    report = port.verify(ctx)
+    assert report.ok, report.to_dict()
+
+    results = port.revoke_access(ctx)
+    assert [(r.kind, r.status) for r in results] == [("byo:serviceaccount", "deleted"), ("byo:agent-token", "deleted")]
     infra.refresh_from_db()
+    assert "agent_token_hash" not in infra.provider_identity
     assert AgentTransport(infra, timeout=5).request("GET", "/version") == (401, {})
-    exited = False
+    revoked = port.verify_access_revoked(ctx)
+    assert "HTTP 401" in revoked.checked_scopes[0]
+    expected = {"byo:namespace", "byo:retained-volumes", "byo:clusterrolebinding"}
+    assert {r.kind for r in revoked.leftovers} == expected, revoked.to_dict()
+
+    gone = False
     for _ in range(60):
-        pods = json.loads(_kubectl("-n", NAMESPACE, "get", "pods", "-l", "app.kubernetes.io/name=launchpad-agent", "-o", "json"))
-        for pod in pods["items"]:
-            for status in pod["status"].get("containerStatuses") or []:
-                last = (status.get("lastState") or {}).get("terminated") or (status.get("state") or {}).get("terminated")
-                if last and last.get("exitCode") == 3:
-                    exited = True
-        if exited:
+        left = _kubectl("-n", NAMESPACE, "get", "deployment,configmap,secret,serviceaccount,role,rolebinding",
+                        "-l", "launchpad.dev/managed=true", "-o", "name").split()
+        left += [o for o in _kubectl("-n", NAMESPACE, "get", "deployment,serviceaccount", "-o", "name").split()
+                 if o.endswith(("/launchpad-agent", "/launchpad-deployer"))]
+        if not left:
+            gone = True
             break
         time.sleep(3)
-    assert exited, "the agent exited with code 3 once Launchpad refused its token"
+    assert gone, f"the agent and Launchpad's access objects outlived the ServiceAccount: {left}"
