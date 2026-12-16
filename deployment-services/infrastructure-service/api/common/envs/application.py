@@ -108,14 +108,10 @@ class ApplicationConfig:
                 os.environ.get("INTERNAL_API_TOKEN", "") if dns_writer
                 else os.environ["INTERNAL_API_TOKEN"]
             ),
-            aws_access_key_id=(
-                os.environ.get("AWS_ACCESS_KEY_ID", "") if dns_writer
-                else os.environ["AWS_ACCESS_KEY_ID"]
-            ),
-            aws_secret_access_key=(
-                os.environ.get("AWS_SECRET_ACCESS_KEY", "") if dns_writer
-                else os.environ["AWS_SECRET_ACCESS_KEY"]
-            ),
+            # Legacy external_id trust only; absent on a keyless deployment. Empty counts as a
+            # placeholder, so require_platform_aws_configured() still refuses AWS work with them.
+            aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
+            aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
             redis_host=os.environ.get("REDIS_HOST", "localhost"),
             redis_port=int(os.environ.get("REDIS_PORT", "6379")),
             redis_password=os.environ.get("REDIS_PASSWORD", ""),

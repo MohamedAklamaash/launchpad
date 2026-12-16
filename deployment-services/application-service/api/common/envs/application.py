@@ -72,8 +72,10 @@ class ApplicationConfig:
             django_port=os.environ["DJANGO_PORT"],
             internal_api_token=os.environ["INTERNAL_API_TOKEN"],
             rabbitmq_url=os.environ["RABBITMQ_URL"],
-            aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
-            aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+            # Legacy external_id trust only; absent on a keyless deployment. Empty counts as a
+            # placeholder, so require_platform_aws_configured() still refuses AWS work with them.
+            aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
+            aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
             redis_host=os.environ["REDIS_HOST"],
             redis_port=os.environ["REDIS_PORT"],
             redis_password=os.environ["REDIS_PASSWORD"],
