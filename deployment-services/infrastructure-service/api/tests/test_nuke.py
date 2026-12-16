@@ -398,8 +398,8 @@ def test_mock_infrastructure_run_never_touches_boto3(make_nuke_run, monkeypatch)
     from api.services.nuke_worker import NukeWorker
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra", is_mock=True)
-    with patch("api.services.nuke_worker.boto3.client") as boto_client, \
-         patch("api.services.nuke_worker._nuke_applications", return_value={"deleted_count": 0, "errors": [], "log_groups": []}), \
+    with patch("api.cloud_providers.aws.teardown.nuke.boto3.client") as boto_client, \
+         patch("api.cloud_providers.aws.teardown.nuke._nuke_applications", return_value={"deleted_count": 0, "errors": [], "log_groups": []}), \
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy, \
          patch("api.services.nuke_worker.NotificationService"):
 
@@ -491,7 +491,7 @@ def test_terraform_teardown_best_effort_deletes_app_sg_before_destroy(make_nuke_
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
     ctx = _NukeContext(infra=infra, run=run)
 
-    with patch("api.services.nuke_worker._delete_app_security_group") as delete_sg, \
+    with patch("api.cloud_providers.aws.teardown.nuke._delete_app_security_group") as delete_sg, \
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy:
         def _fake_destroy(infra_id, nuke=False):
             from api.models.environment import Environment
@@ -513,7 +513,7 @@ def test_terraform_teardown_survives_app_sg_delete_failure(make_nuke_run):
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
     ctx = _NukeContext(infra=infra, run=run)
 
-    with patch("api.services.nuke_worker._delete_app_security_group", side_effect=RuntimeError("DependencyViolation")), \
+    with patch("api.cloud_providers.aws.teardown.nuke._delete_app_security_group", side_effect=RuntimeError("DependencyViolation")), \
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy:
         def _fake_destroy(infra_id, nuke=False):
             from api.models.environment import Environment
@@ -609,7 +609,7 @@ def test_deployment_role_mock_mode_never_touches_boto3(make_nuke_run):
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra", is_mock=True)
     ctx = _NukeContext(infra=infra, run=run)
-    with patch("api.services.nuke_worker.boto3.client") as boto_client:
+    with patch("api.cloud_providers.aws.teardown.nuke.boto3.client") as boto_client:
         result = _manage_deployment_role(ctx)
 
     boto_client.assert_not_called()
@@ -653,7 +653,7 @@ def test_deployment_role_cfn_shared_account_shrinks_external_ids(make_nuke_run):
         [str(infra.id), "other-external-id"]
     )
     with patch.object(_NukeContext, "cfn_client", return_value=fake_cfn), \
-         patch("api.services.nuke_worker.time.sleep"):
+         patch("api.cloud_providers.aws.teardown.nuke.time.sleep"):
         result = _manage_deployment_role(ctx)
 
     assert result["action"] == "kept"
@@ -726,7 +726,7 @@ def test_deployment_role_cfn_update_stack_rollback_is_step_failure(make_nuke_run
         rolled_back,  # poll
     ]
     with patch.object(_NukeContext, "cfn_client", return_value=fake_cfn), \
-         patch("api.services.nuke_worker.time.sleep"), \
+         patch("api.cloud_providers.aws.teardown.nuke.time.sleep"), \
          pytest.raises(RuntimeError, match="UPDATE_ROLLBACK_COMPLETE"):
         _manage_deployment_role(ctx)
 
@@ -757,7 +757,7 @@ def test_deployment_role_cfn_update_stack_polls_through_in_progress(make_nuke_ru
         complete,  # second poll
     ]
     with patch.object(_NukeContext, "cfn_client", return_value=fake_cfn), \
-         patch("api.services.nuke_worker.time.sleep") as sleep:
+         patch("api.cloud_providers.aws.teardown.nuke.time.sleep") as sleep:
         result = _manage_deployment_role(ctx)
 
     assert result["stack_updated"] is True
@@ -1018,7 +1018,7 @@ def test_mock_verify_reports_clean_with_no_aws_calls(make_nuke_run):
     _owner, infra, _env, run = make_nuke_run(name="prod-infra", is_mock=True)
     ctx = _NukeContext(infra=infra, run=run)
 
-    with patch("api.services.nuke_worker.boto3.client") as boto_client:
+    with patch("api.cloud_providers.aws.teardown.nuke.boto3.client") as boto_client:
         result = _verify_nothing_left(ctx)
 
     boto_client.assert_not_called()
@@ -1033,7 +1033,7 @@ def test_apps_step_fails_when_application_service_refuses():
 
     response = MagicMock(status_code=403, text='{"detail":"Authentication credentials were not provided."}')
     response.json.return_value = {"detail": "Authentication credentials were not provided."}
-    with patch.object(nuke_worker, "ResilientHttpClient") as client_cls:
+    with patch("api.cloud_providers.aws.teardown.nuke.ResilientHttpClient") as client_cls:
         client_cls.return_value.post.return_value = response
         with pytest.raises(RuntimeError, match="HTTP 403"):
             nuke_worker._nuke_applications("01a0eaf1-1c80-7fc2-b2d2-eda435072025")
@@ -1110,7 +1110,7 @@ def test_cluster_log_groups_are_deleted_and_verified(make_nuke_run):
     codebuild.batch_get_projects.return_value = {"projects": []}
     clients = {"logs": logs, "codebuild": codebuild, "iam": MagicMock(), "rds": MagicMock(), "ec2": MagicMock(), **_empty_state_clients()}
     with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)), \
-         patch("api.services.nuke_worker._iam_role_exists", return_value=False):
+         patch("api.cloud_providers.aws.teardown.nuke._iam_role_exists", return_value=False):
         leftovers = _untagged_leftovers(ctx, str(infra.id))
 
     assert {"type": "log_group", "id": eks_group, "reason": "still present"} in leftovers

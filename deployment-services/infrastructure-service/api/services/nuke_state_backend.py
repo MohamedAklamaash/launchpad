@@ -7,7 +7,7 @@ from api.services.nuke_errors import _raise_if_access_denied
 from botocore.exceptions import ClientError
 
 if TYPE_CHECKING:
-    from api.services.nuke_worker import _NukeContext
+    from api.cloud_providers.aws.teardown.nuke import _NukeContext
 
 
 def _other_infras_same_account(infra: Infrastructure):
