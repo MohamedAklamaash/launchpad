@@ -60,17 +60,29 @@ set_key "$root/.env" DEPLOY_ENV production
 for f in application.env infrastructure.env dns-writer.env payment.env; do
     [ -f "$env_dir/$f" ] && set_key "$env_dir/$f" MODE prod
 done
-app_platform_vars=(AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
+# The default path (keyless trust, in-account builds, customer-account URLs) needs no platform AWS
+# value. ALLOW_NO_PLATFORM_AWS=1 is added only to a legacy path whose values are still placeholders.
+keyval() { grep -E "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2-; }
+infra_env="$env_dir/infrastructure.env"
+keyless=0
+if [ -n "$(keyval "$infra_env" LAUNCHPAD_OIDC_ISSUER)" ] && [ -n "$(keyval "$infra_env" LAUNCHPAD_OIDC_SIGNING_KEYS)" ] \
+    && [ "$(keyval "$infra_env" AWS_DEFAULT_TRUST_MODE)" != external_id ]; then
+    keyless=1
+fi
+app_platform_vars=()
+[ "$keyless" = 1 ] && [ -n "$(keyval "$env_dir/application.env" SESSION_BROKER_TOKEN)" ] \
+    || app_platform_vars+=(AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
 if grep -Eq '^LEGACY_PLATFORM_BUILDER_ENABLED=(1|true|yes)$' "$env_dir/application.env" 2>/dev/null; then
     app_platform_vars+=(PLATFORM_BUILDER_SOURCE_BUCKET PLATFORM_BUILDER_LAUNCHER_ROLE_ARN PLATFORM_BUILDER_CLUSTER
         PLATFORM_BUILDER_TASK_DEFINITION PLATFORM_BUILDER_SUBNET_IDS PLATFORM_BUILDER_SECURITY_GROUP_ID
         PLATFORM_BUILDER_LOG_GROUP)
 fi
-has_placeholder "$env_dir/application.env" "${app_platform_vars[@]}" \
+[ "${#app_platform_vars[@]}" -gt 0 ] && has_placeholder "$env_dir/application.env" "${app_platform_vars[@]}" \
     && set_key "$env_dir/application.env" ALLOW_NO_PLATFORM_AWS 1
-has_placeholder "$env_dir/infrastructure.env" AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN \
-    && set_key "$env_dir/infrastructure.env" ALLOW_NO_PLATFORM_AWS 1
-[ -f "$env_dir/dns-writer.env" ] && has_placeholder "$env_dir/dns-writer.env" PLATFORM_DNS_ZONE_ID PLATFORM_DNS_ACCOUNT_ID PLATFORM_DNS_ACCESS_KEY_ID \
+[ "$keyless" != 1 ] && has_placeholder "$infra_env" AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN \
+    && set_key "$infra_env" ALLOW_NO_PLATFORM_AWS 1
+grep -Eq '^LEGACY_PLATFORM_DNS_ENABLED=true$' "$infra_env" 2>/dev/null && [ -f "$env_dir/dns-writer.env" ] \
+    && has_placeholder "$env_dir/dns-writer.env" PLATFORM_DNS_ZONE_ID PLATFORM_DNS_ACCOUNT_ID PLATFORM_DNS_ACCESS_KEY_ID \
     PLATFORM_DNS_SECRET_ACCESS_KEY \
     && set_key "$env_dir/dns-writer.env" ALLOW_NO_PLATFORM_AWS 1
 

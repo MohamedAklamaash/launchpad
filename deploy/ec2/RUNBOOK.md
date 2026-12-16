@@ -1,8 +1,14 @@
 # Launchpad on one EC2 host: runbook
 
-Dashboard and API at `https://launchpad1.aklamaash.me`, one origin. Customer app URLs, DNS and
-TLS live in each customer's own AWS account (`docs/APP_URLS_AND_DOMAINS.md`); the old platform
-zone `*.launchpad.aklamaash.me` is a legacy path, off by default (§4f).
+Dashboard and API at `https://launchpad1.aklamaash.me`, one origin. **Launchpad needs no AWS account
+of its own.** Everything that touches AWS happens in each customer's account, through that account's
+role:
+- trust is keyless (§4g);
+- images build in the customer's account (a CodeBuild project per infrastructure);
+- app URLs, DNS and TLS live there too (`docs/APP_URLS_AND_DOMAINS.md`).
+
+The platform AWS account (platform IAM user, platform builder, platform DNS zone) is optional and
+legacy: §1, step 7, `aws/PLATFORM-AWS-CHECKLIST.md` and §4f.
 
 Steps marked **APPROVAL** create billable or privileged resources. Do them yourself or
 tell the assistant to go ahead; nothing in this repo does them automatically.
@@ -15,7 +21,8 @@ tell the assistant to go ahead; nothing in this repo does them automatically.
 | cloudflared | tunnel mode only: outbound connection to Cloudflare, `edge` network, fixed address |
 | frontend, gateway | `edge` network (Caddy can reach only these) |
 | everything else | `internal` network, no published ports |
-| platform AWS keys | `application.env` and `infrastructure.env` only |
+| AWS credentials | none by default. Keyless trust signs tokens with `LAUNCHPAD_OIDC_SIGNING_KEYS` (`infrastructure.env`) |
+| legacy platform IAM user keys (external_id trust only) | `application.env` and `infrastructure.env`, commented out unless used |
 | DNS writer keys (legacy, §4f) | `dns-writer.env` only, and only when the legacy platform zone is on |
 
 The host needs **no AWS permissions** (no instance profile). IMDSv2 is required with hop
@@ -23,16 +30,10 @@ limit 1 so containers cannot reach instance metadata either.
 
 ## 1. Before the host exists
 
-1. **APPROVAL, platform AWS account**: follow `aws/PLATFORM-AWS-CHECKLIST.md` (policy template, tfvars example,
-   renderer, verification). Summary (`us-east-1`, where both platform stacks default):
-   - create the platform IAM **user** (static keys; the principal ARN must be a user ARN).
-     Give it only `sts:AssumeRole` on `arn:aws:iam::*:role/LaunchpadDeploymentRole` and on
-     the builder launcher role, plus `s3:PutObject` on the builder source bucket's
-     `sources/*`. Add a condition `aws:SourceIp = <the Elastic IP>` once you have it.
-   - re-apply `infra/platform-builder` (tfvars in `~/.launchpad-secrets`); note its outputs
-     for `application.env`.
-   - `infra/platform-dns` is legacy and not needed (§4f): app URLs, DNS and TLS live in the
-     customer's account.
+1. **No platform AWS account is needed.** Customers connect their own accounts (keyless trust, §4g).
+   The issuer is this dashboard's origin, so pick `SITE_ADDRESS` before the first customer connects:
+   changing it later breaks every connected infrastructure. The optional legacy pieces (an
+   external_id platform IAM user, the platform builder, the platform DNS zone) are covered by step 7.
 2. **GitHub OAuth app:** set the callback URL to
    `https://launchpad1.aklamaash.me/api/user/callback`.
 3. **Repo variable:** `gh variable set PUBLIC_GATEWAY_URL --body https://launchpad1.aklamaash.me`
@@ -46,6 +47,13 @@ limit 1 so containers cannot reach instance metadata either.
    delivering anywhere.
 6. **age key pair** for backups (`age-keygen`). Put the private key in your password
    manager; only the public key goes on the host.
+7. **Optional, legacy (APPROVAL, platform AWS account):** only for hosts that keep a legacy path.
+   - `AWS_DEFAULT_TRUST_MODE=external_id`, or infrastructures connected before keyless trust that
+     have not re-run Refresh. These need the platform IAM user.
+   - `LEGACY_PLATFORM_BUILDER_ENABLED=true`. This needs `infra/platform-builder`.
+   - `LEGACY_PLATFORM_DNS_ENABLED=true`. This needs `infra/platform-dns` (§4f).
+
+   Follow `aws/PLATFORM-AWS-CHECKLIST.md`. A host on the default path skips this step entirely.
 
 ## 2. The instance (APPROVAL, about $65/month)
 
@@ -89,7 +97,9 @@ openssl rand -base64 32                                # GITHUB_TOKEN_ENCRYPTION
 Copy these into your password manager **the same day**: `APP_ENVS_ENCRYPTION_KEYS` (losing
 it makes every stored app env var unreadable), `GITHUB_TOKEN_ENCRYPTION_KEYS` (losing it makes
 stored GitHub tokens unreadable until each user signs in again), `JWT_SECRET`, `INTERNAL_API_TOKEN`, all data
-passwords, the platform keys, the DNS writer keys.
+passwords, `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` and `LAUNCHPAD_OIDC_SIGNING_KEYS` (losing either
+breaks keyless trust for every connected infrastructure until each customer re-runs the setup script),
+and any legacy platform keys you use.
 
 `/opt/launchpad/backup.conf`: `BACKUP_AGE_RECIPIENT=<age public key>` and, optionally,
 `BACKUP_S3_URI=s3://<bucket with Object Lock>/launchpad` with a **write-only** credential.
@@ -122,7 +132,8 @@ what you still have to supply. Run `./check-env.sh` until it prints `env OK`.
    `push=true`. Note the release SHA (every image gets the same tag).
 2. On the host: `sudo /opt/launchpad/deploy.sh <sha>`. It runs the config checks, a pre-deploy
    backup, pulls, creates the per-service database/Redis/RabbitMQ credentials, migrates,
-   brings everything up, grants the DNS writer its table access, and runs `smoke.sh`.
+   brings everything up, applies the (legacy, harmless when unused) DNS writer table grants, and
+   runs `smoke.sh`.
 3. If the release changed the IAM policy version, confirm the dashboard's *Refresh policy*
    snippet shows the new script ref (the frontend image bakes in `SCRIPT_REF = release SHA`).
 
@@ -186,42 +197,37 @@ need a heartbeat more often than that.
 
 `docker-compose.prod.yml` sets `DEPLOY_ENV=production` (from `/opt/launchpad/.env`, default
 `production` when unset) in every process that reads `MODE`: application-service and its worker,
-infrastructure-service and its worker, the dns-writer and both migrate one-shots. With it:
+infrastructure-service and its worker, both migrate one-shots, and the legacy dns-writer when its
+profile runs. With it:
 
 | Guard | Where | Effect |
 |---|---|---|
 | `MODE=dev` is a startup error | `shared/mode.py` (`normalize_mode`), at settings import | the container exits; nothing mocks AWS |
-| Placeholder platform values (`CHANGE_ME`, `test-*`, `123456789012`, `000000000000`) are a startup error | `enforce_production_guards`, both services and the dns-writer | unless that env file sets `ALLOW_NO_PLATFORM_AWS=1` |
+| Placeholder platform values (`CHANGE_ME`, `test-*`, `123456789012`, `000000000000`) are a startup error, **only for a legacy path that is on**: external_id as the default trust mode (platform user keys and principal), the legacy platform builder (`PLATFORM_BUILDER_*`), the legacy DNS zone (`PLATFORM_DNS_*`, in the dns-writer) | `enforce_production_guards`, both services and the dns-writer | the default path (keyless trust, in-account builds, customer-account URLs) has no platform values to check; `ALLOW_NO_PLATFORM_AWS=1` exists only for a legacy path whose values are not real yet |
 | `AWS_ENDPOINT_URL` (an emulator) is a startup error | same | Floci stays on test hosts |
 | Mock-mode script runs (`LAUNCHPAD_MOCK=1`) are refused by both callbacks | `api/views/aws_availability.py` | 400 `mock_script_rejected`, token not burned |
 | Demo (`is_mock`) infras cannot be onboarded, provisioned, deployed to, or show costs/metrics | callbacks, worker, `require_accepts_changes`, cost service | 409 `demo_infrastructure`; deleting one removes its rows only (it never existed in AWS) |
-| `check-env.sh` | deploy time | refuses `MODE` other than `prod`, placeholders (unless `ALLOW_NO_PLATFORM_AWS=1`) and `AWS_ENDPOINT_URL`; any `DEPLOY_ENV` other than `production` needs `LAUNCHPAD_TEST_HOST=1` |
+| `check-env.sh` | deploy time | refuses `MODE` other than `prod`, legacy-path placeholders (unless `ALLOW_NO_PLATFORM_AWS=1`) and `AWS_ENDPOINT_URL`; any `DEPLOY_ENV` other than `production` needs `LAUNCHPAD_TEST_HOST=1` |
 
-**Running without platform AWS (`ALLOW_NO_PLATFORM_AWS=1`).** Until the platform AWS checklist
-(`aws/PLATFORM-AWS-CHECKLIST.md`) is done, the stack runs in real mode with every AWS action
-refused up front, with this message in the dashboard and API (`code: platform_aws_not_configured`):
-*"Platform AWS is not configured on this Launchpad deployment yet, so AWS accounts cannot be
-connected and apps cannot be deployed. Nothing was created in your account."*
+**No platform AWS on the default path.** A host with keyless trust (`LAUNCHPAD_OIDC_*`, §4g),
+`SESSION_BROKER_TOKEN` in both Django services, the legacy builder off and the legacy DNS zone off
+needs no `AWS_*`, `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN`, `PLATFORM_BUILDER_*` or `PLATFORM_DNS_*`, and
+no `ALLOW_NO_PLATFORM_AWS`. Customers connect, build and deploy entirely through their own accounts.
 
-| Action | Response |
-|---|---|
-| Create an infrastructure | 503, no row, no onboarding token |
-| Onboarding callback | 503 before the token is claimed; no STS call |
-| Reprovision | 503 |
-| Create, update, deploy, retry, roll back, sleep or wake an app | 409 |
-| Leftover demo infras from `MODE=dev` | 409 `demo_infrastructure` on every AWS action; costs say the same; **delete works** and removes only database rows |
-| Login, orgs, invites, dashboard browsing | unaffected |
-
-Once the platform AWS values are real, delete `ALLOW_NO_PLATFORM_AWS` from each env file and
-redeploy: `check-env.sh` then insists every value is real.
+**`ALLOW_NO_PLATFORM_AWS=1`** is needed only for a legacy path that is switched on before its values
+are real: external_id trust, the platform builder, or the DNS zone. AWS actions that need those
+values are then refused up front (`code: platform_aws_not_configured`). For example, an external_id
+infrastructure can't be reached without the platform user's keys. Once the values are real, delete
+the flag and redeploy; `check-env.sh` then insists every value of that path is real.
 
 **Flip an existing demo host** (one that ran `gen-env.py --dummy`, `MODE=dev`):
 
 ```bash
 cd /opt/launchpad
 sudo ./set-real-mode.sh          # backs up .env + env/ to /root/launchpad-env-backup-<ts>, sets
-                                 # DEPLOY_ENV=production, MODE=prod, ALLOW_NO_PLATFORM_AWS=1 where
-                                 # values are placeholders, mode 600, runs check-env.sh (restores on failure)
+                                 # DEPLOY_ENV=production, MODE=prod (ALLOW_NO_PLATFORM_AWS=1 only for a
+                                 # legacy path with placeholder values), mode 600, runs check-env.sh
+                                 # (restores on failure)
 sudo ./deploy.sh <release sha>   # without LAUNCHPAD_TEST_HOST
 ```
 
@@ -350,10 +356,11 @@ them needs no Launchpad AWS keys. Design and threat model: `docs/KEYLESS_TRUST.m
    `"issuer": "https://<SITE_ADDRESS>"` and `curl -s https://<SITE_ADDRESS>/.well-known/jwks.json`
    lists one RSA key with only `kty use alg kid n e`. In tunnel mode, Cloudflare must not challenge
    or block these two GETs (WAF / Bot Fight Mode skip rule, the same as for the GitHub webhook).
-4. **What it changes:** new AWS infrastructures use keyless trust, and the infrastructure-service no
-   longer needs `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN`
-   (`check-env.sh` allows placeholders). Keep them real while any infrastructure connected before
-   still uses `external_id`; its owner moves it by re-running the dashboard's Refresh command.
+4. **What it changes:** this is the default. New AWS infrastructures use keyless trust, so neither
+   Django service needs `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or
+   `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN`; the templates leave them commented out. Set them (uncomment
+   them) only while an infrastructure connected before keyless trust still uses `external_id`. Its
+   owner moves it by re-running the dashboard's Refresh command.
    **Rollback:** `AWS_DEFAULT_TRUST_MODE=external_id` (needs the platform user again) makes new
    infrastructures use AssumeRole + ExternalId; keyless ones keep working while the issuer is configured.
 5. **Rotation** (the first key signs, every key is published):
@@ -379,8 +386,13 @@ them needs no Launchpad AWS keys. Design and threat model: `docs/KEYLESS_TRUST.m
   click through the dashboard and check the browser console for blocked resources before
   deploying; add the origin to the policy in both files.
 - **APPROVAL, real AWS:** create an infra from the dashboard in a throwaway account, run the
-  script, confirm the callback, provisioning, an app hostname CNAME written by the DNS writer,
-  and a deploy through the platform builder. Destroy everything afterwards.
+  keyless setup script, and confirm:
+  - the callback and provisioning;
+  - the `https://d<id>.cloudfront.net/<app>` URL;
+  - a build in the account's CodeBuild project, and a deploy;
+  - a custom domain in a Route53 zone of that account.
+
+  Destroy everything afterwards.
 - Restore drill (monthly, and after changing a datastore version): see §6b.
 - Rollback drill: `deploy.sh <previous-sha>`, then `deploy.sh <sha>`; smoke passes both times.
 

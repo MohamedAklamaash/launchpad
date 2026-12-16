@@ -30,7 +30,7 @@ Fill in before starting:
 | Backups work | newest `/var/backups/launchpad/*-nightly`, and a restore drill this month (RUNBOOK §6b) | no backup in the last 26 h, or no successful drill |
 | Age key available | the owner can open the password manager entry for `BACKUP_AGE_RECIPIENT`'s private key | not available: a purge or a bad migration could not be undone |
 | Disk | `df -h /` and Docker root | under 5 GB free (two full image sets plus a dump) |
-| Env complete for production | `sudo ./check-env.sh ./env` with `DEPLOY_ENV=production` semantics (`set-real-mode.sh` runs it) | any FAIL. `ALLOW_NO_PLATFORM_AWS=1` is a GO only if you accept that AWS onboarding and deploys are refused until the platform AWS checklist is done |
+| Env complete for production | `sudo ./check-env.sh ./env` with `DEPLOY_ENV=production` semantics (`set-real-mode.sh` runs it) | any FAIL. The default path (keyless trust, in-account builds, customer-account URLs) needs no platform AWS value and no `ALLOW_NO_PLATFORM_AWS`; that flag is a GO only for a legacy path (external_id, platform builder, platform DNS) whose actions you accept are refused until its values are real |
 | Credential key | `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` in `infrastructure.env` | missing while `REAL_PROVISIONING_PROVIDERS` lists a provider |
 | Test-only switches absent | `grep -E 'LAUNCHPAD_TEST_HOST\|LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS\|AWS_ENDPOINT_URL' /opt/launchpad/.env /opt/launchpad/env/*.env` | any match |
 | Caddyfile reviewed | `git diff <previous> <rc> -- deploy/ec2/Caddyfile*` | a change nobody has read (`promote.sh` recreates caddy for it, which is a brief edge restart) |

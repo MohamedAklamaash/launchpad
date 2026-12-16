@@ -7,7 +7,10 @@
 set -euo pipefail
 ENV_DIR="${1:-./env}"
 AWS_CLI_IMAGE="${AWS_CLI_IMAGE:-amazon/aws-cli:2.42.3}"
-arn="$(grep -E '^LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=' "$ENV_DIR/infrastructure.env" | cut -d= -f2-)"
+# The Floci lane exercises legacy external_id trust (Floci has no OIDC federation), so it writes the
+# principal itself when the templates leave it commented out (keyless is the default).
+arn="$(grep -E '^LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=' "$ENV_DIR/infrastructure.env" | cut -d= -f2- || true)"
+arn="${arn:-arn:aws:iam::123456789012:user/launchpad-platform}"
 [[ "$arn" =~ ^arn:aws:iam::([0-9]{12}):user/([A-Za-z0-9+=,.@_-]+)$ ]] || { echo "bad LAUNCHPAD_PLATFORM_PRINCIPAL_ARN" >&2; exit 2; }
 account="${BASH_REMATCH[1]}" user="${BASH_REMATCH[2]}"
 deploy_env="$(grep -E '^DEPLOY_ENV=' "$ENV_DIR/../.env" 2>/dev/null | cut -d= -f2- || true)"
@@ -33,9 +36,11 @@ read -r key_id secret < <(aws_floci iam create-access-key --user-name "$user" \
 
 for f in application.env infrastructure.env; do
     sed -i -e "s|^MODE=.*|MODE=prod|" \
-        -e "s|^AWS_ACCESS_KEY_ID=.*|AWS_ACCESS_KEY_ID=$key_id|" \
-        -e "s|^AWS_SECRET_ACCESS_KEY=.*|AWS_SECRET_ACCESS_KEY=$secret|" \
+        -e "/^AWS_ACCESS_KEY_ID=/d" -e "/^AWS_SECRET_ACCESS_KEY=/d" \
         -e "/^AWS_ENDPOINT_URL=/d" -e "/^AWS_DEFAULT_REGION=/d" "$ENV_DIR/$f"
-    printf 'AWS_ENDPOINT_URL=http://floci:4566\nAWS_DEFAULT_REGION=us-east-1\n' >> "$ENV_DIR/$f"
+    printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nAWS_ENDPOINT_URL=http://floci:4566\nAWS_DEFAULT_REGION=us-east-1\n' \
+        "$key_id" "$secret" >> "$ENV_DIR/$f"
 done
+sed -i -e "/^LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=/d" -e "/^AWS_DEFAULT_TRUST_MODE=/d" "$ENV_DIR/infrastructure.env"
+printf 'LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=%s\nAWS_DEFAULT_TRUST_MODE=external_id\n' "$arn" >> "$ENV_DIR/infrastructure.env"
 echo "platform user arn:aws:iam::$account:user/$user ready; application.env and infrastructure.env point at Floci"

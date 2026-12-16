@@ -38,7 +38,7 @@ backups_before="$(ls -d "$work/backups"/launchpad-env-backup-* | sort)"
 LAUNCHPAD_TEST_HOST=1 BACKUP_ROOT="$work/backups" "$host/set-demo-mode.sh" "$host" >"$work/flip" 2>&1 \
     && ok "set-demo-mode.sh flips the host" || { no "set-demo-mode.sh failed"; cat "$work/flip"; }
 [ "$(key .env DEPLOY_ENV)" = demo ] && ok ".env DEPLOY_ENV=demo" || no ".env DEPLOY_ENV not demo"
-for f in application.env infrastructure.env dns-writer.env payment.env; do
+for f in application.env infrastructure.env payment.env; do
     [ "$(key "env/$f" MODE)" = dev ] && ok "$f MODE=dev" || no "$f MODE not dev"
 done
 [ "$kept" = "$(non_mode_lines)" ] && ok "only MODE lines changed (platform values, ALLOW_NO_PLATFORM_AWS kept)" \
