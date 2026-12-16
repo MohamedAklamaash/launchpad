@@ -39,6 +39,8 @@ LABELS = {
 WORKLOADS = (("deployments", "k8s:deployment"), ("statefulsets", "k8s:statefulset"), ("daemonsets", "k8s:daemonset"))
 DISCOVERED_NAMESPACE_RESOURCES = ("deployments", "statefulsets", "daemonsets", "services", "ingresses", "persistentvolumeclaims")
 CLUSTER_WIDE = "[cluster-wide]"
+# Cluster-wide, only the Services that expose something outside the cluster are worth a row.
+EXPOSED_SERVICE_TYPES = ("LoadBalancer", "NodePort")
 
 
 def action(verb: str, group: str, resource: str, *, cluster_wide: bool = False) -> str:
@@ -164,21 +166,27 @@ class ByoDiscovery(d.DiscoveryPort):
         namespace = str(identity.get("namespace") or "")
         if not namespace:
             raise d.DiscoveryUnavailable("This cluster has no Launchpad namespace recorded yet")
-        reader = self._reader_factory(infra, scope)
+        from api.cloud_providers.adapters.base import ProvisioningUnavailable
+
         account = str(infra.code or "")
         sections = []
-        with_transport = getattr(reader.transport, "__enter__", None)
-        context = reader.transport if with_transport else _NoContext()
-        with context:
-            for category in scope.categories:
-                collector = rd.Collector(category, LABELS[category], scope)
-                {
-                    d.KUBERNETES: self._cluster,
-                    d.CONTAINERS: self._workloads,
-                    d.DATABASES: self._databases,
-                    d.LOAD_BALANCERS: self._traffic,
-                }[category](reader, namespace, account, collector)
-                sections.append(collector.section())
+        try:
+            reader = self._reader_factory(infra, scope)
+            with_transport = getattr(reader.transport, "__enter__", None)
+            context = reader.transport if with_transport else _NoContext()
+            with context:
+                for category in scope.categories:
+                    collector = rd.Collector(category, LABELS[category], scope)
+                    {
+                        d.KUBERNETES: self._cluster,
+                        d.CONTAINERS: self._workloads,
+                        d.DATABASES: self._databases,
+                        d.LOAD_BALANCERS: self._traffic,
+                    }[category](reader, namespace, account, collector)
+                    sections.append(collector.section())
+        except ProvisioningUnavailable as e:
+            # The transport's messages are the fixed, customer-safe ones (no token, CA or body).
+            raise d.DiscoveryUnavailable(str(e)) from None
         return d.build_inventory(self.provider_id, account, scope, sections, labels=LABELS)
 
     def _cluster(self, reader, namespace, account, out):
@@ -302,7 +310,7 @@ class ByoDiscovery(d.DiscoveryPort):
 
         def read_cluster_services():
             for svc in reader.items("/api/v1/services", out.scope.max_items_per_section + 1):
-                if str(_meta(svc).get("namespace")) == namespace or (svc.get("spec") or {}).get("type") != "LoadBalancer":
+                if str(_meta(svc).get("namespace")) == namespace or (svc.get("spec") or {}).get("type") not in EXPOSED_SERVICE_TYPES:
                     continue
                 if not out.add(service_item(svc, "other namespace")):
                     return

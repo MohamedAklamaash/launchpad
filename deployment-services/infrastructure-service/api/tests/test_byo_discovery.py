@@ -65,7 +65,8 @@ ROUTES_CLUSTER = {
     "/api/v1/services": {"items": [_obj("Service", "web", NS, OWN, spec={"type": "ClusterIP"}),
                                    _obj("Service", "ingress-nginx-controller", "ingress-nginx", spec={"type": "LoadBalancer", "ports": [{}, {}]},
                                         status={"loadBalancer": {"ingress": [{"ip": "203.0.113.9"}]}}),
-                                   _obj("Service", "payments-api", "payments", spec={"type": "ClusterIP"})]},
+                                   _obj("Service", "payments-api", "payments", spec={"type": "ClusterIP"}),
+                                   _obj("Service", "shop-edge", "payments", spec={"type": "NodePort", "ports": [{}]})]},
     "/apis/networking.k8s.io/v1/ingresses": {"items": [_obj("Ingress", "web", NS, OWN), _obj("Ingress", "shop", "payments", spec={"rules": [{"host": "shop.acme.example"}]})]},
 }
 
@@ -150,7 +151,8 @@ def test_cluster_role_unlocks_nodes_namespaces_and_other_namespaces_without_dupl
         ("web", NS, "ready"), ("payments-api", "payments", "ready"), ("coredns", "kube-system", "degraded")]
     traffic = inventory.section(d.LOAD_BALANCERS)
     assert [(i.name, i.attributes.get("type", i.attributes["lb_type"])) for i in traffic.items] == [
-        ("web", "ClusterIP"), ("web", "ingress"), ("ingress-nginx-controller", "LoadBalancer"), ("shop", "ingress")]
+        ("web", "ClusterIP"), ("web", "ingress"), ("ingress-nginx-controller", "LoadBalancer"), ("shop-edge", "NodePort"),
+        ("shop", "ingress")], "cluster-wide: only LoadBalancer and NodePort services, never every ClusterIP"
     assert traffic.items[2].attributes["address"] == "203.0.113.9"
 
 
@@ -189,7 +191,7 @@ def test_unreachable_cluster_and_missing_namespace_surface_as_data_or_unavailabl
     class Down(FakeTransport):
         def request(self, method, path, params=None, body=None):
             raise ProvisioningUnavailable("Could not reach the API server")
-    with pytest.raises(ProvisioningUnavailable):
+    with pytest.raises(d.DiscoveryUnavailable, match="Could not reach"):
         _discover(Down({}))
     with pytest.raises(d.DiscoveryUnavailable):
         _discover(FakeTransport(ROUTES_NAMESPACE), infra=_infra(namespace=""))

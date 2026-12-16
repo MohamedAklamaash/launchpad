@@ -133,7 +133,6 @@ byo_env=(LAUNCHPAD_INFRA_ID=00000000-0000-4000-8000-000000000000 LAUNCHPAD_ONBOA
          "LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:$(cat "$work/callback-port")/api/infrastructures/onboarding/callback")
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script.log"
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script-rerun.log"
-kill "$callback_pid"
 sa="system:serviceaccount:lp-byo:launchpad-deployer"
 token="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["credentials"]["token"])' "$work/byo-callback.json")"
 if grep -qF -e "$token" -e "$REGISTRY_PASSWORD" "$work/byo-script.log" "$work/byo-script-rerun.log"; then
@@ -176,6 +175,7 @@ done
 [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["identity"]["discovery"])' "$work/byo-callback.json")" = True ] \
     || { echo "FAIL: the --discovery run did not report discovery in the callback" >&2; exit 1; }
 echo "    cluster-wide reads allowed, nothing else; kubectl auth can-i"
+kill "$callback_pid"
 
 echo "==> kind lane"
 export LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS=true
