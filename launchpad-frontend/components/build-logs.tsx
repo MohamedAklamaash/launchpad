@@ -14,9 +14,13 @@ interface Props {
   appId: string;
   deploymentId?: string;
   onFinished?: () => void;
+  /** Once the log is complete, scroll to and mark the first error line instead of the end. */
+  focusFirstError?: boolean;
 }
 
-export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
+const ERROR_LINE = /\b(error|fatal|exception|failed)\b/i;
+
+export function BuildLogs({ appId, deploymentId, onFinished, focusFirstError = false }: Props) {
   const [events, setEvents] = useState<SeqEvent[]>([]);
   const [complete, setComplete] = useState(false);
   const [error, setError] = useState<LogError | null>(null);
@@ -181,11 +185,23 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
     setNewSinceScroll(0);
   };
 
+  const firstErrorSeq = focusFirstError && complete ? events.find((e) => ERROR_LINE.test(e.message))?.seq : undefined;
+
   useEffect(() => {
+    if (firstErrorSeq !== undefined) return;
     if (atBottomRef.current && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [events]);
+  }, [events, firstErrorSeq]);
+
+  useEffect(() => {
+    if (firstErrorSeq === undefined || !scrollRef.current) return;
+    const row = scrollRef.current.querySelector<HTMLElement>('[data-first-error]');
+    if (!row) return;
+    atBottomRef.current = false;
+    setAtBottom(false);
+    row.scrollIntoView({ block: 'center' });
+  }, [firstErrorSeq]);
 
   useEffect(() => () => setEvents([]), []);
 
@@ -236,6 +252,7 @@ export function BuildLogs({ appId, deploymentId, onFinished }: Props) {
 
           {events.length > 0 && (
             <BuildLogViewer
+          highlightSeq={firstErrorSeq}
               scrollRef={scrollRef}
               onScroll={handleScroll}
               events={events}

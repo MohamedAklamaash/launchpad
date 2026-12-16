@@ -19,7 +19,7 @@ interface Props {
 
 export function WebhookSection({ app, canEdit, webhookCreds, webhookLoading, onGenerate, onCopy }: Props) {
   return (
-    <section className="rounded-lg border border-border bg-card p-4">
+    <section id="auto-deploy" className="scroll-mt-20 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="flex min-w-0 items-start gap-3">
           <Github className="mt-0.5 size-4 shrink-0 text-muted-foreground" />

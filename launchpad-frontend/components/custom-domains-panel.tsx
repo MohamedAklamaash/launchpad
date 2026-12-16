@@ -134,7 +134,7 @@ export function CustomDomainsPanel({ appId, infraId }: Props) {
   };
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-card">
+    <div id="custom-domains" className="scroll-mt-20 overflow-hidden rounded-lg border border-border bg-card">
       <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
         <Globe className="size-3.5 text-muted-foreground" />
         <h3 className="text-sm font-medium text-foreground">Custom domains</h3>

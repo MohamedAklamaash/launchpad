@@ -8,11 +8,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PackageX } from 'lucide-react';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
-import { ProgressSteps } from '@/components/ui/progress-steps';
-import { adapterFor } from '@/lib/providers';
 import { ProviderMark } from '@/components/provider-mark';
 import { providerOf } from '@/lib/cloud-providers';
-import { deployTimeline } from './_lib/deploy-timeline';
 import { Application } from '@/types/application';
 import { Infrastructure } from '@/types/infrastructure';
 import { applicationApi } from '@/lib/api/applications';
@@ -25,18 +22,16 @@ import { EditAppSheet } from '@/components/edit-app-sheet';
 import { DeploymentHistory } from '@/components/deployment-history';
 import { AppMetricsPanel } from '@/components/app-metrics-panel';
 import { AppLiveLogs } from '@/components/app-live-logs';
-import { BuildLogs } from '@/components/build-logs';
 import { CustomDomainsPanel } from '@/components/custom-domains-panel';
 import { ActionBar } from './_components/action-bar';
 import { AppHeader } from './_components/app-header';
-import { ErrorBanner, ExitedBanner, SleepingBanner } from './_components/app-banners';
+import { ExitedBanner, SleepingBanner } from './_components/app-banners';
+import { DeployProgress } from './_components/deploy-progress';
 import { DeleteDialog } from './_components/delete-dialog';
 import { EnvVarsPanel } from './_components/env-vars-panel';
 import { RepoResourcesPanels } from './_components/repo-resources-panels';
-import { UrlRow } from './_components/url-row';
-import { urlSourceLabel } from '@/lib/cloud-providers';
 import { WebhookSection } from './_components/webhook-section';
-import { ACTIVE_POLL_MS, IDLE_POLL_MS, IN_PROGRESS_BUILD_STATUSES, POLLING_STATUSES } from './_lib/constants';
+import { ACTIVE_POLL_MS, IDLE_POLL_MS, POLLING_STATUSES } from './_lib/constants';
 import { PendingAction, WebhookCredentials } from './_lib/types';
 
 export default function ApplicationDetailPage() {
@@ -223,37 +218,18 @@ export default function ApplicationDetailPage() {
 
       {app.infrastructure_exited && <ExitedBanner />}
 
-      {POLLING_STATUSES.includes(app.status) && !app.is_sleeping && (
-        <ProgressSteps
-          steps={deployTimeline(app.status) ?? []}
-          label="Deploy progress"
-          startedAt={app.updated_at}
-          etaMinutes={infra && !infra.is_mock ? adapterFor(infra.cloud_provider).buildMinutes : null}
-          note="Safe to leave this page. The build log streams below while it runs."
-        />
-      )}
-
       {app.is_sleeping && <SleepingBanner />}
 
-      {app.error_message && (
-        <ErrorBanner
-          app={app}
-          canRetry={canDeployNow && !app.infrastructure_exited}
-          retrying={pendingAction === 'retry'}
-          onRetry={() => action(() => applicationApi.deploy(id), 'Retry queued', 'retry')}
-        />
-      )}
-
-      {(app.host_url || app.deployment_url) && (
-        <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-          {app.host_url && <UrlRow label="Host URL" url={app.host_url} placeholder={placeholderUrls} />}
-          {app.deployment_url && <UrlRow label={`${app.host_url ? 'Path URL' : 'Live URL'}${infra ? ` · ${urlSourceLabel(infra.compute_type, app.deployment_url)}` : ''}`} url={app.deployment_url} placeholder={placeholderUrls} />}
-        </div>
-      )}
-
-      {canSeeLogs && IN_PROGRESS_BUILD_STATUSES.includes(app.status) && (
-        <BuildLogs appId={id} />
-      )}
+      <DeployProgress
+        app={app}
+        appId={id}
+        infra={infra}
+        canSeeLogs={canSeeLogs}
+        canRetry={canDeployNow && !app.infrastructure_exited}
+        retrying={pendingAction === 'retry'}
+        onRetry={() => action(() => applicationApi.deploy(id), 'Retry queued', 'retry')}
+        placeholderUrls={placeholderUrls}
+      />
 
       <RepoResourcesPanels app={app} />
 
