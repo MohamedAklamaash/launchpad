@@ -112,7 +112,10 @@ def job_manifest(*, name: str, namespace: str, infra_id: str, build_id: str, con
         ],
         resources=k8s.V1ResourceRequirements(requests={"cpu": "250m", "memory": "512Mi"},
                                              limits={"cpu": "2", "memory": "4Gi"}),
-        security_context=_container_security(),
+        # Rootless BuildKit maps a user namespace through the setuid newuidmap/newgidmap helpers,
+        # which need the default capability bounding set and privilege escalation left allowed
+        # (both within Pod Security "baseline"). Dropping ALL here breaks it ("operation not permitted").
+        security_context=k8s.V1SecurityContext(run_as_non_root=True, run_as_user=1000, run_as_group=1000),
     )
     volumes = [
         k8s.V1Volume(name="workspace", empty_dir=k8s.V1EmptyDirVolumeSource()),

@@ -193,9 +193,9 @@ Images are built by a Job in your namespace, so your cluster needs:
 - a registry your nodes can pull from and the Job can push to. A plain-HTTP registry (a lab or
   in-cluster registry your nodes already trust) works with `LAUNCHPAD_REGISTRY_INSECURE=1` when you
   run the connect script;
-- user namespaces for the rootless builder. Launchpad sets no seccomp profile on the build pod
-  (Pod Security *baseline* forbids `Unconfined`), which works on clusters with the default kubelet
-  settings. If your kubelet enables `seccompDefault`, or a cluster policy forces the `RuntimeDefault`
+- user namespaces for the rootless builder. The build container runs as uid 1000 with the default
+  capability set (the setuid `newuidmap` helper needs it) and no seccomp profile (Pod Security
+  *baseline* forbids `Unconfined`), which works on clusters with the default kubelet settings. If your kubelet enables `seccompDefault`, or a cluster policy forces the `RuntimeDefault`
   profile, the build fails at `unshare`; allow the Launchpad namespace to run without a forced
   profile.
 

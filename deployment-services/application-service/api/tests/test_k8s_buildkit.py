@@ -151,6 +151,9 @@ def test_start_parks_the_context_once_and_runs_a_rootless_buildkit_job(byo, clus
     assert volumes["docker-config"].secret.secret_name == "launchpad-registry"
     assert volumes["docker-config"].secret.items[0].key == ".dockerconfigjson"
     assert build.security_context.seccomp_profile is None, "baseline Pod Security forbids an explicit Unconfined"
+    assert build.security_context.capabilities is None and build.security_context.allow_privilege_escalation is None, \
+        "rootless BuildKit's setuid newuidmap needs the default bounding set"
+    assert fetch.security_context.capabilities.drop == ["ALL"] and fetch.security_context.allow_privilege_escalation is False
 
 
 def test_wait_reads_the_digest_from_the_termination_message(byo, cluster):
