@@ -51,7 +51,7 @@ yes_run() { run_teardown LAUNCHPAD_ASSUME_YES=1 "$@"; }
 ops() { cat "$A/ops.log" 2>/dev/null || true; }
 calls() { cat "$A/calls.log" 2>/dev/null || true; }
 mutating_calls() { calls | grep -E '^(group delete|resource delete|role assignment delete|role definition delete|ad app delete|ad sp delete|keyvault purge|storage blob delete|storage account delete|tag update)' || true; }
-ops_line() { ops | grep -n -m1 -F "$1" | cut -d: -f1; }
+ops_line() { grep -n -m1 -F "$1" < <(ops) | cut -d: -f1; }
 
 add_resource() {
   local rg="$1" type="$2" name="$3" tag="-"
@@ -168,6 +168,21 @@ test_a_lookalike_hidden_group_of_another_cluster_is_kept() {
   yes_run
   assert_not_contains "$(ops)" "group-deleted $stranger" "a matching name managed from another group is kept"
   assert_contains "$(ops)" "group-deleted $HIDDEN" "this cluster's node group is still deleted"
+  teardown
+}
+
+test_group_shared_with_another_infrastructure_is_kept() {
+  setup; seed_script_group
+  printf '%s\t%s\t%s\teastus\t%s\t%s\n' "/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.App/containerApps/sibling" \
+    Microsoft.App/containerApps sibling "$RG" "launchpad-infra=0193a5b2-7c41-7d3e-9f00-998877665544" >> "$A/resources.tsv"
+  yes_run
+  assert_exit 0 "shared-group run exits 0"
+  assert_contains "$LAST_OUT" "Other Launchpad infrastructures use $RG" "says the group is shared"
+  assert_not_contains "$(ops)" "group-deleted $RG" "a group another infrastructure uses is never deleted"
+  assert_contains "$(cat "$A/resources.tsv")" "sibling" "the other infrastructure's resource is untouched"
+  assert_not_contains "$(cat "$A/resources.tsv")" "pip-1" "this infrastructure's tagged resources are deleted"
+  assert_not_contains "$(ops)" "role-deleted" "the shared custom role stays"
+  assert_not_contains "$(ops)" "app-deleted" "the shared app registration stays"
   teardown
 }
 
@@ -357,6 +372,7 @@ test_dry_run_changes_nothing
 test_full_run_on_script_created_group
 test_customer_owned_group_only_loses_tagged_resources
 test_a_lookalike_hidden_group_of_another_cluster_is_kept
+test_group_shared_with_another_infrastructure_is_kept
 test_keep_resource_group
 test_purge_protected_vault_is_retained
 test_group_delete_retries

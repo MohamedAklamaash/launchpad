@@ -109,6 +109,12 @@ case "$1 $2" in
     g="$(lc "$(opt --resource-group "$@")")"; [ -n "$g" ] || g="$(lc "$(opt -g "$@")")"
     tg="$(opt --tag "$@")"; rt="$(lc "$(opt --resource-type "$@")")"
     [ -z "$g" ] || [ -f "$S/group" ] || grep -qixF "$g" "$S/hidden-groups" 2>/dev/null || { echo "(ResourceGroupNotFound) Resource group could not be found." >&2; exit 1; }
+    if [[ "$args" == *'launchpad-infra" != null'* ]]; then
+      mine="$(sed -n "s/.*!= '\([^']*\)'.*/\1/p" <<<"$args")"
+      awk -F'\t' -v g="$g" -v me="launchpad-infra=$mine" \
+        '(g == "" || tolower($5) == g) && $6 ~ /^launchpad-infra=/ && $6 != me { print $1 }' "$S/resources.tsv" 2>/dev/null || true
+      exit 0
+    fi
     awk -F'\t' -v g="$g" -v tg="$tg" -v rt="$rt" -v ids="$([[ "$args" == *"[].id"* ]] && echo 1 || echo 0)" \
       '(g == "" || tolower($5) == g) && (tg == "" || $6 == tg) && (rt == "" || tolower($2) == rt) { if (ids == 1) print $1; else print $1 "\t" $2 "\t" $3 "\t" $4 }' \
       "$S/resources.tsv" 2>/dev/null || true ;;
@@ -118,7 +124,7 @@ case "$1 $2" in
     row="$(awk -F'\t' -v id="$id" '$1 == id' "$S/resources.tsv" 2>/dev/null)"
     [ -n "$row" ] || { echo "(ResourceNotFound) The resource '$id' could not be found." >&2; exit 1; }
     type="$(lc "$(cut -f2 <<<"$row")")"
-    if [ "$type" = "microsoft.network/virtualnetworks" ] && awk -F'\t' 'tolower($2) == "microsoft.network/privateendpoints"' "$S/resources.tsv" | grep -q .; then
+    if [ "$type" = "microsoft.network/virtualnetworks" ] && grep -q . < <(awk -F'\t' 'tolower($2) == "microsoft.network/privateendpoints"' "$S/resources.tsv"); then
       echo "(InUseSubnetCannotBeDeleted) Subnet is in use by a private endpoint." >&2; exit 1
     fi
     [ "$type" != "microsoft.keyvault/vaults" ] || soft_delete_vault "$(cut -f3 <<<"$row")" "$(cut -f5 <<<"$row")"

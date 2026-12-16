@@ -199,7 +199,7 @@ _list() {
     return 0
   fi
   case "$out" in
-    *SERVICE_DISABLED*|*"has not been used in project"*|*"is disabled"*) CHECKED="$CHECKED $scope" ;;
+    *SERVICE_DISABLED*|*accessNotConfigured*|*"has not been used in project"*|*"not enabled on project"*) CHECKED="$CHECKED $scope" ;;
     *) UNCHECKED="$UNCHECKED $scope" ;;
   esac
   return 1
@@ -340,8 +340,9 @@ _access_inventory() {
   state="$(gcloud iam workload-identity-pools providers describe "$PROVIDER_ID" "${p[@]}" --location global \
     --workload-identity-pool "$WIF_POOL_ID" --format='value(state)' 2>/dev/null || echo MISSING)"
   [ "$state" != ACTIVE ] || _add iam.workloadIdentityPoolProvider "$PROVIDER_ID" global access
-  if gcloud iam service-accounts get-iam-policy "launchpad-deployer@${PROJECT_ID}.iam.gserviceaccount.com" "${p[@]}" \
-      --flatten='bindings[].members' --format='value(bindings.members)' 2>/dev/null | grep -qxF "$PRINCIPAL"; then
+  if grep -qxF "$PRINCIPAL" < <(gcloud iam service-accounts get-iam-policy \
+      "launchpad-deployer@${PROJECT_ID}.iam.gserviceaccount.com" "${p[@]}" \
+      --flatten='bindings[].members' --format='value(bindings.members)' 2>/dev/null); then
     _add iam.impersonationBinding "$PRINCIPAL" global access
   fi
   CHECKED="$CHECKED iam.provider"

@@ -326,8 +326,17 @@ _inventory_group() {
   [ -n "$(_clean_none "$tag")" ] && CONSENT_TAG=1
   _list_into GROUP_RESOURCES "resources in $RESOURCE_GROUP" \
     az resource list -g "$RESOURCE_GROUP" --query '[].[id,type,name,location]' -o tsv
+  # Another Launchpad infrastructure in the same group: never delete the group, its shared access or
+  # its other clusters' node groups; only this infrastructure's tagged resources go.
+  _list_into OTHER_INFRAS "other Launchpad infrastructures in $RESOURCE_GROUP" \
+    az resource list -g "$RESOURCE_GROUP" \
+    --query "[?tags.\"launchpad-infra\" != null && tags.\"launchpad-infra\" != '${INFRA_ID}'].id" -o tsv
+  if [ -n "$OTHER_INFRAS" ]; then
+    SHARED_GROUP=1
+    GROUP_OWNED=0
+  fi
   _list_into AKS_NODE_GROUPS "AKS clusters in $RESOURCE_GROUP" \
-    az aks list -g "$RESOURCE_GROUP" --query '[].nodeResourceGroup' -o tsv
+    az aks list -g "$RESOURCE_GROUP" --query "[?tags.\"launchpad-infra\" == '${INFRA_ID}'].nodeResourceGroup" -o tsv
   _list_into VAULT_NAMES "Key Vaults in $RESOURCE_GROUP" az keyvault list -g "$RESOURCE_GROUP" --query '[].name' -o tsv
   _list_into out "storage accounts in $RESOURCE_GROUP" az storage account list -g "$RESOURCE_GROUP" --query '[].name' -o tsv
   if grep -qxF "$STATE_ACCOUNT" <<<"$out"; then
@@ -354,13 +363,14 @@ _inventory_hidden_groups() {
     [ -n "$name" ] || continue
     if grep -qixF "$name" <<<"$recorded"; then
       HIDDEN_GROUPS+="$name"$'\n'
-    elif _is_hidden_group_name "$name" && [[ "$(_lower "$managed")" == *"/resourcegroups/$(_lower "$RESOURCE_GROUP")/"* ]]; then
+    elif [ "$SHARED_GROUP" = "0" ] && _is_hidden_group_name "$name" && [[ "$(_lower "$managed")" == *"/resourcegroups/$(_lower "$RESOURCE_GROUP")/"* ]]; then
       HIDDEN_GROUPS+="$name"$'\n'
     fi
   done <<<"$all"
 }
 
 _inventory_access() {
+  [ "$SHARED_GROUP" = "0" ] || return 0
   _list_into APP_IDS "app registration $APP_NAME" \
     az ad app list --display-name "$APP_NAME" --query "[?displayName=='${APP_NAME}'].appId" -o tsv
   _list_into ROLE_IDS "custom role $ROLE_NAME" \
@@ -373,7 +383,7 @@ _inventory_access() {
 
 _inventory() {
   local exists
-  GROUP_EXISTS=0 GROUP_OWNED=0 CONSENT_TAG=0 STATE_BLOB=0
+  GROUP_EXISTS=0 GROUP_OWNED=0 CONSENT_TAG=0 STATE_BLOB=0 SHARED_GROUP=0 OTHER_INFRAS=""
   GROUP_RESOURCES="" AKS_NODE_GROUPS="" ENV_GROUPS="" HIDDEN_GROUPS="" VAULT_NAMES=""
   TAGGED_RESOURCES="" APP_IDS="" ROLE_IDS="" ASSIGNMENT_IDS=""
   if _list_into exists "resource group $RESOURCE_GROUP" az group exists --name "$RESOURCE_GROUP" && [ "$exists" = "true" ]; then
@@ -434,6 +444,10 @@ _print_plan() {
   local id type name location group line
   PLAN_ITEMS=0
   echo "This will remove, in this order:"
+  if [ "$SHARED_GROUP" = "1" ]; then
+    echo "  (Other Launchpad infrastructures use $RESOURCE_GROUP: the group, Launchpad's role and app"
+    echo "   registration stay; only this infrastructure's resources are removed.)"
+  fi
   echo "Launchpad's access"
   while IFS= read -r id; do
     [ -n "$id" ] && _plan_item "role assignment $id"

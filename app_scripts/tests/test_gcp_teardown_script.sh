@@ -256,6 +256,8 @@ assert_contains "$OUT" "[UNCHECKED] could not list: sql" "names the unchecked sc
 SCRIPT_ARGS="--verify" run_script FAKE_GCLOUD_API_OFF="redis instances list"
 assert_eq "$LAST_EXIT" 0 "a disabled API counts as checked"
 assert_contains "$OUT" "RESULT: nothing billable left" "clean project reports nothing left"
+SCRIPT_ARGS="--verify" run_script FAKE_GCLOUD_DENY="sql instances list"
+assert_eq "$LAST_EXIT" 3 "a permission denial is unchecked, not an API that is off"
 teardown
 
 echo "# bad input and truncated downloads run nothing"

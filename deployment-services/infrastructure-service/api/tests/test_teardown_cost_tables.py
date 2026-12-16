@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-BEGIN = re.compile(r"^# BEGIN GENERATED COSTS \((?P<path>[\w/.]+)\)$", re.M)
+BEGIN = re.compile(r"^# BEGIN GENERATED COSTS \((?P<path>[\w/.]+)\)$", re.MULTILINE)
 END = "# END GENERATED COSTS"
-COST_LINE = re.compile(r"^\s+(?P<type>[\w./-]+)\) echo (?P<usd>[0-9]+(?:\.[0-9]+)?) ;;$", re.M)
-BILLABLE_LINE = re.compile(r"^\s+(?P<type>[\w./-]+)\) return 0 ;;$", re.M)
+COST_LINE = re.compile(r"^\s+(?P<type>[\w./-]+)\) echo (?P<usd>[0-9]+(?:\.[0-9]+)?) ;;$", re.MULTILINE)
+BILLABLE_LINE = re.compile(r"^\s+(?P<type>[\w./-]+)\) return 0 ;;$", re.MULTILINE)
 
 SCRIPTS = [
     pytest.param("azure", "delete_azure_launchpad.sh", id="azure"),
