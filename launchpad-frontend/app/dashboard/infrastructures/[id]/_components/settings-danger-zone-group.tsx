@@ -17,7 +17,7 @@ export function DangerZoneGroup({ infra, onCompleteExit, onDelete, onNuke }: Dan
         <SettingsRow
           tone="danger"
           title="Complete exit"
-          description="Stops Launchpad deploying here and removes its custom domains. The apps and everything else in your account keep running."
+          description="Launchpad stops deploying here and removes the custom domains it set up. Your apps, databases, URLs and everything else in your account keep running and keep billing; you manage them yourself from then on. Download the exit export first."
           action={
             <Button variant="outline" size="sm" onClick={onCompleteExit}
               className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive">
@@ -29,7 +29,7 @@ export function DangerZoneGroup({ infra, onCompleteExit, onDelete, onNuke }: Dan
       <SettingsRow
         tone="danger"
         title="Delete infrastructure"
-        description="Tears down all cloud resources Launchpad created. This can’t be undone."
+        description="Terraform destroys what Launchpad created here: network, load balancer, cluster, registry, builder, apps and their URLs. Managed databases take a final snapshot first. Billing for these resources stops. Resources you created yourself are not touched. Refused while apps or databases exist."
         action={
           <Button variant="outline" size="sm" onClick={onDelete}
             className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive">
@@ -40,7 +40,7 @@ export function DangerZoneGroup({ infra, onCompleteExit, onDelete, onNuke }: Dan
       <SettingsRow
         tone="danger"
         title="Nuke infrastructure"
-        description="Destroys everything: apps, databases (no snapshot), logs and all cloud resources. It does not refuse when apps or databases exist."
+        description="Destroys everything Launchpad created, including apps, databases without a snapshot, logs and images. Does not refuse when apps or databases exist. For an infrastructure you want gone no matter what."
         action={
           <Button variant="outline" size="sm" onClick={onNuke}
             className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive">

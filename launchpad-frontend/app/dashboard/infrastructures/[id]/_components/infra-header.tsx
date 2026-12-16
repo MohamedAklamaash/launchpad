@@ -29,7 +29,7 @@ export function InfraHeader({ infra, canReprovision, reprovisioning, onReprovisi
         <InfraMeta infra={infra} />
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {canReprovision && (infra.status === 'ERROR' || infra.status === 'DESTROYED' || infra.status === 'PENDING') && (
+        {canReprovision && (infra.status === 'DESTROYED' || infra.status === 'PENDING') && (
           <Button variant="outline" size="sm" onClick={onReprovision} disabled={reprovisioning}>
             <RefreshCw className={cn('size-3.5', reprovisioning && 'animate-spin')} /> Reprovision
           </Button>

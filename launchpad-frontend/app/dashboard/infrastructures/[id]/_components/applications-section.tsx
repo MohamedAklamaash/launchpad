@@ -39,9 +39,9 @@ export function ApplicationsSection({ infra, infraId: id, apps, canDeploy }: App
           description={
             infra.status === 'ACTIVE'
               ? canDeploy
-                ? 'Connect a GitHub repository and Launchpad builds and deploys it here.'
+                ? 'Pick a GitHub repository with a Dockerfile. Launchpad builds the image in your account, pushes it to your registry and runs it here behind an HTTPS URL. A first build usually takes 3 to 6 minutes.'
                 : 'Applications deployed here will show up in this list.'
-              : 'You can deploy once provisioning has finished.'
+              : 'Deploying opens once provisioning has finished and this infrastructure is Active.'
           }
           action={
             infra.status === 'ACTIVE' && canDeploy ? (

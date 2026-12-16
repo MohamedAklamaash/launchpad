@@ -1,12 +1,11 @@
 import { Button } from '@/components/ui/button';
-import { Terminal, CloudCog, ShieldCheck } from 'lucide-react';
+import { Terminal, CloudCog, ShieldCheck, RefreshCw } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
 import { adapterFor } from '@/lib/providers';
-import { provisionMinutes } from '@/lib/cloud-providers';
-import { Banner, Dot } from './banner';
+import { ErrorState, Notice } from '@/components/ui/notice';
+import { cn } from '@/lib/utils';
 import type { PolicyState } from '../_lib/policy-state';
-import { FailureHintText } from '@/components/failure-hint';
 import type { ProvisioningError } from '../_lib/use-provisioning-error';
 
 type StatusBannersProps = {
@@ -19,106 +18,111 @@ type StatusBannersProps = {
   onCfnVerify: () => void;
   policyState: PolicyState;
   onRefreshPermissions: () => void;
+  canReprovision: boolean;
+  reprovisioning: boolean;
+  onReprovision: () => void;
 };
 
-export function StatusBanners({ infra, isOwner, provisioningError, reissuingToken, onShowSetupCommand, verifyingCfn, onCfnVerify, policyState, onRefreshPermissions }: StatusBannersProps) {
+/**
+ * Everything the owner needs to know about this infrastructure's state, with the next click in
+ * the same box: refresh the policy, run the setup script, reprovision. Progress itself is the
+ * ProgressSteps above these notices.
+ */
+export function StatusBanners({
+  infra,
+  isOwner,
+  provisioningError,
+  reissuingToken,
+  onShowSetupCommand,
+  verifyingCfn,
+  onCfnVerify,
+  policyState,
+  onRefreshPermissions,
+  canReprovision,
+  reprovisioning,
+  onReprovision,
+}: StatusBannersProps) {
   const adapter = adapterFor(infra.cloud_provider);
+  const waitingForScript = infra.status === 'PENDING' && !infra.is_cloud_authenticated;
   return (
     <>
       {isOwner && infra.is_cloud_authenticated && adapter.features.policyRefresh && policyState.kind === 'stale' && (
-        <Banner tone="warning">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <p className="font-medium">{policyState.title}</p>
-              <p className="text-xs text-muted-foreground">{policyState.detail}</p>
-            </div>
+        <Notice
+          tone="warning"
+          title={policyState.title}
+          action={
             <Button size="sm" onClick={onRefreshPermissions}>
               <ShieldCheck className="size-3.5" /> Refresh {adapter.policy.noun}
             </Button>
-          </div>
-        </Banner>
+          }
+        >
+          {policyState.detail}
+        </Notice>
       )}
       {isOwner && infra.is_cloud_authenticated && adapter.trustMigration?.applies(infra) && (
-        <section aria-labelledby="trust-migration-title">
-          <Banner>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 space-y-1">
-                <h2 id="trust-migration-title" className="text-sm font-medium">{adapter.trustMigration.title}</h2>
-                <p className="text-xs text-muted-foreground">{adapter.trustMigration.detail}</p>
-              </div>
-              <Button size="sm" variant="outline" onClick={onRefreshPermissions}>
-                <ShieldCheck className="size-3.5" /> {adapter.trustMigration.action}
-              </Button>
-            </div>
-          </Banner>
-        </section>
+        <Notice
+          title={adapter.trustMigration.title}
+          action={
+            <Button size="sm" variant="outline" onClick={onRefreshPermissions}>
+              <ShieldCheck className="size-3.5" /> {adapter.trustMigration.action}
+            </Button>
+          }
+        >
+          {adapter.trustMigration.detail}
+        </Notice>
       )}
       {infra.is_mock && (
-        <Banner>
-          This is a simulated infrastructure. No real cloud resources exist, and the app URLs are placeholders.
-        </Banner>
+        <Notice title="Simulated infrastructure">
+          No real cloud resources exist. Provisioning, builds and app URLs are placeholders so you can try the flow end to end.
+        </Notice>
       )}
 
-      {infra.status === 'PENDING' && !infra.is_cloud_authenticated && (
-        <Banner>
-          <div className="flex items-start gap-3">
-            <Dot tone="brand" pulse />
-            <div className="space-y-2.5">
-              <p>
-                Waiting for the setup script to run in {adapterFor(infra.cloud_provider).accountNoun} <span className="font-mono">{infra.code}</span>.
-                Provisioning starts on its own once it finishes.
-              </p>
-              {isOwner && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={onShowSetupCommand} disabled={reissuingToken}>
-                    <Terminal className="size-3.5" /> {reissuingToken ? 'Preparing…' : 'Show setup command'}
+      {waitingForScript && (
+        <Notice
+          title={`Waiting for the setup script to run in your ${adapter.accountNoun}`}
+          action={
+            isOwner ? (
+              <span className="flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={onShowSetupCommand} disabled={reissuingToken}>
+                  <Terminal className="size-3.5" /> {reissuingToken ? 'Preparing…' : 'Show the command'}
+                </Button>
+                {adapter.features.cloudFormation && isCfnOnboardingEnabled() && !infra.is_mock && (
+                  <Button variant="outline" size="sm" onClick={onCfnVerify} disabled={verifyingCfn}>
+                    <CloudCog className="size-3.5" /> {verifyingCfn ? 'Verifying…' : 'Verify connection'}
                   </Button>
-                  {adapterFor(infra.cloud_provider).features.cloudFormation && isCfnOnboardingEnabled() && !infra.is_mock && (
-                    <Button variant="outline" size="sm" onClick={onCfnVerify} disabled={verifyingCfn}>
-                      <CloudCog className="size-3.5" /> {verifyingCfn ? 'Verifying…' : 'Verify connection'}
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </Banner>
+                )}
+              </span>
+            ) : undefined
+          }
+        >
+          Nothing has been created yet. Run the command in {adapter.accountNoun} <span className="font-mono text-foreground">{infra.code}</span>;
+          it grants Launchpad a scoped role and calls back here. Provisioning then starts on its own, usually within a minute.
+        </Notice>
       )}
       {infra.status === 'PENDING' && infra.is_cloud_authenticated && (
-        <Banner>
-          <div className="flex items-start gap-3">
-            <Dot tone="brand" pulse />
-            <p>Provisioning is queued and will start shortly.</p>
-          </div>
-        </Banner>
-      )}
-      {infra.status === 'PROVISIONING' && (
-        <Banner>
-          <div className="flex items-start gap-3">
-            <Dot tone="brand" pulse />
-            <p>
-              Launchpad is building your cloud infrastructure.
-              {!infra.is_mock && provisionMinutes(infra.compute_type) && ` This usually takes ${provisionMinutes(infra.compute_type)} minutes.`}{' '}The provisioning logs below show live progress.
-            </p>
-          </div>
-        </Banner>
+        <Notice title="Connected. Provisioning is queued">It starts within a minute or two; this page updates on its own.</Notice>
       )}
       {infra.status === 'ERROR' && (
-        <Banner tone="error">
-          <p>Provisioning failed. Use <span className="font-medium">Reprovision</span> to retry.</p>
-          {provisioningError?.hint && <FailureHintText hint={provisioningError.hint} />}
-          {provisioningError?.message && (
-            <pre tabIndex={0} aria-label="Provisioning error" className="mt-2 max-h-40 overflow-auto rounded-md border border-border bg-card/60 px-3 py-2 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{provisioningError.message}</pre>
-          )}
-        </Banner>
+        <ErrorState
+          title="Provisioning failed"
+          reason={provisioningError?.hint?.reason ?? 'Terraform stopped before the infrastructure was complete. Nothing is left half-running: Launchpad keeps what was created and continues from there on retry.'}
+          nextStep={provisioningError?.hint?.next_step ?? (canReprovision ? 'Reprovision retries from where it stopped. If it fails the same way twice, the provisioning logs below show the resource that refused.' : 'An owner of this infrastructure can retry with Reprovision.')}
+          code={provisioningError?.hint?.code}
+          details={provisioningError?.message ?? undefined}
+          action={
+            canReprovision ? (
+              <Button size="sm" onClick={onReprovision} disabled={reprovisioning}>
+                <RefreshCw className={cn('size-3.5', reprovisioning && 'motion-safe:animate-spin')} /> {reprovisioning ? 'Starting…' : 'Reprovision'}
+              </Button>
+            ) : undefined
+          }
+        />
       )}
       {infra.status === 'DESTROYING' && (
-        <Banner tone="warning">
-          <div className="flex items-start gap-3">
-            <Dot tone="warning" pulse />
-            <p>Launchpad is destroying the cloud resources for this infrastructure.</p>
-          </div>
-        </Banner>
+        <Notice tone="warning" title="Deleting this infrastructure">
+          Launchpad is destroying the resources it created in your account. Apps and databases here are being removed; your other
+          resources are not touched. This usually takes a few minutes.
+        </Notice>
       )}
     </>
   );

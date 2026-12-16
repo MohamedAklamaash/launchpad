@@ -6,7 +6,8 @@ import { buttonVariants } from '@/components/ui/button-variants';
 import Link from 'next/link';
 import { AppWindow } from 'lucide-react';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
-import { StatusTimeline } from '@/components/ui/status-timeline';
+import { ProgressSteps } from '@/components/ui/progress-steps';
+import { provisionMinutes } from '@/lib/cloud-providers';
 import { infraTimeline } from './_lib/infra-timeline';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useAuthStore } from '@/lib/store/auth';
@@ -105,7 +106,15 @@ export default function InfrastructureDetailPage() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      {timeline && <StatusTimeline steps={timeline} label="Setup progress" />}
+      {timeline && (
+        <ProgressSteps
+          steps={timeline}
+          label="Setup progress"
+          startedAt={infra.status === 'PROVISIONING' || infra.status === 'UPDATING' ? infra.updated_at : null}
+          etaMinutes={infra.is_mock ? null : provisionMinutes(infra.compute_type)}
+          note={infra.status === 'PROVISIONING' ? 'Safe to leave this page; it keeps updating, and the provisioning logs below show each step.' : undefined}
+        />
+      )}
 
       <StatusBanners
         infra={infra}
@@ -117,6 +126,9 @@ export default function InfrastructureDetailPage() {
         onCfnVerify={provisioning.handleCfnVerify}
         policyState={policyState}
         onRefreshPermissions={() => (isCfnManaged(infra) ? setCfnRefreshOpen(true) : setRefreshPolicyOpen(true))}
+        canReprovision={orgRole.allow('manage_infrastructure', isSuperAdmin)}
+        reprovisioning={provisioning.reprovisioning}
+        onReprovision={provisioning.handleReprovision}
       />
 
       <InfraSummary infra={infra} />
