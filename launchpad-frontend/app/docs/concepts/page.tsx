@@ -96,7 +96,7 @@ export default function Concepts() {
         <p>
           On AWS each infrastructure gets its own CodeBuild project, created by Launchpad’s Terraform alongside a private source bucket, a build log group and a
           build role that can push only to your infrastructure’s ECR repository. For each deploy Launchpad downloads the commit from GitHub, puts the source in
-          that bucket and starts the build. CodeBuild builds your Dockerfile and pushes the image to ECR; nothing is built on Launchpad’s side.
+          that bucket and starts the build. CodeBuild builds your Dockerfile and pushes the image to ECR; on AWS with policy version 11 or later, nothing is built on Launchpad’s side.
         </p>
         <Bullets>
           <li>Builds run on a general-purpose medium Linux instance, time out after 30 minutes and keep their logs for 30 days in your CloudWatch.</li>
