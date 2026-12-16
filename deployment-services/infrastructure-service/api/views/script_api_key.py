@@ -194,5 +194,13 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
         f"policy refresh recorded: user={key.user_id} account={account_id} "
         f"infra={infra_id} caller={event.caller_arn}"
     )
-    return Response({'status': 'recorded', 'event_id': str(event.id)},
+    body = {'status': 'recorded', 'event_id': str(event.id)}
+    if infra is not None:
+        # The trust the infrastructure now uses, only when this refresh was applied to it: the script
+        # drops an infrastructure's old ExternalId only after seeing its keyless trust confirmed here.
+        infra.refresh_from_db()
+        trust_status = adapter.trust_status(infra)
+        if trust_status:
+            body['trust_mode'] = trust_status['mode']
+    return Response(body,
                     status=status.HTTP_201_CREATED)

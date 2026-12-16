@@ -875,7 +875,7 @@ test_keyless_migration_keeps_other_external_ids_and_drops_its_own_after_confirma
   setup
   run_create_role "infra-aaaa" "ecs_fargate"
   run_create_role "infra-bbbb" "ecs_fargate"
-  run_keyless FAKE_CURL_CODE=202
+  run_keyless FAKE_CURL_CODE=202 FAKE_CURL_BODY='{"status":"accepted","trust_mode":"web_identity"}'
   [ "$LAST_EXIT" = 0 ] && pass "migration run succeeds" || { fail "migration run failed"; echo "$LAST_LOG"; }
   trust_check "$PLATFORM_ACCOUNT_ID" "$PLATFORM_USER" <<'PYEOF'
 import json, sys
@@ -967,6 +967,68 @@ test_external_id_run_with_issuer_keeps_keyless_statement
 test_keyless_preflight_refuses_bad_input_before_aws
 test_keyless_lists_oidc_permissions_and_aborts_on_denial
 test_keyless_mock_reports_web_identity_without_aws
+
+seed_role() {
+  python3 - "$STATE_DIR/role.json" "$@" <<'PYEOF'
+import json, sys
+statements = [json.loads(x) for x in sys.argv[2:]]
+json.dump({"Role": {"AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": statements},
+                    "MaxSessionDuration": 3600, "Tags": []}}, open(sys.argv[1], "w"))
+PYEOF
+}
+
+LP_EXT='{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::210987654321:user/launchpad-platform"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"sts:ExternalId":["infra-bbbb"]}}}'
+OTHER_TEAM='{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::999999999999:role/ci-deployer"},"Action":"sts:AssumeRole"}'
+
+test_keyless_migration_keeps_external_id_without_launchpad_confirmation() {
+  setup
+  run_create_role "infra-aaaa" "ecs_fargate"
+  run_keyless FAKE_CURL_CODE=200 FAKE_CURL_BODY='{"status":"already_queued"}'
+  [ "$LAST_EXIT" = 0 ] && pass "a 2xx without trust_mode still succeeds" || fail "2xx without trust_mode failed"
+  assert_contains "$LAST_LOG" "did not confirm keyless trust" "the script says why it kept the ExternalId"
+  trust_check <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+assert [s["Condition"]["StringEquals"]["sts:ExternalId"] for s in statements if "AWS" in s["Principal"]] == [["infra-aaaa"]]
+print("ok - without Launchpad confirming keyless trust, the ExternalId is kept")
+PYEOF
+  teardown
+}
+
+test_keyless_discovery_ignores_a_foreign_assume_role_statement_listed_first() {
+  setup
+  seed_role "$OTHER_TEAM" "$LP_EXT"
+  run_keyless FAKE_CURL_CODE=202 FAKE_CURL_BODY='{"status":"accepted","trust_mode":"web_identity"}'
+  trust_check <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+aws = [s for s in statements if "AWS" in s["Principal"]]
+assert len(aws) == 1, statements
+assert aws[0]["Principal"]["AWS"] == "arn:aws:iam::210987654321:user/launchpad-platform", aws
+assert aws[0]["Condition"]["StringEquals"]["sts:ExternalId"] == ["infra-bbbb"], aws
+print("ok - Launchpad's ExternalId statement is found behind another team's statement and kept as is")
+PYEOF
+  assert_contains "$LAST_LOG" "1 statement(s) that do not name the Launchpad platform" "the other team's statement is warned about as foreign"
+  teardown
+}
+
+test_keyless_discovery_refuses_to_guess_between_principals() {
+  setup
+  seed_role "$LP_EXT" '{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::888888888888:user/someone"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"sts:ExternalId":["x"]}}}'
+  run_keyless FAKE_CURL_CODE=202 FAKE_CURL_BODY='{"status":"accepted","trust_mode":"web_identity"}'
+  assert_contains "$LAST_LOG" "could not tell which ExternalId statement" "ambiguous principals are not guessed"
+  trust_check <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+assert not any("AWS" in s["Principal"] for s in statements), statements
+print("ok - with ambiguous principals nothing is rebuilt under a guessed principal")
+PYEOF
+  teardown
+}
+
+test_keyless_migration_keeps_external_id_without_launchpad_confirmation
+test_keyless_discovery_ignores_a_foreign_assume_role_statement_listed_first
+test_keyless_discovery_refuses_to_guess_between_principals
 
 if [ "$FAILURES" -gt 0 ]; then
   echo "$FAILURES assertion(s) failed."

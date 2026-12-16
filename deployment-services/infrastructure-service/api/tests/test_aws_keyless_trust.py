@@ -678,3 +678,53 @@ def test_problems_never_echo_the_roles_own_values(make_infra):
     condition = {"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com", f"{HOST}:sub": [secretish]}}
     problems = trust.web_identity_trust_problems(_doc(condition), infra, HOST)
     assert problems and not any("victim" in p for p in problems), problems
+
+
+# --- callbacks confirm the trust they applied (the script drops ExternalId only on confirmation) -------
+
+def test_refresh_response_confirms_the_applied_trust_mode(make_infra, keyless, sts, monkeypatch):
+    monkeypatch.setattr("api.services.onboarding.publish_infrastructure_identity", lambda infra: None)
+    infra = make_infra(authenticated=True)
+    sts.allow(infra)
+    response = _refresh(infra, trust_mode="web_identity")
+    assert response.status_code == 201 and response.data["trust_mode"] == "web_identity"
+
+
+def test_refresh_for_an_unresolved_infrastructure_confirms_nothing(make_infra, keyless, settings):
+    """With orgs off, an infra_id that is not the key owner's is still recorded (audit), but nothing was
+    applied, so the response carries no trust_mode and the script keeps the ExternalId."""
+    from api.models.script_api_key import ScriptApiKey
+    from api.models.user import User
+    from api.views.script_api_key import infrastructure_policy_refresh_callback
+
+    settings.ORGS_ENABLED = False
+    infra = make_infra(authenticated=True)
+    stranger = User.objects.create(id=uuid.uuid4(), email=f"s-{uuid.uuid4()}@example.com", user_name="s")
+    request = APIRequestFactory().post(
+        "/api/v1/infrastructures/policy-refresh/callback/",
+        {"infra_id": str(infra.id), "account_id": ACCOUNT, "trust_mode": "web_identity"}, format="json",
+        HTTP_X_API_KEY=ScriptApiKey.issue(stranger))
+    response = infrastructure_policy_refresh_callback(request)
+    assert response.status_code == 201 and "trust_mode" not in response.data
+    infra.refresh_from_db()
+    assert infra.provider_identity is None
+
+
+def test_refresh_cannot_switch_an_exited_infrastructure(make_infra, keyless, sts):
+    infra = make_infra(authenticated=True)
+    infra.exited_at = datetime.now(timezone.utc)
+    infra.save(update_fields=["exited_at"])
+    sts.allow(infra)
+    response = _refresh(infra, trust_mode="web_identity")
+    assert response.status_code == 409 and response.data["code"] == "infrastructure_exited"
+    assert sts.calls == []
+
+
+def test_onboarding_response_confirms_the_trust_mode(make_infra, keyless, sts, monkeypatch):
+    monkeypatch.setattr("api.cloud_providers.aws.authenticate.is_dev_mode", lambda mode: False)
+    monkeypatch.setattr("api.messaging.producer.producer.infra_producer",
+                        SimpleNamespace(publish_infra_created=lambda **kw: None), raising=False)
+    infra = make_infra()
+    sts.allow(infra)
+    response = _onboard(infra, infra.issue_onboarding_token(), trust_mode="web_identity")
+    assert response.status_code == 202 and response.data["trust_mode"] == "web_identity"

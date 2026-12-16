@@ -106,6 +106,24 @@ print(len([s for s in statements if (s.get("Principal") or {}).get("AWS") != our
            and (s.get("Principal") or {}).get("Federated") != ours_federated]))
 PYEOF2
         ;;
+      *'"sts:ExternalId"].Principal.AWS')
+        # Principals of the Allow sts:AssumeRole statements that carry an ExternalId condition.
+        python3 - "$ROLE_FILE" <<'PYEOF'
+import json, sys
+
+role = json.load(open(sys.argv[1]))
+statements = role["Role"]["AssumeRolePolicyDocument"].get("Statement", [])
+if isinstance(statements, dict):
+    statements = [statements]
+found = []
+for s in statements:
+    if s.get("Effect") == "Allow" and s.get("Action") == "sts:AssumeRole" \
+            and "sts:ExternalId" in ((s.get("Condition") or {}).get("StringEquals") or {}):
+        aws = (s.get("Principal") or {}).get("AWS")
+        found.extend(aws if isinstance(aws, list) else [aws] if aws else [])
+print(" ".join(found) if found else "None")
+PYEOF
+        ;;
       *ExternalId*)
         # Real create_aws_role.sh only ever issues this one shape of query for
         # ExternalIds; match on that instead of implementing general JMESPath.
@@ -151,21 +169,6 @@ for s in statements:
         value = (s.get("Condition") or {}).get("StringEquals", {}).get(key)
         tokens.extend(value if isinstance(value, list) else [value] if value else [])
 print(" ".join(tokens))
-PYEOF
-        ;;
-      *"Action=='sts:AssumeRole'].Principal.AWS"*)
-        python3 - "$ROLE_FILE" <<'PYEOF'
-import json, sys
-
-role = json.load(open(sys.argv[1]))
-statements = role["Role"]["AssumeRolePolicyDocument"].get("Statement", [])
-if isinstance(statements, dict):
-    statements = [statements]
-for s in statements:
-    if s.get("Effect") == "Allow" and s.get("Action") == "sts:AssumeRole" and (s.get("Principal") or {}).get("AWS"):
-        print(s["Principal"]["AWS"])
-        sys.exit(0)
-print("None")
 PYEOF
         ;;
       *compute-types*)

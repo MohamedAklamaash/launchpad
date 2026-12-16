@@ -111,6 +111,15 @@ _iam_exists() {
   _abort_aws "$what" "$out"
 }
 
+# Prints its only argument when it is exactly one IAM user ARN; prints nothing otherwise.
+_single_iam_user() {
+  [ "$#" = 1 ] || return 0
+  case "$1" in
+    arn:aws:iam::[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]:user/*)
+      case "${1#*:user/}" in ""|*/*) ;; *) printf '%s' "$1" ;; esac ;;
+  esac
+}
+
 _on_exit() {
   local rc=$?
   if [ -n "${WORK_DIR:-}" ]; then
@@ -677,10 +686,20 @@ if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-
   # silently proceed to overwrite the trust policy with only this run's id.
   # Keyless runs carry no platform user: the ExternalId statement other infrastructures may
   # still rely on keeps the principal it already names.
+  # Only an unambiguous match is trusted: exactly one principal, an IAM user, across the
+  # AssumeRole statements that carry an ExternalId condition. Anything else (another team's
+  # statement, several principals) stays foreign: warned about below, never rebuilt as Launchpad's.
   if [ -z "$PLATFORM_PRINCIPAL_ARN" ]; then
-    PRINCIPAL_QUERY="Role.AssumeRolePolicyDocument.Statement[?Effect=='Allow' && Action=='sts:AssumeRole'].Principal.AWS | [0]"
-    PLATFORM_PRINCIPAL_ARN=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$PRINCIPAL_QUERY" --output text)
-    [ "$PLATFORM_PRINCIPAL_ARN" = "None" ] && PLATFORM_PRINCIPAL_ARN=""
+    PRINCIPAL_QUERY="Role.AssumeRolePolicyDocument.Statement[?Effect=='Allow' && Action=='sts:AssumeRole' && Condition.StringEquals.\"sts:ExternalId\"].Principal.AWS"
+    _principals=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$PRINCIPAL_QUERY" --output text)
+    [ "$_principals" = "None" ] && _principals=""
+    # shellcheck disable=SC2086
+    PLATFORM_PRINCIPAL_ARN=$(_single_iam_user $_principals)
+    if [ -z "$PLATFORM_PRINCIPAL_ARN" ] && [ -n "$_principals" ]; then
+      echo "WARNING: could not tell which ExternalId statement on ${ROLE_NAME} is Launchpad's (found: ${_principals})." >&2
+      echo "         It is treated as foreign. Copy the setup command again from the dashboard to keep it." >&2
+    fi
+    unset _principals
   fi
   if [ -n "$PLATFORM_PRINCIPAL_ARN" ]; then
     EXTERNAL_ID_QUERY="Role.AssumeRolePolicyDocument.Statement[?Principal.AWS=='${PLATFORM_PRINCIPAL_ARN}' && Effect=='Allow'].Condition.StringEquals.\"sts:ExternalId\""
@@ -1620,6 +1639,13 @@ _explain_callback_failure() {
 _drop_migrated_external_id() {
   local remaining="" id
   [ "$TRUST_MODE" = "web_identity" ] && [ "$MOCK_MODE" != "1" ] || return 0
+  # Only when Launchpad says this infrastructure now uses keyless trust. A 2xx without it (an older
+  # Launchpad, or a refresh that was recorded but not applied to this infrastructure) keeps the
+  # ExternalId, which is only extra trust and is tidied up by a later run.
+  if ! printf '%s' "$CALLBACK_BODY" | grep -Eq '"trust_mode"[[:space:]]*:[[:space:]]*"web_identity"'; then
+    echo "Launchpad did not confirm keyless trust for this infrastructure; keeping its ExternalId trust for now."
+    return 0
+  fi
   case " $(printf '%s ' $TRUST_EXTERNAL_IDS)" in
     *" ${LAUNCHPAD_INFRA_ID} "*) ;;
     *) return 0 ;;
