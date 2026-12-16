@@ -38,9 +38,9 @@ function Hero() {
             Deploy to your own cloud account.
           </h1>
           <p className="reveal reveal-2 mt-5 max-w-xl text-base text-muted-foreground sm:text-lg">
-            Push to GitHub and Launchpad builds the image and runs it in your own {GA_ACCOUNT_NOUNS}. {PREVIEW_LABELS} {PREVIEW_VERB} in
-            Preview. The apps, the data and the cloud bill stay
-            yours. We never host your apps.
+            Push to GitHub and your app is built and run in your own {GA_ACCOUNT_NOUNS}, behind an HTTPS URL that lives there too.{' '}
+            {PREVIEW_LABELS} {PREVIEW_VERB} in Preview. The apps, the data and the cloud bill stay yours; Launchpad is only the dashboard
+            that drives it.
           </p>
           <div className="reveal reveal-3 mt-8 flex flex-wrap items-center gap-3">
             <Link href="/login" className={buttonVariants({ size: 'lg' })}>

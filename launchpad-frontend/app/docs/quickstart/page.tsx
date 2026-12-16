@@ -17,6 +17,9 @@ const K8S_GUIDE = `${LINKS.repo}/blob/main/docs/ONBOARDING_KUBERNETES.md`;
 const SCRIPT_PERMISSIONS =
   'sts:GetCallerIdentity, iam:GetRole, iam:CreateRole, iam:UpdateAssumeRolePolicy, iam:UpdateRole, iam:TagRole, iam:GetPolicy, iam:GetPolicyVersion, iam:ListPolicyVersions, iam:CreatePolicy, iam:CreatePolicyVersion, iam:DeletePolicyVersion, iam:AttachRolePolicy';
 
+const KEYLESS_SCRIPT_PERMISSIONS =
+  'iam:GetOpenIDConnectProvider, iam:CreateOpenIDConnectProvider, iam:AddClientIDToOpenIDConnectProvider, iam:TagOpenIDConnectProvider';
+
 const FARGATE_SIZES: [string, string][] = [
   ['0.25 vCPU', '0.5, 1 or 2 GB'],
   ['0.5 vCPU', '1 to 4 GB'],
@@ -80,6 +83,11 @@ export default function Quickstart() {
             again.
           </li>
           <li>
+            When the command sets <C>LAUNCHPAD_TRUST_MODE=web_identity</C> (keyless trust, the default on deployments that support it), it also
+            registers Launchpad as an OpenID Connect identity provider in your account and lets the role trust it only for this infrastructure. No
+            Launchpad AWS account appears in your trust policy. See <A href="/docs/concepts#trust">how Launchpad gets into your account</A>.
+          </li>
+          <li>
             The token in the command is single-use, valid for 24 hours and shown once. If it expires, open the infrastructure page and choose{' '}
             <strong className="text-foreground">Show setup command</strong> for a fresh one.
           </li>
@@ -89,7 +97,7 @@ export default function Quickstart() {
           <li>The script is pinned to a specific commit, and you can <A href={LINKS.script}>read it first</A>.</li>
         </Bullets>
         <Note title="Permissions the script needs">
-          <p>An administrator has all of them. Otherwise you need: {SCRIPT_PERMISSIONS}.</p>
+          <p>An administrator has all of them. Otherwise you need: {SCRIPT_PERMISSIONS}. For keyless trust, also: {KEYLESS_SCRIPT_PERMISSIONS}. The script prints the full list if a step is refused.</p>
         </Note>
         <p>
           When the script finishes, Launchpad starts provisioning on its own. It takes about 5 to 10 minutes on ECS Fargate and 15 to 20 on

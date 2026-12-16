@@ -12,6 +12,8 @@ export const LINKS = {
   revokeDoc: `${BLOB}/docs/IAM_POLICIES.md#revoking-access`,
   onboardingDoc: `${BLOB}/docs/USER_ONBOARDING_GUIDE.md`,
   runtimeLogsDoc: `${BLOB}/docs/RUNTIME_LOGS.md`,
+  keylessDoc: `${BLOB}/docs/KEYLESS_TRUST.md`,
+  appUrlsDoc: `${BLOB}/docs/APP_URLS_AND_DOMAINS.md`,
   securityPolicy: `${BLOB}/SECURITY.md`,
   newIssue: `${REPO_URL}/issues/new`,
 } as const;
@@ -34,24 +36,24 @@ export type Feature = {
   beta?: boolean;
 };
 
-const CALLBACK_URL = `${process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'https://<launchpad-host>'}/api/infrastructures/onboarding/callback`;
+const LAUNCHPAD_ORIGIN = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'https://<launchpad-host>';
+const CALLBACK_URL = `${LAUNCHPAD_ORIGIN}/api/infrastructures/onboarding/callback`;
 
 export const ONBOARDING_COMMAND = [
   'export LAUNCHPAD_INFRA_ID=<infra-id>',
   `export LAUNCHPAD_CALLBACK_URL=${CALLBACK_URL}`,
   'export LAUNCHPAD_ONBOARDING_TOKEN=<one-time-token>',
-  'export LAUNCHPAD_EXTERNAL_ID=<infra-id>',
   'export LAUNCHPAD_EXPECTED_ACCOUNT_ID=<your-aws-account-id>',
   'export LAUNCHPAD_COMPUTE_TYPE=ecs_fargate',
-  'export LAUNCHPAD_PLATFORM_ACCOUNT_ID=<platform-account-id>',
-  'export LAUNCHPAD_PLATFORM_USER=<platform-user>',
+  'export LAUNCHPAD_TRUST_MODE=web_identity',
+  `export LAUNCHPAD_OIDC_ISSUER=${LAUNCHPAD_ORIGIN}`,
   'curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned-ref>/app_scripts/create_aws_role.sh | bash',
 ].join('\n');
 
 export const STEPS = [
-  { title: 'Connect', body: 'Run one script in your cloud account. It creates a scoped identity for Launchpad that you can revoke at any time.' },
-  { title: 'Provision', body: 'Launchpad builds the network, load balancer and cluster in your account with Terraform. On Google Cloud and Azure (Preview) this is simulated for now.' },
-  { title: 'Push', body: 'Push to GitHub. Launchpad builds the image and deploys it into your account.' },
+  { title: 'Connect', body: 'Run one script in your cloud account. It creates one role for Launchpad, trusted through short-lived tokens rather than stored keys, and you can delete it at any time.' },
+  { title: 'Provision', body: 'Launchpad sets up the network, load balancer, cluster, image builder and HTTPS URL in your account with Terraform. On the Preview clouds this is simulated for now.' },
+  { title: 'Push', body: 'Push to GitHub. The build runs in your account, and Launchpad rolls the new image out there.' },
 ] as const;
 
 export type Benefit = { title: string; body: string; orgsOnly?: boolean };
@@ -59,7 +61,7 @@ export type Benefit = { title: string; body: string; orgsOnly?: boolean };
 export const BENEFITS: readonly Benefit[] = [
   {
     title: 'Your cloud, your data',
-    body: 'Apps, databases, database credentials and app logs run in your account, on your own cloud bill. We never host your apps.',
+    body: 'Apps, builds, images, URLs, databases and logs all live in your account, on your own cloud bill. Launchpad runs the dashboard, not your apps.',
   },
   {
     title: 'Git push to deploy',
@@ -82,8 +84,8 @@ export const FEATURES: readonly Feature[] = [
     body: 'Pick a repository and a branch. Every push arrives through a GitHub webhook signed with that app’s own secret, and Launchpad ships it.',
   },
   {
-    title: 'Image builds on Launchpad’s builders',
-    body: 'Kaniko on Launchpad-owned Fargate. Dockerfile only, private repositories, and a build context inside a monorepo. Only the finished image lands in your registry.',
+    title: 'Builds in your account',
+    body: 'Each infrastructure gets its own CodeBuild project in your AWS account, which builds your Dockerfile and pushes to your registry. Private repositories and monorepo build contexts work.',
   },
   {
     title: 'Live build logs',
@@ -107,8 +109,8 @@ export const FEATURES: readonly Feature[] = [
     body: 'Set per app in the dashboard, encrypted at rest with Fernet in Launchpad’s database, applied on the next deploy.',
   },
   {
-    title: 'Custom domains and TLS',
-    body: 'Attach your own domain to an app. Launchpad requests the ACM certificate in your account.',
+    title: 'HTTPS URLs and custom domains',
+    body: 'Every app on ECS Fargate gets an HTTPS CloudFront URL in your account. Custom domains get an ACM certificate and their own distribution there too, with the DNS records written to your Route53 zone or shown for you to add.',
     beta: true,
   },
   {
@@ -161,7 +163,7 @@ export const FIT = {
   notYet: [
     'You need a SOC 2 or ISO attestation.',
     'You need SSO, SAML or SCIM.',
-    'You need Google Cloud or Azure today: both are in Preview, simulated on demo deployments only, and cannot be connected anywhere else yet.',
+    'You need Google Cloud, Azure or your own Kubernetes cluster today: all three are in Preview, simulated on demo deployments only, and cannot be connected anywhere else yet.',
     'Your app has no Dockerfile and you rely on buildpacks.',
     'You need highly available managed databases.',
     'You need a status page or an SLA.',
@@ -209,11 +211,11 @@ export const FAQ = [
   },
   {
     q: 'Who pays the cloud bill?',
-    a: 'You do, directly. On AWS, a NAT gateway and a load balancer are billed from the moment an infrastructure is provisioned, whether or not anything is deployed. An EKS control plane adds about $72 a month.',
+    a: 'You do, directly. On AWS, a NAT gateway and a load balancer are billed from the moment an infrastructure is provisioned, whether or not anything is deployed, and an EKS control plane adds about $72 a month. After that you pay for your containers, build minutes, image storage, CloudFront traffic, logs and any databases you add.',
   },
   {
-    q: 'What do builds use?',
-    a: 'Kaniko on Fargate in Launchpad’s AWS account. A build can run for up to 30 minutes; each infrastructure runs at most 2 builds at once, and each user can start 20 builds an hour. The source tarball sits in a Launchpad bucket and is deleted after the build.',
+    q: 'Where do builds run?',
+    a: 'In a CodeBuild project in your own AWS account, billed per build minute on your AWS bill. Launchpad downloads the commit from GitHub, puts it in a private bucket in your account (deleted after the build) and starts the build. A build can run for up to 30 minutes; each infrastructure runs at most 2 builds at once, and each user can start 20 builds an hour.',
   },
   {
     q: 'Which regions?',
@@ -221,7 +223,7 @@ export const FAQ = [
   },
   {
     q: 'How do I remove Launchpad?',
-    a: 'Delete the infrastructure from the dashboard first, so Launchpad can tear down what it built. Then run the uninstall script, or delete the role and policy by hand. The steps are in docs/IAM_POLICIES.md.',
+    a: 'To keep what runs, download the exit export and use Complete exit: Launchpad stops deploying and your resources stay. To remove everything, delete the infrastructure from the dashboard so Launchpad tears down what it built. Either way, finish by running the uninstall script, or delete the role and policy by hand. The steps are in docs/IAM_POLICIES.md.',
   },
   {
     q: 'Is it free?',

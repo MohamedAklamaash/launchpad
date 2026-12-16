@@ -10,7 +10,7 @@ import { adapterFor, DEFAULT_PROVIDER } from '@/lib/providers';
 
 export const metadata: Metadata = {
   title: 'Docs',
-  description: `How to connect your cloud account to Launchpad, deploy from GitHub, manage who can do what, and fix the errors you can run into.`,
+  description: `How to connect your cloud account to Launchpad, what runs there and what Launchpad holds, deploying from GitHub, who can do what, and fixing errors.`,
   alternates: { canonical: '/docs' },
 };
 
@@ -23,8 +23,9 @@ export default function DocsHome() {
       title="Launchpad docs"
       lead={
         <p>
-          Launchpad deploys apps from GitHub into your own cloud account. You connect the account once by running a script that creates one
-          narrowly scoped identity there. Launchpad then builds the network, load balancer and cluster there, and every push builds and deploys your app.
+          Launchpad deploys apps from GitHub into your own cloud account. You connect the account once by running a script that creates one role for
+          Launchpad there. Launchpad then sets up the network, load balancer, cluster, image builder and HTTPS URL in that account, and every push
+          builds and deploys your app there. Launchpad itself is only the dashboard and API; see <A href="/docs/concepts#held">what it holds</A>.
         </p>
       }
     >
@@ -54,7 +55,8 @@ export default function DocsHome() {
         </Bullets>
         <p>
           Launchpad itself is free right now. Your cloud provider bills you directly for what runs in your account. On {home.label} that starts with a NAT gateway and a load balancer as
-          soon as an account is provisioned. See <A href="/pricing">Pricing</A>.
+          soon as an account is provisioned, then build minutes, containers and traffic as you deploy. See <A href="/docs/concepts#costs">what you pay for</A> and{' '}
+          <A href="/pricing">Pricing</A>.
         </p>
       </Section>
 
@@ -63,6 +65,8 @@ export default function DocsHome() {
           <li><A href="/security">Security &amp; permissions</A>: every permission the role has, what Launchpad stores, and how to leave.</li>
           <li><A href={LINKS.iamDoc}>IAM policy guide</A>: manual setup, CloudFormation and revoking access.</li>
           <li><A href={LINKS.runtimeLogsDoc}>Runtime logs</A>: how app logs are read from CloudWatch.</li>
+          <li><A href={LINKS.keylessDoc}>Keyless trust</A>: how the role trusts Launchpad’s signing key, and the threat model.</li>
+          <li><A href={LINKS.appUrlsDoc}>App URLs and domains</A>: the CloudFront URL and custom domains in your account.</li>
           <li><A href={LINKS.repo}>Source on GitHub</A>, including the onboarding script you run.</li>
         </Bullets>
       </Section>

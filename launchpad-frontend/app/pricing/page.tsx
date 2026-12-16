@@ -40,7 +40,7 @@ export default function PricingPage() {
             </p>
             <ul className="mt-5 divide-y divide-border rounded-lg border border-border bg-card text-sm text-muted-foreground">
               <li className="px-4 py-3">On {home}, a NAT gateway and an Application Load Balancer are billed from the moment an infrastructure is provisioned, even with nothing deployed.</li>
-              <li className="px-4 py-3">Containers, databases, logs and storage are billed by your cloud provider as you use them.</li>
+              <li className="px-4 py-3">Containers, image builds (CodeBuild minutes in your account), image storage, CloudFront traffic, logs and any databases you add are billed by your cloud provider as you use them.</li>
               {k8s && <li className="px-4 py-3">{k8s.label} compute adds the cluster control plane, about $72 a month.</li>}
             </ul>
             <p className="mt-4 text-sm text-muted-foreground">
@@ -49,7 +49,8 @@ export default function PricingPage() {
           </section>
 
           <p className="mt-10 text-sm text-muted-foreground">
-            Questions about cost exposure? The <Link href="/security" className={link}>security page</Link> lists everything the role can create.
+            The full list of cost drivers is in <Link href="/docs/concepts#costs" className={link}>Concepts</Link>, and the{' '}
+            <Link href="/security" className={link}>security page</Link> lists everything the role can create.
           </p>
         </main>
       </ViewTransition>
