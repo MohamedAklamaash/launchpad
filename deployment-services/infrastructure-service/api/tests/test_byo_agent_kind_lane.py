@@ -20,6 +20,7 @@ import os
 import subprocess
 import time
 import uuid
+from unittest.mock import MagicMock
 
 import pytest
 
