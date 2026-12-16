@@ -1,14 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { AlertTriangle, Check, CircleAlert, Flame, Loader2, XCircle } from 'lucide-react';
-import { adapterFor } from '@/lib/providers';
+import { Notice } from '@/components/ui/notice';
+import { CommandBlock } from '@/components/ui/command-block';
+import { ProgressSteps } from '@/components/ui/progress-steps';
+import type { TimelineStep } from '@/components/ui/status-timeline';
+import { Badge } from '@/components/ui/badge';
+import { Check, CircleAlert, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { infrastructureApi } from '@/lib/api/infrastructures';
-import { NukeStatus, NukeStepStatus } from '@/types/infrastructure';
+import type { NukePhase, NukePlan, NukeResource, NukeResourceOwner, NukeResourceStatus, NukeStatus } from '@/types/infrastructure';
 import { toast } from 'sonner';
 
 const POLL_MS = 3000;
@@ -22,36 +26,147 @@ interface Props {
   onNuked: () => void;
 }
 
-const STEP_ICON: Record<NukeStepStatus, React.ReactNode> = {
-  pending: <span className="size-3.5 rounded-full border border-border shrink-0" />,
-  running: <Loader2 className="size-3.5 text-brand animate-spin shrink-0" />,
-  success: <Check className="size-3.5 text-success shrink-0" />,
-  failed: <XCircle className="size-3.5 text-destructive shrink-0" />,
-  policy_refresh_required: <CircleAlert className="size-3.5 text-warning shrink-0" />,
+const OWNER_GROUPS: { owner: NukeResourceOwner; title: string }[] = [
+  { owner: 'terraform', title: 'Cloud resources' },
+  { owner: 'sweep', title: 'Strays found by tag' },
+  { owner: 'access', title: "Launchpad's access" },
+  { owner: 'data', title: "Launchpad's data" },
+];
+
+const PHASES: { phase: NukePhase; label: string }[] = [
+  { phase: 'DESTROYING', label: 'Destroy resources' },
+  { phase: 'SWEEPING', label: 'Sweep for strays' },
+  { phase: 'VERIFYING', label: 'Verify nothing is left' },
+  { phase: 'ACCESS_REVOKED', label: 'Remove access' },
+  { phase: 'DELETED', label: 'Delete record' },
+];
+
+const STATUS_LABEL: Record<NukeResourceStatus, string> = {
+  present: 'Present',
+  deleted: 'Deleted',
+  failed: 'Failed',
+  retained: 'Kept',
+  manual: 'Needs you',
 };
 
-export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraName, cloudProvider, onNuked }: Props) {
-  const accountNoun = adapterFor(cloudProvider).accountNoun;
+const STATUS_CLASS: Record<NukeResourceStatus, string> = {
+  present: 'text-muted-foreground',
+  deleted: 'text-success',
+  failed: 'text-destructive',
+  retained: 'text-warning',
+  manual: 'text-warning',
+};
+
+function usd(value: number | null | undefined): string {
+  if (value == null) return 'cost unknown';
+  return `$${value.toFixed(2)} per day`;
+}
+
+function phaseSteps(status: NukeStatus): TimelineStep[] {
+  const done = status.status === 'COMPLETED';
+  const failed = status.status === 'FAILED';
+  const at = PHASES.findIndex((p) => p.phase === status.phase);
+  return PHASES.map((p, i) => {
+    if (done || (at >= 0 && i < at)) return { label: p.label, state: 'done' };
+    if (i === Math.max(at, 0)) return { label: p.label, state: failed ? 'error' : 'current' };
+    return { label: p.label, state: 'pending' };
+  });
+}
+
+function ResourceRow({ resource }: { resource: NukeResource }) {
+  return (
+    <li className="flex items-start justify-between gap-3 px-3 py-2 text-xs">
+      <div className="min-w-0">
+        <p className="break-all text-foreground">
+          <span className="text-muted-foreground">{resource.kind}</span> {resource.name || resource.id}
+        </p>
+        {(resource.location || resource.reason) && (
+          <p className="break-words text-muted-foreground">{[resource.location, resource.reason].filter(Boolean).join(' · ')}</p>
+        )}
+        {resource.billable && <p className="tabular text-muted-foreground">{usd(resource.usd_per_day)}</p>}
+      </div>
+      <span className={`shrink-0 font-medium ${STATUS_CLASS[resource.status]}`}>{STATUS_LABEL[resource.status]}</span>
+    </li>
+  );
+}
+
+function ResourceGroups({ resources }: { resources: NukeResource[] }) {
+  if (resources.length === 0) {
+    return <p className="text-xs text-muted-foreground">Nothing was found to delete.</p>;
+  }
+  return (
+    <div className="space-y-3">
+      {OWNER_GROUPS.map(({ owner, title }) => {
+        const items = resources.filter((r) => r.owner === owner);
+        if (items.length === 0) return null;
+        return (
+          <section key={owner} aria-label={title} className="space-y-1.5">
+            <h3 className="text-xs font-medium text-foreground">
+              {title} <span className="text-muted-foreground">({items.length})</span>
+            </h3>
+            <ul className="divide-y divide-border rounded-lg border border-border bg-surface-1">
+              {items.map((r, i) => (
+                <ResourceRow key={`${r.kind}:${r.id}:${i}`} resource={r} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function ManualItems({ resources }: { resources: NukeResource[] }) {
+  return (
+    <div className="space-y-3">
+      {resources.map((r, i) => (
+        <div key={`${r.kind}:${r.id}:${i}`} className="space-y-2">
+          <p className="break-all text-xs text-foreground">
+            {r.kind} {r.name || r.id}
+            <span className="text-muted-foreground">, {usd(r.usd_per_day)}</span>
+          </p>
+          {r.reason && <p className="text-xs text-muted-foreground">{r.reason}</p>}
+          {r.manual_commands.map((cmd, j) => (
+            <CommandBlock key={j} title={`${r.kind} ${r.id}`} label={`Command to remove ${r.kind} ${r.id}`} code={cmd} />
+          ))}
+          {r.link && (
+            <a href={r.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-brand underline underline-offset-2">
+              Open in the cloud console <ExternalLink className="size-3" aria-hidden="true" />
+            </a>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraName, onNuked }: Props) {
   const [confirmText, setConfirmText] = useState('');
+  const [retainSnapshots, setRetainSnapshots] = useState(false);
+  const [plan, setPlan] = useState<NukePlan | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
   const [starting, setStarting] = useState(false);
   const [status, setStatus] = useState<NukeStatus | null>(null);
   const [checkingExisting, setCheckingExisting] = useState(false);
-  const notifiedRef = useRef(false);
+  const resultRef = useRef<HTMLHeadingElement>(null);
 
   const poll = useCallback(async () => {
     try {
-      const next = await infrastructureApi.getNukeStatus(infraId);
-      setStatus(next);
+      setStatus(await infrastructureApi.getNukeStatus(infraId));
     } catch {
+      // keep the last known status; the next tick retries
     }
   }, [infraId]);
 
   useEffect(() => {
     if (!open) {
       setConfirmText('');
+      setRetainSnapshots(false);
+      setPlan(null);
+      setPlanError(null);
       setStatus(null);
       setCheckingExisting(false);
-      notifiedRef.current = false;
       return;
     }
     let cancelled = false;
@@ -63,68 +178,143 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
     return () => { cancelled = true; };
   }, [open, infraId]);
 
+  const needsPlan = open && !checkingExisting && !status;
   useEffect(() => {
-    if (!open) return;
-    if (status?.status === 'PENDING' || status?.status === 'RUNNING') {
-      const interval = setInterval(poll, POLL_MS);
-      return () => clearInterval(interval);
-    }
-  }, [open, status, poll]);
+    if (!needsPlan) return;
+    let cancelled = false;
+    setPlanLoading(true);
+    setPlanError(null);
+    infrastructureApi.getNukePlan(infraId, retainSnapshots)
+      .then((p) => { if (!cancelled) setPlan(p); })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const err = error as { response?: { data?: { error?: string } } };
+        setPlan(null);
+        setPlanError(err.response?.data?.error || 'Could not load what would be deleted. Try again in a moment.');
+      })
+      .finally(() => { if (!cancelled) setPlanLoading(false); });
+    return () => { cancelled = true; };
+  }, [needsPlan, infraId, retainSnapshots]);
 
+  const running = status?.status === 'PENDING' || status?.status === 'RUNNING';
   useEffect(() => {
-    if (status?.status === 'COMPLETED' && !notifiedRef.current) {
-      notifiedRef.current = true;
-      onNuked();
-    }
-  }, [status, onNuked]);
+    if (!open || !running) return;
+    const interval = setInterval(poll, POLL_MS);
+    return () => clearInterval(interval);
+  }, [open, running, poll]);
+
+  const outcome = status?.status === 'COMPLETED' || status?.status === 'FAILED' ? status.status : null;
+  useEffect(() => {
+    if (outcome) resultRef.current?.focus();
+  }, [outcome]);
 
   const start = async () => {
     setStarting(true);
     try {
-      const result = await infrastructureApi.startNuke(infraId, confirmText);
-      setStatus(result);
+      const keep = status?.options?.retain_snapshots ?? retainSnapshots;
+      setStatus(await infrastructureApi.startNuke(infraId, infraName, keep));
     } catch (error: unknown) {
       const err = error as { response?: { data?: { error?: string } } };
-      toast.error(err.response?.data?.error || 'Failed to start nuke');
+      toast.error(err.response?.data?.error || 'Could not start the deletion');
     } finally {
       setStarting(false);
     }
   };
 
-  const retry = () => start();
+  const close = () => {
+    const completed = status?.status === 'COMPLETED';
+    onOpenChange(false);
+    if (completed) onNuked();
+  };
 
   const nameMatches = confirmText === infraName;
-  const isTerminalFailure = status?.status === 'FAILED';
-  const isRunning = status?.status === 'PENDING' || status?.status === 'RUNNING';
+  const certificate = status?.report?.certificate;
+  const failed = status?.status === 'FAILED';
+  const refreshNeeded = status?.steps.some((s) => s.status === 'policy_refresh_required') ?? false;
+  const stillBilling = status?.leftovers.reduce((sum, r) => sum + (r.usd_per_day ?? 0), 0) ?? 0;
+  const manualPlanItems = plan?.resources.filter((r) => r.status === 'manual') ?? [];
+  const certificateManual = certificate ? [...certificate.manual, ...certificate.retained.filter((r) => r.manual_commands.length > 0)] : [];
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o && isRunning) return; onOpenChange(o); }}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={(o) => { if (!o) { if (!running) close(); return; } onOpenChange(o); }}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold flex items-center gap-2">
-            <Flame className="size-4 text-destructive" /> Nuke Infrastructure
+          <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+            <Trash2 className="size-4 text-destructive" aria-hidden="true" /> Delete everything
           </DialogTitle>
+          <DialogDescription className="sr-only">
+            Remove this infrastructure and everything Launchpad created in your cloud account.
+          </DialogDescription>
         </DialogHeader>
 
         {checkingExisting && !status && (
-          <div className="flex items-center gap-2 py-6 justify-center text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
+          <div role="status" className="flex items-center justify-center gap-2 py-6 text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             <p className="text-xs">Checking for an existing run…</p>
           </div>
         )}
 
         {!status && !checkingExisting && (
           <div className="space-y-4">
-            <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">
-              <p className="text-xs text-foreground font-medium">This destroys everything, not just the environment:</p>
-              <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4">
-                <li>Every application on this infrastructure, unlike Delete, this does not refuse when apps exist.</li>
-                <li>Every database, with <span className="text-foreground">no final snapshot</span>, including any snapshot left by an earlier database delete.</li>
-                <li>Custom domains, certificates, logs, and all Terraform-managed cloud resources.</li>
-                <li>The shared deployment role and Terraform state, but only if this is the last Launchpad infrastructure in this {accountNoun}; otherwise they&rsquo;re kept and reported.</li>
-              </ul>
-              <p className="text-xs text-destructive/90">This cannot be undone.</p>
+            <Notice tone="destructive" title="This cannot be undone">
+              Every application, database, domain, certificate and log on this infrastructure is removed, whether or not apps still exist.
+            </Notice>
+
+            <div aria-busy={planLoading} className="space-y-3">
+              <h3 className="text-sm font-medium text-foreground">What will be deleted</h3>
+              {planLoading && !plan && (
+                <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> Checking your account…
+                </p>
+              )}
+              {planError && <Notice tone="warning" title="Cannot delete yet">{planError}</Notice>}
+              {plan && (
+                <>
+                  <p className="tabular text-xs text-muted-foreground">
+                    Currently costing {usd(plan.usd_per_day)}.
+                  </p>
+                  <ResourceGroups resources={plan.resources} />
+                  {plan.shared_with.length > 0 && (
+                    <Notice tone="info" title="Shared access stays">
+                      The shared state and access are also used by {plan.shared_with.join(', ')}, so they are kept for those infrastructures.
+                    </Notice>
+                  )}
+                  {manualPlanItems.length > 0 && (
+                    <Notice tone="warning" title="Some items need you">
+                      Launchpad cannot remove these itself. After the run you get the commands and links:
+                      <ul className="mt-1 list-disc pl-4">
+                        {manualPlanItems.map((r, i) => (
+                          <li key={`${r.kind}:${r.id}:${i}`} className="break-all">
+                            {r.kind} {r.name || r.id}
+                            {r.link && (
+                              <>
+                                {' '}
+                                <a href={r.link} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-2">
+                                  Open
+                                </a>
+                              </>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </Notice>
+                  )}
+                </>
+              )}
+              <div className="flex items-start gap-2">
+                <input
+                  id="nuke-retain"
+                  type="checkbox"
+                  checked={retainSnapshots}
+                  onChange={(e) => setRetainSnapshots(e.target.checked)}
+                  className="mt-0.5 size-4 accent-[var(--brand)]"
+                />
+                <Label htmlFor="nuke-retain" className="text-xs font-normal text-foreground">
+                  Keep database snapshots (they keep billing)
+                </Label>
+              </div>
             </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="nuke-confirm" className="text-xs text-muted-foreground">
                 Type <span className="font-mono text-foreground">{infraName}</span> to confirm
@@ -137,10 +327,10 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
                 placeholder={infraName}
               />
             </div>
-            <div className="flex gap-2 justify-end">
+            <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button variant="destructive" onClick={start} disabled={!nameMatches || starting}>
-                {starting ? 'Starting…' : 'Nuke'}
+              <Button variant="destructive" onClick={start} disabled={!nameMatches || starting || !plan}>
+                {starting ? 'Starting…' : 'Delete everything'}
               </Button>
             </div>
           </div>
@@ -148,56 +338,96 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
 
         {status && (
           <div className="space-y-4">
-            <div className="space-y-2">
-              {status.steps.map((step) => (
-                <div key={step.key} className="flex items-start gap-2.5 rounded-lg border border-border bg-surface-1 px-3 py-2">
-                  {STEP_ICON[step.status]}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs text-foreground">{step.label}</p>
-                    {step.status === 'failed' && typeof step.detail === 'string' && (
-                      <p className="text-xs text-destructive mt-0.5 break-words">{step.detail}</p>
-                    )}
-                    {step.status === 'policy_refresh_required' && (
-                      <p className="text-xs text-warning mt-0.5">
-                        Policy refresh required. Re-run the Refresh policy script, then retry.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {status.status === 'COMPLETED' && (
-              <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2.5">
-                <Check className="size-4 text-success shrink-0" />
-                <p className="text-xs text-success">Everything removed. This infrastructure is gone.</p>
-              </div>
-            )}
-
-            {isTerminalFailure && status.leftovers.length > 0 && (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">
-                <p className="text-xs text-foreground font-medium flex items-center gap-1.5">
-                  <AlertTriangle className="size-3.5 text-destructive" /> {status.leftovers.length} resource(s) still present
+            {!outcome && (
+              <>
+                <ProgressSteps label="Deletion progress" steps={phaseSteps(status)} startedAt={status.started_at} />
+                <p role="status" aria-live="polite" className="sr-only">
+                  {PHASES.find((p) => p.phase === status.phase)?.label ?? 'Starting'}
                 </p>
-                <ul className="text-xs text-muted-foreground space-y-1">
-                  {status.leftovers.map((leftover, i) => (
-                    <li key={i} className="font-mono break-all">
-                      <span className="text-foreground">{leftover.type}</span>: {leftover.id}
-                      <span className="text-muted-foreground/70">, {leftover.reason}</span>
-                    </li>
-                  ))}
-                </ul>
+              </>
+            )}
+
+            {status.status === 'COMPLETED' && certificate && (
+              <section aria-label="Deletion certificate" className="space-y-3 rounded-lg border border-success/30 bg-success-soft p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Check className="size-4 text-success" aria-hidden="true" />
+                  <h3 ref={resultRef} tabIndex={-1} className="text-sm font-semibold text-foreground outline-none">
+                    {certificate.nothing_billable_left ? 'Nothing left' : 'Deleted, with items remaining'}
+                  </h3>
+                  {certificate.simulated && <Badge variant="outline">Simulated</Badge>}
+                </div>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                  <dt className="text-muted-foreground">Account</dt><dd className="break-all text-foreground">{certificate.account}</dd>
+                  <dt className="text-muted-foreground">Region</dt><dd className="text-foreground">{certificate.region}</dd>
+                  <dt className="text-muted-foreground">Issued</dt><dd className="text-foreground">{new Date(certificate.issued_at).toLocaleString()}</dd>
+                  <dt className="text-muted-foreground">Deleted</dt><dd className="tabular text-foreground">{certificate.deleted} resources</dd>
+                  <dt className="text-muted-foreground">Still billing</dt><dd className="tabular text-foreground">{usd(certificate.usd_per_day_remaining)}</dd>
+                  <dt className="text-muted-foreground">Launchpad access</dt><dd className="text-foreground">{certificate.access_removed ? 'Removed' : 'Still present'}</dd>
+                </dl>
+                {certificate.checked_scopes.length > 0 && (
+                  <div className="text-xs">
+                    <p className="text-muted-foreground">Checked</p>
+                    <ul className="list-disc pl-4 text-foreground">
+                      {certificate.checked_scopes.map((s) => <li key={s} className="break-all">{s}</li>)}
+                    </ul>
+                  </div>
+                )}
+                {certificate.retained.length > 0 && (
+                  <div className="text-xs">
+                    <p className="text-muted-foreground">Kept on request</p>
+                    <ul className="list-disc pl-4 text-foreground">
+                      {certificate.retained.map((r, i) => (
+                        <li key={`${r.kind}:${r.id}:${i}`} className="break-all">{r.kind} {r.name || r.id}, {usd(r.usd_per_day)}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {status.status === 'COMPLETED' && !certificate && (
+              <Notice tone="success" title="Everything removed">This infrastructure is gone.</Notice>
+            )}
+
+            {certificate && (!certificate.access_removed || certificateManual.length > 0) && (
+              <Notice tone="warning" title="A few things need you">
+                Launchpad could not remove these. Run the commands below in your own account.
+              </Notice>
+            )}
+            {certificateManual.length > 0 && <ManualItems resources={certificateManual} />}
+
+            {failed && (
+              <div className="space-y-3">
+                <h3 ref={resultRef} tabIndex={-1} className="flex items-center gap-2 text-sm font-semibold text-foreground outline-none">
+                  <CircleAlert className="size-4 text-destructive" aria-hidden="true" /> Deletion stopped
+                </h3>
+                <Notice tone="destructive" title={`${status.leftovers.length} resource${status.leftovers.length === 1 ? '' : 's'} still present`}>
+                  <span className="tabular">Still costing {usd(stillBilling)}.</span> Retry resumes where it stopped, or remove them yourself below.
+                </Notice>
+                {refreshNeeded && (
+                  <Notice tone="warning" title="Refresh policy first">
+                    Launchpad lacks a permission it needs. Run the Refresh policy snippet from this infrastructure&rsquo;s settings, then retry.
+                  </Notice>
+                )}
+                {status.steps.filter((s) => s.status === 'failed' && typeof s.detail === 'string').map((s) => (
+                  <p key={s.key} className="break-words text-xs text-destructive">{s.label}: {s.detail as string}</p>
+                ))}
+                <ManualItems resources={status.leftovers} />
               </div>
             )}
 
-            <div className="flex gap-2 justify-end">
-              {!isRunning && (
-                <Button variant="outline" onClick={() => onOpenChange(false)}>
-                  {status.status === 'COMPLETED' ? 'Close' : 'Cancel'}
-                </Button>
+            {!outcome && status.resources.length > 0 && (
+              <div aria-live="polite">
+                <ResourceGroups resources={status.resources} />
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              {!running && (
+                <Button variant="outline" onClick={close}>{status.status === 'COMPLETED' ? 'Close' : 'Cancel'}</Button>
               )}
-              {isTerminalFailure && (
-                <Button variant="destructive" onClick={retry} disabled={starting}>
+              {failed && (
+                <Button variant="destructive" onClick={start} disabled={starting}>
                   {starting ? 'Retrying…' : 'Retry'}
                 </Button>
               )}

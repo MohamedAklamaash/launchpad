@@ -72,7 +72,7 @@ export default function InfrastructureDetailPage() {
   const provisioning = useProvisioningActions(id, loadData);
 
   const handleNuked = () => {
-    toast.success('Infrastructure nuked. Everything is removed.');
+    toast.success('Everything is deleted.');
     router.push('/dashboard/infrastructures');
   };
 

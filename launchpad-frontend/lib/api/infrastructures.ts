@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, NukeStatus, ProvisioningLogs } from '@/types/infrastructure';
+import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, NukePlan, NukeStatus, ProvisioningLogs } from '@/types/infrastructure';
 
 export interface AwsRegion {
   value: string;
@@ -100,8 +100,13 @@ export const infrastructureApi = {
     return data;
   },
 
-  startNuke: async (id: string, confirmName: string): Promise<NukeStatus> => {
-    const { data } = await apiClient.post(`/api/infrastructures/${id}/nuke`, { confirm_name: confirmName });
+  getNukePlan: async (id: string, retainSnapshots: boolean): Promise<NukePlan> => {
+    const { data } = await apiClient.get(`/api/infrastructures/${id}/nuke/plan`, { params: { retain_snapshots: retainSnapshots } });
+    return data;
+  },
+
+  startNuke: async (id: string, confirmName: string, retainSnapshots = false): Promise<NukeStatus> => {
+    const { data } = await apiClient.post(`/api/infrastructures/${id}/nuke`, { confirm_name: confirmName, retain_snapshots: retainSnapshots });
     return data;
   },
 

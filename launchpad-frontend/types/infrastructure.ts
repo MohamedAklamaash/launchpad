@@ -171,7 +171,13 @@ export interface InfrastructureCosts {
 
 export type NukeRunStatus = 'PENDING' | 'RUNNING' | 'FAILED' | 'COMPLETED';
 
-export type NukeStepStatus = 'pending' | 'running' | 'success' | 'failed' | 'policy_refresh_required';
+export type NukeStepStatus = 'pending' | 'running' | 'success' | 'failed' | 'policy_refresh_required' | 'skipped';
+
+export type NukePhase = 'PENDING' | 'DESTROYING' | 'SWEEPING' | 'VERIFYING' | 'ACCESS_REVOKED' | 'DELETED';
+
+export type NukeResourceOwner = 'terraform' | 'sweep' | 'access' | 'data';
+
+export type NukeResourceStatus = 'present' | 'deleted' | 'failed' | 'retained' | 'manual';
 
 export interface NukeStep {
   key: string;
@@ -180,17 +186,63 @@ export interface NukeStep {
   detail: unknown;
 }
 
-export interface NukeLeftover {
+export interface NukeResource {
+  kind: string;
   type: string;
   id: string;
+  name: string;
+  location: string;
+  billable: boolean;
+  usd_per_day: number | null;
+  owner: NukeResourceOwner;
+  status: NukeResourceStatus;
   reason: string;
+  manual_commands: string[];
+  link: string;
+}
+
+export interface NukeOptions {
+  retain_snapshots?: boolean;
+}
+
+export interface NukePlan {
+  infrastructure_id: string;
+  provider: string;
+  options: NukeOptions;
+  resources: NukeResource[];
+  usd_per_day: number | null;
+  shared_with: string[];
+  legacy: boolean;
+}
+
+export interface NukeCertificate {
+  infrastructure_id: string;
+  infrastructure_name: string;
+  provider: string;
+  account: string;
+  region: string;
+  issued_at: string;
+  checker: string;
+  checked_scopes: string[];
+  deleted: number;
+  retained: NukeResource[];
+  manual: NukeResource[];
+  usd_per_day_remaining: number | null;
+  nothing_billable_left: boolean;
+  access_removed: boolean;
+  simulated: boolean;
 }
 
 export interface NukeStatus {
   infrastructure_id: string;
   status: NukeRunStatus;
+  phase: NukePhase;
+  provider: string;
+  options: NukeOptions;
   steps: NukeStep[];
-  leftovers: NukeLeftover[];
+  leftovers: NukeResource[];
+  resources: NukeResource[];
+  report: { verify?: unknown; access?: unknown; certificate?: NukeCertificate };
   started_at: string | null;
   finished_at: string | null;
 }
