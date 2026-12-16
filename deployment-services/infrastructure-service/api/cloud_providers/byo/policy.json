@@ -1,23 +1,26 @@
 {
-  "version": 1,
+  "version": 2,
   "version_hashes": {
-    "1": "1f92a79411574eea433ca087e28ec2d0db9218d009ff6c34c8d8a6a82b7d4f97"
+    "1": "1f92a79411574eea433ca087e28ec2d0db9218d009ff6c34c8d8a6a82b7d4f97",
+    "2": "9cc62e756bc9d23c71bf2c66cd8ed095b60de1024059bd06a06cbf7c164888f1"
   },
   "document_hashes": {
     "byo_k8s": {
-      "1": "e82f3da571cb7066d35e0f2b530ae4606dfc2bfce994286fd7098dec72f8cbff"
+      "1": "e82f3da571cb7066d35e0f2b530ae4606dfc2bfce994286fd7098dec72f8cbff",
+      "2": "009c14771058453cd66ee87edef81491024d5c310f1e129d64b7826ac7c3fa5d"
     }
   },
   "notes": [
     "RBAC that create_k8s_service_account.sh grants the launchpad-deployer ServiceAccount in your cluster.",
     "One namespace only: a Role and RoleBinding inside the namespace the script creates. No ClusterRole, no cluster-scoped grant, no access to Secrets.",
-    "The verbs are exactly the calls application-service makes (api/k8s/deployer.py, runtime logs); the kind lane in CI deploys, rolls back, reads logs and deletes with only these grants.",
+    "The Role, RoleBinding, token Secret and pull secret are owned by the ServiceAccount (ownerReferences), so deleting the ServiceAccount removes all of Launchpad's access in one call; that is the only RBAC object Launchpad may delete, and only by name.",
+    "The verbs are exactly the calls Launchpad makes: deploys (application-service api/k8s/deployer.py, runtime logs) and teardown (infrastructure-service api/cloud_providers/byo/teardown.py); the kind lane in CI deploys, rolls back, reads logs, tears down and revokes with only these grants.",
     "Changing any rule requires bumping version; cloud_policy_generate.py binds each released version to a content hash."
   ],
   "cannot": [
     "Cannot touch any namespace except the one the script created, or create, list or delete namespaces.",
     "Cannot read, create or change Secrets through the Kubernetes API. A Deployment it creates could mount a Secret of that namespace, which is why the script insists on a new namespace that holds only Launchpad's objects.",
-    "Cannot create Roles, RoleBindings, ClusterRoles or anything else that grants access.",
+    "Cannot create or change Roles, RoleBindings, ClusterRoles or anything else that grants access. It can delete only its own ServiceAccount, by name, which removes its own access.",
     "Cannot exec into pods, port-forward, or read nodes, persistent volumes or cluster-wide resources."
   ],
   "names": {
@@ -37,9 +40,10 @@
         "create",
         "delete",
         "get",
+        "list",
         "patch"
       ],
-      "why": "Run each app as a Deployment, roll it out, roll it back and delete it."
+      "why": "Run each app as a Deployment, roll it out, roll it back and delete it; list them to tear the namespace down."
     },
     {
       "api_group": "",
@@ -51,9 +55,10 @@
         "create",
         "delete",
         "get",
+        "list",
         "patch"
       ],
-      "why": "The routing sidecar's config and the Service in front of each app."
+      "why": "The routing sidecar's config and the Service in front of each app; listed at teardown so a LoadBalancer Service (and its cloud IP) is never left behind."
     },
     {
       "api_group": "networking.k8s.io",
@@ -64,6 +69,7 @@
         "create",
         "delete",
         "get",
+        "list",
         "patch"
       ],
       "why": "Route traffic from your ingress controller to each app and read its public address."
@@ -76,7 +82,8 @@
       "verbs": [
         "create",
         "delete",
-        "get"
+        "get",
+        "list"
       ],
       "why": "Deny ingress by default and admit only each app's serving port; remove an app's policy when it is deleted."
     },
@@ -90,7 +97,7 @@
         "get",
         "list"
       ],
-      "why": "Explain a failed rollout (pod state and events) and find pods for logs."
+      "why": "Explain a failed rollout (pod state and events) and find pods for logs; wait for pods to stop at teardown."
     },
     {
       "api_group": "",
@@ -101,6 +108,69 @@
         "get"
       ],
       "why": "Show runtime logs in the dashboard."
+    },
+    {
+      "api_group": "",
+      "resources": [
+        "persistentvolumeclaims"
+      ],
+      "verbs": [
+        "delete",
+        "get",
+        "list"
+      ],
+      "why": "Teardown only: delete volume claims in the namespace so their volumes are released, and report which volume each one was bound to."
+    },
+    {
+      "api_group": "apps",
+      "resources": [
+        "daemonsets",
+        "statefulsets"
+      ],
+      "verbs": [
+        "delete",
+        "get",
+        "list"
+      ],
+      "why": "Teardown only: delete any workload left in the namespace."
+    },
+    {
+      "api_group": "autoscaling",
+      "resources": [
+        "horizontalpodautoscalers"
+      ],
+      "verbs": [
+        "delete",
+        "get",
+        "list"
+      ],
+      "why": "Teardown only: delete autoscalers left in the namespace."
+    },
+    {
+      "api_group": "batch",
+      "resources": [
+        "cronjobs",
+        "jobs"
+      ],
+      "verbs": [
+        "delete",
+        "get",
+        "list"
+      ],
+      "why": "Teardown only: delete scheduled and one-off jobs left in the namespace."
+    },
+    {
+      "api_group": "",
+      "resources": [
+        "serviceaccounts"
+      ],
+      "verbs": [
+        "delete"
+      ],
+      "resource_names": [
+        "launchpad-deployer"
+      ],
+      "why": "Teardown only: revoke Launchpad's own access. Deleting the launchpad-deployer ServiceAccount also removes the Role, RoleBinding, token and pull secret it owns."
     }
   ]
 }

@@ -36,10 +36,14 @@ def names() -> dict[str, str]:
 
 
 def rules() -> list[dict]:
-    return [
-        {"apiGroups": [rule["api_group"]], "resources": sorted(rule["resources"]), "verbs": sorted(rule["verbs"])}
-        for rule in load()["rules"]
-    ]
+    return [_rule(rule) for rule in load()["rules"]]
+
+
+def _rule(rule: dict) -> dict:
+    rendered = {"apiGroups": [rule["api_group"]], "resources": sorted(rule["resources"]), "verbs": sorted(rule["verbs"])}
+    if rule.get("resource_names"):
+        rendered["resourceNames"] = sorted(rule["resource_names"])
+    return rendered
 
 
 def document(compute_type: str) -> dict:

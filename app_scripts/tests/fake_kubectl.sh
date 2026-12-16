@@ -51,6 +51,9 @@ case "$1" in
           printf '%s' "${FAKE_KUBECTL_INGRESS_CONTROLLER-k8s.io/ingress-nginx}"
         fi
         ;;
+      serviceaccount)
+        grep -q "kind: ServiceAccount" "$state/applied.yaml" 2>/dev/null && printf '7d2f9c4e-1b3a-4c5d-8e6f-0a1b2c3d4e5f'
+        ;;
       secret)
         [ "${FAKE_KUBECTL_NO_TOKEN:-0}" = 1 ] && exit 0
         case "$*" in

@@ -431,9 +431,20 @@ def test_required_checks_cover_every_rule():
     from api.cloud_providers.byo import cluster, policy_data
 
     checks = cluster.required_checks(policy_data)
-    assert ("apps", "deployments", "patch", None) in checks
-    assert ("", "pods", "get", "log") in checks
-    assert all(resource != "secrets" for _, resource, _, _ in checks)
+    assert ("apps", "deployments", "patch", None, None) in checks
+    assert ("", "pods", "get", "log", None) in checks
+    assert ("", "persistentvolumeclaims", "delete", None, None) in checks
+    assert all(resource != "secrets" for _, resource, _, _, _ in checks)
+
+
+def test_only_rbac_grant_is_deleting_its_own_service_account_by_name():
+    from api.cloud_providers.byo import cluster, policy_data
+
+    checks = cluster.required_checks(policy_data)
+    access_kinds = {"serviceaccounts", "roles", "rolebindings", "clusterroles", "clusterrolebindings", "secrets"}
+    granted = [check for check in checks if check[1] in access_kinds]
+    assert granted == [("", "serviceaccounts", "delete", None, policy_data.names()["service_account"])]
+    assert not any(verb in ("create", "patch", "update", "escalate", "bind", "impersonate") for _, _, verb, _, _ in granted)
 
 
 # ── brokered access and registry_login ───────────────────────────────────────────

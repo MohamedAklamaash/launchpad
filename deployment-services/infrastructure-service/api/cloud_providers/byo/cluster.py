@@ -118,13 +118,14 @@ def registry_login(infra) -> dict:
     }
 
 
-def required_checks(policy_data) -> list[tuple[str, str, str, str | None]]:
+def required_checks(policy_data) -> list[tuple[str, str, str, str | None, str | None]]:
     checks = []
     for rule in policy_data.rules():
         for resource in rule["resources"]:
-            name, _, sub = resource.partition("/")
+            kind, _, sub = resource.partition("/")
             for verb in rule["verbs"]:
-                checks.append((rule["apiGroups"][0], name, verb, sub or None))
+                for object_name in rule.get("resourceNames") or [None]:
+                    checks.append((rule["apiGroups"][0], kind, verb, sub or None, object_name))
     return checks
 
 
@@ -150,10 +151,11 @@ def probe(infra, policy_data) -> tuple[str, list[str]]:
             version = k8s.VersionApi(api).get_code().git_version
             authz = k8s.AuthorizationV1Api(api)
             missing = []
-            for group, resource, verb, sub in required_checks(policy_data):
+            for group, resource, verb, sub, object_name in required_checks(policy_data):
                 review = k8s.V1SelfSubjectAccessReview(spec=k8s.V1SelfSubjectAccessReviewSpec(
                     resource_attributes=k8s.V1ResourceAttributes(
                         namespace=namespace, group=group, resource=resource, verb=verb, subresource=sub,
+                        name=object_name,
                     ),
                 ))
                 if not authz.create_self_subject_access_review(review).status.allowed:

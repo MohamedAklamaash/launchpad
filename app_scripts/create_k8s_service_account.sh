@@ -67,7 +67,7 @@ USAGE
 fi
 
 # BEGIN GENERATED: byo-policy — source: deployment-services/infrastructure-service/api/cloud_providers/byo/policy.json
-POLICY_VERSION=1
+POLICY_VERSION=2
 DEFAULT_NAMESPACE="launchpad"
 SERVICE_ACCOUNT="launchpad-deployer"
 ROLE_NAME="launchpad-deployer"
@@ -76,22 +76,38 @@ PULL_SECRET="launchpad-registry"
 ROLE_RULES=$(cat <<'RULES'
 - apiGroups: ["apps"]
   resources: ["deployments"]
-  verbs: ["create", "delete", "get", "patch"]
+  verbs: ["create", "delete", "get", "list", "patch"]
 - apiGroups: [""]
   resources: ["configmaps", "services"]
-  verbs: ["create", "delete", "get", "patch"]
+  verbs: ["create", "delete", "get", "list", "patch"]
 - apiGroups: ["networking.k8s.io"]
   resources: ["ingresses"]
-  verbs: ["create", "delete", "get", "patch"]
+  verbs: ["create", "delete", "get", "list", "patch"]
 - apiGroups: ["networking.k8s.io"]
   resources: ["networkpolicies"]
-  verbs: ["create", "delete", "get"]
+  verbs: ["create", "delete", "get", "list"]
 - apiGroups: [""]
   resources: ["events", "pods"]
   verbs: ["get", "list"]
 - apiGroups: [""]
   resources: ["pods/log"]
   verbs: ["get"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  verbs: ["delete", "get", "list"]
+- apiGroups: ["apps"]
+  resources: ["daemonsets", "statefulsets"]
+  verbs: ["delete", "get", "list"]
+- apiGroups: ["autoscaling"]
+  resources: ["horizontalpodautoscalers"]
+  verbs: ["delete", "get", "list"]
+- apiGroups: ["batch"]
+  resources: ["cronjobs", "jobs"]
+  verbs: ["delete", "get", "list"]
+- apiGroups: [""]
+  resources: ["serviceaccounts"]
+  verbs: ["delete"]
+  resourceNames: ["launchpad-deployer"]
 RULES
 )
 # END GENERATED
@@ -118,6 +134,8 @@ case "$NAMESPACE" in
   kube-*|default) _fail "LAUNCHPAD_NAMESPACE must be a namespace of its own, not '$NAMESPACE'." ;;
 esac
 CLUSTER_ID="${LAUNCHPAD_CLUSTER_ID:-}"
+[ -z "${LAUNCHPAD_INFRA_ID:-}" ] || [[ "$LAUNCHPAD_INFRA_ID" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] \
+  || _fail "LAUNCHPAD_INFRA_ID must be the infrastructure id from the dashboard (got '$LAUNCHPAD_INFRA_ID')."
 INGRESS_NAMESPACE="${LAUNCHPAD_INGRESS_NAMESPACE:-}"
 [ -z "$INGRESS_NAMESPACE" ] || _dns_label "$INGRESS_NAMESPACE" \
   || _fail "LAUNCHPAD_INGRESS_NAMESPACE must be a DNS label (got '$INGRESS_NAMESPACE')."
@@ -217,8 +235,12 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 TOKEN=""
 CA_DATA=""
 if [ "$MOCK_MODE" != "1" ]; then
-  _step "Namespace, ServiceAccount, Role and RoleBinding"
-  _manifests > "$WORK_DIR/access.yaml"
+  _step "Namespace and ServiceAccount"
+  _identity_manifests > "$WORK_DIR/identity.yaml"
+  _apply "$WORK_DIR/identity.yaml"
+  _read_service_account_uid
+  _step "Role, RoleBinding and token, owned by the ServiceAccount"
+  _access_manifests > "$WORK_DIR/access.yaml"
   _apply "$WORK_DIR/access.yaml"
   if [ -n "$REGISTRY" ]; then
     _step "Registry pull secret $PULL_SECRET"
@@ -294,14 +316,34 @@ _ingress_controller_namespace() {
   return 0
 }
 
-_manifests() {
+# Every object carries the teardown labels, so delete_k8s_service_account.sh and
+# verify_k8s_cleanup.sh find all of them even without Launchpad.
+_labels() {
+  echo "    app.kubernetes.io/managed-by: launchpad"
+  echo "    launchpad.dev/managed: \"true\""
+  [ -z "${LAUNCHPAD_INFRA_ID:-}" ] || echo "    launchpad.dev/infra: \"$LAUNCHPAD_INFRA_ID\""
+}
+
+# The Role, RoleBinding and both Secrets are owned by the ServiceAccount: deleting it (the one
+# RBAC delete Launchpad's Role allows) garbage-collects all of Launchpad's access at once.
+_owned_by_service_account() {
+  cat <<YAML
+  ownerReferences:
+    - apiVersion: v1
+      kind: ServiceAccount
+      name: $SERVICE_ACCOUNT
+      uid: $SA_UID
+YAML
+}
+
+_identity_manifests() {
   cat <<YAML
 apiVersion: v1
 kind: Namespace
 metadata:
   name: $NAMESPACE
   labels:
-    app.kubernetes.io/managed-by: launchpad
+$(_labels)
     pod-security.kubernetes.io/enforce: baseline
 ---
 apiVersion: v1
@@ -310,17 +352,22 @@ metadata:
   name: $SERVICE_ACCOUNT
   namespace: $NAMESPACE
   labels:
-    app.kubernetes.io/managed-by: launchpad
+$(_labels)
 automountServiceAccountToken: false
----
+YAML
+}
+
+_access_manifests() {
+  cat <<YAML
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: $ROLE_NAME
   namespace: $NAMESPACE
   labels:
-    app.kubernetes.io/managed-by: launchpad
+$(_labels)
     launchpad.dev/policy-version: "$POLICY_VERSION"
+$(_owned_by_service_account)
 rules:
 $ROLE_RULES
 ---
@@ -330,7 +377,8 @@ metadata:
   name: $ROLE_NAME
   namespace: $NAMESPACE
   labels:
-    app.kubernetes.io/managed-by: launchpad
+$(_labels)
+$(_owned_by_service_account)
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -346,11 +394,20 @@ metadata:
   name: $TOKEN_SECRET
   namespace: $NAMESPACE
   labels:
-    app.kubernetes.io/managed-by: launchpad
+$(_labels)
+$(_owned_by_service_account)
   annotations:
     kubernetes.io/service-account.name: $SERVICE_ACCOUNT
 type: kubernetes.io/service-account-token
 YAML
+}
+
+_read_service_account_uid() {
+  SA_UID="$("${KUBECTL[@]}" -n "$NAMESPACE" get serviceaccount "$SERVICE_ACCOUNT" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
+  if [ -z "$SA_UID" ]; then
+    [ "$DRY_RUN" = "1" ] || _fail "ServiceAccount $NAMESPACE/$SERVICE_ACCOUNT was applied but has no uid. Run the same command again."
+    SA_UID="<uid of ServiceAccount $SERVICE_ACCOUNT>"
+  fi
 }
 
 _b64() {
@@ -368,7 +425,8 @@ metadata:
   name: $PULL_SECRET
   namespace: $NAMESPACE
   labels:
-    app.kubernetes.io/managed-by: launchpad
+$(_labels)
+$(_owned_by_service_account)
 type: kubernetes.io/dockerconfigjson
 data:
   .dockerconfigjson: $config

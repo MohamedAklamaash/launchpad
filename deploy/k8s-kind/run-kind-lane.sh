@@ -140,12 +140,16 @@ if grep -qF -e "$token" -e "$REGISTRY_PASSWORD" "$work/byo-script.log" "$work/by
     echo "FAIL: the script printed the ServiceAccount token or the registry password" >&2; exit 1
 fi
 for allowed in "create deployments -n lp-byo" "patch deployments -n lp-byo" "get pods --subresource=log -n lp-byo" \
-               "create ingresses.networking.k8s.io -n lp-byo" "delete networkpolicies.networking.k8s.io -n lp-byo"; do
+               "create ingresses.networking.k8s.io -n lp-byo" "delete networkpolicies.networking.k8s.io -n lp-byo" \
+               "list services -n lp-byo" "delete persistentvolumeclaims -n lp-byo" \
+               "delete serviceaccounts/launchpad-deployer -n lp-byo"; do
     # shellcheck disable=SC2086
     [ "$(kubectl auth can-i $allowed --as="$sa")" = yes ] || { echo "FAIL: Role lacks: $allowed" >&2; exit 1; }
 done
 for denied in "create namespaces" "delete namespaces" "get secrets -n lp-byo" "create deployments -n default" \
-              "create roles -n lp-byo" "create rolebindings -n lp-byo" "list nodes" "create pods/exec -n lp-byo"; do
+              "create roles -n lp-byo" "create rolebindings -n lp-byo" "list nodes" "create pods/exec -n lp-byo" \
+              "delete serviceaccounts/default -n lp-byo" "delete roles -n lp-byo" "delete rolebindings -n lp-byo" \
+              "delete secrets -n lp-byo" "get persistentvolumes"; do
     # shellcheck disable=SC2086
     [ "$(kubectl auth can-i $denied --as="$sa" || true)" = no ] || { echo "FAIL: Role allows: $denied" >&2; exit 1; }
 done
