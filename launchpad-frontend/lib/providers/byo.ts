@@ -10,14 +10,14 @@ const CONNECT_MODES: ConnectModes = {
     {
       id: 'direct',
       label: 'Yes, Launchpad can reach my API server',
-      description: 'A public endpoint, or an address Launchpad reaches over your VPN or tunnel. Launchpad dials it over HTTPS and keeps the ServiceAccount token encrypted.',
-      needs: 'Your API server must be reachable from the internet with a certificate valid for that address. Launchpad refuses private, loopback and link-local addresses.',
+      description: 'A public endpoint, or one Launchpad reaches over your VPN or tunnel. Launchpad dials it over HTTPS.',
+      needs: 'The API server needs a certificate valid for that address; private and loopback addresses are refused.',
     },
     {
       id: 'agent',
       label: 'No, it is private or on-prem',
-      description: 'Nothing dials in. The script installs a small agent in your Launchpad namespace that connects out to Launchpad over HTTPS and runs signed commands. No token leaves the cluster.',
-      needs: 'Outbound HTTPS from your cluster to Launchpad. The agent runs as the same ServiceAccount and opens no port.',
+      description: 'Nothing dials in. The script installs a small agent that connects out to Launchpad and runs signed commands. No token leaves the cluster.',
+      needs: 'Outbound HTTPS from the cluster to Launchpad. The agent opens no port.',
     },
   ],
 };
@@ -106,9 +106,9 @@ export const byo: ProviderAdapter = {
   },
   guideUrl: GUIDE,
   revokeUrl: `${GUIDE}#undo`,
-  connectedHint: 'Launchpad is now checking the cluster: in direct mode it dials your API server with the new token; in agent mode it waits for the agent to check in, then verifies the Role through it. The infrastructure page shows the result and names the failing layer if something is off (DNS, TLS, firewall, authentication or RBAC).',
+  connectedHint: 'Launchpad is checking the cluster: it dials your API server (direct) or waits for the agent to check in, then verifies the Role. The infrastructure page shows the result and names the failing layer.',
   nextSteps: [
-    'You run one script where kubectl reaches your cluster. It creates a namespace and a ServiceAccount limited to it, then Launchpad checks the connection on its own. For a private or on-prem cluster, pick agent mode: the script also installs a small agent that dials out, and nothing needs to reach your API server.',
+    'You run one script where kubectl reaches your cluster. It creates a namespace and a ServiceAccount limited to it, then Launchpad checks the connection on its own. For a private cluster, agent mode adds a small agent that dials out.',
     'Your apps run in that namespace on capacity you already have, behind your ingress controller. Nothing else in the cluster changes.',
   ],
   shortLabel: 'K8s',
