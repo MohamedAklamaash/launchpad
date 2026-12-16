@@ -264,7 +264,7 @@ def test_destroy_removes_runtime_services_first_and_reports_a_failed_terraform_w
         outcomes = _port(infra, cloud).destroy(TeardownContext(infra=infra))
     assert calls == [True]
     tf = outcomes[-1]
-    assert tf.kind == "gcp:terraform.destroy" and tf.status == "failed" and "in use" in tf.reason
+    assert tf.kind == "gcp:terraform.destroy" and tf.status == "present" and "in use" in tf.reason
 
 
 def test_revoke_access_is_manual_and_keeps_shared_objects_for_siblings(infra):

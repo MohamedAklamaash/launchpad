@@ -217,7 +217,7 @@ class AzureTeardown(TeardownPort):
         env = Environment.objects.filter(infrastructure_id=self.infra.id).first()
         failed = env is not None and env.status != "DESTROYED"
         result = Resource(kind="azure:terraform.destroy", id=self.infra_id, name="terraform destroy", owner="terraform",
-                          billable=False, usd_per_day=0.0, status="failed" if failed else "deleted",
+                          billable=False, usd_per_day=0.0, status="present" if failed else "deleted",
                           reason=(env.error_message or "")[:300] if failed else "")
         ctx.emit(result)
         return [*outcomes, result]

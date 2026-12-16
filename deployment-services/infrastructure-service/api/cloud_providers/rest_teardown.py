@@ -95,7 +95,9 @@ class Scan:
 
 def delete_in_order(ctx, resources, delete):
     """One pass over `resources` in their order; `delete(resource)` performs the call. Returns the
-    outcomes; raises Retryable when something is still in use, so the orchestrator re-queues the step."""
+    outcomes; raises Retryable when something is still in use, so the orchestrator re-queues the step.
+    A delete the cloud refuses for another reason stays `present` with the reason: verify then lists it
+    with its manual commands instead of the run stopping."""
     outcomes, waiting = [], []
     for resource in resources:
         try:
@@ -107,7 +109,7 @@ def delete_in_order(ctx, resources, delete):
             waiting.append(resource.name or resource.id)
             done = resource.with_status("failed", f"still in use: {str(e)[:160]}")
         except CloudError as e:
-            done = resource.with_status("failed", str(e)[:300])
+            done = resource.with_status("present", f"could not delete: {str(e)[:280]}")
         ctx.emit(done)
         outcomes.append(done)
     if waiting:
@@ -122,7 +124,8 @@ def sweep_until_empty(ctx, scan, delete):
     if not found:
         return []
     outcomes = delete_in_order(ctx, found, delete)
-    remaining = scan()
+    refused = {r.id for r in outcomes if r.status == "present"}
+    remaining = [r for r in scan() if r.id not in refused]
     if remaining:
         names = ", ".join(r.name or r.id for r in remaining[:5])
         raise Retryable(f"{len(remaining)} deletion(s) still running: {names}", RETRY_AFTER_SECONDS)

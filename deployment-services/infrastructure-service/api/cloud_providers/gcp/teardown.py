@@ -263,7 +263,8 @@ class GcpTeardown(TeardownPort):
 
     def destroy(self, ctx):
         """Runtime services first (they hold subnet addresses), then Terraform. A failed Terraform destroy
-        is reported, not raised: the label sweep that follows removes what it left, and verify judges."""
+        is reported as present, not failed: the label sweep that follows removes what it left, and verify
+        judges."""
         from api.models.environment import Environment
 
         services = [self._resource(f) for f in self._scan(rt.Scan(), only="run")]
@@ -272,7 +273,7 @@ class GcpTeardown(TeardownPort):
         env = Environment.objects.filter(infrastructure_id=self.infra.id).first()
         failed = env is not None and env.status != "DESTROYED"
         result = Resource(kind="gcp:terraform.destroy", id=self.infra_id, name="terraform destroy", owner="terraform",
-                          billable=False, usd_per_day=0.0, status="failed" if failed else "deleted",
+                          billable=False, usd_per_day=0.0, status="present" if failed else "deleted",
                           reason=(env.error_message or "")[:300] if failed else "")
         ctx.emit(result)
         return [*outcomes, result]

@@ -183,3 +183,19 @@ def test_consent_mode_revokes_through_the_tag_not_an_app_registration(infra):
     kinds = {r.kind for r in manual}
     assert "azure:Microsoft.Resources/tags" in kinds and "azure:Microsoft.Graph/applications" not in kinds
     assert all(r.status == "manual" and not r.billable for r in manual)
+
+
+def test_a_type_launchpad_cannot_delete_stays_a_leftover_with_commands(infra):
+    cloud, _state, node_group = footprint(infra)
+    rid = f"{GROUP}/providers/Microsoft.Web/sites/odd"
+    cloud.add(f"{ARM}{GROUP}/resources", f"{ARM}{rid}", {
+        "id": rid, "type": "Microsoft.Web/sites", "name": "odd", "location": "westeurope",
+        "tags": {"launchpad-infra": str(infra.id)}})
+    port, ctx = _port(infra, cloud), TeardownContext(infra=infra)
+    outcomes = port.sweep(ctx)
+    odd = next(r for r in outcomes if r.name == "odd")
+    assert odd.status == "present" and "no api-version" in odd.reason
+    del cloud.items[node_group]
+    report = port.verify(ctx)
+    assert [r.name for r in report.blocking] == ["odd"]
+    assert report.blocking[0].manual_commands[1] == f"az resource delete --ids {rid}"
