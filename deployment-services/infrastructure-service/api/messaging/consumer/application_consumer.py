@@ -2,30 +2,28 @@ import json
 import logging
 import threading
 
-import pika
 from api.models import Application
 from django.db import connection
-from shared.resilience.amqp_consumer import with_correlation_id
+from shared.resilience import ResilientPikaConsumer
 
 logger = logging.getLogger(__name__)
 
+QUEUE_NAME = "infrastructure-service.application-events"
+ROUTING_KEYS = ("application.created", "application.updated", "application.deleted")
+
+
 class ApplicationEventConsumer:
+    """Keeps infrastructure-service's Application mirror in step with application-service."""
+
     def __init__(self, rabbitmq_url):
-        self.rabbitmq_url = rabbitmq_url
-        self.connection = None
-        self.channel = None
-    
-    def connect(self):
-        self.connection = pika.BlockingConnection(pika.URLParameters(self.rabbitmq_url))
-        self.channel = self.connection.channel()
-        self.channel.exchange_declare(exchange='application_events', exchange_type='topic', durable=True)
-        queue_name = 'infrastructure-service.application-events'
-        self.channel.queue_declare(queue=queue_name, durable=True)
-        self.channel.queue_bind(exchange='application_events', queue=queue_name, routing_key='application.created')
-        self.channel.queue_bind(exchange='application_events', queue=queue_name, routing_key='application.updated')
-        self.channel.queue_bind(exchange='application_events', queue=queue_name, routing_key='application.deleted')
-        self.channel.basic_qos(prefetch_count=1)
-        self.channel.basic_consume(queue=queue_name, on_message_callback=with_correlation_id(self.callback), auto_ack=False)
+        self.consumer = ResilientPikaConsumer(
+            url=rabbitmq_url,
+            exchange="application_events",
+            queue=QUEUE_NAME,
+            routing_key=ROUTING_KEYS,
+            name="infra-service-application-consumer",
+            prefetch_count=1,
+        )
 
     def callback(self, ch, method, properties, body):
         try:
@@ -71,21 +69,14 @@ class ApplicationEventConsumer:
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
     
     def start(self):
-        try:
-            self.connect()
-            logger.info("Application event consumer started")
-            self.channel.start_consuming()
-        except Exception as e:
-            logger.error(f"Application event consumer error: {e}")
-    
+        self.consumer.start(self.callback)
+
     def stop(self):
-        if self.channel:
-            self.channel.stop_consuming()
-        if self.connection:
-            self.connection.close()
+        self.consumer.stop()
+
 
 def start_application_event_consumer(rabbitmq_url):
     consumer = ApplicationEventConsumer(rabbitmq_url)
-    thread = threading.Thread(target=consumer.start, daemon=True)
+    thread = threading.Thread(target=consumer.start, name="InfraApplicationEventConsumer", daemon=True)
     thread.start()
     return consumer
