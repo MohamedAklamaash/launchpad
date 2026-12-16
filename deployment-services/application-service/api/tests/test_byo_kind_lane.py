@@ -181,11 +181,18 @@ def test_deploy_rollout_rollback_logs_delete_with_only_the_scripted_role(byo_app
     target = ClusterTarget.for_infrastructure(None, infra, environment)
     with target.connect(target.prepare()) as apis:
         assert apis.custom is not None
+        # The lane ran create_k8s_service_account.sh --discovery, so cluster-wide *reads* of nodes
+        # and namespaces are allowed (the launchpad-discovery ClusterRole); everything else outside
+        # the namespace, and every Secret, ConfigMap or pod read elsewhere, stays forbidden.
+        assert apis.core.list_node().items, "--discovery lets the token list nodes, read only"
+        assert any(ns.metadata.name == "kube-system" for ns in apis.core.list_namespace().items)
         for forbidden in (
-            lambda: apis.core.list_namespace(),
             lambda: apis.core.list_namespaced_secret(namespace),
+            lambda: apis.core.list_namespaced_secret("kube-system"),
+            lambda: apis.core.list_namespaced_config_map("kube-system"),
             lambda: apis.core.list_namespaced_pod("kube-system"),
             lambda: apis.apps.delete_namespaced_deployment("coredns", "kube-system"),
+            lambda: apis.core.delete_node("lp-mc-k8s-control-plane"),
         ):
             with pytest.raises(ApiException) as caught:
                 forbidden()

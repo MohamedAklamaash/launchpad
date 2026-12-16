@@ -157,3 +157,36 @@ def test_a_wrong_ca_fails_tls_verification(lane):
     infra.refresh_from_db()
     with pytest.raises(ProvisioningUnavailable, match="did not verify"):
         cluster.probe(infra, policy_data)
+
+
+def test_discovery_reads_the_namespace_and_the_cluster_with_the_scripted_grants(lane):
+    """The real token against kind, through the production transport (pinned, TLS-verified, no
+    redirects): with the --discovery ClusterRole the inventory lists nodes, namespaces and the lane's
+    own objects, read only, and nothing secret-looking comes back."""
+    from api.cloud_providers import discovery as d
+    from api.cloud_providers.registry import adapter_for
+
+    infra, payload = _onboarded()
+    assert payload["identity"]["discovery"] is True, "the lane re-ran the script with --discovery"
+    port = adapter_for("byo").discovery_port()  # the production reader: byo/transport.py's direct dial
+    inventory = port.discover(infra, {}, d.DiscoveryScope(regions=(), timeout_seconds=60))
+    flat = json.dumps(inventory.to_dict())
+    assert payload["credentials"]["token"] not in flat and payload["credentials"]["registry_password"] not in flat
+
+    cluster = inventory.section(d.KUBERNETES)
+    assert not cluster.denied, [a.message for a in cluster.access]
+    own = cluster.items[0]
+    assert own.kind == "k8s:cluster" and str(own.version).startswith("v1.") and own.counts["nodes"] >= 1
+    namespaces = {i.name: i for i in cluster.items if i.kind == "k8s:namespace"}
+    assert {"kube-system", "ingress-nginx", payload["identity"]["namespace"]} <= set(namespaces)
+    assert namespaces[payload["identity"]["namespace"]].launchpad_managed
+
+    workloads = inventory.section(d.CONTAINERS)
+    assert not workloads.denied
+    assert any(i.name == "ingress-nginx-controller" and i.attributes["namespace"] == "ingress-nginx" for i in workloads.items)
+    assert not [i for i in workloads.items if "env" in json.dumps(i.attributes).lower()]
+
+    traffic = inventory.section(d.LOAD_BALANCERS)
+    assert not traffic.denied
+    assert any(i.kind == "k8s:service" and i.name == "ingress-nginx-controller" for i in traffic.items)
+    assert inventory.section(d.DATABASES).access[0].status == d.ACCESS_UNSUPPORTED

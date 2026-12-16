@@ -133,7 +133,6 @@ byo_env=(LAUNCHPAD_INFRA_ID=00000000-0000-4000-8000-000000000000 LAUNCHPAD_ONBOA
          "LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:$(cat "$work/callback-port")/api/infrastructures/onboarding/callback")
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script.log"
 env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" > "$work/byo-script-rerun.log"
-kill "$callback_pid"
 sa="system:serviceaccount:lp-byo:launchpad-deployer"
 token="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["credentials"]["token"])' "$work/byo-callback.json")"
 if grep -qF -e "$token" -e "$REGISTRY_PASSWORD" "$work/byo-script.log" "$work/byo-script-rerun.log"; then
@@ -154,6 +153,29 @@ for denied in "create namespaces" "delete namespaces" "get secrets -n lp-byo" "c
     [ "$(kubectl auth can-i $denied --as="$sa" || true)" = no ] || { echo "FAIL: Role allows: $denied" >&2; exit 1; }
 done
 echo "    least privilege confirmed with kubectl auth can-i"
+
+echo "==> bring-your-own cluster: --discovery adds the read-only ClusterRole and nothing else"
+env "${byo_env[@]}" bash "$repo/app_scripts/create_k8s_service_account.sh" --discovery > "$work/byo-script-discovery.log"
+if grep -qF -e "$token" -e "$REGISTRY_PASSWORD" "$work/byo-script-discovery.log"; then
+    echo "FAIL: the --discovery run printed the ServiceAccount token or the registry password" >&2; exit 1
+fi
+for allowed in "list nodes" "list namespaces" "list deployments.apps -n default" "list services -n kube-system" \
+               "list ingresses.networking.k8s.io -n default" "get persistentvolumes" "list storageclasses.storage.k8s.io"; do
+    # shellcheck disable=SC2086
+    [ "$(kubectl auth can-i $allowed --as="$sa")" = yes ] || { echo "FAIL: discovery ClusterRole lacks: $allowed" >&2; exit 1; }
+done
+for denied in "get secrets -n lp-byo" "list secrets -n default" "list configmaps -n default" "create deployments -n default" \
+              "delete nodes" "create pods/exec -n default" "get pods --subresource=log -n default" "list pods -n default" \
+              "create namespaces" "delete persistentvolumes"; do
+    # shellcheck disable=SC2086
+    [ "$(kubectl auth can-i $denied --as="$sa" || true)" = no ] || { echo "FAIL: discovery ClusterRole allows: $denied" >&2; exit 1; }
+done
+[ "$(kubectl get clusterrole launchpad-discovery -o jsonpath='{.metadata.labels.launchpad\.dev/managed}')" = true ] \
+    || { echo "FAIL: launchpad-discovery ClusterRole is not labelled" >&2; exit 1; }
+[ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["identity"]["discovery"])' "$work/byo-callback.json")" = True ] \
+    || { echo "FAIL: the --discovery run did not report discovery in the callback" >&2; exit 1; }
+echo "    cluster-wide reads allowed, nothing else; kubectl auth can-i"
+kill "$callback_pid"
 
 echo "==> kind lane"
 export LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS=true
