@@ -121,7 +121,8 @@ Azure:
 - The fields `az keyvault list-deleted` returns: is `purgeProtectionEnabled` there?
 - The `ME_` group naming, and whether the `MC_` and `ME_` groups carry tags.
 - That the group-scoped custom role can delete each tagged type.
-- Whether reading a deleted `MC_` group returns 404 or 403 to that role.
+- Whether reading a deleted `MC_` group returns 404, 403, or 200 with `provisioningState: Deleting`
+  to that role. Deleting is treated as gone.
 
 Both:
 - The cost tables, against a real bill.
