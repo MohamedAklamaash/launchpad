@@ -145,6 +145,13 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
     def cluster_access(self, infra, environment) -> dict:
         return cluster.access(infra)
 
+    def cluster_ops(self, infra):
+        """A context manager yielding the ClusterOps teardown uses (byo/ops.py). Direct API access
+        today; an agent-mode infrastructure returns the agent transport here."""
+        from api.cloud_providers.byo.ops import direct_ops
+
+        return direct_ops(infra)
+
     def probe_cluster(self, infra):
         return cluster.probe(infra, self.policy_module())
 
