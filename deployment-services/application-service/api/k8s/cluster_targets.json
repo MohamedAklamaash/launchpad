@@ -7,7 +7,8 @@
     "Placeholders: {slug} = app slug, {health_path} = sidecar health path for the current routing mode.",
     "admitted_namespaces / static_admitted_cidrs: where the cluster's ingress traffic comes from, so the app's NetworkPolicy admits it on CNIs that enforce policy.",
     "public_address_wait_seconds: how long deploy waits for the ingress controller to publish Ingress.status (non-fatal if it never does).",
-    "Values \"identity:<key>\" come from the infrastructure's provider_identity (what the onboarding script reported). A target with \"namespace\" deploys every app into that one namespace and never creates or deletes it (least-privilege Role); without it each app gets its own app-<slug> namespace."
+    "Values \"identity:<key>\" come from the infrastructure's provider_identity (what the onboarding script reported). A target with \"namespace\" deploys every app into that one namespace and never creates or deletes it (least-privilege Role); without it each app gets its own app-<slug> namespace.",
+    "\"access\" may be a choice keyed by an identity value: {\"by\": \"identity:connect_mode\", \"default\": \"brokered\", \"agent\": \"agent\"} (a cluster Launchpad cannot dial is reached through infrastructure-service's agent relay)."
   ],
   "eks": {
     "access": "eks",
@@ -130,7 +131,11 @@
     "public_address_wait_seconds": 60
   },
   "byo_k8s": {
-    "access": "brokered",
+    "access": {
+      "by": "identity:connect_mode",
+      "default": "brokered",
+      "agent": "agent"
+    },
     "runtime_ref": "kubernetes",
     "status": "preview",
     "namespace": "identity:namespace",
@@ -160,7 +165,8 @@
       "token": "the launchpad-deployer ServiceAccount token, sealed in Infrastructure.provider_credential (AES-256-GCM, PROVIDER_CREDENTIAL_ENCRYPTION_KEYS)",
       "authorization": "a Role in one namespace (infrastructure-service api/cloud_providers/byo/policy.json); no ClusterRole",
       "where": "infrastructure-service opens the token in its adapter's cluster_access port (GET /api/v1/internal/infrastructures/cluster-access/, X-INTERNAL-TOKEN); application-service receives endpoint, tls_server_name, ca_data and the bearer for one hour.",
-      "status": "implemented; proven on kind by deploy/k8s-kind/run-kind-lane.sh"
+      "status": "implemented; proven on kind by deploy/k8s-kind/run-kind-lane.sh",
+      "agent_mode": "provider_identity.connect_mode = agent: nothing dials the API server; every call is relayed (POST internal/infrastructures/agent-relay/) to the in-cluster agent, which runs it as the same launchpad-deployer ServiceAccount (infrastructure-service api/cloud_providers/byo/agent.py, k8s-agent/)."
     },
     "public_address_wait_seconds": 60
   }

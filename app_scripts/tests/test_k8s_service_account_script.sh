@@ -326,7 +326,7 @@ assert_contains "$(applied)" "$(printf '%s' "$AGENT_TOKEN" | base64 | tr -d '\n'
 assert_contains "$(applied)" "kind: Deployment" "agent Deployment applied"
 assert_contains "$(applied)" "serviceAccountName: launchpad-deployer" "agent runs as the launchpad-deployer ServiceAccount"
 assert_contains "$(applied)" "image: registry.example/launchpad-k8s-agent:v1" "image from Launchpad's reply"
-assert_contains "$(applied)" 'value: "https://launchpad.example"' "agent dials the callback's origin"
+assert_contains "$(applied)" 'value: "https://launchpad.example/api"' "agent dials the Launchpad API the callback belongs to"
 assert_contains "$(applied)" 'value: "cHVibGljLWtleQ=="' "public key from Launchpad's reply"
 assert_contains "$(applied)" '"namespace_rules":[{"apiGroups":["apps"]' "allowlist in the ConfigMap is the Role's rules"
 assert_contains "$(applied)" "readOnlyRootFilesystem: true" "agent container is locked down"
@@ -356,10 +356,10 @@ assert_exit_nonzero "http callback without LAUNCHPAD_AGENT_URL is refused in age
 teardown
 setup
 SCRIPT_ARGS="--agent" run_script LAUNCHPAD_INFRA_ID="$INFRA_ID" LAUNCHPAD_CALLBACK_URL=http://127.0.0.1:8080/api/infrastructures/onboarding/callback \
-  LAUNCHPAD_AGENT_URL=http://172.18.0.1:8080 LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_CLUSTER_ID=onprem \
+  LAUNCHPAD_AGENT_URL=http://172.18.0.1:8080/api/v1 LAUNCHPAD_ONBOARDING_TOKEN=tok123 LAUNCHPAD_CLUSTER_ID=onprem \
   LAUNCHPAD_AGENT_IMAGE=launchpad-k8s-agent:lane FAKE_CURL_BODY="$AGENT_BODY"
 assert_exit_zero "explicit http agent URL is allowed for test setups"
-assert_contains "$(applied)" 'value: "http://172.18.0.1:8080"' "agent dials the explicit address"
+assert_contains "$(applied)" 'value: "http://172.18.0.1:8080/api/v1"' "agent dials the explicit address"
 assert_contains "$(applied)" "LAUNCHPAD_AGENT_ALLOW_HTTP" "plain-http switch set for the agent"
 assert_contains "$(applied)" "image: launchpad-k8s-agent:lane" "LAUNCHPAD_AGENT_IMAGE overrides the reply"
 assert_contains "$LAST_LOG" "WARNING" "warns loudly"

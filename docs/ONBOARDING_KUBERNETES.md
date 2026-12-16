@@ -71,8 +71,8 @@ by the ServiceAccount: deleting the ServiceAccount, or just the token Secret, st
 revokes everything at once; *Disconnect* in the dashboard forgets the token on Launchpad's side, and
 the agent's next poll is refused and it exits. The agent opens no port and stores no kubeconfig.
 
-Egress the agent needs: HTTPS to the Launchpad address shown in the dashboard (the origin of the
-callback URL), and the in-cluster API server. If your egress proxy inspects TLS, add Launchpad's
+Egress the agent needs: HTTPS to the Launchpad API address shown in the dashboard (the one the
+callback URL belongs to), and the in-cluster API server. If your egress proxy inspects TLS, add Launchpad's
 host to its passthrough list. The image is `mohamedaklamaash/launchpad-k8s-agent` on Docker Hub; to
 run it from your own registry, mirror it and set `LAUNCHPAD_AGENT_IMAGE` when you run the script.
 

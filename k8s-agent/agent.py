@@ -33,8 +33,9 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 VERSION = "1"
-POLL_PATH = "/api/infrastructures/agents/k8s/poll"
-RESULT_PATH = "/api/infrastructures/agents/k8s/result"
+# Relative to LAUNCHPAD_URL, the Launchpad API base (https://<launchpad>/api through the gateway).
+POLL_PATH = "/infrastructures/agents/k8s/poll/"
+RESULT_PATH = "/infrastructures/agents/k8s/result/"
 API_SERVER = os.environ.get("LAUNCHPAD_AGENT_API_SERVER", "https://kubernetes.default.svc")
 SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
 MAX_SKEW_SECONDS = 60

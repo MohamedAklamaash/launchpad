@@ -65,8 +65,8 @@ Environment variables (the dashboard's command sets the first five for you):
   LAUNCHPAD_CONNECT_MODE          "direct" (default) or "agent".
   LAUNCHPAD_AGENT_IMAGE           Agent mode: the agent image to run, if you mirror it into your own
                                   registry (default: the image Launchpad names in its reply).
-  LAUNCHPAD_AGENT_URL             Agent mode: the Launchpad address the agent dials, if it differs
-                                  from the callback's origin (test setups only; must be https).
+  LAUNCHPAD_AGENT_URL             Agent mode: the Launchpad API address the agent dials
+                                  (default: derived from the callback URL, https://<launchpad>/api).
   LAUNCHPAD_INGRESS_CLASS         IngressClass for your apps. Default: the cluster's default class.
   LAUNCHPAD_INGRESS_NAMESPACE     Namespace your ingress controller runs in. Set it if your CNI
                                   enforces NetworkPolicy, so app pods admit traffic from it.
@@ -262,11 +262,13 @@ if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDIN
   command -v curl >/dev/null 2>&1 || _fail "curl is required to report back to Launchpad."
 fi
 if [ "$CONNECT_MODE" = "agent" ]; then
-  # The agent dials the origin of the callback URL. A plain-http address is a test setup
-  # (the kind lane's stand-in Launchpad) and must be named explicitly with LAUNCHPAD_AGENT_URL.
+  # The agent dials the Launchpad API the callback URL belongs to (https://<launchpad>/api). A
+  # plain-http address is a test setup (the kind lane's stand-in Launchpad) and must be named
+  # explicitly with LAUNCHPAD_AGENT_URL.
   AGENT_URL="${LAUNCHPAD_AGENT_URL:-}"
   if [ -z "$AGENT_URL" ] && [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ]; then
-    AGENT_URL="$(printf '%s' "$LAUNCHPAD_CALLBACK_URL" | sed -E 's#^(https?://[^/]+).*$#\1#')"
+    AGENT_URL="$(printf '%s' "$LAUNCHPAD_CALLBACK_URL" | sed -E 's#/infrastructures/onboarding/callback/?$##')"
+    [ "$AGENT_URL" != "$LAUNCHPAD_CALLBACK_URL" ] || _fail "LAUNCHPAD_CALLBACK_URL does not look like Launchpad's onboarding callback; set LAUNCHPAD_AGENT_URL to the Launchpad API address."
   fi
   case "$AGENT_URL" in
     https://?*) ;;

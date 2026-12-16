@@ -431,3 +431,94 @@ def test_metrics_report_pod_usage_relative_to_the_app_limits(byo_app, cluster, o
     assert result.series["cpu_percent"][0]["v"] == 50.0 and result.series["memory_percent"][0]["v"] == 50.0
     assert "cpu_percent" not in result.unavailable
     assert parse_cpu_cores("250000000n") == 0.25 and parse_memory_bytes("1Gi") == 2**30 and parse_cpu_cores("bad") == 0.0
+
+
+# ── agent mode: a cluster Launchpad cannot dial ────────────────────────────────────
+
+def test_agent_mode_target_uses_the_relay_and_no_platform_session():
+    from api.k8s.targets import AgentAccess, BrokeredAccess, needs_platform_session
+
+    agent_infra = _infra(connect_mode="agent", server="https://10.0.0.5:6443")
+    assert isinstance(ClusterTarget("byo_k8s", None, agent_infra, None).access, AgentAccess)
+    assert needs_platform_session(agent_infra) is False
+    direct = ClusterTarget("byo_k8s", None, _infra(connect_mode="direct"), None).access
+    assert type(direct) is BrokeredAccess
+    assert type(ClusterTarget("byo_k8s", None, _infra(), None).access) is BrokeredAccess, "absent mode is direct"
+
+
+@pytest.fixture
+def relay(settings, monkeypatch):
+    """A stand-in for infrastructure-service's agent-relay endpoint, recording every relayed call."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    calls = []
+    answers = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append((self.headers.get("X-INTERNAL-TOKEN"), self.path, payload))
+            status, body = answers.get((payload["method"], payload["path"]), (200, {}))
+            if status is None:
+                self.send_response(409)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": body}).encode())
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": status, "body": body}).encode())
+
+        def log_message(self, *_a):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    settings.INFRASTRUCTURE_SERVICE_URL = f"http://127.0.0.1:{server.server_port}"
+    settings.INTERNAL_AUTH_TOKEN = "internal-token"
+    monkeypatch.setattr("shared.k8s.client.is_dev_mode", lambda mode: False)
+    yield calls, answers
+    server.shutdown()
+
+
+def test_relay_client_turns_kubernetes_calls_into_relay_requests(relay):
+    from kubernetes.client.rest import ApiException
+
+    from api.k8s.targets import ClusterTarget
+
+    calls, answers = relay
+    answers[("GET", "/apis/apps/v1/namespaces/launchpad/deployments/orders")] = (200, {
+        "kind": "Deployment", "metadata": {"name": "orders", "generation": 1},
+        "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "orders"}}, "template": {"metadata": {"labels": {"app": "orders"}}}},
+        "status": {"observedGeneration": 1, "updatedReplicas": 1, "replicas": 1, "availableReplicas": 1},
+    })
+    answers[("GET", "/api/v1/namespaces/launchpad/secrets")] = (403, {"kind": "Status", "code": 403, "reason": "Forbidden"})
+    answers[("PATCH", "/apis/apps/v1/namespaces/launchpad/deployments/orders")] = (200, {"kind": "Deployment"})
+    target = ClusterTarget("byo_k8s", None, _infra(connect_mode="agent", server="https://10.0.0.5:6443"), None)
+    with target.connect(target.prepare()) as apis:
+        deployment = apis.apps.read_namespaced_deployment("orders", "launchpad")
+        assert deployment.status.available_replicas == 1
+        apis.apps.patch_namespaced_deployment("orders", "launchpad", {"spec": {"replicas": 0}})
+        with pytest.raises(ApiException) as denied:
+            apis.core.list_namespaced_secret("launchpad", limit=5)
+    assert denied.value.status == 403
+    assert all(token == "internal-token" and path == "/api/v1/internal/infrastructures/agent-relay/" for token, path, _ in calls)
+    methods = [(c["method"], c["path"], c["params"], c["body"]) for _, _, c in calls]
+    assert methods[0] == ("GET", "/apis/apps/v1/namespaces/launchpad/deployments/orders", {}, None)
+    assert methods[1][0:2] == ("PATCH", "/apis/apps/v1/namespaces/launchpad/deployments/orders") and methods[1][3] == {"spec": {"replicas": 0}}
+    assert methods[2] == ("GET", "/api/v1/namespaces/launchpad/secrets", {"limit": "5"}, None)
+    assert all(str(c["infrastructure_id"]) == str(target.infrastructure.id) for _, _, c in calls)
+
+
+def test_relay_refusals_surface_as_a_readable_error_not_a_kubernetes_status(relay):
+    from api.k8s.agent_relay_client import AgentRelayError
+    from api.k8s.targets import ClusterTarget
+
+    calls, answers = relay
+    answers[("GET", "/api/v1/namespaces")] = (None, "The Launchpad agent in your cluster refused a command: refused: cluster-wide writes")
+    target = ClusterTarget("byo_k8s", None, _infra(connect_mode="agent", server="https://10.0.0.5:6443"), None)
+    with target.connect(target.prepare()) as apis, pytest.raises(AgentRelayError, match="refused a command"):
+        apis.core.list_namespace()

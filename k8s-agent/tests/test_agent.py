@@ -202,7 +202,7 @@ class _Launchpad(BaseHTTPRequestHandler):
             self.send_response(401)
             self.end_headers()
             return
-        if self.path == agent_module.POLL_PATH:
+        if self.path == "/api" + agent_module.POLL_PATH:
             if self.commands:
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -211,7 +211,7 @@ class _Launchpad(BaseHTTPRequestHandler):
             else:
                 self.send_response(204)
                 self.end_headers()
-        elif self.path == agent_module.RESULT_PATH:
+        elif self.path == "/api" + agent_module.RESULT_PATH:
             self.results.append(payload)
             self.send_response(200)
             self.end_headers()
@@ -238,7 +238,7 @@ def _agent(signer, servers, monkeypatch):
     api, launchpad, sa_token = servers
     monkeypatch.setattr(agent_module, "_opener", lambda cafile=None, insecure_http=False: agent_module.urllib.request.build_opener(agent_module._NoRedirect()))
     return Agent({
-        "url": f"http://127.0.0.1:{launchpad.server_port}", "infra_id": INFRA, "token": "agent-token",
+        "url": f"http://127.0.0.1:{launchpad.server_port}/api", "infra_id": INFRA, "token": "agent-token",
         "namespace": NAMESPACE, "public_key": signer.public_b64, "namespace_rules": RULES,
         "sa_token_path": sa_token, "api_server": f"http://127.0.0.1:{api.server_port}", "allow_http": True,
     })
