@@ -26,6 +26,14 @@ Safe to run repeatedly. Every run converges to the current Launchpad policy:
     over HTTPS. The secret is never printed or written outside a private temporary file
     that is deleted at exit.
 
+Keyless mode (LAUNCHPAD_AZURE_TRUST_MODE=web_identity, set by the dashboard when Launchpad runs its
+own OIDC issuer): the same app registration and role, but no client secret. Instead the app gets a
+federated identity credential that trusts Launchpad's issuer (LAUNCHPAD_OIDC_ISSUER) for exactly one
+subject, infra:<infrastructure id>, and audience api://AzureADTokenExchange. Launchpad signs a
+5-minute token for that subject whenever it needs access; nothing is stored. Re-running it with a
+script API key on an infrastructure that uses a client secret switches it to keyless and, once
+Launchpad confirms, deletes the old Launchpad secret.
+
 Consent mode (LAUNCHPAD_AZURE_TRUST_MODE=consent, set by the dashboard when Launchpad runs its
 own Azure app): no app registration and no secret are created in your tenant. Instead the
 script makes sure Launchpad's app has a service principal here (admin consent normally made
@@ -54,7 +62,8 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_SUBSCRIPTION_ID           Same as LAUNCHPAD_AZURE_SUBSCRIPTION_ID. Default: the active az subscription.
   LAUNCHPAD_EXPECTED_SUBSCRIPTION_ID  Abort before changing anything if the subscription differs.
   LAUNCHPAD_TENANT_ID                 Tenant to report in mock mode only.
-  LAUNCHPAD_AZURE_TRUST_MODE          "client_secret" (default) or "consent".
+  LAUNCHPAD_AZURE_TRUST_MODE          "client_secret" (default), "web_identity" or "consent".
+  LAUNCHPAD_OIDC_ISSUER               Launchpad's OIDC issuer (keyless mode; the dashboard sets it).
   LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID  Launchpad's app id (consent mode; the dashboard sets it).
   LAUNCHPAD_DRY_RUN=1                 Same as --dry-run.
   LAUNCHPAD_MOCK=1                    Same as --mock.
@@ -63,8 +72,8 @@ To undo (removes Launchpad's access; the resource group and what is in it stay):
   az ad app delete --id <client id printed at the end>
   az role definition delete --name "Launchpad Deployer <resource group> <subscription prefix>" \
     --scope /subscriptions/<subscription id>/resourceGroups/<resource group>
-  Deleting the app registration deletes its service principal, its secret and its role
-  assignment.
+  Deleting the app registration deletes its service principal, its secret or federated
+  credential, and its role assignment.
 In consent mode, delete the role assignment instead of an app registration:
   az role assignment delete --assignee <Launchpad app id> --role "Launchpad Deployer ..." --scope <scope>
   az ad sp delete --id <Launchpad app id>   (optional; revokes the consent for the whole tenant)
@@ -98,14 +107,20 @@ fi
 RESOURCE_GROUP="${LAUNCHPAD_RESOURCE_GROUP:-$DEFAULT_RESOURCE_GROUP}"
 TRUST_MODE="${LAUNCHPAD_AZURE_TRUST_MODE:-client_secret}"
 PLATFORM_CLIENT_ID="${LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID:-}"
+OIDC_ISSUER="${LAUNCHPAD_OIDC_ISSUER:-}"
 case "$TRUST_MODE" in
   client_secret) ;;
+  web_identity)
+    [[ "${LAUNCHPAD_INFRA_ID:-}" =~ ^[0-9a-fA-F-]{36}$ ]] \
+      || _fail "Keyless mode needs LAUNCHPAD_INFRA_ID (the infrastructure id, a UUID). Copy the full command from the dashboard again."
+    [[ "$OIDC_ISSUER" =~ ^https://[a-z0-9.-]+$ ]] \
+      || _fail "Keyless mode needs LAUNCHPAD_OIDC_ISSUER (https://<Launchpad host>, no path). Copy the full command from the dashboard again." ;;
   consent)
     [ -z "${LAUNCHPAD_INFRA_ID:-}" ] || [[ "$LAUNCHPAD_INFRA_ID" =~ ^[0-9a-fA-F-]{36}$ ]] \
       || _fail "LAUNCHPAD_INFRA_ID must be the infrastructure id (a UUID). Copy the full command from the dashboard again."
     [[ "$PLATFORM_CLIENT_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] \
       || _fail "Consent mode needs LAUNCHPAD_AZURE_PLATFORM_CLIENT_ID (Launchpad's app id). Copy the full command from the dashboard again." ;;
-  *) _fail "LAUNCHPAD_AZURE_TRUST_MODE must be client_secret or consent (got '$TRUST_MODE')." ;;
+  *) _fail "LAUNCHPAD_AZURE_TRUST_MODE must be client_secret, web_identity or consent (got '$TRUST_MODE')." ;;
 esac
 [[ "$RESOURCE_GROUP" =~ ^[-A-Za-z0-9_.()]{1,90}$ ]] && [[ "$RESOURCE_GROUP" != *. ]] \
   || _fail "LAUNCHPAD_RESOURCE_GROUP '$RESOURCE_GROUP' is not a valid resource group name."
@@ -115,6 +130,9 @@ POLICY_VERSION=2
 ROLE_NAME_PREFIX="Launchpad Deployer"
 ROLE_DESCRIPTION="Lets Launchpad provision and deploy inside one resource group. Created by create_azure_service_principal.sh."
 COMPUTE_TYPES="aks container_apps azure_vm"
+FEDERATED_AUDIENCE="api://AzureADTokenExchange"
+FEDERATED_SUBJECT_PREFIX="infra:"
+FEDERATED_CREDENTIAL_PREFIX="launchpad-infra-"
 # shellcheck disable=SC2034  # read by name, per compute type
 {
 RESOURCE_PROVIDERS_AKS="Microsoft.Cache Microsoft.ContainerRegistry Microsoft.ContainerService Microsoft.CostManagement Microsoft.DBforMySQL Microsoft.DBforPostgreSQL Microsoft.Insights Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights"
@@ -196,6 +214,11 @@ if [ "$TRUST_MODE" = "consent" ]; then
 else
   echo "  App registration: $APP_NAME"
 fi
+if [ "$TRUST_MODE" = "web_identity" ]; then
+  FIC_NAME="${FEDERATED_CREDENTIAL_PREFIX}${LAUNCHPAD_INFRA_ID}"
+  FIC_SUBJECT="${FEDERATED_SUBJECT_PREFIX}${LAUNCHPAD_INFRA_ID}"
+  echo "  Trust:            keyless (federated credential $FIC_NAME; issuer $OIDC_ISSUER, subject $FIC_SUBJECT)"
+fi
 [ "$MOCK_MODE" = "1" ] && echo "  Mode:             MOCK (demo; no az calls)"
 [ "$DRY_RUN" = "1" ] && echo "  Mode:             DRY RUN (no changes, no secret, no callback)"
 SP_OBJECT_ID=""
@@ -267,6 +290,9 @@ else
       else
         SP_OBJECT_ID="$(_capture az ad sp create --id "$CLIENT_ID" --query id -o tsv)"
       fi
+    fi
+    if [ "$TRUST_MODE" = "web_identity" ]; then
+      _ensure_federated_credential
     fi
   fi
 
@@ -462,10 +488,56 @@ _ensure_platform_service_principal() {
   fi
 }
 
+# Keyless mode: one federated identity credential per infrastructure on the app, matching exactly
+# Launchpad's issuer, this infrastructure's subject and the token-exchange audience. Re-runs leave a
+# matching credential alone and correct one that drifted.
+_ensure_federated_credential() {
+  local current params="$WORK_DIR/federated-credential.json"
+  _step "Federated credential $FIC_NAME (trusts $OIDC_ISSUER for $FIC_SUBJECT only)"
+  cat > "$params" <<JSON
+{
+  "name": "${FIC_NAME}",
+  "issuer": "${OIDC_ISSUER}",
+  "subject": "${FIC_SUBJECT}",
+  "audiences": ["${FEDERATED_AUDIENCE}"],
+  "description": "Launchpad infrastructure ${LAUNCHPAD_INFRA_ID}. Created by create_azure_service_principal.sh."
+}
+JSON
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "    would run: az ad app federated-credential create --id $CLIENT_ID --parameters <issuer, subject, audience above>"
+    return 0
+  fi
+  current="$(az ad app federated-credential list --id "$CLIENT_ID" \
+    --query "[?name=='${FIC_NAME}'] | [0].[issuer, subject, join(',', audiences)]" -o tsv 2>/dev/null || true)"
+  if [ -z "$current" ]; then
+    _run az ad app federated-credential create --id "$CLIENT_ID" --parameters "@$params"
+    echo "    created"
+  elif [ "$current" = "$(printf '%s\t%s\t%s' "$OIDC_ISSUER" "$FIC_SUBJECT" "$FEDERATED_AUDIENCE")" ]; then
+    echo "    already in place"
+  else
+    _run az ad app federated-credential update --id "$CLIENT_ID" --federated-credential-id "$FIC_NAME" --parameters "@$params"
+    echo "    corrected (it did not match Launchpad's issuer, subject or audience)"
+  fi
+}
+
+# After Launchpad accepted a keyless connection, the client secret an earlier run sent it is unused.
+_delete_launchpad_secrets() {
+  local old
+  [ "$MOCK_MODE" = "1" ] && return 0
+  for old in $(az ad app credential list --id "$CLIENT_ID" --query "[?displayName=='${SECRET_NAME}'].keyId" -o tsv 2>/dev/null || true); do
+    az ad app credential delete --id "$CLIENT_ID" --key-id "$old" >/dev/null 2>&1 \
+      && echo "Deleted the client secret Launchpad no longer uses ($old)."
+  done
+  return 0
+}
+
 _print_done() {
   echo ""
   echo "Done. Resource group $RESOURCE_GROUP is set up for Launchpad (policy v$POLICY_VERSION)."
-  if [ "$TRUST_MODE" = "consent" ]; then
+  if [ "$TRUST_MODE" = "web_identity" ]; then
+    echo "  Client id: $CLIENT_ID (keyless: Launchpad signs short-lived tokens for $FIC_SUBJECT; no secret exists)"
+    echo "To undo later: az ad app delete --id $CLIENT_ID   (see --help for the role definition)"
+  elif [ "$TRUST_MODE" = "consent" ]; then
     echo "  Launchpad app: $CLIENT_ID (signs in with Launchpad's certificate; no secret was created)"
     echo "To undo later: az role assignment delete --assignee $CLIENT_ID --role \"$ROLE_NAME\" --scope $SCOPE"
     _note_previous_app_registration
@@ -496,8 +568,8 @@ _json_escape() {
 # directory is removed at exit. Older Launchpad secrets for this infrastructure are revoked.
 _write_onboarding_payload() {
   local payload="$1" secret_file="$WORK_DIR/secret" mock_json="$2" old
-  if [ "$TRUST_MODE" = "consent" ]; then
-    printf '{"infra_id":"%s","onboarding_token":"%s","provider":"azure","account_id":"%s","identity":{"tenant_id":"%s","subscription_id":"%s","client_id":"%s","resource_group":"%s","trust_mode":"consent","service_principal_id":"%s"},"policy_version":%s,"mock":%s}' \
+  if [ "$TRUST_MODE" = "consent" ] || [ "$TRUST_MODE" = "web_identity" ]; then
+    printf '{"infra_id":"%s","onboarding_token":"%s","provider":"azure","account_id":"%s","identity":{"tenant_id":"%s","subscription_id":"%s","client_id":"%s","resource_group":"%s","trust_mode":"'"$TRUST_MODE"'","service_principal_id":"%s"},"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" "$(_json_escape "$SUBSCRIPTION_ID")" \
       "$(_json_escape "$TENANT_ID")" "$(_json_escape "$SUBSCRIPTION_ID")" "$(_json_escape "$CLIENT_ID")" \
       "$(_json_escape "$RESOURCE_GROUP")" "$(_json_escape "$SP_OBJECT_ID")" "$POLICY_VERSION" "$mock_json" > "$payload"
@@ -542,9 +614,9 @@ _post_callback() {
       -H 'Content-Type: application/json' -d @"$payload" || true)"
   else
     kind="policy-refresh"
-    printf '{"infra_id":"%s","provider":"azure","account_id":"%s","tenant_id":"%s","trust_mode":"%s","caller_arn":"%s","script":"create_azure_service_principal.sh","policy_version":%s,"mock":%s}' \
+    printf '{"infra_id":"%s","provider":"azure","account_id":"%s","tenant_id":"%s","client_id":"%s","trust_mode":"%s","caller_arn":"%s","script":"create_azure_service_principal.sh","policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$SUBSCRIPTION_ID")" "$(_json_escape "$TENANT_ID")" \
-      "$TRUST_MODE" "$(_json_escape "$CALLER")" "$POLICY_VERSION" "$mock_json" > "$payload"
+      "$(_json_escape "${CLIENT_ID:-}")" "$TRUST_MODE" "$(_json_escape "$CALLER")" "$POLICY_VERSION" "$mock_json" > "$payload"
     headers="$WORK_DIR/headers"
     (umask 077; printf 'X-API-Key: %s\n' "$LAUNCHPAD_API_KEY" > "$headers")
     echo "Reporting the policy refresh to Launchpad..."
@@ -557,6 +629,7 @@ _post_callback() {
   echo "Callback HTTP status: $code"
   case "$code" in
     200|201|202)
+      [ "$TRUST_MODE" = "web_identity" ] && _delete_launchpad_secrets
       _print_done
       if [ "$kind" = "onboarding" ]; then
         echo "Launchpad is connected. Go back to the dashboard: it moves on to provisioning by itself."
@@ -576,7 +649,7 @@ _explain_callback_failure() {
   echo "" >&2
   echo "ERROR: Launchpad did not accept the $kind callback (HTTP $code)." >&2
   if [ "$MOCK_MODE" != "1" ] && [ "$kind" = "onboarding" ]; then
-    if [ "$TRUST_MODE" = "consent" ]; then
+    if [ "$TRUST_MODE" = "consent" ] || [ "$TRUST_MODE" = "web_identity" ]; then
       echo "       The role assignment is in place. Fix the cause below and run the same command again; nothing is duplicated." >&2
     else
       echo "       The role and service principal are in place. Running the same command again creates a new secret and revokes this one." >&2
@@ -596,6 +669,8 @@ _explain_callback_failure() {
           echo "       Open the infrastructure in the dashboard, click Show setup command, and run the new command." >&2 ;;
         *consent_required*)
           echo "       Open the consent link on the dashboard's setup page as a tenant admin, accept, then run the same command again." >&2 ;;
+        *federation_pending*)
+          echo "       Entra can take a minute or two to apply a new federated credential. Wait a minute, then run the same command again." >&2 ;;
         *consent_access_pending*)
           echo "       Azure can take a minute to apply a new role assignment. Wait a minute, then run the same command again." >&2 ;;
       esac

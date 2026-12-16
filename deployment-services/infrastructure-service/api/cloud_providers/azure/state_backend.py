@@ -107,7 +107,7 @@ def infra_tag(infra_id) -> str:
     return f"launchpad-infra-{infra_id}"
 
 
-def verify_resource_group_access(credentials, resource_group, *, infra_id, session=requests):
+def verify_resource_group_access(credentials, resource_group, *, infra_id, session=requests, require_tag=True):
     """Sign in to the customer's tenant, read the resource group through ARM, and require this
     infrastructure's tag on it. Launchpad's app is shared by every customer, so reading the group
     alone would not show that its owner meant it for this infrastructure."""
@@ -123,5 +123,5 @@ def verify_resource_group_access(credentials, resource_group, *, infra_id, sessi
         tags = response.json().get("tags") or {}
     except ValueError:
         tags = {}
-    if infra_tag(infra_id) not in tags:
+    if require_tag and infra_tag(infra_id) not in tags:
         raise StateBackendError(msg.resource_group_not_tagged(resource_group))

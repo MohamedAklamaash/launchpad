@@ -1,5 +1,6 @@
 import hashlib
 import importlib
+from contextlib import contextmanager
 from typing import ClassVar
 
 from django.conf import settings
@@ -254,6 +255,13 @@ class CloudProviderAdapter:
         from api.services import provisioning_messages as msg
 
         raise ProvisioningUnavailable(msg.no_state_backend(self.label))
+
+    @contextmanager
+    def terraform_session(self, infra, credentials):
+        """The environment one Terraform run gets, built from provisioning_credentials. A provider
+        whose credential is a short-lived token may swap it for something that refreshes for the
+        length of the run (a loopback token endpoint, api/services/oidc_token_server.py)."""
+        yield credentials
 
     def cluster_access(self, infra, environment) -> dict:
         from api.services import provisioning_messages as msg
