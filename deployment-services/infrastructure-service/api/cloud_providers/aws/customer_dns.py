@@ -46,6 +46,15 @@ class CustomerDns:
                 return best
             marker = page.get("NextMarker")
 
+    def records_at(self, zone_id: str, name: str, types) -> list[str]:
+        """The record types present at exactly `name` (among `types`)."""
+        target = _fqdn(name)
+        page = self.client.list_resource_record_sets(HostedZoneId=zone_id, StartRecordName=target, MaxItems="10")
+        return sorted({
+            rrset["Type"] for rrset in page.get("ResourceRecordSets", [])
+            if _fqdn(rrset["Name"]) == target and rrset["Type"] in types
+        })
+
     @staticmethod
     def _record_set(record: dict) -> dict:
         if record.get("alias"):
@@ -90,6 +99,7 @@ class FakeCustomerRoute53:
 
     def __init__(self, zones):
         self.zones = {z: [] for z in zones}
+        self.records: dict = {}
 
     def list_hosted_zones(self, **_kwargs):
         return {"HostedZones": [
@@ -97,11 +107,18 @@ class FakeCustomerRoute53:
             for name in self.zones
         ], "IsTruncated": False}
 
+    def list_resource_record_sets(self, HostedZoneId=None, StartRecordName=None, MaxItems=None):
+        return {"ResourceRecordSets": list(self.records.get(HostedZoneId, []))}
+
     def change_resource_record_sets(self, HostedZoneId=None, ChangeBatch=None):
         from api.services.custom_domain_dns import _shared_fake_resolver
 
         for change in ChangeBatch["Changes"]:
             rrset = change["ResourceRecordSet"]
+            zone = self.records.setdefault(HostedZoneId, [])
+            zone[:] = [r for r in zone if (r["Name"], r["Type"]) != (rrset["Name"], rrset["Type"])]
+            if change["Action"] != "DELETE":
+                zone.append(rrset)
             if rrset["Type"] == "TXT" and rrset["Name"].startswith("_launchpad-challenge."):
                 host = rrset["Name"][len("_launchpad-challenge."):].rstrip(".")
                 value = rrset["ResourceRecords"][0]["Value"].strip('"')

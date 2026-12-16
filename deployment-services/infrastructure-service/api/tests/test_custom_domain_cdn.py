@@ -245,3 +245,70 @@ def test_a_hostname_still_being_torn_down_cannot_be_claimed_yet(infra):
     domain.save(update_fields=["status"])
     claimed, _token, _validation = _claim(other)
     assert claimed.status == "PENDING"
+
+
+def _verify(infra, domain):
+    with patch.object(CustomDomainService, "_attach", return_value={"routing_target": TARGET}), \
+            patch.object(custom_domain_cert, "certificate_status", return_value="ISSUED"):
+        return CustomDomainService().verify_domain(infra.user_id, infra.id, domain.id)
+
+
+def test_verify_never_overwrites_a_record_the_customer_already_has(infra):
+    domain, _token, _validation = _claim(infra)
+    domain.refresh_from_db()
+    customer_dns.CustomerDns(customer_dns._fake).upsert(
+        domain.dns_zone_id, [{"name": "app.sub.example.com", "type": "A", "alias": "their-lb.example.net"}],
+        "app.sub.example.com",
+    )
+    # That record is the customer's own, not in domain.dns_records.
+    verified = _verify(infra, domain)
+    verified.refresh_from_db()
+    assert not any(r["type"] in ("A", "AAAA") for r in verified.dns_records)
+    zone = customer_dns._fake.records[domain.dns_zone_id]
+    [a] = [r for r in zone if r["Type"] == "A"]
+    assert a["AliasTarget"]["DNSName"] == "their-lb.example.net."
+
+
+def test_a_failed_zone_read_writes_no_alias(infra):
+    domain, _token, _validation = _claim(infra)
+    with patch.object(customer_dns.CustomerDns, "records_at", side_effect=RuntimeError("throttled")):
+        verified = _verify(infra, domain)
+    verified.refresh_from_db()
+    assert not any(r["type"] in ("A", "AAAA") for r in verified.dns_records)
+
+
+def test_teardown_removes_the_alias_before_detaching_the_distribution(infra):
+    domain, _token, _validation = _claim(infra)
+    _verify(infra, domain)
+    order = []
+    real_delete = customer_dns.CustomerDns.delete
+
+    def spy_delete(self, zone_id, records, hostname):
+        order.append(("dns", sorted(r["type"] for r in records)))
+        return real_delete(self, zone_id, records, hostname)
+
+    def detach(_self, _infra, _hostname):
+        order.append(("detach",))
+        return True
+
+    with patch.object(CustomDomainService, "_detach", detach), \
+            patch.object(customer_dns.CustomerDns, "delete", spy_delete), \
+            patch.object(custom_domain_cert, "delete_certificate", return_value=True):
+        CustomDomainService().delete_domain(infra.user_id, infra.id, domain.id)
+
+    assert order[0] == ("dns", ["A", "AAAA"])
+    assert order[1] == ("detach",)
+    assert order[2][0] == "dns" and "A" not in order[2][1]
+    domain.refresh_from_db()
+    assert domain.status == "DISABLED" and domain.dns_records == []
+
+
+def test_alias_stays_while_its_removal_fails(infra):
+    domain, _token, _validation = _claim(infra)
+    _verify(infra, domain)
+    with patch.object(customer_dns.CustomerDns, "delete", side_effect=RuntimeError("throttled")), \
+            patch.object(CustomDomainService, "_detach") as detach:
+        CustomDomainService().delete_domain(infra.user_id, infra.id, domain.id)
+    detach.assert_not_called()
+    domain.refresh_from_db()
+    assert domain.status == "DISABLING"
