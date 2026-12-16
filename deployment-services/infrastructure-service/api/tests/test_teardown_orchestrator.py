@@ -293,3 +293,31 @@ def test_customer_only_leftovers_complete_the_run_and_land_on_the_certificate(ma
     assert not certificate["access_removed"]
     assert certificate["usd_per_day_remaining"] == 0.33
     assert {m["id"] for m in certificate["manual"]} == {"launchpad", "pv-1"}
+
+
+def test_a_port_that_cannot_sign_in_asks_for_the_customer_script(make_infra, monkeypatch):
+    from api.cloud_providers.teardown import TeardownUnavailable
+
+    owner, infra = make_infra(is_mock=False)
+    _use_port(monkeypatch, FakePort(destroy_effects=[TeardownUnavailable("no keyless identity; run delete_gcp_launchpad.sh")]))
+    _request("post", owner, str(infra.id), data={"confirm_name": "demo-infra"})
+    _run(infra.id)
+    run = _latest_run(infra.id)
+    assert run.status == "FAILED"
+    assert run.step("destroy")["status"] == "customer_action_required"
+    assert "delete_gcp_launchpad.sh" in run.step("destroy")["detail"]
+
+
+def test_plan_answers_409_when_the_port_cannot_sign_in(make_infra, monkeypatch):
+    from api.cloud_providers.teardown import TeardownUnavailable
+
+    owner, infra = make_infra(is_mock=False)
+    port = FakePort()
+
+    def refuse(ctx):
+        raise TeardownUnavailable("consent removed")
+
+    port.inventory = refuse
+    _use_port(monkeypatch, port)
+    resp = _request("get", owner, str(infra.id), path="plan/")
+    assert resp.status_code == 409 and "consent removed" in resp.data["error"]

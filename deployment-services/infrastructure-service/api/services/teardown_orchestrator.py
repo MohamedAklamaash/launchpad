@@ -15,6 +15,7 @@ from api.cloud_providers.teardown import (
     Retryable,
     TeardownContext,
     TeardownOptions,
+    TeardownUnavailable,
     VerifyReport,
 )
 from api.models.environment import Environment
@@ -220,6 +221,12 @@ class TeardownOrchestrator:
                     self._fail(f"{key}: still waiting: {e}")
                     return False
                 time.sleep(min(e.retry_after * (2 ** min(attempt - 1, 3)), RETRY_MAX_SLEEP_SECONDS))
+            except TeardownUnavailable as e:
+                # Launchpad cannot sign in to the account any more (identity or consent removed):
+                # only the customer's removal script can finish. The run stays retryable.
+                self._set_step(key, label, "customer_action_required", str(e))
+                self._fail(f"{key}: Launchpad cannot reach the account; run the removal script")
+                return False
             except _policy_refresh_errors() as e:
                 self._set_step(key, label, "policy_refresh_required", str(e))
                 self._fail(f"{key}: policy refresh required")
