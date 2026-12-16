@@ -13,6 +13,7 @@ export function Stepper({ titles, current, gate, onSelect }: { titles: readonly 
               type="button"
               onClick={() => reachable && onSelect(i)}
               disabled={!reachable}
+              aria-label={`Step ${i + 1}: ${title}`}
               className="flex items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed"
             >
               <span

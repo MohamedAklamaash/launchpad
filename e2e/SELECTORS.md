@@ -26,6 +26,14 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 | Onboarding command | the element labelled **Onboarding command** contains the full command text (`LAUNCHPAD_INFRA_ID=…`, `LAUNCHPAD_ONBOARDING_TOKEN=…`) |
 | Connected | visible text ending in **connected** (for example "GCP project connected"), then a `button` **View infrastructure** |
 
+## New application wizard (`/dashboard/applications/new`)
+| Thing | Role / name |
+|---|---|
+| Repository picker | a `combobox` named **Search your repositories** filtering a `listbox` of `option`s whose names contain `owner/repo`. On a demo stack the list is fixed and includes **hello-launchpad** |
+| Detection | visible text starting with **Detected** once a repository is chosen; the textbox labelled **Port** carries the detected port |
+| Fallback | a `button` **Paste a URL instead** reveals the textbox labelled **GitHub URL** |
+| Steps | `button` **Next**; on the last step the textbox labelled **App name** and the submit `button` **Deploy application** |
+
 ## Infrastructure and application pages
 | Thing | Role / name |
 |---|---|

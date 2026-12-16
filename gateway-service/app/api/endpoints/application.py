@@ -38,6 +38,16 @@ async def application_create(body: AppCreateBody, request: Request):
     return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/", request)
 
 
+@router.get("/github/repos", summary="List the signed-in user's GitHub repositories")
+async def application_github_repositories(request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/github/repos/", request)
+
+
+@router.get("/github/repo-info", summary="Inspect a GitHub repository before deploying it")
+async def application_github_repository_info(url: str, request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/github/repo-info/", request)
+
+
 @router.get("/{app_id}", summary="Get application details", response_model=AppDetailResponse)
 async def application_get(app_id: uuid.UUID, request: Request):
     return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/", request)
