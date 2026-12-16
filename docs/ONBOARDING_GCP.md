@@ -22,10 +22,42 @@ Your apps, databases and images then live in **your** project and are billed to 
 
 `launchpad-deployer` can run workloads as `launchpad-runtime` and as no other service account.
 
+### Keyless access (Workload Identity Federation)
+
+Launchpad holds **no key** for your project. When the dashboard's command carries
+`LAUNCHPAD_OIDC_ISSUER` (every Launchpad that runs its own OIDC issuer), the script also creates:
+
+| Object | Value |
+|---|---|
+| Workload identity pool | `launchpad` (shared by every Launchpad infrastructure in the project) |
+| OIDC provider, one per infrastructure | `lp-<24 hex of sha256(infrastructure id)>`; issuer = Launchpad's issuer (for example `https://launchpad1.aklamaash.me`, keys at `/.well-known/jwks.json`); attribute mapping `google.subject=assertion.sub`; attribute condition `assertion.sub == 'infra:<infrastructure id>'`; allowed audience = the provider's own resource name |
+| Impersonation | `roles/iam.workloadIdentityUser` on `launchpad-deployer` for exactly `principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/launchpad/subject/infra:<infrastructure id>`, never the whole pool |
+| Terraform state bucket | `lp-tfstate-<20 hex of sha256(project id)>` in your region: uniform access, public access prevented, versioned. `launchpad-deployer` gets object access to this bucket only |
+
+To act in your project, Launchpad signs a token valid for 5 minutes (subject `infra:<id>`, audience =
+the provider), exchanges it at `sts.googleapis.com`, and impersonates `launchpad-deployer` for a
+1-hour access token. A Terraform run reads fresh signed tokens from a loopback endpoint inside
+Launchpad's worker, so it never needs a long-lived token. Before using a fresh token Launchpad
+reads the pool and refuses to work if any provider that trusts its issuer does not pin exactly one
+infrastructure, or accepts another audience: a token signed for any other Launchpad infrastructure
+can then never reach your project.
+
+**Infrastructures connected before keyless access** keep working in demo mode only. Run the
+*Refresh policy* command from the infrastructure page: it adds the pool, provider and bucket, and
+Launchpad switches the infrastructure once it has exchanged a token through them.
+
+Keyless GCP is **Preview**: tested against a stubbed `gcloud` and stubbed Google endpoints, never yet
+against a real project.
+
 ## Before you start
 
 - A Google Cloud project with billing enabled.
-- Owner on the project, or Project IAM Admin + Service Usage Admin + Service Account Admin.
+- Owner on the project, or Project IAM Admin + Service Usage Admin + Service Account Admin +
+  Workload Identity Pool Admin + Storage Admin.
+- If your organization restricts workload identity providers
+  (`constraints/iam.workloadIdentityPoolProviders`), Launchpad's issuer must be allowed. The script's
+  preflight checks this, billing, the allowed locations (`constraints/gcp.resourceLocations`) and the
+  APIs before changing anything (`LAUNCHPAD_PREFLIGHT_ONLY=1` runs only the preflight).
 - The command from the Launchpad dashboard: **New infrastructure → Google Cloud → pick
   compute → region → Copy command**. It is pre-filled with your project id, a one-time token
   and the callback address.
@@ -176,9 +208,10 @@ Bound with the IAM condition `launchpad-named-compute-v3`: Only VMs, disks and f
 
 ## Credentials
 
-The script creates **no service account key**. In this preview the connection records your
-project and the `launchpad-deployer` account. Keyless access through Workload Identity
-Federation, where no long-lived credential exists anywhere, is the next step on the roadmap.
+The script creates **no service account key**, and Launchpad stores no credential for your project:
+the connection records your project id and number, `launchpad-deployer`, the provider name and the
+state bucket. Access comes only from Launchpad's 5-minute tokens, through the provider described
+under *Keyless access*.
 
 ## If something goes wrong
 
@@ -192,18 +225,23 @@ point. Everything it already did is safe to keep. Fix the cause and run the same
 | `You need Owner on the project...` | Ask a project owner to run it, or to grant you the roles listed in Before you start |
 | `Enable billing on the project` | Link a billing account in the console |
 | `Launchpad did not accept the onboarding callback` | Follow the reason printed under it; for an expired token, click **Show setup command** in the dashboard and run the new one |
+| `federation_pending` | A new provider can take a minute or two to work. Wait, then run the same command again |
+| `[FAIL] ... iam.workloadIdentityPoolProviders` | Ask an organization admin to allow Launchpad's issuer in that constraint |
+| `The bucket name ... is taken by another project` | Contact Launchpad support; bucket names are global |
 
 ## Disconnect
 
-This removes Launchpad's access. Your apps and data stay in the project.
+This removes Launchpad's access. Your apps and data stay in the project. Destroy the
+infrastructure in Launchpad first, while Launchpad can still clean up.
 
-```bash
-gcloud iam service-accounts delete launchpad-deployer@PROJECT_ID.iam.gserviceaccount.com --project PROJECT_ID
-gcloud iam service-accounts delete launchpad-runtime@PROJECT_ID.iam.gserviceaccount.com --project PROJECT_ID
-```
+The infrastructure page's **Disconnect** command runs the same script with `LAUNCHPAD_UNDO=1`
+(or run it yourself with `--undo`). It deletes this infrastructure's provider and impersonation
+binding; when no other Launchpad infrastructure uses the project (or with `--undo --all`) it also
+deletes the pool, both service accounts and the custom role.
 
-Deleting the accounts also removes their role bindings. The APIs the script enabled stay
-enabled; disable them in the console if you no longer need them.
+Deleted pools, providers and service accounts stay recoverable for about 30 days; running the setup
+command again restores them. The state bucket is kept because it may still hold state; the undo
+prints the command that deletes it. The APIs the script enabled stay enabled.
 
 ## Exit export and evidence pack
 

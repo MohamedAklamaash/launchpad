@@ -62,6 +62,7 @@ export interface ProviderPolicyCopy {
 }
 
 export interface ConnectionSource {
+  id: string;
   code: string;
   provider_identity?: ProviderIdentity | null;
 }

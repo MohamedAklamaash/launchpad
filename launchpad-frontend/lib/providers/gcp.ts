@@ -1,13 +1,19 @@
 import { cloudShellScriptEnv } from './script-env';
 import { MARKS } from './marks';
-import type { ProviderAdapter } from './types';
+import type { ProviderAdapter, ScriptEnvSource } from './types';
 
 const ID_VAR = 'LAUNCHPAD_GCP_PROJECT_ID';
+
+/** Keyless access (workload identity federation) whenever Launchpad runs its OIDC issuer. */
+function keylessEnv(infra: ScriptEnvSource): string[] {
+  const issuer = infra.provider_trust?.issuer;
+  return issuer ? [`export LAUNCHPAD_OIDC_ISSUER=${issuer}`] : [];
+}
 
 export const gcp: ProviderAdapter = {
   id: 'gcp',
   label: 'Google Cloud',
-  blurb: 'A service account with project-wide roles in your project. Cloud Run, GKE Autopilot or a Compute Engine VM.',
+  blurb: 'Keyless access to one project through workload identity federation: no service account key. Cloud Run, GKE Autopilot or a Compute Engine VM.',
   accountNoun: 'GCP project',
   idLabel: 'Project ID',
   idHint: '6 to 30 characters',
@@ -39,11 +45,15 @@ export const gcp: ProviderAdapter = {
     { key: 'service_account_email', label: 'Service account' },
   ],
   disconnect: {
-    note: 'Destroy this infrastructure first, while Launchpad still has access to clean up. Deleting the service accounts also ends their role bindings. Your apps and data in the project stay.',
-    commands: (infra) => [
-      `gcloud iam service-accounts delete launchpad-deployer@${infra.code}.iam.gserviceaccount.com --project ${infra.code}`,
-      `gcloud iam service-accounts delete launchpad-runtime@${infra.code}.iam.gserviceaccount.com --project ${infra.code}`,
-    ],
+    note: 'Destroy this infrastructure first, while Launchpad still has access to clean up. This command deletes the workload identity provider for this infrastructure and its impersonation binding; when no other Launchpad infrastructure uses the project it also deletes the pool and both service accounts. The Terraform state bucket, your apps and data stay.',
+    script: {
+      file: 'create_gcp_service_account.sh',
+      env: (infra) => [
+        `export LAUNCHPAD_GCP_PROJECT_ID=${infra.code}`,
+        `export LAUNCHPAD_INFRA_ID=${infra.id}`,
+        'export LAUNCHPAD_UNDO=1',
+      ],
+    },
   },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md#disconnect',
@@ -75,9 +85,13 @@ export const gcp: ProviderAdapter = {
           'Re-applies the latest role grants to the Launchpad service account in your GCP project.',
       },
     },
-    bootstrapEnv: (infra, token, cb) =>
-      cloudShellScriptEnv('gcp', ID_VAR, infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb),
-    refreshEnv: (infra, apiKey, cb) =>
-      cloudShellScriptEnv('gcp', ID_VAR, infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb),
+    bootstrapEnv: (infra, token, cb) => [
+      ...cloudShellScriptEnv('gcp', ID_VAR, infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb),
+      ...keylessEnv(infra),
+    ],
+    refreshEnv: (infra, apiKey, cb) => [
+      ...cloudShellScriptEnv('gcp', ID_VAR, infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb),
+      ...keylessEnv(infra),
+    ],
   },
 };

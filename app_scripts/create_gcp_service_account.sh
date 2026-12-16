@@ -65,6 +65,7 @@ Environment variables (the dashboard's command sets these for you):
   LAUNCHPAD_EXPECTED_PROJECT_ID    Abort before changing anything if the project differs.
   LAUNCHPAD_DRY_RUN=1              Same as --dry-run.
   LAUNCHPAD_MOCK=1                 Same as --mock.
+  LAUNCHPAD_UNDO=1                 Same as --undo (the dashboard's Disconnect command sets it).
 
 To undo (removes Launchpad's access; your apps and data in the project are not touched), run
 this script with --undo, or by hand:
@@ -85,7 +86,7 @@ main() {
 
 DRY_RUN="${LAUNCHPAD_DRY_RUN:-0}"
 MOCK_MODE="${LAUNCHPAD_MOCK:-0}"
-UNDO=0
+UNDO="${LAUNCHPAD_UNDO:-0}"
 UNDO_ALL=0
 for arg in "$@"; do
   case "$arg" in
@@ -670,8 +671,8 @@ _undo() {
     else
       echo "    already gone"
     fi
-    if gcloud iam service-accounts get-iam-policy "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
-        --flatten='bindings[].members' --format='value(bindings.members)' 2>/dev/null | grep -qxF "$PRINCIPAL"; then
+    if grep -qxF "$PRINCIPAL" <<<"$(gcloud iam service-accounts get-iam-policy "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
+        --flatten='bindings[].members' --format='value(bindings.members)' 2>/dev/null || true)"; then
       _run gcloud iam service-accounts remove-iam-policy-binding "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
         --member "$PRINCIPAL" --role roles/iam.workloadIdentityUser --quiet
     fi
