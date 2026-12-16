@@ -330,7 +330,7 @@ real tenant yet: do the *Checklist for the first real run* in that doc first.
 7. **Rotation:** upload the new certificate to the app *before* swapping the PEM on the host (Entra
    accepts either while both are registered), redeploy, then remove the old certificate from the app.
 
-## 4f. Launchpad's OIDC issuer (keyless trust)
+## 4g. Launchpad's OIDC issuer (keyless trust)
 
 Customers' AWS accounts trust tokens Launchpad signs (`sts:AssumeRoleWithWebIdentity`), so reaching
 them needs no Launchpad AWS keys. Design and threat model: `docs/KEYLESS_TRUST.md`.
