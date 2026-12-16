@@ -443,6 +443,7 @@ class TerraformWorker(
                 "vpc_cidr": metadata.get("vpc_cidr", "10.0.0.0/16"),
                 "cluster_version": metadata.get("cluster_version", DEFAULT_EKS_CLUSTER_VERSION),
                 "db_app_sg_id": db_app_sg_id,
+                "in_account_build": adapter_for(infra.cloud_provider).builds_in_account(infra),
             }
 
             if compute_type == ComputeType.ECS_FARGATE:
@@ -974,6 +975,7 @@ class TerraformWorker(
                 "vpc_cidr": metadata.get("vpc_cidr", "10.0.0.0/16"),
                 "cluster_version": metadata.get("cluster_version", DEFAULT_EKS_CLUSTER_VERSION),
                 "skip_final_snapshot": nuke,
+                "in_account_build": adapter_for(infra.cloud_provider).builds_in_account(infra),
             }
 
             result = TerraformWorker._exec_tf(

@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "version_hashes": {
     "1": "7c217c09b949cc2f6f81b4fc7643fdfe089971ffcd212924cc1c319b2d8eeda3",
     "2": "6587ea60a3f6d1322b0d2b20d37e489cba642285f52648d2b7ea4ba9ad5164de",
@@ -10,7 +10,8 @@
     "7": "800b94ea3c02e9189395d6d45e647e8d3f018e3ae7e4f82e55159308ae0f816e",
     "8": "dcd97db1831b999964a303ab4f1ccfc9aa6a1073b86e5548d510fb60b13478f1",
     "9": "8fc95abd5098f938178695eab8d6d9a19a06e32dab16073aa612bc86ea1f98e1",
-    "10": "54694663c8fd9956f7c87eaf14a7c331decce5604c7b6f355e0d00fdb065b1d6"
+    "10": "54694663c8fd9956f7c87eaf14a7c331decce5604c7b6f355e0d00fdb065b1d6",
+    "11": "106e64b0bc1c457542bf4d3ba4a3141c1c2e30eedc283882f557d7e31b181f92"
   },
   "document_hashes": {
     "1": {
@@ -52,6 +53,11 @@
       "ec2": "e1317fb1f43df6a1060c8b90cbc8dc760dc0181779862616adc14419b5e808f2",
       "eks": "7a2bbb557d19a5c87d0842de8aa44b18275df4a0876a3968cb3ea42cc99ad476",
       "ecs_fargate": "e1317fb1f43df6a1060c8b90cbc8dc760dc0181779862616adc14419b5e808f2"
+    },
+    "11": {
+      "ec2": "79c2c49eb191166ae4bfa72056235fb30a642aeeccc1b62e166965b0070cfdec",
+      "eks": "f87bc9f7231b5ed6419ba572246e5b97f120eac3383fff18e9cee7b2462f9a2b",
+      "ecs_fargate": "79c2c49eb191166ae4bfa72056235fb30a642aeeccc1b62e166965b0070cfdec"
     }
   },
   "notes": [
@@ -129,6 +135,13 @@
     "  stay only so Nuke can find and delete a per-infra project from before that change;",
     "  create/start/build actions (codebuild:CreateProject/UpdateProject/StartBuild/",
     "  BatchGetBuilds) are dropped since nothing in your account needs them anymore",
+    "codebuild create/update/start/stop/read on project/infra-* (v11, in-account builds):",
+    "  every image is built inside your account again, by one CodeBuild project per",
+    "  infrastructure that Launchpad's Terraform creates (infra-<id>-build). Its service",
+    "  role may only read that infrastructure's source bucket, write its log group and push",
+    "  to its ECR repository; Launchpad needs no AWS account of its own to build. The grant",
+    "  is scoped to infra-* project names, not account-wide. The v8 BatchGetProjects/",
+    "  DeleteProject grant above stays for Nuke's cleanup of pre-v8 projects",
     "cloudformation:Describe*/Get*/*ChangeSet/UpdateStack (v9, CloudFormation onboarding):",
     "  an explicit action list, not cloudformation:*, even though the iam:* grant above",
     "  already dominates it as a trust boundary — this policy is what a customer's",
@@ -258,6 +271,19 @@
         "cloudformation:UpdateStack"
       ],
       "Resource": "arn:aws:cloudformation:*:*:stack/*/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:CreateProject",
+        "codebuild:UpdateProject",
+        "codebuild:DeleteProject",
+        "codebuild:BatchGetProjects",
+        "codebuild:StartBuild",
+        "codebuild:StopBuild",
+        "codebuild:BatchGetBuilds"
+      ],
+      "Resource": "arn:aws:codebuild:*:*:project/infra-*"
     }
   ],
   "compute_type_statements": {

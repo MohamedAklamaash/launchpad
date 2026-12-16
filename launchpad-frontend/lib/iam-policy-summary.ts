@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 10,
+  policyVersion: 11,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -68,10 +68,25 @@ export const IAM_POLICY_SUMMARY = {
     },
     {
       id: 'codebuild',
+      title: 'CodeBuild, for image builds in your account',
+      actions: [
+        'codebuild:CreateProject',
+        'codebuild:UpdateProject',
+        'codebuild:DeleteProject',
+        'codebuild:BatchGetProjects',
+        'codebuild:StartBuild',
+        'codebuild:StopBuild',
+        'codebuild:BatchGetBuilds',
+      ],
+      resource: 'arn:aws:codebuild:*:*:project/infra-*',
+      note: 'Your images are built by one CodeBuild project per infrastructure, in your account. Its role can only read that infrastructure\'s source bucket, write its build logs and push to its ECR repository.',
+    },
+    {
+      id: 'codebuild-cleanup',
       title: 'CodeBuild cleanup',
       actions: ['codebuild:BatchGetProjects', 'codebuild:DeleteProject'],
       resource: '*',
-      note: 'Builds no longer run in your account. These two remain so teardown can delete a build project left by an older version.',
+      note: 'Lets teardown delete a build project left by a version before 8.',
     },
     {
       id: 'cloudformation',
