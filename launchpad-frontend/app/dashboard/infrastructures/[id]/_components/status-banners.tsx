@@ -6,11 +6,13 @@ import { adapterFor } from '@/lib/providers';
 import { provisionMinutes } from '@/lib/cloud-providers';
 import { Banner, Dot } from './banner';
 import type { PolicyState } from '../_lib/policy-state';
+import { FailureHintText } from '@/components/failure-hint';
+import type { ProvisioningError } from '../_lib/use-provisioning-error';
 
 type StatusBannersProps = {
   infra: Infrastructure;
   isOwner: boolean;
-  provisioningError: string | null;
+  provisioningError: ProvisioningError | null;
   reissuingToken: boolean;
   onShowSetupCommand: () => void;
   verifyingCfn: boolean;
@@ -104,8 +106,9 @@ export function StatusBanners({ infra, isOwner, provisioningError, reissuingToke
       {infra.status === 'ERROR' && (
         <Banner tone="error">
           <p>Provisioning failed. Use <span className="font-medium">Reprovision</span> to retry.</p>
-          {provisioningError && (
-            <pre tabIndex={0} aria-label="Provisioning error" className="mt-2 max-h-40 overflow-auto rounded-md border border-border bg-card/60 px-3 py-2 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{provisioningError}</pre>
+          {provisioningError?.hint && <FailureHintText hint={provisioningError.hint} />}
+          {provisioningError?.message && (
+            <pre tabIndex={0} aria-label="Provisioning error" className="mt-2 max-h-40 overflow-auto rounded-md border border-border bg-card/60 px-3 py-2 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{provisioningError.message}</pre>
           )}
         </Banner>
       )}

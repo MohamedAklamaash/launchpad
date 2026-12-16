@@ -203,6 +203,9 @@ capabilities response (`e2e/tests/wizard.spec.ts`).
 - New settings go in `IS/core/settings.py` and `env.example`. For production, also add them to
   `deploy/ec2/env/*.env.example`, `check-env.sh` and `gen-env.py`.
 - Update `plan/README.md` and the provider list in `README.md`.
+- Failure hints: add `deployment-services/shared/errors/hints/<provider>.json` with the
+  provider's common errors (policy denials, quotas, missing permissions), each with a reason and
+  a next step. Without it the provider still gets the provider-neutral `common.json` rules.
 
 ## 9. Tests that keep it generic
 

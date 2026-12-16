@@ -1,4 +1,5 @@
 import { AlertTriangle, CircleAlert, Moon } from 'lucide-react';
+import { FailureHintText } from '@/components/failure-hint';
 import { Application } from '@/types/application';
 
 export function ExitedBanner() {
@@ -31,6 +32,7 @@ export function ErrorBanner({ app }: { app: Application }) {
       <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1">
         <p className="mb-1.5 text-sm font-medium text-foreground">{app.status === 'FAILED' ? 'Last deploy failed' : 'Error'}</p>
+        {app.failure_hint && <div className="mb-2"><FailureHintText hint={app.failure_hint} /></div>}
         <pre className="data max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-card px-3 py-2 text-muted-foreground">{app.error_message}</pre>
       </div>
     </div>

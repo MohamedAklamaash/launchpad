@@ -15,6 +15,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from shared.errors.exception import HttpError
+from shared.errors.failure_hints import explain_failure
 from shared.ratelimit.quota import QuotaExceeded
 
 from api.fields import EnvsDecryptionError
@@ -163,6 +164,7 @@ class ApplicationDetailDeleteView(APIView):
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
         from api.common.host_url import app_host_url
         host_url, host_url_status = app_host_url(app)
+        shown_error = app.error_message if app.status not in ('ACTIVE', 'SLEEPING') else None
         return Response({
             "id": str(app.id), "name": app.name, "description": app.description,
             "infrastructure_id": str(app.infrastructure_id),
@@ -179,7 +181,8 @@ class ApplicationDetailDeleteView(APIView):
             "host_url": host_url, "host_url_status": host_url_status,
             "infrastructure_exited": app.infrastructure.exited_at is not None,
             "build_id": app.build_id,
-            "error_message": app.error_message if app.status not in ('ACTIVE', 'SLEEPING') else None,
+            "error_message": shown_error,
+            "failure_hint": explain_failure(shown_error, app.infrastructure.cloud_provider),
             "created_at": app.created_at.isoformat() if app.created_at else None,
             "updated_at": app.updated_at.isoformat() if app.updated_at else None,
         })

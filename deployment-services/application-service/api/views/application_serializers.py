@@ -12,6 +12,12 @@ class AppListItemSerializer(serializers.Serializer):
     updated_at = serializers.DateTimeField()
 
 
+class FailureHintSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    reason = serializers.CharField()
+    next_step = serializers.CharField()
+
+
 class AppDetailSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     name = serializers.CharField()
@@ -38,6 +44,9 @@ class AppDetailSerializer(serializers.Serializer):
     infrastructure_exited = serializers.BooleanField(help_text="H2: true once this app's infrastructure completed the exit flow — deploy/rollback/create/webhook actions are refused")
     build_id = serializers.CharField(allow_null=True)
     error_message = serializers.CharField(allow_null=True)
+    failure_hint = FailureHintSerializer(
+        allow_null=True, help_text="Plain-language reason and next step when error_message matches a known failure",
+    )
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
 

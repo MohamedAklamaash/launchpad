@@ -1,3 +1,5 @@
+import type { FailureHint } from './failure-hint';
+
 export type ApplicationStatus = 'CREATED' | 'BUILDING' | 'PUSHING_IMAGE' | 'DEPLOYING' | 'ACTIVE' | 'SLEEPING' | 'FAILED';
 
 export interface ApplicationSummary {
@@ -36,6 +38,7 @@ export interface Application {
   infrastructure_exited: boolean;
   build_id: string | null;
   error_message: string | null;
+  failure_hint?: FailureHint | null;
   created_at: string;
   updated_at: string;
 }
