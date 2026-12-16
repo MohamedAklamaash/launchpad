@@ -1,8 +1,13 @@
 # Launchpad
 
-PaaS that deploys customer applications into the customer's own cloud account. AWS (GA) works
-through `LaunchpadDeploymentRole` in the customer account: keyless (the role trusts Launchpad's own OIDC
-issuer, `sts:AssumeRoleWithWebIdentity`, `sub=infra:<id>`) or legacy AssumeRole with ExternalId = infrastructure id.
+PaaS that deploys customer applications into the customer's own cloud account. Launchpad needs no
+AWS account of its own:
+- AWS (GA) reaches `LaunchpadDeploymentRole` keylessly: the role trusts Launchpad's own OIDC issuer
+  (`sts:AssumeRoleWithWebIdentity`, `sub=infra:<id>`; `docs/KEYLESS_TRUST.md`). The legacy
+  AssumeRole with ExternalId = infrastructure id needs a platform IAM user.
+- Images build in the customer's account (CodeBuild).
+- App URLs, DNS and TLS live there too (CloudFront, the customer's Route53 zone and ACM;
+  `docs/APP_URLS_AND_DOMAINS.md`).
 Google Cloud, Azure and bring-your-own Kubernetes are **Preview**: simulated end to end on demo
 deployments, never run against a real cloud account (BYO is proven on kind only). Every provider
 plugs in through one registry: see *Providers and compute* and `docs/ADDING_A_PROVIDER.md`.
@@ -13,7 +18,7 @@ plugs in through one registry: see *Providers and compute* and `docs/ADDING_A_PR
 |---|---|---|
 | `gateway-service/` | FastAPI | Public API gateway. Proxies `/api/*` to backend services, injects `X-INTERNAL-TOKEN`, Redis-backed rate limiting. Does NOT verify JWTs — passes `Authorization` through. |
 | `deployment-services/infrastructure-service/` | Django/DRF | Customer account onboarding for every provider (`Infrastructure` model, onboarding tokens, the generic callback dispatching to the provider adapter; AWS STS AssumeRole in `api/cloud_providers/aws/authenticate.py`), environment provisioning queue, provider adapters (`api/cloud_providers/`), the runtime/cluster-access broker for Preview targets (`api/views/infrastructure_internal.py`), `GET /api/infrastructures/capabilities`. `Infrastructure.compute_type` picks the compute target from the catalog — set at create, immutable after (see *Providers and compute*). Customer-account Terraform lives in `infra/aws/` *inside this service* (modules: vpc, ecs, ecr, alb, iam, security, secrets, eks); GCP/Azure (Preview) have `infra/gcp/` and `infra/azure/`, one module vocabulary rendered from layout data, validate-only and never applied (off unless `REAL_PROVISIONING_PROVIDERS`; see their READMEs). |
-| `deployment-services/application-service/` | Django/DRF | Application CRUD, GitHub webhooks (per-app HMAC secret), deployments build on Launchpad's own platform infrastructure (`aws/platform_builder.py`, `infra/platform-builder/`). AWS ECS deploys via `aws/` clients; Kubernetes targets (EKS, BYO, GKE/AKS golden paths) via the cloud-neutral deployer in `api/k8s/`; every other target through `api/runtimes/registry.py` (simulated runtimes on demo, `ServerlessRuntime` for Cloud Run/Container Apps and `BrokeredKubernetesRuntime` for BYO when real, otherwise refused as Preview). Build/deploy quotas at queue time (`api/services/deploy_quota.py`). |
+| `deployment-services/application-service/` | Django/DRF | Application CRUD, GitHub webhooks (per-app HMAC secret), images build in the customer's account through the `api/builds/` registry (`aws/codebuild_builder.py`; the legacy platform builder `aws/platform_builder.py` + `infra/platform-builder/` only with `LEGACY_PLATFORM_BUILDER_ENABLED`). AWS ECS deploys via `aws/` clients; Kubernetes targets (EKS, BYO, GKE/AKS golden paths) via the cloud-neutral deployer in `api/k8s/`; every other target through `api/runtimes/registry.py` (simulated runtimes on demo, `ServerlessRuntime` for Cloud Run/Container Apps and `BrokeredKubernetesRuntime` for BYO when real, otherwise refused as Preview). Build/deploy quotas at queue time (`api/services/deploy_quota.py`). |
 | `deployment-services/shared/` | Python | Cross-service middleware: `middleware/authentication.py` (JWT), `middleware/internal_auth.py` (`X-INTERNAL-TOKEN`), AMQP resilience helpers, the provider/compute catalog (`cloud_catalog.py`), the demo/production guard (`mode.py`), quotas (`ratelimit/quota.py`), the ops metrics endpoint (`metrics/ops.py`), the Kubernetes client (`k8s/`). |
 | `identity-services/` | pnpm TS monorepo | `services/auth-service` (issues/verifies JWTs), `services/user-service`, `services/notification-service` (email over SMTP with nodemailer; `deploy/ec2` defaults to Resend), `packages/common`. |
 | `payment-service/` | Django/DRF | Stripe billing, dormant: Launchpad is free for now and payments are deferred. |
@@ -29,8 +34,8 @@ Three trees are the exception — **platform-owned** infrastructure, deliberatel
 customer tree and not reachable by the provisioning worker's credentials (see each README):
 - `infra/platform-dns/` — **legacy**, off unless `LEGACY_PLATFORM_DNS_ENABLED` (RUNBOOK §4f): the old
   platform-owned Route53 zone for app hostnames. App URLs, DNS and TLS now live in the customer account.
-- `infra/platform-builder/` — F7's image builder (Fargate cluster, Kaniko task, source bucket);
-  see `plan/F7-platform-builder.md`.
+- `infra/platform-builder/` — **legacy**, used only with `LEGACY_PLATFORM_BUILDER_ENABLED`: F7's image
+  builder (Fargate cluster, Kaniko task, source bucket); see `plan/F7-platform-builder.md`.
 - `infra/platform-templates/` — F8's hosted CloudFormation templates (public-read S3 bucket
   for the onboarding quick-create link); see `plan/F8-cloudformation-onboarding.md`.
 
@@ -153,13 +158,21 @@ Each Python service has an `env.example`. Identity services: `pnpm install` at `
 
 `deploy/ec2/` holds the compose stack, Caddyfile, per-service credential init scripts, deploy/backup/smoke
 scripts and `RUNBOOK.md` (human steps, approval gates, known gaps). Only Caddy publishes ports (none in Cloudflare Tunnel mode, `EDGE_MODE=tunnel`); the dashboard
-and API share one origin (`launchpad1.aklamaash.me`) and the platform zone `launchpad.aklamaash.me` is only
-for customer app hostnames. Releases are cut with `workflow_dispatch` (`services=all`) so every image shares
+and API share one origin (`launchpad1.aklamaash.me`). Customer app hostnames live in customer accounts;
+the old platform zone `launchpad.aklamaash.me` is legacy (RUNBOOK §4f). Releases are cut with `workflow_dispatch` (`services=all`) so every image shares
 one SHA; the frontend bakes `NEXT_PUBLIC_*` in at build time, so the repo variable `PUBLIC_GATEWAY_URL` must
 exist. Real env files live only on the host (`deploy/ec2/env/*.env` is git-ignored); `check-env.sh` validates them.
-The prod compose sets `DEPLOY_ENV=production` in every process that reads `MODE`: `MODE=dev`, placeholder
-platform AWS values (unless `ALLOW_NO_PLATFORM_AWS=1`) and `AWS_ENDPOINT_URL` are then startup errors,
-and mock script runs / demo (`is_mock`) infras are refused (RUNBOOK §4c, `shared/mode.py`).
+The prod compose sets `DEPLOY_ENV=production` in every process that reads `MODE`: `MODE=dev` and
+`AWS_ENDPOINT_URL` are then startup errors, and mock script runs / demo (`is_mock`) infras are refused
+(RUNBOOK §4c, `shared/mode.py`).
+**A production host needs no platform AWS value.** That holds when trust is keyless
+(`LAUNCHPAD_OIDC_*` plus `SESSION_BROKER_TOKEN`), the legacy builder is off and the legacy DNS zone is
+off. The env templates leave the platform keys, the principal ARN, `PLATFORM_BUILDER_*` and
+`PLATFORM_DNS_*` commented out, and `gen-env.py` writes no dns-writer.env without `--legacy-dns`.
+Placeholder platform values are startup and `check-env.sh` errors only for a legacy path that is on:
+external_id default trust, `LEGACY_PLATFORM_BUILDER_ENABLED`, or `LEGACY_PLATFORM_DNS_ENABLED`.
+`ALLOW_NO_PLATFORM_AWS=1` exists only for that legacy case. `deploy/ec2/aws/PLATFORM-AWS-CHECKLIST.md`
+is the optional legacy setup.
 The demo profile (`DEPLOY_ENV=demo`, `MODE=dev`; `set-demo-mode.sh` / `set-real-mode.sh`, both need
 `LAUNCHPAD_TEST_HOST=1`) simulates every provider and is seeded by `demo/seed-demo.sh` (RUNBOOK §4d,
 `docs/DEMO.md`). Ops metrics: `GET /api/v1/metrics/` on application- and infrastructure-service,

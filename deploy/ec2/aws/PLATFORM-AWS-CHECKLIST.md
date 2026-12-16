@@ -1,11 +1,26 @@
-# Platform AWS checklist (steps 1 and 2 of the runbook, in order)
+# Platform AWS checklist (optional, legacy)
 
-Everything here is **APPROVAL**-gated: it creates billable or privileged AWS resources.
-Nothing in this repo runs it for you. `PLATFORM` below is the platform account (the one
-that already holds `infra/platform-builder`'s previous state: `403260035234`, region
-`us-east-1`, unless you choose a new account). The DNS account keeps only `infra/platform-dns`,
-which is **legacy and optional**: app URLs, DNS and TLS live in the customer's account, so skip
-every DNS-writer step below unless the host turns on the legacy zone (RUNBOOK §4f).
+**A default Launchpad host skips this whole file.** Launchpad needs no AWS account of its own:
+- trust is keyless: customers' accounts trust tokens signed by Launchpad's OIDC issuer (RUNBOOK §4g);
+- images build in each customer's account (a CodeBuild project per infrastructure);
+- app URLs, DNS and TLS live there as well (`docs/APP_URLS_AND_DOMAINS.md`).
+
+`check-env.sh` and the startup guards then require no platform value and no `ALLOW_NO_PLATFORM_AWS`.
+
+Do this checklist only for the legacy path you keep:
+
+| Legacy path | Turned on by | Needs | Steps |
+|---|---|---|---|
+| AssumeRole + ExternalId trust | `AWS_DEFAULT_TRUST_MODE=external_id`, or infrastructures connected before keyless trust that have not re-run Refresh | the platform IAM user, its keys and its principal ARN (uncomment them in `application.env` and `infrastructure.env`) | 1-4, 7-9 |
+| Platform image builder (Kaniko on Launchpad's Fargate) | `LEGACY_PLATFORM_BUILDER_ENABLED=true` in `application.env` | the user plus `infra/platform-builder` and its `PLATFORM_BUILDER_*` outputs | all |
+| Platform DNS zone | `LEGACY_PLATFORM_DNS_ENABLED=true` (RUNBOOK §4f) | `infra/platform-dns` in the DNS account and the dns-writer key | the DNS-writer parts of 7-8 |
+
+Everything here is **APPROVAL**-gated: it creates billable or privileged AWS resources. Nothing in
+this repo runs it for you.
+
+`PLATFORM` below is the platform account: the one that already holds `infra/platform-builder`'s
+previous state, `403260035234` in region `us-east-1`, unless you choose a new account. The DNS
+account keeps only `infra/platform-dns`.
 
 Recommended choices, taken as defaults:
 

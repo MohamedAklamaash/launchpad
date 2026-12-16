@@ -13,7 +13,7 @@ fresh() {
     rm -rf "$work/host" "$work/backups"
     mkdir -p "$work/host" "$work/backups"
     cp "$here/check-env.sh" "$here/set-real-mode.sh" "$work/host/"
-    python3 "$here/gen-env.py" --dummy --out "$work/host/env" >/dev/null
+    python3 "$here/gen-env.py" --dummy "$@" --out "$work/host/env" >/dev/null
     cp "$here"/env/*.env.example "$work/host/env/"
 }
 check() { env -u DEPLOY_ENV -u LAUNCHPAD_TEST_HOST "$@" "$work/host/check-env.sh" "$work/host/env" >"$work/out" 2>&1; }
@@ -33,7 +33,7 @@ sed -i '/^DEPLOY_ENV=/d' "$work/host/.env"
 if check LAUNCHPAD_TEST_HOST=1; then no "missing DEPLOY_ENV did not default to production"; else ok "missing DEPLOY_ENV defaults to production"; fi
 
 fresh
-for f in application.env infrastructure.env dns-writer.env; do setkey "env/$f" MODE prod; done
+for f in application.env infrastructure.env; do setkey "env/$f" MODE prod; done
 setkey .env DEPLOY_ENV production
 setkey env/infrastructure.env AWS_DEFAULT_TRUST_MODE external_id
 if check; then no "placeholder platform values passed in production"; else ok "placeholder platform values refused in production"; fi
@@ -64,10 +64,15 @@ fresh
 BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 \
     && ok "set-real-mode.sh flips a dummy demo host" || { no "set-real-mode.sh failed"; cat "$work/flip"; }
 [ "$(key .env DEPLOY_ENV)" = production ] && ok ".env DEPLOY_ENV=production" || no ".env DEPLOY_ENV not production"
-for f in application.env infrastructure.env dns-writer.env; do
-    [ "$(key "env/$f" MODE)" = prod ] && [ "$(key "env/$f" ALLOW_NO_PLATFORM_AWS)" = 1 ] \
-        && ok "$f MODE=prod ALLOW_NO_PLATFORM_AWS=1" || no "$f not flipped"
+# The default path (keyless trust, in-account builds, customer-account URLs) needs no platform
+# AWS value, so the flip adds no ALLOW_NO_PLATFORM_AWS and leaves no platform key anywhere.
+for f in application.env infrastructure.env; do
+    [ "$(key "env/$f" MODE)" = prod ] && [ -z "$(key "env/$f" ALLOW_NO_PLATFORM_AWS)" ] \
+        && ok "$f MODE=prod without ALLOW_NO_PLATFORM_AWS" || no "$f not flipped cleanly"
 done
+[ ! -e "$work/host/env/dns-writer.env" ] && ok "no dns-writer.env by default" || no "gen-env wrote dns-writer.env"
+grep -lE '^(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|LAUNCHPAD_PLATFORM_PRINCIPAL_ARN|PLATFORM_BUILDER_[A-Z_]+|PLATFORM_DNS_[A-Z_]+)=' \
+    "$work/host/env/"*.env >/dev/null 2>&1 && no "a platform AWS value is set by default" || ok "no platform AWS value is set by default"
 bad_modes="$(find "$work/host/env" -name '*.env' ! -perm 600)"
 [ -z "$bad_modes" ] && ok "every env file stays mode 600" || no "not 600: $bad_modes"
 ls "$work/backups"/launchpad-env-backup-*/env/application.env >/dev/null 2>&1 \
@@ -120,14 +125,14 @@ fi
 
 # The platform DNS zone is legacy: a production host needs no dns-writer.env and no
 # PLATFORM_DNS_* / PLATFORM_BASE_DOMAIN unless it turns LEGACY_PLATFORM_DNS_ENABLED on.
-fresh
+fresh --legacy-dns
 BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 || { no "flip failed"; cat "$work/flip"; }
 rm -f "$work/host/env/dns-writer.env"
 sed -i '/^PLATFORM_BASE_DOMAIN=/d' "$work/host/env/application.env" "$work/host/env/infrastructure.env"
 check && ok "production passes with no dns-writer.env and no PLATFORM_BASE_DOMAIN" || { no "legacy DNS still required"; cat "$work/out"; }
 setkey env/infrastructure.env LEGACY_PLATFORM_DNS_ENABLED true
 check && no "legacy DNS on passed without dns-writer.env" || ok "legacy DNS on requires dns-writer.env"
-fresh
+fresh --legacy-dns
 BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 || { no "flip failed"; cat "$work/flip"; }
 for f in application.env infrastructure.env dns-writer.env; do
     setkey "env/$f" LEGACY_PLATFORM_DNS_ENABLED true
