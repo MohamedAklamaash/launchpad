@@ -1,5 +1,4 @@
 import { withScriptDownloads } from "@/lib/script-downloads";
-import { adapterFor, type OnboardingVariant, type ScriptEnvSource } from "@/lib/providers";
 import { adapterFor, type BootstrapEnvOptions, type OnboardingVariant, type ScriptEnvSource } from "@/lib/providers";
 
 export type { OnboardingVariant };
