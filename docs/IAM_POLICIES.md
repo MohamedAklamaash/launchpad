@@ -747,7 +747,8 @@ can't reach Launchpad, the IAM update still succeeds.
 - Expose applications to internet
 - Route traffic to containers
 - Health checks
-- SSL/TLS termination (future)
+- On ECS, accept traffic only from CloudFront (origin-facing prefix list plus a secret
+  origin header); TLS terminates at CloudFront, not the ALB
 
 **IAM Management**:
 - Create service roles for ECS tasks
@@ -767,6 +768,18 @@ can't reach Launchpad, the IAM update still succeeds.
   per-infra project left by a version before 8
 - An infrastructure onboarded with an older policy keeps its current setup until you run
   the dashboard's *Refresh policy* snippet; that re-provisions it with the build project
+
+**CloudFront, ACM and Route53** (v12, app URLs in your account):
+- One CloudFront distribution per ECS infrastructure gives every app an
+  `https://d<id>.cloudfront.net/<app>` URL; the distribution actions are scoped to
+  `distribution/*`, and the managed cache and origin-request policies are read, never created
+- A custom domain gets an ACM certificate in us-east-1 (create, tag and delete only for
+  `ManagedBy=launchpad` certificates) and its own distribution
+- When a public hosted zone of yours covers the domain, Launchpad writes the validation,
+  ownership and alias records there. `ChangeResourceRecordSets` is limited to CNAME, TXT, A
+  and AAAA records, and the code writes only the claimed name, its `_launchpad-challenge.`
+  label and its ACM validation name. Without a matching zone, the dashboard shows the records
+  for you to add. Details: [APP_URLS_AND_DOMAINS.md](./APP_URLS_AND_DOMAINS.md)
 
 **CloudWatch Logs**:
 - Store application logs
@@ -812,7 +825,17 @@ The grants are broad because:
 
 ### Trust Policy Security
 
-The trust policy is restricted to:
+**Keyless (web identity).** The trust policy names Launchpad's IAM OpenID Connect provider and
+allows `sts:AssumeRoleWithWebIdentity` only when `aud` is `sts.amazonaws.com` and `sub` is
+`infra:<your infrastructure id>`, both with `StringEquals`. Launchpad signs a 5-minute token for
+each session; AWS STS checks it against the issuer's published public keys. Launchpad reads the
+trust policy with every new session and refuses to use the role unless both conditions are
+pinned exactly, so a looser statement would not let another Launchpad infrastructure in. No
+Launchpad AWS account or IAM user appears. The trust root is Launchpad's signing key and its
+domain; the threat model is in [KEYLESS_TRUST.md](./KEYLESS_TRUST.md). Not yet verified on real
+AWS.
+
+**ExternalId (older connections).** The trust policy is restricted to:
 - **Specific Account**: the Launchpad platform account (shown on your infrastructure's
   detail page as `platform_account_id`)
 - **Specific User**: the Launchpad platform IAM user (`platform_user`; not account root)
@@ -876,7 +899,9 @@ aws ec2 describe-vpcs
 
 To revoke Launchpad's access, destroy the infrastructure from the dashboard first (once the
 role is gone Launchpad can no longer clean up what it created), then remove the role and
-policy. The easiest way is the uninstall script, which does all of the steps below, skips
+policy. To keep your resources running instead, download the exit export and use
+**Complete exit** on the infrastructure page first: Launchpad stops deploying and removes the
+custom domains it set up, and everything else stays yours. The easiest way is the uninstall script, which does all of the steps below, skips
 anything already gone, refuses a CloudFormation-managed role, and checks the account id:
 
 ```bash
@@ -916,6 +941,14 @@ non-default versions:
 4. **Delete the policy**:
    ```bash
    aws iam delete-policy --policy-arn arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/LaunchpadDeploymentPolicy
+   ```
+
+5. **Keyless connections: delete the Launchpad identity provider** once no other role trusts
+   it (the uninstall script leaves it in place, and so does deleting an infrastructure):
+   ```bash
+   aws iam list-open-id-connect-providers
+   aws iam delete-open-id-connect-provider \
+     --open-id-connect-provider-arn arn:aws:iam::<YOUR_ACCOUNT_ID>:oidc-provider/<launchpad-host>
    ```
 
 WARNING: This will prevent Launchpad from managing your infrastructure. Clean up resources first.
