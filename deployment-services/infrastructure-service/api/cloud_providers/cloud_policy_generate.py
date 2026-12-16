@@ -16,6 +16,7 @@ hand-edited. Stdlib only, no Django: CI runs this without a settings module.
 import argparse
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -136,6 +137,42 @@ def _check_versions(provider: str, data) -> list[str]:
     return errors
 
 
+SHELL_UNSAFE = ("$", "`")
+_ASSIGNMENT = re.compile(r'^[A-Z][A-Z0-9_]*="(.*)"$')
+
+
+def _strings(value, path: str):
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key, f"{path} (key)")
+            yield from _strings(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _strings(item, f"{path}[{index}]")
+
+
+def _check_shell_safe(provider: str, data) -> list[str]:
+    """Policy strings reach the onboarding scripts as double-quoted assignments and heredocs.
+    Refuse what bash would expand there, the way the AWS generator's _assert_invariants does."""
+    return [
+        f"{provider}: policy.json{path} contains {char!r}, which is unsafe to embed in a shell script"
+        for path, text in _strings(data.load(), "")
+        for char in SHELL_UNSAFE
+        if char in text
+    ]
+
+
+def _check_script_region(path: Path, name: str, body: str) -> list[str]:
+    errors = []
+    for line in body.splitlines():
+        match = _ASSIGNMENT.match(line)
+        if match and any(char in match.group(1) for char in (*SHELL_UNSAFE, '"', "\\")):
+            errors.append(f"{path.name} region {name}: unsafe character in shell assignment {line!r}")
+    return errors
+
+
 def _record(provider: str, data) -> None:
     path = data.POLICY_PATH
     raw = json.loads(path.read_text())
@@ -155,14 +192,25 @@ def _record(provider: str, data) -> None:
 
 def _render() -> dict[Path, str]:
     out: dict[Path, str] = {}
+    errors: list[str] = []
     for path, comment, name, provider, body_fn in targets():
         text = out.get(path) or path.read_text()
-        out[path] = _replace_region(text, comment, name, provider, body_fn(), path)
+        body = body_fn()
+        if comment == "#":
+            errors += _check_script_region(path, name, body)
+        out[path] = _replace_region(text, comment, name, provider, body, path)
+    if errors:
+        raise DriftError("; ".join(errors))
     return out
 
 
 def run(write: bool) -> int:
     modules = {provider: _provider_modules(provider)[0] for provider in PROVIDERS}
+    unsafe = [e for provider, data in modules.items() for e in _check_shell_safe(provider, data)]
+    if unsafe:
+        for error in unsafe:
+            print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     try:
         if write:
             for provider, data in modules.items():
