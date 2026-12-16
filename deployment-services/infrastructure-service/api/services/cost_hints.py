@@ -48,7 +48,8 @@ def idle_hint(infra, cost: dict, last_deploys=None) -> dict:
     idle_days = (timezone.now() - last_activity).days
     threshold = getattr(settings, "IDLE_HINT_DAYS", 7)
     return {
-        "idle": threshold > 0 and idle_days >= threshold and cost["usd_per_day"] > 0,
+        # A demo (simulated) infrastructure costs nothing real, so it is never flagged.
+        "idle": threshold > 0 and idle_days >= threshold and cost["usd_per_day"] > 0 and not infra.is_mock,
         "idle_days": idle_days,
         "threshold_days": threshold,
         "last_activity_at": last_activity.isoformat(),

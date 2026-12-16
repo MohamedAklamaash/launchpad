@@ -67,6 +67,16 @@ def test_idle_after_the_threshold_without_a_deploy(infra, settings):
     assert not recent["idle"] and recent["idle_days"] == 2
 
 
+def test_a_demo_infrastructure_is_never_idle(infra, settings):
+    from api.models.infrastructure import Infrastructure
+    from api.services.cost_hints import idle_hint, infra_estimate
+
+    settings.IDLE_HINT_DAYS = 1
+    Infrastructure.objects.filter(id=infra.id).update(is_mock=True, created_at=timezone.now() - timedelta(days=30))
+    infra.refresh_from_db()
+    assert not idle_hint(infra, infra_estimate(infra), [])["idle"]
+
+
 def test_idle_hint_is_off_at_zero(infra, settings):
     from api.services.cost_hints import idle_hint, infra_estimate
 
