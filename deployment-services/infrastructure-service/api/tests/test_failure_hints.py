@@ -105,3 +105,38 @@ def test_rule_files_are_well_formed():
             assert rule["code"] not in codes, f"duplicate code {rule['code']}"
             codes.add(rule["code"])
     assert len(_rules("aws")) > len(_rules("gcp"))
+
+
+@pytest.mark.parametrize("message,code", [
+    ("BYO_DISABLED", "byo_disabled"),
+    ("BYO_TLS_FAILED", "byo_tls_ca"),
+    ("BYO_TLS_NAME_MISMATCH", "byo_tls_name"),
+    ("BYO_UNREACHABLE", "byo_timeout"),
+    ("BYO_CONNECTION_REFUSED", "byo_refused"),
+    ("BYO_CONNECTION_RESET", "byo_reset"),
+    ("BYO_TOKEN_REJECTED", "byo_token_rejected"),
+    ("BYO_FORBIDDEN", "byo_forbidden"),
+    ("BYO_NO_TOKEN", "byo_no_token"),
+    ("BYO_NO_IDENTITY", "byo_no_token"),
+    ("BYO_CREDENTIAL_UNREADABLE", "byo_unreadable_credential"),
+    ("BYO_NO_REGISTRY", "byo_no_registry"),
+])
+def test_every_fixed_byo_connection_message_names_its_cause(message, code):
+    """A customer whose cluster is unreachable sees which layer failed (DNS, TLS name, CA, firewall,
+    authentication, RBAC) and what to do, from the fixed message infrastructure-service stores."""
+    from api.services import provisioning_messages as msg
+
+    assert explain_failure(getattr(msg, message), "byo", "provision")["code"] == code
+
+
+@pytest.mark.parametrize("text,code", [
+    ("server host does not resolve", "byo_dns"),
+    ("server resolves to a private or loopback address Launchpad cannot reach", "byo_private_address"),
+    ("server resolves to a link-local, metadata or reserved address", "byo_private_address"),
+    ("server must use https://", "byo_server_shape"),
+])
+def test_refused_addresses_are_told_apart(text, code):
+    from api.services import provisioning_messages as msg
+
+    assert explain_failure(msg.byo_unsafe_server(text), "byo", "provision")["code"] == code
+    assert explain_failure(msg.byo_missing_grants("lp", ["list secrets"]), "byo", "provision")["code"] == "byo_missing_grants"

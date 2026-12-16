@@ -87,7 +87,17 @@ BYO_NO_REGISTRY = (
 )
 BYO_TOKEN_REJECTED = "The cluster rejected the Launchpad ServiceAccount token (HTTP 401): re-run the onboarding script"
 BYO_TLS_FAILED = "The API server's certificate did not verify against the CA the onboarding script reported"
+BYO_TLS_NAME_MISMATCH = (
+    "The API server's certificate is not issued for the host name Launchpad was given: the address "
+    "in LAUNCHPAD_API_SERVER must be one of the names in the certificate"
+)
 BYO_UNREACHABLE = "The cluster's API server did not answer over HTTPS within the timeout"
+BYO_CONNECTION_REFUSED = "The cluster's API server refused the connection on that address and port"
+BYO_CONNECTION_RESET = "The connection to the cluster's API server was closed before it answered"
+BYO_FORBIDDEN = (
+    "The cluster knows the Launchpad ServiceAccount but refused it (HTTP 403): its Role or RoleBinding is "
+    "missing. Re-run the onboarding script to restore them"
+)
 BYO_FORGOTTEN = (
     "Launchpad forgot this cluster's ServiceAccount token. Your namespace and anything in it are "
     "untouched; see docs/ONBOARDING_KUBERNETES.md to remove the access or the namespace."
@@ -162,7 +172,11 @@ MARKER_PATTERNS = (
     re.escape(BYO_NO_REGISTRY),
     re.escape(BYO_TOKEN_REJECTED),
     re.escape(BYO_TLS_FAILED),
+    re.escape(BYO_TLS_NAME_MISMATCH),
     re.escape(BYO_UNREACHABLE),
+    re.escape(BYO_CONNECTION_REFUSED),
+    re.escape(BYO_CONNECTION_RESET),
+    re.escape(BYO_FORBIDDEN),
     re.escape(BYO_DISABLED),
     re.escape(BYO_FORGOTTEN),
     r"The cluster's API server address was refused: [A-Za-z ,'()-]+",

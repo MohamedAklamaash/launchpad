@@ -14,9 +14,6 @@ redirects); the in-cluster agent provides the same `request` over its command ch
 """
 from __future__ import annotations
 
-import json
-import ssl
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from api.cloud_providers.adapters.base import ProvisioningUnavailable
@@ -139,53 +136,3 @@ class ClusterOps:
         if status >= 400:
             raise ProvisioningUnavailable(msg.byo_api_error(status))
         return True
-
-
-class _DirectTransport:
-    """Raw REST over the kubernetes ApiClient that k8s_api_client configured (pinned address,
-    verified TLS, timeouts, no redirects). Superseded by byo/transport.py's DirectTransport."""
-
-    def __init__(self, api_client):
-        self.api_client = api_client
-
-    def request(self, method, path, params=None, body=None):
-        from kubernetes.client.rest import ApiException
-        from urllib3.exceptions import HTTPError, MaxRetryError, SSLError
-
-        try:
-            response = self.api_client.call_api(
-                path, method, query_params=list((params or {}).items()), body=body,
-                header_params={"Accept": "application/json", "Content-Type": "application/json"},
-                auth_settings=["BearerToken"], _preload_content=False, _return_http_data_only=True,
-            )
-            return response.status, _json(response.data)
-        except ApiException as e:
-            return e.status or 0, _json(e.body)
-        except (HTTPError, OSError) as e:
-            cause = e.reason if isinstance(e, MaxRetryError) else e
-            if isinstance(cause, SSLError | ssl.SSLError):
-                raise ProvisioningUnavailable(msg.BYO_TLS_FAILED) from None
-            raise ProvisioningUnavailable(msg.BYO_UNREACHABLE) from None
-
-
-def _json(data) -> dict:
-    try:
-        value = json.loads(data or b"{}")
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
-@contextmanager
-def direct_ops(infra):
-    """ClusterOps over the sealed token, through the vetted, pinned, TLS-verified path."""
-    from api.cloud_providers.byo import cluster
-    from api.common.envs.application import app_config
-    from shared.k8s.client import k8s_api_client
-
-    reached = cluster.access(infra)
-    with k8s_api_client(
-        infra, app_config.mode, endpoint=reached["endpoint"], ca_data=reached["ca_data"],
-        token=reached["token"], tls_server_name=reached["tls_server_name"],
-    ) as api:
-        yield ClusterOps(_DirectTransport(api), infra.provider_identity["namespace"])

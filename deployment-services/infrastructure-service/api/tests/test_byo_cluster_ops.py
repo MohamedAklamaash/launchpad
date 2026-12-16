@@ -10,7 +10,6 @@ from api.tests.test_byo_kubernetes import (  # noqa: F401
     _onboarded,
     _resolver,
 )
-from kubernetes.client.rest import ApiException
 
 pytestmark = pytest.mark.django_db
 
@@ -110,35 +109,6 @@ def test_kinds_outside_the_port_are_refused(kind):
     assert transport.calls == []
 
 
-def test_direct_transport_returns_4xx_as_status_and_maps_network_failures():
-    from api.cloud_providers.adapters.base import ProvisioningUnavailable
-    from api.cloud_providers.byo.ops import _DirectTransport
-    from api.services import provisioning_messages as msg
-    from urllib3.exceptions import MaxRetryError, SSLError
-
-    class _Api:
-        def __init__(self, outcome):
-            self.outcome = outcome
-
-        def call_api(self, *args, **kwargs):
-            assert kwargs["auth_settings"] == ["BearerToken"]
-            if isinstance(self.outcome, Exception):
-                raise self.outcome
-            return self.outcome
-
-    class _Response:
-        status, data = 200, b'{"items": []}'
-
-    assert _DirectTransport(_Api(_Response())).request("GET", SERVICES) == (200, {"items": []})
-    forbidden = ApiException(status=403)
-    forbidden.body = b'{"reason": "Forbidden"}'
-    assert _DirectTransport(_Api(forbidden)).request("GET", SERVICES) == (403, {"reason": "Forbidden"})
-    with pytest.raises(ProvisioningUnavailable, match=re.escape(msg.BYO_TLS_FAILED)):
-        _DirectTransport(_Api(MaxRetryError(None, "/", SSLError("bad cert")))).request("GET", SERVICES)
-    with pytest.raises(ProvisioningUnavailable, match=re.escape(msg.BYO_UNREACHABLE)):
-        _DirectTransport(_Api(ConnectionRefusedError())).request("GET", SERVICES)
-
-
 def test_every_kind_is_granted_by_the_policy():
     from api.cloud_providers.byo import policy_data
     from api.cloud_providers.byo.ops import KINDS
@@ -153,7 +123,7 @@ def test_every_kind_is_granted_by_the_policy():
             assert (kind, "delete") in granted, kind
 
 
-def test_direct_ops_dials_the_pinned_address_with_the_reported_ca(monkeypatch):
+def test_cluster_ops_dial_the_pinned_address_with_the_reported_ca(monkeypatch):
     from api.cloud_providers.registry import adapter_for
 
     infra = _onboarded()
@@ -178,7 +148,7 @@ def test_direct_ops_dials_the_pinned_address_with_the_reported_ca(monkeypatch):
 
 
 @pytest.mark.parametrize("address", ["169.254.169.254", "10.0.0.5", "127.0.0.1", "fd00::1"])
-def test_direct_ops_refuses_an_api_server_that_now_resolves_inside(monkeypatch, address):
+def test_cluster_ops_refuse_an_api_server_that_now_resolves_inside(monkeypatch, address):
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.registry import adapter_for
 

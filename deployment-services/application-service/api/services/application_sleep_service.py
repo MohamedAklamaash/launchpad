@@ -29,10 +29,7 @@ class ApplicationSleepService:
         
         if application.is_sleeping:
             raise ValueError("Application is already sleeping")
-        
-        if not application.service_arn:
-            raise ValueError("Application has no ECS service")
-        
+
         infra = self.infra_repo.get_infrastructure(application.infrastructure_id)
         if not infra:
             raise ValueError("Infrastructure not found")
@@ -43,6 +40,9 @@ class ApplicationSleepService:
         if runtime is not None:
             runtime.sleep(application)
             return
+
+        if not application.service_arn:
+            raise ValueError("Application has no ECS service")
 
         cluster_arn = self._get_cluster_arn(infra)
         session = create_boto3_session(infra)
@@ -79,10 +79,7 @@ class ApplicationSleepService:
     def wake_application(self, application: Application):
         if not application.is_sleeping:
             raise ValueError("Application is not sleeping")
-        
-        if not application.service_arn:
-            raise ValueError("Application has no ECS service")
-        
+
         infra = self.infra_repo.get_infrastructure(application.infrastructure_id)
         if not infra:
             raise ValueError("Infrastructure not found")
@@ -93,6 +90,9 @@ class ApplicationSleepService:
         if runtime is not None:
             runtime.wake(application)
             return
+
+        if not application.service_arn:
+            raise ValueError("Application has no ECS service")
 
         cluster_arn = self._get_cluster_arn(infra)
         session = create_boto3_session(infra)

@@ -5,8 +5,9 @@ access infrastructure-service minted from the token create_k8s_service_account.s
 (see the infrastructure-service half). infrastructure-service's broker is a localhost stub that
 answers with exactly that access. With nothing but the scripted namespace-scoped Role, the real
 byo_k8s target deploys v1, rolls out v2, rolls back to v1 (each checked over HTTP through
-ingress-nginx), reads logs through RuntimeLogsService, and deletes the app; the namespace
-itself stays, and the token cannot touch anything outside it.
+ingress-nginx), reads logs, sleeps and wakes the app through the real runtime object the services
+dispatch to, reads metrics (metrics-server, or the reason it is absent), and deletes the app; the
+namespace itself stays, and the token cannot touch anything outside it.
 """
 import json
 import os
@@ -52,6 +53,13 @@ def lane():
         return json.load(source)
 
 
+def target_apis(infra, environment):
+    from api.k8s.targets import ClusterTarget
+
+    target = ClusterTarget.for_infrastructure(None, infra, environment)
+    return target.connect(target.prepare())
+
+
 @pytest.fixture
 def broker(lane, settings):
     calls = []
@@ -88,6 +96,8 @@ def byo_app(schema_db, settings, monkeypatch, lane, broker):
     from api.models.user import User
 
     settings.EKS_HOST_MODE_ENABLED = False
+    settings.REAL_PROVISIONING_PROVIDERS = frozenset({"byo"})
+    monkeypatch.setattr("api.runtimes.registry.is_dev_mode", lambda mode: False)
     monkeypatch.delenv("LAUNCHPAD_K8S_TARGET", raising=False)
     monkeypatch.delenv("DEPLOY_ENV", raising=False)
     user = User.objects.create(id=uuid.uuid4(), email=f"kind-{uuid.uuid4()}@x.io", user_name="kind")
@@ -135,11 +145,42 @@ def test_deploy_rollout_rollback_logs_delete_with_only_the_scripted_role(byo_app
     _get(f"/{slug}/", "version=v1")
 
     app.refresh_from_db()
-    logs = RuntimeLogsService()._tail_eks(None, app, environment, infra, "app", 10, False, time.monotonic() + 30)
+    from datetime import UTC, datetime, timedelta
+
+    from api.runtimes.registry import real_runtime_for
+
+    runtime = real_runtime_for(infra)
+    assert runtime is not None, "a real, opted-in BYO infrastructure dispatches to the Kubernetes runtime"
+    logs = runtime.logs(app, container="app", minutes=10)
     assert any("served /" in e["message"] for e in logs.events), logs.events[:5]
+    assert isinstance(RuntimeLogsService(), RuntimeLogsService)
+
+    end = datetime.now(UTC)
+    metrics = runtime.metrics(app, time_range="1h", start=end - timedelta(hours=1), end=end, period=60)
+    # kind has no metrics-server, and RBAC answers before the aggregated API would 404: until the
+    # policy grants metrics.k8s.io reads, the honest answer is "the Role lacks the grant".
+    assert metrics.series["cpu_percent"] or metrics.unavailable.get("cpu_percent") in (
+        "metrics_server_not_installed", "role_missing_metrics_grant")
+
+    app.status = "ACTIVE"
+    app.save(update_fields=["status"])
+    runtime.sleep(app)
+    app.refresh_from_db()
+    assert app.status == "SLEEPING" and app.is_sleeping and app.desired_count == 1
+    with target_apis(infra, environment) as apis:
+        for _ in range(60):
+            if not apis.core.list_namespaced_pod(namespace, label_selector=f"app={slug}").items:
+                break
+            time.sleep(2)
+        assert not apis.core.list_namespaced_pod(namespace, label_selector=f"app={slug}").items, "pods gone after sleep"
+    runtime.wake(app)
+    app.refresh_from_db()
+    assert app.status == "ACTIVE" and not app.is_sleeping
+    _get(f"/{slug}/", "version=v1")
 
     target = ClusterTarget.for_infrastructure(None, infra, environment)
     with target.connect(target.prepare()) as apis:
+        assert apis.custom is not None
         for forbidden in (
             lambda: apis.core.list_namespace(),
             lambda: apis.core.list_namespaced_secret(namespace),

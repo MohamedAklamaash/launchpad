@@ -1,0 +1,101 @@
+{
+  "_doc": "Plain-language diagnosis for a cluster you bring (provider byo). Matched in order against the fixed messages infrastructure-service stores (api/services/provisioning_messages.py, BYO_*), so a customer can tell DNS, TLS, firewall, authentication and RBAC apart without reading a stack trace.",
+  "rules": [
+    {
+      "code": "byo_disabled",
+      "match": "Bring-your-own Kubernetes is not enabled on this platform",
+      "reason": "This Launchpad deployment does not connect to real Kubernetes clusters yet; only demo clusters are simulated.",
+      "next_step": "Ask the Launchpad operator to add byo to REAL_PROVISIONING_PROVIDERS, or create the infrastructure as a demo."
+    },
+    {
+      "code": "byo_dns",
+      "match": "API server address was refused: server host does not resolve",
+      "reason": "Launchpad cannot resolve the API server's host name. The name in your kubeconfig may exist only on your network's DNS.",
+      "next_step": "Give the script a name or IP address that resolves on the public internet (LAUNCHPAD_API_SERVER=https://...), or connect in agent mode, which needs no inbound access."
+    },
+    {
+      "code": "byo_private_address",
+      "match": "API server address was refused: server resolves to a (private or loopback|link-local, metadata or reserved) address",
+      "reason": "The API server address is a private, loopback or link-local address. Launchpad runs outside your network and refuses to dial such addresses.",
+      "next_step": "Connect in agent mode (the dashboard's 'My cluster is not reachable from the internet' option): a small Deployment in your cluster dials out to Launchpad instead. Or expose the API server on a public address and set LAUNCHPAD_API_SERVER."
+    },
+    {
+      "code": "byo_server_shape",
+      "match": "API server address was refused:",
+      "reason": "The API server address is not an https:// URL of the form https://host[:port].",
+      "next_step": "Set LAUNCHPAD_API_SERVER to the https:// address of your API server and run the connect command again."
+    },
+    {
+      "code": "byo_tls_name",
+      "match": "certificate is not issued for the host name Launchpad was given",
+      "reason": "TLS verification failed on the host name: the API server's certificate does not list the address you gave Launchpad.",
+      "next_step": "Use one of the names in the certificate (kubectl config view shows the server your kubeconfig trusts; openssl s_client -connect host:port shows the certificate's names), or re-issue the API server certificate with that name."
+    },
+    {
+      "code": "byo_tls_ca",
+      "match": "certificate did not verify against the CA the onboarding script reported",
+      "reason": "TLS verification failed: the API server presented a certificate that the CA from your kubeconfig did not sign. A proxy or load balancer in front of the API server may be terminating TLS with its own certificate.",
+      "next_step": "Point LAUNCHPAD_API_SERVER at the API server itself, or at a passthrough (TCP) load balancer. If a TLS-terminating proxy is intended, give the script a kubeconfig whose certificate-authority-data is that proxy's CA. Then run the connect command again."
+    },
+    {
+      "code": "byo_refused",
+      "match": "refused the connection on that address and port",
+      "reason": "Something answered at the address but nothing listens on that port (connection refused). The port may be wrong, or a firewall is rejecting the connection.",
+      "next_step": "Check the port in LAUNCHPAD_API_SERVER (usually 6443 or 443) and that a firewall rule admits Launchpad's address. Or connect in agent mode, which needs no inbound rule."
+    },
+    {
+      "code": "byo_reset",
+      "match": "closed before it answered",
+      "reason": "The connection was accepted and then closed before a response: usually a proxy, firewall or TLS inspection device between Launchpad and the API server.",
+      "next_step": "Allow TLS passthrough to the API server for Launchpad's address, or connect in agent mode."
+    },
+    {
+      "code": "byo_timeout",
+      "match": "did not answer over HTTPS within the timeout",
+      "reason": "No answer from the API server within the timeout: a firewall drops the connection, or the address is not routable from the internet.",
+      "next_step": "If the cluster is on a private network, connect in agent mode (nothing needs to reach your API server). Otherwise open the API server port to Launchpad's address and check the route."
+    },
+    {
+      "code": "byo_token_rejected",
+      "match": "rejected the Launchpad ServiceAccount token \\(HTTP 401\\)",
+      "reason": "Authentication failed: the cluster no longer accepts the launchpad-deployer token. The ServiceAccount or its token Secret was deleted, or the cluster was rebuilt.",
+      "next_step": "Run the connect command from the dashboard again (Show setup command); it issues a new token and sends it to Launchpad."
+    },
+    {
+      "code": "byo_forbidden",
+      "match": "refused it \\(HTTP 403\\)",
+      "reason": "Authorization failed: the token is valid, but the launchpad-deployer Role or RoleBinding is missing, so every call is Forbidden.",
+      "next_step": "Run the Refresh Role command from the dashboard; it re-applies the Role and RoleBinding in your namespace."
+    },
+    {
+      "code": "byo_missing_grants",
+      "match": "The Launchpad Role in namespace [^ ]+ is missing:",
+      "reason": "The Role in your namespace lacks some of the verbs a deploy needs (RBAC). It was edited, or it is from an older policy version.",
+      "next_step": "Run the Refresh Role command from the dashboard to bring the Role back to the current policy."
+    },
+    {
+      "code": "byo_agent_offline",
+      "match": "agent in your cluster has not (checked in|connected)",
+      "reason": "The Launchpad agent in your cluster is not polling Launchpad. Its Deployment may not be running, or your cluster cannot reach Launchpad over HTTPS.",
+      "next_step": "Run kubectl -n <namespace> get pods -l app.kubernetes.io/name=launchpad-agent and kubectl -n <namespace> logs deploy/launchpad-agent. Allow outbound HTTPS to the Launchpad address shown in the agent's ConfigMap."
+    },
+    {
+      "code": "byo_no_token",
+      "match": "has no sealed ServiceAccount token|has no Kubernetes API server, CA or namespace",
+      "reason": "Launchpad has no credential for this cluster: the connect script did not finish, or the access was forgotten.",
+      "next_step": "Run the connect command from the dashboard again (Show setup command)."
+    },
+    {
+      "code": "byo_unreadable_credential",
+      "match": "could not be opened with the configured encryption keys",
+      "reason": "The sealed token exists but Launchpad's current encryption keys cannot open it (a key rotation dropped the old key).",
+      "next_step": "Ask the Launchpad operator to restore the previous PROVIDER_CREDENTIAL_ENCRYPTION_KEYS entry, or run the connect command again to issue a new token."
+    },
+    {
+      "code": "byo_no_registry",
+      "match": "This cluster has no container registry",
+      "reason": "Images cannot be built or pulled: the cluster was connected without a registry.",
+      "next_step": "Run the connect command again with LAUNCHPAD_REGISTRY, LAUNCHPAD_REGISTRY_USERNAME and the password, or add --in-cluster-registry for a registry inside the cluster."
+    }
+  ]
+}
