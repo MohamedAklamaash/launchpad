@@ -43,6 +43,7 @@ case "$1 $2" in
   "kms describe-key") echo "PendingDeletion" ;;
   "iam get-role") echo "LaunchpadDeploymentRole" ;;
   "iam list-roles") echo "None" ;;
+  "iam list-open-id-connect-providers") echo "arn:aws:iam::111122223333:oidc-provider/launchpad1.example.com" ;;
   "s3api list-buckets") echo "None" ;;
   *) echo "unexpected call: $*" >&2; exit 99 ;;
 esac
@@ -66,6 +67,7 @@ grep -q 'left over.*log-group' "$WORK/out" || fail "free leftover log group not 
 grep -q 'eu-central-1(denied by an SCP)' "$WORK/out" || fail "SCP-denied region not reported as skipped"
 grep -q 'expected, free.*LaunchpadDeploymentRole' "$WORK/out" || fail "deployment role not shown as expected"
 grep -q 'RESULT: 1 billable' "$WORK/out" || fail "summary count wrong"
+grep -q 'left over, free.*oidc-provider/launchpad1.example.com' "$WORK/out" || fail "keyless OIDC provider not listed"
 if grep -Eiv '^(sts get-caller-identity|ec2 describe-|resourcegroupstaggingapi get-resources|ecs describe-|kms describe-|iam get-|iam list-|s3api list-|ce get-)' "$FAKE_LOG"; then
   fail "a non-read-only AWS call was made"
 fi
