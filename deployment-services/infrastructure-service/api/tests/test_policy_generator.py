@@ -83,7 +83,27 @@ def test_every_prechecked_action_is_actually_granted():
 
 def test_grants_rejects_actions_outside_the_policy():
     assert not iam_policy.grants("sns:Publish")
-    assert not iam_policy.grants("route53:ChangeResourceRecordSets")
+    assert not iam_policy.grants("route53:CreateHostedZone")
+    assert not iam_policy.grants("cloudfront:CreateFunction")
+
+
+def test_v12_grants_cdn_and_customer_zone_records():
+    """v12 (app URLs, DNS and TLS in the customer's account): CloudFront distributions and
+    record changes in the customer's own Route53 zones."""
+    for action in ("cloudfront:CreateDistribution", "cloudfront:DeleteDistribution",
+                   "cloudfront:GetCachePolicy", "route53:ListHostedZonesByName",
+                   "route53:ChangeResourceRecordSets", "route53:GetChange"):
+        assert iam_policy.grants(action), action
+
+
+def test_v12_limits_zone_writes_to_the_record_types_launchpad_writes():
+    [statement] = [
+        s for s in policy_data.statements()
+        if "route53:ChangeResourceRecordSets" in (s.get("Action") or [])
+    ]
+    assert statement["Resource"] == "arn:aws:route53:::hostedzone/*"
+    assert statement["Condition"] == {"ForAllValues:StringEquals": {
+        "route53:ChangeResourceRecordSetsRecordTypes": ["CNAME", "TXT", "A", "AAAA"]}}
 
 
 def test_v4_grants_the_acm_actions():
@@ -340,9 +360,10 @@ def test_required_version_for_matches_committed_data():
     narrowed the base-statement codebuild:* grant to delete-capable actions only, which
     changes every compute type's rendered document. v9 (F8 ticket 1, CloudFormation
     onboarding) adds another base-statement grant (cloudformation:*). v11 (in-account
-    builds) adds a base-statement codebuild grant, so every compute type now requires v11."""
-    assert policy_data.required_version_for("ecs_fargate") == 11
-    assert policy_data.required_version_for("eks") == 11
+    builds) adds a base-statement codebuild grant; v12 (customer-account app URLs) adds
+    base-statement cloudfront and route53 grants, so every compute type now requires v12."""
+    assert policy_data.required_version_for("ecs_fargate") == 12
+    assert policy_data.required_version_for("eks") == 12
 
 
 def test_check_fails_when_a_compute_type_is_missing_from_document_hashes(sandbox):

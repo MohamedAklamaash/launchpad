@@ -129,6 +129,7 @@ resource "aws_security_group" "alb" {
 }
 
 resource "aws_security_group_rule" "alb_ingress_http" {
+  count             = var.alb_public_ingress ? 1 : 0
   type              = "ingress"
   security_group_id = aws_security_group.alb.id
   from_port         = 80
@@ -138,12 +139,25 @@ resource "aws_security_group_rule" "alb_ingress_http" {
 }
 
 resource "aws_security_group_rule" "alb_ingress_https" {
+  count             = var.alb_public_ingress ? 1 : 0
   type              = "ingress"
   security_group_id = aws_security_group.alb.id
   from_port         = 443
   to_port           = 443
   protocol          = "tcp"
   cidr_blocks       = ["0.0.0.0/0"]
+}
+
+# The public rules gained a count when a CDN in front of the ALB became possible: the moves keep
+# an existing infrastructure's rules in place instead of replacing them.
+moved {
+  from = aws_security_group_rule.alb_ingress_http
+  to   = aws_security_group_rule.alb_ingress_http[0]
+}
+
+moved {
+  from = aws_security_group_rule.alb_ingress_https
+  to   = aws_security_group_rule.alb_ingress_https[0]
 }
 
 resource "aws_security_group_rule" "alb_egress_all" {

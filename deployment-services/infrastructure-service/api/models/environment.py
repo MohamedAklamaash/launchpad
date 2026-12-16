@@ -26,6 +26,12 @@ class Environment(models.Model):
     build_source_bucket = models.CharField(max_length=255, null=True, blank=True)
     build_log_group = models.CharField(max_length=512, null=True, blank=True)
     https_listener_arn = models.CharField(max_length=512, null=True, blank=True)
+    # Default HTTPS app domain served from the customer's account (AWS: d<id>.cloudfront.net),
+    # the CDN resource behind it, and the header value its origin requests carry so the load
+    # balancer can refuse anything else. Empty until the infrastructure's policy grants the CDN.
+    app_domain = models.CharField(max_length=255, null=True, blank=True)
+    cdn_distribution_id = models.CharField(max_length=64, null=True, blank=True)
+    origin_verify_secret = models.CharField(max_length=128, null=True, blank=True)
     eks_ingress_tls_ready = models.BooleanField(default=False)
     eks_ingress_tls_cert_arn = models.CharField(max_length=255, null=True, blank=True)
     eks_ingress_tls_patch_attempted_at = models.DateTimeField(null=True, blank=True)
