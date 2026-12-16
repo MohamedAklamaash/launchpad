@@ -16,7 +16,7 @@ SESSION_DURATION_SECONDS = 7200
 FALLBACK_SESSION_DURATION_SECONDS = 3600
 
 
-def _authenticate_mock_infrastructure(infrastructure: Infrastructure) -> dict:
+def _authenticate_mock_infrastructure(infrastructure: Infrastructure, mode=None) -> dict:
     synthesized = synthesize_assumed_role_metadata(infrastructure)
     metadata = infrastructure.metadata or {}
     infrastructure.metadata = {
@@ -24,7 +24,11 @@ def _authenticate_mock_infrastructure(infrastructure: Infrastructure) -> dict:
         **{k: v for k, v in synthesized.items() if k not in CREDENTIAL_KEYS},
     }
     infrastructure.is_cloud_authenticated = True
-    infrastructure.save(update_fields=["metadata", "is_cloud_authenticated", "updated_at"])
+    fields = ["metadata", "is_cloud_authenticated", "updated_at"]
+    if mode is not None:
+        infrastructure.provider_identity = trust.with_trust_mode(infrastructure.provider_identity, mode)
+        fields.append("provider_identity")
+    infrastructure.save(update_fields=fields)
     logger.warning(
         "MOCK AssumeRole synthesized in dev mode",
         extra={"infra_id": str(infrastructure.id), "is_mock": True},
@@ -76,7 +80,7 @@ def authenticate_infrastructure(infrastructure: Infrastructure, mode=None) -> di
         raise ValueError("Refusing mock AssumeRole against a real infrastructure")
 
     if infrastructure.is_mock:
-        return _authenticate_mock_infrastructure(infrastructure)
+        return _authenticate_mock_infrastructure(infrastructure, mode)
 
     metadata = infrastructure.metadata or {}
 
