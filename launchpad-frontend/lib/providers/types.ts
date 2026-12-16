@@ -99,6 +99,8 @@ export interface ProviderAdapter {
   previewByDefault: boolean;
   /** The provider to preselect and chip "Recommended" in the wizard. */
   recommended?: boolean;
+  /** Usual first build plus rollout, as a range in minutes ("3 to 6"). Shown while a deploy runs. */
+  buildMinutes?: string;
   features: ProviderFeatures;
   exports: ProviderExportCopy;
   policy: ProviderPolicyCopy;

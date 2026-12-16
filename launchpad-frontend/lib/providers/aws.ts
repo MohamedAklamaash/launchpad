@@ -44,6 +44,7 @@ export const aws: ProviderAdapter = {
   defaultRegion: 'us-east-1',
   previewByDefault: false,
   recommended: true,
+  buildMinutes: '3 to 6',
   features: { cloudFormation: true, evidencePack: true, exitExport: true, policyRefresh: true },
   exports: {
     evidence: 'What Launchpad can do in your account, what it actually has, and where they differ.',

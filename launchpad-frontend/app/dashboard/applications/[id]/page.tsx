@@ -8,7 +8,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PackageX } from 'lucide-react';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
-import { StatusTimeline } from '@/components/ui/status-timeline';
+import { ProgressSteps } from '@/components/ui/progress-steps';
+import { adapterFor } from '@/lib/providers';
 import { ProviderMark } from '@/components/provider-mark';
 import { providerOf } from '@/lib/cloud-providers';
 import { deployTimeline } from './_lib/deploy-timeline';
@@ -223,12 +224,25 @@ export default function ApplicationDetailPage() {
       {app.infrastructure_exited && <ExitedBanner />}
 
       {POLLING_STATUSES.includes(app.status) && !app.is_sleeping && (
-        <StatusTimeline steps={deployTimeline(app.status) ?? []} label="Deploy progress" className="border-brand/30 shadow-card" />
+        <ProgressSteps
+          steps={deployTimeline(app.status) ?? []}
+          label="Deploy progress"
+          startedAt={app.updated_at}
+          etaMinutes={infra && !infra.is_mock ? adapterFor(infra.cloud_provider).buildMinutes : null}
+          note="Safe to leave this page. The build log streams below while it runs."
+        />
       )}
 
       {app.is_sleeping && <SleepingBanner />}
 
-      {app.error_message && <ErrorBanner app={app} />}
+      {app.error_message && (
+        <ErrorBanner
+          app={app}
+          canRetry={canDeployNow && !app.infrastructure_exited}
+          retrying={pendingAction === 'retry'}
+          onRetry={() => action(() => applicationApi.deploy(id), 'Retry queued', 'retry')}
+        />
+      )}
 
       {(app.host_url || app.deployment_url) && (
         <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">

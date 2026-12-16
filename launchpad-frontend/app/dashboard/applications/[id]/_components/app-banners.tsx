@@ -1,6 +1,8 @@
-import { AlertTriangle, CircleAlert, Moon } from 'lucide-react';
-import { FailureHintText } from '@/components/failure-hint';
+import { AlertTriangle, Moon, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ErrorState } from '@/components/ui/notice';
 import { Application } from '@/types/application';
+import { cn } from '@/lib/utils';
 
 export function ExitedBanner() {
   return (
@@ -26,15 +28,37 @@ export function SleepingBanner() {
   );
 }
 
-export function ErrorBanner({ app }: { app: Application }) {
+export function ErrorBanner({
+  app,
+  canRetry,
+  retrying,
+  onRetry,
+}: {
+  app: Application;
+  canRetry: boolean;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  const failedDeploy = app.status === 'FAILED';
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive-soft px-4 py-3">
-      <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
-      <div className="min-w-0 flex-1">
-        <p className="mb-1.5 text-sm font-medium text-foreground">{app.status === 'FAILED' ? 'Last deploy failed' : 'Error'}</p>
-        {app.failure_hint && <div className="mb-2"><FailureHintText hint={app.failure_hint} /></div>}
-        <pre className="data max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-card px-3 py-2 text-muted-foreground">{app.error_message}</pre>
-      </div>
-    </div>
+    <ErrorState
+      title={failedDeploy ? 'The last deploy failed' : 'Something needs attention'}
+      reason={app.failure_hint?.reason ?? (failedDeploy ? 'The build or the rollout stopped before the new version was serving traffic. The previous version, if any, is still running.' : undefined)}
+      nextStep={
+        app.failure_hint?.next_step ??
+        (failedDeploy
+          ? 'Open the build log of the failed deploy in the history below to see the last lines, fix the cause in your repository and push again, or retry the same commit.'
+          : undefined)
+      }
+      code={app.failure_hint?.code}
+      details={app.error_message ?? undefined}
+      action={
+        canRetry && failedDeploy ? (
+          <Button size="sm" onClick={onRetry} disabled={retrying}>
+            <RefreshCw className={cn('size-3.5', retrying && 'motion-safe:animate-spin')} /> {retrying ? 'Queuing…' : 'Retry'}
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }
