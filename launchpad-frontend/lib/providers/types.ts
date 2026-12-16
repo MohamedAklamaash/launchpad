@@ -19,7 +19,12 @@ export interface ScriptEnvSource {
 export interface ComputeDescriptor {
   label: string;
   kind: ComputeKind;
+  /** One plain-words line: what it is and who it is for. Shown under the option in the wizard. */
   blurb: string;
+  /** Preselected and chipped "Recommended" in the wizard. At most one per provider. */
+  recommended?: boolean;
+  /** What the customer's cloud bills for this target before any app runs. Shown before Create. */
+  costHint?: string;
   endpointLabel: string;
   endpointScheme: 'http' | 'https';
   /** The CDN in the customer's account that serves the default HTTPS app URL once the
@@ -92,6 +97,8 @@ export interface ProviderAdapter {
   credentialsHint: string;
   defaultRegion: string;
   previewByDefault: boolean;
+  /** The provider to preselect and chip "Recommended" in the wizard. */
+  recommended?: boolean;
   features: ProviderFeatures;
   exports: ProviderExportCopy;
   policy: ProviderPolicyCopy;
