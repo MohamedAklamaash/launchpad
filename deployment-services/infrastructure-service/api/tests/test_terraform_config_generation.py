@@ -448,12 +448,13 @@ def test_cdn_keeps_the_alb_public_for_legacy_platform_hostnames():
 @pytest.mark.parametrize("policy_version, compute, expected", [
     (None, ComputeType.ECS_FARGATE, False),
     (10, ComputeType.ECS_FARGATE, False),
-    (11, ComputeType.ECS_FARGATE, False),
-    (12, ComputeType.ECS_FARGATE, True),
-    (13, ComputeType.ECS_FARGATE, True),
-    (12, ComputeType.EKS, False),
+    (12, ComputeType.ECS_FARGATE, False),
+    (13, ComputeType.ECS_FARGATE, False),
+    (14, ComputeType.ECS_FARGATE, True),
+    (15, ComputeType.ECS_FARGATE, True),
+    (14, ComputeType.EKS, False),
 ])
-def test_aws_cdn_needs_the_v12_grants(policy_version, compute, expected):
+def test_aws_cdn_needs_the_v14_grants(policy_version, compute, expected):
     from api.cloud_providers.registry import adapter_for
 
     infra = SimpleNamespace(compute_type=compute, policy_version=policy_version)

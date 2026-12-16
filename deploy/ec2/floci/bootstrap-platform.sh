@@ -41,6 +41,9 @@ for f in application.env infrastructure.env; do
     printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nAWS_ENDPOINT_URL=http://floci:4566\nAWS_DEFAULT_REGION=us-east-1\n' \
         "$key_id" "$secret" >> "$ENV_DIR/$f"
 done
-sed -i -e "/^LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=/d" -e "/^AWS_DEFAULT_TRUST_MODE=/d" "$ENV_DIR/infrastructure.env"
+# Floci has no OIDC federation, so keyless trust cannot work there: drop the issuer (and a dummy
+# file: signing-key placeholder gen-env.py may have written, which MODE=prod would refuse at boot).
+sed -i -e "/^LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=/d" -e "/^AWS_DEFAULT_TRUST_MODE=/d" \
+    -e "/^LAUNCHPAD_OIDC_ISSUER=/d" -e "/^LAUNCHPAD_OIDC_SIGNING_KEYS=/d" "$ENV_DIR/infrastructure.env"
 printf 'LAUNCHPAD_PLATFORM_PRINCIPAL_ARN=%s\nAWS_DEFAULT_TRUST_MODE=external_id\n' "$arn" >> "$ENV_DIR/infrastructure.env"
 echo "platform user arn:aws:iam::$account:user/$user ready; application.env and infrastructure.env point at Floci"

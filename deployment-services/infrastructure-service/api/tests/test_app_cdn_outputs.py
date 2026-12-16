@@ -53,7 +53,7 @@ def _provision(infra):
 
 
 def test_v12_infrastructure_gets_a_cloudfront_domain_and_publishes_it():
-    infra, env = _infra(policy_version=12)
+    infra, env = _infra(policy_version=14)
     published = _provision(infra)
 
     env.refresh_from_db()
@@ -65,7 +65,7 @@ def test_v12_infrastructure_gets_a_cloudfront_domain_and_publishes_it():
     assert "origin_verify" not in env.logs.replace("origin_verify_header", "")
 
 
-@pytest.mark.parametrize("policy_version, compute", [(11, "ecs_fargate"), (None, "ecs_fargate"), (12, "eks")])
+@pytest.mark.parametrize("policy_version, compute", [(12, "ecs_fargate"), (13, "ecs_fargate"), (None, "ecs_fargate"), (14, "eks")])
 def test_no_cdn_before_the_v12_grants_or_off_ecs(policy_version, compute):
     infra, env = _infra(policy_version=policy_version, compute=compute)
     published = _provision(infra)
