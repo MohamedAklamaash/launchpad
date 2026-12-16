@@ -1,9 +1,9 @@
 """Provider-neutral pieces of a REST-driven TeardownPort (GCP, Azure): cost tables as data, one HTTP
 client that turns cloud answers into the port's outcomes, and the delete-in-passes loop.
 
-Outcomes: 404 is "already gone"; 403 is AccessRequired (the customer must refresh the policy), unless
-the API is simply off, in which case nothing of that kind can exist; "in use" / 409 / 412 is a
-dependency still draining, retried on the next pass and finally raised as Retryable.
+Outcomes: 404 is "already gone"; a structured "API not enabled" error means nothing of that kind can
+exist; any other 403 is AccessRequired (the customer must refresh the policy); "in use", an operation
+already running, 409 / 412 / 429 / 5xx are transient and end as Retryable.
 Never run against a real account: mock-verified only (docs/TEARDOWN.md).
 """
 import json
@@ -13,9 +13,12 @@ from pathlib import Path
 from api.cloud_providers.teardown import AccessRequired, Resource, Retryable
 
 HTTP_TIMEOUT_SECONDS = 30
-_API_OFF = ("SERVICE_DISABLED", "has not been used in project", "is disabled", "MissingSubscriptionRegistration")
+# Only machine-readable reasons: free text such as "is disabled" also appears in unrelated denials.
+_API_OFF = ("SERVICE_DISABLED", "accessNotConfigured", "MissingSubscriptionRegistration")
 _IN_USE = ("resourceInUseByAnotherResource", "in use", "InUse", "being used", "still using", "Conflict",
-           "AnotherOperationInProgress", "operationInProgress", "ResourceNotReady")
+           "AnotherOperationInProgress", "operationInProgress", "ResourceNotReady", "FAILED_PRECONDITION",
+           "already being deleted", "is being deleted")
+_TRANSIENT_STATUS = (409, 412, 429, 500, 502, 503, 504)
 RETRY_AFTER_SECONDS = 60
 
 
@@ -61,7 +64,10 @@ class RestClient:
             headers={"Authorization": f"Bearer {self._token()}"},
         )
         if response.status_code < 300:
-            return response.json() if response.content else {}
+            try:
+                return response.json() if response.content else {}
+            except ValueError:
+                return {}
         text = response.text or ""
         if response.status_code == 404:
             raise NotFound(text[:300])
@@ -69,7 +75,7 @@ class RestClient:
             raise ApiOff(text[:300])
         if response.status_code == 403:
             raise AccessRequired(f"{method} {url.split('?')[0]} was denied: {text[:300]}")
-        if response.status_code in (409, 412) or any(marker in text for marker in _IN_USE):
+        if response.status_code in _TRANSIENT_STATUS or any(marker in text for marker in _IN_USE):
             raise InUse(text[:300])
         raise CloudError(f"{method} {url.split('?')[0]} failed with HTTP {response.status_code}: {text[:300]}")
 
@@ -117,16 +123,28 @@ def delete_in_order(ctx, resources, delete):
     return outcomes
 
 
-def sweep_until_empty(ctx, scan, delete):
+def sweep_until_empty(ctx, scan, delete, *, last=lambda resource: False):
     """Delete everything `scan()` finds, then list again: cloud deletes are asynchronous, so while
-    anything is still listed the step raises Retryable and the orchestrator runs it again later."""
+    anything is still listed the step raises Retryable and the orchestrator runs it again later.
+    Resources matching `last` (the Terraform state) go only once everything else is gone, so a failed
+    destroy never loses the state while something it describes still exists. A delete the cloud
+    refused stays `present` and is left for verify, which lists it with its commands."""
     found = scan()
     if not found:
         return []
-    outcomes = delete_in_order(ctx, found, delete)
+    outcomes = delete_in_order(ctx, [r for r in found if not last(r)], delete)
     refused = {r.id for r in outcomes if r.status == "present"}
     remaining = [r for r in scan() if r.id not in refused]
+    _raise_if_running([r for r in remaining if not last(r)])
+    if refused:
+        return outcomes
+    outcomes += delete_in_order(ctx, [r for r in remaining if last(r)], delete)
+    refused |= {r.id for r in outcomes if r.status == "present"}
+    _raise_if_running([r for r in scan() if r.id not in refused])
+    return outcomes
+
+
+def _raise_if_running(remaining):
     if remaining:
         names = ", ".join(r.name or r.id for r in remaining[:5])
         raise Retryable(f"{len(remaining)} deletion(s) still running: {names}", RETRY_AFTER_SECONDS)
-    return outcomes

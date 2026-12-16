@@ -138,7 +138,8 @@ class GcpTeardown(TeardownPort):
             ("compute.firewalls", lambda: self._compute(
                 "compute.firewall", [f for f in self._global("firewalls") if self._on_network(f)], "sweep")),
             ("compute.peerings", lambda: [
-                Found("compute.peering", peering["name"], "global", f"{n['selfLink']}/removePeering", "terraform")
+                Found("compute.peering", peering["name"], "global", f"{n['selfLink']}/removePeering#{peering['name']}",
+                      "terraform")
                 for n in self._own_network() for peering in n.get("peerings") or []]),
             ("compute.routers", lambda: self._compute(
                 "compute.router", [i for i in self._aggregated("routers") if self._prefixed(i)], "terraform")),
@@ -174,7 +175,41 @@ class GcpTeardown(TeardownPort):
             seen.add(rule["selfLink"])
             found.append(Found("compute.forwardingRule", rule["name"], self._where(rule), rule["selfLink"], "sweep"))
             self._follow(rule.get("target"), found, seen)
+        for kind, url in self._recorded_chain():
+            if url not in seen and self._exists(url):
+                seen.add(url)
+                found.append(Found(kind, url.rsplit("/", 1)[-1], "global", url, "sweep"))
+        if self.record_chain:
+            self._remember_chain(found)
         return found
+
+    # The chain behind a forwarding rule is only reachable from the rule. Its delete is asynchronous,
+    # so a proxy can still be "in use" when the rule is already gone: sweep remembers what it found
+    # (infra.metadata) so a later sweep and verify still see the rest of the chain.
+    record_chain = False
+    _CHAIN_KEY = "teardown_lb_chain"
+
+    def _recorded_chain(self):
+        return [(e["kind"], e["url"]) for e in (self.infra.metadata or {}).get(self._CHAIN_KEY) or []]
+
+    def _remember_chain(self, found):
+        from api.models.infrastructure import Infrastructure
+
+        known = {url for _kind, url in self._recorded_chain()}
+        new = [(f.kind, f.url) for f in found if f.url not in known and f.kind != "compute.forwardingRule"]
+        if not new:
+            return
+        metadata = dict(self.infra.metadata or {})
+        metadata[self._CHAIN_KEY] = [*metadata.get(self._CHAIN_KEY, []), *({"kind": k, "url": u} for k, u in new)]
+        Infrastructure.objects.filter(id=self.infra.id).update(metadata=metadata)
+        self.infra.metadata = metadata
+
+    def _exists(self, url):
+        try:
+            self.client.call("GET", url)
+        except rt.NotFound:
+            return False
+        return True
 
     _CHAIN = (("/targetHttpProxies/", "compute.targetHttpProxy"), ("/targetHttpsProxies/", "compute.targetHttpsProxy"),
               ("/urlMaps/", "compute.urlMap"), ("/backendServices/", "compute.backendService"),
@@ -280,7 +315,7 @@ class GcpTeardown(TeardownPort):
 
     def _delete(self, resource: Resource):
         if resource.kind == "gcp:compute.peering":
-            self.client.call("POST", resource.id, body={"name": resource.name})
+            self.client.call("POST", resource.id.split("#", 1)[0], body={"name": resource.name})
             return
         if resource.kind == "gcp:sql.instance":
             try:
@@ -290,7 +325,12 @@ class GcpTeardown(TeardownPort):
         self.client.call("DELETE", resource.id)
 
     def sweep(self, ctx):
-        return rt.sweep_until_empty(ctx, lambda: [self._resource(f) for f in self._scan(rt.Scan())], self._delete)
+        self.record_chain = True
+        try:
+            return rt.sweep_until_empty(ctx, lambda: [self._resource(f) for f in self._scan(rt.Scan())], self._delete,
+                                        last=lambda r: r.kind == "gcp:storage.objects")
+        finally:
+            self.record_chain = False
 
     def verify(self, ctx):
         scan = rt.Scan()

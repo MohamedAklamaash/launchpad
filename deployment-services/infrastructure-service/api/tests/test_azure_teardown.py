@@ -186,7 +186,7 @@ def test_consent_mode_revokes_through_the_tag_not_an_app_registration(infra):
 
 
 def test_a_type_launchpad_cannot_delete_stays_a_leftover_with_commands(infra):
-    cloud, _state, node_group = footprint(infra)
+    cloud, _state, node_group = footprint(infra)  # the state account stays while "odd" is refused
     rid = f"{GROUP}/providers/Microsoft.Web/sites/odd"
     cloud.add(f"{ARM}{GROUP}/resources", f"{ARM}{rid}", {
         "id": rid, "type": "Microsoft.Web/sites", "name": "odd", "location": "westeurope",
@@ -197,5 +197,37 @@ def test_a_type_launchpad_cannot_delete_stays_a_leftover_with_commands(infra):
     assert odd.status == "present" and "no api-version" in odd.reason
     del cloud.items[node_group]
     report = port.verify(ctx)
-    assert [r.name for r in report.blocking] == ["odd"]
+    assert [r.name for r in report.blocking] == ["odd", _state]
+    assert any(r.name == _state for r in report.leftovers)
     assert report.blocking[0].manual_commands[1] == f"az resource delete --ids {rid}"
+
+
+def test_siblings_in_the_group_keep_the_state_account_and_the_shared_access(infra):
+    cloud, state, node_group = footprint(infra)
+    del cloud.items[node_group]
+    ctx = TeardownContext(infra=infra, scope_siblings=[str(uuid.uuid4())])
+    port = _port(infra, cloud)
+    port.sweep(ctx)
+    assert not cloud.gone(f"{ARM}{GROUP}/providers/Microsoft.Storage/storageAccounts/{state}")
+    assert port.verify(ctx).ok
+    kinds = {r.kind for r in port.revoke_access(ctx)}
+    assert not kinds & {"azure:Microsoft.Authorization/roleDefinitions", "azure:Microsoft.Graph/applications",
+                        "azure:Microsoft.Resources/resourceGroups"}
+
+
+def test_arm_next_links_are_followed(infra):
+    cloud, _state, _ = footprint(infra)
+    cloud.page_size, cloud.page_style = 2, "arm"
+    names = {r.name for r in _port(infra, cloud).inventory(TeardownContext(infra=infra))}
+    assert {"web", "lp-db1", f"{resource_name(infra.id)}-logs"} <= names
+
+
+def test_an_unreadable_node_group_name_is_an_unchecked_scope(infra):
+    cloud, _state, node_group = footprint(infra)
+    cluster = f"{ARM}{GROUP}/providers/Microsoft.ContainerService/managedClusters/{resource_name(infra.id)}"
+    cloud.statuses[("GET", cluster)] = [(500, "boom")]
+    port, ctx = _port(infra, cloud), TeardownContext(infra=infra)
+    port.sweep(ctx)
+    del cloud.items[node_group]
+    report = port.verify(ctx)
+    assert not report.ok and any("AKS node group" in s for s in report.unchecked_scopes)

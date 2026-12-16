@@ -20,6 +20,10 @@ class FakeCloud:
         self.deny = set()
         self.list_status = {}
         self.posts = {}
+        self.statuses = {}
+        # Page every plain list after this many items: "gcp" answers nextPageToken, "arm" nextLink.
+        self.page_size = None
+        self.page_style = "gcp"
 
     def collection(self, url, key, aggregated=False):
         self.lists[url] = {"key": key, "aggregated": aggregated, "urls": []}
@@ -38,6 +42,9 @@ class FakeCloud:
         base = url.split("?", 1)[0]
         if (method, base) in self.deny or (method, "*") in self.deny:
             return _response(403, text='{"error": {"code": 403, "status": "PERMISSION_DENIED"}}')
+        if (method, base) in self.statuses and self.statuses[(method, base)]:
+            status, text = self.statuses[(method, base)].pop(0)
+            return _response(status, text=text)
         if method == "GET" and base in self.lists:
             status = self.list_status.get(base)
             if status:
@@ -49,7 +56,19 @@ class FakeCloud:
                 for u, scope in live:
                     grouped.setdefault(scope, {spec["key"]: []})[spec["key"]].append(self.items[u])
                 return _response(200, {"items": grouped})
-            return _response(200, {spec["key"]: [self.items[u] for u, _ in live]})
+            items = [self.items[u] for u, _ in live]
+            if not self.page_size:
+                return _response(200, {spec["key"]: items})
+            token = (params or {}).get("pageToken") or (url.split("$skiptoken=", 1)[1] if "$skiptoken=" in url else "0")
+            start = int(token)
+            page = {spec["key"]: items[start:start + self.page_size]}
+            if start + self.page_size < len(items):
+                nxt = str(start + self.page_size)
+                if self.page_style == "gcp":
+                    page["nextPageToken"] = nxt
+                else:
+                    page["nextLink"] = f"{base}?$skiptoken={nxt}"
+            return _response(200, page)
         if method == "POST" and base in self.posts:
             return self.posts[base](json)
         if url not in self.items and base not in self.items:

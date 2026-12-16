@@ -204,8 +204,8 @@ def test_sweep_deletes_in_dependency_order_then_verify_is_clean(infra):
     report = port.verify(ctx)
     assert report.ok, report.to_dict()
     assert {"gke", "sql", "compute.loadBalancers", "storage.state"} <= set(report.checked_scopes)
-    assert not cloud.gone(f"{G}/networks/default") or True
-    assert "customer-db" in str(cloud.items)
+    assert f"{G}/firewalls/default-allow-ssh" in cloud.items
+    assert f"https://sqladmin.googleapis.com/v1/projects/{PROJECT}/instances/customer-db" in cloud.items
 
 
 def test_a_subnet_still_in_use_raises_retryable_and_the_next_sweep_finishes(infra):
@@ -290,3 +290,60 @@ def test_cost_table_and_rest_outcomes():
     assert table["per_day"]["container.cluster"] == 2.40
     assert set(table["billable"]) <= set(table["per_day"])
     assert all(table["per_day"][k] > 0 for k in table["billable"])
+
+
+def test_pages_are_followed(infra):
+    cloud = footprint(infra)
+    cloud.page_size = 1
+    names = {r.name for r in _port(infra, cloud).inventory(TeardownContext(infra=infra))}
+    assert {"lp-db1-credentials", "web", "lp-db1"} <= names
+    assert any(p.get("pageToken") for _m, _u, p, _b in cloud.requests)
+
+
+def test_a_load_balancer_chain_left_by_an_async_rule_delete_is_still_found(infra):
+    cloud = footprint(infra)
+    proxy = f"{G}/targetHttpProxies/k8s2-tp"
+    cloud.in_use[proxy] = 1
+    port, ctx = _port(infra, cloud), TeardownContext(infra=infra)
+    with pytest.raises(Retryable):
+        port.sweep(ctx)
+    assert cloud.gone(f"{G}/forwardingRules/k8s2-fr") and not cloud.gone(proxy)
+    assert "compute.targetHttpProxy" in {r.kind.split(":")[1] for r in port.verify(ctx).leftovers}
+    port.sweep(ctx)
+    assert cloud.gone(proxy) and cloud.gone(f"{G}/healthChecks/k8s2-hc")
+    assert port.verify(ctx).ok
+
+
+def test_the_state_stays_while_something_it_describes_could_not_be_deleted(infra):
+    cloud, name = footprint(infra), resource_name(infra.id)
+    cluster = f"https://container.googleapis.com/v1/projects/{PROJECT}/locations/{REGION}/clusters/{name}"
+    cloud.statuses[("DELETE", cluster)] = [(400, '{"error": {"message": "invalid argument"}}')]
+    outcomes = _port(infra, cloud).sweep(TeardownContext(infra=infra))
+    assert next(r for r in outcomes if r.name == name).status == "present"
+    assert not any(r.kind == "gcp:storage.objects" for r in outcomes)
+    assert any("default.tfstate" in u for u in cloud.items)
+
+
+def test_transient_errors_retry_instead_of_ending_the_step(infra):
+    cloud, name = footprint(infra), resource_name(infra.id)
+    cluster = f"https://container.googleapis.com/v1/projects/{PROJECT}/locations/{REGION}/clusters/{name}"
+    cloud.statuses[("DELETE", cluster)] = [(503, "backend unavailable")]
+    with pytest.raises(Retryable):
+        _port(infra, cloud).sweep(TeardownContext(infra=infra))
+
+
+def test_only_a_structured_api_off_reason_counts_as_checked(infra):
+    empty = FakeCloud()
+    for url, spec in footprint(infra).lists.items():
+        empty.collection(url, spec["key"], spec["aggregated"])
+    empty.list_status[f"https://sqladmin.googleapis.com/v1/projects/{PROJECT}/instances"] = (
+        403, "The caller's service account is disabled")
+    report = _port(infra, empty).verify(TeardownContext(infra=infra))
+    assert not report.ok and [s.split(":")[0] for s in report.unchecked_scopes] == ["sql"]
+
+
+def test_peerings_of_one_network_have_distinct_ids(infra):
+    cloud, name = footprint(infra), resource_name(infra.id)
+    cloud.items[f"{G}/networks/{name}-vpc"]["peerings"].append({"name": "other-peering"})
+    peerings = [r for r in _port(infra, cloud).inventory(TeardownContext(infra=infra)) if r.kind == "gcp:compute.peering"]
+    assert len({r.id for r in peerings}) == 2

@@ -115,11 +115,16 @@ class AzureTeardown(TeardownPort):
                 groups.append(node)
         return groups
 
-    def _scan(self, scan):
+    def _scan(self, scan, ctx):
+        """The state account is shared by every infrastructure in the group: it goes only with the last one."""
         resources = scan.run("resource group", self._tagged)
-        known = {r["id"].lower() for r in resources}
-        resources += [a for a in scan.run("state account", self._state_account) if a["id"].lower() not in known]
+        if not ctx.scope_siblings:
+            known = {r["id"].lower() for r in resources}
+            resources += [a for a in scan.run("state account", self._state_account) if a["id"].lower() not in known]
         return sorted(resources, key=lambda r: _rank(r["type"]))
+
+    def _is_state(self, resource: Resource) -> bool:
+        return resource.kind.lower() == "azure:microsoft.storage/storageaccounts" and resource.name == self.state_account
 
     def _resource(self, item, owner="terraform") -> Resource:
         arm_type = item["type"]
@@ -140,10 +145,11 @@ class AzureTeardown(TeardownPort):
         version, extra = API_VERSIONS[arm_type]
         self.client.call("DELETE", f"{ARM}{resource.id}", params={"api-version": version, **extra})
 
-    def _soft_deleted(self) -> list:
+    def _soft_deleted(self, live=()) -> list:
         """The Key Vault goes to soft delete for SOFT_DELETE_DAYS (free; the name stays reserved).
         Purging needs a subscription-scope action Launchpad does not have, so it is retained, not blocking."""
-        record = (self.infra.metadata or {}).get("teardown_soft_deleted") or []
+        live_names = {r.get("name") for r in live}
+        record = [e for e in (self.infra.metadata or {}).get("teardown_soft_deleted") or [] if e["name"] not in live_names]
         return [Resource(
             kind="azure:Microsoft.KeyVault/deletedVaults", id=entry["name"], name=entry["name"],
             location=entry.get("location", ""), billable=False, usd_per_day=0.0, owner="terraform", status="retained",
@@ -167,21 +173,25 @@ class AzureTeardown(TeardownPort):
 
     def _record_node_groups(self, found):
         clusters = [r for r in found if r["type"].lower() == "microsoft.containerservice/managedclusters"]
-        try:
-            groups = self._node_groups(clusters)
-        except (rt.NotFound, rt.CloudError):
-            return
-        if not groups:
-            return
         from api.models.infrastructure import Infrastructure
 
         metadata = dict(self.infra.metadata or {})
+        try:
+            groups = self._node_groups(clusters)
+        except (rt.NotFound, rt.CloudError, rt.InUse):
+            metadata["teardown_node_groups_unknown"] = True
+            groups = []
+        if not groups and not metadata.get("teardown_node_groups_unknown"):
+            return
         metadata["teardown_node_groups"] = sorted({*(metadata.get("teardown_node_groups") or []), *groups})
         Infrastructure.objects.filter(id=self.infra.id).update(metadata=metadata)
         self.infra.metadata = metadata
 
     def _node_group_leftovers(self, scan) -> list:
         leftovers = []
+        if (self.infra.metadata or {}).get("teardown_node_groups_unknown"):
+            scan.unchecked.append("AKS node group: its name could not be read before the cluster was deleted; "
+                                  f"run {SCRIPT} --verify")
         for group in (self.infra.metadata or {}).get("teardown_node_groups") or []:
             url = f"{ARM}/subscriptions/{self.subscription}/resourceGroups/{group}"
 
@@ -199,8 +209,8 @@ class AzureTeardown(TeardownPort):
 
     def inventory(self, ctx):
         scan = rt.Scan()
-        found = self._scan(scan)
-        return [*(self._resource(r) for r in found), *self._soft_deleted(), *self._access(ctx)]
+        found = self._scan(scan, ctx)
+        return [*(self._resource(r) for r in found), *self._soft_deleted(found), *self._access(ctx)]
 
     def destroy(self, ctx):
         """Runtime Container Apps first (they keep the environment alive), then Terraform. A failed
@@ -208,7 +218,7 @@ class AzureTeardown(TeardownPort):
         from api.models.environment import Environment
 
         scan = rt.Scan()
-        found = self._scan(scan)
+        found = self._scan(scan, ctx)
         self._record_soft_deleted(found)
         self._record_node_groups(found)
         apps = [self._resource(r, owner="sweep") for r in found if r["type"].lower() == "microsoft.app/containerapps"]
@@ -224,18 +234,19 @@ class AzureTeardown(TeardownPort):
 
     def sweep(self, ctx):
         def scan():
-            found = self._scan(rt.Scan())
+            found = self._scan(rt.Scan(), ctx)
             self._record_soft_deleted(found)
             self._record_node_groups(found)
             return [self._resource(r) for r in found]
 
-        return rt.sweep_until_empty(ctx, scan, self._delete)
+        return rt.sweep_until_empty(ctx, scan, self._delete, last=self._is_state)
 
     def verify(self, ctx):
         scan = rt.Scan()
-        leftovers = [self._resource(r) for r in self._scan(scan)]
+        found = self._scan(scan, ctx)
+        leftovers = [self._resource(r) for r in found]
         leftovers += self._node_group_leftovers(scan)
-        leftovers += self._soft_deleted()
+        leftovers += self._soft_deleted(found)
         return VerifyReport(leftovers=leftovers, checked_scopes=scan.checked, unchecked_scopes=scan.unchecked)
 
     def _access(self, ctx) -> list:
@@ -243,19 +254,24 @@ class AzureTeardown(TeardownPort):
         mode = self.adapter.trust_mode(self.infra)
         role = f"Launchpad Deployer {self.group} {self.subscription[:8]}"
         scope = f"/subscriptions/{self.subscription}/resourceGroups/{self.group}"
-        items = [
-            ("Microsoft.Authorization/roleAssignments", f"{role} on {self.group}",
-             f'az role assignment delete --role "{role}" --scope {scope}'),
-            ("Microsoft.Authorization/roleDefinitions", role, f'az role definition delete --name "{role}" --scope {scope}'),
-        ]
+        items = []
         if mode == "consent":
             items.append(("Microsoft.Resources/tags", f"launchpad-infra-{self.infra_id}",
                           f"az tag update --resource-id {scope} --operation Delete --tags launchpad-infra-{self.infra_id}"))
-        else:
-            client = identity.get("client_id") or f"launchpad-{self.group}"
-            items.append(("Microsoft.Graph/applications", f"launchpad-{self.group}", f"az ad app delete --id {client}"))
-        items.append(("Microsoft.Resources/resourceGroups", self.group,
-                      f"az group delete --name {self.group} --yes   # only if the setup script created it"))
+        if not ctx.scope_siblings:
+            # The role, its assignment, the app registration and the group serve every infrastructure in
+            # the group, so they go only with the last one.
+            items += [
+                ("Microsoft.Authorization/roleAssignments", f"{role} on {self.group}",
+                 f'az role assignment delete --role "{role}" --scope {scope}'),
+                ("Microsoft.Authorization/roleDefinitions", role,
+                 f'az role definition delete --name "{role}" --scope {scope}'),
+            ]
+            if mode != "consent":
+                client = identity.get("client_id") or f"launchpad-{self.group}"
+                items.append(("Microsoft.Graph/applications", f"launchpad-{self.group}", f"az ad app delete --id {client}"))
+            items.append(("Microsoft.Resources/resourceGroups", self.group,
+                          f"az group delete --name {self.group} --yes   # only if the setup script created it"))
         reason = "Launchpad's role cannot remove its own access; run the command in Cloud Shell as an Owner"
         return [Resource(kind=f"azure:{kind}", id=name, name=name, billable=False, usd_per_day=0.0, owner="access",
                          status="manual", reason=reason, manual_commands=(self._script_command(), command))
