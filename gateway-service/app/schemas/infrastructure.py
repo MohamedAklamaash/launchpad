@@ -109,6 +109,22 @@ class OnboardingCallbackBody(BaseModel):
     )
 
 
+class K8sAgentPollBody(BaseModel):
+    """What the in-cluster agent of a bring-your-own Kubernetes cluster sends on every poll; the
+    agent token travels in the Authorization header."""
+    infra_id: str = Field(description="Infrastructure UUID the agent serves")
+    agent_version: str | None = Field(default=None, description="Agent build")
+    namespace: str | None = Field(default=None, description="Namespace the agent runs in")
+
+
+class K8sAgentResultBody(BaseModel):
+    infra_id: str = Field(description="Infrastructure UUID the agent serves")
+    command_id: str = Field(description="Id of the signed command this answers")
+    status: int = Field(description="HTTP status the cluster's API server answered, 0 when the agent refused the command")
+    body: dict | list | None = Field(default=None, description="The API server's JSON answer")
+    error: str | None = Field(default=None, description="Why the agent refused or failed the command")
+
+
 class ScriptApiKeyResponse(BaseModel):
     api_key: str = Field(description="Per-user script API key (prefix lp_); shown only once")
 

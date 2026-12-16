@@ -40,11 +40,48 @@ keeps only name, replicas, images and status and discards the rest. A later run 
 `--no-discovery` deletes the ClusterRole and its binding again. Launchpad never assumes the
 ClusterRole exists: it checks what it may read before every inventory.
 
+## Two ways to connect: is your API server reachable from the internet?
+
+| | **Direct** (default) | **Agent** (`--agent`) |
+|---|---|---|
+| Who connects to whom | Launchpad dials your API server over HTTPS | A small Deployment in your Launchpad namespace dials **out** to Launchpad over HTTPS; nothing dials in |
+| Your API server must be | reachable from the internet (public endpoint, VPN or tunnel address Launchpad can reach), with a certificate valid for that address | reachable from inside the cluster only (`kubernetes.default.svc`), as every cluster already is |
+| What leaves the cluster | the `launchpad-deployer` ServiceAccount token, once, in the HTTPS callback; stored encrypted | nothing: the agent uses its own projected ServiceAccount token inside the cluster |
+| Inbound firewall rule | yes, for Launchpad's address on the API server port | none |
+| Typical for | managed clusters with a public endpoint, clusters you expose on purpose | on-prem and private clusters, home labs, air-gapped-but-egress-allowed networks |
+
+Both modes grant Launchpad exactly the same Role (below) in the same namespace, and both run the
+same deploy, roll-back, logs, sleep and metrics code; the only difference is the transport. The
+dashboard asks *"Is your cluster reachable from the internet?"* and sets `LAUNCHPAD_CONNECT_MODE`
+in the command it gives you.
+
+### Agent mode in one paragraph
+
+The script creates the namespace, ServiceAccount, Role and RoleBinding as in direct mode, but no
+token Secret. It reports the namespace to Launchpad, and Launchpad's reply carries three things
+once: an *agent token* (Launchpad keeps only its hash), an Ed25519 *public key*, and the agent
+image to run. The script writes the token into the Secret `launchpad-agent-token`, the public key
+and the Role's rules into the ConfigMap `launchpad-agent`, and applies the Deployment
+`launchpad-agent`, which runs **as the `launchpad-deployer` ServiceAccount**. The agent polls
+Launchpad; each command it receives is a Kubernetes REST call signed by Launchpad with the
+matching private key (sealed in Launchpad's database). The agent refuses a command that is
+unsigned, mis-signed, expired, replayed, for another infrastructure, for another namespace, or for a
+verb the Role does not grant, *before* it reaches your API server. All three agent objects are owned
+by the ServiceAccount: deleting the ServiceAccount, or just the token Secret, stops the agent and
+revokes everything at once; *Disconnect* in the dashboard forgets the token on Launchpad's side, and
+the agent's next poll is refused and it exits. The agent opens no port and stores no kubeconfig.
+
+Egress the agent needs: HTTPS to the Launchpad API address shown in the dashboard (the one the
+callback URL belongs to), and the in-cluster API server. If your egress proxy inspects TLS, add Launchpad's
+host to its passthrough list. The image is `mohamedaklamaash/launchpad-k8s-agent` on Docker Hub; to
+run it from your own registry, mirror it and set `LAUNCHPAD_AGENT_IMAGE` when you run the script.
+
 ## Before you start
 
-- A cluster whose API server Launchpad can reach over HTTPS from the internet. Launchpad refuses
-  private, loopback, link-local and cloud-metadata addresses, so an API server on a private
-  network needs a public endpoint (set it with `LAUNCHPAD_API_SERVER`).
+- **Direct mode:** a cluster whose API server Launchpad can reach over HTTPS from the internet.
+  Launchpad refuses private, loopback, link-local and cloud-metadata addresses, so an API server on
+  a private network needs a public endpoint (set it with `LAUNCHPAD_API_SERVER`), or use agent mode.
+- **Agent mode:** outbound HTTPS from your cluster to Launchpad. Nothing else.
 - An ingress controller with an IngressClass (the script uses the cluster's default class unless
   you set `LAUNCHPAD_INGRESS_CLASS`).
 - A container registry your cluster can pull from and Launchpad can push to, for example
@@ -67,8 +104,12 @@ export LAUNCHPAD_REGISTRY_USERNAME=<registry user>      # the script asks for th
 curl -fsSL https://raw.githubusercontent.com/MohamedAklamaash/launchpad/<pinned ref>/app_scripts/create_k8s_service_account.sh | bash
 ```
 
+For a cluster that is not reachable from the internet, add `--agent` (`... | bash -s -- --agent`)
+or export `LAUNCHPAD_CONNECT_MODE=agent`; the dashboard's command already includes it when you
+pick that option. Then watch the agent start: `kubectl -n launchpad get pods -l app.kubernetes.io/name=launchpad-agent`.
+
 Optional settings: `LAUNCHPAD_K8S_CONTEXT` (kubectl context, default the current one),
-`LAUNCHPAD_NAMESPACE` (default `launchpad`), `LAUNCHPAD_API_SERVER`, `LAUNCHPAD_INGRESS_CLASS`,
+`LAUNCHPAD_NAMESPACE` (default `launchpad`), `LAUNCHPAD_API_SERVER` (direct mode), `LAUNCHPAD_INGRESS_CLASS`,
 and `LAUNCHPAD_INGRESS_NAMESPACE`, the namespace your ingress controller runs in. Each app gets a
 default-deny NetworkPolicy that admits only that namespace on the serving port, so on a CNI that
 enforces NetworkPolicy the apps are unreachable without it. The script finds it for ingress-nginx,
@@ -144,6 +185,12 @@ namespace yourself if you want a ceiling.
 When Launchpad's policy version moves, the dashboard shows a **Refresh policy** command. It runs
 the same script with a script API key instead of the one-time token; it re-applies the Role and
 reports the new version. It does not send a new token.
+
+## Rotate the agent token (agent mode)
+
+Run the **Refresh Role** command with `LAUNCHPAD_ROTATE_AGENT_TOKEN=1`. Launchpad mints a new agent
+token and signing key, the script installs them and the agent restarts with the new token; the old
+one stops working the moment Launchpad answers. Nothing is printed.
 
 ## Undo
 

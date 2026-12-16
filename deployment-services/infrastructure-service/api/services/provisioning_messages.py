@@ -94,6 +94,20 @@ BYO_TLS_NAME_MISMATCH = (
 BYO_UNREACHABLE = "The cluster's API server did not answer over HTTPS within the timeout"
 BYO_CONNECTION_REFUSED = "The cluster's API server refused the connection on that address and port"
 BYO_CONNECTION_RESET = "The connection to the cluster's API server was closed before it answered"
+BYO_AGENT_OFFLINE = (
+    "The Launchpad agent in your cluster has not checked in: its Deployment is not running or your cluster "
+    "cannot reach Launchpad over HTTPS"
+)
+BYO_AGENT_MODE_NO_DIRECT_ACCESS = (
+    "This cluster is connected in agent mode: Launchpad never dials its API server, so there is no direct access to hand out"
+)
+BYO_AGENT_WAITING = "Waiting for the Launchpad agent in your cluster to connect (apply the agent Deployment the connect command printed)"
+BYO_AGENT_TIMEOUT = "The Launchpad agent in your cluster did not answer a command within the timeout"
+BYO_AGENT_NOT_INSTALLED = "This infrastructure is in agent mode but has no agent key: re-run the onboarding script"
+BYO_AGENT_CONNECTED_LATE = (
+    "The Launchpad agent did not connect within the wait: apply the agent Deployment the connect command "
+    "printed, then click Reprovision"
+)
 BYO_FORBIDDEN = (
     "The cluster knows the Launchpad ServiceAccount but refused it (HTTP 403): its Role or RoleBinding is "
     "missing. Re-run the onboarding script to restore them"
@@ -107,6 +121,11 @@ BYO_DISABLED = "Bring-your-own Kubernetes is not enabled on this platform (byo i
 
 def byo_unsafe_server(reason):
     return f"The cluster's API server address was refused: {reason}"
+
+
+def byo_agent_refused(reason):
+    short = re.sub(r"[^A-Za-z0-9 ,:/._()-]", "", str(reason or ""))[:120] or "no reason given"
+    return f"The Launchpad agent in your cluster refused a command: {short}"
 
 
 def byo_api_error(status):
@@ -177,6 +196,13 @@ MARKER_PATTERNS = (
     re.escape(BYO_CONNECTION_REFUSED),
     re.escape(BYO_CONNECTION_RESET),
     re.escape(BYO_FORBIDDEN),
+    re.escape(BYO_AGENT_OFFLINE),
+    re.escape(BYO_AGENT_TIMEOUT),
+    re.escape(BYO_AGENT_WAITING),
+    re.escape(BYO_AGENT_MODE_NO_DIRECT_ACCESS),
+    re.escape(BYO_AGENT_NOT_INSTALLED),
+    re.escape(BYO_AGENT_CONNECTED_LATE),
+    r"The Launchpad agent in your cluster refused a command: [A-Za-z0-9 ,:/._()-]{1,120}",
     re.escape(BYO_DISABLED),
     re.escape(BYO_FORGOTTEN),
     r"The cluster's API server address was refused: [A-Za-z ,'()-]+",

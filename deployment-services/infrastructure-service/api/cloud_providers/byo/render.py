@@ -36,6 +36,15 @@ def script_region(data, render) -> str:
         _yaml_rules(data.discovery_rules()),
         "RULES",
         ")",
+        # The same rules as JSON: the in-cluster agent's allowlist (agent mode), written to its ConfigMap.
+        "ROLE_RULES_JSON=$(cat <<'RULES_JSON'",
+        json.dumps(data.rules(), separators=(",", ":")),
+        "RULES_JSON",
+        ")",
+        "DISCOVERY_RULES_JSON=$(cat <<'RULES_JSON'",
+        json.dumps(data.discovery_rules(), separators=(",", ":")),
+        "RULES_JSON",
+        ")",
     ])
 
 

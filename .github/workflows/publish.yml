@@ -133,6 +133,12 @@ jobs:
                   ],
               },
               {
+                  "service": "k8s-agent",
+                  "context": ".",
+                  "dockerfile": "k8s-agent/Dockerfile",
+                  "paths": ["k8s-agent/"],
+              },
+              {
                   "service": "infrastructure-service",
                   "context": ".",
                   "dockerfile": "deployment-services/infrastructure-service/Dockerfile",

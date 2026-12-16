@@ -241,6 +241,8 @@ INTERNAL_AUTH_EXEMPT_PATHS = [
     "/api/v1/infrastructures/policy-refresh/callback/",
     "/api/v1/infrastructures/consent/callback/",
     "/api/v1/infrastructures/nuke/customer-report/",
+    "/api/v1/infrastructures/agents/k8s/poll/",
+    "/api/v1/infrastructures/agents/k8s/result/",
     "/api/v1/oidc/openid-configuration/",
     "/api/v1/oidc/jwks/",
 ]
@@ -369,3 +371,13 @@ LOGGING = build_logging('infrastructure-service', LOG_DIR, quiet=('botocore', 'u
 # application-service and infrastructure-service, unlike INTERNAL_API_TOKEN. Unset: the broker
 # refuses, so keyless infrastructures cannot be reached from application-service.
 SESSION_BROKER_TOKEN = os.environ.get("SESSION_BROKER_TOKEN", "").strip()
+
+# Bring-your-own Kubernetes in agent mode (api/cloud_providers/byo/agent.py): how long a poll from the
+# in-cluster agent blocks (keep it under the gateway's 10 s proxy timeout), how long a command may take,
+# after how long without a poll the agent counts as offline, how long provisioning waits for a freshly
+# installed agent's first poll, and the image the connect script installs.
+BYO_AGENT_POLL_WAIT_SECONDS = int(os.environ.get("BYO_AGENT_POLL_WAIT_SECONDS", "8"))
+BYO_AGENT_COMMAND_TIMEOUT_SECONDS = int(os.environ.get("BYO_AGENT_COMMAND_TIMEOUT_SECONDS", "60"))
+BYO_AGENT_OFFLINE_AFTER_SECONDS = int(os.environ.get("BYO_AGENT_OFFLINE_AFTER_SECONDS", "90"))
+BYO_AGENT_CONNECT_WAIT_SECONDS = int(os.environ.get("BYO_AGENT_CONNECT_WAIT_SECONDS", "300"))
+BYO_AGENT_IMAGE = os.environ.get("BYO_AGENT_IMAGE", "mohamedaklamaash/launchpad-k8s-agent:latest").strip()

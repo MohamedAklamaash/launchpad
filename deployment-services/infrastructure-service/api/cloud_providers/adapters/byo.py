@@ -8,9 +8,12 @@ from api.cloud_providers.adapters.base import (
     IdentityCallbackAdapter,
     IdentityError,
     OnboardingRejected,
+    ProvisioningUnavailable,
     demo_suffix,
 )
 from api.cloud_providers.byo import cluster
+from api.cloud_providers.byo.transport import CONNECT_MODES, DEFAULT_CONNECT_MODE
+from api.services import provisioning_messages as msg
 from django.conf import settings
 from shared.cloud_catalog import KUBERNETES
 from shared.k8s.endpoint import UnsafeEndpoint, parse_server, pin
@@ -91,10 +94,15 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         return None, metadata
 
     def validate_identity(self, code, identity, credentials, *, is_mock):
+        connect_mode = identity.get("connect_mode") or DEFAULT_CONNECT_MODE
+        if connect_mode not in CONNECT_MODES:
+            raise IdentityError(f"identity.connect_mode must be one of {', '.join(CONNECT_MODES)}")
+        agent_mode = connect_mode == "agent"
         server = identity.get("server")
         try:
             parse_server(server)
-            if not is_mock:
+            # In agent mode Launchpad never dials the API server: a private address is the whole point.
+            if not is_mock and not agent_mode:
                 pin(server)
         except UnsafeEndpoint as e:
             raise IdentityError(f"identity.server: {e}") from None
@@ -126,10 +134,25 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
             public["registry"] = registry
 
         credentials = credentials if isinstance(credentials, dict) else {}
+        public["connect_mode"] = connect_mode
         if is_mock and not credentials.get("token"):
             if identity.get("ca_data"):
                 public["ca_data"] = cluster.normalize_ca(identity["ca_data"])
             return public, None
+        if agent_mode:
+            # No ServiceAccount token leaves the cluster. The agent's own material is issued in
+            # complete_onboarding; the registry push credential still travels sealed when given.
+            if credentials.get("token"):
+                raise IdentityError("credentials.token must be absent in agent mode: the token stays in your cluster")
+            if identity.get("ca_data"):
+                public["ca_data"] = cluster.normalize_ca(identity["ca_data"])
+            secret = {}
+            if "registry" in public:
+                secret["registry_username"] = cluster.validate_registry_secret(
+                    credentials.get("registry_username"), "registry_username")
+                secret["registry_password"] = cluster.validate_registry_secret(
+                    credentials.get("registry_password"), "registry_password")
+            return public, json.dumps(secret, sort_keys=True)
         public["ca_data"] = cluster.normalize_ca(identity.get("ca_data"))
         secret = {"token": cluster.validate_token(credentials.get("token"))}
         if "registry" in public:
@@ -170,6 +193,37 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
         return identity.get("discovery_scope") or DISCOVERY_NAMESPACE
 
+    def complete_onboarding(self, data, infra) -> dict:
+        from api.cloud_providers.byo import agent
+
+        result = super().complete_onboarding(data, infra)
+        if not agent.is_agent_mode(infra) or infra.is_mock:
+            return result
+        # Agent mode: mint the agent token and signing key now, return the token and the install
+        # data once (the script writes them into the cluster); persist only the hash and the public key.
+        return {**result, "agent": agent.rotate(infra, image=agent.setting("BYO_AGENT_IMAGE"),
+                                                 rules={"namespace_rules": self.policy_module().rules(),
+                                                        "cluster_rules": self.agent_cluster_rules(infra)})}
+
+    def refresh_response_extras(self, infra, data) -> dict:
+        """A refresh run with rotate_agent_token re-keys the agent: a new token (hash kept) and signing
+        key, returned once for the script to install; the old token stops working at once."""
+        from api.cloud_providers.byo import agent
+
+        if not data.get("rotate_agent_token") or not agent.is_agent_mode(infra) or infra.is_mock:
+            return {}
+        return {"agent": agent.rotate(infra, image=agent.setting("BYO_AGENT_IMAGE"),
+                                      rules={"namespace_rules": self.policy_module().rules(),
+                                             "cluster_rules": self.agent_cluster_rules(infra)})}
+
+    def agent_cluster_rules(self, infra) -> list:
+        """Cluster-wide reads the agent may forward: the discovery ClusterRole's rules, and only when
+        the script granted it (--discovery); nothing otherwise."""
+        if self.discovery_scope(infra) != DISCOVERY_CLUSTER:
+            return []
+        rules = getattr(self.policy_module(), "discovery_rules", None)
+        return list(rules()) if callable(rules) else []
+
     def provisions_for_real(self, compute_type) -> bool:
         return self.enabled()
 
@@ -192,6 +246,10 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         return cluster.registry_login(infra)
 
     def cluster_access(self, infra, environment) -> dict:
+        from api.cloud_providers.byo import agent
+
+        if agent.is_agent_mode(infra):
+            raise ProvisioningUnavailable(msg.BYO_AGENT_MODE_NO_DIRECT_ACCESS)
         return cluster.access(infra)
 
     @contextmanager

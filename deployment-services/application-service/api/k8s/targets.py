@@ -46,6 +46,8 @@ class K8sApis:
     networking: object
     # Aggregated APIs the cluster may or may not serve (metrics.k8s.io); callers handle 404.
     custom: object = None
+    # batch/v1 Jobs: in-cluster image builds on a cluster the customer brings.
+    batch: object = None
 
 
 def _apis_from(api_client) -> K8sApis:
@@ -54,6 +56,7 @@ def _apis_from(api_client) -> K8sApis:
         apps=k8s.AppsV1Api(api_client),
         networking=k8s.NetworkingV1Api(api_client),
         custom=k8s.CustomObjectsApi(api_client),
+        batch=k8s.BatchV1Api(api_client),
     )
 
 
@@ -185,8 +188,33 @@ class BrokeredAccess:
             yield api
 
 
-ACCESS = {"eks": EksAccess, "kubeconfig": KubeconfigAccess, "brokered": BrokeredAccess}
+class AgentAccess(BrokeredAccess):
+    """A cluster Launchpad cannot dial: every call goes through infrastructure-service's agent relay
+    to the in-cluster agent (api/k8s/agent_relay_client.py). No endpoint, CA or token on this side."""
+
+    @contextmanager
+    def connect(self, prepared, config):
+        from api.k8s.agent_relay_client import agent_api_client
+
+        with agent_api_client(self.target.infrastructure, app_config.mode) as api:
+            yield api
+
+
+ACCESS = {"eks": EksAccess, "kubeconfig": KubeconfigAccess, "brokered": BrokeredAccess, "agent": AgentAccess}
 IDENTITY_PREFIX = "identity:"
+
+
+def access_name_for(spec: dict, infrastructure) -> str:
+    """A target's "access" is one adapter name, or a choice keyed by an identity value:
+    {"by": "identity:connect_mode", "default": "brokered", "agent": "agent"}."""
+    access = spec["access"]
+    if isinstance(access, str):
+        return access
+    key = access["by"].removeprefix(IDENTITY_PREFIX)
+    identity = getattr(infrastructure, "provider_identity", None)
+    value = identity.get(key) if isinstance(identity, dict) else None
+    chosen = access.get(str(value)) if value else None
+    return chosen or access["default"]
 
 
 def platform_session(infrastructure, config=None):
@@ -234,7 +262,7 @@ def needs_platform_session(infrastructure) -> bool:
         target_id = target_id_for(infrastructure)
     except K8sTargetUnavailable:
         return True
-    return ACCESS[TARGETS[target_id]["access"]].needs_platform_session
+    return ACCESS[access_name_for(TARGETS[target_id], infrastructure)].needs_platform_session
 
 
 def _aws_public_subnet_cidrs(target) -> list:
@@ -319,7 +347,7 @@ class ClusterTarget:
         self.infrastructure = infrastructure
         self.environment = environment
         self.slug_for_logs = slug_for_logs
-        self.access = ACCESS[self.spec["access"]](self)
+        self.access = ACCESS[access_name_for(self.spec, infrastructure)](self)
         self.cluster_name = cluster_name if cluster_name is not None else self.access.cluster_name(environment)
 
     @classmethod

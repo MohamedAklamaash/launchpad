@@ -202,5 +202,6 @@ def infrastructure_policy_refresh_callback(request: HttpRequest):
         trust_status = adapter.trust_status(infra)
         if trust_status:
             body['trust_mode'] = trust_status['mode']
+        body.update(adapter.refresh_response_extras(infra, request.data))
     return Response(body,
                     status=status.HTTP_201_CREATED)

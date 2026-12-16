@@ -173,6 +173,7 @@ jobs:
           - gateway-service
           - payment-service
           - deployment-services
+          - k8s-agent
     steps:
       - uses: actions/checkout@v4
         with:
@@ -415,6 +416,26 @@ jobs:
             init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh \
             set-real-mode.sh set-demo-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh tests/test_demo_mode.sh \
             demo/seed-demo.sh tests/deploy-rollback.sh promote.sh tests/promote.sh
+
+  test-k8s-agent:
+    name: Tests (k8s-agent)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r k8s-agent/requirements.txt pytest==9.1.1
+
+      # The in-cluster agent's own guarantees: signature, expiry, replay, infrastructure binding,
+      # the path/verb allowlist, and the loop's behaviour when Launchpad revokes its token.
+      - name: Run tests
+        run: python -m pytest -q k8s-agent/tests
 
   test-gateway:
     name: Tests (gateway-service)

@@ -32,7 +32,11 @@ def test_every_kubernetes_compute_type_in_the_catalog_has_a_target():
 @pytest.mark.parametrize("target_id", sorted(TARGETS))
 def test_every_target_names_known_strategies(target_id):
     spec = TARGETS[target_id]
-    assert spec["access"] in ACCESS
+    access = spec["access"]
+    names = [access] if isinstance(access, str) else [v for k, v in access.items() if k != "by"]
+    assert names and all(name in ACCESS for name in names)
+    if isinstance(access, dict):
+        assert access["by"].startswith("identity:") and "default" in access
     assert spec["admitted_cidrs"] in CIDR_SOURCES
     assert spec["host_mode_check"] in HOST_MODE_CHECKS
     assert spec["public_address"] in PUBLIC_ADDRESS_SOURCES

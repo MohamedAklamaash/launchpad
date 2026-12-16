@@ -80,6 +80,56 @@ def infrastructure_cluster_access(request):
                     status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
 
 
+class AgentRelaySerializer(serializers.Serializer):
+    infrastructure_id = serializers.UUIDField()
+    method = serializers.ChoiceField(choices=["GET", "POST", "PUT", "PATCH", "DELETE"])
+    path = serializers.RegexField(r"^/[A-Za-z0-9/._-]{1,1024}$")
+    params = serializers.DictField(required=False, default=dict, child=serializers.CharField(max_length=1024))
+    body = serializers.JSONField(required=False, allow_null=True, default=None)
+    timeout = serializers.IntegerField(required=False, min_value=1, max_value=900, default=None, allow_null=True)
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@csrf_exempt
+def infrastructure_agent_relay(request):
+    """One Kubernetes REST call for application-service, over whichever transport the infrastructure's
+    connect mode selects (byo/transport.py): the in-cluster agent for a cluster Launchpad cannot dial.
+    Internal only: X-INTERNAL-TOKEN, never routed by the gateway. The answer is the cluster's status
+    and JSON body; a transport failure is a 409 with the fixed message.
+    """
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.cloud_providers.byo.transport import connect_mode, transport_for
+    from api.cloud_providers.registry import adapter_for
+    from api.services import provisioning_messages as msg
+    from shared.cloud_catalog import KUBERNETES, compute_kind
+
+    body = AgentRelaySerializer(data=request.data)
+    if not body.is_valid():
+        return Response({"error": "Invalid request", "details": body.errors}, status=status.HTTP_400_BAD_REQUEST)
+    data = body.validated_data
+    infra = Infrastructure.objects.filter(id=data["infrastructure_id"]).first()
+    adapter = adapter_for(infra.cloud_provider) if infra is not None else None
+    if (
+        infra is None or adapter is None or infra.is_mock or infra.exited_at is not None
+        or not adapter.brokers_runtime(infra.compute_type) or compute_kind(infra.compute_type) != KUBERNETES
+        or connect_mode(infra) != "agent"
+    ):
+        return Response({"error": "Infrastructure not found"}, status=status.HTTP_404_NOT_FOUND)
+    if not adapter.provisions_for_real(infra.compute_type):
+        return Response({"error": msg.real_provisioning_off(adapter.label)}, status=status.HTTP_409_CONFLICT)
+    try:
+        transport = transport_for(infra)
+        if data.get("timeout"):
+            transport.timeout = data["timeout"]
+        cluster_status, cluster_body = transport.request(data["method"], data["path"], data["params"], data["body"])
+    except (ProvisioningUnavailable, ValueError) as e:
+        return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
+    return Response({"status": cluster_status, "body": cluster_body}, status=status.HTTP_200_OK,
+                    headers={"Cache-Control": "no-store"})
+
+
 class RuntimeOperationSerializer(serializers.Serializer):
     infrastructure_id = serializers.UUIDField()
     operation = serializers.RegexField(r"^[a-z_]{1,32}$")

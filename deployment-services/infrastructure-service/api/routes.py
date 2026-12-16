@@ -4,6 +4,7 @@ from api.views.cfn_onboarding import (
     infrastructure_cfn_refresh,
     infrastructure_cfn_verify,
 )
+from api.views.cluster_agent import agent_poll, agent_result
 from api.views.cost_hints import infrastructure_cost_hints, infrastructure_running_costs
 from api.views.costs import infrastructure_costs
 from api.views.custom_domain import (
@@ -27,6 +28,7 @@ from api.views.infrastructure import (
     infrastructure_update,
 )
 from api.views.infrastructure_internal import (
+    infrastructure_agent_relay,
     infrastructure_cluster_access,
     infrastructure_exit_status,
     infrastructure_runtime_operation,
@@ -67,6 +69,7 @@ urlpatterns = [
     path('internal/custom-domains/disable-for-application/', custom_domain_disable_for_application, name='custom-domain-disable-for-application'),
     path('internal/infrastructures/exit-status/', infrastructure_exit_status, name='infrastructure-exit-status'),
     path('internal/infrastructures/cluster-access/', infrastructure_cluster_access, name='infrastructure-cluster-access'),
+    path('internal/infrastructures/agent-relay/', infrastructure_agent_relay, name='infrastructure-agent-relay'),
     path('internal/infrastructures/runtime-operation/', infrastructure_runtime_operation, name='infrastructure-runtime-operation'),
     path('internal/infrastructures/session-credentials/', infrastructure_session_credentials, name='infrastructure-session-credentials'),
     path('infrastructures/<str:infra_id>/', infrastructure_detail, name='infrastructure-detail'),
@@ -85,6 +88,8 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/cfn-verify/', infrastructure_cfn_verify, name='infrastructure-cfn-verify'),
     path('infrastructures/<str:infra_id>/cfn-refresh/', infrastructure_cfn_refresh, name='infrastructure-cfn-refresh'),
     path('infrastructures/onboarding/callback/', infrastructure_onboarding_callback, name='infrastructure-onboarding-callback'),
+    path('infrastructures/agents/k8s/poll/', agent_poll, name='k8s-agent-poll'),
+    path('infrastructures/agents/k8s/result/', agent_result, name='k8s-agent-result'),
     path('infrastructures/consent/callback/', infrastructure_consent_callback, name='infrastructure-consent-callback'),
     path('infrastructures/<str:infra_id>/users/<str:user_id>/', infrastructure_remove_user, name='infrastructure-remove-user'),
     path('healthz/', health, name='health'),

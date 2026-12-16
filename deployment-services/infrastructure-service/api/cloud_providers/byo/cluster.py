@@ -63,7 +63,7 @@ def seal(credential: dict) -> str:
     return seal_provider_credential(json.dumps(credential, sort_keys=True))
 
 
-def open_credential(infra) -> dict:
+def open_credential(infra, *, require_token: bool = True) -> dict:
     from api.services.provider_onboarding import open_provider_credential
 
     if not infra.provider_credential:
@@ -72,14 +72,14 @@ def open_credential(infra) -> dict:
         credential = json.loads(open_provider_credential(infra.provider_credential))
     except Exception:
         raise ProvisioningUnavailable(msg.BYO_CREDENTIAL_UNREADABLE) from None
-    if not isinstance(credential, dict) or not credential.get("token"):
+    if not isinstance(credential, dict) or (require_token and not credential.get("token")):
         raise ProvisioningUnavailable(msg.BYO_NO_TOKEN)
     return credential
 
 
-def _identity(infra) -> dict:
+def _identity(infra, *, require_ca: bool = True) -> dict:
     identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
-    if not identity.get("server") or not identity.get("ca_data") or not identity.get("namespace"):
+    if not identity.get("server") or not identity.get("namespace") or (require_ca and not identity.get("ca_data")):
         raise ProvisioningUnavailable(msg.BYO_NO_IDENTITY)
     return identity
 
@@ -167,7 +167,8 @@ def probe(infra, policy_data) -> tuple[str, list[str]]:
     """
     from api.cloud_providers.byo.transport import transport_for
 
-    identity = _identity(infra)
+    # Agent mode never dials the API server, so it needs no CA here; the agent trusts the in-cluster one.
+    identity = _identity(infra, require_ca=identity_requires_ca(infra))
     namespace = identity["namespace"]
     with transport_for(infra) as transport:
         status, version_body = transport.request("GET", "/version")
@@ -190,6 +191,11 @@ def probe(infra, policy_data) -> tuple[str, list[str]]:
             if not (review.get("status") or {}).get("allowed"):
                 missing.append(f"{verb} {resource}/{sub}" if sub else f"{verb} {resource}")
     return str(version_body.get("gitVersion") or "unknown"), missing
+
+
+def identity_requires_ca(infra) -> bool:
+    identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+    return identity.get("connect_mode") != "agent"
 
 
 def _api_exception(status):
