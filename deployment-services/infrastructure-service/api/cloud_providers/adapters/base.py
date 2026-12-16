@@ -352,6 +352,23 @@ class CloudProviderAdapter:
             ctx["deletion_protection"] = False
         return render_root(layout, ctx, databases, modules_source)
 
+    # Read-only discovery of what already exists in the connected account
+    # (api/cloud_providers/discovery.py). None: this provider has no DiscoveryPort yet.
+    def discovery_port(self):
+        return None
+
+    def discovers(self) -> bool:
+        return self.discovery_port() is not None
+
+    def discovery_regions(self, infra) -> tuple:
+        """The regions one run scans unless the user picks others: the infrastructure's own."""
+        return (infra.region,) if infra.region else ()
+
+    def discovery_credentials(self, infra) -> dict:
+        """The provider-neutral credentials dict handed to DiscoveryPort.discover; the same
+        short-lived session provisioning uses, never stored by the port."""
+        return self.provisioning_credentials(infra)
+
     def demo_authenticate(self, infra) -> None:
         return None
 
