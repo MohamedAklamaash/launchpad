@@ -272,6 +272,9 @@ class TeardownOrchestrator:
         from api.models.application import Application
 
         infra = self.infra
+        context = adapter_for(infra.cloud_provider).customer_verify_context(infra)
+        if context is not None:
+            self.run.report["customer_context"] = context
         purged = launchpad_data_resources(infra)
         Infrastructure.objects.filter(id=infra.id).update(
             provider_credential=None, provider_identity=None, onboarding_token_hash=None,

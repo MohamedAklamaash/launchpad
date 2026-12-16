@@ -99,6 +99,10 @@ DJANGO = {
         "api/v1/infrastructures/<str:infra_id>/nuke/": r(
             "authz", infra("test_nuke_start_matrix"), infra("test_nuke_status_matrix")),
         "api/v1/infrastructures/<str:infra_id>/nuke/plan/": r("authz", infra("test_nuke_plan_matrix")),
+        "api/v1/infrastructures/<str:infra_id>/nuke/report-token/": r(
+            "authz", infra("test_nuke_report_token_matrix")),
+        "api/v1/infrastructures/nuke/customer-report/": r(
+            "token", f"{INFRA_TESTS}/test_customer_report.py::test_a_wrong_or_expired_token_is_rejected"),
         "api/v1/infrastructures/<str:infra_id>/cfn-verify/": r(
             "authz", infra("test_cfn_verify_and_refresh_are_owner_only")),
         "api/v1/infrastructures/<str:infra_id>/cfn-refresh/": r(

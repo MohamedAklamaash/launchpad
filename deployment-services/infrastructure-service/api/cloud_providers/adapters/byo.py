@@ -1,5 +1,6 @@
 import json
 import re
+import shlex
 import uuid
 from contextlib import contextmanager
 
@@ -202,6 +203,18 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
 
         with transport_for(infra) as transport:
             yield ClusterOps(transport, infra.provider_identity["namespace"])
+
+    def customer_verify_context(self, infra) -> dict | None:
+        identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
+        return {"namespace": identity.get("namespace") or "launchpad"}
+
+    def customer_verify_command(self, infra_id, context, report_url, token) -> str | None:
+        return (
+            f"LAUNCHPAD_INFRA_ID={shlex.quote(str(infra_id))} "
+            f"LAUNCHPAD_NAMESPACE={shlex.quote(context.get('namespace') or 'launchpad')} "
+            f"LAUNCHPAD_REPORT_TOKEN={shlex.quote(token)} "
+            f"bash delete_k8s_service_account.sh --report-to {shlex.quote(report_url)}"
+        )
 
     def teardown(self, infra):
         if self.teardown_is_simulated(infra):

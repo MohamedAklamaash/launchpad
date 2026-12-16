@@ -242,6 +242,21 @@ def test_nuke_plan_matrix(factory, org, role, monkeypatch):
     assert resp.status_code == (200 if _allowed(role, Capability.DELETE_INFRASTRUCTURE) else 403)
 
 
+@pytest.mark.parametrize("role", ROLES)
+def test_nuke_report_token_matrix(factory, org, role):
+    from api.models.nuke_run import NukeRun
+    from api.views.nuke import infrastructure_nuke_report_token
+
+    infra = make_infra(organization=org)
+    NukeRun.objects.create(
+        infrastructure_id=infra.id, infrastructure_name=infra.name, user_id=infra.user_id, confirm_name=infra.name,
+        status="RUNNING", provider="aws",
+    )
+    resp = call(factory, infrastructure_nuke_report_token, _as(org, role), method="post", infra_id=infra.id)
+    # Allowed roles reach the run and are told it has not finished; others never see it.
+    assert resp.status_code == (409 if _allowed(role, Capability.DELETE_INFRASTRUCTURE) else 403)
+
+
 # ── COSTS ────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)

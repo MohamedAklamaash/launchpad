@@ -153,3 +153,12 @@ class NukeService:
         elif str(run.user_id) != str(user_id):
             return None
         return _serialize(run)
+
+    def issue_report_token(self, user_id, infra_id, origin=None, actor=None) -> dict | None:
+        """Owner-only, same check as the status: a fresh token for the customer-run verifier."""
+        from api.services.customer_report import issue_token
+
+        if self.get_status(user_id, infra_id, actor=actor) is None:
+            return None
+        run = NukeRun.objects.filter(infrastructure_id=infra_id).order_by('-created_at').first()
+        return issue_token(run, origin)

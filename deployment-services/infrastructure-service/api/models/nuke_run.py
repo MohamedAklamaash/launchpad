@@ -47,6 +47,10 @@ class NukeRun(models.Model):
     resources = models.JSONField(default=list)
     # Verify/access reports and, once DELETED, the "nothing left" certificate.
     report = models.JSONField(default=dict)
+    # Customer-run verifier callback (POST /infrastructures/nuke/customer-report): SHA-256 of a
+    # run-scoped token minted on request after the run completes.
+    report_token_hash = models.CharField(max_length=128, null=True, blank=True, db_index=True)
+    report_token_expires_at = models.DateTimeField(null=True, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

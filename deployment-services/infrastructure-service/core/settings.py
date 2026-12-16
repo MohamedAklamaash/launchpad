@@ -232,6 +232,7 @@ INTERNAL_AUTH_EXEMPT_PATHS = [
     "/api/v1/infrastructures/onboarding/callback/",
     "/api/v1/infrastructures/policy-refresh/callback/",
     "/api/v1/infrastructures/consent/callback/",
+    "/api/v1/infrastructures/nuke/customer-report/",
     "/api/v1/oidc/openid-configuration/",
     "/api/v1/oidc/jwks/",
 ]

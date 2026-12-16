@@ -32,7 +32,12 @@ from api.views.infrastructure_internal import (
     infrastructure_session_credentials,
 )
 from api.views.kill_switch import kill_switch_view
-from api.views.nuke import infrastructure_nuke, infrastructure_nuke_plan
+from api.views.nuke import (
+    infrastructure_nuke,
+    infrastructure_nuke_customer_report,
+    infrastructure_nuke_plan,
+    infrastructure_nuke_report_token,
+)
 from api.views.oidc import jwks, openid_configuration
 from api.views.ops_metrics import ops_metrics_view
 from api.views.provisioning_logs import provisioning_logs
@@ -46,6 +51,8 @@ urlpatterns = [
     path('infrastructures/', infrastructure_list_create, name='infrastructure-list-create'),
     path('infrastructures/script-api-key/', script_api_key_issue, name='script-api-key-issue'),
     path('infrastructures/policy-refresh/callback/', infrastructure_policy_refresh_callback, name='infrastructure-policy-refresh-callback'),
+    path('infrastructures/nuke/customer-report/', infrastructure_nuke_customer_report,
+         name='infrastructure-nuke-customer-report'),
     path('infrastructures/<str:infra_id>/databases/', database_list_create, name='database-list-create'),
     path('infrastructures/<str:infra_id>/databases/<str:database_id>/', database_detail, name='database-detail'),
     path('infrastructures/<str:infra_id>/costs/', infrastructure_costs, name='infrastructure-costs'),
@@ -67,6 +74,8 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/exit/', infrastructure_complete_exit, name='infrastructure-complete-exit'),
     path('infrastructures/<str:infra_id>/nuke/', infrastructure_nuke, name='infrastructure-nuke'),
     path('infrastructures/<str:infra_id>/nuke/plan/', infrastructure_nuke_plan, name='infrastructure-nuke-plan'),
+    path('infrastructures/<str:infra_id>/nuke/report-token/', infrastructure_nuke_report_token,
+         name='infrastructure-nuke-report-token'),
     path('infrastructures/<str:infra_id>/cfn-verify/', infrastructure_cfn_verify, name='infrastructure-cfn-verify'),
     path('infrastructures/<str:infra_id>/cfn-refresh/', infrastructure_cfn_refresh, name='infrastructure-cfn-refresh'),
     path('infrastructures/onboarding/callback/', infrastructure_onboarding_callback, name='infrastructure-onboarding-callback'),

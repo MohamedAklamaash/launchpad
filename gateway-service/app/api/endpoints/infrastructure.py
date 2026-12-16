@@ -84,6 +84,21 @@ async def infrastructure_nuke_status(infra_id: UUID, request: Request):
     )
 
 
+@router.post("/{infra_id}/nuke/report-token",
+             summary="Get the customer-run removal command for what only you can delete")
+async def infrastructure_nuke_report_token(infra_id: UUID, request: Request):
+    return await proxy_request(
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/nuke/report-token/", request
+    )
+
+
+@router.post("/nuke/customer-report", summary="Customer-run verifier report (token-authenticated callback)")
+async def infrastructure_nuke_customer_report(request: Request):
+    return await proxy_request(
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/nuke/customer-report/", request
+    )
+
+
 @router.get("/{infra_id}/nuke/plan", summary="Dry run: everything deleting this infrastructure would remove")
 async def infrastructure_nuke_plan(infra_id: UUID, request: Request):
     return await proxy_request(
