@@ -230,7 +230,7 @@ export const BYO_POLICY = {
 } as const;
 
 export const GCP_POLICY = {
-  "version": 3,
+  "version": 4,
   "apis": [
     {
       "api": "artifactregistry.googleapis.com",
@@ -247,6 +247,10 @@ export const GCP_POLICY = {
     {
       "api": "iam.googleapis.com",
       "why": "The two service accounts this script creates."
+    },
+    {
+      "api": "iamcredentials.googleapis.com",
+      "why": "Launchpad turns its short-lived federated token into a 1-hour token of launchpad-deployer (service account impersonation)."
     },
     {
       "api": "logging.googleapis.com",
@@ -267,6 +271,14 @@ export const GCP_POLICY = {
     {
       "api": "sqladmin.googleapis.com",
       "why": "Cloud SQL for PostgreSQL and MySQL databases."
+    },
+    {
+      "api": "storage.googleapis.com",
+      "why": "The Terraform state bucket the script creates for Launchpad in your project."
+    },
+    {
+      "api": "sts.googleapis.com",
+      "why": "Security Token Service: exchanges Launchpad's signed token through your workload identity provider (keyless, no service account key)."
     }
   ],
   "deployerRoles": [
@@ -283,6 +295,11 @@ export const GCP_POLICY = {
     {
       "role": "roles/compute.networkAdmin",
       "why": "Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules.",
+      "computeTypes": []
+    },
+    {
+      "role": "roles/iam.workloadIdentityPoolViewer",
+      "why": "Read the workload identity pool, so Launchpad can refuse a provider that trusts its issuer without pinning one infrastructure.",
       "computeTypes": []
     },
     {
@@ -360,9 +377,9 @@ export const GCP_POLICY = {
   "cannot": [
     "Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.",
     "Cannot act as any service account except launchpad-runtime.",
-    "Cannot read Secret Manager secrets, Cloud Storage data or your billing account.",
+    "Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).",
     "Cannot touch other projects.",
-    "Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.",
+    "Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends its access.",
     "On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.",
     "Every Launchpad infrastructure in a project shares launchpad-deployer, which holds the grants of every compute type the project serves."
   ]

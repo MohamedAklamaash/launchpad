@@ -77,14 +77,23 @@ LAUNCHPAD_PROJECT_ID="${LAUNCHPAD_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
 LAUNCHPAD_EXPECTED_PROJECT_ID="${LAUNCHPAD_EXPECTED_PROJECT_ID:-${LAUNCHPAD_GCP_PROJECT_ID:-}}"
 
 # BEGIN GENERATED: gcp-policy — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json
-POLICY_VERSION=3
+POLICY_VERSION=4
 DEPLOYER_SA_ID="launchpad-deployer"
 DEPLOYER_SA_NAME="Launchpad deployer"
 RUNTIME_SA_ID="launchpad-runtime"
 RUNTIME_SA_NAME="Launchpad workloads"
-REQUIRED_APIS="artifactregistry.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com redis.googleapis.com servicenetworking.googleapis.com sqladmin.googleapis.com"
+REQUIRED_APIS="artifactregistry.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com iam.googleapis.com iamcredentials.googleapis.com logging.googleapis.com monitoring.googleapis.com redis.googleapis.com servicenetworking.googleapis.com sqladmin.googleapis.com storage.googleapis.com sts.googleapis.com"
 DEPLOYER_ROLES_ON_RUNTIME_SA="roles/iam.serviceAccountUser"
 COMPUTE_TYPES="gke_autopilot cloud_run gce"
+WIF_POOL_ID="launchpad"
+WIF_POOL_DISPLAY_NAME="Launchpad"
+WIF_PROVIDER_PREFIX="lp-"
+WIF_PROVIDER_HASH_LENGTH=24
+WIF_SUBJECT_PREFIX="infra:"
+WIF_ATTRIBUTE_MAPPING="google.subject=assertion.sub"
+STATE_BUCKET_PREFIX="lp-tfstate-"
+STATE_BUCKET_HASH_LENGTH=20
+STATE_BUCKET_ROLES="roles/storage.legacyBucketReader roles/storage.objectAdmin"
 PROJECT_PLACEHOLDER="__LAUNCHPAD_PROJECT_ID__"
 CUSTOM_ROLES="launchpadGceDeployer"
 CONDITIONED_ROLES="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer=launchpad_named_compute"
@@ -101,13 +110,13 @@ CONDITION_LAUNCHPAD_NAMED_COMPUTE=$(cat <<'JSON'
 }
 JSON
 )
-DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_GKE_AUTOPILOT="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/container.admin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GKE_AUTOPILOT="roles/container.admin"
 RUNTIME_ROLES_GKE_AUTOPILOT="roles/artifactregistry.reader roles/cloudsql.client roles/container.defaultNodeServiceAccount roles/logging.logWriter roles/monitoring.metricWriter"
-DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_CLOUD_RUN="roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/run.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_CLOUD_RUN="roles/run.admin"
 RUNTIME_ROLES_CLOUD_RUN="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
-DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
+DEPLOYER_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer roles/artifactregistry.admin roles/cloudsql.admin roles/compute.networkAdmin roles/iam.workloadIdentityPoolViewer roles/logging.viewer roles/monitoring.viewer roles/redis.admin roles/servicenetworking.networksAdmin"
 COMPUTE_ROLES_GCE="projects/__LAUNCHPAD_PROJECT_ID__/roles/launchpadGceDeployer"
 RUNTIME_ROLES_GCE="roles/artifactregistry.reader roles/cloudsql.client roles/logging.logWriter roles/monitoring.metricWriter"
 }

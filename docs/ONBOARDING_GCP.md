@@ -71,7 +71,7 @@ type in that project would otherwise drop the old roles without adding the v3 cu
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: gcp-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json -->
-Policy version **3**.
+Policy version **4**.
 
 **APIs the script enables**
 
@@ -81,11 +81,14 @@ Policy version **3**.
 | `cloudresourcemanager.googleapis.com` | Read project metadata and apply the role bindings below. |
 | `compute.googleapis.com` | VPC network, subnets, Cloud NAT and load balancers. |
 | `iam.googleapis.com` | The two service accounts this script creates. |
+| `iamcredentials.googleapis.com` | Launchpad turns its short-lived federated token into a 1-hour token of launchpad-deployer (service account impersonation). |
 | `logging.googleapis.com` | Runtime logs in the dashboard. |
 | `monitoring.googleapis.com` | Metrics in the dashboard. |
 | `redis.googleapis.com` | Memorystore for Redis databases. |
 | `servicenetworking.googleapis.com` | Private IP connectivity for Cloud SQL and Memorystore. |
 | `sqladmin.googleapis.com` | Cloud SQL for PostgreSQL and MySQL databases. |
+| `storage.googleapis.com` | The Terraform state bucket the script creates for Launchpad in your project. |
+| `sts.googleapis.com` | Security Token Service: exchanges Launchpad's signed token through your workload identity provider (keyless, no service account key). |
 
 **Roles granted to `launchpad-deployer`** (project scope; this is the identity Launchpad uses)
 
@@ -94,6 +97,7 @@ Policy version **3**.
 | `roles/artifactregistry.admin` | all | Create the app image repository and push built images. |
 | `roles/cloudsql.admin` | all | Create, resize and delete the Cloud SQL databases you add. |
 | `roles/compute.networkAdmin` | all | Create the VPC, subnets, Cloud NAT, load balancers and static addresses. This role cannot change firewall rules. |
+| `roles/iam.workloadIdentityPoolViewer` | all | Read the workload identity pool, so Launchpad can refuse a provider that trusts its issuer without pinning one infrastructure. |
 | `roles/logging.viewer` | all | Read your apps' logs for the dashboard. Read only. |
 | `roles/monitoring.viewer` | all | Read your apps' metrics for the dashboard. Read only. |
 | `roles/redis.admin` | all | Create, resize and delete the Memorystore databases you add. |
@@ -163,9 +167,9 @@ Bound with the IAM condition `launchpad-named-compute-v3`: Only VMs, disks and f
 
 - Cannot grant itself or anyone else more access: no Project IAM Admin, Owner or Editor role.
 - Cannot act as any service account except launchpad-runtime.
-- Cannot read Secret Manager secrets, Cloud Storage data or your billing account.
+- Cannot read Secret Manager secrets or your billing account, nor Cloud Storage data outside its own Terraform state bucket (lp-tfstate-...).
 - Cannot touch other projects.
-- Holds no credential for your project yet, so Launchpad cannot act in it until keyless access ships.
+- Holds no key for your project: Launchpad reaches it only with a 5-minute token its OIDC issuer signs for one infrastructure, exchanged through your workload identity provider. Deleting that provider (or the pool) ends its access.
 - On a Compute Engine (Docker host) infrastructure, reaches only VMs, disks and firewall rules whose names start with lp- (an IAM condition on a custom role). It cannot snapshot disks, create images, change project metadata or change IAM on any VM. Anything of yours named lp-* in the project is in reach, so a dedicated project is still the cleanest choice.
 - Every Launchpad infrastructure in a project shares launchpad-deployer, which holds the grants of every compute type the project serves.
 <!-- END GENERATED -->
