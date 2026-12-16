@@ -115,24 +115,31 @@ for _ in $(seq 1 60); do
     [ "$ready" -ge 4 ] && break
     sleep 2
 done
-cid="$($C ps -q auth-service)"
-docker cp demo/seed-user.mjs "$cid:/app/services/auth-service/e2e-seed-user.mjs" >/dev/null
-token="$($C exec -T -e DEMO_EMAIL=e2e@inaccount.example -e DEMO_USERNAME=e2e-inaccount -e DEMO_GITHUB_ID=97000000077 \
-    auth-service node e2e-seed-user.mjs 2>/dev/null | sed -n 's/^DEMO_TOKENS //p' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')" \
-    && record sign-in PASS || { record sign-in FAIL; exit 1; }
-# seed-user.mjs stores a placeholder GitHub token, which GitHub answers with 401 even for a public
-# repo. Drop it, as for a user who never stored one, so the source fetch goes unauthenticated.
-for _ in $(seq 1 30); do
-    cleared="$($C exec -T application-service python manage.py shell -c "
+# Access tokens live 15 minutes: sign in again (an idempotent upsert) before each long phase.
+sign_in() {
+    local cid
+    cid="$($C ps -q auth-service)"
+    docker cp demo/seed-user.mjs "$cid:/app/services/auth-service/e2e-seed-user.mjs" >/dev/null
+    token="$($C exec -T -e DEMO_EMAIL=e2e@inaccount.example -e DEMO_USERNAME=e2e-inaccount -e DEMO_GITHUB_ID=97000000077 \
+        auth-service node e2e-seed-user.mjs 2>/dev/null | sed -n 's/^DEMO_TOKENS //p' \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')" || return 1
+    # seed-user.mjs stores a placeholder GitHub token, which GitHub answers with 401 even for a
+    # public repo. Drop it, as for a user who never stored one: the source fetch goes unauthenticated.
+    local cleared=0
+    for _ in $(seq 1 30); do
+        cleared="$($C exec -T application-service python manage.py shell -c "
 from api.models.user import User
 n = 0
 for u in User.objects.filter(email='e2e@inaccount.example'):
     meta = dict(u.metadata or {}); gh = dict(meta.get('github') or {})
     gh.pop('token', None); meta['github'] = gh; u.metadata = meta; u.save(update_fields=['metadata']); n += 1
 print(n)" 2>/dev/null | tail -1)"
-    [ "${cleared:-0}" -ge 1 ] && break
-    sleep 2
-done
+        [ "${cleared:-0}" -ge 1 ] && return 0
+        sleep 2
+    done
+    return 1
+}
+sign_in && record sign-in PASS || { record sign-in FAIL; exit 1; }
 
 echo "== onboarding"
 infra_json="$(driver create-infra "e2e-inaccount" "$account" "$region" ecs_fargate)" || { record onboarding FAIL "$infra_json"; exit 1; }
@@ -184,10 +191,15 @@ aws_customer ecr describe-repositories --repository-names "$repo_name" >/dev/nul
     && record ecr-repository PASS "$repo_name" || record ecr-repository FAIL "$repo_name"
 
 echo "== build + deploy"
+sign_in
 app_id="$(driver create-app "$infra_id" hello "$repo_url" "$branch" "$context" "$port" | json app_id)"
 if d1="$(driver deploy "$app_id")"; then
-    record build PASS "in-account CodeBuild, task $(json build_task_id <<<"$d1"), digest $(json image_digest <<<"$d1" | cut -c1-19)"
+    tag="$(json image_tag <<<"$d1")"
+    record build PASS "in-account CodeBuild, image tag $tag, build logs recorded: $(json has_build_logs <<<"$d1")"
+    aws_customer ecr describe-images --repository-name "$repo_name" --image-ids imageTag="$tag" >/dev/null 2>&1 \
+        && record ecr-image PASS "CodeBuild's role pushed $repo_name:$tag" || record ecr-image FAIL "$repo_name:$tag not in ECR"
     record deploy PASS "$(json deployment_url <<<"$d1")"
+    app_path="$(json deployment_url <<<"$d1" | python3 -c 'import sys,urllib.parse; print(urllib.parse.urlparse(sys.stdin.read().strip()).path or "/")')"
 else
     record build FAIL "$d1"; record deploy SKIP "no image"
 fi
@@ -202,7 +214,7 @@ env_json="$(env_of "$infra_id")"
 alb="$(json alb_dns <<<"$env_json")"; cdn="$(json app_domain <<<"$env_json")"
 # The ALB answers only requests carrying the CDN's origin-verify header (the CDN adds it).
 verify="$(json origin_verify_secret <<<"$env_json")"
-curl_alb() { docker run --rm --network lpfloci-net curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' -H "Host: $alb" "$@" http://floci:80/ || true; }
+curl_alb() { docker run --rm --network lpfloci-net curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' -H "Host: $alb" "$@" "http://floci:80${app_path:-/}" || true; }
 code="$(curl_alb -H "X-Launchpad-Origin-Verify: $verify")"
 [ "$code" = 200 ] && record alb-url PASS "$alb -> 200 (with the origin-verify header)" || record alb-url FAIL "$alb -> ${code:-no answer}"
 bare="$(curl_alb)"
@@ -211,15 +223,22 @@ if [ -n "$cdn" ]; then record cdn-url GAP "$cdn recorded; *.cloudfront.net does 
 else record cdn-url FAIL "no CDN domain output"; fi
 
 echo "== second deploy + rollback"
+sign_in
 if [ -n "${d1:-}" ] && d2="$(driver deploy "$app_id")"; then
     record redeploy PASS "deployment $(json deployments <<<"$d2")"
-    rb="$(driver rollback "$app_id")" && record rollback PASS "to $(json rolled_back_to <<<"$rb")" \
-        || record rollback FAIL "$rb"
+    if rb="$(driver rollback "$app_id")"; then
+        record rollback PASS "to $(json rolled_back_to <<<"$rb")"
+    elif grep -q "RepositoryNotFoundException.*/$region/" <<<"$rb"; then
+        record rollback GAP "Floci's path-style ECR URI (<acct>/<region>/<repo>) breaks the repo-name parse"
+    else
+        record rollback FAIL "$rb"
+    fi
 else
     record redeploy FAIL "${d2:-}"; record rollback SKIP
 fi
 
 echo "== delete + destroy"
+sign_in
 del="$(driver delete-app "$app_id")" && record delete-app PASS || record delete-app FAIL "$del"
 if gone="$(driver destroy "$infra_id")"; then
     record destroy PASS "$(json status <<<"$gone")"

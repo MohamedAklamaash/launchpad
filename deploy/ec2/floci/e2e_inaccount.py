@@ -129,12 +129,12 @@ def wait_deploy(app_id, before):
         if len(deps) > before and status == "ACTIVE":
             latest = deps[0]
             return out(status=status, deployments=len(deps), deployment_id=latest.get("id"),
-                       image_digest=latest.get("image_digest"), build_task_id=app.get("build_task_id"),
+                       image_tag=latest.get("image_tag"), has_build_logs=latest.get("has_build_logs"),
                        deployment_url=app.get("deployment_url"))
         if status == "FAILED":
             break
         time.sleep(10)
-    out(status=status, error=(app.get("error_message") or "")[:800], build_task_id=app.get("build_task_id"))
+    out(status=status, error=(app.get("error_message") or "")[:800])
     sys.exit(1)
 
 
