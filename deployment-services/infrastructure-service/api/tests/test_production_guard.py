@@ -348,3 +348,25 @@ def test_startup_needs_platform_base_domain_with_the_legacy_zone():
     })
     assert result.returncode != 0
     assert "PLATFORM_BASE_DOMAIN must be set when LEGACY_PLATFORM_DNS_ENABLED=true" in result.stderr
+
+
+def test_startup_on_a_keyless_host_with_no_platform_aws_values_at_all(tmp_path):
+    """The default production env: keyless trust and no AWS_* / principal in the environment at all
+    (the templates leave them commented out)."""
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    pem = tmp_path / "oidc.pem"
+    pem.write_bytes(rsa.generate_private_key(public_exponent=65537, key_size=3072).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    pem.chmod(0o600)
+    result = _import_settings({
+        "DEPLOY_ENV": "production", "MODE": "prod", "PLATFORM_BASE_DOMAIN": "",
+        "SESSION_BROKER_TOKEN": "s" * 40,
+        "LAUNCHPAD_OIDC_ISSUER": "https://launchpad.example",
+        "LAUNCHPAD_OIDC_SIGNING_KEYS": f"file:{pem}",
+        "PROVIDER_CREDENTIAL_ENCRYPTION_KEYS": base64.b64encode(b"k" * 32).decode(),
+    })
+    assert result.returncode == 0, result.stderr[-2000:]

@@ -241,3 +241,19 @@ def test_changes_to_a_keyless_infra_need_no_platform_keys(production, monkeypatc
     external_id = SimpleNamespace(exited_at=None, is_mock=False, provider_identity={})
     with pytest.raises(PlatformAwsNotConfiguredError):
         require_accepts_changes(external_id)
+
+
+def test_startup_on_a_keyless_host_with_no_platform_aws_values_at_all():
+    """The default production env (keyless trust, in-account builds): the templates leave every
+    platform AWS key commented out, so none is in the environment."""
+    import base64
+
+    from cryptography.fernet import Fernet
+
+    result = _import_settings({
+        "DEPLOY_ENV": "production", "MODE": "prod", "SESSION_BROKER_TOKEN": "s" * 40,
+        "LEGACY_PLATFORM_BUILDER_ENABLED": "false",
+        "APP_ENVS_ENCRYPTION_KEYS": Fernet.generate_key().decode(),
+        "GITHUB_TOKEN_ENCRYPTION_KEYS": base64.b64encode(b"g" * 32).decode(),
+    })
+    assert result.returncode == 0, result.stderr[-2000:]
