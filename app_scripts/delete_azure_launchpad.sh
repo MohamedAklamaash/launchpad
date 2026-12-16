@@ -343,13 +343,18 @@ _inventory_group() {
   done <<<"$out"
 }
 
+# A hidden group is one this group's cluster or environment named (recorded before deletion), or one
+# whose name follows the MC_/ME_ pattern AND whose managedBy points into this group: a name alone
+# could belong to someone else's cluster when the group name is short.
 _inventory_hidden_groups() {
-  local all name recorded
-  _list_into all "resource groups in the subscription" az group list --query '[].name' -o tsv || return 0
+  local all name managed recorded
+  _list_into all "resource groups in the subscription" az group list --query '[].[name,managedBy]' -o tsv || return 0
   recorded="${AKS_NODE_GROUPS}"$'\n'"${ENV_GROUPS}"
-  while IFS= read -r name; do
+  while IFS=$'\t' read -r name managed; do
     [ -n "$name" ] || continue
-    if _is_hidden_group_name "$name" || grep -qixF "$name" <<<"$recorded"; then
+    if grep -qixF "$name" <<<"$recorded"; then
+      HIDDEN_GROUPS+="$name"$'\n'
+    elif _is_hidden_group_name "$name" && [[ "$(_lower "$managed")" == *"/resourcegroups/$(_lower "$RESOURCE_GROUP")/"* ]]; then
       HIDDEN_GROUPS+="$name"$'\n'
     fi
   done <<<"$all"

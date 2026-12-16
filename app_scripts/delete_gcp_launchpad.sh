@@ -163,6 +163,22 @@ _cost_of() {
     *) echo 0 ;;
   esac
 }
+_billable() {
+  case "$1" in
+    artifactregistry.repository) return 0 ;;
+    compute.address) return 0 ;;
+    compute.forwardingRule) return 0 ;;
+    compute.globalAddress) return 0 ;;
+    compute.instance) return 0 ;;
+    container.cluster) return 0 ;;
+    redis.instance) return 0 ;;
+    secretmanager.secret) return 0 ;;
+    sql.instance) return 0 ;;
+    storage.bucket) return 0 ;;
+    storage.objects) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 # END GENERATED COSTS
 
 # One leftover per line: kind <TAB> name <TAB> location <TAB> owner.
@@ -502,9 +518,6 @@ _delete() {
   esac
 }
 
-_billable() {
-  [ "$(_cost_of "$1")" != 0 ]
-}
 
 _report() {
   local kind name loc owner total=0 billable=0 lines="" cost

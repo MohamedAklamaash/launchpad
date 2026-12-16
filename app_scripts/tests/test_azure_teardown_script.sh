@@ -72,6 +72,8 @@ seed_footprint() {
   add_resource "$RG" Microsoft.KeyVault/vaults kv1
   add_resource "$HIDDEN" Microsoft.Compute/virtualMachineScaleSets vmss-1
   echo "$HIDDEN" > "$A/hidden-groups"
+  printf '%s\t/subscriptions/%s/resourcegroups/%s/providers/Microsoft.ContainerService/managedClusters/aks-1\n' \
+    "$HIDDEN" "$SUB" "$RG" > "$A/managed-by"
   echo "$HIDDEN" > "$A/aks-node-groups"
   echo kv1 > "$A/vaults"
   echo "$(state_account)" > "$A/storage-accounts"
@@ -154,6 +156,18 @@ test_customer_owned_group_only_loses_tagged_resources() {
   assert_contains "$(ops)" "group-deleted $HIDDEN" "the hidden node group is deleted"
   assert_contains "$(ops)" "vault-purged kv1" "the soft-deleted vault is purged"
   assert_contains "$LAST_OUT" "RESULT: nothing billable left" "customer-owned run ends clean"
+  teardown
+}
+
+test_a_lookalike_hidden_group_of_another_cluster_is_kept() {
+  setup; seed_script_group
+  local stranger="MC_${RG}_theirs_eastus"
+  echo "$stranger" >> "$A/hidden-groups"
+  printf '%s\t/subscriptions/%s/resourcegroups/someone-else/providers/Microsoft.ContainerService/managedClusters/theirs\n' \
+    "$stranger" "$SUB" >> "$A/managed-by"
+  yes_run
+  assert_not_contains "$(ops)" "group-deleted $stranger" "a matching name managed from another group is kept"
+  assert_contains "$(ops)" "group-deleted $HIDDEN" "this cluster's node group is still deleted"
   teardown
 }
 
@@ -342,6 +356,7 @@ test_help_and_flags
 test_dry_run_changes_nothing
 test_full_run_on_script_created_group
 test_customer_owned_group_only_loses_tagged_resources
+test_a_lookalike_hidden_group_of_another_cluster_is_kept
 test_keep_resource_group
 test_purge_protected_vault_is_retained
 test_group_delete_retries

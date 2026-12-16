@@ -9,7 +9,7 @@
 #   FAKE_AZ_DUPLICATE_APP=1       two apps share the script's display name
 #   FAKE_AZ_CONSENTED=1           admin consent already created the service principal
 #   Teardown state (all under $FAKE_AZ_STATE; the test seeds them):
-#     group (resource group name), rg-tags (key=value lines), hidden-groups, resources.tsv
+#     group (resource group name), rg-tags (key=value lines), hidden-groups, managed-by, resources.tsv
 #     (id, type, name, location, resource group, tag), aks-node-groups, vaults, deleted-vaults.tsv,
 #     storage-accounts, blobs, env-infra-group
 #   FAKE_AZ_GROUP_DELETE_FAILS=N  first N `group delete` calls fail with a transient error
@@ -84,7 +84,12 @@ case "$1 $2" in
       echo false
     fi ;;
   "group create") touch "$S/group" ;;
-  "group list") if [ -s "$S/group" ]; then cat "$S/group"; echo; fi; cat "$S/hidden-groups" 2>/dev/null || true ;;
+  "group list")
+    # name <TAB> managedBy; managed-by holds "group<TAB>resource id" lines for hidden groups.
+    if [ -s "$S/group" ]; then printf '%s\t\n' "$(cat "$S/group")"; fi
+    while IFS= read -r h; do
+      [ -n "$h" ] && printf '%s\t%s\n' "$h" "$(awk -F'\t' -v n="$h" '$1 == n { print $2 }' "$S/managed-by" 2>/dev/null)"
+    done < <(cat "$S/hidden-groups" 2>/dev/null || true) ;;
   "group delete")
     n="$(opt --name "$@")"
     c=$(( $(cat "$S/group-delete-calls" 2>/dev/null || echo 0) + 1 )); echo "$c" > "$S/group-delete-calls"
