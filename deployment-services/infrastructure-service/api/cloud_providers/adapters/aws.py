@@ -22,6 +22,13 @@ class AwsAdapter(CloudProviderAdapter):
 
         return LAYOUT
 
+    def teardown(self, infra):
+        if self.teardown_is_simulated(infra):
+            return super().teardown(infra)
+        from api.cloud_providers.aws.teardown.port import AwsTeardown
+
+        return AwsTeardown(infra)
+
     def provisions_for_real(self, compute_type) -> bool:
         if self.layout_for(compute_type) is None:
             return True

@@ -893,7 +893,7 @@ class TerraformWorker(
         return found[0]["GroupId"] if found else None
 
     @staticmethod
-    def destroy(infra_id: str, nuke: bool = False):
+    def destroy(infra_id: str, nuke: bool = False, retain_snapshots: bool = False):
         try:
             live_dbs = Database.objects.filter(
                 environment__infrastructure_id=infra_id
@@ -985,7 +985,7 @@ class TerraformWorker(
                 "aws_region": region,
                 "vpc_cidr": metadata.get("vpc_cidr", "10.0.0.0/16"),
                 "cluster_version": metadata.get("cluster_version", DEFAULT_EKS_CLUSTER_VERSION),
-                "skip_final_snapshot": nuke,
+                "skip_final_snapshot": nuke and not retain_snapshots,
                 "in_account_build": adapter_for(infra.cloud_provider).builds_in_account(infra),
             }
 

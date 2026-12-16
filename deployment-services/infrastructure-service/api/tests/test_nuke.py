@@ -101,7 +101,8 @@ def test_start_succeeds_for_owner_with_matching_name(factory, make_infra_env):
     assert resp.status_code == 202
     assert resp.data["status"] == "PENDING"
     assert [s["key"] for s in resp.data["steps"]] == [
-        "apps", "databases", "terraform_teardown", "leftovers", "state_backend", "verify", "deployment_role",
+        "apps", "custom_domains", "databases", "terraform_teardown", "leftovers", "sweep", "state_backend",
+        "verify", "deployment_role",
     ]
 
 
@@ -226,6 +227,7 @@ def _patch_all_steps_success(monkeypatch, calls):
     monkeypatch.setattr(nw._NukeContext, "step_databases", lambda self: _record("databases")(self))
     monkeypatch.setattr(nw._NukeContext, "step_terraform_teardown", lambda self: _record("terraform_teardown")(self))
     monkeypatch.setattr(nw._NukeContext, "step_leftovers", lambda self: _record("leftovers")(self))
+    monkeypatch.setattr(nw._NukeContext, "step_sweep", lambda self: _record("sweep")(self))
     monkeypatch.setattr(nw._NukeContext, "step_state_backend", lambda self: _record("state_backend")(self))
     monkeypatch.setattr(nw._NukeContext, "step_verify", lambda self: _record("verify")(self))
     monkeypatch.setattr(nw._NukeContext, "step_deployment_role", lambda self: _record("deployment_role")(self))
@@ -243,7 +245,7 @@ def test_worker_runs_steps_in_order_and_completes(make_nuke_run, monkeypatch):
         NukeWorker.run(str(infra.id))
 
     assert calls == [
-        "apps", "databases", "terraform_teardown", "leftovers", "state_backend", "verify", "deployment_role",
+        "apps", "databases", "terraform_teardown", "leftovers", "sweep", "state_backend", "verify", "deployment_role",
     ]
     run.refresh_from_db()
     assert run.status == "COMPLETED"
@@ -297,7 +299,7 @@ def test_worker_resume_skips_only_the_resumable_steps(make_nuke_run, monkeypatch
 
     # leftovers re-runs too (real AWS, e2e-ecs): it sweeps what terraform destroy itself
     # leaves (a final snapshot), so a retry must not skip it.
-    assert calls == ["leftovers", "state_backend", "verify", "deployment_role"]
+    assert calls == ["leftovers", "sweep", "state_backend", "verify", "deployment_role"]
     assert NukeRun.objects.get(id=run.id).status == "COMPLETED"
 
 

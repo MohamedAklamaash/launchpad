@@ -3,9 +3,11 @@ from shared.utils.uuid import uuid7_pk
 
 NUKE_STEP_DEFINITIONS = [
     ("apps", "Delete applications"),
-    ("databases", "Delete pre-existing database snapshots"),
+    ("custom_domains", "Remove custom domains (CloudFront, certificate, DNS records we wrote)"),
+    ("databases", "Delete pre-existing database snapshots (kept if you chose to keep them)"),
     ("terraform_teardown", "Tear down custom domains, EKS orphans, and Terraform-managed infrastructure (no final DB snapshot)"),
     ("leftovers", "Remove CodeBuild project/role, log groups, and app security group"),
+    ("sweep", "Delete anything else still tagged with this infrastructure"),
     ("state_backend", "Remove or keep the shared Terraform state backend"),
     ("verify", "Verify nothing Launchpad created is left in the account"),
     ("deployment_role", "Remove or update the shared deployment role"),

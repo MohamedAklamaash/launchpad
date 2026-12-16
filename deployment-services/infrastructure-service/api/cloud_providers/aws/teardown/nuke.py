@@ -8,6 +8,9 @@ from typing import ClassVar
 
 import boto3
 from api.cloud_providers.aws.authenticate import authenticate_infrastructure
+from api.cloud_providers.aws.teardown.scan import Scan
+from api.cloud_providers.aws.teardown.sweeper import Sweeper
+from api.cloud_providers.teardown import TeardownOptions
 from api.common.envs.application import app_config
 from api.models.database import Database
 from api.models.environment import Environment
@@ -47,9 +50,10 @@ _SNAPSHOT_NOT_FOUND_CODES = {"DBSnapshotNotFound", "DBSnapshotNotFoundFault", "D
 
 
 class _NukeContext:
-    def __init__(self, infra: Infrastructure, run: NukeRun):
+    def __init__(self, infra: Infrastructure, run: NukeRun, options: TeardownOptions | None = None):
         self.infra = infra
         self.run = run
+        self.options = options or TeardownOptions()
         self.mock = bool(infra.is_mock) or is_dev_mode(app_config.mode)
         self._credentials = None
 
@@ -100,6 +104,9 @@ class _NukeContext:
     def step_leftovers(self) -> dict:
         return _cleanup_out_of_terraform_leftovers(self)
 
+    def step_sweep(self) -> dict:
+        return _sweep_tagged_strays(self)
+
     def step_state_backend(self) -> dict:
         return _manage_state_backend(self)
 
@@ -115,6 +122,7 @@ class _NukeContext:
         ("databases", lambda ctx: ctx.step_databases(), True),
         ("terraform_teardown", lambda ctx: ctx.step_terraform_teardown(), True),
         ("leftovers", lambda ctx: ctx.step_leftovers(), False),
+        ("sweep", lambda ctx: ctx.step_sweep(), False),
         ("state_backend", lambda ctx: ctx.step_state_backend(), False),
         ("verify", lambda ctx: ctx.step_verify(), False),
         ("deployment_role", lambda ctx: ctx.step_deployment_role(), False),
@@ -176,6 +184,8 @@ def _nuke_applications(infra_id: str) -> dict:
 
 def _cleanup_database_snapshots(ctx: _NukeContext) -> dict:
     rows = list(Database.objects.filter(environment__infrastructure_id=ctx.infra.id))
+    if ctx.options.retain_snapshots:
+        return {"snapshots_deleted": [], "retained": [db.final_snapshot_id for db in rows if db.final_snapshot_id]}
     if ctx.mock:
         return {"snapshots_deleted": 0, "mock": True, "databases": len(rows)}
 
@@ -208,7 +218,7 @@ def _run_terraform_teardown(ctx: _NukeContext) -> dict:
         except Exception as e:
             logger.warning(f"Nuke: pre-destroy app SG delete failed for {ctx.infra.id} (non-fatal): {e}")
 
-    TerraformWorker.destroy(str(ctx.infra.id), nuke=True)
+    TerraformWorker.destroy(str(ctx.infra.id), nuke=True, retain_snapshots=ctx.options.retain_snapshots)
     env = Environment.objects.filter(infrastructure_id=ctx.infra.id).first()
     if env is None:
         return {"status": "DESTROYED"}
@@ -260,16 +270,37 @@ def _verify_nothing_left(ctx: _NukeContext) -> dict:
         ctx.run.leftovers = []
         return {"mock": True}
 
-    infra_id = str(ctx.infra.id)
-    leftovers = []
-    leftovers.extend(_tagged_leftovers(ctx, infra_id))
-    if ctx.region != GLOBAL_EDGE_REGION:
-        leftovers.extend(_tagged_leftovers(ctx, infra_id, region=GLOBAL_EDGE_REGION))
-    leftovers.extend(_custom_domain_leftovers(ctx))
-    leftovers.extend(_untagged_leftovers(ctx, infra_id))
+    scan = Scan(ctx, retain_snapshots=ctx.options.retain_snapshots).run()
+    blocking = [r for r in scan.leftovers if r.status != "retained"]
+    retained = [r for r in scan.leftovers if r.status == "retained"]
+    ctx.run.leftovers = [r.to_dict() for r in blocking] + [
+        {"type": "unchecked", "id": scope, "reason": "could not be checked, so nothing-left cannot be claimed"}
+        for scope in scan.unchecked
+    ]
+    return {
+        "leftovers_found": len(ctx.run.leftovers),
+        "retained": [r.to_dict() for r in retained],
+        "checked": scan.checked,
+        "usd_per_day_left": round(sum(r.usd_per_day or 0.0 for r in blocking), 3),
+    }
 
-    ctx.run.leftovers = leftovers
-    return {"leftovers_found": len(leftovers)}
+
+def _sweep_tagged_strays(ctx: _NukeContext) -> dict:
+    """Anything still tagged with this infrastructure after Terraform destroy: strays from lost
+    state or half-applied runs. Pending or failed ones are reported by the verify step."""
+    if ctx.mock:
+        return {"mock": True}
+    scan = Scan(ctx)
+    arns = [arn for region in scan.regions() for arn in scan.tagged_arns(region)]
+    if not arns:
+        return {"found": 0}
+
+    def client_for(service, region):
+        return ctx.boto_client(service, region=region)
+
+    result = Sweeper(client_for, retain_snapshots=ctx.options.retain_snapshots).sweep(arns)
+    return {"found": len(arns), "deleted": result.deleted, "skipped": result.skipped,
+            "pending": result.pending, "failed": result.failed}
 
 
 # CloudFront distributions (global) and the certificates they use are listed in us-east-1.
