@@ -138,7 +138,8 @@ def test_start_parks_the_context_once_and_runs_a_rootless_buildkit_job(byo, clus
     assert pod.automount_service_account_token is False and pod.security_context.run_as_non_root is True
     fetch, build = pod.init_containers[0], pod.containers[0]
     context_url = fetch.env[0].value
-    assert context_url.startswith("https://launchpad.example/api/builds/context/") and len(context_url.rsplit("/", 1)[1]) >= 32
+    assert context_url.startswith("https://launchpad.example/api/builds/context/") and context_url.endswith("/")
+    assert len(context_url.rstrip("/").rsplit("/", 1)[1]) >= 32
     assert "moby/buildkit" in build.image and "rootless" in build.image
     assert "--opt" in build.args and build.args[build.args.index("--opt") + 1] == "filename=docker/Dockerfile"
     output = build.args[build.args.index("--output") + 1]
@@ -243,4 +244,4 @@ def test_context_url_prefers_the_explicit_base(byo, settings):
     from api.builds.k8s_buildkit import context_public_url
 
     settings.BUILD_CONTEXT_PUBLIC_URL = "http://172.18.0.1:40123/api/v1/"
-    assert context_public_url("tok") == "http://172.18.0.1:40123/api/v1/builds/context/tok"
+    assert context_public_url("tok") == "http://172.18.0.1:40123/api/v1/builds/context/tok/"

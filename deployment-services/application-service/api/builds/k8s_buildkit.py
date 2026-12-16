@@ -62,7 +62,8 @@ def _setting(name):
 
 def context_public_url(token: str) -> str:
     base = (getattr(settings, "BUILD_CONTEXT_PUBLIC_URL", "") or f"{settings.PUBLIC_GATEWAY_URL}/api").rstrip("/")
-    return f"{base}/builds/context/{token}"
+    # Trailing slash: the service route has one, and the fetcher must not depend on a redirect.
+    return f"{base}/builds/context/{token}/"
 
 
 def job_name(build_id: str) -> str:
