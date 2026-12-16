@@ -1,7 +1,8 @@
 # Launchpad
 
 PaaS that deploys customer applications into the customer's own cloud account. AWS (GA) works
-through cross-account IAM AssumeRole (`LaunchpadDeploymentRole`, ExternalId = infrastructure id).
+through `LaunchpadDeploymentRole` in the customer account: keyless (the role trusts Launchpad's own OIDC
+issuer, `sts:AssumeRoleWithWebIdentity`, `sub=infra:<id>`) or legacy AssumeRole with ExternalId = infrastructure id.
 Google Cloud, Azure and bring-your-own Kubernetes are **Preview**: simulated end to end on demo
 deployments, never run against a real cloud account (BYO is proven on kind only). Every provider
 plugs in through one registry: see *Providers and compute* and `docs/ADDING_A_PROVIDER.md`.
