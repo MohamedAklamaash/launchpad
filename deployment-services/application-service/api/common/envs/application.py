@@ -18,22 +18,33 @@ PLATFORM_BUILDER_ENV_VARS = (
     "PLATFORM_BUILDER_SECURITY_GROUP_ID",
     "PLATFORM_BUILDER_LOG_GROUP",
 )
-_PLATFORM_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+# The platform IAM user's keys: needed only to AssumeRole into external-id (legacy trust)
+# infrastructures. Keyless infrastructures get sessions from infrastructure-service's broker.
+PLATFORM_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 
 
 def legacy_platform_builder_enabled() -> bool:
     return os.environ.get("LEGACY_PLATFORM_BUILDER_ENABLED", "").strip().lower() in ("1", "true", "yes")
 
 
-PLATFORM_AWS_ENV_VARS = _PLATFORM_KEYS + (PLATFORM_BUILDER_ENV_VARS if legacy_platform_builder_enabled() else ())
+def keyless_trust_configured() -> bool:
+    """The session-credentials broker is wired, so keyless infrastructures need no platform keys."""
+    return bool(os.environ.get("SESSION_BROKER_TOKEN", "").strip())
+
+
+# What a production host must have at startup.
+PLATFORM_AWS_ENV_VARS = (
+    (() if keyless_trust_configured() else PLATFORM_KEYS)
+    + (PLATFORM_BUILDER_ENV_VARS if legacy_platform_builder_enabled() else ())
+)
 
 
 def require_platform_aws_configured() -> None:
-    require_platform_aws(PLATFORM_AWS_ENV_VARS)
+    require_platform_aws(PLATFORM_KEYS)
 
 
 def require_platform_builder_configured() -> None:
-    require_platform_aws(_PLATFORM_KEYS + PLATFORM_BUILDER_ENV_VARS)
+    require_platform_aws(PLATFORM_KEYS + PLATFORM_BUILDER_ENV_VARS)
 
 @dataclass(frozen=True, slots=True)
 class ApplicationConfig:

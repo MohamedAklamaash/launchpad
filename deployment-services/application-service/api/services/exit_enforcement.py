@@ -29,9 +29,10 @@ class PlatformAwsNotConfiguredError(InfrastructureBlockedError):
 
 
 def require_accepts_changes(infra) -> None:
+    from aws.keyless_session import uses_keyless_trust
     from shared.mode import platform_aws_configured
 
-    from api.common.envs.application import PLATFORM_AWS_ENV_VARS
+    from api.common.envs.application import PLATFORM_AWS_ENV_VARS, PLATFORM_KEYS
 
     if infra is None:
         return
@@ -39,5 +40,6 @@ def require_accepts_changes(infra) -> None:
         raise InfrastructureExitedError()
     if is_production_deploy() and getattr(infra, "is_mock", False):
         raise DemoInfrastructureError()
-    if not platform_aws_configured(PLATFORM_AWS_ENV_VARS):
+    needed = PLATFORM_AWS_ENV_VARS + (() if uses_keyless_trust(infra) else PLATFORM_KEYS)
+    if not platform_aws_configured(needed):
         raise PlatformAwsNotConfiguredError()

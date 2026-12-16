@@ -30,7 +30,18 @@ if [ -n "$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_ISSUER)" ] \
     keyless=1
 fi
 KEYLESS_OPTIONAL="AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY LAUNCHPAD_PLATFORM_PRINCIPAL_ARN"
-keyless_optional() { [ "$keyless" = 1 ] && [ "$1" = infrastructure.env ] && [[ " $KEYLESS_OPTIONAL " == *" $2 "* ]]; }
+# application-service reaches keyless infrastructures through infrastructure-service's session
+# broker, so its platform keys are optional too once SESSION_BROKER_TOKEN is set there.
+APP_KEYLESS_OPTIONAL="AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY"
+app_broker="$(val "$dir/application.env" SESSION_BROKER_TOKEN)"
+keyless_optional() {
+    [ "$keyless" = 1 ] || return 1
+    case "$1" in
+        infrastructure.env) [[ " $KEYLESS_OPTIONAL " == *" $2 "* ]] ;;
+        application.env) [ -n "$app_broker" ] && [[ "$app_broker" != *CHANGE_ME* ]] && [[ " $APP_KEYLESS_OPTIONAL " == *" $2 "* ]] ;;
+        *) return 1 ;;
+    esac
+}
 
 for tpl in "$here"/env/*.env.example; do
     name="$(basename "$tpl" .example)"

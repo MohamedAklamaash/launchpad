@@ -47,6 +47,9 @@ check || true
 grep -q "infrastructure.env" "$work/out" \
     && { no "keyless infrastructure.env still needs platform AWS values"; grep infrastructure.env "$work/out"; } \
     || ok "keyless infrastructure.env needs no platform AWS values"
+grep -q "application.env has placeholder platform AWS values" "$work/out" \
+    && { no "keyless application.env still needs platform AWS values"; grep application.env "$work/out"; } \
+    || ok "keyless application.env (broker token set, legacy builder off) needs no platform AWS values"
 setkey env/infrastructure.env AWS_DEFAULT_TRUST_MODE bogus
 check || true; grep -q "AWS_DEFAULT_TRUST_MODE must be" "$work/out" && ok "bad AWS_DEFAULT_TRUST_MODE refused" || no "bad trust mode passed"
 setkey env/infrastructure.env AWS_DEFAULT_TRUST_MODE web_identity
@@ -74,9 +77,12 @@ grep -q "MODE=dev" "$work/backups"/launchpad-env-backup-*/env/application.env \
 grep -qE "test-|CHANGE_ME" "$work/flip" && no "set-real-mode printed a value" || ok "set-real-mode prints no values"
 check && ok "flipped env passes check-env.sh" || { no "flipped env fails check-env.sh"; cat "$work/out"; }
 
+# Under external-id trust (the rollback), application-service needs the platform keys again.
+setkey env/infrastructure.env AWS_DEFAULT_TRUST_MODE external_id
 setkey env/application.env ALLOW_NO_PLATFORM_AWS 0
 check && no "placeholders passed after ALLOW_NO_PLATFORM_AWS was turned off" || ok "ALLOW_NO_PLATFORM_AWS=0 restores the hard error"
 setkey env/application.env ALLOW_NO_PLATFORM_AWS 1
+sed -i '/^AWS_DEFAULT_TRUST_MODE=/d' "$work/host/env/infrastructure.env"
 
 setkey env/application.env AWS_ENDPOINT_URL http://floci:4566
 check && no "AWS_ENDPOINT_URL passed in production" || ok "AWS_ENDPOINT_URL refused in production"

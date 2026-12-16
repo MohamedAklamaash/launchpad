@@ -199,3 +199,45 @@ def test_startup_allows_placeholders_with_explicit_opt_out():
         "ALLOW_NO_PLATFORM_AWS": "1",
     })
     assert "ProductionGuardError" not in result.stderr
+
+
+def test_keyless_host_needs_no_platform_keys_at_startup():
+    result = _import_settings({
+        **PLACEHOLDER_PLATFORM_ENV, "DEPLOY_ENV": "production", "MODE": "prod",
+        "SESSION_BROKER_TOKEN": "b" * 32,
+    })
+    assert "ProductionGuardError" not in result.stderr, result.stderr
+
+
+def test_without_the_broker_the_platform_keys_are_still_required():
+    result = _import_settings({**PLACEHOLDER_PLATFORM_ENV, "DEPLOY_ENV": "production", "MODE": "prod"})
+    assert result.returncode != 0
+    assert "AWS_ACCESS_KEY_ID" in result.stderr
+
+
+def test_external_id_assume_role_still_requires_the_keys(production, monkeypatch):
+    from aws import session as session_mod
+
+    _set_env(monkeypatch, PLACEHOLDER_PLATFORM_ENV)
+    monkeypatch.setenv("SESSION_BROKER_TOKEN", "b" * 32)
+    infra = SimpleNamespace(id=uuid.uuid4(), code="210987654321", is_mock=False, metadata={})
+    with patch.object(session_mod, "boto3") as boto3_mock, pytest.raises(PlatformAwsNotConfigured):
+        session_mod._assume_role_with_external_id(infra)
+    boto3_mock.client.assert_not_called()
+
+
+def test_changes_to_a_keyless_infra_need_no_platform_keys(production, monkeypatch):
+    from api.common.envs import application as envs_mod
+    from api.services.exit_enforcement import (
+        PlatformAwsNotConfiguredError,
+        require_accepts_changes,
+    )
+
+    _set_env(monkeypatch, PLACEHOLDER_PLATFORM_ENV)
+    monkeypatch.setattr(envs_mod, "PLATFORM_AWS_ENV_VARS", ())
+    keyless = SimpleNamespace(exited_at=None, is_mock=False, provider_identity={"trust_mode": "web_identity"})
+    require_accepts_changes(keyless)
+
+    external_id = SimpleNamespace(exited_at=None, is_mock=False, provider_identity={})
+    with pytest.raises(PlatformAwsNotConfiguredError):
+        require_accepts_changes(external_id)
