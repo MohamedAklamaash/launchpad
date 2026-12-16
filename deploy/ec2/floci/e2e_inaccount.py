@@ -138,6 +138,23 @@ def wait_deploy(app_id, before):
     sys.exit(1)
 
 
+def wait_first_deploy(app_id):
+    """Creating an app queues its first deploy; wait for it rather than queue another."""
+    wait_deploy(app_id, 0)
+
+
+def retry_in_progress(method, path):
+    """A deploy may still hold the app's lock; 409 'in progress' is retried for a while."""
+    deadline = time.time() + 300
+    while True:
+        try:
+            return call(method, path)
+        except ApiError as e:
+            if e.status != 409 or time.time() > deadline:
+                raise
+            time.sleep(10)
+
+
 def deploy(app_id):
     before = len(deployments(app_id))
     call("POST", f"/applications/{app_id}/deploy/")
@@ -162,7 +179,7 @@ def rollback(app_id):
         sys.exit(1)
     target = deps[-1]
     before = len(deps)
-    call("POST", f"/applications/{app_id}/deployments/{target['id']}/rollback/")
+    retry_in_progress("POST", f"/applications/{app_id}/deployments/{target['id']}/rollback/")
     deadline = time.time() + WAIT
     while time.time() < deadline:
         app = call("GET", f"/applications/{app_id}/") or {}
@@ -177,7 +194,7 @@ def rollback(app_id):
 
 
 def delete_app(app_id):
-    call("DELETE", f"/applications/{app_id}/")
+    retry_in_progress("DELETE", f"/applications/{app_id}/")
     out(deleted=app_id)
 
 
@@ -203,7 +220,7 @@ def destroy(infra_id):
 
 COMMANDS = {
     "create-infra": create_infra, "wait-provisioned": wait_provisioned, "create-app": create_app,
-    "deploy": deploy, "build-logs": build_logs, "rollback": rollback,
+    "deploy": deploy, "wait-first-deploy": wait_first_deploy, "build-logs": build_logs, "rollback": rollback,
     "delete-app": delete_app, "destroy": destroy,
 }
 

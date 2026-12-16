@@ -193,7 +193,7 @@ aws_customer ecr describe-repositories --repository-names "$repo_name" >/dev/nul
 echo "== build + deploy"
 sign_in
 app_id="$(driver create-app "$infra_id" hello "$repo_url" "$branch" "$context" "$port" | json app_id)"
-if d1="$(driver deploy "$app_id")"; then
+if d1="$(driver wait-first-deploy "$app_id")"; then
     tag="$(json image_tag <<<"$d1")"
     record build PASS "in-account CodeBuild, image tag $tag, build logs recorded: $(json has_build_logs <<<"$d1")"
     aws_customer ecr describe-images --repository-name "$repo_name" --image-ids imageTag="$tag" >/dev/null 2>&1 \
@@ -214,7 +214,7 @@ env_json="$(env_of "$infra_id")"
 alb="$(json alb_dns <<<"$env_json")"; cdn="$(json app_domain <<<"$env_json")"
 # The ALB answers only requests carrying the CDN's origin-verify header (the CDN adds it).
 verify="$(json origin_verify_secret <<<"$env_json")"
-curl_alb() { docker run --rm --network lpfloci-net curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' -H "Host: $alb" "$@" "http://floci:80${app_path:-/}" || true; }
+curl_alb() { docker run --rm --network lpfloci-net curlimages/curl:8.11.1 -s -L -o /dev/null -w '%{http_code}' -H "Host: $alb" "$@" "http://floci:80${app_path:-/}" || true; }
 code="$(curl_alb -H "X-Launchpad-Origin-Verify: $verify")"
 [ "$code" = 200 ] && record alb-url PASS "$alb -> 200 (with the origin-verify header)" || record alb-url FAIL "$alb -> ${code:-no answer}"
 bare="$(curl_alb)"
