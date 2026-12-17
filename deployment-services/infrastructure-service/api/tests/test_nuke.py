@@ -1362,3 +1362,12 @@ def test_verify_lists_custom_domains_not_yet_disabled(make_nuke_run):
     _domain(infra, "left.example.com", "DISABLING")
     _domain(infra, "gone.example.com", "DISABLED")
     assert [l["id"] for l in _custom_domain_leftovers(_NukeContext(infra=infra, run=run))] == ["left.example.com"]
+
+
+def test_legacy_certificate_marks_mock_runs_simulated(make_nuke_run):
+    """nuke_worker's own imports: a squash merge once dropped them while this function still used them."""
+    from api.services.nuke_worker import _legacy_certificate
+
+    _owner, infra, _env, run = make_nuke_run(name="cert-infra", is_mock=True)
+    certificate = _legacy_certificate(infra, run)
+    assert certificate["simulated"] is True and certificate["infrastructure_id"] == str(infra.id)
