@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Launchpad deployment role + policy (ecs_fargate, policy v14). Generated from policy.json, do not hand-edit.",
+  "Description": "Launchpad deployment role + policy (ecs_fargate, policy v15). Generated from policy.json, do not hand-edit.",
   "Parameters": {
     "ExternalIds": {
       "Type": "CommaDelimitedList",
@@ -61,7 +61,7 @@
           },
           {
             "Key": "launchpad:policy-version",
-            "Value": "14"
+            "Value": "15"
           },
           {
             "Key": "launchpad:compute-types",
@@ -260,6 +260,17 @@
                   ]
                 }
               }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "eks:ListClusters",
+                "eks:DescribeCluster",
+                "eks:ListNodegroups",
+                "eks:DescribeNodegroup",
+                "eks:ListFargateProfiles"
+              ],
+              "Resource": "*"
             }
           ]
         }
@@ -268,7 +279,7 @@
   },
   "Outputs": {
     "PolicyVersion": {
-      "Value": "14",
+      "Value": "15",
       "Description": "Convenience echo of launchpad:policy-version for a human reading the console."
     }
   }

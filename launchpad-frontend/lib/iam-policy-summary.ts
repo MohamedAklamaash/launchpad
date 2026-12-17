@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 14,
+  policyVersion: 15,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -50,6 +50,13 @@ export const IAM_POLICY_SUMMARY = {
       ],
       resource: '*',
       note: 'AWS offers no resource scoping for these, so the cost and metric reads cover the whole account. UpdateCostAllocationTagsStatus activates the launchpad:* cost tags.',
+    },
+    {
+      id: 'discovery',
+      title: 'Read what already exists in your account',
+      actions: ['eks:ListClusters', 'eks:DescribeCluster', 'eks:ListNodegroups', 'eks:DescribeNodegroup', 'eks:ListFargateProfiles'],
+      resource: '*',
+      note: 'List and describe only, so the dashboard can show the EKS clusters already in your account next to the ECS clusters, databases and load balancers it can already read. No cluster access entry, no kubeconfig, no secret is read.',
     },
     {
       id: 'acm',
@@ -147,7 +154,7 @@ export const IAM_POLICY_SUMMARY = {
       title: 'EKS, only when the infrastructure uses EKS',
       actions: ['eks:CreateCluster', 'eks:List*', 'eks:Describe*', 'eks:* on infra-* clusters'],
       resource: 'arn:aws:eks:*:<your-account>:cluster/infra-* (and its access entries, add-ons, node groups, pod identity associations)',
-      condition: 'A Deny blocks access-entry and access-policy changes outside infra-* clusters',
+      condition: 'A Deny blocks access-entry and access-policy actions outside infra-* clusters (describing those clusters is allowed, for the inventory)',
       note: 'Added only when LAUNCHPAD_COMPUTE_TYPE=eks. The Deny is a backstop, not a boundary: iam:* above can work around it.',
       eksOnly: true,
     },
