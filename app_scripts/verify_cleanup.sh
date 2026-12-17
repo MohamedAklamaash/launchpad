@@ -71,7 +71,8 @@ _resource_info() {
     arn:*:rds:*:*:snapshot:*) printf 'rds:snapshot|1|0.070|RDS snapshot|aws rds delete-db-snapshot --region {region} --db-snapshot-identifier {r1}\n' ;;
     arn:*:rds:*:*:cluster-snapshot:*) printf 'rds:cluster-snapshot|1|0.070|DocumentDB cluster snapshot|aws rds delete-db-cluster-snapshot --region {region} --db-cluster-snapshot-identifier {r1}\n' ;;
     arn:*:rds:*:*:subgrp:*) printf 'rds:subgrp|0|0.000|DB subnet group|aws rds delete-db-subnet-group --region {region} --db-subnet-group-name {r1}\n' ;;
-    arn:*:rds:*:*:*pg:*) printf 'rds:pg|0|0.000|DB parameter group|aws rds delete-db-parameter-group --region {region} --db-parameter-group-name {r1}\n' ;;
+    arn:*:rds:*:*:cluster-pg:*) printf 'rds:cluster-pg|0|0.000|DB cluster parameter group|aws rds delete-db-cluster-parameter-group --region {region} --db-cluster-parameter-group-name {r1}\n' ;;
+    arn:*:rds:*:*:pg:*) printf 'rds:pg|0|0.000|DB parameter group|aws rds delete-db-parameter-group --region {region} --db-parameter-group-name {r1}\n' ;;
     arn:*:elasticache:*:*:replicationgroup:*) printf 'elasticache:replicationgroup|1|0.380|ElastiCache replication group|aws elasticache delete-replication-group --region {region} --replication-group-id {r1}\n' ;;
     arn:*:elasticache:*:*:cluster:*) printf 'elasticache:cluster|1|0.380|ElastiCache node|aws elasticache delete-cache-cluster --region {region} --cache-cluster-id {r1}\n' ;;
     arn:*:elasticache:*:*:snapshot:*) printf 'elasticache:snapshot|1|0.010|ElastiCache snapshot|aws elasticache delete-snapshot --region {region} --snapshot-name {r1}\n' ;;

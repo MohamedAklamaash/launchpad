@@ -1,0 +1,237 @@
+"""Read-only scan of one infrastructure's footprint in its AWS account. inventory() and verify()
+are both this scan, run before and after the teardown. Nothing here mutates."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from api.cloud_providers.aws.teardown import catalog
+from api.cloud_providers.teardown import Resource
+from api.models.database import Database
+from api.services.nuke_errors import _raise_if_access_denied
+from api.services.nuke_leftovers import (
+    _cluster_log_group_names,
+    _codebuild_project_name,
+    _codebuild_role_name,
+)
+from api.services.nuke_state_backend import _own_lock_ids, _state_names
+from botocore.exceptions import ClientError
+from shared.aws.cost_tags import TAG_INFRA_KEY
+
+if TYPE_CHECKING:
+    from api.cloud_providers.aws.teardown.nuke import _NukeContext
+
+# CloudFront distributions (global) and the certificates they use are listed in us-east-1.
+GLOBAL_EDGE_REGION = "us-east-1"
+DEPLOYMENT_ROLE = "LaunchpadDeploymentRole"
+DEPLOYMENT_POLICY = "LaunchpadDeploymentPolicy"
+SNAPSHOT_KINDS = ("rds:snapshot", "rds:cluster-snapshot", "elasticache:snapshot")
+_SNAPSHOT_NOT_FOUND_CODES = {"DBSnapshotNotFound", "DBSnapshotNotFoundFault", "DBClusterSnapshotNotFoundFault"}
+
+
+def resource_for(arn: str, *, owner: str, status: str = "present", reason: str = "", location: str = "") -> Resource:
+    kind = catalog.describe(arn)
+    retained_free = status == "retained" and kind.kind not in SNAPSHOT_KINDS
+    return Resource(
+        kind=kind.kind, id=arn, name=catalog.arn_path(arn)[1][-1] if catalog.arn_path(arn)[1] else arn,
+        location=location or catalog.arn_region(arn), billable=kind.billable and not retained_free,
+        usd_per_day=0.0 if retained_free else kind.usd_per_day, owner=owner, status=status, reason=reason,
+        manual_commands=() if status == "deleted" else (catalog.manual_command(kind, arn),),
+    )
+
+
+class Scan:
+    def __init__(self, ctx: _NukeContext, retain_snapshots: bool = False):
+        self.ctx = ctx
+        self.retain_snapshots = retain_snapshots
+        self.infra_id = str(ctx.infra.id)
+        self.leftovers: list[Resource] = []
+        self.checked: list[str] = []
+        self.unchecked: list[str] = []
+
+    def regions(self) -> list[str]:
+        return list(dict.fromkeys([self.ctx.region, GLOBAL_EDGE_REGION]))
+
+    def tagged_arns(self, region: str) -> list[str]:
+        home = region == self.ctx.region
+        tagging = self.ctx.boto_client("resourcegroupstaggingapi", region=None if home else region)
+        arns = []
+        for page in tagging.get_paginator("get_resources").paginate(
+            TagFilters=[{"Key": TAG_INFRA_KEY, "Values": [self.infra_id]}],
+        ):
+            arns.extend(r["ResourceARN"] for r in page.get("ResourceTagMappingList", []))
+        return arns
+
+    def run(self, *, include_access: bool = False) -> Scan:
+        for region in self.regions():
+            try:
+                self._tagged(region)
+                self.checked.append(region)
+            except ClientError as e:
+                _raise_if_access_denied(e)
+                self.unchecked.append(f"{region}: {e.response.get('Error', {}).get('Code', 'error')}")
+        try:
+            self._untagged()
+            self.checked.append("untagged")
+        except ClientError as e:
+            _raise_if_access_denied(e)
+            self.unchecked.append(f"untagged: {e.response.get('Error', {}).get('Code', 'error')}")
+        self._custom_domains()
+        if include_access:
+            self._access()
+        return self
+
+    def _tagged(self, region: str) -> None:
+        from api.cloud_providers.aws.teardown.nuke import _is_deleted_tombstone
+
+        for arn in self.tagged_arns(region):
+            state = self._scheduled_state(arn)
+            if state == "gone" or _is_deleted_tombstone(self.ctx, arn):
+                continue
+            kind = catalog.describe(arn).kind
+            if state == "scheduled":
+                self.leftovers.append(resource_for(
+                    arn, owner="terraform", status="retained", location=region,
+                    reason="scheduled for deletion by AWS; free until then",
+                ))
+            elif kind in SNAPSHOT_KINDS and self.retain_snapshots:
+                self.leftovers.append(resource_for(
+                    arn, owner="terraform", status="retained", location=region, reason="kept: you chose to keep snapshots",
+                ))
+            else:
+                self.leftovers.append(resource_for(
+                    arn, owner="terraform", location=region, reason=f"still tagged {TAG_INFRA_KEY}={self.infra_id}",
+                ))
+
+    def _scheduled_state(self, arn: str) -> str:
+        kind = catalog.describe(arn).kind
+        try:
+            if kind == "kms:key":
+                state = self.ctx.boto_client("kms", region=catalog.arn_region(arn)).describe_key(
+                    KeyId=catalog.arn_path(arn)[1][0])["KeyMetadata"]["KeyState"]
+                return "scheduled" if state in ("PendingDeletion", "PendingReplicaDeletion") else "present"
+            if kind == "secretsmanager:secret":
+                secret = self.ctx.boto_client("secretsmanager", region=catalog.arn_region(arn)).describe_secret(SecretId=arn)
+                return "scheduled" if secret.get("DeletedDate") else "present"
+        except ClientError as e:
+            _raise_if_access_denied(e)
+            code = e.response.get("Error", {}).get("Code", "")
+            if code in ("NotFoundException", "ResourceNotFoundException"):
+                return "gone"
+            raise
+        return "present"
+
+    def _untagged(self) -> None:
+        ctx, infra_id = self.ctx, self.infra_id
+        region = ctx.region
+        arn_prefix = f"arn:aws:%s:{region}:{ctx.account_id}"
+
+        project = _codebuild_project_name(infra_id)
+        if ctx.boto_client("codebuild").batch_get_projects(names=[project])["projects"]:
+            self.leftovers.append(resource_for(f"{arn_prefix % 'codebuild'}:project/{project}", owner="sweep",
+                                               reason="CodeBuild project outside Terraform"))
+        role = _codebuild_role_name(infra_id)
+        if _iam_role_exists(ctx.boto_client("iam"), role):
+            self.leftovers.append(resource_for(f"arn:aws:iam::{ctx.account_id}:role/{role}", owner="sweep",
+                                               reason="CodeBuild role outside Terraform"))
+
+        logs = ctx.boto_client("logs")
+        names = [*_cluster_log_group_names(ctx), f"/aws/codebuild/{project}"]
+        apps_detail = ((ctx.run.step("apps") or {}).get("detail") if ctx.run else None) or {}
+        names.extend(apps_detail.get("log_groups") or [] if isinstance(apps_detail, dict) else [])
+        for name in dict.fromkeys(names):
+            groups = logs.describe_log_groups(logGroupNamePrefix=name)["logGroups"]
+            if any(group["logGroupName"] == name for group in groups):
+                self.leftovers.append(resource_for(f"{arn_prefix % 'logs'}:log-group:{name}", owner="sweep",
+                                                   reason="log group AWS created for this infrastructure"))
+
+        for db in Database.objects.filter(environment__infrastructure_id=infra_id):
+            if db.engine == "redis" or not db.final_snapshot_id:
+                continue
+            kind = "cluster-snapshot" if db.engine == "docdb" else "snapshot"
+            if _snapshot_exists(ctx, db):
+                arn = f"{arn_prefix % 'rds'}:{kind}:{db.final_snapshot_id}"
+                if self.retain_snapshots:
+                    self.leftovers.append(resource_for(arn, owner="sweep", status="retained",
+                                                       reason="kept: you chose to keep snapshots"))
+                else:
+                    self.leftovers.append(resource_for(arn, owner="sweep", reason="final database snapshot"))
+
+        self._own_state()
+
+    def _own_state(self) -> None:
+        ctx = self.ctx
+        bucket, table, prefix = _state_names(ctx)
+        try:
+            page = ctx.boto_client("s3").list_object_versions(Bucket=bucket, Prefix=prefix, MaxKeys=1)
+            if page.get("Versions") or page.get("DeleteMarkers"):
+                self.leftovers.append(Resource(
+                    kind="terraform_state", id=f"s3://{bucket}/{prefix}", location=ctx.region, billable=False,
+                    usd_per_day=0.0, owner="data", reason="Terraform state for this infrastructure",
+                    manual_commands=(f"aws s3 rm s3://{bucket}/{prefix} --recursive",),
+                ))
+        except ClientError as e:
+            _raise_if_access_denied(e)
+            if e.response.get("Error", {}).get("Code") not in ("NoSuchBucket", "404"):
+                raise
+        dynamodb = ctx.boto_client("dynamodb")
+        for lock_id in _own_lock_ids(bucket, prefix):
+            try:
+                if dynamodb.get_item(TableName=table, Key={"LockID": {"S": lock_id}}).get("Item"):
+                    self.leftovers.append(Resource(
+                        kind="terraform_lock", id=lock_id, location=ctx.region, billable=False, usd_per_day=0.0,
+                        owner="data", reason="Terraform lock row for this infrastructure",
+                        manual_commands=((f"aws dynamodb delete-item --region {ctx.region} --table-name {table} "
+                                          f"--key '{{\"LockID\": {{\"S\": \"{lock_id}\"}}}}'"),),
+                    ))
+            except ClientError as e:
+                _raise_if_access_denied(e)
+                if e.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+                    raise
+
+    def _custom_domains(self) -> None:
+        from api.models.custom_domain import CustomDomain
+
+        for domain in CustomDomain.objects.filter(infrastructure=self.ctx.infra).exclude(status="DISABLED"):
+            self.leftovers.append(Resource(
+                kind="custom_domain", id=domain.hostname, location="global", billable=True, usd_per_day=0.0,
+                owner="sweep", reason=f"custom domain still {domain.status.lower()} (distribution, certificate "
+                "or zone records may remain)",
+                manual_commands=(f"bash verify_cleanup.sh --infra-id {self.infra_id} --hostnames {domain.hostname}",),
+            ))
+
+    def _access(self) -> None:
+        ctx = self.ctx
+        account = ctx.account_id
+        if _iam_role_exists(ctx.boto_client("iam"), DEPLOYMENT_ROLE):
+            self.leftovers.append(Resource(
+                kind="iam:role", id=f"arn:aws:iam::{account}:role/{DEPLOYMENT_ROLE}", name=DEPLOYMENT_ROLE,
+                location="global", billable=False, usd_per_day=0.0, owner="access",
+                reason="Launchpad's access to this account (removed last, once nothing else is left)",
+                manual_commands=("LAUNCHPAD_REMOVE_ALL=1 bash delete_aws_role.sh",),
+            ))
+
+
+def _iam_role_exists(iam, role_name: str) -> bool:
+    try:
+        iam.get_role(RoleName=role_name)
+        return True
+    except ClientError as e:
+        _raise_if_access_denied(e)
+        if e.response.get("Error", {}).get("Code") == "NoSuchEntity":
+            return False
+        raise
+
+
+def _snapshot_exists(ctx: _NukeContext, db: Database) -> bool:
+    rds = ctx.boto_client("rds")
+    try:
+        if db.engine == "docdb":
+            rds.describe_db_cluster_snapshots(DBClusterSnapshotIdentifier=db.final_snapshot_id)
+        else:
+            rds.describe_db_snapshots(DBSnapshotIdentifier=db.final_snapshot_id)
+        return True
+    except ClientError as e:
+        _raise_if_access_denied(e)
+        if e.response.get("Error", {}).get("Code") in _SNAPSHOT_NOT_FOUND_CODES:
+            return False
+        raise
