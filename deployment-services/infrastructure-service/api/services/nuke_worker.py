@@ -20,6 +20,7 @@ from api.cloud_providers.aws.teardown.nuke import (
     _untagged_leftovers,
     _verify_nothing_left,
 )
+from api.common.envs.application import app_config
 from api.models.environment import Environment
 from api.models.infrastructure import Infrastructure
 from api.models.nuke_run import NukeRun
@@ -40,6 +41,7 @@ from api.services.nuke_state_backend import _manage_state_backend
 from api.services.terraform_worker import _capped_error
 from django.db import transaction
 from django.utils import timezone
+from shared.mode import is_dev_mode
 
 logger = logging.getLogger(__name__)
 
