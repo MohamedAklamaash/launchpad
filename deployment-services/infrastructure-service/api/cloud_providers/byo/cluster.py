@@ -105,9 +105,11 @@ def access(infra, *, clock=time.time) -> dict:
 
 
 def registry_login(infra) -> dict:
-    identity = _identity(infra)
+    """The sealed registry push credential (teardown deletes pushed tags with it). Agent-mode
+    infrastructures hold no ServiceAccount token or CA, only the registry credential."""
+    identity = _identity(infra, require_ca=identity_requires_ca(infra))
     registry = str(identity.get("registry") or "")
-    credential = open_credential(infra)
+    credential = open_credential(infra, require_token=identity_requires_ca(infra))
     if not registry or not credential.get("registry_username") or not credential.get("registry_password"):
         raise ProvisioningUnavailable(msg.BYO_NO_REGISTRY)
     return {

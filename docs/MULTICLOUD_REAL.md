@@ -65,6 +65,23 @@ far as the code shows (`infra/{gcp,azure}/README.md`). Azure's role may create r
 ABAC condition on Launchpad's own assignment limits that to AcrPull and Network Contributor. Both still
 need a real run to confirm.
 
+### Your own Kubernetes cluster (byo)
+
+- `REAL_PROVISIONING_PROVIDERS` includes `byo` (both Django services) and `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` is set.
+- **Agent mode** needs the agent image to be pullable by customer clusters: `launchpad-k8s-agent` on Docker
+  Hub (published by `publish.yml`) must be **public**, or set `BYO_AGENT_IMAGE` on infrastructure-service to a
+  mirror. As of 2026-12-17 the Docker Hub repository exists but is private (anonymous pull is refused).
+- Agent tuning on infrastructure-service: `BYO_AGENT_POLL_WAIT_SECONDS` (default 8, must stay under the
+  gateway's 10 s proxy timeout), `BYO_AGENT_COMMAND_TIMEOUT_SECONDS` (60), `BYO_AGENT_OFFLINE_AFTER_SECONDS` (90),
+  `BYO_AGENT_CONNECT_WAIT_SECONDS` (300). Each poll holds a gunicorn worker for up to the poll wait and each
+  relayed call holds one until the agent answers: a handful of agent-mode clusters is fine on sync workers;
+  dozens need a threaded worker class.
+- **In-cluster builds** on application-service: `BUILD_CONTEXT_PUBLIC_URL` (default `PUBLIC_GATEWAY_URL/api`),
+  and for air-gapped clusters `BUILDKIT_IMAGE` / `BUILD_FETCH_IMAGE` pointing at mirrors the cluster can pull.
+- BYO policy v4 (batch/jobs create, metrics.k8s.io reads) needs the `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` bump in
+  the same release, like every policy bump.
+- Everything above is proven on kind in CI only; see `plan/F11-byo-onprem-kubernetes.md`.
+
 ## Image builds
 
 Images build in the customer's own account through the `BuildBackend` registry

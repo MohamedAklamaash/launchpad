@@ -74,19 +74,22 @@ bump at the end.
    should Launchpad create them (needs `statefulsets`/`persistentvolumeclaims` create grants)?
 3. **A real on-prem cluster run** needs a kubeconfig from the owner.
 
-## PRs (status 2026-12-17)
+## PRs (status 2026-12-17, all merged)
 
 | PR | Scope | Proof |
 |---|---|---|
 | #418 (merged) | Real BYO runtime completeness (logs/metrics/sleep/wake), sleep without an ECS service, reachability diagnosis (DNS / TLS name / CA / firewall / auth / RBAC) with `hints/byo.json`, `transport.py` | unit tests; kind lane calls the runtime's `logs`, `sleep`, `wake` (green) |
-| #427 | Agent protocol: models, signing, agent endpoints, relay, adapter `connect_mode`, script `--agent`, the agent image (`k8s-agent/`), security tests, application-service `AgentAccess`, token rotation via Refresh; kind lane agent half | `k8s-agent/tests`, `test_byo_agent.py`; lane: Launchpad side forbidden to dial, pod dials out, deploy/rollback/logs/sleep/wake/delete through the agent, revocation exits it |
-| #432 (on #427) | In-cluster BuildKit builder, one-shot context URL, `LAUNCHPAD_REGISTRY_INSECURE`, BYO policy v4 (batch/jobs create, metrics.k8s.io reads) | `test_k8s_buildkit.py`; lane: build the sample app in-cluster, push to the lane registry, deploy the digest |
-| #436 (on #432) | Dashboard connect-mode picker (generic adapter data), Connection on the infra page, e2e picks agent mode, troubleshooting table | `tsc`/eslint; e2e step (not yet run: demo stack needs disk the test host lacks) |
-| #439 (on #436) | Deploy options: exposure (ingress / NodePort / LoadBalancer), base domain host, replicas, TCP app probes, URL from the target | unit tests; lane: base-domain host route through ingress-nginx |
+| #427 (merged) | Agent protocol: models, signing, agent endpoints, relay, adapter `connect_mode`, script `--agent`, the agent image (`k8s-agent/`), security tests, application-service `AgentAccess`, token rotation via Refresh; kind lane agent half | `k8s-agent/tests`, `test_byo_agent.py`; lane: Launchpad side forbidden to dial, pod dials out, deploy/rollback/logs/sleep/wake/delete through the agent, revocation exits it |
+| #432 (merged) | In-cluster BuildKit builder, one-shot context URL, `LAUNCHPAD_REGISTRY_INSECURE`, BYO policy v4 (batch/jobs create, metrics.k8s.io reads) | `test_k8s_buildkit.py`; lane: build the sample app in-cluster, push to the lane registry, deploy the digest |
+| #436 (merged) | Dashboard connect-mode picker (generic adapter data), Connection on the infra page, e2e picks agent mode, troubleshooting table | `tsc`/eslint; e2e step (not yet run: demo stack needs disk the test host lacks) |
+| #439 (merged) | Deploy options: exposure (ingress / NodePort / LoadBalancer), base domain host, replicas, TCP app probes, URL from the target | unit tests; lane: base-domain host route through ingress-nginx |
+| #447 (merged) | Agent lane fix: the live server stops before the test database flush (the agent polls until its namespace is gone) | main's lane green again |
 | not started | Databases on BYO | see *Owner decisions*; design below |
 | not started | In-cluster registry option (`--in-cluster-registry`), metrics-server in the lane | docs cover mirroring; metrics-server absence is reported honestly |
 
-Stuck-namespace proof: lp-td-byo's lane half (#413). RBAC denial: 403s in the direct half, allowlist refusals in the agent half.
+Stuck-namespace proof: lp-td-byo's lane half (#413). RBAC denial: 403s in the direct half, allowlist refusals in the agent half. Agent-mode teardown (#446) and agent-mode discovery (in #432's lane) are proven on kind too.
+
+Proven on kind in CI: direct and agent connect, probe, deploy, roll out, roll back, logs, sleep, wake, delete, in-cluster build + push + deploy, base-domain host route, discovery and teardown in both modes, revocation. Not run anywhere real: no managed cluster, no on-prem cluster (no kubeconfig from the owner), no Playwright run of the BYO wizard step (the demo stack needs more disk than the test host has).
 
 ### Databases on BYO: design, pending the owner
 
