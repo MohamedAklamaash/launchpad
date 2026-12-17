@@ -8,7 +8,7 @@ from api.cloud_providers.registry import ADAPTERS, discovery_providers
 
 
 def _infra(code="123456789012", region="us-east-2"):
-    return types.SimpleNamespace(id="0193a4f0-1111-7000-8000-000000000001", code=code, region=region, metadata={})
+    return types.SimpleNamespace(id="0193a4f0-1111-7000-8000-000000000001", code=code, region=region, metadata={}, is_mock=False)
 
 
 def _scope(**extra):

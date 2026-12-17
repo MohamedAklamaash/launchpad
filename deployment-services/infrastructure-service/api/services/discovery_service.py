@@ -115,9 +115,10 @@ def _run(adapter, port, infra, scope: DiscoveryScope) -> Inventory:
         raise DiscoveryFailedError("Launchpad could not read your account. Try again in a minute.") from e
 
 
-def get_inventory(user, infra_id, *, regions=(), refresh=False) -> tuple[Inventory, bool, dict]:
+def get_inventory(user, infra_id, *, regions=(), refresh=False, cached_only=False) -> tuple[Inventory | None, bool, dict]:
     """The inventory for one infrastructure: from the snapshot cache when fresh, otherwise a
-    new read. Returns (inventory, cached, meta)."""
+    new read. Returns (inventory, cached, meta); with cached_only, (None, False, meta) when
+    there is no fresh snapshot, so a card can show "not read yet" without reading the account."""
     infra = _infra_for(user, infra_id)
     adapter = adapter_for(infra.cloud_provider)
     port = adapter.discovery_port() if adapter is not None else None
@@ -143,6 +144,8 @@ def get_inventory(user, infra_id, *, regions=(), refresh=False) -> tuple[Invento
     snapshot = DiscoverySnapshot.objects.filter(infrastructure=infra, regions_key=key).first()
     if not refresh and _fresh(snapshot):
         return Inventory.from_dict(snapshot.payload), True, meta
+    if cached_only:
+        return None, False, meta
 
     scope = DiscoveryScope(
         regions=scope_regions, timeout_seconds=settings.DISCOVERY_TIMEOUT_SECONDS,

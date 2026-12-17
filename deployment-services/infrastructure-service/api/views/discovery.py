@@ -65,12 +65,15 @@ def _int_param(request, name, default):
         "passes; `refresh=1` reads the account again under its own rate budget. Scans the "
         "infrastructure's region plus the regions in `regions=` (comma list, from the provider's "
         "catalog, capped), never the provider's whole list. Filters and pagination apply to the cached "
-        "rows. A service the role may not read is reported per section as `access.status=denied` "
+        "rows. `cached=1` serves the fresh snapshot or answers 204 without reading the account. A "
+        "service the role may not read is reported per section as `access.status=denied` "
         "with the actions to grant; secrets are never read."
     ),
     parameters=[
         OpenApiParameter("infra_id", OpenApiTypes.STR, OpenApiParameter.PATH),
         OpenApiParameter("refresh", OpenApiTypes.BOOL, OpenApiParameter.QUERY, required=False),
+        OpenApiParameter("cached", OpenApiTypes.BOOL, OpenApiParameter.QUERY, required=False,
+                         description="Serve the fresh snapshot or answer 204; never read the account."),
         OpenApiParameter("regions", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False),
         OpenApiParameter("category", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
                          description=", ".join(CATEGORIES)),
@@ -114,9 +117,13 @@ def infrastructure_inventory(request: HttpRequest, infra_id):
                     status=status.HTTP_429_TOO_MANY_REQUESTS, headers={'Retry-After': str(retry_after)},
                 )
 
+        cached_only = bool(_bool_param(request.GET.get('cached'))) and not refresh
         inventory, cached, meta = discovery_service.get_inventory(
-            request.user, infra_id, regions=regions, refresh=refresh,
+            request.user, infra_id, regions=regions, refresh=refresh, cached_only=cached_only,
         )
+        if inventory is None:
+            # cached=1 and nothing fresh: the caller decides whether to trigger a read.
+            return Response(status=status.HTTP_204_NO_CONTENT)
         rows = discovery_service.filter_items(
             inventory, category=category, region=request.GET.get('region') or None, managed=managed,
             query=request.GET.get('q'),

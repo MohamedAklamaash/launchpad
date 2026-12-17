@@ -91,6 +91,7 @@ route (a foreign id is a 404).
 
 | Query | Meaning |
 |---|---|
+| `cached=1` | Serve the fresh snapshot or answer 204 Not Modified-style (no body); never reads the account. The infrastructure card uses it. |
 | `refresh=1` | Read the account again instead of serving the snapshot. Own per-user budget (`RATE_BUDGET_DISCOVERY_REFRESH_*`); a 429 carries `code: refresh_too_soon` and `Retry-After`. |
 | `regions=a,b` | Extra regions from the provider's catalog, added to the infrastructure's own; at most `DISCOVERY_MAX_REGIONS` in total. Each region set has its own snapshot. |
 | `category`, `region`, `managed=true|false`, `q` | Filters over the cached rows. |
@@ -112,7 +113,7 @@ from cached snapshots only (`accounts_scanned`, `accounts_unscanned`, `counts`,
 
 Snapshots live in `DiscoverySnapshot` (one per infrastructure and region set) and are served
 until `DISCOVERY_CACHE_TTL_SECONDS` (default 300) passes. One run gets `DISCOVERY_TIMEOUT_SECONDS`
-(default 20) and `DISCOVERY_MAX_ITEMS_PER_SECTION` (default 200).
+(default 8, under the gateway's 10-second upstream timeout; an overrun is a per-section `timeout`) and `DISCOVERY_MAX_ITEMS_PER_SECTION` (default 200).
 
 ## AWS
 

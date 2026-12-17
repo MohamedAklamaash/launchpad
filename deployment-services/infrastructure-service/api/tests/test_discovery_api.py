@@ -311,3 +311,45 @@ def test_provider_that_cannot_be_reached_right_now_is_409(factory, orgs_on, sett
     assert resp.status_code == 409 and resp.data["code"] == "discovery_unavailable"
     assert "trust not proven yet" in resp.data["error"]
     assert not DiscoverySnapshot.objects.filter(infrastructure=infra).exists()
+
+
+def test_cached_only_answers_204_until_a_read_happened(factory, demo):
+    org, infra = demo
+    user = _member(org, "viewer")
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?cached=1").status_code == 204
+    assert not DiscoverySnapshot.objects.filter(infrastructure=infra).exists()
+    call(factory, _view(), user, infra_id=str(infra.id))
+    resp = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?cached=1&page_size=1")
+    assert resp.status_code == 200 and resp.data["cached"] is True and len(resp.data["items"]) == 1
+
+
+def test_a_failed_read_never_marks_the_infrastructure_disconnected(factory, orgs_on, settings, monkeypatch):
+    """Discovery sessions bypass authenticate_infrastructure, which records STS failures on the
+    row; a viewer opening the inventory during an STS blip must not flip the connection state."""
+    from botocore.exceptions import ClientError
+
+    settings.DEMO_MODE = False
+    org = make_org()
+    infra = make_infra(organization=org, is_mock=False, region="us-east-1", metadata={"aws_region": "us-east-1"})
+    seen = {}
+
+    def failing_assume(i, duration, **kwargs):
+        seen["duration"] = duration
+        seen["session"] = kwargs.get("session_name")
+        raise ClientError({"Error": {"Code": "AccessDenied", "Message": "nope"}}, "AssumeRole")
+
+    monkeypatch.setattr("api.cloud_providers.aws.trust.assume", failing_assume)
+    resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
+    assert resp.status_code == 502 and resp.data["code"] == "discovery_failed"
+    assert seen == {"duration": 900, "session": f"launchpad-inventory-{infra.id}"}
+    infra.refresh_from_db()
+    assert infra.is_cloud_authenticated is True and infra.metadata == {"aws_region": "us-east-1"}
+
+
+def test_real_infrastructure_without_a_region_scans_nothing_by_default():
+    import types
+
+    adapter = ADAPTERS["aws"]
+    assert adapter.discovery_regions(types.SimpleNamespace(region=None, is_mock=False, metadata={})) == ()
+    assert adapter.discovery_regions(types.SimpleNamespace(region=None, is_mock=True, metadata={})) == ("us-west-2",)
+    assert adapter.discovery_regions(types.SimpleNamespace(region="eu-west-1", is_mock=False, metadata={})) == ("eu-west-1",)
