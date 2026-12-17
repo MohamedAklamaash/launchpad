@@ -1,13 +1,22 @@
 import { MARKS } from './marks';
-import type { ProviderAdapter, ScriptEnvSource } from './types';
+import type { ConnectModes, ProviderAdapter, ScriptEnvSource } from './types';
 
 const GUIDE = 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_KUBERNETES.md';
+
+const CONNECT_MODES: ConnectModes = { default: 'direct', options: ['direct', 'agent'] };
+
+function connectModeOf(infra: ScriptEnvSource, requested?: string): string {
+  const recorded = infra.provider_identity?.connect_mode;
+  const mode = requested ?? recorded ?? CONNECT_MODES.default;
+  return CONNECT_MODES.options.includes(mode) ? mode : CONNECT_MODES.default;
+}
 
 function scriptEnv(
   infra: ScriptEnvSource,
   credential: { name: 'LAUNCHPAD_ONBOARDING_TOKEN' | 'LAUNCHPAD_API_KEY'; value: string },
   callbackUrl: string,
   withRegistry: boolean,
+  connectMode: string,
 ): string[] {
   const lines = [
     `export LAUNCHPAD_INFRA_ID=${infra.id}`,
@@ -16,6 +25,7 @@ function scriptEnv(
     'export LAUNCHPAD_PROVIDER=byo',
     `export LAUNCHPAD_CLUSTER_ID=${infra.code}`,
     `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
+    `export LAUNCHPAD_CONNECT_MODE=${connectMode}`,
   ];
   if (infra.is_mock) {
     lines.push('export LAUNCHPAD_MOCK=1');
@@ -59,6 +69,7 @@ export const byo: ProviderAdapter = {
     denial: 'Forbidden',
   },
   identityFields: [
+    { key: 'connect_mode', label: 'Connection' },
     { key: 'server', label: 'API server' },
     { key: 'namespace', label: 'Namespace' },
     { key: 'service_account', label: 'ServiceAccount' },
@@ -66,7 +77,7 @@ export const byo: ProviderAdapter = {
     { key: 'registry', label: 'Registry' },
   ],
   disconnect: {
-    note: 'Delete your apps here first if you want them removed. Deleting the token Secret revokes Launchpad’s access at once; the namespace and anything left in it stay yours.',
+    note: 'Delete your apps here first if you want them removed. Deleting the ServiceAccount revokes Launchpad’s access at once (in agent mode it also stops the agent); the namespace and anything left in it stay yours.',
     commands: (infra) => {
       const ns = infra.provider_identity?.namespace ?? 'launchpad';
       return [
@@ -78,7 +89,7 @@ export const byo: ProviderAdapter = {
   },
   guideUrl: GUIDE,
   revokeUrl: `${GUIDE}#undo`,
-  connectedHint: 'Launchpad is checking it can reach your API server with the new token. The infrastructure page shows the result.',
+  connectedHint: 'Launchpad is checking it can reach your cluster (directly or through the agent). The infrastructure page shows the result.',
   nextSteps: [
     'You run one script where kubectl reaches your cluster. It creates a namespace and a ServiceAccount limited to it, then Launchpad checks the connection on its own.',
     'Your apps run in that namespace on capacity you already have, behind your ingress controller. Nothing else in the cluster changes.',
@@ -114,8 +125,10 @@ export const byo: ProviderAdapter = {
         description: 'Re-applies the latest Launchpad Role in your namespace. It does not send a new token.',
       },
     },
-    bootstrapEnv: (infra, token, cb) =>
-      scriptEnv(infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb, true),
-    refreshEnv: (infra, apiKey, cb) => scriptEnv(infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb, false),
+    connectModes: CONNECT_MODES,
+    bootstrapEnv: (infra, token, cb, options) =>
+      scriptEnv(infra, { name: 'LAUNCHPAD_ONBOARDING_TOKEN', value: token }, cb, true, connectModeOf(infra, options?.connectMode)),
+    refreshEnv: (infra, apiKey, cb) =>
+      scriptEnv(infra, { name: 'LAUNCHPAD_API_KEY', value: apiKey }, cb, false, connectModeOf(infra)),
   },
 };

@@ -27,6 +27,8 @@ export type ProviderIdentity = {
   service_account?: string;
   ingress_class?: string;
   ingress_namespace?: string;
+  connect_mode?: 'direct' | 'agent';
+  registry_insecure?: boolean;
   cluster_uid?: string;
   registry?: string;
 };

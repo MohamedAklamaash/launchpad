@@ -25,6 +25,7 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 | Compute choice | the last step: `group` named **Compute target**, one `button` whose name contains the compute label from capabilities, minus any trailing `(…)` (the card shows the kind separately) |
 | Cost estimate | on the compute step, text starting **About $** and ending **while it exists**, plus a disclosure whose summary is **What this includes** (absent when capabilities carry no `baseline_cost`) |
 | Automatic deletion | the last step's `combobox` labelled **Delete automatically after** (options **Off**, and **Organization default (…)** when the org has one, then 1 to 30 days) |
+| Connect mode (providers reached more than one way, e.g. a cluster you bring) | a `group` labelled by the question **Is your cluster reachable from the internet?** holding `button`s with `aria-pressed`; picking one changes the command (`LAUNCHPAD_CONNECT_MODE=direct|agent`) |
 | Onboarding command | the element labelled **Onboarding command** contains the full command text (`LAUNCHPAD_INFRA_ID=…`, `LAUNCHPAD_ONBOARDING_TOKEN=…`) |
 | Connected | visible text ending in **connected** (for example "GCP project connected"), then a `button` **View infrastructure** |
 

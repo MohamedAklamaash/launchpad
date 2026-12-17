@@ -82,6 +82,17 @@ export interface TrustMigrationSource {
   provider_trust?: ProviderTrust | null;
 }
 
+/** The ways the customer's account or cluster can be reached, when a provider offers more than
+ * one. Ids and the default only: the wording lives with the picker component, out of the shared chunk. */
+export interface ConnectModes {
+  default: string;
+  options: string[];
+}
+
+export interface BootstrapEnvOptions {
+  connectMode?: string;
+}
+
 export interface ProviderAdapter {
   id: CloudProvider;
   label: string;
@@ -134,7 +145,9 @@ export interface ProviderAdapter {
     meta: Record<OnboardingVariant, { label: string; description: string }>;
     /** Copy for the admin-consent step, shown when the create response carries a consent link. */
     consent?: { title: string; description: string; action: string; granted: string };
-    bootstrapEnv: (infra: ScriptEnvSource, token: string, callbackUrl: string) => string[];
+    /** Offered before the connect command when the provider can be reached more than one way. */
+    connectModes?: ConnectModes;
+    bootstrapEnv: (infra: ScriptEnvSource, token: string, callbackUrl: string, options?: BootstrapEnvOptions) => string[];
     refreshEnv: (infra: ScriptEnvSource, apiKey: string, callbackUrl: string) => string[];
   };
 }

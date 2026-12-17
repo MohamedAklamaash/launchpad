@@ -193,6 +193,7 @@ export default function InfrastructureDetailPage() {
         cloudProvider={infra.cloud_provider}
         onClose={setup.closeSetupCommand}
         onCopy={setup.copySetupCommand}
+        onConnectMode={setup.setConnectMode}
       />
 
       <ExitExportDialog

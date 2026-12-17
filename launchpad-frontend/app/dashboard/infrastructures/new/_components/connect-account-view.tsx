@@ -27,6 +27,7 @@ import { useConnectedPoll } from '../_lib/use-connected-poll';
 import { useConsentPoll } from '../_lib/use-consent-poll';
 import { useAccountSiblings } from '../_lib/use-account-siblings';
 import { ScriptOnboardingPanel } from './script-onboarding-panel';
+import { ConnectModePicker } from '@/components/connect-mode-picker';
 import { CloudFormationOnboardingPanel } from './cloudformation-onboarding-panel';
 import { ConsentStep } from './consent-step';
 
@@ -49,6 +50,8 @@ export function ConnectAccountView({ createdInfra: initial }: { createdInfra: In
   const { copiedKey, copy } = useCopy();
   const [createdInfra, setCreatedInfra] = useState(initial);
   const [reissuing, setReissuing] = useState(false);
+  const connectModes = adapterFor(initial.cloud_provider).onboarding.connectModes;
+  const [connectMode, setConnectMode] = useState(connectModes?.default ?? '');
   const poll = useConnectedPoll(createdInfra.id);
   const connected = poll.state === 'connected';
   const meta = adapterFor(createdInfra.cloud_provider);
@@ -61,6 +64,7 @@ export function ConnectAccountView({ createdInfra: initial }: { createdInfra: In
     createdInfra,
     createdInfra.onboarding_token,
     `${API_GATEWAY_URL}/api/infrastructures/onboarding/callback`,
+    connectModes ? { connectMode } : undefined,
   );
 
   const onboardingMisconfig = getOnboardingMisconfiguration();
@@ -111,7 +115,11 @@ export function ConnectAccountView({ createdInfra: initial }: { createdInfra: In
     : null;
 
   const scriptPanel = (
-    <ScriptOnboardingPanel
+    <>
+      {connectModes && !connected && (
+        <ConnectModePicker providerId={meta.id} modes={connectModes} value={connectMode} onChange={setConnectMode} />
+      )}
+      <ScriptOnboardingPanel
       createdInfra={createdInfra}
       poll={poll}
       onboardingMisconfig={onboardingMisconfig}
@@ -121,6 +129,7 @@ export function ConnectAccountView({ createdInfra: initial }: { createdInfra: In
       reissuing={reissuing}
       onReissue={reissue}
     />
+    </>
   );
 
   return (
