@@ -21,6 +21,7 @@ pytestmark = pytest.mark.django_db
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "k8s-agent"))
 
 CLUSTER_UID = "5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a"
+REGISTRY_TEST_PASSWORD = "registry-credential-for-this-test-only"
 
 
 @pytest.fixture(autouse=True)
@@ -479,3 +480,15 @@ def test_rotation_is_refused_for_direct_mode_and_demo_infrastructures(fast):
         direct, response = _onboard(identity, credentials={"token": "A" * 40})
     assert response.status_code == 202
     assert adapter_for("byo").refresh_response_extras(direct, {"rotate_agent_token": True}) == {}
+
+
+def test_registry_login_works_in_agent_mode_without_a_cluster_token():
+    """Teardown deletes pushed image tags with the registry credential; an agent-mode infrastructure
+    has no ServiceAccount token or CA to require."""
+    from api.cloud_providers.byo import cluster
+
+    infra, response = _onboard(_agent_identity(registry="ghcr.io/acme/launchpad"),
+                               credentials={"registry_username": "acme-bot", "registry_password": REGISTRY_TEST_PASSWORD})
+    assert response.status_code == 202, response.data
+    login = cluster.registry_login(infra)
+    assert login["registry"] == "ghcr.io" and login["username"] == "acme-bot" and login["password"] == REGISTRY_TEST_PASSWORD
