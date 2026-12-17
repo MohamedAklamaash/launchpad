@@ -297,3 +297,17 @@ def test_capabilities_say_which_providers_can_be_inventoried(settings):
     flags = {p["id"]: p["discovery"] for p in provider_capabilities()}
     assert flags["aws"] is True
     assert set(flags) == set(ADAPTERS) and all(isinstance(v, bool) for v in flags.values())
+
+
+def test_provider_that_cannot_be_reached_right_now_is_409(factory, orgs_on, settings, monkeypatch):
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+
+    settings.DEMO_MODE = False
+    org = make_org()
+    infra = make_infra(organization=org, is_mock=False, region="us-east-1")
+    monkeypatch.setattr(type(ADAPTERS["aws"]), "discovery_credentials",
+                        lambda self, i: (_ for _ in ()).throw(ProvisioningUnavailable("trust not proven yet")))
+    resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
+    assert resp.status_code == 409 and resp.data["code"] == "discovery_unavailable"
+    assert "trust not proven yet" in resp.data["error"]
+    assert not DiscoverySnapshot.objects.filter(infrastructure=infra).exists()

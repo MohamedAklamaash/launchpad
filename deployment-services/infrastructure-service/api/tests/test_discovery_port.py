@@ -85,6 +85,12 @@ def test_build_inventory_is_not_partial_when_every_read_is_ok():
         for c in d.CATEGORIES
     ])
     assert inventory.partial is False
+    # A provider with no such service answers "unsupported": definitive, so not partial.
+    unsupported = d.build_inventory("byo", "cluster", _scope(), [
+        d.Section(category=d.DATABASES, label="d",
+                  access=(d.SectionAccess(category=d.DATABASES, status=d.ACCESS_UNSUPPORTED, message="no managed databases"),)),
+    ])
+    assert unsupported.partial is False
     with pytest.raises(ValueError):
         d.Inventory(provider="gcp", account_id="p", regions_scanned=(), sections=(
             d.Section(category=d.DATABASES, label="a"), d.Section(category=d.DATABASES, label="b"),

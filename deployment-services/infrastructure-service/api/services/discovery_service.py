@@ -5,6 +5,7 @@ import logging
 import uuid
 from datetime import timedelta
 
+from api.cloud_providers.adapters.base import ProvisioningUnavailable
 from api.cloud_providers.discovery import (
     ACCESS_DENIED,
     CATEGORIES,
@@ -96,6 +97,9 @@ def _run(adapter, port, infra, scope: DiscoveryScope) -> Inventory:
         return port.demo_inventory(infra, scope)
     try:
         credentials = adapter.discovery_credentials(infra)
+    except ProvisioningUnavailable as e:
+        # The provider's own, customer-safe reason this account cannot be reached right now.
+        raise DiscoveryUnavailable(str(e)) from e
     except Exception as e:
         logger.warning("discovery: could not open a session for infra %s: %s", infra.id, type(e).__name__)
         raise DiscoveryFailedError(

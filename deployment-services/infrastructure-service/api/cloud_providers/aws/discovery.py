@@ -26,7 +26,7 @@ from api.cloud_providers.discovery import (
     SectionAccess,
     build_inventory,
 )
-from shared.aws.cost_tags import TAG_INFRA_KEY
+from shared import tag_contract
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,8 @@ ACTIONS = {
 }
 
 DENIED_CODES = {"AccessDeniedException", "AccessDenied", "UnauthorizedOperation", "UnauthorizedAccess"}
-MANAGED_TAG_KEYS = (TAG_INFRA_KEY, "launchpad:managed", "ManagedBy")
+# The tag contract (shared/tag_contract.py) plus the ManagedBy tag older Terraform roots set.
+TAG_INFRA_KEY, TAG_MANAGED_KEY = tag_contract.required_keys("aws")
 MAX_WORKERS = 8
 DESCRIBE_BATCH = 100
 ELB_TAG_BATCH = 20
@@ -87,7 +88,7 @@ def _tags(raw) -> dict:
 
 def _managed(tags: dict) -> tuple[bool, str | None]:
     infra_id = tags.get(TAG_INFRA_KEY)
-    managed = bool(infra_id) or tags.get("launchpad:managed") == "true" or tags.get("ManagedBy") == "launchpad"
+    managed = bool(infra_id) or tags.get(TAG_MANAGED_KEY) == tag_contract.MANAGED_VALUE or tags.get("ManagedBy") == "launchpad"
     return managed, (infra_id or None)
 
 
