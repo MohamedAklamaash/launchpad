@@ -75,6 +75,7 @@ text) in both themes; the numbers are recorded in the PR that set them (#272).
 | `--brand` | cobalt `0.53 0.19 258` (5.2:1) | `0.74 0.13 255` (8.4:1) | progress, focus, links, selection |
 | `--success` | green 155 | green 155 | healthy, active, verified |
 | `--warning` | amber 65 | amber 78 | needs attention, pending, Preview chip |
+| `--info` | = `--brand` | = `--brand` | informational, Beta chip |
 | `--destructive` | red 27 | red 25 | failed, error, delete |
 
 Each status colour has a `-soft` partner (`bg-success-soft`, `bg-warning-soft`,
