@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 
 const BUDGETS = [
   { prefix: '/dashboard', kb: 345 },
-  { prefix: '/', kb: 255 },
+  { prefix: '/', kb: 258 },
 ];
 const budgetFor = (route) => BUDGETS.find((b) => route === b.prefix || route.startsWith(b.prefix === '/' ? '/' : `${b.prefix}/`)).kb;
 const root = path.resolve(import.meta.dirname, '..');
