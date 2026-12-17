@@ -65,6 +65,8 @@ export interface Inventory {
 
 export interface InventoryQuery {
   refresh?: boolean;
+  /** Serve the fresh snapshot or get nothing back; never reads the account. */
+  cachedOnly?: boolean;
   regions?: string[];
   category?: InventoryCategory | null;
   region?: string | null;

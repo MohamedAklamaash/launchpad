@@ -79,7 +79,7 @@ export function useInventory(infraId: string) {
       }
       try {
         const result = await infrastructureApi.getInventory(infraId, { ...query, refresh });
-        if (id !== requestId.current) return;
+        if (id !== requestId.current || result === null) return;
         setData(result);
         setError(null);
       } catch (err) {

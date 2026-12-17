@@ -86,9 +86,10 @@ export const infrastructureApi = {
     return data;
   },
 
-  getInventory: async (id: string, query: InventoryQuery = {}): Promise<Inventory> => {
+  getInventory: async (id: string, query: InventoryQuery = {}): Promise<Inventory | null> => {
     const params: Record<string, string | number> = {};
     if (query.refresh) params.refresh = 1;
+    if (query.cachedOnly) params.cached = 1;
     if (query.regions?.length) params.regions = query.regions.join(',');
     if (query.category) params.category = query.category;
     if (query.region) params.region = query.region;
@@ -96,8 +97,9 @@ export const infrastructureApi = {
     if (query.q) params.q = query.q;
     if (query.page) params.page = query.page;
     if (query.pageSize) params.page_size = query.pageSize;
-    const { data } = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params });
-    return data;
+    const response = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params });
+    // cached=1 with nothing fresh is a 204: the caller decides whether to trigger a read.
+    return response.status === 204 ? null : response.data;
   },
 
   getInventorySummary: async (): Promise<InventorySummary> => {

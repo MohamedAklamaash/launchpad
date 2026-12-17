@@ -16,15 +16,20 @@ import type { Inventory } from '@/types/inventory';
  */
 export function YourCloudCard({ infra }: { infra: Infrastructure }) {
   const [inventory, setInventory] = useState<Inventory | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'hidden' | 'failed'>(infra.is_cloud_authenticated ? 'loading' : 'hidden');
+  const [state, setState] = useState<'loading' | 'ready' | 'unread' | 'hidden' | 'failed'>(infra.is_cloud_authenticated ? 'loading' : 'hidden');
 
   useEffect(() => {
     if (!infra.is_cloud_authenticated) return;
     let live = true;
     infrastructureApi
-      .getInventory(infra.id, { pageSize: 1 })
+      // Cached only: the card never reads the account itself; the full page does, on purpose.
+      .getInventory(infra.id, { pageSize: 1, cachedOnly: true })
       .then((data) => {
         if (!live) return;
+        if (data === null) {
+          setState('unread');
+          return;
+        }
         setInventory(data);
         setState('ready');
       })
@@ -55,6 +60,8 @@ export function YourCloudCard({ infra }: { infra: Infrastructure }) {
         <span className="block text-sm font-medium text-foreground">Your cloud</span>
         {state === 'loading' ? (
           <Skeleton className="mt-1 h-3 w-64 max-w-full" />
+        ) : state === 'unread' ? (
+          <span className="block text-xs text-muted-foreground">Not read yet. Open to list the clusters, databases and load balancers already in your {adapter.accountNoun}.</span>
         ) : state === 'failed' ? (
           <span className="block text-xs text-muted-foreground">Could not read your {adapter.accountNoun} just now. Open to try again.</span>
         ) : inventory ? (
