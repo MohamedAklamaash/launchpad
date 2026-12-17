@@ -22,7 +22,7 @@ def _quiet(monkeypatch):
     monkeypatch.setattr("api.services.nuke_service.InfraQueue", MagicMock())
     monkeypatch.setattr("api.services.nuke_worker.NotificationService", MagicMock())
     monkeypatch.setattr("api.services.notification.NotificationService.send_destroy_success", MagicMock())
-    monkeypatch.setattr("api.services.nuke_worker._nuke_applications", lambda infra_id: APPS_OK)
+    monkeypatch.setattr("api.cloud_providers.aws.teardown.nuke._nuke_applications", lambda infra_id: APPS_OK)
     monkeypatch.setattr("api.services.teardown_orchestrator.application_inventory", lambda infra_id: [])
     monkeypatch.setattr("api.services.teardown_orchestrator.time.sleep", lambda s: None)
 
