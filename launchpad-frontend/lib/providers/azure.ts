@@ -96,7 +96,7 @@ export const azure: ProviderAdapter = {
   compute: {
     container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers that scale to zero when idle. The simplest way to run a web app.', recommended: true, endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     aks: { label: 'AKS', kind: 'kubernetes', blurb: 'A managed Kubernetes cluster with an ingress controller in front. For teams already running on Kubernetes.', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
-    azure_vm: { label: 'Azure VM (Docker host)', kind: 'vm', preview: true, blurb: 'One virtual machine running Docker behind a reverse proxy. Preview: deploys are not available yet.', endpointLabel: 'VM host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
+    azure_vm: { label: 'Azure VM (Docker host)', kind: 'vm', blurb: 'One virtual machine running Docker behind a reverse proxy. Preview: deploys are not available yet.', endpointLabel: 'VM host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {
     postgres: { label: 'Azure Database for PostgreSQL', mark: MARKS.postgresql, versions: ['16', '15'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },

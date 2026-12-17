@@ -1,5 +1,13 @@
 from django.conf import settings
-from shared.cloud_catalog import BETA, CONTAINERS, KUBERNETES, PROVIDER_IDS, VM, compute_kind, status_of
+from shared.cloud_catalog import (
+    BETA,
+    CONTAINERS,
+    KUBERNETES,
+    PROVIDER_IDS,
+    VM,
+    compute_kind,
+    status_of,
+)
 from shared.mode import is_dev_mode
 
 from api.runtimes.azure import AzureDemoRuntime

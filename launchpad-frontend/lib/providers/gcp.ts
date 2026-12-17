@@ -65,7 +65,7 @@ export const gcp: ProviderAdapter = {
   compute: {
     cloud_run: { label: 'Cloud Run', kind: 'containers', blurb: 'Serverless containers that scale to zero when idle. The simplest way to run a web app.', recommended: true, endpointLabel: 'Service host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     gke_autopilot: { label: 'GKE Autopilot', kind: 'kubernetes', blurb: 'A managed Kubernetes cluster billed per pod, not per node. For teams already running on Kubernetes.', endpointLabel: 'Load balancer IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
-    gce: { label: 'Compute Engine (Docker host)', kind: 'vm', preview: true, blurb: 'One virtual machine running Docker behind a reverse proxy. Preview: deploys are not available yet.', endpointLabel: 'VM external IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
+    gce: { label: 'Compute Engine (Docker host)', kind: 'vm', blurb: 'One virtual machine running Docker behind a reverse proxy. Preview: deploys are not available yet.', endpointLabel: 'VM external IP', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {
     postgres: { label: 'Cloud SQL for PostgreSQL', mark: MARKS.postgresql, versions: ['16', '15'], instanceClasses: ['db-f1-micro', 'db-g1-small', 'db-custom-1-3840'], storage: true },
