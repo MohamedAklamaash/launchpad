@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { Inventory, InventoryQuery, InventorySummary } from '@/types/inventory';
 import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, NukeStatus, ProvisioningLogs } from '@/types/infrastructure';
 
 export interface AwsRegion {
@@ -82,6 +83,25 @@ export const infrastructureApi = {
 
   getCosts: async (id: string, months: number = 1): Promise<InfrastructureCosts> => {
     const { data } = await apiClient.get(`/api/infrastructures/${id}/costs`, { params: { months } });
+    return data;
+  },
+
+  getInventory: async (id: string, query: InventoryQuery = {}): Promise<Inventory> => {
+    const params: Record<string, string | number> = {};
+    if (query.refresh) params.refresh = 1;
+    if (query.regions?.length) params.regions = query.regions.join(',');
+    if (query.category) params.category = query.category;
+    if (query.region) params.region = query.region;
+    if (query.managed !== undefined && query.managed !== null) params.managed = query.managed ? 'true' : 'false';
+    if (query.q) params.q = query.q;
+    if (query.page) params.page = query.page;
+    if (query.pageSize) params.page_size = query.pageSize;
+    const { data } = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params });
+    return data;
+  },
+
+  getInventorySummary: async (): Promise<InventorySummary> => {
+    const { data } = await apiClient.get('/api/infrastructures/inventory-summary');
     return data;
   },
 

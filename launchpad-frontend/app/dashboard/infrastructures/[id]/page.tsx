@@ -32,6 +32,7 @@ import { ProvisioningProgress, provisioningInFlight } from './_components/provis
 import { InfraSummary } from './_components/infra-summary';
 import { CostHints } from './_components/cost-hints';
 import { TtlPanel } from './_components/ttl-panel';
+import { YourCloudCard } from './_components/your-cloud-card';
 import { ConnectionPanel } from './_components/connection-panel';
 import { ApplicationsSection } from './_components/applications-section';
 import { SettingsSheet } from './_components/settings-sheet';
@@ -132,6 +133,8 @@ export default function InfrastructureDetailPage() {
       {!infra.exited_at && infra.status !== 'DESTROYING' && infra.status !== 'DESTROYED' && (
         <TtlPanel infraId={id} expiresAt={infra.expires_at} canManage={canSetTtl} onChanged={loadData} />
       )}
+
+      {infra.is_cloud_authenticated && !infra.exited_at && <YourCloudCard infra={infra} />}
 
       <ConnectionPanel infra={infra} isOwner={isOwner} />
 

@@ -43,6 +43,8 @@ export interface ProviderCapability {
   databases: ProviderDatabase[];
   defaultCompute?: ComputeType;
   onboarding: { script: string; shell: string };
+  /** The provider can list what already exists in a connected account (the "Your cloud" page). */
+  discovery: boolean;
   regionsFromLegacyEndpoint?: boolean;
 }
 
@@ -115,6 +117,7 @@ type RawProvider = {
   compute?: { id?: string; label?: string; kind?: string; status?: string; enabled?: boolean; baseline_cost?: unknown }[];
   databases?: { engine?: string; label?: string; versions?: unknown; instance_classes?: unknown }[];
   default_compute?: string;
+  discovery?: boolean;
   onboarding?: { script?: string; shell?: string };
 };
 
@@ -156,6 +159,7 @@ function normalizeProvider(raw: RawProvider): ProviderCapability | null {
     compute,
     databases: databases.length > 0 ? databases : Object.entries(adapter.databases).map(([engine, d]) => ({ engine, label: d.label })),
     defaultCompute: compute.find((c) => c.id === raw.default_compute)?.id,
+    discovery: raw.discovery === true,
     onboarding: {
       script: raw.onboarding?.script || adapter.onboarding.script,
       shell: raw.onboarding?.shell || 'bash',

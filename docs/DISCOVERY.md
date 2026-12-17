@@ -131,6 +131,27 @@ EKS reads are granted only to EKS infrastructures, and `eks:DescribeCluster` on 
 Launchpad did not create is denied there, so until policy v15 the Kubernetes section is
 `denied` (ECS infrastructures) or lists foreign clusters as `limited` (EKS infrastructures).
 
+## Dashboard
+
+- **Your cloud** page, `/dashboard/infrastructures/<id>/cloud`
+  (`launchpad-frontend/app/dashboard/infrastructures/[id]/cloud/`): one tab per section with its
+  count, a search box, a Managed-by filter (All, Launchpad, Existing), a region filter once more
+  than one region is scanned, "Looked in" chips with *Add region*, a Refresh button that re-reads
+  the account, and a table (name and id, status in the cloud's own words, details such as
+  version, engine, class and node or task counts, region, created, list-price estimate with its
+  note, console link). States: simulated notice on demo stacks, *No access to X* per section with
+  the exact actions and the Refresh policy action for owners and admins, read failures with a
+  retry, empty per section naming the regions looked in, not connected, provider without a port.
+  *What Launchpad reads to build this page* lists `read_actions`.
+- **Infrastructure page**: a *Your cloud* card with the counts from the cached inventory, hidden
+  for providers without a port.
+- **Overview**: a *Your cloud* panel with clusters, databases and load balancers across the
+  organization's connected accounts ("You have 3 clusters and 2 databases across 2 accounts."),
+  from cached snapshots only, with a link to read an account that has not been read yet.
+- Components never name a provider: section labels, actions and console links come from the API;
+  marks and copy nouns from `lib/providers/`. Capabilities carry `discovery: true` per provider
+  with a port, which the Playwright spec (`e2e/tests/inventory.spec.ts`) iterates.
+
 ## Coming next
 
 AWS policy v15 with the EKS read grants, the "Your cloud" page under each infrastructure and the
