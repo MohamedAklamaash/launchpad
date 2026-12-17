@@ -1,6 +1,5 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Rocket, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,6 +10,7 @@ import { PageHeader } from '@/components/layout/page-header';
 import { ProviderMark } from '@/components/provider-mark';
 import { FirstRunChecklist } from '@/components/first-run/first-run-checklist';
 import { firstRunStep } from '@/lib/first-run';
+import { useLocalFlag } from '@/lib/local-flag';
 import { providerOf, provisionMinutes } from '@/lib/cloud-providers';
 import { useAuthStore } from '@/lib/store/auth';
 import { useOrgRole } from '@/lib/use-org-role';
@@ -25,24 +25,6 @@ import { useOverviewData } from './_lib/use-overview-data';
 
 function dismissKey(orgId: string | undefined) {
   return `launchpad.first-run.dismissed.${orgId ?? 'personal'}`;
-}
-
-function useFirstRunDismissed(orgId: string | undefined): [boolean, () => void] {
-  const [dismissed, setDismissed] = useState(false);
-  useEffect(() => {
-    try {
-      setDismissed(localStorage.getItem(dismissKey(orgId)) === '1');
-    } catch {
-      setDismissed(false);
-    }
-  }, [orgId]);
-  const dismiss = useCallback(() => {
-    setDismissed(true);
-    try {
-      localStorage.setItem(dismissKey(orgId), '1');
-    } catch {}
-  }, [orgId]);
-  return [dismissed, dismiss];
 }
 
 function Stat({ label, value, unit, extra }: { label: string; value: number | null; unit?: string; extra?: React.ReactNode }) {
@@ -88,7 +70,7 @@ export default function DashboardPage() {
   const canCreateInfra = orgRole.allow('create_infrastructure', user?.role === 'super_admin');
   const canDeploy = orgRole.allow('deploy', true);
   const membersHref = orgRole.enabled && orgRole.org ? `/dashboard/organizations/${orgRole.org.id}/members` : undefined;
-  const [dismissed, dismiss] = useFirstRunDismissed(orgRole.org?.id);
+  const [dismissed, setDismissed] = useLocalFlag(dismissKey(orgRole.org?.id));
 
   const count = infrastructures.length;
   const active = infrastructures.filter((i) => i.status === 'ACTIVE').length;
@@ -170,7 +152,7 @@ export default function DashboardPage() {
       ) : (
         <div className="space-y-6">
           {firstRun ? (
-            <FirstRunChecklist step={firstRun} onDismiss={dismiss} />
+            <FirstRunChecklist step={firstRun} onDismiss={() => setDismissed(true)} />
           ) : firstRunUndecided ? (
             <div role="status" aria-busy="true" aria-label="Checking what to do next" className="rounded-lg border border-border bg-card p-4">
               <Skeleton className="h-4 w-40" />
