@@ -13,7 +13,7 @@ from botocore.exceptions import ClientError
 from shared.enums.orchestrator import OnboardingMethod
 
 if TYPE_CHECKING:
-    from api.services.nuke_worker import _NukeContext
+    from api.cloud_providers.aws.teardown.nuke import _NukeContext
 
 
 _ROLE_NAME = "LaunchpadDeploymentRole"
