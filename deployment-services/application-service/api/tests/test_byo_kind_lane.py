@@ -13,6 +13,7 @@ import json
 import os
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -34,13 +35,29 @@ pytestmark = [
 ]
 
 
+class _ThroughTheIngress(urllib.request.HTTPRedirectHandler):
+    """The lane has no DNS for the base domain (the script ran with LAUNCHPAD_BASE_DOMAIN=lane.test):
+    when an app in host mode redirects to http://<slug>.lane.test/..., follow it through the ingress
+    address with the Host header, as a browser with that DNS record would reach it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parts = urllib.parse.urlsplit(newurl)
+        if not parts.hostname or not parts.hostname.endswith(".lane.test"):
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        target = f"{INGRESS_URL}{parts.path or '/'}" + (f"?{parts.query}" if parts.query else "")
+        return urllib.request.Request(target, headers={"Host": parts.hostname})
+
+
+_opener = urllib.request.build_opener(_ThroughTheIngress())
+
+
 def _get(path: str, want: str, timeout: float = 180.0, host: str | None = None) -> str:
     deadline = time.monotonic() + timeout
     last = ""
     while time.monotonic() < deadline:
         try:
             request = urllib.request.Request(f"{INGRESS_URL}{path}", headers={"Host": host} if host else {})
-            with urllib.request.urlopen(request, timeout=5) as response:
+            with _opener.open(request, timeout=5) as response:
                 body = response.read().decode()
                 if want in body:
                     return body
