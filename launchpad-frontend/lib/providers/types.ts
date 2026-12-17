@@ -82,21 +82,11 @@ export interface TrustMigrationSource {
   provider_trust?: ProviderTrust | null;
 }
 
-/** One way the customer's account or cluster can be reached, when a provider offers more than one. */
-export interface ConnectModeOption {
-  id: string;
-  label: string;
-  /** One plain-words line: when to pick it. */
-  description: string;
-  /** What the mode needs from the customer, shown under the command once picked. */
-  needs?: string;
-}
-
+/** The ways the customer's account or cluster can be reached, when a provider offers more than
+ * one. Ids and the default only: the wording lives with the picker component, out of the shared chunk. */
 export interface ConnectModes {
-  /** Plain-language question the picker asks ("Is your cluster reachable from the internet?"). */
-  question: string;
   default: string;
-  options: ConnectModeOption[];
+  options: string[];
 }
 
 export interface BootstrapEnvOptions {

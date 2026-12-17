@@ -43,7 +43,7 @@ export function SetupCommandDialog({ setupCommand, copied, infraCode, cloudProvi
               />
             )}
             {connectModes && setupCommand?.connectMode && onConnectMode && (
-              <ConnectModePicker modes={connectModes} value={setupCommand.connectMode} onChange={onConnectMode} />
+              <ConnectModePicker providerId={adapterFor(cloudProvider).id} modes={connectModes} value={setupCommand.connectMode} onChange={onConnectMode} />
             )}
             <Banner tone="warning">
               <p className="text-xs">

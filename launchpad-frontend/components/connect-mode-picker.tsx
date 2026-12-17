@@ -1,36 +1,43 @@
 import { ChoiceCard, ChoiceGroup } from '@/components/ui/choice-card';
+import { CONNECT_MODE_COPY } from '@/lib/connect-mode-copy';
 import type { ConnectModes } from '@/lib/providers/types';
 
 /**
  * How Launchpad reaches the customer's account or cluster, when the provider offers more than one
- * way (data on the provider adapter, `onboarding.connectModes`). Changes the connect command.
+ * way (ids on the provider adapter, wording in lib/connect-mode-copy.ts). Changes the connect command.
  */
 export function ConnectModePicker({
+  providerId,
   modes,
   value,
   onChange,
 }: {
+  providerId: string;
   modes: ConnectModes;
   value: string;
   onChange: (mode: string) => void;
 }) {
-  const current = modes.options.find((o) => o.id === value) ?? modes.options[0];
+  const copy = CONNECT_MODE_COPY[providerId];
+  const current = modes.options.includes(value) ? value : modes.default;
+  const needs = copy?.options[current]?.needs;
   return (
     <div className="space-y-2">
-      <p id="connect-mode-question" className="text-sm font-medium text-foreground">{modes.question}</p>
+      <p id="connect-mode-question" className="text-sm font-medium text-foreground">
+        {copy?.question ?? 'How should Launchpad connect?'}
+      </p>
       <ChoiceGroup labelledBy="connect-mode-question" columns={2}>
-        {modes.options.map((option) => (
+        {modes.options.map((id) => (
           <ChoiceCard
-            key={option.id}
-            selected={option.id === current.id}
-            onSelect={() => onChange(option.id)}
-            title={option.label}
-            description={option.description}
-            recommended={option.id === modes.default}
+            key={id}
+            selected={id === current}
+            onSelect={() => onChange(id)}
+            title={copy?.options[id]?.label ?? id}
+            description={copy?.options[id]?.description}
+            recommended={id === modes.default}
           />
         ))}
       </ChoiceGroup>
-      {current.needs && <p className="text-xs text-muted-foreground">{current.needs}</p>}
+      {needs && <p className="text-xs text-muted-foreground">{needs}</p>}
     </div>
   );
 }

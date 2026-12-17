@@ -3,19 +3,12 @@ import type { ConnectModes, ProviderAdapter, ScriptEnvSource } from './types';
 
 const GUIDE = 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_KUBERNETES.md';
 
-const CONNECT_MODES: ConnectModes = {
-  question: 'Is your cluster reachable from the internet?',
-  default: 'direct',
-  options: [
-    { id: 'direct', label: 'Yes', description: 'Launchpad dials your API server over HTTPS (public endpoint, VPN or tunnel).' },
-    { id: 'agent', label: 'No, it is private or on-prem', description: 'A small agent in your namespace dials out to Launchpad; nothing dials in and no token leaves the cluster.' },
-  ],
-};
+const CONNECT_MODES: ConnectModes = { default: 'direct', options: ['direct', 'agent'] };
 
 function connectModeOf(infra: ScriptEnvSource, requested?: string): string {
   const recorded = infra.provider_identity?.connect_mode;
   const mode = requested ?? recorded ?? CONNECT_MODES.default;
-  return CONNECT_MODES.options.some((o) => o.id === mode) ? mode : CONNECT_MODES.default;
+  return CONNECT_MODES.options.includes(mode) ? mode : CONNECT_MODES.default;
 }
 
 function scriptEnv(
@@ -96,7 +89,7 @@ export const byo: ProviderAdapter = {
   },
   guideUrl: GUIDE,
   revokeUrl: `${GUIDE}#undo`,
-  connectedHint: 'Launchpad is checking the cluster (or waiting for the agent to check in) and verifying the Role. The infrastructure page shows the result.',
+  connectedHint: 'Launchpad is checking it can reach your cluster (directly or through the agent). The infrastructure page shows the result.',
   nextSteps: [
     'You run one script where kubectl reaches your cluster. It creates a namespace and a ServiceAccount limited to it, then Launchpad checks the connection on its own.',
     'Your apps run in that namespace on capacity you already have, behind your ingress controller. Nothing else in the cluster changes.',

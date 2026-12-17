@@ -117,7 +117,7 @@ export function ConnectAccountView({ createdInfra: initial }: { createdInfra: In
   const scriptPanel = (
     <>
       {connectModes && !connected && (
-        <ConnectModePicker modes={connectModes} value={connectMode} onChange={setConnectMode} />
+        <ConnectModePicker providerId={meta.id} modes={connectModes} value={connectMode} onChange={setConnectMode} />
       )}
       <ScriptOnboardingPanel
       createdInfra={createdInfra}
