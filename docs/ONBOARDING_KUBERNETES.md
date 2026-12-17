@@ -182,6 +182,18 @@ controller publishes.
 Launchpad does not create ResourceQuotas or LimitRanges in a cluster you bring: set them on the
 namespace yourself if you want a ceiling.
 
+## How apps are reached (`LAUNCHPAD_EXPOSURE`)
+
+| Setting | What each app gets | Its URL | When |
+|---|---|---|---|
+| `ingress` (default) | a ClusterIP Service and an Ingress at `/<app>` with your ingress class | `http://<ingress address>/<app>` from the Ingress status | you run an ingress controller (nginx, Traefik, Contour, HAProxy, ...) |
+| `ingress` + `LAUNCHPAD_BASE_DOMAIN=apps.example.com` | the same, plus a host rule `<app>.apps.example.com` | `http://<app>.apps.example.com/` | a wildcard DNS record points at your ingress controller |
+| `nodeport` | a NodePort Service, no Ingress | `http://<node address>:<port>/<app>` (the script records a node address; override with `LAUNCHPAD_NODE_ADDRESS`) | no ingress controller, a small cluster you reach directly |
+| `loadbalancer` | a LoadBalancer Service, no Ingress | `http://<address the cluster gave>/<app>` | MetalLB or a cloud load balancer hands out addresses |
+
+Replicas follow the app's instance count; each app container gets TCP readiness and liveness
+probes on its port. TLS is yours: terminate it at your ingress controller or load balancer.
+
 ## Builds
 
 Images are built by a Job in your namespace, so your cluster needs:

@@ -499,6 +499,7 @@
     "ingress": "golden-app",
     "namespace": "app-golden-app",
     "public_address": "34.120.7.9",
+    "public_url": "http://34.120.7.9/golden-app",
     "runtime": "kubernetes",
     "service": "golden-app"
   },
@@ -509,6 +510,7 @@
     "ingress": "golden-app",
     "namespace": "app-golden-app",
     "public_address": "34.120.7.9",
+    "public_url": "http://34.120.7.9/golden-app",
     "runtime": "kubernetes",
     "service": "golden-app"
   }

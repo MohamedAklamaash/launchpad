@@ -29,6 +29,9 @@ export type ProviderIdentity = {
   ingress_namespace?: string;
   connect_mode?: 'direct' | 'agent';
   registry_insecure?: boolean;
+  exposure?: 'ingress' | 'nodeport' | 'loadbalancer';
+  base_domain?: string;
+  node_address?: string;
   cluster_uid?: string;
   registry?: string;
 };

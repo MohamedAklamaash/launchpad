@@ -133,7 +133,7 @@ def test_deploy_into_the_fixed_namespace_without_cluster_scope(byo_app, cluster)
     assert refs == {
         "runtime": "kubernetes", "namespace": "launchpad", "configmap": "orders-nginx", "deployment": "orders",
         "service": "orders", "ingress": "orders", "host_ingress": "orders-host", "namespace_owned": False,
-        "networkpolicy": "orders-allow-serving", "public_address": "203.0.113.50",
+        "networkpolicy": "orders-allow-serving", "public_address": "203.0.113.50", "public_url": "http://203.0.113.50/orders",
     }
 
 
@@ -522,3 +522,78 @@ def test_relay_refusals_surface_as_a_readable_error_not_a_kubernetes_status(rela
     target = ClusterTarget("byo_k8s", None, _infra(connect_mode="agent", server="https://10.0.0.5:6443"), None)
     with target.connect(target.prepare()) as apis, pytest.raises(AgentRelayError, match="refused a command"):
         apis.core.list_namespace()
+
+
+# ── exposure, base domain, replicas, probes: target data from the onboarding identity ──────
+
+def test_exposure_and_base_domain_come_from_the_identity():
+    from api.k8s.targets import ClusterTarget
+
+    default = ClusterTarget("byo_k8s", None, _infra(), None)
+    assert default.service_type == "ClusterIP" and default.uses_ingress and default.app_hostname("orders") is None
+    assert default.public_url("orders", "203.0.113.50") == "http://203.0.113.50/orders"
+    assert default.app_probes is True
+
+    nodeport = ClusterTarget("byo_k8s", None, _infra(exposure="nodeport", node_address="10.0.0.7"), None)
+    assert nodeport.service_type == "NodePort" and not nodeport.uses_ingress
+    assert nodeport.public_url("orders", "10.0.0.7:31234") == "http://10.0.0.7:31234/orders"
+
+    lb = ClusterTarget("byo_k8s", None, _infra(exposure="loadbalancer"), None)
+    assert lb.service_type == "LoadBalancer" and not lb.uses_ingress
+
+    hosted = ClusterTarget("byo_k8s", None, _infra(base_domain="apps.acme.example"), None)
+    assert hosted.uses_ingress and hosted.app_hostname("orders") == "orders.apps.acme.example"
+    assert hosted.public_url("orders", "203.0.113.50") == "http://orders.apps.acme.example/"
+
+    eks = ClusterTarget("eks", None, SimpleNamespace(id=uuid.uuid4(), compute_type="eks", cloud_provider="aws",
+                                                     is_mock=False, provider_identity=None),
+                        SimpleNamespace(cluster_arn="arn:aws:eks:us-east-1:1:cluster/c"))
+    assert eks.service_type == "ClusterIP" and eks.app_probes is False, "EKS manifests stay as their goldens"
+
+
+def test_nodeport_exposure_skips_the_ingress_and_builds_the_url_from_the_node(byo_app, cluster, monkeypatch):
+    from api.k8s.deployer import K8sDeployer
+    from api.models.infrastructure import Infrastructure
+
+    app, environment = byo_app
+    log, _ = cluster
+    Infrastructure.objects.filter(id=app.infrastructure_id).update(
+        provider_identity={**IDENTITY, "exposure": "nodeport", "node_address": "10.0.0.7"})
+    app.refresh_from_db()
+
+    class Core(FakeK8sApi):
+        def read_namespaced_service(self, name, namespace):
+            self.log.append(["k8s", self.name, "read_namespaced_service", [name, namespace], {}])
+            return k8s_client.V1Service(spec=k8s_client.V1ServiceSpec(ports=[k8s_client.V1ServicePort(port=80, node_port=31234)]))
+
+    monkeypatch.setattr(k8s_client, "CoreV1Api", lambda _c: Core("CoreV1Api", log))
+    refs = K8sDeployer(None, app, environment).deploy("ghcr.io/acme/launchpad:orders-abc", [])
+    assert refs["public_url"] == "http://10.0.0.7:31234/orders" and refs["public_address"] == "10.0.0.7:31234"
+    assert not [c for c in log if len(c) > 2 and c[2] == "create_namespaced_ingress"], "no Ingress without an ingress controller"
+    service = next(c for c in log if len(c) > 2 and c[2] == "create_namespaced_service")[3][1]
+    assert service["spec"]["type"] == "NodePort"
+
+
+def test_base_domain_adds_a_host_ingress_and_the_url_is_the_host(byo_app, cluster):
+    from api.k8s.deployer import K8sDeployer
+    from api.models.infrastructure import Infrastructure
+
+    app, environment = byo_app
+    log, _ = cluster
+    Infrastructure.objects.filter(id=app.infrastructure_id).update(
+        provider_identity={**IDENTITY, "base_domain": "apps.acme.example"})
+    app.refresh_from_db()
+    app.desired_count = 2
+    app.save(update_fields=["desired_count"])
+    refs = K8sDeployer(None, app, environment).deploy("ghcr.io/acme/launchpad:orders-abc", [])
+    assert refs["public_url"] == "http://orders.apps.acme.example/"
+    ingresses = [c[3][1] for c in log if len(c) > 2 and c[2] == "create_namespaced_ingress"]
+    assert [i["metadata"]["name"] for i in ingresses] == ["orders", "orders-host"]
+    assert ingresses[1]["spec"]["rules"][0]["host"] == "orders.apps.acme.example"
+    deployment = next(c for c in log if len(c) > 2 and c[2] == "create_namespaced_deployment")[3][1]
+    assert deployment["spec"]["replicas"] == 2, "replicas follow desired_count"
+    app_container = deployment["spec"]["template"]["spec"]["containers"][0]
+    assert app_container["readinessProbe"]["tcpSocket"]["port"] == 8080
+    assert app_container["livenessProbe"]["tcpSocket"]["port"] == 8080
+    app.refresh_from_db()
+    assert app.host_route_applied is True

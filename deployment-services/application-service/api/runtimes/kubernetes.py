@@ -72,6 +72,8 @@ def _environment(application):
 
 
 def _url(application, refs: dict) -> str | None:
+    if refs.get("public_url"):
+        return refs["public_url"]
     address = refs.get("public_address")
     return f"http://{address}/{app_slug(application.name)}" if address else None
 

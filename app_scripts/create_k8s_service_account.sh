@@ -70,6 +70,13 @@ Environment variables (the dashboard's command sets the first five for you):
                                   stops working at once.
   LAUNCHPAD_AGENT_URL             Agent mode: the Launchpad API address the agent dials
                                   (default: derived from the callback URL, https://<launchpad>/api).
+  LAUNCHPAD_EXPOSURE              How apps are reached: "ingress" (default; your ingress controller),
+                                  "nodeport" (a NodePort Service per app; the URL uses a node address)
+                                  or "loadbalancer" (a LoadBalancer Service per app, e.g. MetalLB).
+  LAUNCHPAD_BASE_DOMAIN           Ingress only: a domain whose wildcard points at your ingress
+                                  controller; each app also answers at <app>.<domain>.
+  LAUNCHPAD_NODE_ADDRESS          NodePort only: the node address in app URLs. Default: the first
+                                  node's external, else internal, address.
   LAUNCHPAD_INGRESS_CLASS         IngressClass for your apps. Default: the cluster's default class.
   LAUNCHPAD_INGRESS_NAMESPACE     Namespace your ingress controller runs in. Set it if your CNI
                                   enforces NetworkPolicy, so app pods admit traffic from it.
@@ -224,6 +231,15 @@ case "$NAMESPACE" in
   kube-*|default) _fail "LAUNCHPAD_NAMESPACE must be a namespace of its own, not '$NAMESPACE'." ;;
 esac
 CLUSTER_ID="${LAUNCHPAD_CLUSTER_ID:-}"
+EXPOSURE="${LAUNCHPAD_EXPOSURE:-ingress}"
+case "$EXPOSURE" in
+  ingress|nodeport|loadbalancer) ;;
+  *) _fail "LAUNCHPAD_EXPOSURE must be ingress, nodeport or loadbalancer (got '$EXPOSURE')." ;;
+esac
+BASE_DOMAIN="${LAUNCHPAD_BASE_DOMAIN:-}"
+[ -z "$BASE_DOMAIN" ] || _dns_subdomain "$BASE_DOMAIN" || _fail "LAUNCHPAD_BASE_DOMAIN must be a DNS name (got '$BASE_DOMAIN')."
+[ -z "$BASE_DOMAIN" ] || [ "$EXPOSURE" = ingress ] || _fail "LAUNCHPAD_BASE_DOMAIN needs LAUNCHPAD_EXPOSURE=ingress (hosts are routed by your ingress controller)."
+NODE_ADDRESS="${LAUNCHPAD_NODE_ADDRESS:-}"
 [ -z "${LAUNCHPAD_INFRA_ID:-}" ] || [[ "$LAUNCHPAD_INFRA_ID" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] \
   || _fail "LAUNCHPAD_INFRA_ID must be the infrastructure id from the dashboard (got '$LAUNCHPAD_INFRA_ID')."
 INGRESS_NAMESPACE="${LAUNCHPAD_INGRESS_NAMESPACE:-}"
@@ -305,6 +321,8 @@ if [ "$MOCK_MODE" = "1" ]; then
   SERVER="https://${CLUSTER_ID:-cluster}.k8s.mock.invalid"
   CLUSTER_UID="00000000-0000-0000-0000-000000000000"
   INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-nginx}"
+  [ "$EXPOSURE" = ingress ] || INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-none}"
+  [ "$EXPOSURE" != nodeport ] || NODE_ADDRESS="${NODE_ADDRESS:-203.0.113.10}"
   CALLER="mock"
   [ "$DISCOVERY" = on ] || DISCOVERY=off
 else
@@ -325,9 +343,18 @@ else
   fi
   _detect_discovery
   SERVER="${LAUNCHPAD_API_SERVER:-$("${KUBECTL[@]}" config view --minify --raw -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)}"
-  INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-$(_default_ingress_class)}"
-  [ -n "$INGRESS_CLASS" ] || _fail "No default IngressClass found. Install an ingress controller, or set LAUNCHPAD_INGRESS_CLASS to the class your apps should use."
-  [ -n "$INGRESS_NAMESPACE" ] || INGRESS_NAMESPACE="$(_ingress_controller_namespace)"
+  if [ "$EXPOSURE" = ingress ]; then
+    INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-$(_default_ingress_class)}"
+    [ -n "$INGRESS_CLASS" ] || _fail "No default IngressClass found. Install an ingress controller and set LAUNCHPAD_INGRESS_CLASS, or expose apps without one: LAUNCHPAD_EXPOSURE=nodeport (or loadbalancer)."
+    [ -n "$INGRESS_NAMESPACE" ] || INGRESS_NAMESPACE="$(_ingress_controller_namespace)"
+  else
+    INGRESS_CLASS="${LAUNCHPAD_INGRESS_CLASS:-none}"
+  fi
+  if [ "$EXPOSURE" = nodeport ] && [ -z "$NODE_ADDRESS" ]; then
+    NODE_ADDRESS="$("${KUBECTL[@]}" get nodes -o jsonpath='{range .items[*]}{range .status.addresses[?(@.type=="ExternalIP")]}{.address}{"\n"}{end}{end}' 2>/dev/null | head -1 || true)"
+    [ -n "$NODE_ADDRESS" ] || NODE_ADDRESS="$("${KUBECTL[@]}" get nodes -o jsonpath='{range .items[*]}{range .status.addresses[?(@.type=="InternalIP")]}{.address}{"\n"}{end}{end}' 2>/dev/null | head -1 || true)"
+    [ -n "$NODE_ADDRESS" ] || _fail "LAUNCHPAD_EXPOSURE=nodeport needs a node address for app URLs and none was found: set LAUNCHPAD_NODE_ADDRESS."
+  fi
 fi
 case "$SERVER" in
   https://?*) ;;
@@ -345,6 +372,7 @@ else
 fi
 echo "  Namespace:        $NAMESPACE"
 echo "  ServiceAccount:   $SERVICE_ACCOUNT"
+echo "  Exposure:         $EXPOSURE${BASE_DOMAIN:+ (apps at <app>.$BASE_DOMAIN)}${NODE_ADDRESS:+ (node $NODE_ADDRESS)}"
 echo "  Ingress class:    $INGRESS_CLASS"
 echo "  Ingress traffic:  ${INGRESS_NAMESPACE:-not detected (set LAUNCHPAD_INGRESS_NAMESPACE if your CNI enforces NetworkPolicy)}"
 echo "  Registry:         ${REGISTRY:-none yet (set LAUNCHPAD_REGISTRY before your first deploy)}${REGISTRY:+$([ "$REGISTRY_INSECURE" = true ] && echo ' (plain HTTP)')}"
@@ -826,12 +854,13 @@ _post_callback() {
   resp="$WORK_DIR/response"
   if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     kind="onboarding"
-    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s,"registry_insecure":%s,"discovery":%s,"connect_mode":"%s"},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
+    (umask 077; printf '{"infra_id":"%s","onboarding_token":"%s","provider":"byo","account_id":"%s","identity":{"server":"%s","ca_data":"%s","namespace":"%s","service_account":"%s","cluster_uid":"%s","ingress_class":"%s","ingress_namespace":%s,"registry":%s,"registry_insecure":%s,"discovery":%s,"connect_mode":"%s","exposure":"%s","base_domain":%s,"node_address":%s},"credentials":{"token":%s,"registry_username":%s,"registry_password":%s},"policy_version":%s,"mock":%s}' \
       "$(_json_escape "$LAUNCHPAD_INFRA_ID")" "$(_json_escape "$LAUNCHPAD_ONBOARDING_TOKEN")" \
       "$(_json_escape "$CLUSTER_ID")" "$(_json_escape "$SERVER")" "$(_json_escape "$CA_DATA")" \
       "$(_json_escape "$NAMESPACE")" "$(_json_escape "$SERVICE_ACCOUNT")" "$(_json_escape "$CLUSTER_UID")" \
       "$(_json_escape "$INGRESS_CLASS")" "$(_json_or_null "$INGRESS_NAMESPACE")" "$(_json_or_null "$REGISTRY")" \
-      "$REGISTRY_INSECURE" "$(_discovery_json)" "$CONNECT_MODE" "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
+      "$REGISTRY_INSECURE" "$(_discovery_json)" "$CONNECT_MODE" "$EXPOSURE" "$(_json_or_null "$BASE_DOMAIN")" \
+      "$(_json_or_null "$NODE_ADDRESS")" "$(_json_or_null "$TOKEN")" "$(_json_or_null "${LAUNCHPAD_REGISTRY_USERNAME:-}")" \
       "$(_json_or_null "${LAUNCHPAD_REGISTRY_PASSWORD:-}")" "$POLICY_VERSION" "$mock_json" > "$payload")
     echo "Reporting the connection to Launchpad..."
     code="$(curl -sS -o "$resp" -w '%{http_code}' --connect-timeout 5 --max-time 60 -X POST "$LAUNCHPAD_CALLBACK_URL" \

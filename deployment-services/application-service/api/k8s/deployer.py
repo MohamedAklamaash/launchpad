@@ -170,6 +170,11 @@ class K8sDeployer:
     def _resolve_host_routing(self) -> tuple:
         from django.conf import settings
 
+        # A target with its own base domain (a cluster the customer brings) serves each app on
+        # <slug>.<base domain> with no platform DNS or certificate involved.
+        own_host = self.target.app_hostname(self.slug)
+        if own_host:
+            return True, own_host, None
         if not getattr(settings, "EKS_HOST_MODE_ENABLED", False):
             return False, None, "eks_host_mode_disabled"
 
@@ -190,7 +195,7 @@ class K8sDeployer:
         return self.target.admitted_cidrs()
 
     def deploy(self, image_uri: str, created_resources: list) -> dict:
-        if self.host_mode:
+        if self.host_mode and not self.target.app_hostname(self.slug):
             live_ready, live_reason = self._verify_eks_https_listener()
             if not live_ready:
                 logger.warning(
@@ -208,15 +213,20 @@ class K8sDeployer:
             self._record(created_resources, "configmap", self._apply_config_map(apis))
             self._record(created_resources, "deployment", self._apply_deployment(apis, image_uri))
             self._record(created_resources, "service", self._apply_service(apis))
-            self._record(created_resources, "ingress", self._apply_ingress(apis))
-            if self.host_mode:
-                self._record(created_resources, "ingress", self._apply_host_ingress(apis))
-            elif self.application.host_route_applied:
-                delete_object(apis, {"kind": "ingress", "namespace": self.namespace, "name": f"{self.slug}-host"})
+            if self.target.uses_ingress:
+                self._record(created_resources, "ingress", self._apply_ingress(apis))
+                if self.host_mode:
+                    self._record(created_resources, "ingress", self._apply_host_ingress(apis))
+                elif self.application.host_route_applied:
+                    delete_object(apis, {"kind": "ingress", "namespace": self.namespace, "name": f"{self.slug}-host"})
             self._wait_for_rollout(apis)
             public_address = self.target.public_address(apis, self.namespace, self.slug)
-            if public_address:
-                refs["public_address"] = public_address
+            public_url = self.target.public_url(self.slug, public_address)
+            if public_address or public_url:
+                if public_address:
+                    refs["public_address"] = public_address
+                if public_url:
+                    refs["public_url"] = public_url
                 self.application.runtime_refs = refs
                 self.application.save(update_fields=["runtime_refs"])
         if self.application.host_route_applied != self.host_mode:
@@ -380,7 +390,7 @@ class K8sDeployer:
         service = k8s.V1Service(
             metadata=k8s.V1ObjectMeta(name=self.slug),
             spec=k8s.V1ServiceSpec(
-                type="ClusterIP",
+                type=self.target.service_type,
                 selector={"app": self.slug},
                 ports=[k8s.V1ServicePort(port=80, target_port=NGINX_PORT, protocol="TCP")],
             ),
@@ -410,6 +420,26 @@ class K8sDeployer:
         if not created:
             apis.networking.patch_namespaced_ingress(name, self.namespace, ingress)
         return created
+
+    def _app_probes(self) -> dict:
+        """The app must accept connections on its port before it gets traffic, and is restarted if it
+        stops doing so; TCP, so it works for any protocol the app speaks. Only for targets that opt in."""
+        if not self.target.app_probes:
+            return {}
+        return {
+            "readiness_probe": k8s.V1Probe(
+                tcp_socket=k8s.V1TCPSocketAction(port=self.application.port),
+                initial_delay_seconds=3, period_seconds=5, failure_threshold=12,
+            ),
+            "liveness_probe": k8s.V1Probe(
+                tcp_socket=k8s.V1TCPSocketAction(port=self.application.port),
+                initial_delay_seconds=30, period_seconds=15, failure_threshold=4,
+            ),
+        }
+
+    def _replicas(self) -> int:
+        """The app's replica count (desired_count, as on ECS), at least one; sleep scales to zero separately."""
+        return max(1, int(getattr(self.application, "desired_count", 1) or 1))
 
     def _app_resources(self) -> dict:
         cpu = self.application.alloted_cpu or 0.25
@@ -445,6 +475,7 @@ class K8sDeployer:
                 requests=self._app_resources(), limits=self._app_resources()
             ),
             security_context=self._security_context(),
+            **self._app_probes(),
         )
         nginx_container = k8s.V1Container(
             name=f"{self.slug}-nginx",
@@ -473,7 +504,7 @@ class K8sDeployer:
         return k8s.V1Deployment(
             metadata=k8s.V1ObjectMeta(name=self.slug, labels={"app": self.slug}),
             spec=k8s.V1DeploymentSpec(
-                replicas=1,
+                replicas=self._replicas(),
                 selector=k8s.V1LabelSelector(match_labels={"app": self.slug}),
                 template=k8s.V1PodTemplateSpec(
                     metadata=k8s.V1ObjectMeta(

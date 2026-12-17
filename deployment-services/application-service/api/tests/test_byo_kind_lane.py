@@ -13,6 +13,7 @@ import json
 import os
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -34,12 +35,29 @@ pytestmark = [
 ]
 
 
-def _get(path: str, want: str, timeout: float = 180.0) -> str:
+class _ThroughTheIngress(urllib.request.HTTPRedirectHandler):
+    """The lane has no DNS for the base domain (the script ran with LAUNCHPAD_BASE_DOMAIN=lane.test):
+    when an app in host mode redirects to http://<slug>.lane.test/..., follow it through the ingress
+    address with the Host header, as a browser with that DNS record would reach it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parts = urllib.parse.urlsplit(newurl)
+        if not parts.hostname or not parts.hostname.endswith(".lane.test"):
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        target = f"{INGRESS_URL}{parts.path or '/'}" + (f"?{parts.query}" if parts.query else "")
+        return urllib.request.Request(target, headers={"Host": parts.hostname})
+
+
+_opener = urllib.request.build_opener(_ThroughTheIngress())
+
+
+def _get(path: str, want: str, timeout: float = 180.0, host: str | None = None) -> str:
     deadline = time.monotonic() + timeout
     last = ""
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(f"{INGRESS_URL}{path}", timeout=5) as response:
+            request = urllib.request.Request(f"{INGRESS_URL}{path}", headers={"Host": host} if host else {})
+            with _opener.open(request, timeout=5) as response:
                 body = response.read().decode()
                 if want in body:
                     return body
@@ -143,6 +161,9 @@ def test_deploy_rollout_rollback_logs_delete_with_only_the_scripted_role(byo_app
     assert "version=v1" in _get(f"/{slug}/", "version=v1")
     assert "greeting=hello-from-your-cluster" in _get(f"/{slug}/", "greeting=")
     assert refs.get("public_address"), "public address resolved from Ingress.status.loadBalancer"
+    # The script was run with LAUNCHPAD_BASE_DOMAIN=lane.test: the app also answers at its own host.
+    assert refs.get("public_url") == f"http://{slug}.lane.test/", refs
+    assert "version=v1" in _get("/", "version=v1", host=f"{slug}.lane.test")
     assert broker and all(call.startswith("/api/v1/internal/infrastructures/cluster-access/") for call in broker)
 
     K8sDeployer(None, app, environment).deploy(f"{IMAGE}:byo-v2", [])

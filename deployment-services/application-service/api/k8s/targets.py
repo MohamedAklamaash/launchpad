@@ -204,17 +204,20 @@ ACCESS = {"eks": EksAccess, "kubeconfig": KubeconfigAccess, "brokered": Brokered
 IDENTITY_PREFIX = "identity:"
 
 
-def access_name_for(spec: dict, infrastructure) -> str:
-    """A target's "access" is one adapter name, or a choice keyed by an identity value:
-    {"by": "identity:connect_mode", "default": "brokered", "agent": "agent"}."""
-    access = spec["access"]
-    if isinstance(access, str):
-        return access
-    key = access["by"].removeprefix(IDENTITY_PREFIX)
+def resolve_choice(value, infrastructure):
+    """A target spec value is a constant, or a choice keyed by an identity value the onboarding
+    script reported: {"by": "identity:connect_mode", "default": "brokered", "agent": "agent"}."""
+    if not isinstance(value, dict) or "by" not in value:
+        return value
+    key = value["by"].removeprefix(IDENTITY_PREFIX)
     identity = getattr(infrastructure, "provider_identity", None)
-    value = identity.get(key) if isinstance(identity, dict) else None
-    chosen = access.get(str(value)) if value else None
-    return chosen or access["default"]
+    reported = identity.get(key) if isinstance(identity, dict) else None
+    chosen = value.get(str(reported)) if reported not in (None, "") else None
+    return chosen if chosen is not None else value["default"]
+
+
+def access_name_for(spec: dict, infrastructure) -> str:
+    return resolve_choice(spec["access"], infrastructure)
 
 
 def platform_session(infrastructure, config=None):
@@ -308,19 +311,43 @@ def _aws_alb_https_listener(target) -> tuple:
 ADDRESS_POLL_INTERVAL_SECONDS = 2
 
 
-def _address_from_ingress_status(target, apis, namespace: str, ingress_name: str) -> str | None:
+def _wait_for_load_balancer(target, read, what: str):
     deadline = time.monotonic() + target.spec.get("public_address_wait_seconds", 0)
     while True:
-        ingress = apis.networking.read_namespaced_ingress(ingress_name, namespace)
-        entries = (ingress.status and ingress.status.load_balancer and ingress.status.load_balancer.ingress) or []
+        status = read()
+        entries = (status and status.load_balancer and status.load_balancer.ingress) or []
         for entry in entries:
             if entry.hostname or entry.ip:
                 return entry.hostname or entry.ip
         if time.monotonic() >= deadline:
-            logger.warning("Ingress %s/%s has no public address yet; deploy continues without one",
-                           namespace, ingress_name)
+            logger.warning("%s has no public address yet; deploy continues without one", what)
             return None
         time.sleep(ADDRESS_POLL_INTERVAL_SECONDS)
+
+
+def _address_from_ingress_status(target, apis, namespace: str, name: str) -> str | None:
+    return _wait_for_load_balancer(
+        target, lambda: apis.networking.read_namespaced_ingress(name, namespace).status, f"Ingress {namespace}/{name}",
+    )
+
+
+def _address_from_service_status(target, apis, namespace: str, name: str) -> str | None:
+    """A Service of type LoadBalancer (MetalLB, a cloud LB): the address it was given."""
+    return _wait_for_load_balancer(
+        target, lambda: apis.core.read_namespaced_service(name, namespace).status, f"Service {namespace}/{name}",
+    )
+
+
+def _address_from_node_port(target, apis, namespace: str, name: str) -> str | None:
+    """A Service of type NodePort: the node address the onboarding script reported plus the port
+    the cluster allotted. Reading nodes needs cluster-wide access the Role does not have."""
+    node = target._resolve(target.spec.get("node_address", "identity:node_address"))
+    if not node:
+        logger.warning("NodePort Service %s/%s: the onboarding script reported no node address", namespace, name)
+        return None
+    service = apis.core.read_namespaced_service(name, namespace)
+    port = next((p.node_port for p in (service.spec.ports or []) if p.node_port), None)
+    return f"{node}:{port}" if port else None
 
 
 CIDR_SOURCES = {
@@ -335,6 +362,8 @@ HOST_MODE_CHECKS = {
 PUBLIC_ADDRESS_SOURCES = {
     "environment_alb_dns": None,
     "ingress_status": _address_from_ingress_status,
+    "service_status": _address_from_service_status,
+    "node_port": _address_from_node_port,
 }
 
 
@@ -378,6 +407,34 @@ class ClusterTarget:
     def owns_namespace(self) -> bool:
         return "namespace" not in self.spec
 
+    @property
+    def service_type(self) -> str:
+        """ClusterIP behind an Ingress (default); NodePort or LoadBalancer when the customer chose to
+        expose apps without an ingress controller."""
+        return resolve_choice(self.spec.get("service_type", "ClusterIP"), self.infrastructure)
+
+    @property
+    def uses_ingress(self) -> bool:
+        return self.service_type == "ClusterIP"
+
+    @property
+    def app_probes(self) -> bool:
+        """TCP readiness and liveness probes on the app container (targets that opt in; the EKS
+        manifests stay byte-identical to their goldens)."""
+        return bool(self.spec.get("app_probes", False))
+
+    def app_hostname(self, slug: str) -> str | None:
+        """<slug>.<base domain> when the customer gave the script a base domain that points at the
+        ingress controller; apps then answer at the root of their own host as well as under /<slug>."""
+        base = self._resolve(self.spec.get("base_domain")) if self.spec.get("base_domain") else None
+        return f"{slug}.{base}" if base else None
+
+    def public_url(self, slug: str, address: str | None) -> str | None:
+        host = self.app_hostname(slug)
+        if host:
+            return f"http://{host}/"
+        return f"http://{address}/{slug}" if address else None
+
     def namespace_for(self, slug: str) -> str:
         if self.owns_namespace:
             return f"app-{slug}"
@@ -412,7 +469,7 @@ class ClusterTarget:
         return HOST_MODE_CHECKS[self.spec["host_mode_check"]](self)
 
     def public_address(self, apis, namespace: str, ingress_name: str) -> str | None:
-        source = PUBLIC_ADDRESS_SOURCES[self.spec["public_address"]]
+        source = PUBLIC_ADDRESS_SOURCES[resolve_choice(self.spec["public_address"], self.infrastructure)]
         return source(self, apis, namespace, ingress_name) if source else None
 
     def prepare(self, config=None):
