@@ -62,12 +62,15 @@ def lane(monkeypatch, settings):
 
 
 @pytest.fixture
-def server(settings):
+def server(settings, transactional_db):
     from pytest_django.live_server_helper import LiveServer
 
     # Django's live server wraps the app in a static-files handler that needs STATIC_URL to be a string.
     settings.STATIC_URL = settings.STATIC_URL or "/static/"
     settings.ROOT_URLCONF = "api.tests.lane_urls"
+    # Depends on the test database so it is torn down BEFORE the flush: the agent pod keeps polling
+    # until the namespace is gone, and a poll served from the server thread during the flush breaks
+    # the shared in-memory connection ("DatabaseWrapper objects created in a thread ...").
     live = LiveServer("0.0.0.0:0")
     yield live
     live.stop()
