@@ -1005,7 +1005,7 @@ def test_verify_clean_reports_no_leftovers(make_nuke_run):
     fake_codebuild.batch_get_projects.return_value = {"projects": []}
     fake_iam = MagicMock()
     fake_iam.get_role.side_effect = ClientError({"Error": {"Code": "NoSuchEntity", "Message": "x"}}, "GetRole")
-    clients = {"resourcegroupstaggingapi": fake_tagging, "codebuild": fake_codebuild, "iam": fake_iam, "rds": MagicMock(), "logs": _no_log_groups(), **_empty_state_clients()}
+    clients = {"resourcegroupstaggingapi": fake_tagging, "codebuild": fake_codebuild, "iam": fake_iam, "rds": MagicMock(), "logs": _no_log_groups(), "ec2": MagicMock(), **_empty_state_clients()}
 
     with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _verify_nothing_left(ctx)

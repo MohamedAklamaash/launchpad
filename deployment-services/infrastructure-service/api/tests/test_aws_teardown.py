@@ -321,3 +321,25 @@ def test_nuke_steps_match_their_definitions_with_sweep_before_verify():
     keys = [key for key, _fn, _resumable in _NukeContext.STEPS]
     assert keys == [key for key, _label in NUKE_STEP_DEFINITIONS]
     assert keys.index("terraform_teardown") < keys.index("sweep") < keys.index("verify") < keys.index("deployment_role")
+
+
+def test_tagged_lookup_adds_eips_and_workload_roles_the_tagging_index_misses():
+    from api.cloud_providers.aws.teardown.scan import tagged_outside_the_tagging_index
+    from api.common.naming import environment_name
+
+    infra_id = str(uuid.uuid4())
+    ec2 = MagicMock()
+    ec2.describe_addresses.return_value = {"Addresses": [{"AllocationId": "eipalloc-1"}]}
+    iam = MagicMock()
+    ours, other = f"{environment_name(infra_id)}-ecs-task-exec-role", "customer-role"
+    iam.get_paginator.return_value.paginate.return_value = [{"Roles": [
+        {"RoleName": ours, "Arn": f"arn:aws:iam::{ACCOUNT}:role/{ours}"}, {"RoleName": other}]}]
+    iam.list_role_tags.return_value = {"Tags": [{"Key": "launchpad:infra", "Value": infra_id}]}
+    clients = {"ec2": ec2, "iam": iam}
+
+    arns = tagged_outside_the_tagging_index(clients.__getitem__, "us-east-1", ACCOUNT, infra_id, global_pass=True)
+    assert arns == [f"arn:aws:ec2:us-east-1:{ACCOUNT}:elastic-ip/eipalloc-1", f"arn:aws:iam::{ACCOUNT}:role/{ours}"]
+    assert ec2.describe_addresses.call_args.kwargs["Filters"] == [{"Name": "tag:launchpad:infra", "Values": [infra_id]}]
+    iam.list_role_tags.assert_called_once_with(RoleName=ours)
+    assert tagged_outside_the_tagging_index(clients.__getitem__, "eu-west-1", ACCOUNT, infra_id, global_pass=False) == [
+        f"arn:aws:ec2:eu-west-1:{ACCOUNT}:elastic-ip/eipalloc-1"]

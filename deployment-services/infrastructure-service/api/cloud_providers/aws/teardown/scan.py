@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from api.cloud_providers.aws.teardown import catalog
 from api.cloud_providers.teardown import Resource
+from api.common.naming import environment_name
 from api.models.database import Database
 from api.services.nuke_errors import _raise_if_access_denied
 from api.services.nuke_leftovers import (
@@ -59,7 +60,9 @@ class Scan:
             TagFilters=[{"Key": TAG_INFRA_KEY, "Values": [self.infra_id]}],
         ):
             arns.extend(r["ResourceARN"] for r in page.get("ResourceTagMappingList", []))
-        return arns
+        client_for = (lambda service: self.ctx.boto_client(service, region=None if home else region))
+        extra = tagged_outside_the_tagging_index(client_for, region, self.ctx.account_id, self.infra_id, global_pass=home)
+        return list(dict.fromkeys([*arns, *extra]))
 
     def run(self, *, include_access: bool = False) -> Scan:
         for region in self.regions():
@@ -209,6 +212,33 @@ class Scan:
                 reason="Launchpad's access to this account (removed last, once nothing else is left)",
                 manual_commands=("LAUNCHPAD_REMOVE_ALL=1 bash delete_aws_role.sh",),
             ))
+
+
+def tagged_outside_the_tagging_index(client_for, region: str, account: str, infra_id: str, *,
+                                     global_pass: bool) -> list[str]:
+    """Tagged resources the Resource Groups Tagging API can miss: Elastic IPs (Floci leaves them out
+    of its index) and IAM roles (global; asked once, on the home-region pass). Found through the
+    owning service's own tag filter or tags."""
+    arns = [
+        f"arn:aws:ec2:{region}:{account}:elastic-ip/{address['AllocationId']}"
+        for address in client_for("ec2").describe_addresses(
+            Filters=[{"Name": f"tag:{TAG_INFRA_KEY}", "Values": [infra_id]}],
+        ).get("Addresses", [])
+        if address.get("AllocationId")
+    ]
+    if not global_pass:
+        return arns
+    iam = client_for("iam")
+    prefixes = (environment_name(infra_id), f"launchpad-codebuild-role-{infra_id}")
+    for page in iam.get_paginator("list_roles").paginate():
+        for role in page.get("Roles", []):
+            name = role.get("RoleName", "")
+            if not name.startswith(prefixes):
+                continue
+            tags = {t["Key"]: t["Value"] for t in iam.list_role_tags(RoleName=name).get("Tags", [])}
+            if tags.get(TAG_INFRA_KEY) == infra_id:
+                arns.append(role.get("Arn") or f"arn:aws:iam::{account}:role/{name}")
+    return arns
 
 
 def _iam_role_exists(iam, role_name: str) -> bool:
