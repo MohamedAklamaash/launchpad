@@ -12,8 +12,8 @@ from api.models.infrastructure import Infrastructure
 from django.conf import settings
 from django.utils import timezone
 
-PREVIEW = (
-    "{label} support is in Preview: Launchpad has never run its {label} Terraform against a real "
+BETA = (
+    "{label} support is in Beta (live and real-capable, not yet verified on a real account): Launchpad has never run its {label} Terraform against a real "
     "account; CI only runs `terraform validate` on it."
 )
 DEMO = (
@@ -107,7 +107,7 @@ def _readme(adapter, infra, environment, inventory, data, context, terraform_not
     if infra.is_mock:
         lines += [fill(DEMO, context), ""]
     lines += [
-        fill(data["intro"], context), "", fill(PREVIEW, context), "",
+        fill(data["intro"], context), "", fill(BETA, context), "",
         "## What Launchpad created", "",
         f"- {label} {fill(data['account'], context)}, region `{infra.region or 'unknown'}`, compute `{infra.compute_type}`",
         "",
@@ -215,7 +215,7 @@ def evidence_files(adapter, infra) -> dict:
     lines += [
         (f"Generated {manifest['generated_at']} from Launchpad's {adapter.label} policy source of truth "
          "(policy.json) and this infrastructure's own record. See `manifest.json` for the raw values."), "",
-        fill(PREVIEW, context), "",
+        fill(BETA, context), "",
         "## Policy version", "",
         f"- Current published version: v{version['current']}",
         f"- Version required for compute_type `{compute_type}`: v{version['required_for_compute_type']}",

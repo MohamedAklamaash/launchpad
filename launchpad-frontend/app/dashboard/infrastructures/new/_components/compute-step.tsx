@@ -4,7 +4,7 @@ import { ChoiceCard, ChoiceGroup } from '@/components/ui/choice-card';
 import { Field, fieldHintId } from '@/components/ui/field';
 import { COMPUTE_KINDS, type ProviderCompute } from '@/lib/cloud-providers';
 import { COMPUTE_REGISTRY } from '@/lib/providers';
-import { PreviewChip } from '@/components/provider-mark';
+import { StatusChip } from '@/components/provider-mark';
 import type { CostEstimate } from '@/lib/cost';
 import type { ComputeType } from '@/types/infrastructure';
 
@@ -43,7 +43,7 @@ export function ComputeStep({ computeType, options, providerLabel, maxCpu, maxMe
                 eyebrow={COMPUTE_KINDS[o.kind].label}
                 description={d?.blurb}
                 recommended={d?.recommended}
-                chip={o.status === 'preview' ? <PreviewChip /> : undefined}
+                chip={o.status === 'preview' ? <StatusChip status="preview" /> : undefined}
                 meta={d?.provisionMinutes ? `${d.provisionMinutes} min to set up` : undefined}
                 disabled={!o.enabled}
                 disabledReason="Not enabled on this deployment."

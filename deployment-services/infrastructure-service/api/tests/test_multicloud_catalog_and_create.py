@@ -1,5 +1,5 @@
 """F10 contract: provider catalog, /capabilities, and create-time validation for aws | gcp | azure | byo.
-AWS behaviour must not change. GCP, Azure and BYO are Preview: creatable on demo deployments, and in
+AWS behaviour must not change. GCP, Azure and BYO are Beta: creatable on demo deployments, and in
 production only when listed in REAL_PROVISIONING_PROVIDERS with their real trust configured."""
 import pytest
 from api.tests.org_authz_support import (
@@ -75,7 +75,7 @@ def test_capabilities_shape_is_the_contract_shape():
                         "default_compute", "discovery", "onboarding"}
     assert {p["id"]: p["default_compute"] for p in providers} == {
         "aws": "ecs_fargate", "gcp": "cloud_run", "azure": "container_apps", "byo": "byo_k8s"}
-    assert gcp["status"] == "preview"
+    assert gcp["status"] == "beta"
     assert gcp["onboarding"] == {"script": "create_gcp_service_account.sh", "shell": "cloud-shell",
                                  "trust_modes": [], "default_trust_mode": None}
     gke = dict(gcp["compute"][0])
@@ -92,7 +92,7 @@ def test_capabilities_shape_is_the_contract_shape():
 # ── /capabilities ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("demo", [True, False])
-def test_capabilities_endpoint_lists_all_providers_and_gates_preview_ones_to_demo(settings, demo):
+def test_capabilities_endpoint_lists_all_providers_and_gates_beta_ones_to_demo(settings, demo):
     from api.views.capabilities import list_capabilities
     from rest_framework.test import APIRequestFactory
 
@@ -104,7 +104,7 @@ def test_capabilities_endpoint_lists_all_providers_and_gates_preview_ones_to_dem
     available = {p["id"]: p["available"] for p in data["providers"]}
     assert available == {"aws": True, "gcp": demo, "azure": demo, "byo": demo}
     statuses = {p["id"]: p["status"] for p in data["providers"]}
-    assert statuses == {"aws": "ga", "gcp": "preview", "azure": "preview", "byo": "preview"}
+    assert statuses == {"aws": "ga", "gcp": "beta", "azure": "beta", "byo": "beta"}
     aws = next(p for p in data["providers"] if p["id"] == "aws")
     assert {c["id"]: c["enabled"] for c in aws["compute"]} == {"ecs_fargate": True, "eks": False, "ec2": demo}
     assert [c["value"] for c in data["compute_types"]] == ["ecs_fargate", "eks"]
@@ -167,13 +167,13 @@ def test_aws_invalid_combinations_are_400(factory, creator, body, message):
 
 
 @pytest.mark.parametrize("body", [GCP_BODY, AZURE_BODY])
-def test_preview_providers_are_refused_outside_demo(factory, creator, settings, body):
+def test_beta_providers_are_refused_outside_demo(factory, creator, settings, body):
     from api.models.infrastructure import Infrastructure
 
     settings.DEMO_MODE = False
     resp = _create(factory, creator, body)
     assert resp.status_code == 400
-    assert "Preview" in str(resp.data)
+    assert "Beta" in str(resp.data)
     assert not Infrastructure.objects.filter(name=body["name"]).exists()
 
 
@@ -191,7 +191,7 @@ def test_gcp_create_in_demo(factory, creator, demo):
     assert resp.data["compute_type"] == "cloud_run"
     assert resp.data["region"] == "us-central1"
     assert resp.data["code"] == "acme-prod-123"
-    assert resp.data["provider_status"] == "preview"
+    assert resp.data["provider_status"] == "beta"
     assert resp.data["platform_account_id"] is None and resp.data["platform_user"] is None
     assert resp.data["onboarding_token"]
     assert Infrastructure.objects.get(id=resp.data["id"]).environments.get().status == "PENDING"
@@ -215,7 +215,7 @@ def test_azure_create_in_demo_canonicalizes_the_subscription(factory, creator, d
     ({**AZURE_BODY, "region": "eastus2"}, "Invalid region for Azure"),
     ({**AZURE_BODY, "compute_type": "eks"}, "Must be one of: aks, container_apps"),
 ])
-def test_preview_provider_validation(factory, creator, demo, body, message):
+def test_beta_provider_validation(factory, creator, demo, body, message):
     resp = _create(factory, creator, body)
     assert resp.status_code == 400
     assert message in str(resp.data)
@@ -228,7 +228,7 @@ def test_eks_gate_still_applies(factory, creator, settings):
     assert "EKS (Kubernetes) is not enabled" in str(resp.data)
 
 
-def test_policy_refresh_flag_never_crashes_for_preview_providers(demo):
+def test_policy_refresh_flag_never_crashes_for_beta_providers(demo):
     from api.models.infrastructure import Infrastructure
     from api.tests.org_authz_support import make_infra
 
@@ -243,7 +243,7 @@ def test_get_provider_is_case_insensitive():
     assert get_provider(None) is None
 
 
-# ── production: Preview providers for real ───────────────────────────────────────
+# ── production: Beta providers for real ───────────────────────────────────────
 
 @pytest.fixture
 def production(settings, monkeypatch):
@@ -273,13 +273,13 @@ def _capabilities():
     return list_capabilities(APIRequestFactory().get("/x/")).data["providers"]
 
 
-def test_production_offers_a_preview_provider_only_when_the_operator_lists_it(production):
+def test_production_offers_a_beta_provider_only_when_the_operator_lists_it(production):
     production.REAL_PROVISIONING_PROVIDERS = frozenset()
     assert {p["id"]: p["available"] for p in _capabilities()} == {"aws": True, "gcp": False, "azure": False, "byo": False}
     production.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp", "azure", "byo"})
     providers = {p["id"]: p for p in _capabilities()}
     assert {k: p["available"] for k, p in providers.items()} == {"aws": True, "gcp": True, "azure": True, "byo": True}
-    assert {k: p["status"] for k, p in providers.items()} == {"aws": "ga", "gcp": "preview", "azure": "preview", "byo": "preview"}
+    assert {k: p["status"] for k, p in providers.items()} == {"aws": "ga", "gcp": "beta", "azure": "beta", "byo": "beta"}
     assert providers["gcp"]["onboarding"]["default_trust_mode"] == "web_identity"
     assert providers["azure"]["onboarding"]["default_trust_mode"] == "web_identity"
 
@@ -306,12 +306,12 @@ def test_production_create_follows_the_gate(factory, creator, production):
     production.REAL_PROVISIONING_PROVIDERS = frozenset()
     refused = _create(factory, creator, GCP_BODY)
     assert refused.status_code == 400
-    assert "Preview and is not enabled on this deployment" in str(refused.data)
+    assert "is in Beta" in str(refused.data) and "not yet verified on a real account" in str(refused.data)
     production.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp", "azure"})
     for body in (GCP_BODY, AZURE_BODY):
         created = _create(factory, creator, {**body, "compute_type": "gke_autopilot" if body is GCP_BODY else "aks"})
         assert created.status_code == 201, created.data
-        assert created.data["provider_status"] == "preview"
+        assert created.data["provider_status"] == "beta"
         assert created.data["provider_trust"]["default_mode"] == "web_identity"
     vm = _create(factory, creator, {**GCP_BODY, "name": "vm", "compute_type": "gce"})
     assert vm.status_code == 400 and "not enabled" in str(vm.data)

@@ -1,4 +1,5 @@
-import { PreviewChip, ProviderMark } from '@/components/provider-mark';
+import { ProviderMark, StatusChip } from '@/components/provider-mark';
+import type { ProviderStatus } from '@/lib/providers/status';
 import { adapterFor, COMPUTE_REGISTRY } from '@/lib/providers';
 import { COMPUTE_KINDS } from '@/lib/cloud-providers';
 import type { CloudProvider, ComputeType } from '@/types/infrastructure';
@@ -47,7 +48,7 @@ export function BeforeYouCreate({ provider, computeType, className }: { provider
 
 export function WizardSummary({
   provider,
-  preview,
+  status,
   name,
   code,
   computeType,
@@ -57,7 +58,7 @@ export function WizardSummary({
   maxMemory,
 }: {
   provider: CloudProvider;
-  preview: boolean;
+  status: ProviderStatus;
   name: string;
   code: string;
   computeType: ComputeType;
@@ -77,7 +78,7 @@ export function WizardSummary({
             <span className="flex items-center gap-2">
               <ProviderMark provider={provider} size={16} />
               {adapter.label}
-              {preview && <PreviewChip />}
+              <StatusChip status={status} />
             </span>
           </Row>
           <Row label="Name">{name.trim() ? <span className="block truncate">{name}</span> : <Unset />}</Row>

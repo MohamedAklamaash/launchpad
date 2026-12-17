@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chrome';
 import { buttonVariants } from '@/components/ui/button-variants';
-import { COST_LINES, GA_ACCOUNT_NOUNS, GA_LABELS, PREVIEW_LABELS, PREVIEW_VERB } from '@/lib/landing-content';
+import { COST_LINES, GA_ACCOUNT_NOUNS, GA_LABELS, BETA_LABELS, BETA_VERB } from '@/lib/landing-content';
 import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
@@ -47,7 +47,7 @@ export default function PricingPage() {
                 <h1 className="mt-2 text-4xl font-semibold sm:text-5xl">Launchpad costs nothing. Your cloud bill is the whole price.</h1>
                 <p className="mt-4 text-base text-muted-foreground sm:text-lg">
                   Everything Launchpad builds runs in your {GA_ACCOUNT_NOUNS}, so {GA_LABELS} bills you directly, at its prices. Launchpad
-                  does not resell capacity or sit in the data path. {PREVIEW_LABELS} {PREVIEW_VERB} in Preview and create no real resources yet.
+                  does not resell capacity or sit in the data path. {BETA_LABELS} {BETA_VERB} in Beta: live and real-capable, not yet verified on a real account.
                 </p>
               </div>
               <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:max-w-md lg:justify-self-end">

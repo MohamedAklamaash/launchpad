@@ -1,6 +1,6 @@
 # Connect Google Cloud
 
-**Status: Preview.** The GCP onboarding script and policy are tested against a stubbed
+**Status: Beta: live, real-capable, not yet verified on a real account.** The GCP onboarding script and policy are tested against a stubbed
 `gcloud`, and the GCP flow runs end to end in Launchpad's demo mode. They have not yet been
 run against a real Google Cloud project by the Launchpad team. AWS is the verified provider.
 Outside demo deployments Google Cloud can be selected only when the Launchpad operator turns its real
@@ -55,7 +55,7 @@ can then never reach your project.
 *Refresh policy* command from the infrastructure page: it adds the pool, provider and bucket, and
 Launchpad switches the infrastructure once it has exchanged a token through them.
 
-Keyless GCP is **Preview**: tested against a stubbed `gcloud` and stubbed Google endpoints, never yet
+Keyless GCP is **Beta**: tested against a stubbed `gcloud` and stubbed Google endpoints, never yet
 against a real project.
 
 ## Before you start
@@ -299,5 +299,5 @@ asks you to sign in again first. Neither one changes anything in your project.
 
   It does not check live drift for Google Cloud yet, and says so.
 
-Google Cloud is in Preview: Launchpad has never run this Terraform against a real project. On a
+Google Cloud is in Beta: Launchpad has never run this Terraform against a real project. On a
 demo deployment both downloads say that every value in them is simulated.

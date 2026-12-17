@@ -199,7 +199,7 @@ def test_database_availability_is_decided_by_the_provider_adapter(provider, comp
     assert (refusal is None) is ok
 
 
-def test_destroy_of_a_preview_demo_infra_skips_platform_dns_and_completes():
+def test_destroy_of_a_beta_demo_infra_skips_platform_dns_and_completes():
     infra, env = _infra("gcp", "cloud_run", "acme-demo-1", "us-central1")
     _provision(infra)
     with patch.object(tw_mod, "request_and_await_dns_teardown") as teardown:
@@ -233,7 +233,7 @@ def _active(provider, compute, code):
     ("azure", "aks", AZURE_SUB,
      {"engine": "mysql", "engine_version": "8.0.21", "instance_class": "B_Standard_B1ms", "allocated_storage": 32}),
 ])
-def test_preview_providers_accept_their_own_database_tiers_on_any_compute(db_service, provider, compute, code, body):
+def test_beta_providers_accept_their_own_database_tiers_on_any_compute(db_service, provider, compute, code, body):
     infra = _active(provider, compute, code)
     db = db_service.create_database(infra.user_id, infra.id, {"name": "appdb", **body})
     assert db.engine == body["engine"]
@@ -248,7 +248,7 @@ def test_preview_providers_accept_their_own_database_tiers_on_any_compute(db_ser
     ({"engine": "docdb", "engine_version": "5.0.0", "instance_class": "db.t3.medium", "allocated_storage": 20},
      "Google Cloud does not offer the docdb engine"),
 ])
-def test_preview_providers_reject_aws_shaped_database_requests(db_service, body, message):
+def test_beta_providers_reject_aws_shaped_database_requests(db_service, body, message):
     infra = _active("gcp", "cloud_run", "acme-demo-1")
     with pytest.raises(ValueError, match=message):
         db_service.create_database(infra.user_id, infra.id, {"name": "appdb", **body})

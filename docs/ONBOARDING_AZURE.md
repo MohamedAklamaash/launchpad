@@ -1,6 +1,6 @@
 # Connect Azure
 
-**Status: Preview.** The Azure onboarding script and role are tested against a stubbed `az`,
+**Status: Beta: live, real-capable, not yet verified on a real account.** The Azure onboarding script and role are tested against a stubbed `az`,
 and the Azure flow runs end to end in Launchpad's demo mode. They have not yet been run
 against a real Azure subscription by the Launchpad team. AWS is the verified provider.
 Outside demo deployments Azure can be selected only when the Launchpad operator turns its real path on
@@ -52,7 +52,7 @@ secret and the script deletes the secret from your app.
 **Disconnect:** `az ad app delete --id <client id>` removes the app, its federated credential and its
 role assignment (see *Disconnect* below for the role definition).
 
-Keyless Azure is **Preview**: tested against a stubbed `az` and Entra, never yet against a real tenant.
+Keyless Azure is **Beta**: tested against a stubbed `az` and Entra, never yet against a real tenant.
 
 ## What happens (Launchpad's app)
 
@@ -323,12 +323,12 @@ asks you to sign in again first. Neither one changes anything in your subscripti
 
   It does not check live drift for Azure yet, and says so.
 
-Azure is in Preview: Launchpad has never run this Terraform against a real subscription. On a
+Azure is in Beta: Launchpad has never run this Terraform against a real subscription. On a
 demo deployment both downloads say that every value in them is simulated. For infrastructures
 connected through Launchpad's app, both describe the role assignment instead of an app
 registration and secret.
 
-## Honest limits of Launchpad's app (Preview)
+## Honest limits of Launchpad's app (Beta)
 
 - **One certificate, every tenant.** Launchpad signs in to every customer tenant with the same
   certificate. If it leaked, it would work in every resource group that gave Launchpad's app a

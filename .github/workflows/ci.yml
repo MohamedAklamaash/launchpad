@@ -356,7 +356,7 @@ jobs:
           # Tunnel mode refuses a placeholder or dummy connector token.
           ! LAUNCHPAD_TEST_HOST=1 EDGE_MODE=tunnel deploy/ec2/check-env.sh "$d/env"
 
-      - name: check-env.sh rules for Preview providers in production (REAL_PROVISIONING_PROVIDERS)
+      - name: check-env.sh rules for Beta providers in production (REAL_PROVISIONING_PROVIDERS)
         run: bash deploy/ec2/tests/test_real_providers_env.sh
 
       - name: Production stack refuses mock AWS; set-real-mode.sh flips a demo host safely
@@ -562,7 +562,7 @@ jobs:
 
       - name: Terraform validate (modules)
         run: |
-          # GCP and Azure (Preview) cannot be applied from CI or anywhere else yet: no
+          # GCP and Azure (Beta) are never applied from CI: there is no cloud
           # account. validate is the only gate they have; see infra/gcp/README.md and infra/azure/README.md.
           # The examples are the renderer's golden roots (test_terraform_layout pins them), so this
           # also validates every module call the GCP/Azure root generator makes.

@@ -130,7 +130,7 @@ def test_only_aws_carries_a_platform_principal_and_provisions_today():
     assert ADAPTERS["aws"].provisions_environment is True
 
 
-def test_preview_policy_versions_come_from_the_providers_own_policy_data():
+def test_beta_policy_versions_come_from_the_providers_own_policy_data():
     from api.cloud_providers.azure import policy_data as azure_policy
     from api.cloud_providers.gcp import policy_data as gcp_policy
 

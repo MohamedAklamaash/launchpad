@@ -17,7 +17,7 @@ Fill in before starting:
 |---|---|---|
 | One sha for every image | `Publish Docker Images` run with `workflow_dispatch services=all` for the RC sha | any of the 10 `launchpad-*` images is missing that tag (a push-triggered publish only rebuilds changed services) |
 | CI green on the RC commit | Actions → CI on the RC sha | any required job red. GitGuardian findings on test fixtures are the owner's documented exception |
-| Kind lane green | the `Kubernetes lane (kind)` job | red (bring-your-own Kubernetes is Preview, but its deploy path is shared) |
+| Kind lane green | the `Kubernetes lane (kind)` job | red (bring-your-own Kubernetes is Beta, but its deploy path is shared) |
 | Frontend built for production | the publish run's `PUBLIC_GATEWAY_URL` repo variable | unset or pointing anywhere but the production origin (`NEXT_PUBLIC_*` is baked in at build time) |
 | Script ref | `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` on the frontend build | a `policy.json` version bump since the last release without a matching script-ref bump (CLAUDE.md) |
 | Migrations backward-compatible | review every new migration since the previous sha | a migration the previous release cannot run on (dropped or renamed column, NOT NULL without a default). That breaks the rollback |

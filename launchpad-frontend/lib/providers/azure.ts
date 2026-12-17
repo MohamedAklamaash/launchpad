@@ -47,7 +47,7 @@ export const azure: ProviderAdapter = {
   cloudShellUrl: 'https://shell.azure.com/',
   credentialsHint: 'Azure Cloud Shell, signed in to subscription',
   defaultRegion: 'eastus',
-  previewByDefault: true,
+  status: 'beta',
   features: { cloudFormation: false, evidencePack: true, exitExport: true, policyRefresh: true },
   exports: {
     evidence: 'What Launchpad’s custom role allows in your resource group and what it cannot do. Live drift is not checked yet.',
@@ -90,7 +90,7 @@ export const azure: ProviderAdapter = {
   },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md#disconnect',
-  connectedHint: 'Provisioning has started (Preview; simulated on demo deployments). The infrastructure page shows live progress.',
+  connectedHint: 'Provisioning has started (Beta). The infrastructure page shows live progress.',
   shortLabel: 'AZ',
   mark: MARKS.azure,
   compute: {

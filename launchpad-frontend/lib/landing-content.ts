@@ -22,13 +22,13 @@ function join(items: string[], word: 'or' | 'and'): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${word} ${items[items.length - 1]}`;
 }
 
-const GA = PROVIDER_ADAPTERS.filter((a) => !a.previewByDefault);
-const PREVIEW = PROVIDER_ADAPTERS.filter((a) => a.previewByDefault);
+const GA = PROVIDER_ADAPTERS.filter((a) => a.status === 'ga');
+const BETA = PROVIDER_ADAPTERS.filter((a) => a.status === 'beta');
 
 export const GA_ACCOUNT_NOUNS = join(GA.map((a) => a.accountNoun), 'or');
 export const GA_LABELS = join(GA.map((a) => a.label), 'or');
-export const PREVIEW_LABELS = join(PREVIEW.map((a) => a.label), 'and');
-export const PREVIEW_VERB = PREVIEW.length === 1 ? 'is' : 'are';
+export const BETA_LABELS = join(BETA.map((a) => a.label), 'and');
+export const BETA_VERB = BETA.length === 1 ? 'is' : 'are';
 
 export type Feature = {
   title: string;
@@ -58,7 +58,7 @@ export const STEPS = [
   },
   {
     title: 'Provision',
-    body: 'Terraform creates the network, load balancer, cluster, image builder and HTTPS URL inside your account. On the Preview clouds this is simulated for now.',
+    body: 'Terraform creates the network, load balancer, cluster, image builder and HTTPS URL inside your account. The Beta clouds are real-capable but not yet verified on a real account.',
     eta: 'Usually 5 to 10 minutes',
   },
   {
@@ -208,7 +208,7 @@ export const FIT = {
   notYet: [
     'You need a SOC 2 or ISO attestation.',
     'You need SSO, SAML or SCIM.',
-    'You need Google Cloud, Azure or your own Kubernetes cluster today: all three are in Preview, simulated on demo deployments only, and cannot be connected anywhere else yet.',
+    'You need Google Cloud, Azure or your own Kubernetes cluster proven in production: all three are in Beta, live and real-capable but not yet verified on a real account.',
     'Your app has no Dockerfile and you rely on buildpacks.',
     'You need highly available managed databases.',
     'You need a status page or an SLA.',

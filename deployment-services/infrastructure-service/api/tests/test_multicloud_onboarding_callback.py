@@ -192,12 +192,12 @@ def test_azure_subscription_mismatch_is_the_uniform_403(producer):
     assert _fresh(infra).onboarding_token_used_at is None
 
 
-def test_outside_demo_a_preview_provider_cannot_be_onboarded(settings, producer):
+def test_outside_demo_a_beta_provider_cannot_be_onboarded(settings, producer):
     settings.DEMO_MODE = False
     infra, token = _infra("gcp", PROJECT)
     refused = _post(infra, token, **_gcp_body())
     assert refused.status_code == 409
-    assert refused.data["code"] == "provider_preview_unavailable"
+    assert refused.data["code"] == "provider_beta_unavailable"
     mock = _post(infra, token, **_gcp_body(), mock=True)
     assert mock.status_code == 400
     assert mock.data["code"] == "mock_script_rejected"

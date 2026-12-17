@@ -1,7 +1,7 @@
 """Security regressions for the multi-cloud surface (lp-mc-sec review).
 
 - A demo (is_mock) row of any provider is refused outside dev mode by the generic adapter guard,
-  not only because the provider happens to be Preview today.
+  not only because the provider happens to be Beta today.
 - The provisioning worker never runs the real (AWS terraform) path for a provider with no real
   provisioner.
 - A replayed callback cannot rebind a connected infrastructure's identity or credential.

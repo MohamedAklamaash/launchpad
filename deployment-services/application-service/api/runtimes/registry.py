@@ -1,5 +1,13 @@
 from django.conf import settings
-from shared.cloud_catalog import CONTAINERS, KUBERNETES, PROVIDER_IDS, VM, compute_kind
+from shared.cloud_catalog import (
+    BETA,
+    CONTAINERS,
+    KUBERNETES,
+    PROVIDER_IDS,
+    VM,
+    compute_kind,
+    status_of,
+)
 from shared.mode import is_dev_mode
 
 from api.runtimes.azure import AzureDemoRuntime
@@ -17,7 +25,7 @@ PROVIDER_RUNTIMES = {
 # A compute kind that runs the same way on every provider takes precedence over the provider.
 KIND_RUNTIMES = {VM: VmDemoRuntime()}
 
-# Real (non-demo) Preview runtimes, by (compute kind, provider). Selected only for a real
+# Real (non-demo) Beta runtimes, by (compute kind, provider). Selected only for a real
 # infrastructure whose provider is listed in REAL_PROVISIONING_PROVIDERS; everything else that
 # has a demo runtime is refused with PreviewRuntimeUnavailable. AWS ECS/EKS never get here.
 REAL_RUNTIMES = {
@@ -59,9 +67,16 @@ def select_runtime(application):
     real = real_runtime_for(infra)
     if real is not None and not is_dev_mode(app_config.mode):
         return real
-    raise PreviewRuntimeUnavailable(
-        f"{runtime.label} is in Preview: deployments run only on demo deployments for now."
-    )
+    raise PreviewRuntimeUnavailable(unavailable_message(runtime, infra))
+
+
+def unavailable_message(runtime, infra):
+    if status_of(infra.compute_type) == BETA:
+        return (
+            f"{runtime.label} is in Beta (live and real-capable, not yet verified on a real account): "
+            "real deployments are not enabled on this deployment."
+        )
+    return f"{runtime.label} is in Preview: deployments run only on demo deployments for now."
 
 
 def select_runtime_or_fail(application):

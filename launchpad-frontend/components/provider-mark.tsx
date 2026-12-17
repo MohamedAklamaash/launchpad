@@ -1,6 +1,7 @@
 import type { CloudProvider } from '@/types/infrastructure';
 import { BrandMarkIcon } from '@/components/brand-mark';
 import { adapterFor } from '@/lib/providers';
+import type { ProviderStatus } from '@/lib/providers/status';
 import { cn } from '@/lib/utils';
 
 /**
@@ -23,31 +24,19 @@ export function ProviderMark({
   return <BrandMarkIcon mark={adapter.mark} size={size} label={labelled ? adapter.label : undefined} className={className} />;
 }
 
-export function PreviewChip({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn('rounded-sm border border-warning/45 bg-background px-1.5 py-px font-mono text-[0.6875rem] leading-4 text-warning', className)}
-      title="Preview: tested with stubbed cloud tools and simulated provisioning, not yet on a real account"
-    >
-      Preview
-    </span>
-  );
-}
+// Tooltips are STATUS_NOTES (lib/providers/status.ts), inlined to keep the /login bundle in budget.
+const CHIP = {
+  beta: ['Beta', 'border-info/45 text-info', 'Beta: live and real-capable, not yet verified on a real account.'],
+  preview: ['Preview', 'border-warning/45 text-warning', 'Preview: simulated on demo deployments only; not usable for real yet.'],
+} as const;
 
-export function ProviderBadge({
-  provider,
-  preview,
-  className,
-}: {
-  provider: CloudProvider;
-  preview?: boolean;
-  className?: string;
-}) {
+/** The status chip for a Beta or Preview provider or compute target; nothing for GA. */
+export function StatusChip({ status, className }: { status: ProviderStatus | null | undefined; className?: string }) {
+  if (status !== 'beta' && status !== 'preview') return null;
+  const [label, tone, note] = CHIP[status];
   return (
-    <span className={cn('inline-flex items-center gap-1.5 text-xs text-muted-foreground', className)}>
-      <ProviderMark provider={provider} size={16} />
-      <span className="font-medium text-foreground/90">{adapterFor(provider).label}</span>
-      {preview && <PreviewChip />}
+    <span className={cn('rounded-sm border bg-background px-1.5 py-px font-mono text-[0.6875rem] leading-4', tone, className)} title={note}>
+      {label}
     </span>
   );
 }

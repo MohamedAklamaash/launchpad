@@ -35,9 +35,11 @@ pixel-art margin ornaments and the square corners. They are Porter's identity, n
 2. **Say the specific thing.** "Provisioning the VPC and cluster. Usually 5 to 10 minutes." beats
    "Setting things up". Copy names the resource, the account, the number, the minute. No adjectives
    that cannot be verified, no exclamation marks, no "seamless", "powerful", "effortless".
-3. **Honest about Preview.** Google Cloud, Azure and your own Kubernetes cluster are Preview: simulated
-   on demo deployments, refused elsewhere unless the operator opens a real path. The chip is on every
-   mention. Never describe a Preview target as verified on a real cloud account.
+3. **Honest about Beta and Preview.** Google Cloud, Azure and your own Kubernetes cluster are Beta: live
+   and real-capable, not yet verified on a real account; simulated on demo deployments, refused elsewhere
+   unless the operator opens a real path. The Docker host (VM) targets are Preview: no real runtime yet.
+   The chip is on every mention, with that one-line note as its tooltip. Never describe a Beta or Preview
+   target as verified on a real cloud account.
 4. **Registry, not branches.** Provider names, marks, labels, compute descriptors, engines and copy come
    from `launchpad-frontend/lib/providers/*`. A component never spells a provider id. Adding a provider
    must not touch a component.
@@ -78,7 +80,7 @@ the type scale) is unchanged and documented in `UI_DESIGN.md`.
 - **Status.** `StatusBadge` is the only way to show a lifecycle status: dot, label, pulse when in
   motion. `StatusRail` on the leading edge of a row always pairs with a badge in the same row.
 - **Identity line.** `InfraMeta` is provider / compute / region, in that order, region in mono, with
-  the Preview chip when it applies. Never reorder, never drop the region when it is known.
+  the Beta or Preview chip when it applies. Never reorder, never drop the region when it is known.
 - **Tables.** Header row 36px, 12px muted labels; body rows 40px; first column is the name (medium
   weight) with its identity line under it; last column is the action or the time, right aligned.
   Sortable headers carry `aria-sort`. Search is a plain input, left of the filters.
@@ -105,8 +107,8 @@ the type scale) is unchanged and documented in `UI_DESIGN.md`.
 - Sentence case everywhere, including buttons and headings.
 - Lead with the noun the customer owns: "your AWS account", "your Route53 zone", "your bill".
 - Numbers in figures, with units: "5 to 10 minutes", "about $72 a month", "20 builds an hour".
-- Name the real resource: CodeBuild, CloudFront, ECS Fargate, EKS, Secrets Manager; on Preview
-  providers, name the service the Preview simulates and say it is simulated.
+- Name the real resource: CodeBuild, CloudFront, ECS Fargate, EKS, Secrets Manager; on a demo
+  deployment, name the service the simulation stands in for and say it is simulated.
 - One idea per sentence. Cut "simply", "just", "easily", "powerful", "seamless", "robust",
   "leverage", "unlock", "supercharge" on sight.
 - Links say where they go: "View script source", not "Learn more".

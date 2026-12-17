@@ -1,10 +1,9 @@
-import { ProviderMark, PreviewChip } from '@/components/provider-mark';
+import { ProviderMark, StatusChip } from '@/components/provider-mark';
 import { ChoiceCard, ChoiceGroup } from '@/components/ui/choice-card';
+import { STATUS_NOTES } from '@/lib/providers/status';
 import type { ProviderCapability } from '@/lib/cloud-providers';
 import { adapterFor } from '@/lib/providers';
 import type { CloudProvider } from '@/types/infrastructure';
-
-const PREVIEW_NOTE = 'Preview: simulated on this deployment, not yet run on a real account.';
 
 export function ProviderStep({
   providers,
@@ -19,16 +18,16 @@ export function ProviderStep({
     <ChoiceGroup label="Cloud provider">
       {providers.map((p) => {
         const adapter = adapterFor(p.id);
-        const preview = p.status === 'preview';
+        const note = p.status === 'ga' ? '' : ` ${STATUS_NOTES[p.status]}`;
         return (
           <ChoiceCard
             key={p.id}
             selected={selected === p.id}
             onSelect={() => onSelect(p.id)}
             title={p.label}
-            description={preview ? `${adapter.blurb} ${PREVIEW_NOTE}` : adapter.blurb}
+            description={`${adapter.blurb}${note}`}
             recommended={adapter.recommended}
-            chip={preview ? <PreviewChip /> : undefined}
+            chip={p.status === 'ga' ? undefined : <StatusChip status={p.status} />}
             mark={<ProviderMark provider={p.id} size={32} />}
             disabled={!p.available}
             disabledReason="Not available on this deployment."

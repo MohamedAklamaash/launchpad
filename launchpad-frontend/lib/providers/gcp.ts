@@ -27,7 +27,7 @@ export const gcp: ProviderAdapter = {
   cloudShellUrl: 'https://shell.cloud.google.com/',
   credentialsHint: 'Google Cloud Shell, signed in to project',
   defaultRegion: 'us-central1',
-  previewByDefault: true,
+  status: 'beta',
   features: { cloudFormation: false, evidencePack: true, exitExport: true, policyRefresh: true },
   exports: {
     evidence: 'What Launchpad’s service account is granted in your project and what it cannot do. Live drift is not checked yet.',
@@ -59,7 +59,7 @@ export const gcp: ProviderAdapter = {
   },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_GCP.md#disconnect',
-  connectedHint: 'Provisioning has started (Preview; simulated on demo deployments). The infrastructure page shows live progress.',
+  connectedHint: 'Provisioning has started (Beta). The infrastructure page shows live progress.',
   shortLabel: 'GCP',
   mark: MARKS.gcp,
   compute: {

@@ -5,7 +5,7 @@ Launchpad's access included. The provider-neutral contract (the `TeardownPort`, 
 the orchestration order) is in `docs/TEARDOWN.md`; this page covers what is specific to the two
 clouds.
 
-**Status: Preview, mock-verified only.** Every path on this page has run against stubbed `gcloud` and
+**Status: Beta, mock-verified only.** Every path on this page has run against stubbed `gcloud` and
 `az` CLIs and against fake GCP and ARM REST surfaces. None of it has run against a real project or
 subscription: real GCP and Azure runs are on hold until the owner approves the rehearsals at the end
 of this page.

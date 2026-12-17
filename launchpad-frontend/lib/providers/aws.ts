@@ -44,7 +44,7 @@ export const aws: ProviderAdapter = {
   cloudShellUrl: 'https://console.aws.amazon.com/cloudshell/home',
   credentialsHint: 'a shell with AWS credentials for account',
   defaultRegion: 'us-east-1',
-  previewByDefault: false,
+  status: 'ga',
   recommended: true,
   buildMinutes: '3 to 6',
   features: { cloudFormation: true, evidencePack: true, exitExport: true, policyRefresh: true },

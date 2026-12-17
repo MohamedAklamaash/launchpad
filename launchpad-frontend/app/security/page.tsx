@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   title: 'Security & permissions',
   alternates: { canonical: '/security' },
   description:
-    'Every permission Launchpad has in your AWS account and what the Preview scripts grant, how keyless trust works, what lives in your account and what Launchpad stores, how to leave, and how to report a security issue.',
+    'Every permission Launchpad has in your AWS account and what the Beta scripts grant, how keyless trust works, what lives in your account and what Launchpad stores, how to leave, and how to report a security issue.',
 };
 
 const STORED = [
@@ -29,14 +29,14 @@ const STORED = [
   ['App configuration', 'Repository, branch, Dockerfile path, build context, CPU and memory.'],
   ['Member names and emails', 'For sign-in, organizations and invitations.'],
   ['Environment variables', 'Encrypted at rest with Fernet in Launchpad’s database.'],
-  ['Azure client secret (Preview, older connections only)', 'Azure connections made before keyless trust (or on a deployment without it) use a client secret the script creates. It is encrypted at rest with AES-256-GCM and replaced every time you re-run the script. Keyless connections and connections through Launchpad’s app store no secret, and re-running the Refresh command switches an older connection to keyless and deletes the stored secret.'],
+  ['Azure client secret (Beta, older connections only)', 'Azure connections made before keyless trust (or on a deployment without it) use a client secret the script creates. It is encrypted at rest with AES-256-GCM and replaced every time you re-run the script. Keyless connections and connections through Launchpad’s app store no secret, and re-running the Refresh command switches an older connection to keyless and deletes the stored secret.'],
   ['Your GitHub token', 'From GitHub sign-in, with repo scope. Encrypted at rest with AES-256-GCM in Launchpad’s database and decrypted only to fetch your repository.'],
   ['Deploy history', 'Each deploy’s commit, image tag, status and a short error summary, so you can roll back. Build and app logs stay in CloudWatch in your account; the dashboard reads them when you open them.'],
   ['Custom domain records', 'The hostname, its certificate and distribution IDs, and exactly which DNS records Launchpad wrote, so it can remove those and nothing else.'],
 ];
 
 const NOT_STORED = [
-  'Long-lived keys to your cloud. On AWS Launchpad only ever holds temporary STS sessions. On Google Cloud (Preview) access is keyless through workload identity federation: no service account key exists and nothing is stored. On Azure (Preview) keyless connections and connections through Launchpad’s own app store nothing secret either. The one exception is the sealed client secret of older Azure connections listed above.',
+  'Long-lived keys to your cloud. On AWS Launchpad only ever holds temporary STS sessions. On Google Cloud (Beta) access is keyless through workload identity federation: no service account key exists and nothing is stored. On Azure (Beta) keyless connections and connections through Launchpad’s own app store nothing secret either. The one exception is the sealed client secret of older Azure connections listed above.',
   'Database passwords. Terraform generates them into Secrets Manager in your account (they are also in the Terraform state there), and ECS tasks reference them by ARN. Launchpad has no code path that reads them back.',
   'Your source code. A Launchpad worker downloads the commit and uploads it straight to the build bucket in your account, where it is deleted after the build.',
   'Your images. They are built and stored in your account; Launchpad never pulls or pushes them.',
@@ -59,7 +59,7 @@ const CREDENTIALS = [
     body: 'Launchpad holds no AWS keys for a keyless connection. Whoever controls Launchpad’s signing key, or its domain (and so the published public keys), could mint tokens for every connected account. That is the same trust root as the dashboard itself. A captured token works for 5 minutes, for that one infrastructure only. Launchpad also refuses to use a role whose trust policy does not pin aud and sub exactly, so a loose trust policy cannot let another Launchpad customer in. This path is covered by unit and emulator tests and has not been verified against real AWS.',
   },
   {
-    title: 'Google Cloud and Azure (Preview): keyless trust',
+    title: 'Google Cloud and Azure (Beta): keyless trust',
     body: 'The same issuer signs 5-minute tokens with sub infra:<your infrastructure id>. On Google Cloud your project gets a workload identity pool with one provider per infrastructure whose attribute condition accepts only that subject; Launchpad exchanges the token at Google’s Security Token Service and impersonates launchpad-deployer for a 1-hour token, and refuses a pool where any provider trusting it does not pin exactly one infrastructure. On Azure your app registration gets a federated identity credential for that exact subject and the audience api://AzureADTokenExchange. Terraform runs read fresh tokens from a loopback endpoint inside Launchpad’s worker instead of holding a long-lived one. These paths are tested against stubbed Google and Microsoft endpoints and have never run against a real Google Cloud project or Azure tenant: AWS is the only provider Launchpad has run on a real account.',
   },
   {
@@ -75,7 +75,7 @@ const CREDENTIALS = [
     body: 'Single-use, stored only as a SHA-256 hash, expires after 24 hours, and is burned by the onboarding callback.',
   },
   {
-    title: 'Azure (Preview): Launchpad’s app',
+    title: 'Azure (Beta): Launchpad’s app',
     body: 'One multi-tenant Microsoft Entra app, signing in with a certificate Launchpad holds (never stored in your tenant or in Launchpad’s database). A tenant admin grants consent through a single-use link tied to one infrastructure, and you give the app a custom role on one resource group. One certificate serves every tenant, so its compromise would reach every resource group that granted the app a role until it is rotated; the role you assign, and a tag on your resource group that only you can write, bound what it can do in yours. Never yet run against a real tenant.',
   },
   {

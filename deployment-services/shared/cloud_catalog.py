@@ -5,7 +5,11 @@ CONTAINERS = "containers"
 VM = "vm"
 
 GA = "ga"
+# Live and real-capable (the operator turns the real path on), but not yet verified on a real account.
+BETA = "beta"
+# Not usable for real yet: no real runtime (the "Docker host" VM kinds).
 PREVIEW = "preview"
+STATUS_LABELS = {GA: "GA", BETA: "Beta", PREVIEW: "Preview"}
 
 AWS_REGIONS = [
     {"value": "us-east-1",      "label": "US East (N. Virginia)"},
@@ -115,7 +119,7 @@ PROVIDERS = {
         trust_modes=("external_id", "web_identity"),
     ),
     "gcp": Provider(
-        id="gcp", label="Google Cloud", status=PREVIEW,
+        id="gcp", label="Google Cloud", status=BETA,
         regions=[
             {"value": "us-central1", "label": "Iowa (us-central1)"},
             {"value": "europe-west1", "label": "Belgium (europe-west1)"},
@@ -140,7 +144,7 @@ PROVIDERS = {
         },
     ),
     "azure": Provider(
-        id="azure", label="Azure", status=PREVIEW,
+        id="azure", label="Azure", status=BETA,
         regions=[
             {"value": "eastus", "label": "East US (eastus)"},
             {"value": "westeurope", "label": "West Europe (westeurope)"},
@@ -166,7 +170,7 @@ PROVIDERS = {
         },
     ),
     "byo": Provider(
-        id="byo", label="Your Kubernetes cluster", status=PREVIEW, regions=[],
+        id="byo", label="Your Kubernetes cluster", status=BETA, regions=[],
         compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES),),
         databases=(),
         onboarding_script="create_k8s_service_account.sh", onboarding_shell="bash",
@@ -203,6 +207,15 @@ def is_kubernetes(compute_type):
 
 def is_vm(compute_type):
     return compute_kind(compute_type) == VM
+
+
+def status_of(compute_type):
+    """The status that applies to one compute target: its own when it is Preview, else its provider's."""
+    provider = provider_of_compute(compute_type)
+    if provider is None:
+        return None
+    compute = next(c for c in provider.compute if c.id == compute_type)
+    return compute.status if compute.status == PREVIEW else provider.status
 
 
 def database_engines(provider_id):

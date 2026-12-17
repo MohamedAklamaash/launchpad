@@ -109,7 +109,7 @@ except (binascii.Error, ValueError):
     ok = False
 sys.exit(0 if ok else 1)' || bad "infrastructure.env PROVIDER_CREDENTIAL_ENCRYPTION_KEYS must be base64 32-byte keys (comma list); it is required once REAL_PROVISIONING_PROVIDERS lists a provider"
 fi
-# Preview providers for real (docs/MULTICLOUD_REAL.md): known ids only, the same list in both Django
+# Beta providers for real (docs/MULTICLOUD_REAL.md): known ids only, the same list in both Django
 # services (one decides what customers can create, the other what it deploys), and GCP's only trust is
 # keyless, so it needs Launchpad's OIDC issuer.
 app_real_providers="$(val "$dir/application.env" REAL_PROVISIONING_PROVIDERS)"
@@ -117,7 +117,7 @@ norm_providers() { tr ',' '\n' <<<"$1" | tr -d ' ' | tr '[:upper:]' '[:lower:]' 
 for p in $(tr ',' ' ' <<<"$real_providers"); do
     case "$(tr '[:upper:]' '[:lower:]' <<<"$p")" in
         gcp|azure|byo) ;;
-        *) bad "infrastructure.env REAL_PROVISIONING_PROVIDERS lists '$p'; known Preview providers are gcp, azure, byo" ;;
+        *) bad "infrastructure.env REAL_PROVISIONING_PROVIDERS lists '$p'; known Beta providers are gcp, azure, byo" ;;
     esac
 done
 [ "$(norm_providers "$real_providers")" = "$(norm_providers "$app_real_providers")" ] \

@@ -1,4 +1,4 @@
-import { PreviewChip, ProviderMark } from '@/components/provider-mark';
+import { ProviderMark, StatusChip } from '@/components/provider-mark';
 import { container } from '@/components/landing/site-chrome';
 import { PROVIDER_ADAPTERS } from '@/lib/providers';
 import { cn } from '@/lib/utils';
@@ -6,8 +6,7 @@ import { COMPUTE_KINDS } from '@/lib/cloud-providers';
 
 
 export function CloudsMatrix() {
-  const preview = PROVIDER_ADAPTERS.filter((a) => a.previewByDefault).map((a) => a.label);
-  const ga = PROVIDER_ADAPTERS.filter((a) => !a.previewByDefault).map((a) => a.label);
+  const beta = PROVIDER_ADAPTERS.filter((a) => a.status === 'beta').map((a) => a.label);
   return (
     <section id="clouds" aria-labelledby="clouds-title" className="border-t border-border py-16 sm:py-24">
       <div className={container}>
@@ -37,7 +36,7 @@ export function CloudsMatrix() {
                   <h3 className="flex flex-wrap items-center gap-2.5 text-lg font-semibold text-foreground">
                     <ProviderMark provider={a.id} size={24} />
                     {a.label}
-                    {a.previewByDefault && <PreviewChip />}
+                    <StatusChip status={a.status} />
                   </h3>
                   <p className="mt-2 text-sm text-muted-foreground">{a.blurb}</p>
                 </div>
@@ -48,7 +47,7 @@ export function CloudsMatrix() {
                       <li key={id} className="text-sm">
                         <span className="font-medium text-foreground">{c.label}</span>
                         <span className="text-muted-foreground"> · {COMPUTE_KINDS[c.kind].label}</span>
-                        {c.preview && !a.previewByDefault && <PreviewChip className="ml-2" />}
+                        {c.preview && <StatusChip status="preview" className="ml-2" />}
                         {c.provisionMinutes && (
                           <span className={cn('data block text-muted-foreground')}>{c.provisionMinutes} min to provision</span>
                         )}
@@ -69,10 +68,10 @@ export function CloudsMatrix() {
           </ul>
         </div>
 
-        {preview.length > 0 && (
+        {beta.length > 0 && (
           <p className="mt-5 max-w-2xl text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{preview.join(' and ')}</span> {preview.length === 1 ? 'is' : 'are'} in Preview: tested with
-            stubbed cloud tools and simulated provisioning, not yet on a real account.{ga.length > 0 && ` Use ${ga.join(' or ')} for anything real.`}
+            <span className="font-medium text-foreground">{beta.join(' and ')}</span> {beta.length === 1 ? 'is' : 'are'} in Beta: live and
+            real-capable, not yet verified on a real account. Docker host (VM) targets are in Preview: deploys are not available yet.
           </p>
         )}
       </div>

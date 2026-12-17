@@ -271,7 +271,7 @@ EKS_ENABLED = os.environ.get('EKS_ENABLED', 'False').lower() == 'true'
 # mode it needs this flag and a provider that provisions it for real (provisions_for_real).
 VM_ENABLED = os.environ.get('VM_ENABLED', 'False').lower() == 'true'
 
-# GCP/Azure (Preview) Terraform provisioning has never run against a real account.
+# GCP/Azure (Beta) Terraform provisioning has never run against a real account.
 # Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.
 # The image the in-account CodeBuild project builds with (infra/aws/modules/build var.build_image).
 # Empty keeps the module default (CodeBuild's standard image); an emulator lane sets its own.
@@ -293,7 +293,7 @@ if EKS_ENABLED and not is_dev_mode(app_config.mode):
             f"{os.environ.get('EKS_PUBLIC_ACCESS_CIDRS', '')!r}): {exc}"
         ) from exc
 
-# A real Preview path stores a sealed customer credential (Azure client secret, bring-your-own
+# A real Beta path stores a sealed customer credential (Azure client secret, bring-your-own
 # Kubernetes token), so listing any provider outside MODE=dev needs PROVIDER_CREDENTIAL_ENCRYPTION_KEYS.
 if REAL_PROVISIONING_PROVIDERS and not is_dev_mode(app_config.mode):
     load_credential_keys(os.environ.get("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", ""), is_dev=False)
@@ -315,7 +315,7 @@ AWS_DEFAULT_TRUST_MODE = os.environ.get("AWS_DEFAULT_TRUST_MODE", "web_identity"
 if AWS_DEFAULT_TRUST_MODE not in ("web_identity", "external_id"):
     raise ValueError("AWS_DEFAULT_TRUST_MODE must be web_identity or external_id")
 
-# Launchpad's multi-tenant Azure app (consent onboarding, Preview). Optional: unset keeps the
+# Launchpad's multi-tenant Azure app (consent onboarding, Beta). Optional: unset keeps the
 # per-customer client secret. When set outside MODE=dev, a bad id or unreadable certificate is a
 # startup error rather than a failed onboarding later.
 if (os.environ.get("AZURE_PLATFORM_CLIENT_ID") or os.environ.get("AZURE_PLATFORM_CERTIFICATE")) \

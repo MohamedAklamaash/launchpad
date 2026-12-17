@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from typing import ClassVar
 
 from django.conf import settings
-from shared.cloud_catalog import GA, get_provider, is_vm
+from shared.cloud_catalog import BETA, GA, STATUS_LABELS, get_provider, is_vm
 from shared.tag_contract import tags_for
 
 
@@ -55,7 +55,7 @@ class CloudProviderAdapter:
         return self.catalog.label
 
     def available(self) -> bool:
-        """GA providers everywhere; Preview providers on demo deployments, and in production when the
+        """GA providers everywhere; Beta providers on demo deployments, and in production when the
         operator lists them in REAL_PROVISIONING_PROVIDERS and this deployment can reach them for real."""
         if self.catalog.status == GA or bool(getattr(settings, "DEMO_MODE", False)):
             return True
@@ -66,7 +66,9 @@ class CloudProviderAdapter:
         return False
 
     def unavailable_message(self) -> str:
-        return f"{self.label} is in Preview and is not enabled on this deployment."
+        status = self.catalog.status
+        note = " (live and real-capable, not yet verified on a real account)" if status == BETA else ""
+        return f"{self.label} is in {STATUS_LABELS.get(status, status)}{note} and is not enabled on this deployment."
 
     def compute_enabled(self, compute_type) -> bool:
         if is_vm(compute_type):
@@ -128,7 +130,7 @@ class CloudProviderAdapter:
         if not self.available():
             return OnboardingRejected(409, {
                 "error": self.unavailable_message(),
-                "code": "provider_preview_unavailable",
+                "code": "provider_beta_unavailable",
             })
         return None
 

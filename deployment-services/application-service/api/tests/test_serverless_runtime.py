@@ -318,7 +318,7 @@ def test_runtime_selection_matrix(real_mode, provider, compute, expected):
         assert registry.select_runtime(app) is None
 
 
-def test_flag_off_keeps_the_preview_refusal(real_mode):
+def test_flag_off_keeps_the_beta_refusal(real_mode):
     from api.runtimes import registry
 
     real_mode.REAL_PROVISIONING_PROVIDERS = frozenset()

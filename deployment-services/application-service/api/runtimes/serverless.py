@@ -3,7 +3,7 @@
 Every provider call is an allowlisted operation run by infrastructure-service's broker
 (api/runtimes/broker.py); this side never holds a cloud credential and never builds a provider
 request. URLs, service references and revisions come from the provider's response, never
-fabricated. Preview, mock-verified, and selected only when the provider is listed in
+fabricated. Beta, mock-verified, and selected only when the provider is listed in
 REAL_PROVISIONING_PROVIDERS (api/runtimes/registry.py).
 """
 import logging

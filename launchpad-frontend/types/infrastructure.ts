@@ -51,7 +51,7 @@ export interface Infrastructure {
   provider_identity?: ProviderIdentity | null;
   /** Admin-consent progress, for providers whose trust starts with a consent redirect. */
   provider_consent?: ProviderConsentStatus | null;
-  provider_status?: 'ga' | 'preview';
+  provider_status?: 'ga' | 'beta' | 'preview';
   max_cpu: number;
   max_memory: number;
   code: string;

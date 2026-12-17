@@ -1,6 +1,6 @@
 """Exit export and evidence pack for GCP and Azure infrastructures (api/services/exit_render.py):
 what was created in the customer's project/subscription, how to revoke access, the data export,
-honest Preview/demo wording, no secret in any file, and the AWS owner-only + re-auth rules."""
+honest Beta/demo wording, no secret in any file, and the AWS owner-only + re-auth rules."""
 import json
 import re
 import time
@@ -108,7 +108,7 @@ def test_exit_archive_documents_the_customers_own_cloud(case):
     assert not any(n.endswith("task-definition.json") for n in files)
 
     readme, revocation = files["README.md"], files["REVOCATION.md"]
-    assert code in readme and "demo deployment" in readme and "Preview" in readme
+    assert code in readme and "demo deployment" in readme and "Beta" in readme
     assert "GITHUB_TOKEN=<redacted>" in files["build/env.example"]
     for text in (readme, revocation):
         assert not _unfilled(text), _unfilled(text)
@@ -166,7 +166,7 @@ def test_evidence_pack_is_rendered_from_the_providers_policy_data(case):
     assert manifest["terraform_modules"]["applied_for_compute_type"]
     assert json.loads(files["drift.json"])["available"] is False
     evidence = files["EVIDENCE.md"]
-    assert "not checked" in evidence and "Preview" in evidence and not _unfilled(evidence)
+    assert "not checked" in evidence and "Beta" in evidence and not _unfilled(evidence)
     for line in adapter.policy_module().load()["cannot"]:
         assert line in evidence
     for word in AWS_ONLY:
@@ -176,7 +176,7 @@ def test_evidence_pack_is_rendered_from_the_providers_policy_data(case):
 def test_a_real_infrastructure_is_not_labelled_as_demo():
     files = _archive(_infra("azure-aks", is_mock=False))
     assert "demo deployment" not in files["README.md"]
-    assert "Preview" in files["README.md"]
+    assert "Beta" in files["README.md"]
 
 
 def test_azure_without_a_resource_group_still_exports_and_says_why_terraform_is_missing():

@@ -3,8 +3,10 @@ import { Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Infrastructure } from '@/types/infrastructure';
 import { adapterFor } from '@/lib/providers';
-import { computeLabel, isPreview, regionOf } from '@/lib/cloud-providers';
+import { computeLabel, regionOf, statusOf } from '@/lib/cloud-providers';
 import { SettingsGroup } from './settings-primitives';
+
+const STATUS_SUFFIX = { ga: '', beta: ' (Beta)', preview: ' (Preview)' } as const;
 
 type DetailsGroupProps = {
   infra: Infrastructure;
@@ -23,7 +25,7 @@ export function DetailsGroup({ infra, isOwner, editingName, setEditingName, infr
       <div className="divide-y divide-border rounded-lg border border-border bg-surface-1">
         {[
           { label: 'ID', value: infra.id, mono: true },
-          { label: 'Provider', value: `${adapterFor(infra.cloud_provider).label}${isPreview(infra) ? ' (Preview)' : ''}` },
+          { label: 'Provider', value: `${adapterFor(infra.cloud_provider).label}${STATUS_SUFFIX[statusOf(infra)]}` },
           { label: adapterFor(infra.cloud_provider).idLabel, value: infra.code, mono: true },
           { label: 'Compute', value: computeLabel(infra.compute_type) },
           { label: 'Region', value: regionOf(infra) ?? 'Not set', mono: true },

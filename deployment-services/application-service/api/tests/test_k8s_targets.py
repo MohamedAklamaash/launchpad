@@ -1,6 +1,6 @@
 """Cluster targets: the data drives the deployer, every Kubernetes compute type in the catalog has
 a target, non-AWS targets never touch ALB/elbv2, the public address comes from the Ingress status,
-and Preview targets refuse readably."""
+and Beta targets refuse readably when not enabled."""
 import json
 import uuid
 
