@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "version_hashes": {
     "1": "7c217c09b949cc2f6f81b4fc7643fdfe089971ffcd212924cc1c319b2d8eeda3",
     "2": "6587ea60a3f6d1322b0d2b20d37e489cba642285f52648d2b7ea4ba9ad5164de",
@@ -14,7 +14,8 @@
     "11": "106e64b0bc1c457542bf4d3ba4a3141c1c2e30eedc283882f557d7e31b181f92",
     "12": "bc15c95d231eb2c5f108ef58494ea642195dd4ddecc9841c20add95b1af55400",
     "13": "e5d0ae415ab70d182545e7fbe54e4923ccf32b1c14cd2e9d84e6eb84ab97ee3d",
-    "14": "5981cdfa9d1b1f809016b2b7f1a14e1e3de897cab87d6953b4dd5eca00dbe786"
+    "14": "5981cdfa9d1b1f809016b2b7f1a14e1e3de897cab87d6953b4dd5eca00dbe786",
+    "15": "a239050893cb3f1d203143a92e250334487945c7388062842cdf9b809f4a0a79"
   },
   "document_hashes": {
     "1": {
@@ -76,6 +77,11 @@
       "ec2": "89e8f16a17f8273b06cdf2c008321ee97d6b312334eb71a55aa772cc74943c9f",
       "eks": "b1e3536bbd9bbc5f830b4bb1a04c5868b1df2ad89798230457a74171de610804",
       "ecs_fargate": "89e8f16a17f8273b06cdf2c008321ee97d6b312334eb71a55aa772cc74943c9f"
+    },
+    "15": {
+      "eks": "48e7395b6988ef0c6c2d99c87d69317b54289bc0f1a517bda828e8df5d0ab38e",
+      "ecs_fargate": "81a4aa80bd03c4eabe724ef51b6b34139fef5402751e382d91291a2afd74bc38",
+      "ec2": "81a4aa80bd03c4eabe724ef51b6b34139fef5402751e382d91291a2afd74bc38"
     }
   },
   "notes": [
@@ -183,7 +189,8 @@
     "v10: adds the ec2 (Docker host) document, identical to the base: its instance, security group, Elastic IP, host role, instance profile and ECR repository fall under the existing ec2:*, iam:* and ecr:* grants. ecs_fargate and eks documents are unchanged, so their infrastructures are not flagged.",
     "v12: app URLs, DNS and TLS live in your account. cloudfront distribution actions (distribution/* only) put an HTTPS CloudFront URL (d<id>.cloudfront.net) in front of your load balancer, and per-domain distributions serve custom domains with an ACM certificate in us-east-1 (the existing launchpad-tagged acm grants). The managed cache/origin-request policies are read, never created. route53: when a custom domain falls in a hosted zone of yours, Launchpad writes its ACM validation, ownership and alias/CNAME records there; ChangeResourceRecordSets is limited to CNAME, TXT, A and AAAA records. Without a matching zone the records are shown for you to add.",
     "v13: keyless trust. The role can trust Launchpad's OIDC issuer (sts:AssumeRoleWithWebIdentity) instead of a Launchpad IAM user, only for tokens with aud sts.amazonaws.com and sub infra:<your infrastructure id> (web_identity_trust). That is the trust policy; the grants in every document are unchanged, so no infrastructure is flagged.",
-    "v14: cloudfront:CreateDistribution has no resource type (AWS Service Authorization Reference), so it moves to Resource \"*\" together with cloudfront:TagResource (CreateDistributionWithTags authorizes both); the v12 distribution/* grant denied the create. Update, delete, read and untag stay on distribution/*."
+    "v14: cloudfront:CreateDistribution has no resource type (AWS Service Authorization Reference), so it moves to Resource \"*\" together with cloudfront:TagResource (CreateDistributionWithTags authorizes both); the v12 distribution/* grant denied the create. Update, delete, read and untag stay on distribution/*.",
+    "v15: read-only discovery (docs/DISCOVERY.md). The dashboard's Your cloud page lists the EKS clusters that already exist in your account next to the ECS clusters, databases and load balancers it could already read under ecs:*, rds:*, elasticache:* and elasticloadbalancing:*. eks:ListClusters/DescribeCluster/ListNodegroups/DescribeNodegroup/ListFargateProfiles are granted on every compute type (list and describe only; no cluster access entry, no kubeconfig). The EKS document's Deny no longer covers eks:DescribeCluster on clusters Launchpad did not create, so they can be described too; it still denies every access-entry and access-policy action outside infra-* clusters."
   ],
   "web_identity_trust": {
     "audience": "sts.amazonaws.com",
@@ -363,6 +370,17 @@
           ]
         }
       }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "eks:ListClusters",
+        "eks:DescribeCluster",
+        "eks:ListNodegroups",
+        "eks:DescribeNodegroup",
+        "eks:ListFargateProfiles"
+      ],
+      "Resource": "*"
     }
   ],
   "compute_type_statements": {
@@ -391,8 +409,7 @@
         "Effect": "Deny",
         "Action": [
           "eks:*AccessEntr*",
-          "eks:*AccessPolic*",
-          "eks:DescribeCluster"
+          "eks:*AccessPolic*"
         ],
         "NotResource": [
           "arn:aws:eks:*:__LAUNCHPAD_ACCOUNT_ID__:cluster/infra-*",

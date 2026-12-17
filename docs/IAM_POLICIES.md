@@ -377,6 +377,17 @@ Attach this policy to the role:
           ]
         }
       }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "eks:ListClusters",
+        "eks:DescribeCluster",
+        "eks:ListNodegroups",
+        "eks:DescribeNodegroup",
+        "eks:ListFargateProfiles"
+      ],
+      "Resource": "*"
     }
   ]
 }
@@ -417,8 +428,7 @@ Manual Setup, replace every occurrence yourself.
     "Effect": "Deny",
     "Action": [
       "eks:*AccessEntr*",
-      "eks:*AccessPolic*",
-      "eks:DescribeCluster"
+      "eks:*AccessPolic*"
     ],
     "NotResource": [
       "arn:aws:eks:*:__LAUNCHPAD_ACCOUNT_ID__:cluster/infra-*",
@@ -665,6 +675,17 @@ cat > deployment-policy.json <<'EOF'
           ]
         }
       }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "eks:ListClusters",
+        "eks:DescribeCluster",
+        "eks:ListNodegroups",
+        "eks:DescribeNodegroup",
+        "eks:ListFargateProfiles"
+      ],
+      "Resource": "*"
     }
   ]
 }
@@ -995,7 +1016,7 @@ This policy may be updated as Launchpad adds features. Check for updates:
 - [GitHub](https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md)
 
 <!-- BEGIN GENERATED: policy version — source: deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json -->
-**Policy version**: 14
+**Policy version**: 15
 <!-- END GENERATED -->
 
 **Document revision**: 2.3.0  
