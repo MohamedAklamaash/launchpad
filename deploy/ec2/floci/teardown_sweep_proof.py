@@ -7,8 +7,12 @@ tagged resource is gone, the decoy and the lock table are untouched.
 
     AWS_ENDPOINT_URL=http://floci:4566 python teardown_sweep_proof.py
 
+With VERIFY_SCRIPT=<path to app_scripts/verify_cleanup.sh> (and an `aws` CLI on PATH) it also runs the
+customer verifier before the sweep (must exit 2: billable leftovers) and after it (must exit 0).
+
 Test hosts only (docs/TEARDOWN_AWS.md). Exits non-zero on any leftover."""
 import os
+import subprocess
 import sys
 import uuid
 
@@ -100,6 +104,19 @@ def tagged_arns():
     return list(dict.fromkeys([*arns, *extra]))
 
 
+def verify(expected: int) -> bool:
+    script = os.environ.get("VERIFY_SCRIPT")
+    if not script:
+        return True
+    run = subprocess.run(["bash", script, "--regions", REGION, "--infra-id", INFRA], capture_output=True,
+                         text=True, check=False)
+    print(f"verify_cleanup.sh exit {run.returncode} (expected {expected})")
+    print("\n".join("  | " + line for line in run.stdout.splitlines() if line.strip()))
+    if run.stderr.strip():
+        print("  stderr:", run.stderr.strip()[:500])
+    return run.returncode == expected
+
+
 def main():
     from api.cloud_providers.aws.teardown.sweeper import Sweeper
 
@@ -108,6 +125,7 @@ def main():
     print(f"infra {INFRA}: {len(before)} tagged resources")
     for arn in sorted(before):
         print("  ", arn)
+    verified_before = verify(2)
 
     def emit(arn, status, reason):
         print(f"  sweep {status:8} {arn} {reason}")
@@ -137,7 +155,9 @@ def main():
     decoy_ok = bool(ec2.describe_security_groups(GroupIds=[created["decoy_sg"]])["SecurityGroups"])
     lock_ok = created["lock_table"] in client("dynamodb").list_tables()["TableNames"]
     print(f"leftovers checked by owning service: {still or 'none'}; decoy kept: {decoy_ok}; lock table kept: {lock_ok}")
-    ok = not result.pending and not result.failed and not still and decoy_ok and lock_ok
+    verified_after = verify(0)
+    ok = (not result.pending and not result.failed and not still and decoy_ok and lock_ok
+          and verified_before and verified_after)
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 

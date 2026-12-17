@@ -50,11 +50,23 @@ shows up in verify with its removal command, and re-running Delete everything re
 Mock-verified (pytest with fake clients, stubbed CLI): ordering, drain waits, retries, skips,
 retained classification, cost totals, exit codes, read-only-ness of the verifier, remove-all.
 
-Floci is not yet run for the sweeper: the test host's disk was full (1.7 GB free, Floci needs
-~460 MB). Known Floci gaps from earlier rounds that matter here: EIPs are not in the tagging
-index; a NAT gateway disappears instead of passing through `deleted`; the tagging API keeps a
-deleted cluster's service; CodeBuild `DeleteProject` rejects an ARN (the sweeper uses the name);
-it checks the `tagging:` IAM prefix instead of `tag:`.
+**Floci proof (2026-12-17, test host, floci 2.6.0, aws-cli 1.36):**
+`deploy/ec2/floci/teardown_sweep_proof.py` simulates lost Terraform state. It creates 17 tagged
+resources (VPC, 2 subnets, IGW, route table, NAT + EIP, two security groups that reference each
+other, ALB + listener + target group, ECS cluster, versioned S3 bucket, log group, secret, KMS key,
+workload IAM role), an untagged customer decoy, and the shared lock table. Then:
+`verify_cleanup.sh --infra-id` exits 2 listing 7 billable leftovers (about $1.80/day); the sweeper
+deletes all 17 in order (the security groups on the second pass, once their rules are dropped);
+the decoy and the lock table survive; `verify_cleanup.sh` exits 0 with only the KMS key "scheduled
+for deletion" and the lock table "expected". Run it with Floci on its own network and without the
+Docker socket, so no child containers (and no disk) are used.
+
+Floci gaps that matter here: Elastic IPs are missing from its tagging index (the scan, the sweeper
+and the verifier now also ask EC2 by tag filter, which found this); a NAT gateway disappears
+instead of passing through `deleted`; the tagging API keeps a deleted cluster's service; CodeBuild
+`DeleteProject` rejects an ARN (the sweeper uses the name); IAM checks the `tagging:` prefix instead
+of `tag:`. Not covered on Floci: ECR, ECS services/tasks, RDS/DocDB/ElastiCache, EKS and
+CloudFront. These need child containers or have no emulation, so they are mock-verified only.
 
 Only a real account confirms:
 1. CloudFront disable -> Deployed -> delete timing (15-30 min) and the ETag dance.
