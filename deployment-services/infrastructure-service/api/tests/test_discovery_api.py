@@ -56,6 +56,13 @@ def test_every_org_role_can_read_the_inventory(factory, demo, role):
     assert set(resp.data["summary"]) == set(d.CATEGORIES)
 
 
+@pytest.mark.parametrize("role", ["owner", "admin", "developer", "viewer"])
+def test_every_org_role_can_read_the_summary(factory, demo, role):
+    org, infra = demo
+    resp = call(factory, _summary_view(), _member(org, role))
+    assert resp.status_code == 200 and str(infra.id) in resp.data["accounts_unscanned"]
+
+
 def test_outsider_and_missing_id_are_the_same_404(factory, demo):
     org, infra = demo
     outsider = _member(make_org(), "owner")
@@ -281,3 +288,12 @@ def test_service_filters_and_pagination_helpers():
     page = discovery_service.paginate(items, page=3, page_size=3)
     assert page["number"] == 3 and page["total"] == 7 and [i.id for i in page["items"]] == ["a6"]
     assert discovery_service.paginate(items, page=0, page_size=10**6)["size"] == discovery_service.MAX_PAGE_SIZE
+
+
+def test_capabilities_say_which_providers_can_be_inventoried(settings):
+    from api.cloud_providers.registry import provider_capabilities
+
+    settings.DEMO_MODE = True
+    flags = {p["id"]: p["discovery"] for p in provider_capabilities()}
+    assert flags["aws"] is True
+    assert set(flags) == set(ADAPTERS) and all(isinstance(v, bool) for v in flags.values())
