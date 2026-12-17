@@ -27,10 +27,10 @@ Unknown routes go to stderr as `[fixture-gateway] UNKNOWN <METHOD> <path>` and r
 | Infrastructure list | `/dashboard/infrastructures` |
 | AWS ECS Fargate, us-east-1, ACTIVE (`production`) | `/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0001` |
 | AWS EKS, eu-west-1, PROVISIONING (`robotics-eu`, policy v8 behind v9) | `/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0002` |
-| GCP Cloud Run, us-central1, ACTIVE preview (`ml-research`) | `/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0003` |
+| GCP Cloud Run, us-central1, ACTIVE beta (`ml-research`) | `/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0003` |
 | Azure Container Apps, westeurope, ERROR (`eu-staging`) | `/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0004` |
 | AWS, us-west-2, PENDING onboarding (`warehouse-edge`) | `/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0005` |
-| Your Kubernetes cluster, ACTIVE preview (`factory-floor`) | `/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0006` |
+| Your Kubernetes cluster, ACTIVE beta (`factory-floor`) | `/dashboard/infrastructures/0193a4c3-1a00-7c11-8e21-6b4d2f9a0006` |
 | New infrastructure | `/dashboard/infrastructures/new` |
 | Applications list | `/dashboard/applications` |
 | fleet-api, ACTIVE (prod; 2 DBs, verified and pending custom domain) | `/dashboard/applications/0193a4c4-3c00-7e33-a043-8d6f4b1c0001` |

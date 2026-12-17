@@ -1,5 +1,5 @@
 import { BrandMarkIcon } from '@/components/brand-mark';
-import { PreviewChip } from '@/components/provider-mark';
+import { StatusChip } from '@/components/provider-mark';
 import { INTEGRATION_MARKS, MARKS, PROVIDER_ADAPTERS } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 
@@ -12,7 +12,7 @@ export function WorksWith({ className }: { className?: string }) {
         <li key={a.id} className="flex items-center gap-2 text-sm text-foreground">
           <BrandMarkIcon mark={a.mark} size={22} />
           {a.label}
-          {a.previewByDefault && <PreviewChip />}
+          <StatusChip status={a.status} />
         </li>
       ))}
       {INTEGRATION_MARKS.filter((m) => m.id !== 'kubernetes').map((m) => (

@@ -294,7 +294,7 @@ migration. To retire the zone for good, turn the flag on once with the writer ru
 delete each remaining infrastructure (its teardown drains the ledger), or run
 `sweep_platform_dns` in the writer; then `terraform destroy` in `infra/platform-dns`.
 
-## 4e. Azure: Launchpad's own app (optional, Preview)
+## 4e. Azure: Launchpad's own app (optional, Beta)
 
 Without this, Azure infrastructures use a per-customer client secret. With it, new ones use
 Launchpad's multi-tenant app and admin consent (`docs/ONBOARDING_AZURE.md`). Never run against a

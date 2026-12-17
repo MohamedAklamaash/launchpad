@@ -23,7 +23,7 @@ const geistMono = Geist_Mono({
 });
 
 const DESCRIPTION =
-  "Deploy apps from GitHub to your own cloud account: AWS, with Google Cloud and Azure in Preview. Launchpad builds and ships; the infrastructure and the cloud bill stay yours.";
+  "Deploy apps from GitHub to your own cloud account: AWS, with Google Cloud, Azure and your own Kubernetes cluster in Beta. Launchpad builds and ships; the infrastructure and the cloud bill stay yours.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(`${SITE_URL}/`),

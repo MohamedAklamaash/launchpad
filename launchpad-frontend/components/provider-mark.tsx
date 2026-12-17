@@ -1,6 +1,7 @@
 import type { CloudProvider } from '@/types/infrastructure';
 import { BrandMarkIcon } from '@/components/brand-mark';
 import { adapterFor } from '@/lib/providers';
+import { STATUS_NOTES, type ProviderStatus } from '@/lib/providers/status';
 import { cn } from '@/lib/utils';
 
 /**
@@ -23,31 +24,38 @@ export function ProviderMark({
   return <BrandMarkIcon mark={adapter.mark} size={size} label={labelled ? adapter.label : undefined} className={className} />;
 }
 
-export function PreviewChip({ className }: { className?: string }) {
+const CHIP_TONE: Record<Exclude<ProviderStatus, 'ga'>, string> = {
+  beta: 'border-info/45 text-info',
+  preview: 'border-warning/45 text-warning',
+};
+
+/** The status chip for a Beta or Preview provider or compute target; nothing for GA. */
+export function StatusChip({ status, className }: { status: ProviderStatus | null | undefined; className?: string }) {
+  if (status !== 'beta' && status !== 'preview') return null;
   return (
     <span
-      className={cn('rounded-sm border border-warning/45 bg-background px-1.5 py-px font-mono text-[0.6875rem] leading-4 text-warning', className)}
-      title="Preview: tested with stubbed cloud tools and simulated provisioning, not yet on a real account"
+      className={cn('rounded-sm border bg-background px-1.5 py-px font-mono text-[0.6875rem] leading-4', CHIP_TONE[status], className)}
+      title={STATUS_NOTES[status]}
     >
-      Preview
+      {status === 'beta' ? 'Beta' : 'Preview'}
     </span>
   );
 }
 
 export function ProviderBadge({
   provider,
-  preview,
+  status,
   className,
 }: {
   provider: CloudProvider;
-  preview?: boolean;
+  status?: ProviderStatus;
   className?: string;
 }) {
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-xs text-muted-foreground', className)}>
       <ProviderMark provider={provider} size={16} />
       <span className="font-medium text-foreground/90">{adapterFor(provider).label}</span>
-      {preview && <PreviewChip />}
+      <StatusChip status={status} />
     </span>
   );
 }

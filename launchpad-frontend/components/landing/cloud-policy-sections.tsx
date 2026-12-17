@@ -1,4 +1,4 @@
-import { PreviewChip, ProviderMark } from '@/components/provider-mark';
+import { ProviderMark, StatusChip } from '@/components/provider-mark';
 import { computeLabel } from '@/lib/cloud-providers';
 import { adapterFor, PROVIDER_ADAPTERS } from '@/lib/providers';
 import { AZURE_POLICY, BYO_POLICY, GCP_POLICY } from '@/lib/cloud-policy-summary';
@@ -44,19 +44,19 @@ const h3 = 'flex items-center gap-2 text-lg font-semibold text-foreground';
 const gcp = adapterFor('gcp');
 const azure = adapterFor('azure');
 const byo = adapterFor('byo');
-const PREVIEW_LABELS = new Intl.ListFormat('en', { type: 'conjunction' }).format(
-  PROVIDER_ADAPTERS.filter((a) => a.previewByDefault).map((a) => a.label),
+const BETA_LABELS = new Intl.ListFormat('en', { type: 'conjunction' }).format(
+  PROVIDER_ADAPTERS.filter((a) => a.status === 'beta').map((a) => a.label),
 );
 const doc = (file: string) => `${LINKS.repo}/blob/main/docs/${file}`;
 
 export function CloudPolicySections() {
   return (
     <section aria-labelledby="other-clouds">
-      <h2 id="other-clouds" className="text-xl font-semibold text-foreground sm:text-2xl">{PREVIEW_LABELS}</h2>
+      <h2 id="other-clouds" className="text-xl font-semibold text-foreground sm:text-2xl">{BETA_LABELS}</h2>
       <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
-        All are in Preview. The Google Cloud and Azure scripts are tested with stubbed gcloud and az command-line tools and their
-        provisioning is simulated; neither has run against a real project or subscription yet, and outside demo deployments neither can
-        be connected. Launchpad stores no credential for Google Cloud and one sealed, one-year client secret for Azure. The Kubernetes
+        All are in Beta: live and real-capable, not yet verified on a real account. The Google Cloud and Azure scripts are tested with
+        stubbed gcloud and az command-line tools and their provisioning is mock-verified; neither has run against a real project or
+        subscription yet, and outside demo deployments each connects only when the operator turns its real path on. Launchpad stores no credential for Google Cloud and one sealed, one-year client secret for Azure. The Kubernetes
         script and deploy path run in CI against a real kind cluster; Launchpad stores your cluster&rsquo;s ServiceAccount token sealed
         with AES-256-GCM, and connecting a real cluster is enabled per deployment. The lists below are generated from the same policy
         data the scripts apply.
@@ -64,7 +64,7 @@ export function CloudPolicySections() {
       <div className="mt-8 grid gap-10 lg:grid-cols-2">
         <article aria-labelledby="gcp-grants" className="min-w-0 space-y-5">
           <h3 id="gcp-grants" className={h3}>
-            <ProviderMark provider={gcp.id} size={22} /> {gcp.label} {gcp.previewByDefault && <PreviewChip />}
+            <ProviderMark provider={gcp.id} size={22} /> {gcp.label} <StatusChip status={gcp.status} />
           </h3>
           <p className="text-sm text-muted-foreground">
             The script creates a Launchpad service account in your project and grants it these roles there (policy v{GCP_POLICY.version}). Launchpad reaches it keylessly, through a workload identity provider that trusts only this infrastructure&rsquo;s tokens; no key exists. Most roles are project-wide predefined roles, not limited to resources Launchpad creates. On a Compute Engine (Docker host) infrastructure the VM grant is a custom role with an IAM condition, so it reaches only VMs, disks and firewall rules named lp-*.
@@ -81,7 +81,7 @@ export function CloudPolicySections() {
         </article>
         <article aria-labelledby="azure-grants" className="min-w-0 space-y-5">
           <h3 id="azure-grants" className={h3}>
-            <ProviderMark provider={azure.id} size={22} /> {azure.label} {azure.previewByDefault && <PreviewChip />}
+            <ProviderMark provider={azure.id} size={22} /> {azure.label} <StatusChip status={azure.status} />
           </h3>
           <p className="text-sm text-muted-foreground">
             The script creates a Launchpad service principal with a custom role scoped to {AZURE_POLICY.scope} in your subscription
@@ -95,7 +95,7 @@ export function CloudPolicySections() {
         </article>
         <article aria-labelledby="byo-grants" className="min-w-0 space-y-5">
           <h3 id="byo-grants" className={h3}>
-            <ProviderMark provider={byo.id} size={22} /> {byo.label} {byo.previewByDefault && <PreviewChip />}
+            <ProviderMark provider={byo.id} size={22} /> {byo.label} <StatusChip status={byo.status} />
           </h3>
           <p className="text-sm text-muted-foreground">
             The script creates one namespace and a <code className="font-mono text-xs">{BYO_POLICY.serviceAccount}</code> ServiceAccount

@@ -9,7 +9,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { infrastructureApi, AwsRegion } from '@/lib/api/infrastructures';
 import { infrastructureOpsApi } from '@/lib/api/infrastructure-ops';
 import { adapterFor, DEFAULT_PROVIDER, type ComputeDescriptor } from '@/lib/providers';
-import type { ProviderCapability } from '@/lib/cloud-providers';
+import { statusOf, type ProviderCapability } from '@/lib/cloud-providers';
 import { useProviders } from '@/lib/use-providers';
 import { parseCostEstimate } from '@/lib/cost';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
@@ -237,7 +237,7 @@ export default function NewInfrastructurePage() {
       <div className="hidden lg:block lg:pt-24">
         <WizardSummary
           provider={formData.cloud_provider}
-          preview={provider?.status === 'preview'}
+          status={statusOf({ cloud_provider: formData.cloud_provider, provider_status: provider?.status, compute_type: formData.compute_type })}
           name={formData.name}
           code={formData.code}
           computeType={formData.compute_type}

@@ -1,8 +1,9 @@
-# Customer-account Terraform: Azure (Preview)
+# Customer-account Terraform: Azure (Beta)
 
 **Status: never applied.** Launchpad has no Azure subscription to run these against. They
 pass `terraform fmt` and `terraform validate` in CI (job `check-terraform`) and nothing more.
-Azure in the dashboard is Preview and runs on the demo simulation; see *What real validation
+Azure in the dashboard is Beta (live, real-capable, not yet verified on a real account) and runs on
+the demo simulation unless the operator turns its real path on; see *What real validation
 needs* below before treating any of this as working.
 
 ## Module interface

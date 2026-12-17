@@ -295,7 +295,7 @@ def test_production_mode_refuses_demo_rows_and_mock_runs(tenants, mode, provider
 
     status, body = _callback(a, infra, provider, mock=True)
     assert status in (400, 409) and body["code"] in (
-        "mock_script_rejected", "demo_infrastructure", "provider_preview_unavailable"), body
+        "mock_script_rejected", "demo_infrastructure", "provider_beta_unavailable"), body
     status, body = _callback(a, infra, provider, mock=False)
     assert status in (400, 403, 409, 503), body
     status, body = a.call("POST", f"/infrastructures/{infra['id']}/reprovision/", {})
@@ -307,11 +307,11 @@ def test_production_mode_refuses_demo_rows_and_mock_runs(tenants, mode, provider
 
 
 @pytest.mark.parametrize("provider", ["gcp", "azure"])
-def test_production_mode_refuses_preview_providers(tenants, mode, provider):
+def test_production_mode_refuses_beta_providers(tenants, mode, provider):
     a, _ = tenants
     mode("prod")
     status, body = _create(a, provider)
-    assert status == 400 and "Preview" in json.dumps(body), body
+    assert status == 400 and "Beta" in json.dumps(body), body
     status, caps = a.call("GET", "/capabilities/")
     offer = next(p for p in caps["providers"] if p["id"] == provider)
     assert offer.get("available") is False

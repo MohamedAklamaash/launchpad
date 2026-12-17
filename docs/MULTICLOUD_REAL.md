@@ -1,7 +1,8 @@
-# Google Cloud, Azure and your own Kubernetes for real (Preview)
+# Google Cloud, Azure and your own Kubernetes for real (Beta)
 
 **Read this first.** AWS is the only provider Launchpad has run against a real cloud account. Google
-Cloud, Azure and bring-your-own Kubernetes are **Preview**:
+Cloud, Azure and bring-your-own Kubernetes are **Beta** (live, real-capable, not yet verified on a
+real account):
 - every real path below is tested against stubbed clouds (recorded request shapes, a stubbed `gcloud`
   and `az`, `terraform validate` in CI);
 - bring-your-own Kubernetes is also proven on a kind cluster in CI;

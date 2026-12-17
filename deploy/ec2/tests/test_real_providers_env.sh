@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-env.sh rules for REAL_PROVISIONING_PROVIDERS (Preview providers for real): known ids, the same
+# check-env.sh rules for REAL_PROVISIONING_PROVIDERS (Beta providers for real): known ids, the same
 # list in infrastructure.env and application.env, gcp only with Launchpad's OIDC issuer.
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,7 +13,7 @@ set_key() { local f="$work/env/$1"; grep -v "^$2=" "$f" > "$f.tmp"; mv "$f.tmp" 
 refused() { if check; then no "$1 (accepted)"; elif grep -q "$2" "$work/out"; then ok "$1"; else no "$1 (wrong reason)"; cat "$work/out"; fi; }
 check() { LAUNCHPAD_TEST_HOST=1 "$here/check-env.sh" "$work/env" >"$work/out" 2>&1; }
 
-check && ok "generated env passes with no Preview provider" || { no "baseline"; cat "$work/out"; }
+check && ok "generated env passes with no Beta provider" || { no "baseline"; cat "$work/out"; }
 
 set_key infrastructure.env REAL_PROVISIONING_PROVIDERS gcp,azure,byo
 set_key application.env REAL_PROVISIONING_PROVIDERS gcp,azure,byo

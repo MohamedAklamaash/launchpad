@@ -26,7 +26,7 @@ const HELD: [string, string][] = [
   ['Environment variables', 'Encrypted with Fernet in Launchpad’s database and written into your task definition (or Kubernetes Secret) at deploy time.'],
   ['Your GitHub token', 'From sign-in, sealed with AES-256-GCM. Launchpad uses it to download the commit it builds.'],
   ['Webhook secrets', 'One per app, used to check the signature on every push GitHub sends.'],
-  ['Credentials for your account', 'None that last. On AWS Launchpad holds temporary role sessions of at most 2 hours, in memory only. Two Preview cases are different: an older Azure connection holds one client secret, and a bring-your-own Kubernetes cluster holds a namespace-scoped ServiceAccount token, both sealed with AES-256-GCM.'],
+  ['Credentials for your account', 'None that last. On AWS Launchpad holds temporary role sessions of at most 2 hours, in memory only. Two Beta cases are different: an older Azure connection holds one client secret, and a bring-your-own Kubernetes cluster holds a namespace-scoped ServiceAccount token, both sealed with AES-256-GCM.'],
 ];
 
 export default function Concepts() {
@@ -45,8 +45,8 @@ export default function Concepts() {
         </p>
         <Table caption="What runs where" head={['Where', 'What']} rows={WHERE} />
         <p>
-          Google Cloud, Azure and bring-your-own Kubernetes are in Preview. They are simulated end to end on demo deployments and have never been run against a
-          real cloud account, so use AWS for anything real.
+          Google Cloud, Azure and bring-your-own Kubernetes are in Beta: live and real-capable, not yet verified on a real account. They are
+          simulated end to end on demo deployments and have never been run against a real cloud account; AWS is the only provider proven on one.
         </p>
       </Section>
 
@@ -154,7 +154,7 @@ export default function Concepts() {
 
       <Section id="infrastructure" title="Infrastructures and environments">
         <p>
-          An <strong className="text-foreground">infrastructure</strong> is one cloud account (an AWS account, or in Preview a GCP project, Azure subscription or
+          An <strong className="text-foreground">infrastructure</strong> is one cloud account (an AWS account, or in Beta a GCP project, Azure subscription or
           Kubernetes cluster) in one region, with a compute target and CPU and memory ceilings. The{' '}
           <strong className="text-foreground">environment</strong> is what Launchpad provisions for it: the network, load balancer, cluster, registry,
           builder and CloudFront URL. Each infrastructure has exactly one environment, and Launchpad’s emails use the word environment for it, as in “Your

@@ -200,7 +200,7 @@ def test_real_clusters_are_opt_in_through_real_provisioning_providers(settings):
     assert byo["available"] is False
     settings.REAL_PROVISIONING_PROVIDERS = frozenset({"byo"})
     byo = next(p for p in provider_capabilities() if p["id"] == "byo")
-    assert byo["available"] is True and byo["status"] == "preview"
+    assert byo["available"] is True and byo["status"] == "beta"
     assert {k: byo["compute"][0][k] for k in ("id", "label", "kind", "enabled")} == {
         "id": "byo_k8s", "label": "Kubernetes (your cluster)", "kind": "kubernetes", "enabled": True}
     assert byo["regions"] == [] and byo["databases"] == []

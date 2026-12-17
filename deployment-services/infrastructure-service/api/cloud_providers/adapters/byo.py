@@ -76,7 +76,7 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
     policy_module_path = "api.cloud_providers.byo.policy_data"
 
     def enabled(self) -> bool:
-        """Real (non-demo) clusters are opt-in, like every Preview provider's real path."""
+        """Real (non-demo) clusters are opt-in, like every Beta provider's real path."""
         return self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
 
     def real_path_configured(self) -> bool:

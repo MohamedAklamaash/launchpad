@@ -4,7 +4,9 @@ import type { CloudProvider, ComputeKind, ComputeType } from '@/types/infrastruc
 
 export { adapterFor, isCloudProvider };
 
-export type ProviderStatus = 'ga' | 'preview';
+import { isProviderStatus, type ProviderStatus } from '@/lib/providers/status';
+
+export type { ProviderStatus };
 
 export interface ProviderCompute {
   id: ComputeType;
@@ -50,9 +52,10 @@ export function providerOf(infra: { cloud_provider?: string | null }): CloudProv
   return adapterFor(infra.cloud_provider).id;
 }
 
-export function isPreview(infra: { cloud_provider?: string | null; provider_status?: ProviderStatus | null; compute_type?: string | null }): boolean {
-  const providerPreview = infra.provider_status ? infra.provider_status === 'preview' : adapterFor(infra.cloud_provider).previewByDefault;
-  return providerPreview || COMPUTE_REGISTRY[infra.compute_type as ComputeType]?.preview === true;
+/** A Preview compute target (the VM kinds) is Preview on any provider; otherwise the provider's status applies. */
+export function statusOf(infra: { cloud_provider?: string | null; provider_status?: string | null; compute_type?: string | null }): ProviderStatus {
+  if (COMPUTE_REGISTRY[infra.compute_type as ComputeType]?.preview === true) return 'preview';
+  return isProviderStatus(infra.provider_status) ? infra.provider_status : adapterFor(infra.cloud_provider).status;
 }
 
 export function regionOf(infra: { region?: string | null; metadata?: { aws_region?: string } | null }): string | undefined {
@@ -136,7 +139,7 @@ function normalizeProvider(raw: RawProvider): ProviderCapability | null {
     .map((c) => {
       const d = COMPUTE_REGISTRY[c.id as ComputeType]!;
       const kind: ComputeKind = isComputeKind(c.kind) ? c.kind : d.kind;
-      const status: ProviderStatus = c.status === 'preview' || c.status === 'ga' ? c.status : d.preview ? 'preview' : 'ga';
+      const status: ProviderStatus = isProviderStatus(c.status) ? c.status : d.preview ? 'preview' : adapter.status;
       return { id: c.id as ComputeType, label: c.label || d.label, kind, status, enabled: c.enabled !== false, baselineCost: c.baseline_cost };
     });
   const databases = (raw.databases ?? [])
@@ -150,7 +153,7 @@ function normalizeProvider(raw: RawProvider): ProviderCapability | null {
   return {
     id: adapter.id,
     label: raw.label || adapter.label,
-    status: raw.status === 'preview' || raw.status === 'ga' ? raw.status : adapter.previewByDefault ? 'preview' : 'ga',
+    status: isProviderStatus(raw.status) ? raw.status : adapter.status,
     available: raw.available !== false,
     regions: (raw.regions ?? []).map(normalizeRegion).filter((r): r is AwsRegion => r !== null),
     compute,

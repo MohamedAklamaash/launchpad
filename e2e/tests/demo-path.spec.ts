@@ -58,7 +58,7 @@ test('2:00-4:00 new GCP infrastructure: Kubernetes vs containers, europe-west1, 
     await page.goto('/dashboard/infrastructures');
     await page.getByRole('link', { name: /new infrastructure|add infrastructure/i }).first().click();
     await page.getByRole('group', { name: 'Cloud provider' }).getByRole('button', { name: new RegExp(`^${escapeRe(gcp!.label)}`) }).click();
-    await expect(page.getByText('Preview').first()).toBeVisible();
+    await expect(page.getByText('Beta', { exact: true }).first()).toBeVisible();
     await page.getByRole('button', { name: /^next/i }).click();
     await page.getByLabel(/^name/i).fill(`demo-path-${Date.now().toString(36)}`);
     const code = page.locator('form').getByRole('textbox').nth(1);

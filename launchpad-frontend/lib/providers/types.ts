@@ -34,6 +34,7 @@ export interface ComputeDescriptor {
   sizing: 'ladder' | 'range';
   costs: 'actual' | 'estimate';
   databases: boolean;
+  /** Preview on every provider: no real runtime yet (the VM targets). */
   preview?: boolean;
 }
 
@@ -112,7 +113,8 @@ export interface ProviderAdapter {
   cloudShellUrl?: string;
   credentialsHint: string;
   defaultRegion: string;
-  previewByDefault: boolean;
+  /** GA or Beta (live and real-capable, not yet verified on a real account); the capabilities API overrides it. */
+  status: 'ga' | 'beta';
   /** The provider to preselect and chip "Recommended" in the wizard. */
   recommended?: boolean;
   /** Usual first build plus rollout, as a range in minutes ("3 to 6"). Shown while a deploy runs. */

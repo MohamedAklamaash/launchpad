@@ -113,7 +113,7 @@ function infra(o) {
     cloud_provider: o.provider,
     region: o.region,
     provider_identity: o.identity,
-    provider_status: aws ? 'ga' : 'preview',
+    provider_status: aws ? 'ga' : 'beta',
     max_cpu: o.maxCpu,
     max_memory: o.maxMemory / 1024,
     code: o.code,
@@ -374,7 +374,7 @@ const CAPABILITIES = {
       onboarding: { script: 'create_aws_role.sh', shell: 'bash' },
     },
     {
-      id: 'gcp', label: 'Google Cloud', status: 'preview', available: true,
+      id: 'gcp', label: 'Google Cloud', status: 'beta', available: true,
       regions: [['us-central1', 'Iowa (us-central1)'], ['us-east1', 'South Carolina (us-east1)'], ['europe-west1', 'Belgium (europe-west1)'], ['asia-south1', 'Mumbai (asia-south1)']].map(([value, label]) => ({ value, label })),
       compute: [{ id: 'cloud_run', label: 'Cloud Run', kind: 'containers', enabled: true }, { id: 'gke_autopilot', label: 'GKE Autopilot', kind: 'kubernetes', enabled: true }],
       databases: [
@@ -384,7 +384,7 @@ const CAPABILITIES = {
       onboarding: { script: 'create_gcp_service_account.sh', shell: 'bash' },
     },
     {
-      id: 'azure', label: 'Azure', status: 'preview', available: true,
+      id: 'azure', label: 'Azure', status: 'beta', available: true,
       regions: [['eastus', 'East US'], ['westeurope', 'West Europe'], ['northeurope', 'North Europe'], ['centralindia', 'Central India']].map(([value, label]) => ({ value, label })),
       compute: [{ id: 'container_apps', label: 'Container Apps', kind: 'containers', enabled: true }, { id: 'aks', label: 'AKS', kind: 'kubernetes', enabled: true }],
       databases: [
@@ -394,7 +394,7 @@ const CAPABILITIES = {
       onboarding: { script: 'create_azure_service_principal.sh', shell: 'bash' },
     },
     {
-      id: 'byo', label: 'Your Kubernetes cluster', status: 'preview', available: true, regions: [],
+      id: 'byo', label: 'Your Kubernetes cluster', status: 'beta', available: true, regions: [],
       compute: [{ id: 'byo_k8s', label: 'Kubernetes (your cluster)', kind: 'kubernetes', enabled: true }],
       databases: [],
       default_compute: 'byo_k8s',

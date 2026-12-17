@@ -10,7 +10,7 @@ import { SiteFooter, SiteHeader, container } from '@/components/landing/site-chr
 import { WorksWith } from '@/components/landing/works-with';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { CommandBlock } from '@/components/ui/command-block';
-import { COST_LINES, DOORS, FIT, GA_ACCOUNT_NOUNS, GA_LABELS, LINKS, ONBOARDING_COMMAND, PREVIEW_LABELS, PREVIEW_VERB, STEPS } from '@/lib/landing-content';
+import { COST_LINES, DOORS, FIT, GA_ACCOUNT_NOUNS, GA_LABELS, LINKS, ONBOARDING_COMMAND, BETA_LABELS, BETA_VERB, STEPS } from '@/lib/landing-content';
 import { adapterFor, DEFAULT_PROVIDER } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 
@@ -34,7 +34,7 @@ function Hero() {
           </h1>
           <p className="reveal reveal-2 mx-auto mt-5 max-w-2xl text-base text-muted-foreground sm:text-lg">
             Launchpad provisions the network, cluster and HTTPS URL inside an account you own, builds every push there and rolls it
-            out. You pay {GA_LABELS} directly for what runs. Launchpad is free. {PREVIEW_LABELS} {PREVIEW_VERB} in Preview.
+            out. You pay {GA_LABELS} directly for what runs. Launchpad is free. {BETA_LABELS} {BETA_VERB} in Beta: live and real-capable, not yet verified on a real account.
           </p>
           <div className="reveal reveal-3 mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link href="/login" className={buttonVariants({ size: 'lg' })}>

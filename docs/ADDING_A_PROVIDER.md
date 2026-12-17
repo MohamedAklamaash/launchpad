@@ -11,11 +11,12 @@ This recipe follows the most recent addition, **bring your own Kubernetes** (pro
 root; `IS` = `deployment-services/infrastructure-service`, `AS` =
 `deployment-services/application-service`, `FE` = `launchpad-frontend`.
 
-A new provider starts as **Preview**. It runs end to end on demo deployments (simulated), and by
-default `available()` refuses it everywhere else. A real path opens only when the provider id is
+A new provider starts as **Preview** (no real path yet) and becomes **Beta** once it has one: live,
+real-capable, not yet verified on a real account. Only `GA` changes gating; Preview and Beta both run
+end to end on demo deployments (simulated), and by default `available()` refuses them everywhere else. A real path opens only when the provider id is
 listed in `REAL_PROVISIONING_PROVIDERS` and the adapter's `real_path_configured()` says this
 deployment can reach it (GCP: Launchpad's OIDC issuer; Azure and `byo`: always). GCP, Azure and
-`byo` all do this today, and none has run against a real account (`docs/MULTICLOUD_REAL.md`).
+`byo` all do this today (status `BETA`), and none has run against a real account (`docs/MULTICLOUD_REAL.md`).
 
 ## 1. Catalog entry
 
@@ -24,7 +25,7 @@ the dashboard read (through `GET /api/infrastructures/capabilities`).
 
 ```python
 "byo": Provider(
-    id="byo", label="Your Kubernetes cluster", status=PREVIEW, regions=[],
+    id="byo", label="Your Kubernetes cluster", status=BETA, regions=[],
     compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES),),
     databases=(),
     onboarding_script="create_k8s_service_account.sh", onboarding_shell="bash",
@@ -33,7 +34,8 @@ the dashboard read (through `GET /api/infrastructures/capabilities`).
 ```
 
 - `compute` lists the targets with a kind: `CONTAINERS`, `KUBERNETES` or `VM`. The kind picks the
-  runtime and the exit-export format; a compute can be `PREVIEW` on a GA provider (AWS `ec2`).
+  runtime and the exit-export format; a compute can be `PREVIEW` on a GA or Beta provider (the VM kinds: AWS `ec2`, GCP `gce`, Azure
+  `azure_vm`); `status_of(compute_type)` gives the status that applies to one target.
 - `databases` and `database_options` list the managed engines, versions and classes offered.
 - Add the ids to `deployment-services/shared/enums/cloud_provider.py` and
   `shared/enums/orchestrator.py`, then a migration in each Django service, because both use
@@ -65,7 +67,7 @@ The ports a provider usually overrides:
   `brokers_runtime` and `run_runtime_operation`, for runtimes that reach the account through
   infrastructure-service instead of holding credentials.
 - **Exit and evidence:** `exit_context`; files come from `exit.json` and `exit_render`.
-- **Gates:** `available` (GA, Preview on demo, or listed in `REAL_PROVISIONING_PROVIDERS` with
+- **Gates:** `available` (GA, Beta or Preview on demo, or listed in `REAL_PROVISIONING_PROVIDERS` with
   `real_path_configured()`), `unavailable_message`, and `compute_enabled` (a VM target needs demo
   mode, or `VM_ENABLED` plus a real provisioner).
 - **Keyless trust:** `default_trust_mode` / `trust_status` (what the dashboard exports to the script),
@@ -205,7 +207,8 @@ capabilities response (`e2e/tests/wizard.spec.ts`).
 ## 8. Docs and configuration
 
 - `docs/ONBOARDING_<PROVIDER>.md`: what the script creates, how to disconnect, and an honest
-  status banner (Preview: tested against stubs and demo mode).
+  status banner (Beta: live, real-capable, not yet verified on a real account; tested against stubs
+  and demo mode).
 - New settings go in `IS/core/settings.py` and `env.example`. For production, also add them to
   `deploy/ec2/env/*.env.example`, `check-env.sh` and `gen-env.py`.
 - Update `plan/README.md` and the provider list in `README.md`.

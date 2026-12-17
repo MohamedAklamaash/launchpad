@@ -45,7 +45,7 @@
   "gke_autopilot": {
     "access": "brokered",
     "runtime_ref": "kubernetes",
-    "status": "preview",
+    "status": "beta",
     "ingress": {
       "class_name": "gce",
       "paths": [
@@ -82,7 +82,7 @@
   "aks": {
     "access": "brokered",
     "runtime_ref": "kubernetes",
-    "status": "preview",
+    "status": "beta",
     "ingress": {
       "class_name": "webapprouting.kubernetes.azure.com",
       "paths": [
@@ -140,7 +140,7 @@
       "agent": "agent"
     },
     "runtime_ref": "kubernetes",
-    "status": "preview",
+    "status": "beta",
     "namespace": "identity:namespace",
     "ingress": {
       "class_name": "identity:ingress_class",

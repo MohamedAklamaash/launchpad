@@ -1,6 +1,6 @@
 import { MapPin } from 'lucide-react';
-import { ProviderMark, PreviewChip } from '@/components/provider-mark';
-import { adapterFor, computeLabel, isPreview, providerOf, regionOf } from '@/lib/cloud-providers';
+import { ProviderMark, StatusChip } from '@/components/provider-mark';
+import { adapterFor, computeLabel, providerOf, statusOf, regionOf } from '@/lib/cloud-providers';
 import { cn } from '@/lib/utils';
 import type { Infrastructure } from '@/types/infrastructure';
 
@@ -30,7 +30,7 @@ export function InfraMeta({ infra, className, showRegion = true }: { infra: Infr
           </span>
         </>
       )}
-      {isPreview(infra) && <PreviewChip />}
+      <StatusChip status={statusOf(infra)} />
     </span>
   );
 }

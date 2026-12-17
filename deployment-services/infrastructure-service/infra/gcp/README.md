@@ -1,4 +1,4 @@
-# Customer-account Terraform: Google Cloud (Preview)
+# Customer-account Terraform: Google Cloud (Beta)
 
 **Status: never applied.** Launchpad has no GCP project to run these against. They pass
 `terraform fmt` and `terraform validate` in CI (job `check-terraform`) and nothing more.

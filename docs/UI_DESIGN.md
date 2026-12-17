@@ -74,7 +74,7 @@ text) in both themes; the numbers are recorded in the PR that set them (#272).
 | `--primary` | ink | near-white | primary button fill |
 | `--brand` | cobalt `0.53 0.19 258` (5.2:1) | `0.74 0.13 255` (8.4:1) | progress, focus, links, selection |
 | `--success` | green 155 | green 155 | healthy, active, verified |
-| `--warning` | amber 65 | amber 78 | needs attention, pending, preview |
+| `--warning` | amber 65 | amber 78 | needs attention, pending, Preview chip |
 | `--destructive` | red 27 | red 25 | failed, error, delete |
 
 Each status colour has a `-soft` partner (`bg-success-soft`, `bg-warning-soft`,
@@ -130,7 +130,7 @@ The building blocks, in `launchpad-frontend/components`:
 | `ui/status-badge` | the only way to show a lifecycle status. Dot plus label; in-progress states pulse. `statusTone(status)` and `TONE_DOT` expose the same tone map for other signals |
 | `StatusRail` (`ui/data-table`) | 2px status-tone rail on the leading edge of a row or card (lists, overview cards, detail sections). Always paired with a `StatusBadge` in the same row |
 | `FilterToggle` (`ui/data-table`) | segmented filter: `role=group` + `aria-pressed` buttons, optional registry icon and count |
-| `provider-mark`, `infra-meta` | provider mark, provider / compute / region line, Preview chip. Registry-driven |
+| `provider-mark`, `infra-meta` | provider mark, provider / compute / region line, `StatusChip` (Beta in `--info`, Preview in `--warning`; the `title` carries the one-line note). Registry-driven |
 | `ui/card`, `.panel`, `.panel-inset` | surfaces. Prefer a bordered list over a grid of cards |
 | `ui/data-table` | lists of infrastructures and applications: sortable, searchable; `HEAD_ROW`, `ROW`, `CELL` class constants |
 | `ui/empty-state` | every empty list: what it is, why it is empty, one action. Dotted backdrop (`.dot-grid`) |
@@ -144,8 +144,8 @@ these tokens as-is. Wizards put a live summary rail beside the steps at `lg+`
 ## Multi-cloud information design
 
 - Every infrastructure is identified by the triple **provider / compute / region**,
-  rendered by `InfraMeta`, always in that order and always with the Preview chip when the
-  provider is in Preview. Region is mono.
+  rendered by `InfraMeta`, always in that order and always with the status chip when the
+  target is Beta (the provider) or Preview (a VM compute target). Region is mono.
 - Compute is described by its registry `kind` (`containers` or `kubernetes`) and `label`;
   sizing, cost source (`actual` vs `estimate`) and endpoint naming come from the
   descriptor too. A cost marked `estimate` is labelled "Estimated" next to the figure.
@@ -158,7 +158,8 @@ these tokens as-is. Wizards put a live summary rail beside the steps at `lg+`
 Do:
 - Say what is happening and what the user can do next, in product voice: short, literal,
   no exclamation marks. "Provisioning the VPC and cluster. Usually 5 to 10 minutes."
-- Show real state honestly: Preview providers are labelled Preview everywhere.
+- Show real state honestly: Beta providers are labelled Beta everywhere (live, real-capable, not yet
+  verified on a real account) and Preview targets Preview.
 - Keep one primary action per view; put destructive actions in a danger zone or menu.
 - Design loading, empty, error and success for every surface.
 - Keep every interactive element reachable by keyboard with a visible focus ring.

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { LogoMark } from '@/components/logo-mark';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { PreviewChip, ProviderMark } from '@/components/provider-mark';
+import { ProviderMark, StatusChip } from '@/components/provider-mark';
 import { PROVIDER_ADAPTERS } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 
@@ -49,7 +49,7 @@ function ProductPanel() {
               <li key={a.id} className="flex items-center gap-2.5">
                 <ProviderMark provider={a.id} size={20} />
                 <span className="text-sm text-foreground">{a.label}</span>
-                {a.previewByDefault && <PreviewChip />}
+                <StatusChip status={a.status} />
               </li>
             ))}
           </ul>

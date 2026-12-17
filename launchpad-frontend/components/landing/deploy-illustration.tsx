@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react';
-import { PreviewChip, ProviderMark } from '@/components/provider-mark';
+import { ProviderMark, StatusChip } from '@/components/provider-mark';
 import { adapterFor, DEFAULT_PROVIDER } from '@/lib/providers';
 
 export function DeployIllustration() {
@@ -20,7 +20,7 @@ export function DeployIllustration() {
           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <ProviderMark provider={adapter.id} size={16} />
             <span className="font-medium text-foreground/90">{adapter.label}</span>
-            {adapter.previewByDefault && <PreviewChip />}
+            <StatusChip status={adapter.status} />
           </span>
         </div>
         <ol className="relative px-4 py-4">

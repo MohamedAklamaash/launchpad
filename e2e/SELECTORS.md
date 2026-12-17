@@ -18,6 +18,7 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 |---|---|
 | Entry point | a `link` named **New infrastructure** or **Add infrastructure** on `/dashboard/infrastructures` |
 | Provider choice | `group` named **Cloud provider**. One `button` per provider whose accessible name **starts with** the provider label from capabilities (`AWS`, `Google Cloud`, `Azure`, …) |
+| Provider status | a Beta provider's card shows the exact text **Beta** (a chip whose `title` is the one-line note "Beta: live and real-capable, not yet verified on a real account."); a Preview compute target (the Docker host VMs) shows **Preview**. GA shows neither |
 | Step navigation | `button` **Next**; the last step's submit `button` **Create infrastructure** |
 | Name | the textbox labelled **Name** |
 | Account / project / subscription id | the second textbox in the form. Its `placeholder` must be a **valid example id**: the suite randomises its digits to make a unique id |

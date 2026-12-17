@@ -47,7 +47,7 @@ export const azure: ProviderAdapter = {
   cloudShellUrl: 'https://shell.azure.com/',
   credentialsHint: 'Azure Cloud Shell, signed in to subscription',
   defaultRegion: 'eastus',
-  previewByDefault: true,
+  status: 'beta',
   features: { cloudFormation: false, evidencePack: true, exitExport: true, policyRefresh: true },
   exports: {
     evidence: 'What Launchpad’s custom role allows in your resource group and what it cannot do. Live drift is not checked yet.',
@@ -90,13 +90,13 @@ export const azure: ProviderAdapter = {
   },
   guideUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md',
   revokeUrl: 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_AZURE.md#disconnect',
-  connectedHint: 'Provisioning has started (Preview; simulated on demo deployments). The infrastructure page shows live progress.',
+  connectedHint: 'Provisioning has started (Beta). The infrastructure page shows live progress.',
   shortLabel: 'AZ',
   mark: MARKS.azure,
   compute: {
     container_apps: { label: 'Container Apps', kind: 'containers', blurb: 'Serverless containers that scale to zero when idle. The simplest way to run a web app.', recommended: true, endpointLabel: 'Environment host', endpointScheme: 'https', sizing: 'range', costs: 'estimate', databases: true },
     aks: { label: 'AKS', kind: 'kubernetes', blurb: 'A managed Kubernetes cluster with an ingress controller in front. For teams already running on Kubernetes.', endpointLabel: 'Ingress', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true },
-    azure_vm: { label: 'Azure VM (Docker host)', kind: 'vm', blurb: 'One virtual machine running Docker behind a reverse proxy. Preview: deploys are not available yet.', endpointLabel: 'VM host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
+    azure_vm: { label: 'Azure VM (Docker host)', kind: 'vm', preview: true, blurb: 'One virtual machine running Docker behind a reverse proxy. Preview: deploys are not available yet.', endpointLabel: 'VM host', endpointScheme: 'http', sizing: 'range', costs: 'estimate', databases: true, preview: true },
   },
   databases: {
     postgres: { label: 'Azure Database for PostgreSQL', mark: MARKS.postgresql, versions: ['16', '15'], instanceClasses: ['B_Standard_B1ms', 'GP_Standard_D2s_v3'], storage: true },

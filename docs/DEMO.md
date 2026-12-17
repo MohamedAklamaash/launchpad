@@ -42,8 +42,8 @@ Then, in the browser you will present from:
 | 0:00 | `/` (private window) | Scroll the hero and the three steps | "Launchpad deploys your apps into **your own** cloud account. Launchpad is only this dashboard: the builds, the registry, the app URLs and the DNS all live in your account, and so does the bill." |
 | 1:00 | `/security` (private window) | Show the permissions summary, the trust policy and the architecture diagram | "This is everything the role in your account can do, and who can assume it: only a 5-minute token Launchpad signs for that one infrastructure. We hold no AWS keys for your account." If asked: keyless trust is tested with mocks and an emulator, not yet on real AWS. |
 | 1:30 | Dashboard | Overview: three infrastructures (AWS, GCP, Azure), apps, recent deploys | "Acme's demo org has one infrastructure per cloud; AWS is the real one. One dashboard, one deploy flow." |
-| 2:00 | Infrastructure → **New infrastructure** | Pick **GCP** (note the *Preview* chip). The compute step has three kinds: **Containers** (Cloud Run), **Kubernetes** (GKE Autopilot) and **Docker host (VM)** (Compute Engine, also marked *Preview*). Pick one, region `europe-west1`, Create | "Pick your cloud, then serverless containers, Kubernetes, or one plain VM running Docker. Then pick a region." |
-| 3:00 | The new infrastructure's page | Show the onboarding command, copy it, paste it in the terminal and run it | "You run one script in your own cloud shell. It creates a service account in your project and calls us back. We hold no key for your project; in Preview that also means we cannot act in it yet." |
+| 2:00 | Infrastructure → **New infrastructure** | Pick **GCP** (note the *Beta* chip: live, real-capable, not yet verified on a real account). The compute step has three kinds: **Containers** (Cloud Run), **Kubernetes** (GKE Autopilot) and **Docker host (VM)** (Compute Engine, marked *Preview*: no real VM runtime yet). Pick one, region `europe-west1`, Create | "Pick your cloud, then serverless containers, Kubernetes, or one plain VM running Docker. Then pick a region." |
+| 3:00 | The new infrastructure's page | Show the onboarding command, copy it, paste it in the terminal and run it | "You run one script in your own cloud shell. It creates a service account in your project and calls us back. We hold no key for your project: we reach it keylessly, and only on a deployment where the operator has turned Google Cloud on." If asked: Google Cloud is Beta, never yet run against a real project. |
 | 4:00 | Same page, then **View infrastructure** | The page says "project connected"; the infrastructure page is Active within seconds. Open *Provisioning logs* (network, cluster, load balancer IP, registry) | "Launchpad now builds the network, the cluster and the registry in your project." |
 | 5:00 | Seeded `acme-prod-us` (AWS) → **New database** | Name it, keep the defaults (PostgreSQL, smallest class), Create. It is Active in a few seconds on demo; reload if the card still says Pending. The same dialog on a GCP or Azure infrastructure offers that cloud's services (Cloud SQL, Azure Database, ...) | "Managed databases in your account, private subnets, credentials in your own secrets manager." |
 | 6:00 | Applications → `storefront` | Deployment history, then **Redeploy**: Deploying → Active in a few seconds on demo | "Push to GitHub, or press Deploy. The image is built in your account (CodeBuild, on AWS), pushed to your registry and rolled out there." |
@@ -57,7 +57,7 @@ If an app on GCP or Azure is part of the story, use the seeded `recommendations`
 `fleet-telemetry` (Azure) apps the same way as `storefront`.
 
 **Docker host (VM) variant.** On any cloud, pick **Docker host (VM)**: EC2 on AWS, Compute
-Engine on GCP, Azure VM on Azure. All three carry the *Preview* chip, including on AWS.
+Engine on GCP, Azure VM on Azure. All three carry the *Preview* chip, on AWS as on the Beta clouds.
 - **Provisioning logs:** they show the VM, its public address, and cloud-init installing Docker
   and the Caddy reverse proxy.
 - **Deploying an app:** the build log ends with the simulated `docker pull`, `docker run`, the
@@ -80,15 +80,15 @@ Say this plainly when asked, and at the end:
 |---|---|---|
 | Sign-in, organizations, roles, permissions | Real code paths | Same |
 | Onboarding command, single-use token, callback | Real; the script runs in mock mode and skips every cloud call | Creates the role / service account / service principal in the customer's account |
-| Provisioning, builds, deploys, logs, metrics, costs, rollback | Simulated with provider-specific names and URLs | Real cloud calls on AWS; GCP, Azure and VM targets are refused; your own Kubernetes cluster only where the operator opts in |
+| Provisioning, builds, deploys, logs, metrics, costs, rollback | Simulated with provider-specific names and URLs | Real cloud calls on AWS; GCP, Azure and your own Kubernetes cluster (Beta) only where the operator opts in; VM targets are refused |
 | AWS | The earlier design (builds on Launchpad's side, ExternalId trust) ran end to end on a real AWS account once. In-account builds (CodeBuild), the CloudFront URL, custom domains in your Route53 zone and keyless trust are mock- and emulator-verified only | GA |
-| GCP and Azure | **Preview: mock-verified only, no real-cloud run yet** | Preview |
-| Your Kubernetes cluster | **Preview**: simulated on this demo. Deploys for real on a kind cluster in CI; not yet run on a managed cluster | Preview, opt-in per deployment |
+| GCP and Azure | **Beta: live and real-capable, mock-verified only, no real-cloud run yet** | Beta, opt-in per deployment |
+| Your Kubernetes cluster | **Beta**: simulated on this demo. Deploys for real on a kind cluster in CI; not yet run on a managed cluster | Beta, opt-in per deployment |
 | Docker host (VM) on every cloud | **Preview: simulated only**. The Terraform modules are validated, but none has been applied | Not available yet |
 
 One sentence: *"What you saw is the real product with the cloud calls simulated. AWS has run
 end to end on a real account, and the newest in-account pieces are next in line for that. GCP,
-Azure and your own cluster are in preview and have not run against a real cloud account yet."*
+Azure and your own cluster are in Beta: live and real-capable, but they have not run against a real cloud account yet."*
 Never claim GCP, Azure or bring-your-own Kubernetes have been verified on a real account, or that
 the in-account builder, CloudFront URL or keyless trust have run on real AWS.
 

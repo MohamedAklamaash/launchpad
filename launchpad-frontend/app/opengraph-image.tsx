@@ -46,7 +46,7 @@ export default function OpengraphImage() {
           {PROVIDER_ADAPTERS.map((a) => (
             <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ color: PAPER }}>{a.label}</span>
-              {a.previewByDefault && <span style={{ color: MUTED, fontSize: 22 }}>Preview</span>}
+              {a.status === 'beta' && <span style={{ color: MUTED, fontSize: 22 }}>Beta</span>}
             </div>
           ))}
         </div>

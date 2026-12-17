@@ -16,14 +16,19 @@ images and holds no DNS zone, certificate or long-lived key for your account.
 |---|---|---|
 | **AWS** | ECS Fargate; EKS (when enabled on the deployment) | **GA** |
 | AWS | Docker host on EC2 | Preview |
-| **Google Cloud** | Cloud Run, GKE Autopilot, Docker host on Compute Engine | Preview |
-| **Azure** | Container Apps, AKS, Docker host on an Azure VM | Preview |
-| **Your Kubernetes cluster** | Your cluster, API server reachable from the internet | Preview |
+| **Google Cloud** | Cloud Run, GKE Autopilot | Beta |
+| Google Cloud | Docker host on Compute Engine | Preview |
+| **Azure** | Container Apps, AKS | Beta |
+| Azure | Docker host on an Azure VM | Preview |
+| **Your Kubernetes cluster** | Your cluster, reached directly or through an outbound agent | Beta |
+
+**Beta** means live and real-capable, not yet verified on a real account. **Preview** (the Docker host
+VMs) means simulated on demo deployments only: there is no real VM runtime yet, so deploys are refused.
 
 **Status:** early access. AWS is built and tested end to end on simulated AWS, and the earlier
 platform-builder design was validated on one real AWS account in us-east-1. The in-account pieces
 (CodeBuild builds, the CloudFront URL, custom domains in your Route53 zone, keyless trust) are
-tested with mocks and a local AWS emulator and have not yet run on real AWS. Every Preview target is tested against stubbed cloud tools and runs
+tested with mocks and a local AWS emulator and have not yet run on real AWS. Every Beta and Preview target is tested against stubbed cloud tools and runs
 end to end on demo deployments, where provisioning and deploys are simulated. None of them has run
 against a real cloud account yet. An operator can switch Google Cloud, Azure and bring-your-own
 Kubernetes to real provisioning and deploys (keyless for GCP and Azure; `docs/MULTICLOUD_REAL.md`),
@@ -103,10 +108,10 @@ See [docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md).
 - **Managed databases** on AWS: PostgreSQL 15–17, MySQL 8.0/8.4, Redis 7.1, DocumentDB 5.0.
   Single-AZ, private subnets, credentials in your Secrets Manager. RDS and DocumentDB
   encrypted at rest, Redis TLS in transit. No HA, no backup policy configured. Google Cloud
-  and Azure offer their own engines in Preview.
+  and Azure offer their own engines in Beta.
 - **Environment variables** encrypted at rest (Fernet), applied on the next deploy.
 - **HTTPS app URLs and custom domains** in your account: a CloudFront URL per ECS environment (EKS keeps its load-balancer URL), custom domains with an ACM certificate and records in your own Route53 zone or shown for you to add (beta, [details](docs/APP_URLS_AND_DOMAINS.md)).
-- **Cost view** from Cost Explorer (estimates on EKS and Preview targets).
+- **Cost view** from Cost Explorer (estimates on EKS, Beta and Preview targets).
 - **Evidence pack:** the expected policy against what is actually attached, with drift.
 - **Exit export:** Terraform, backend config, inventory, redacted runtime definitions and
   revocation steps, for the owner, per provider.
@@ -131,7 +136,7 @@ in demo mode with seeded data, see [docs/DEMO.md](docs/DEMO.md) and `deploy/ec2/
 For users:
 - [User Onboarding Guide](docs/USER_ONBOARDING_GUIDE.md) - connect an AWS account
 - [Connect Google Cloud](docs/ONBOARDING_GCP.md), [Connect Azure](docs/ONBOARDING_AZURE.md),
-  [Connect your Kubernetes cluster](docs/ONBOARDING_KUBERNETES.md) - Preview
+  [Connect your Kubernetes cluster](docs/ONBOARDING_KUBERNETES.md) - Beta
 - [IAM Policies](docs/IAM_POLICIES.md) - AWS permissions
 - [Keyless trust](docs/KEYLESS_TRUST.md) - how the role trusts Launchpad without keys
 - [Runtime Logs](docs/RUNTIME_LOGS.md) - who can read app logs and what is recorded

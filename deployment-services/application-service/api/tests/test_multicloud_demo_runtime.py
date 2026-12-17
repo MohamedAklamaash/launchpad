@@ -128,16 +128,16 @@ def test_deploy_fails_readably_when_the_environment_is_not_active():
     assert not Deployment.objects.filter(application=app).exists()
 
 
-def test_a_real_preview_infrastructure_is_refused_readably(monkeypatch):
+def test_a_real_beta_infrastructure_is_refused_readably(monkeypatch):
     monkeypatch.setattr(registry, "is_dev_mode", lambda *_a, **_k: False)
     app = _stack("azure", "aks", "eastus", "x", is_mock=False, code=AZURE_SUB)
-    with pytest.raises(registry.PreviewRuntimeUnavailable, match="Azure is in Preview"):
+    with pytest.raises(registry.PreviewRuntimeUnavailable, match="Azure is in Beta"):
         _deploy(app)
     app.refresh_from_db()
-    assert app.status == "FAILED" and "Azure is in Preview" in app.error_message
+    assert app.status == "FAILED" and "Azure is in Beta" in app.error_message
 
 
-def test_a_refused_preview_deploy_is_acked_not_retried(monkeypatch):
+def test_a_refused_beta_deploy_is_acked_not_retried(monkeypatch):
     from unittest.mock import MagicMock
 
     from api.management.commands import run_worker
@@ -146,7 +146,7 @@ def test_a_refused_preview_deploy_is_acked_not_retried(monkeypatch):
     monkeypatch.setattr("api.services.deployment_queue.DeploymentQueue.ack_job", ack)
     monkeypatch.setattr("api.services.deployment_queue.DeploymentQueue.nack_job", nack)
     monkeypatch.setattr(run_worker, "execute_deploy_job", MagicMock(
-        side_effect=registry.PreviewRuntimeUnavailable("GCP is in Preview")))
+        side_effect=registry.PreviewRuntimeUnavailable("GCP is in Beta")))
     run_worker.settle_deploy_job("app-1", {"action": "deploy"})
     ack.assert_called_once()
     nack.assert_not_called()

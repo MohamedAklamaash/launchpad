@@ -38,7 +38,7 @@ function statusLabel(status: string | undefined): string {
 
 function connectedHint(infra: InfrastructureCreateResponse): string {
   const meta = adapterFor(infra.cloud_provider);
-  if (infra.is_mock || meta.previewByDefault) return meta.connectedHint;
+  if (infra.is_mock || meta.status === 'beta') return meta.connectedHint;
   const minutes = provisionMinutes(infra.compute_type);
   return minutes
     ? `Provisioning has started and usually takes ${minutes} minutes. It is safe to leave: you get an email when it is ready or if it fails.`
