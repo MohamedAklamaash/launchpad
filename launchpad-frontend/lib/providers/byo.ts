@@ -7,18 +7,8 @@ const CONNECT_MODES: ConnectModes = {
   question: 'Is your cluster reachable from the internet?',
   default: 'direct',
   options: [
-    {
-      id: 'direct',
-      label: 'Yes, Launchpad can reach my API server',
-      description: 'A public endpoint, or one Launchpad reaches over your VPN or tunnel. Launchpad dials it over HTTPS.',
-      needs: 'The API server needs a certificate valid for that address; private and loopback addresses are refused.',
-    },
-    {
-      id: 'agent',
-      label: 'No, it is private or on-prem',
-      description: 'Nothing dials in. The script installs a small agent that connects out to Launchpad and runs signed commands. No token leaves the cluster.',
-      needs: 'Outbound HTTPS from the cluster to Launchpad. The agent opens no port.',
-    },
+    { id: 'direct', label: 'Yes', description: 'Launchpad dials your API server over HTTPS (public endpoint, VPN or tunnel).' },
+    { id: 'agent', label: 'No, it is private or on-prem', description: 'A small agent in your namespace dials out to Launchpad; nothing dials in and no token leaves the cluster.' },
   ],
 };
 
@@ -106,9 +96,9 @@ export const byo: ProviderAdapter = {
   },
   guideUrl: GUIDE,
   revokeUrl: `${GUIDE}#undo`,
-  connectedHint: 'Launchpad is checking the cluster: it dials your API server (direct) or waits for the agent to check in, then verifies the Role. The infrastructure page shows the result and names the failing layer.',
+  connectedHint: 'Launchpad is checking the cluster (or waiting for the agent to check in) and verifying the Role. The infrastructure page shows the result.',
   nextSteps: [
-    'You run one script where kubectl reaches your cluster. It creates a namespace and a ServiceAccount limited to it, then Launchpad checks the connection on its own. For a private cluster, agent mode adds a small agent that dials out.',
+    'You run one script where kubectl reaches your cluster. It creates a namespace and a ServiceAccount limited to it, then Launchpad checks the connection on its own.',
     'Your apps run in that namespace on capacity you already have, behind your ingress controller. Nothing else in the cluster changes.',
   ],
   shortLabel: 'K8s',
