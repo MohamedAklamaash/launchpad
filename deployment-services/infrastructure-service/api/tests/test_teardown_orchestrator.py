@@ -261,8 +261,10 @@ def test_aws_keeps_the_legacy_pipeline_and_gets_a_certificate(make_infra):
     resp = _request("post", owner, str(infra.id), data={"confirm_name": "demo-infra"})
     assert resp.status_code == 202
     assert resp.data["steps"][0]["key"] == "apps"
-    with patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy:
-        destroy.side_effect = lambda infra_id, nuke=False: __import__(
+    with patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy, \
+         patch("api.cloud_providers.aws.teardown.nuke._nuke_applications",
+               return_value={"deleted_count": 0, "errors": [], "log_groups": []}):
+        destroy.side_effect = lambda infra_id, nuke=False, **_: __import__(
             "api.models.environment", fromlist=["Environment"]
         ).Environment.objects.filter(infrastructure_id=infra_id).update(status="DESTROYED")
         _run(infra.id)
