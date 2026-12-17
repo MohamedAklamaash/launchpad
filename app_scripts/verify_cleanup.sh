@@ -71,7 +71,8 @@ _resource_info() {
     arn:*:rds:*:*:snapshot:*) printf 'rds:snapshot|1|0.070|RDS snapshot|aws rds delete-db-snapshot --region {region} --db-snapshot-identifier {r1}\n' ;;
     arn:*:rds:*:*:cluster-snapshot:*) printf 'rds:cluster-snapshot|1|0.070|DocumentDB cluster snapshot|aws rds delete-db-cluster-snapshot --region {region} --db-cluster-snapshot-identifier {r1}\n' ;;
     arn:*:rds:*:*:subgrp:*) printf 'rds:subgrp|0|0.000|DB subnet group|aws rds delete-db-subnet-group --region {region} --db-subnet-group-name {r1}\n' ;;
-    arn:*:rds:*:*:*pg:*) printf 'rds:pg|0|0.000|DB parameter group|aws rds delete-db-parameter-group --region {region} --db-parameter-group-name {r1}\n' ;;
+    arn:*:rds:*:*:cluster-pg:*) printf 'rds:cluster-pg|0|0.000|DB cluster parameter group|aws rds delete-db-cluster-parameter-group --region {region} --db-cluster-parameter-group-name {r1}\n' ;;
+    arn:*:rds:*:*:pg:*) printf 'rds:pg|0|0.000|DB parameter group|aws rds delete-db-parameter-group --region {region} --db-parameter-group-name {r1}\n' ;;
     arn:*:elasticache:*:*:replicationgroup:*) printf 'elasticache:replicationgroup|1|0.380|ElastiCache replication group|aws elasticache delete-replication-group --region {region} --replication-group-id {r1}\n' ;;
     arn:*:elasticache:*:*:cluster:*) printf 'elasticache:cluster|1|0.380|ElastiCache node|aws elasticache delete-cache-cluster --region {region} --cache-cluster-id {r1}\n' ;;
     arn:*:elasticache:*:*:snapshot:*) printf 'elasticache:snapshot|1|0.010|ElastiCache snapshot|aws elasticache delete-snapshot --region {region} --snapshot-name {r1}\n' ;;
@@ -134,6 +135,8 @@ trap 'rm -f "$REPORT"' EXIT
 # One leftover: status (present|scheduled|expected|dangling), kind, label, region, id,
 # billable (1/0), usd_per_day ("" = unknown), manual command, note.
 _record() {
+  # The same resource can come from the tagging API and a name probe: count it once.
+  if cut -d $'\x1f' -f5 "$REPORT" | grep -qxF -- "$5"; then return 0; fi
   local IFS=$'\x1f'
   printf '%s\n' "$*" >> "$REPORT"
   FOUND=$((FOUND + 1))
@@ -289,6 +292,12 @@ _scan_untagged() {
   for name in $names; do
     _record present "rds:auto-backup" "Retained RDS automated backup" "$region" "$name" 1 "0.070" \
       "aws rds delete-db-instance-automated-backup --region ${region} --db-instance-automated-backups-arn ${name}" ""
+  done
+  # Elastic IPs straight from EC2: some tagging indexes (Floci) leave them out.
+  names=$(_probe "$region" "elastic ips" aws ec2 describe-addresses --region "$region" \
+    --filters "Name=tag:${TAG_FILTER#Key=}" --query 'Addresses[].AllocationId' --output text) || true
+  for name in $names; do
+    _classify "arn:aws:ec2:${region}:${ACCOUNT_ID}:elastic-ip/${name}" "$region" present
   done
   names=$(_probe "$region" "codebuild" aws codebuild list-projects --region "$region" \
     --query "projects[?starts_with(@, 'launchpad-build-')]" --output text) || true

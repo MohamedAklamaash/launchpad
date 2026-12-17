@@ -101,7 +101,8 @@ def test_start_succeeds_for_owner_with_matching_name(factory, make_infra_env):
     assert resp.status_code == 202
     assert resp.data["status"] == "PENDING"
     assert [s["key"] for s in resp.data["steps"]] == [
-        "apps", "databases", "terraform_teardown", "leftovers", "state_backend", "verify", "deployment_role",
+        "apps", "custom_domains", "databases", "terraform_teardown", "leftovers", "sweep", "state_backend",
+        "verify", "deployment_role",
     ]
 
 
@@ -226,6 +227,7 @@ def _patch_all_steps_success(monkeypatch, calls):
     monkeypatch.setattr(nw._NukeContext, "step_databases", lambda self: _record("databases")(self))
     monkeypatch.setattr(nw._NukeContext, "step_terraform_teardown", lambda self: _record("terraform_teardown")(self))
     monkeypatch.setattr(nw._NukeContext, "step_leftovers", lambda self: _record("leftovers")(self))
+    monkeypatch.setattr(nw._NukeContext, "step_sweep", lambda self: _record("sweep")(self))
     monkeypatch.setattr(nw._NukeContext, "step_state_backend", lambda self: _record("state_backend")(self))
     monkeypatch.setattr(nw._NukeContext, "step_verify", lambda self: _record("verify")(self))
     monkeypatch.setattr(nw._NukeContext, "step_deployment_role", lambda self: _record("deployment_role")(self))
@@ -243,7 +245,7 @@ def test_worker_runs_steps_in_order_and_completes(make_nuke_run, monkeypatch):
         NukeWorker.run(str(infra.id))
 
     assert calls == [
-        "apps", "databases", "terraform_teardown", "leftovers", "state_backend", "verify", "deployment_role",
+        "apps", "databases", "terraform_teardown", "leftovers", "sweep", "state_backend", "verify", "deployment_role",
     ]
     run.refresh_from_db()
     assert run.status == "COMPLETED"
@@ -297,7 +299,7 @@ def test_worker_resume_skips_only_the_resumable_steps(make_nuke_run, monkeypatch
 
     # leftovers re-runs too (real AWS, e2e-ecs): it sweeps what terraform destroy itself
     # leaves (a final snapshot), so a retry must not skip it.
-    assert calls == ["leftovers", "state_backend", "verify", "deployment_role"]
+    assert calls == ["leftovers", "sweep", "state_backend", "verify", "deployment_role"]
     assert NukeRun.objects.get(id=run.id).status == "COMPLETED"
 
 
@@ -403,7 +405,7 @@ def test_mock_infrastructure_run_never_touches_boto3(make_nuke_run, monkeypatch)
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy, \
          patch("api.services.nuke_worker.NotificationService"):
 
-        def _fake_destroy(infra_id, nuke=False):
+        def _fake_destroy(infra_id, nuke=False, retain_snapshots=False):
             from api.models.environment import Environment
             Environment.objects.filter(infrastructure_id=infra_id).update(status="DESTROYED", logs="[MOCK] destroyed")
         destroy.side_effect = _fake_destroy
@@ -493,7 +495,7 @@ def test_terraform_teardown_best_effort_deletes_app_sg_before_destroy(make_nuke_
 
     with patch("api.cloud_providers.aws.teardown.nuke._delete_app_security_group") as delete_sg, \
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy:
-        def _fake_destroy(infra_id, nuke=False):
+        def _fake_destroy(infra_id, nuke=False, retain_snapshots=False):
             from api.models.environment import Environment
             Environment.objects.filter(infrastructure_id=infra_id).update(status="DESTROYED")
         destroy.side_effect = _fake_destroy
@@ -515,7 +517,7 @@ def test_terraform_teardown_survives_app_sg_delete_failure(make_nuke_run):
 
     with patch("api.cloud_providers.aws.teardown.nuke._delete_app_security_group", side_effect=RuntimeError("DependencyViolation")), \
          patch("api.services.terraform_worker.TerraformWorker.destroy") as destroy:
-        def _fake_destroy(infra_id, nuke=False):
+        def _fake_destroy(infra_id, nuke=False, retain_snapshots=False):
             from api.models.environment import Environment
             Environment.objects.filter(infrastructure_id=infra_id).update(status="DESTROYED")
         destroy.side_effect = _fake_destroy
@@ -1003,7 +1005,7 @@ def test_verify_clean_reports_no_leftovers(make_nuke_run):
     fake_codebuild.batch_get_projects.return_value = {"projects": []}
     fake_iam = MagicMock()
     fake_iam.get_role.side_effect = ClientError({"Error": {"Code": "NoSuchEntity", "Message": "x"}}, "GetRole")
-    clients = {"resourcegroupstaggingapi": fake_tagging, "codebuild": fake_codebuild, "iam": fake_iam, "rds": MagicMock(), "logs": _no_log_groups(), **_empty_state_clients()}
+    clients = {"resourcegroupstaggingapi": fake_tagging, "codebuild": fake_codebuild, "iam": fake_iam, "rds": MagicMock(), "logs": _no_log_groups(), "ec2": MagicMock(), **_empty_state_clients()}
 
     with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _verify_nothing_left(ctx)

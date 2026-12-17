@@ -52,6 +52,11 @@ case "$1 $2" in
     [ "$region" = "us-west-2" ] && [ "${FAKE_CLEAN:-0}" != "1" ] && { echo "arn:aws:rds:us-west-2:111122223333:snapshot:lp-final-0193"; exit 0; }
     echo "None" ;;
   "rds describe-db-cluster-snapshots"|"rds describe-db-instance-automated-backups") echo "None" ;;
+  "ec2 describe-addresses")
+    case "$region $*" in
+      "us-west-2 "*"Name=tag:ManagedBy,Values=launchpad"*) [ "${FAKE_CLEAN:-0}" = "1" ] && { echo "None"; exit 0; }; echo "eipalloc-stray" ;;
+      *) echo "None" ;;
+    esac ;;
   "codebuild list-projects")
     [ "$region" = "us-west-2" ] && [ "${FAKE_CLEAN:-0}" != "1" ] && { echo "launchpad-build-abc"; exit 0; }
     echo "None" ;;
@@ -96,13 +101,15 @@ grep -q 'remove: aws rds delete-db-snapshot --region us-west-2 --db-snapshot-ide
 grep -q 'left over, free.*CodeBuild project.*launchpad-build-abc' "$WORK/out" || fail "untagged CodeBuild project not found"
 grep -q 'remove: aws logs delete-log-group --region us-west-2 --log-group-name /aws/eks/infra-abc-123/cluster' "$WORK/out" || fail "EKS log group not found"
 grep -q 'expected, free.*Terraform lock table' "$WORK/out" || fail "lock table not listed"
+grep -q 'COSTS MONEY.*Elastic IP.*elastic-ip/eipalloc-stray ~\$0.120/day' "$WORK/out" || fail "untagged-index Elastic IP not found"
+[ "$(grep -c 'launchpad-build-abc' "$WORK/out")" = "2" ] || fail "a resource found twice must be listed once"
 grep -q 'nat-gone' "$WORK/out" && fail "deleted NAT gateway reported"
 grep -q 'gone-svc' "$WORK/out" && fail "inactive ECS service reported"
 grep -q 'scheduled for deletion.*k-pending' "$WORK/out" || fail "pending-deletion KMS key not shown as scheduled"
 grep -q 'COSTS MONEY.*log-group:/ecs/app ~\$0.001/day' "$WORK/out" || fail "leftover log group (stored logs cost money) not listed"
 grep -q 'eu-central-1(denied by an SCP)' "$WORK/out" || fail "SCP-denied region not reported as skipped"
 grep -q 'expected, free.*LaunchpadDeploymentRole' "$WORK/out" || fail "deployment role not shown as expected"
-grep -q 'RESULT: 6 billable resource(s) still exist, about \$1.452/day, plus 1 whose cost depends on size' "$WORK/out" || fail "summary count or total wrong"
+grep -q 'RESULT: 7 billable resource(s) still exist, about \$1.572/day, plus 1 whose cost depends on size' "$WORK/out" || fail "summary count or total wrong"
 grep -q 'expected, free.*oidc-provider/launchpad1.example.com' "$WORK/out" || fail "keyless OIDC provider not listed"
 grep -q 'route53' "$FAKE_LOG" && fail "DNS checked without --hostnames"
 READ_ONLY='^(sts get-caller-identity|ec2 describe-|resourcegroupstaggingapi get-resources|ecs describe-|kms describe-|secretsmanager describe-|rds describe-|codebuild list-|logs describe-|dynamodb describe-|route53 list-|iam get-|iam list-|s3api list-|ce get-)'
@@ -159,6 +166,6 @@ bash "$SCRIPT" --regions us-west-2 --format json > "$WORK/out" 2>&1
 rc=$?
 set -e
 [ "$rc" = "2" ] || fail "json mode must keep exit 2 for billable leftovers, got $rc"
-python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["ok"] is False and r["usd_per_day_total"] == 1.452 and r["unpriced_billable"] == 1, r' "$WORK/out" \
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["ok"] is False and r["usd_per_day_total"] == 1.572 and r["unpriced_billable"] == 1, r' "$WORK/out" \
   || fail "json totals wrong"
 echo "ok - JSON report carries the per-day total and exit 2"
