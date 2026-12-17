@@ -72,7 +72,7 @@ def test_capabilities_shape_is_the_contract_shape():
     providers = capabilities(available=lambda p: True, compute_enabled=lambda c: True)
     gcp = next(p for p in providers if p["id"] == "gcp")
     assert set(gcp) == {"id", "label", "status", "available", "regions", "compute", "databases",
-                        "default_compute", "onboarding"}
+                        "default_compute", "discovery", "onboarding"}
     assert {p["id"]: p["default_compute"] for p in providers} == {
         "aws": "ecs_fargate", "gcp": "cloud_run", "azure": "container_apps", "byo": "byo_k8s"}
     assert gcp["status"] == "preview"

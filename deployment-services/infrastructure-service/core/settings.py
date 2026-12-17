@@ -121,6 +121,17 @@ MAX_PENDING_CUSTOM_DOMAINS_PER_INFRA = int(os.environ.get('MAX_PENDING_CUSTOM_DO
 
 COST_QUERY_MAX_MONTHS = int(os.environ.get('COST_QUERY_MAX_MONTHS', '3'))
 
+# Read-only discovery of what already exists in a connected account (docs/DISCOVERY.md).
+RATE_BUDGET_DISCOVERY_LIMIT = int(os.environ.get('RATE_BUDGET_DISCOVERY_LIMIT', '60'))
+RATE_BUDGET_DISCOVERY_WINDOW_SECONDS = int(os.environ.get('RATE_BUDGET_DISCOVERY_WINDOW_SECONDS', '60'))
+RATE_BUDGET_DISCOVERY_REFRESH_LIMIT = int(os.environ.get('RATE_BUDGET_DISCOVERY_REFRESH_LIMIT', '6'))
+RATE_BUDGET_DISCOVERY_REFRESH_WINDOW_SECONDS = int(os.environ.get('RATE_BUDGET_DISCOVERY_REFRESH_WINDOW_SECONDS', '300'))
+DISCOVERY_CACHE_TTL_SECONDS = int(os.environ.get('DISCOVERY_CACHE_TTL_SECONDS', '300'))
+# Below the gateway's 10 s upstream timeout: a read that overruns is reported per section as a timeout.
+DISCOVERY_TIMEOUT_SECONDS = float(os.environ.get('DISCOVERY_TIMEOUT_SECONDS', '8'))
+DISCOVERY_MAX_REGIONS = int(os.environ.get('DISCOVERY_MAX_REGIONS', '4'))
+DISCOVERY_MAX_ITEMS_PER_SECTION = int(os.environ.get('DISCOVERY_MAX_ITEMS_PER_SECTION', '200'))
+
 COST_ESTIMATE_VCPU_HOUR_USD = float(os.environ.get('COST_ESTIMATE_VCPU_HOUR_USD', '0.040478'))
 COST_ESTIMATE_GB_HOUR_USD = float(os.environ.get('COST_ESTIMATE_GB_HOUR_USD', '0.004446'))
 # Trial mode (api/services/ttl.py): warning emails this many hours before an infrastructure's

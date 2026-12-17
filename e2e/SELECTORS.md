@@ -60,6 +60,19 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 |---|---|
 | Get the command | after a completed run that left items for the customer, `button` **Get the removal command**, then the element labelled **Removal command** (starts with the `curl -fsSL <pinned url> -o <script> &&` download) |
 
+## Your cloud (`/dashboard/infrastructures/<id>/cloud`, providers whose capabilities say `discovery: true`)
+| Thing | Role / name |
+|---|---|
+| Entry point | a `link` named **Your cloud** on the infrastructure page once the account is connected |
+| Page title | `heading` level 1 **Your cloud** |
+| Sections | a `tablist` named **Inventory sections** with one `tab` per section; the tab's name starts with the section label from the API (`Kubernetes clusters`, `Containers`, `Databases`, `Load balancers`) |
+| Filters | a `searchbox` named **Search inventory**; a `group` named **Managed by** with `aria-pressed` buttons **All**, **Launchpad**, **Existing** |
+| Refresh | a `button` **Refresh** (reads the account again) |
+| Rows | a `table` whose first column is the resource name; each row with a console link has a `link` named **Open \<name\> in the \<provider\> console** |
+| Simulated | on a demo stack a `status` region titled **Simulated inventory** |
+| No access | a `status` region whose title starts with **No access to**, listing the actions to grant |
+| Overview | a `region` named **Your cloud** on `/dashboard` once an account has been read |
+
 ## Databases (infrastructure page)
 | Thing | Role / name |
 |---|---|

@@ -14,6 +14,7 @@ from api.views.custom_domain import (
 )
 from api.views.custom_domain_internal import custom_domain_disable_for_application
 from api.views.database import database_detail, database_list_create
+from api.views.discovery import infrastructure_inventory, inventory_summary
 from api.views.evidence_pack import evidence_pack
 from api.views.exit_export import exit_export, infrastructure_complete_exit
 from api.views.health import health, liveness, readiness
@@ -63,6 +64,8 @@ urlpatterns = [
     path('infrastructures/<str:infra_id>/databases/<str:database_id>/', database_detail, name='database-detail'),
     path('infrastructures/<str:infra_id>/costs/', infrastructure_costs, name='infrastructure-costs'),
     path('infrastructures/<str:infra_id>/cost-hints/', infrastructure_cost_hints, name='infrastructure-cost-hints'),
+    path('infrastructures/inventory-summary/', inventory_summary, name='inventory-summary'),
+    path('infrastructures/<str:infra_id>/inventory/', infrastructure_inventory, name='infrastructure-inventory'),
     path('infrastructures/<str:infra_id>/custom-domains/', custom_domain_list_create, name='custom-domain-list-create'),
     path('infrastructures/<str:infra_id>/custom-domains/<str:domain_id>/', custom_domain_detail, name='custom-domain-detail'),
     path('infrastructures/<str:infra_id>/custom-domains/<str:domain_id>/verify/', custom_domain_verify, name='custom-domain-verify'),

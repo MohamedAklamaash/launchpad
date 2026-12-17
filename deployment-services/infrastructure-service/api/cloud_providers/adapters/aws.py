@@ -94,6 +94,37 @@ class AwsAdapter(CloudProviderAdapter):
             return None
         return settings.DATABASE_ENGINE_VERSIONS[engine], settings.DATABASE_INSTANCE_CLASSES[engine]
 
+    def discovery_port(self):
+        from api.cloud_providers.aws.discovery import AwsDiscoveryPort
+
+        return AwsDiscoveryPort()
+
+    def discovery_regions(self, infra) -> tuple:
+        if infra.region:
+            return (infra.region,)
+        if infra.is_mock:
+            from api.mock.aws_fixtures import resolve_region
+
+            return (resolve_region(infra),)
+        return ()
+
+    # Discovery reads never go through authenticate_infrastructure: that path writes
+    # is_cloud_authenticated and metadata.error on an STS failure, and a viewer opening the
+    # inventory must not be able to flip the infrastructure to "not connected". A 15-minute
+    # session (the shortest STS allows) is plenty for one bounded read.
+    DISCOVERY_SESSION_SECONDS = 900
+
+    def discovery_credentials(self, infra) -> dict:
+        from api.cloud_providers.aws import trust
+
+        response = trust.assume(infra, self.DISCOVERY_SESSION_SECONDS, session_name=f"launchpad-inventory-{infra.id}")
+        creds = response["Credentials"]
+        return {
+            "AWS_ACCESS_KEY_ID": creds["AccessKeyId"],
+            "AWS_SECRET_ACCESS_KEY": creds["SecretAccessKey"],
+            "AWS_SESSION_TOKEN": creds["SessionToken"],
+        }
+
     def demo_authenticate(self, infra) -> None:
         from api.cloud_providers.aws.authenticate import authenticate_infrastructure
 

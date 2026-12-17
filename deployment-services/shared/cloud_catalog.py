@@ -210,7 +210,7 @@ def database_engines(provider_id):
     return [engine for engine, _ in provider.databases] if provider else []
 
 
-def capabilities(*, available, compute_enabled, database_options=None, default_trust_mode=None):
+def capabilities(*, available, compute_enabled, database_options=None, default_trust_mode=None, discovers=None):
     return [
         {
             "id": p.id,
@@ -229,6 +229,8 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
                 _database_entry(p.id, engine, label, database_options) for engine, label in p.databases
             ],
             "default_compute": p.default_compute,
+            # Read-only inventory of what already exists in a connected account (docs/DISCOVERY.md).
+            "discovery": bool(discovers(p.id)) if discovers else False,
             "onboarding": {
                 "script": p.onboarding_script,
                 "shell": p.onboarding_shell,

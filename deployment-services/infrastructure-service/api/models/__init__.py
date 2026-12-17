@@ -3,6 +3,7 @@ from .cluster_agent import ClusterAgent, ClusterAgentCommand
 from .cost_report import CostReport
 from .custom_domain import CustomDomain
 from .database import Database
+from .discovery_snapshot import DiscoverySnapshot
 from .environment import Environment
 from .exit_export_access import ExitExportAccess
 from .infrastructure import Infrastructure
@@ -19,7 +20,7 @@ from .user import User
 
 __all__ = [
     "Application", "ClusterAgent", "ClusterAgentCommand", "CostReport", "CustomDomain", "Database",
-    "Environment", "ExitExportAccess", "Infrastructure", "InfrastructureCertificate", "Membership", "NukeRun",
-    "OrgTeardownPolicy", "Organization",
+    "DiscoverySnapshot", "Environment", "ExitExportAccess", "Infrastructure", "InfrastructureCertificate",
+    "Membership", "NukeRun", "OrgTeardownPolicy", "Organization",
     "PlatformDnsRecord", "PolicyRefreshEvent", "ReservedDnsLabel", "ScriptApiKey", "User",
 ]

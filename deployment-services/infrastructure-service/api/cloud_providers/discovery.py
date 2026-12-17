@@ -223,7 +223,11 @@ def build_inventory(provider, account_id, scope: DiscoveryScope, sections, *, la
     labels = {**DEFAULT_SECTION_LABELS, **(labels or {})}
     by_category = {s.category: s for s in sections}
     ordered = tuple(by_category.get(c) or Section(category=c, label=labels[c]) for c in scope.categories)
-    partial = any(a.status != ACCESS_OK for s in ordered for a in s.access) or any(s.truncated for s in ordered)
+    # unsupported is a definitive answer (this provider has no such service), not a failed read.
+    partial = (
+        any(a.status not in (ACCESS_OK, ACCESS_UNSUPPORTED) for s in ordered for a in s.access)
+        or any(s.truncated for s in ordered)
+    )
     return Inventory(
         provider=provider, account_id=str(account_id), regions_scanned=scope.regions, sections=ordered,
         simulated=simulated, partial=partial,

@@ -17,6 +17,8 @@ export interface Provider {
   regions: string[];
   compute: Compute[];
   databases: { engine: string; label: string }[];
+  /** The provider lists what already exists in a connected account (the "Your cloud" page). */
+  discovery?: boolean;
   onboarding?: { default_trust_mode?: string | null; trust_modes?: string[] };
 }
 

@@ -20,6 +20,7 @@ import { AttentionList, attentionItems } from './_components/attention-list';
 import { RecentDeployments } from './_components/recent-deployments';
 import { StillRunning } from './_components/still-running';
 import { QuickActions, buildQuickActions } from './_components/quick-actions';
+import { YourCloudPanel } from './_components/your-cloud-panel';
 import { useOverviewData } from './_lib/use-overview-data';
 
 function dismissKey(orgId: string | undefined) {
@@ -225,6 +226,7 @@ export default function DashboardPage() {
                 <Panel title="Still running" id="running-title">
                   <StillRunning />
                 </Panel>
+                <YourCloudPanel infrastructures={infrastructures} />
                 {canListDeployments && (
                   <Panel
                     title="Recent deployments"

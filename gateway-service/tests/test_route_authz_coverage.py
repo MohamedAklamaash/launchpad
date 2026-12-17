@@ -71,6 +71,10 @@ DJANGO = {
         "api/v1/infrastructures/<str:infra_id>/databases/<str:database_id>/": r(
             "authz", infra("test_database_delete_matrix"), infra("test_database_row_with_disagreeing_org_is_hidden")),
         "api/v1/infrastructures/<str:infra_id>/costs/": r("authz", infra("test_costs_matrix")),
+        "api/v1/infrastructures/<str:infra_id>/inventory/": r(
+            "authz", f"{INFRA_TESTS}/test_discovery_api.py::test_every_org_role_can_read_the_inventory"),
+        "api/v1/infrastructures/inventory-summary/": r(
+            "authz", f"{INFRA_TESTS}/test_discovery_api.py::test_every_org_role_can_read_the_summary"),
         "api/v1/infrastructures/<str:infra_id>/custom-domains/": r(
             "authz", infra("test_custom_domain_list_is_a_view_level_read")),
         "api/v1/infrastructures/<str:infra_id>/custom-domains/<str:domain_id>/": r(
