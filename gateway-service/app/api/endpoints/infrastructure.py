@@ -34,6 +34,11 @@ async def infrastructure_running_costs(request: Request):
     return await proxy_request(f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/running-costs/", request)
 
 
+@router.get("/inventory-summary", summary="What already exists across the organization's connected accounts (cached snapshots only)")
+async def inventory_summary(request: Request):
+    return await proxy_request(f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/inventory-summary/", request)
+
+
 @router.post("/", summary="Create a new infrastructure",
              response_model=InfraCreateResponse, status_code=201)
 async def infrastructure_create(body: InfraCreateBody, request: Request):
@@ -138,6 +143,11 @@ async def infrastructure_cost_hints(infra_id: UUID, request: Request):
     return await proxy_request(
         f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/cost-hints/", request
     )
+
+
+@router.get("/{infra_id}/inventory", summary="Read-only inventory of what already exists in the connected account")
+async def infrastructure_inventory(infra_id: UUID, request: Request):
+    return await proxy_request(f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/inventory/", request)
 
 
 @router.get("/{infra_id}/costs", summary="Per-app cost attribution for an infrastructure",
