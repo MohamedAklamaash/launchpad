@@ -165,10 +165,17 @@ class GcpAdapter(IdentityCallbackAdapter):
 
     def _deployer_token(self, infra):
         from api.cloud_providers.gcp import federation
-        from api.services.provisioning_messages import GCP_NO_CREDENTIAL
+        from api.services.provisioning_messages import (
+            GCP_NEVER_CONNECTED,
+            GCP_NO_CREDENTIAL,
+        )
 
         identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
         if identity.get("trust_mode") != WEB_IDENTITY or not identity.get("project_number"):
+            # Only an infrastructure the setup command once connected can be "connected before keyless
+            # access"; one whose command never ran has nothing in the project and nothing to refresh.
+            if not infra.is_cloud_authenticated and not identity.get("project_number"):
+                raise ProvisioningUnavailable(GCP_NEVER_CONNECTED)
             raise ProvisioningUnavailable(GCP_NO_CREDENTIAL)
         try:
             return federation.CACHE.get(infra.id, identity["project_number"], identity["service_account_email"])

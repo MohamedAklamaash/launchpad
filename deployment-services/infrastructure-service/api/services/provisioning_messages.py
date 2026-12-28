@@ -2,6 +2,10 @@
 these, so keep every message that reaches Environment.error_message here."""
 import re
 
+GCP_NEVER_CONNECTED = (
+    "This Google Cloud infrastructure was never connected: the setup command has not been run, so nothing exists "
+    "in your project. Run the setup command from the dashboard, or delete the infrastructure to remove Launchpad's record"
+)
 GCP_NO_CREDENTIAL = (
     "This Google Cloud infrastructure was connected before keyless access (Workload Identity Federation): "
     "run the Refresh policy command from the dashboard to give Launchpad access"
@@ -164,6 +168,7 @@ def real_provisioning_off(label):
 _LABEL = r"(?:AWS|Google Cloud|Azure|Your Kubernetes cluster)"
 _K8S_NAME = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 MARKER_PATTERNS = (
+    re.escape(GCP_NEVER_CONNECTED),
     re.escape(GCP_NO_CREDENTIAL),
     re.escape(GCP_NO_STATE_BUCKET),
     re.escape(GCP_NO_BUILD_BUCKET),
