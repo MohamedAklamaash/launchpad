@@ -395,6 +395,41 @@ def test_worker_access_denied_reports_policy_refresh_required(make_nuke_run, mon
     assert run.step("leftovers")["status"] == "policy_refresh_required"
 
 
+def test_worker_runs_every_step_and_certifies_scopes_it_could_not_check(make_nuke_run, monkeypatch):
+    """A denied read is not a leftover resource: state_backend, verify and deployment_role still run,
+    the run completes, and the certificate names the unchecked scope instead of claiming nothing left."""
+    import api.services.nuke_worker as nw
+    from api.models.nuke_run import NukeRun
+    from api.services.nuke_worker import NukeWorker
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    calls = []
+    _patch_all_steps_success(monkeypatch, calls)
+    unchecked = {"type": "unchecked", "kind": "unchecked", "id": "us-east-2: Elastic IPs", "status": "manual",
+                 "owner": "sweep", "billable": False, "reason": "AWS denied ec2:DescribeAddresses ...",
+                 "manual_commands": ["aws ec2 describe-addresses --region us-east-2"]}
+
+    def _verify(self):
+        calls.append("verify")
+        self.run.leftovers = [unchecked]
+        return {"checked": ["us-east-2", "untagged"], "leftovers_found": 1}
+    monkeypatch.setattr(nw._NukeContext, "step_verify", _verify)
+
+    with patch("api.services.nuke_worker.NotificationService") as notify:
+        NukeWorker.run(str(infra.id))
+
+    assert calls[-3:] == ["state_backend", "verify", "deployment_role"]
+    run = NukeRun.objects.get(id=run.id)
+    assert run.status == "COMPLETED"
+    certificate = run.report["certificate"]
+    assert certificate["unchecked_scopes"] == ["us-east-2: Elastic IPs"]
+    assert certificate["checked_scopes"] == ["us-east-2", "untagged"]
+    assert certificate["nothing_billable_left"] is False
+    assert [m["id"] for m in certificate["manual"]] == ["us-east-2: Elastic IPs"]
+    assert certificate["manual"][0]["manual_commands"] == ["aws ec2 describe-addresses --region us-east-2"]
+    assert not any("failure" in str(c).lower() for c in notify.mock_calls)
+
+
 def test_mock_infrastructure_run_never_touches_boto3(make_nuke_run, monkeypatch):
     from api.models.infrastructure import Infrastructure
     from api.services.nuke_worker import NukeWorker

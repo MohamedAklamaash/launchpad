@@ -82,17 +82,35 @@ _LEGACY_STEP_PHASES = {
 }
 
 
+def _resources_remaining(run) -> list:
+    """Leftovers that are resources. A scope the verify scan could not read is listed too (type
+    'unchecked', with the reason and the command that checks it) but is not a resource: the run goes
+    on through state_backend, verify and deployment_role, and the certificate carries the scope."""
+    return [left for left in run.leftovers if left.get("type") != "unchecked"]
+
+
+def _unchecked_scopes(run) -> list:
+    return [left for left in run.leftovers if left.get("type") == "unchecked"]
+
+
 def _legacy_certificate(infra, run) -> dict:
     role = (run.step("deployment_role") or {}).get("detail") or {}
     customer_step = isinstance(role, dict) and role.get("action") == "customer_delete_required"
     mock = bool(infra.is_mock) or is_dev_mode(app_config.mode)
+    verify = (run.step("verify") or {}).get("detail") or {}
+    checked = list(verify.get("checked") or []) if isinstance(verify, dict) else []
+    unchecked = _unchecked_scopes(run)
+    manual = [{"kind": "aws:iam_role", "type": "aws:iam_role", "id": "LaunchpadDeploymentRole", "status": "manual",
+               "owner": "access", "billable": False, "link": role.get("console_url", ""),
+               "reason": "delete the role from your account", "manual_commands": []}] if customer_step else []
+    manual.extend({"kind": "unchecked", "type": "unchecked", "id": scope["id"], "status": "manual", "owner": "sweep",
+                   "billable": False, "link": "", "reason": scope.get("reason", ""),
+                   "manual_commands": list(scope.get("manual_commands") or [])} for scope in unchecked)
     return {
         "infrastructure_id": str(infra.id), "infrastructure_name": infra.name, "provider": infra.cloud_provider,
         "account": infra.code, "region": infra.region or "", "issued_at": timezone.now().isoformat(),
-        "checker": "launchpad", "checked_scopes": [], "deleted": 0, "retained": [],
-        "manual": [{"kind": "aws:iam_role", "type": "aws:iam_role", "id": "LaunchpadDeploymentRole", "status": "manual",
-                    "owner": "access", "billable": False, "link": role.get("console_url", ""),
-                    "reason": "delete the role from your account", "manual_commands": []}] if customer_step else [],
+        "checker": "launchpad", "checked_scopes": checked, "unchecked_scopes": [scope["id"] for scope in unchecked],
+        "deleted": 0, "retained": [], "manual": manual,
         "usd_per_day_remaining": 0.0, "nothing_billable_left": not run.leftovers,
         "access_removed": not customer_step, "simulated": mock,
     }
@@ -133,7 +151,7 @@ class NukeWorker:
 
         ctx = _NukeContext(infra=infra, run=run)
         for key, step_fn, resumable in ctx.STEPS:
-            if key == "deployment_role" and run.leftovers:
+            if key == "deployment_role" and _resources_remaining(run):
                 run.set_step(key, "skipped", {
                     "reason": "resources remain; access kept so a retry can remove them",
                 })
@@ -142,12 +160,13 @@ class NukeWorker:
             if not NukeWorker._run_step(ctx, key, step_fn, resumable):
                 return
 
-        if run.leftovers:
+        remaining = _resources_remaining(run)
+        if remaining:
             run.status = 'FAILED'
             run.finished_at = timezone.now()
             run.save(update_fields=['status', 'finished_at', 'updated_at'])
-            _park_environment_error(infra_id, f"{len(run.leftovers)} resource(s) still present after nuke")
-            NukeWorker._notify_failure(infra, f"{len(run.leftovers)} resource(s) still present after nuke")
+            _park_environment_error(infra_id, f"{len(remaining)} resource(s) still present after nuke")
+            NukeWorker._notify_failure(infra, f"{len(remaining)} resource(s) still present after nuke")
             return
 
         NukeWorker._finalize_success(infra, run)
