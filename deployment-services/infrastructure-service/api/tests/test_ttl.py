@@ -196,3 +196,39 @@ def test_a_never_onboarded_infrastructure_is_just_removed(infra, emails, monkeyp
     assert ttl.sweep(timezone.now() + timedelta(hours=2))["started"] == [str(infra.id)]
     assert not Infrastructure.objects.filter(id=infra.id).exists()
     assert not NukeRun.objects.filter(infrastructure_id=infra.id).exists()
+
+
+@pytest.fixture
+def owner(db):
+    from api.models.user import User
+
+    return User.objects.create(id=uuid.uuid4(), email=f"o-{uuid.uuid4()}@x.com", user_name="o", role="super_admin")
+
+
+def _create(owner, **extra):
+    from api.services.infrastructure import InfrastructureService
+
+    data = {"name": f"n-{uuid.uuid4()}", "cloud_provider": "AWS", "max_cpu": 1, "max_memory": 1, "code": "123456789012"}
+    return InfrastructureService().create_infrastructure(user_id=owner.id, infra_data={**data, **extra})
+
+
+def _expires_at(created):
+    from api.models.infrastructure import Infrastructure
+
+    return Infrastructure.objects.get(id=created["id"]).expires_at
+
+
+def test_ttl_hours_on_create_sets_expires_at(owner):
+    """The wizard's ttl_hours reaches the row: it is read before the create fields are filtered."""
+    expires_at = _expires_at(_create(owner, ttl_hours=2))
+    assert expires_at is not None
+    assert timedelta(hours=1, minutes=59) < expires_at - timezone.now() <= timedelta(hours=2)
+
+
+def test_create_without_ttl_hours_stays_off(owner):
+    assert _expires_at(_create(owner)) is None
+
+
+def test_bad_ttl_hours_on_create_is_refused(owner):
+    with pytest.raises(ValueError):
+        _create(owner, ttl_hours="soon")

@@ -143,6 +143,7 @@ class InfrastructureService:
         ALLOWED_CREATE_FIELDS = {
             "name", "cloud_provider", "compute_type", "max_cpu", "max_memory", "code", "metadata", "region",
         }
+        ttl_hours = ttl.parse_create_hours(infra_data.get("ttl_hours"))
         infra_data = {k: v for k, v in infra_data.items() if k in ALLOWED_CREATE_FIELDS}
         infra_data["max_cpu"] = validate_infra_resource_ceiling(infra_data.get("max_cpu"), field_name="max_cpu")
         infra_data["max_memory"] = validate_infra_resource_ceiling(infra_data.get("max_memory"), field_name="max_memory")
@@ -174,7 +175,6 @@ class InfrastructureService:
 
         dev_mode = is_dev_mode(app_config.mode)
         infra_data.pop("is_mock", None)
-        ttl_hours = ttl.parse_create_hours(infra_data.pop("ttl_hours", None))
         infra_data["organization_id"], infra_data["created_by_non_owner_under_orgs"] = (
             self._creation_scope(user_id, actor)
         )
