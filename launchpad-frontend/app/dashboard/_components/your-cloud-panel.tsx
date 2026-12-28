@@ -67,10 +67,11 @@ export function YourCloudPanel({ infrastructures }: { infrastructures: Infrastru
           </span>
         )}
       </div>
-      <div className="grid grid-cols-3 gap-px bg-border">
+      <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4">
+        <Tile label="Networks" value={counts ? (counts.networks ?? 0) : null} />
         <Tile label="Clusters" value={counts ? counts.kubernetes + counts.containers : null} />
         <Tile label="Databases" value={counts ? counts.databases : null} />
-        <Tile label="Load balancers" value={counts ? counts.load_balancers : null} />
+        <Tile label="Findings" value={summary ? summary.findings.total : null} />
       </div>
       <div className="space-y-1.5 border-t border-border px-4 py-3 text-xs text-muted-foreground">
         {summary ? (
@@ -79,6 +80,11 @@ export function YourCloudPanel({ infrastructures }: { infrastructures: Infrastru
               {summary.accounts_scanned > 0 ? summarySentence(summary) : 'No account has been read yet.'}
               {summary.accounts_scanned > 0 && summary.launchpad_managed > 0
                 ? ` Launchpad manages ${summary.launchpad_managed}; the rest were already there.`
+                : ''}
+              {summary.accounts_scanned > 0 && summary.findings.total > 0
+                ? ` ${summary.findings.total} findings${summary.findings.high > 0 ? `, ${summary.findings.high} high severity` : ''}${
+                    summary.findings.cost_leak_monthly_usd > 0 ? `, about $${Math.round(summary.findings.cost_leak_monthly_usd)} a month in likely waste` : ''
+                  }.`
                 : ''}
             </p>
             {firstUnscanned && (

@@ -1,5 +1,12 @@
 import { apiClient } from './client';
-import type { Inventory, InventoryQuery, InventorySummary } from '@/types/inventory';
+import type {
+  Inventory,
+  InventoryFindings,
+  InventoryFindingsQuery,
+  InventoryQuery,
+  InventorySummary,
+  InventoryTopology,
+} from '@/types/inventory';
 import { AwsComputeType, CfnRefreshResponse, CfnVerifyResponse, Infrastructure, InfrastructureCosts, InfrastructureCreate, InfrastructureCreateResponse, NukeStatus, ProvisioningLogs } from '@/types/infrastructure';
 
 export interface AwsRegion {
@@ -95,11 +102,52 @@ export const infrastructureApi = {
     if (query.region) params.region = query.region;
     if (query.managed !== undefined && query.managed !== null) params.managed = query.managed ? 'true' : 'false';
     if (query.q) params.q = query.q;
+    if (query.kind) params.kind = query.kind;
+    if (query.flag) params.flag = query.flag;
+    if (query.relatedTo) params.related_to = query.relatedTo;
+    if (query.sort) params.sort = query.sort;
     if (query.page) params.page = query.page;
     if (query.pageSize) params.page_size = query.pageSize;
     const response = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params });
     // cached=1 with nothing fresh is a 204: the caller decides whether to trigger a read.
     return response.status === 204 ? null : response.data;
+  },
+
+  getInventoryFindings: async (id: string, query: InventoryFindingsQuery = {}): Promise<InventoryFindings> => {
+    const params: Record<string, string | number> = { view: 'findings' };
+    if (query.regions?.length) params.regions = query.regions.join(',');
+    if (query.group) params.group = query.group;
+    if (query.severity) params.severity = query.severity;
+    if (query.region) params.region = query.region;
+    if (query.managed !== undefined && query.managed !== null) params.managed = query.managed ? 'true' : 'false';
+    if (query.page) params.page = query.page;
+    if (query.pageSize) params.page_size = query.pageSize;
+    const { data } = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params });
+    return data;
+  },
+
+  getInventoryTopology: async (id: string, networkId: string, regions: string[] = []): Promise<InventoryTopology> => {
+    const params: Record<string, string> = { view: 'topology', network: networkId };
+    if (regions.length) params.regions = regions.join(',');
+    const { data } = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params });
+    return data;
+  },
+
+  /** Every filtered row as a file; the caller hands the Blob to the browser. */
+  exportInventory: async (id: string, format: 'csv' | 'json', query: InventoryQuery = {}): Promise<{ blob: Blob; filename: string }> => {
+    const params: Record<string, string> = { export: format };
+    if (query.regions?.length) params.regions = query.regions.join(',');
+    if (query.category) params.category = query.category;
+    if (query.region) params.region = query.region;
+    if (query.managed !== undefined && query.managed !== null) params.managed = query.managed ? 'true' : 'false';
+    if (query.q) params.q = query.q;
+    if (query.kind) params.kind = query.kind;
+    if (query.flag) params.flag = query.flag;
+    if (query.relatedTo) params.related_to = query.relatedTo;
+    const response = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params, responseType: 'blob' });
+    const disposition = String(response.headers['content-disposition'] ?? '');
+    const match = /filename="([^"]+)"/.exec(disposition);
+    return { blob: response.data as Blob, filename: match?.[1] ?? `your-cloud.${format}` };
   },
 
   getInventorySummary: async (): Promise<InventorySummary> => {

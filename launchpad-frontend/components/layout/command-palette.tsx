@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { BookOpen, Database, LayoutGrid, Moon, Plus, Rocket, Search, Server, Settings, Sun, Users } from 'lucide-react';
+import { BookOpen, Boxes, Database, LayoutGrid, Moon, Plus, Rocket, Search, Server, Settings, ShieldAlert, Sun, Users } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ProviderMark } from '@/components/provider-mark';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 
 type Item = {
   id: string;
-  group: 'Go to' | 'Infrastructure' | 'Applications' | 'Databases' | 'Actions';
+  group: 'Go to' | 'Infrastructure' | 'Your cloud' | 'Applications' | 'Databases' | 'Actions';
   title: string;
   detail?: string;
   keywords: string;
@@ -89,6 +89,31 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         run: () => go(`/dashboard/infrastructures/${i.id}`),
       };
     });
+    const clouds: Item[] = catalog.infrastructures
+      .filter((i) => i.is_cloud_authenticated)
+      .flatMap((i) => {
+        const provider = providerOf(i);
+        return [
+          {
+            id: `cloud-${i.id}`,
+            group: 'Your cloud' as const,
+            title: `Your cloud: ${i.name}`,
+            detail: `What already exists in the ${adapterFor(provider).accountNoun}`,
+            keywords: `inventory discovery vpc network existing resources ${i.code} ${provider}`,
+            icon: <Boxes className="size-4 text-muted-foreground" />,
+            run: () => go(`/dashboard/infrastructures/${i.id}/cloud`),
+          },
+          {
+            id: `findings-${i.id}`,
+            group: 'Your cloud' as const,
+            title: `Findings: ${i.name}`,
+            detail: 'Public exposure, cost leaks, untagged resources',
+            keywords: `findings security exposure cost leak untagged idle ${i.code} ${provider}`,
+            icon: <ShieldAlert className="size-4 text-muted-foreground" />,
+            run: () => go(`/dashboard/infrastructures/${i.id}/cloud?view=findings`),
+          },
+        ];
+      });
     const apps: Item[] = catalog.applications.map((a) => ({
       id: `app-${a.id}`,
       group: 'Applications',
@@ -109,7 +134,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       status: d.status,
       run: () => go(`/dashboard/infrastructures/${d.infrastructure_id}#databases`),
     }));
-    return [...pages, ...infras, ...apps, ...dbs, ...actions];
+    return [...pages, ...infras, ...clouds, ...apps, ...dbs, ...actions];
   }, [catalog.applications, catalog.databases, catalog.infrastructures, go, onOpenChange, org, pathname, resolvedTheme, setTheme]);
 
   const visible = useMemo(() => {
