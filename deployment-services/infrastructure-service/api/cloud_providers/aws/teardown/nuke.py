@@ -273,10 +273,7 @@ def _verify_nothing_left(ctx: _NukeContext) -> dict:
     scan = Scan(ctx, retain_snapshots=ctx.options.retain_snapshots).run()
     blocking = [r for r in scan.leftovers if r.status != "retained"]
     retained = [r for r in scan.leftovers if r.status == "retained"]
-    ctx.run.leftovers = [r.to_dict() for r in blocking] + [
-        {"type": "unchecked", "id": scope, "reason": "could not be checked, so nothing-left cannot be claimed"}
-        for scope in scan.unchecked
-    ]
+    ctx.run.leftovers = [r.to_dict() for r in blocking] + [_unchecked_entry(scan, scope) for scope in scan.unchecked]
     return {
         "leftovers_found": len(ctx.run.leftovers),
         "retained": [r.to_dict() for r in retained],
@@ -285,22 +282,41 @@ def _verify_nothing_left(ctx: _NukeContext) -> dict:
     }
 
 
+def _unchecked_entry(scan: Scan, scope: str) -> dict:
+    return {
+        "type": "unchecked", "kind": "unchecked", "id": scope, "name": scope, "status": "manual", "owner": "sweep",
+        "billable": False, "usd_per_day": None,
+        "reason": scan.unchecked_reasons.get(scope, "could not be checked, so nothing-left cannot be claimed"),
+        "manual_commands": [scan.unchecked_commands[scope]] if scope in scan.unchecked_commands else [],
+    }
+
+
 def _sweep_tagged_strays(ctx: _NukeContext) -> dict:
     """Anything still tagged with this infrastructure after Terraform destroy: strays from lost
-    state or half-applied runs. Pending or failed ones are reported by the verify step."""
+    state or half-applied runs. Pending or failed ones are reported by the verify step. A region
+    whose listing is denied is reported unchecked (the verify step says so to the customer) and the
+    run goes on to the state backend, verify and the deployment role."""
     if ctx.mock:
         return {"mock": True}
     scan = Scan(ctx)
-    arns = [arn for region in scan.regions() for arn in scan.tagged_arns(region)]
+    arns = []
+    for region in scan.regions():
+        try:
+            arns.extend(scan.tagged_arns(region))
+        except (ClientError, PolicyRefreshRequiredForNuke) as e:
+            scan.note_unchecked(f"{region}: tagged resources", e,
+                                f"aws resourcegroupstaggingapi get-resources --region {region} "
+                                f"--tag-filters Key={TAG_INFRA_KEY},Values={ctx.infra.id}")
+    unchecked = [_unchecked_entry(scan, scope) for scope in scan.unchecked]
     if not arns:
-        return {"found": 0}
+        return {"found": 0, "unchecked": unchecked}
 
     def client_for(service, region):
         return ctx.boto_client(service, region=region)
 
     result = Sweeper(client_for, retain_snapshots=ctx.options.retain_snapshots).sweep(arns)
     return {"found": len(arns), "deleted": result.deleted, "skipped": result.skipped,
-            "pending": result.pending, "failed": result.failed}
+            "pending": result.pending, "failed": result.failed, "unchecked": unchecked}
 
 
 # CloudFront distributions (global) and the certificates they use are listed in us-east-1.

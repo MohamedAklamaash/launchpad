@@ -2,13 +2,18 @@
 are both this scan, run before and after the teardown. Nothing here mutates."""
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from api.cloud_providers.aws.teardown import catalog
 from api.cloud_providers.teardown import Resource
 from api.common.naming import environment_name
 from api.models.database import Database
-from api.services.nuke_errors import _raise_if_access_denied
+from api.services.nuke_errors import (
+    PolicyRefreshRequiredForNuke,
+    _raise_if_access_denied,
+    is_access_denied,
+)
 from api.services.nuke_leftovers import (
     _cluster_log_group_names,
     _codebuild_project_name,
@@ -48,6 +53,17 @@ class Scan:
         self.leftovers: list[Resource] = []
         self.checked: list[str] = []
         self.unchecked: list[str] = []
+        # scope -> plain-language reason and the command the customer can run instead
+        self.unchecked_reasons: dict[str, str] = {}
+        self.unchecked_commands: dict[str, str] = {}
+
+    def note_unchecked(self, scope: str, error: Exception, check_yourself: str) -> None:
+        """A read that failed never aborts the run: the scope is reported as unchecked, with why and
+        how the customer can check it, and the remaining scopes still run."""
+        if scope not in self.unchecked:
+            self.unchecked.append(scope)
+        self.unchecked_reasons[scope] = unchecked_reason(scope, error, check_yourself)
+        self.unchecked_commands[scope] = check_yourself
 
     def regions(self) -> list[str]:
         return list(dict.fromkeys([self.ctx.region, GLOBAL_EDGE_REGION]))
@@ -61,7 +77,23 @@ class Scan:
         ):
             arns.extend(r["ResourceARN"] for r in page.get("ResourceTagMappingList", []))
         client_for = (lambda service: self.ctx.boto_client(service, region=None if home else region))
-        extra = tagged_outside_the_tagging_index(client_for, region, self.ctx.account_id, self.infra_id, global_pass=home)
+        # Probes outside the tagging index are each best effort: a denied one (an organization SCP
+        # denied ec2:DescribeAddresses on a real account) marks its scope unchecked instead of
+        # aborting the run, and the indexed resources are still swept and verified.
+        extra = []
+        try:
+            extra.extend(elastic_ips_outside_the_index(client_for, region, self.ctx.account_id, self.infra_id))
+        except ClientError as e:
+            self.note_unchecked(f"{region}: Elastic IPs", e,
+                                f"aws ec2 describe-addresses --region {region} --filters "
+                                f"Name=tag:{TAG_INFRA_KEY},Values={self.infra_id}")
+        if home:
+            try:
+                extra.extend(tagged_workload_roles(client_for, self.ctx.account_id, self.infra_id))
+            except ClientError as e:
+                self.note_unchecked("global: IAM roles", e,
+                                    f"aws iam list-roles --query \"Roles[?starts_with(RoleName, '{environment_name(self.infra_id)}')"
+                                    f" || starts_with(RoleName, 'launchpad-codebuild-role-{self.infra_id}')].RoleName\"")
         return list(dict.fromkeys([*arns, *extra]))
 
     def run(self, *, include_access: bool = False) -> Scan:
@@ -69,15 +101,16 @@ class Scan:
             try:
                 self._tagged(region)
                 self.checked.append(region)
-            except ClientError as e:
-                _raise_if_access_denied(e)
-                self.unchecked.append(f"{region}: {e.response.get('Error', {}).get('Code', 'error')}")
+            except (ClientError, PolicyRefreshRequiredForNuke) as e:
+                self.note_unchecked(f"{region}: tagged resources", e,
+                                    f"aws resourcegroupstaggingapi get-resources --region {region} "
+                                    f"--tag-filters Key={TAG_INFRA_KEY},Values={self.infra_id}")
         try:
             self._untagged()
             self.checked.append("untagged")
-        except ClientError as e:
-            _raise_if_access_denied(e)
-            self.unchecked.append(f"untagged: {e.response.get('Error', {}).get('Code', 'error')}")
+        except (ClientError, PolicyRefreshRequiredForNuke) as e:
+            self.note_unchecked("untagged: CodeBuild, log groups, database snapshots, Terraform state", e,
+                                f"bash verify_cleanup.sh --infra-id {self.infra_id} --regions {self.ctx.region}")
         self._custom_domains()
         if include_access:
             self._access()
@@ -214,20 +247,43 @@ class Scan:
             ))
 
 
+def unchecked_reason(scope: str, error: Exception, check_yourself: str) -> str:
+    """Plain language for a scope a read could not cover, with the one command that checks it."""
+    denied = isinstance(error, PolicyRefreshRequiredForNuke) or (isinstance(error, ClientError) and is_access_denied(error))
+    message = str(error.response.get("Error", {}).get("Message", "")) if isinstance(error, ClientError) else str(error)
+    action = re.search(r"perform: ([A-Za-z0-9-]+:[A-Za-z0-9]+)", message)
+    if denied:
+        what = action.group(1) if action else "the read it needs"
+        return (f"AWS denied {what} to LaunchpadDeploymentRole, so {scope} could not be checked. Launchpad's "
+                "policy grants this read, so the denial most likely comes from your organization's service control "
+                f"policy; check it yourself: {check_yourself}")
+    code = error.response.get("Error", {}).get("Code", "error") if isinstance(error, ClientError) else type(error).__name__
+    return f"{scope} could not be checked ({code}). Retry, or check it yourself: {check_yourself}"
+
+
 def tagged_outside_the_tagging_index(client_for, region: str, account: str, infra_id: str, *,
                                      global_pass: bool) -> list[str]:
     """Tagged resources the Resource Groups Tagging API can miss: Elastic IPs (Floci leaves them out
     of its index) and IAM roles (global; asked once, on the home-region pass). Found through the
     owning service's own tag filter or tags."""
-    arns = [
+    arns = elastic_ips_outside_the_index(client_for, region, account, infra_id)
+    if not global_pass:
+        return arns
+    return [*arns, *tagged_workload_roles(client_for, account, infra_id)]
+
+
+def elastic_ips_outside_the_index(client_for, region: str, account: str, infra_id: str) -> list[str]:
+    return [
         f"arn:aws:ec2:{region}:{account}:elastic-ip/{address['AllocationId']}"
         for address in client_for("ec2").describe_addresses(
             Filters=[{"Name": f"tag:{TAG_INFRA_KEY}", "Values": [infra_id]}],
         ).get("Addresses", [])
         if address.get("AllocationId")
     ]
-    if not global_pass:
-        return arns
+
+
+def tagged_workload_roles(client_for, account: str, infra_id: str) -> list[str]:
+    arns = []
     iam = client_for("iam")
     prefixes = (environment_name(infra_id), f"launchpad-codebuild-role-{infra_id}")
     for page in iam.get_paginator("list_roles").paginate():

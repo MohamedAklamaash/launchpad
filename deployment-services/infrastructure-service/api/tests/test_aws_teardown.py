@@ -266,6 +266,73 @@ def test_verify_cannot_claim_clean_when_a_region_could_not_be_read(nuke_ctx):
     assert [l["type"] for l in ctx.run.leftovers] == ["unchecked"]
 
 
+def _denied(action):
+    return ClientError({"Error": {"Code": "UnauthorizedOperation", "Message": (
+        f"User: arn:aws:sts::{ACCOUNT}:assumed-role/LaunchpadDeploymentRole/x is not authorized to perform: {action} "
+        "with an explicit deny in a service control policy")}}, "Op")
+
+
+def test_a_denied_elastic_ip_probe_marks_that_scope_unchecked_and_keeps_the_indexed_arns(nuke_ctx):
+    """Real run (lp-real-e2e): an organization SCP denied ec2:DescribeAddresses and Delete everything
+    went FAILED at sweep; state_backend, verify and deployment_role never ran."""
+    from api.cloud_providers.aws.teardown.nuke import _NukeContext
+    from api.cloud_providers.aws.teardown.scan import Scan
+
+    ctx = nuke_ctx()
+    clients = _clients([NAT])
+    clients["ec2"].describe_addresses.side_effect = _denied("ec2:DescribeAddresses")
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: clients[service]):
+        scan = Scan(ctx)
+        arns = scan.tagged_arns("us-east-1")
+
+    assert arns == [NAT]
+    assert scan.unchecked == ["us-east-1: Elastic IPs"]
+    reason = scan.unchecked_reasons["us-east-1: Elastic IPs"]
+    assert "AWS denied ec2:DescribeAddresses to LaunchpadDeploymentRole" in reason
+    assert "service control policy" in reason and "check it yourself" in reason
+    assert scan.unchecked_commands["us-east-1: Elastic IPs"].startswith("aws ec2 describe-addresses --region us-east-1")
+    clients["iam"].get_paginator.assert_called_once_with("list_roles")
+
+
+def test_sweep_goes_on_when_a_listing_is_denied(nuke_ctx):
+    from api.cloud_providers.aws.teardown.nuke import _NukeContext, _sweep_tagged_strays
+    from api.cloud_providers.aws.teardown.sweeper import Sweeper, SweepResult
+
+    ctx = nuke_ctx()
+    clients = _clients([NAT])
+    clients["ec2"].describe_addresses.side_effect = _denied("ec2:DescribeAddresses")
+    swept = []
+
+    def fake_sweep(self, arns):
+        swept.extend(arns)
+        return SweepResult(deleted=list(arns), skipped=[], pending=[], failed=[])
+
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: clients[service]), \
+         patch.object(Sweeper, "sweep", fake_sweep):
+        detail = _sweep_tagged_strays(ctx)
+
+    assert swept == [NAT]
+    assert detail["found"] == 1 and detail["deleted"] == [NAT]
+    assert [u["id"] for u in detail["unchecked"]] == ["us-east-1: Elastic IPs"]
+    assert detail["unchecked"][0]["type"] == "unchecked" and detail["unchecked"][0]["billable"] is False
+
+
+def test_verify_reports_a_denied_read_as_unchecked_with_the_command_to_check_it(nuke_ctx):
+    from api.cloud_providers.aws.teardown.nuke import _NukeContext, _verify_nothing_left
+
+    ctx = nuke_ctx()
+    clients = _clients([])
+    clients["resourcegroupstaggingapi"].get_paginator.return_value.paginate.side_effect = _denied("tag:GetResources")
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: clients[service]):
+        _verify_nothing_left(ctx)
+
+    [left] = ctx.run.leftovers
+    assert left["type"] == "unchecked" and left["id"] == "us-east-1: tagged resources"
+    assert "AWS denied tag:GetResources" in left["reason"] and "service control policy" in left["reason"]
+    assert left["manual_commands"] == [
+        f"aws resourcegroupstaggingapi get-resources --region us-east-1 --tag-filters Key=launchpad:infra,Values={ctx.infra.id}"]
+
+
 def test_scan_report_is_ok_with_only_retained_leftovers(nuke_ctx):
     from api.cloud_providers.aws.teardown.nuke import _NukeContext
     from api.cloud_providers.aws.teardown.scan import Scan

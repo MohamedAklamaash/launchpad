@@ -7,6 +7,10 @@ class PolicyRefreshRequiredForNuke(RuntimeError):
     pass
 
 
+def is_access_denied(error: ClientError) -> bool:
+    return error.response.get("Error", {}).get("Code", "") in _ACCESS_DENIED_CODES
+
+
 def _raise_if_access_denied(error: ClientError):
     code = error.response.get("Error", {}).get("Code", "")
     if code in _ACCESS_DENIED_CODES:
