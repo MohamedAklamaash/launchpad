@@ -137,6 +137,19 @@ def _http_error_message(e: requests.exceptions.HTTPError, detail: str) -> str:
     return f"GitHub API returned status {status} {detail}"
 
 
+def _retry_without_token(response, token, owner, repo) -> bool:
+    """A stored GitHub token the user has since revoked or that expired makes GitHub answer 401 even
+    for a public repository. Fall back to an anonymous request once: a public repository then works,
+    a private one answers 404 and the caller reports "not found or no access"."""
+    if token is None or response is None or response.status_code != 401:
+        return False
+    logger.warning(
+        "GitHub rejected the stored token (401) for %s/%s; retrying the request without it",
+        owner, repo,
+    )
+    return True
+
+
 def _validate_sha(sha: str) -> None:
     if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
         raise SourceFetchError("Invalid commit SHA: must be exactly 40 lowercase hex characters")
@@ -161,13 +174,19 @@ def resolve_commit_sha(application, ref: str | None = None) -> str:
     token = get_github_token_for_application(application)
 
     detail = f"resolving {owner}/{repo}@{target_ref}"
-    try:
-        response = _github_client().get(
+
+    def _get(auth_token):
+        return _github_client().get(
             f"/repos/{owner}/{repo}/commits/{target_ref}",
-            headers=_auth_headers(token),
+            headers=_auth_headers(auth_token),
             timeout=_github_api_timeout(),
             verify=True,
         )
+
+    try:
+        response = _get(token)
+        if _retry_without_token(response, token, owner, repo):
+            response = _get(None)
     except requests.exceptions.HTTPError as e:
         raise SourceFetchError(_http_error_message(e, detail)) from None
     except requests.exceptions.RequestException:
@@ -212,15 +231,21 @@ def fetch_source_tarball(application, sha: str, dest_path) -> str:
     token = get_github_token_for_application(application)
     detail = f"downloading {owner}/{repo}@{sha}"
 
-    try:
-        response = _github_client().get(
+    def _get(auth_token):
+        return _github_client().get(
             f"/repos/{owner}/{repo}/tarball/{sha}",
-            headers=_auth_headers(token),
+            headers=_auth_headers(auth_token),
             stream=True,
             timeout=_tarball_timeout(),
             verify=True,
             allow_redirects=True,
         )
+
+    try:
+        response = _get(token)
+        if _retry_without_token(response, token, owner, repo):
+            response.close()
+            response = _get(None)
     except requests.exceptions.HTTPError as e:
         raise SourceFetchError(_http_error_message(e, detail)) from None
     except requests.exceptions.RequestException:

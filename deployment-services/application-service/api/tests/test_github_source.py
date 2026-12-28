@@ -489,3 +489,59 @@ def test_upload_source_for_build_mock_mode_skips_s3(tmp_path, dev_mode, monkeypa
 
     assert uri == "s3://lp-builder-sources/sources/build-789/source.tar.gz"
     fake_s3.upload_file.assert_not_called()
+
+
+# ── stored token rejected: anonymous fallback for public repositories ────────
+
+class _SequenceGithubClient:
+    """Answers each call with the next response; records the headers each call carried."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def get(self, path, **kwargs):
+        self.calls.append((path, kwargs))
+        return self.responses.pop(0)
+
+
+def test_resolve_commit_sha_retries_anonymously_when_stored_token_is_rejected(app_row, monkeypatch, caplog):
+    """Real run (lp-real-e2e): a revoked/expired stored token made GitHub answer 401 for a PUBLIC
+    repository and the deploy failed, although the repository needs no token at all."""
+    fake = _SequenceGithubClient(_FakeResponse(401), _FakeResponse(200, {"sha": VALID_SHA}))
+    monkeypatch.setattr(github_source, "_github_client", lambda: fake)
+
+    assert resolve_commit_sha(app_row) == VALID_SHA
+    assert fake.calls[0][1]["headers"]["Authorization"] == f"token {SECRET_TOKEN}"
+    assert "Authorization" not in fake.calls[1][1]["headers"]
+    assert SECRET_TOKEN not in caplog.text
+
+
+def test_resolve_commit_sha_private_repo_with_rejected_token_is_access_error(app_row, monkeypatch):
+    fake = _SequenceGithubClient(_FakeResponse(401), _FakeResponse(404))
+    monkeypatch.setattr(github_source, "_github_client", lambda: fake)
+
+    with pytest.raises(SourceFetchError, match="not found or no access"):
+        resolve_commit_sha(app_row)
+    assert len(fake.calls) == 2
+
+
+def test_resolve_commit_sha_401_without_a_token_is_not_retried(public_app_row, monkeypatch):
+    fake = _SequenceGithubClient(_FakeResponse(401))
+    monkeypatch.setattr(github_source, "_github_client", lambda: fake)
+
+    with pytest.raises(SourceFetchError, match="status 401"):
+        resolve_commit_sha(public_app_row)
+    assert len(fake.calls) == 1
+
+
+def test_fetch_source_tarball_retries_anonymously_when_stored_token_is_rejected(app_row, monkeypatch, tmp_path):
+    rejected = _FakeResponse(401)
+    fake = _SequenceGithubClient(rejected, _FakeResponse(200, chunks=[b"tar-bytes"]))
+    monkeypatch.setattr(github_source, "_github_client", lambda: fake)
+
+    out = fetch_source_tarball(app_row, VALID_SHA, tmp_path / "src.tar.gz")
+
+    assert (tmp_path / "src.tar.gz").read_bytes() == b"tar-bytes" and out.endswith("src.tar.gz")
+    assert rejected.closed
+    assert "Authorization" not in fake.calls[1][1]["headers"]
