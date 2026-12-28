@@ -206,3 +206,11 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
 - Fix to propose: the retry view must not treat a previously live service as "partial resources" (enqueue cleanup
   only when no SUCCEEDED deployment exists), and `run_cleanup` must re-check the application at execution time
   (skip unless the app is still FAILED/DELETING, and never delete a `service_arn` that a newer deployment owns).
+- Follow-up on the cleanup: it waited ~6.5 min for the ECS service to reach INACTIVE, then deleted deployment 3's
+  **listener rule** too (19:19:03 UTC) and looped on "TG still in use" (6 attempts); the recovery deploy stayed
+  queued behind its lock the whole time. PR #464 (`lp-real-e2e-retry-keeps-live-service`): retry keeps the
+  resources of an app that has a SUCCEEDED deployment, and cleanup jobs re-read the row and skip every ARN a newer
+  deployment owns (3 tests).
+- Because main is on hold, the four open fixes plus #464 are being validated live on this stack with images built
+  on the host from branch `lp-rege-stack` (main + #460 #461 #462 #463 #464): `infrastructure-service/-worker`,
+  `application-service/-worker`, `gateway-service` as `lp-rege/<svc>:local` through the compose overlay.
