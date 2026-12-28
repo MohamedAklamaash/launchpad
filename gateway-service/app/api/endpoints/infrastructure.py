@@ -18,7 +18,7 @@ from app.schemas.infrastructure import (
     ProvisioningLogsResponse,
     ScriptApiKeyResponse,
 )
-from app.services.proxy import proxy_request
+from app.services.proxy import CALLBACK_TIMEOUT, proxy_request
 
 router = APIRouter(prefix="/infrastructures", tags=["Infrastructures"])
 
@@ -195,7 +195,8 @@ async def infrastructure_reissue_token(infra_id: UUID, request: Request):
              status_code=202)
 async def infrastructure_onboarding_callback(body: OnboardingCallbackBody, request: Request):
     return await proxy_request(
-        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/onboarding/callback/", request
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/onboarding/callback/", request,
+        timeout=CALLBACK_TIMEOUT,
     )
 
 
@@ -239,7 +240,8 @@ async def script_api_key_issue(request: Request):
              status_code=201)
 async def infrastructure_policy_refresh_callback(body: PolicyRefreshCallbackBody, request: Request):
     return await proxy_request(
-        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/policy-refresh/callback/", request
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/policy-refresh/callback/", request,
+        timeout=CALLBACK_TIMEOUT,
     )
 
 
