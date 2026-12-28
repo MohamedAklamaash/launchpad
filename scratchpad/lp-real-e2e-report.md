@@ -242,3 +242,22 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   the message and the Deployment's env still carries `APP_MESSAGE`: see the rollback-semantics note below.
 - PASS: RDS `infra-01a2bded-0fd1785d-regedb` reached `available` in ~7 min (db.t3.micro, single-AZ, postgres 17.9);
   Launchpad shows the database ACTIVE with its endpoint host. Deleting it next.
+
+### 02:05–02:15 IST: app and database deletion; three more findings
+
+- PASS: AWS rollback to deployment 1 → `ROLLBACK` SUCCEEDED in ~2 min, image `f742c42` re-pinned without a rebuild.
+  Both rollbacks (AWS and kind) keep the application's *current* environment values: the preview endpoint
+  discloses `added_keys`/`values_changed` before the user confirms, so recorded as designed, not as a bug.
+- PASS: `DELETE /applications/hello-aws` → 204; ECS service, target group and task definitions gone within ~3 min.
+  LEFTOVER (minor, cents): the app's CloudWatch log group `/ecs/hello-aws-615897c7-task` survives the app delete
+  (the cleanup job never calls `_delete_log_group`); expecting Nuke's tag sweep to remove it.
+- PASS: `DELETE …/databases/regedb {confirm_name}` → DELETING → DELETED in ~6 min; RDS instance and subnet group
+  gone, Secrets Manager clean. LEFTOVER (by the DB-delete path, ~$0.06/day): a **manual final snapshot
+  `lp-final-01a2be1b-585c-7b56-b69a-96f2becbf08a`** (20 GB). docs/TEARDOWN.md says Nuke deletes such earlier final
+  snapshots; verified at Nuke time below.
+- BUG (product, blocker for BYO/GCP/Azure app deletion): `DELETE /applications/hello-kind` → 204 and the row is gone,
+  but the cleanup job failed three times and went to the DLQ: `run_cleanup` calls `create_boto3_session(infra)`
+  **before** branching on the Kubernetes runtime, and for a bring-your-own cluster that is an AssumeRole with
+  external_id → `PlatformAwsNotConfigured`. The Deployment, Service, Ingress, NetworkPolicies, ConfigMap and build
+  Jobs stay in the customer's namespace, and the image tag stays in the registry. Fix to propose: open the AWS
+  session only for AWS resources; Kubernetes runtimes clean up through the runtime/cluster transport.
