@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from urllib.parse import quote
@@ -110,6 +112,9 @@ DENIED_CODES = {"AccessDeniedException", "AccessDenied", "UnauthorizedOperation"
 TAG_INFRA_KEY, TAG_MANAGED_KEY = tag_contract.required_keys("aws")
 ROLE_NAME = "LaunchpadDeploymentRole"
 MAX_WORKERS = 32
+# boto3 Sessions are not thread-safe; clients are. One Session per region is shared by every reader of
+# that region, so client creation is serialized here (milliseconds) while the reads run in parallel.
+_CLIENT_LOCK = threading.Lock()
 INNER_WORKERS = 8
 DESCRIBE_BATCH = 100
 ELB_TAG_BATCH = 20
@@ -256,6 +261,10 @@ class _Denied(Exception):
     pass
 
 
+class _Timeout(Exception):
+    pass
+
+
 def _call(fn, **kwargs):
     """One AWS call; a denial becomes _Denied so the section can record it as data."""
     from botocore.exceptions import ClientError
@@ -297,7 +306,10 @@ def _parallel(fn, inputs, scope):
         futures = [pool.submit(fn, value) for value in inputs]
         results = []
         for future in futures:
-            results.append(future.result(timeout=max(scope.remaining_seconds(), 0.1)))
+            try:
+                results.append(future.result(timeout=max(scope.remaining_seconds(), 0.1)))
+            except FutureTimeout as e:
+                raise _Timeout("the scope's deadline passed") from e
         return results
 
 
@@ -370,10 +382,11 @@ class AwsDiscoveryPort(DiscoveryPort):
     def _client(self, session, service, scope):
         from botocore.config import Config
 
-        return session.client(service, config=Config(
-            connect_timeout=5, read_timeout=min(10, max(2, int(scope.remaining_seconds()) or 2)),
-            retries={"max_attempts": 2, "mode": "standard"},
-        ))
+        with _CLIENT_LOCK:
+            return session.client(service, config=Config(
+                connect_timeout=5, read_timeout=min(10, max(2, int(scope.remaining_seconds()) or 2)),
+                retries={"max_attempts": 2, "mode": "standard"},
+            ))
 
     def _readers(self) -> dict:
         """{(category, service): reader(session, region, scope) -> items}."""
@@ -461,6 +474,11 @@ class AwsDiscoveryPort(DiscoveryPort):
             return [], SectionAccess(
                 category=category, status=ACCESS_DENIED, region=region, service=service, actions=actions,
                 message=f"Your role does not allow Launchpad to list {SECTION_LABELS[category]}{where} ({e}).",
+            )
+        except _Timeout:
+            return [], SectionAccess(
+                category=category, status=ACCESS_TIMEOUT, region=region, service=service, actions=actions,
+                message=f"Reading {SECTION_LABELS[category]}{where} took too long.",
             )
         except Exception as e:
             if not isinstance(e, ClientError | BotoCoreError):

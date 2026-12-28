@@ -30,6 +30,7 @@ INFRA_LABEL = "launchpad-infra"
 MANAGED_LABELS = ("launchpad-managed", "managed-by")
 
 SERVICE_CATEGORY = {
+    "networks": d.NETWORKS,
     "gke": d.KUBERNETES,
     "cloud_run": d.CONTAINERS,
     "cloud_sql": d.DATABASES,
@@ -37,6 +38,7 @@ SERVICE_CATEGORY = {
     "load_balancers": d.LOAD_BALANCERS,
 }
 LABELS = {
+    d.NETWORKS: "Networks (VPC)",
     d.KUBERNETES: "Kubernetes clusters (GKE)",
     d.CONTAINERS: "Containers (Cloud Run)",
     d.DATABASES: "Databases (Cloud SQL, Memorystore)",
@@ -87,6 +89,7 @@ class GcpDiscovery(d.DiscoveryPort):
         project = self.adapter.terraform_scope(infra)
         reader = rd.RestReader(lambda: token, scope, session=self._session)
         readers = {
+            d.NETWORKS: self._networks,
             d.KUBERNETES: self._gke,
             d.CONTAINERS: self._cloud_run,
             d.DATABASES: self._databases,
@@ -100,6 +103,136 @@ class GcpDiscovery(d.DiscoveryPort):
             readers[category](reader, project, scope, collector)
             sections.append(collector.section())
         return d.build_inventory(self.provider_id, project, scope, sections, labels=LABELS)
+
+    def _networks(self, reader, project, scope, out):
+        """VPC networks and firewalls are global; subnetworks, Cloud Routers (NAT) and addresses are
+        regional. Every row links to its network, so the topology view works for GCP too."""
+        actions = self.actions_for(d.NETWORKS)
+
+        def read_networks():
+            for network in reader.pages(f"{COMPUTE}/projects/{project}/global/networks", "items"):
+                name = str(network.get("name") or "")
+                subnets = network.get("subnetworks") or []
+                item = d.InventoryItem(
+                    id=str(network.get("selfLink") or f"projects/{project}/global/networks/{name}"), kind="compute.network",
+                    category=d.NETWORKS, name=name, region="global", status="active",
+                    created_at=rd.iso(network.get("creationTimestamp")),
+                    console_url=f"{CONSOLE}/networking/networks/details/{name}?project={project}",
+                    counts={"subnets": len(subnets)},
+                    attributes={k: v for k, v in {
+                        "mode": "auto" if network.get("autoCreateSubnetworks") else "custom",
+                        "default": "yes" if name == "default" else "no",
+                        "routing": str((network.get("routingConfig") or {}).get("routingMode") or "").lower() or None,
+                        "mtu": str(network["mtu"]) if network.get("mtu") else None,
+                    }.items() if v},
+                    flags=(d.FLAG_UNTAGGED,) if name == "default" else (),
+                    est_monthly_usd=0.0, cost_note="free; Cloud NAT, addresses and egress bill",
+                )
+                if not out.add(item):
+                    return
+        out.read(read_networks, region="global", actions=actions)
+
+        def read_firewalls():
+            for rule in reader.pages(f"{COMPUTE}/projects/{project}/global/firewalls", "items"):
+                name = str(rule.get("name") or "")
+                direction = str(rule.get("direction") or "INGRESS").lower()
+                sources = [str(r) for r in rule.get("sourceRanges") or []]
+                rows = []
+                for allowed in rule.get("allowed") or []:
+                    protocol = str(allowed.get("IPProtocol") or "all")
+                    ports = ", ".join(str(p) for p in allowed.get("ports") or []) or "all"
+                    for source in sources or ["(tags or service accounts)"]:
+                        rows.append({"protocol": protocol, "ports": ports, "source": source})
+                world = [r for r in rows if r["source"] in ("0.0.0.0/0", "::/0")]
+                flags = []
+                if direction == "ingress" and world and not rule.get("disabled"):
+                    web_only = all(r["protocol"] == "tcp" and r["ports"] in ("80", "443", "80, 443", "443, 80") for r in world)
+                    flags.append(d.FLAG_OPEN_WEB if web_only else d.FLAG_OPEN_TO_WORLD)
+                item = d.InventoryItem(
+                    id=str(rule.get("selfLink") or f"projects/{project}/global/firewalls/{name}"), kind="compute.firewall",
+                    category=d.NETWORKS, name=name, region="global",
+                    status="disabled" if rule.get("disabled") else "open to the world" if d.FLAG_OPEN_TO_WORLD in flags else "web only" if d.FLAG_OPEN_WEB in flags else "restricted",
+                    created_at=rd.iso(rule.get("creationTimestamp")),
+                    console_url=f"{CONSOLE}/net-security/firewall-manager/firewall-policies/details/{name}?project={project}",
+                    counts={"inbound_rules" if direction == "ingress" else "outbound_rules": len(rows)},
+                    attributes={k: v for k, v in {
+                        "direction": direction, "priority": str(rule.get("priority")) if rule.get("priority") is not None else None,
+                        "targets": ", ".join(rule.get("targetTags") or []) or None, "description": str(rule.get("description") or "")[:200] or None,
+                    }.items() if v},
+                    relations={d.REL_NETWORK: (str(rule.get("network")),)} if rule.get("network") else {},
+                    details={"inbound" if direction == "ingress" else "outbound": rows[:100]},
+                    flags=tuple(flags), est_monthly_usd=0.0,
+                )
+                if not out.add(item):
+                    return
+        out.read(read_firewalls, region="global", actions=actions)
+
+        for region in scope.regions:
+            def read_subnets(region=region):
+                for subnet in reader.pages(f"{COMPUTE}/projects/{project}/regions/{region}/subnetworks", "items"):
+                    name = str(subnet.get("name") or "")
+                    network = str(subnet.get("network") or "")
+                    item = d.InventoryItem(
+                        id=str(subnet.get("selfLink") or f"projects/{project}/regions/{region}/subnetworks/{name}"), kind="compute.subnetwork",
+                        category=d.NETWORKS, name=name, region=region, status="active",
+                        created_at=rd.iso(subnet.get("creationTimestamp")),
+                        console_url=f"{CONSOLE}/networking/subnetworks/details/{region}/{name}?project={project}",
+                        attributes={k: v for k, v in {
+                            "cidr": subnet.get("ipCidrRange"), "purpose": str(subnet.get("purpose") or "").lower() or None,
+                            "google_access": "private" if subnet.get("privateIpGoogleAccess") else "public only",
+                            "flow_logs": "on" if (subnet.get("logConfig") or {}).get("enable") else "off",
+                            "secondary_ranges": ", ".join(str(r.get("ipCidrRange")) for r in subnet.get("secondaryIpRanges") or []) or None,
+                        }.items() if v},
+                        relations={d.REL_NETWORK: (network,)} if network else {},
+                        flags=() if (subnet.get("logConfig") or {}).get("enable") else (d.FLAG_NO_FLOW_LOGS,),
+                        est_monthly_usd=0.0,
+                    )
+                    if not out.add(item):
+                        return
+            out.read(read_subnets, region=region, actions=actions)
+
+            def read_routers(region=region):
+                for router in reader.pages(f"{COMPUTE}/projects/{project}/regions/{region}/routers", "items"):
+                    name = str(router.get("name") or "")
+                    nats = router.get("nats") or []
+                    item = d.InventoryItem(
+                        id=str(router.get("selfLink") or f"projects/{project}/regions/{region}/routers/{name}"), kind="compute.router",
+                        category=d.NETWORKS, name=name, region=region, status="active" if nats else "no nat",
+                        created_at=rd.iso(router.get("creationTimestamp")),
+                        console_url=f"{CONSOLE}/hybrid/routers/details/{region}/{name}?project={project}",
+                        counts={"nat_gateways": len(nats)},
+                        attributes={k: v for k, v in {"nats": ", ".join(str(n.get("name")) for n in nats) or None}.items() if v},
+                        relations={d.REL_NETWORK: (str(router.get("network")),)} if router.get("network") else {},
+                        est_monthly_usd=round(32.4 * len(nats), 2) if nats else 0.0,
+                        cost_note="Cloud NAT gateway hourly charge plus data processed" if nats else "free without NAT",
+                    )
+                    if not out.add(item):
+                        return
+            out.read(read_routers, region=region, actions=actions)
+
+            def read_addresses(region=region):
+                for address in reader.pages(f"{COMPUTE}/projects/{project}/regions/{region}/addresses", "items"):
+                    name = str(address.get("name") or "")
+                    status = str(address.get("status") or "").lower()
+                    attached = status == "in_use"
+                    item = d.InventoryItem(
+                        id=str(address.get("selfLink") or f"projects/{project}/regions/{region}/addresses/{name}"), kind="compute.address",
+                        category=d.NETWORKS, name=name, region=region, status="attached" if attached else "unattached",
+                        created_at=rd.iso(address.get("creationTimestamp")),
+                        console_url=f"{CONSOLE}/networking/addresses/list?project={project}",
+                        attributes={k: v for k, v in {
+                            "public_ip" if str(address.get("addressType") or "EXTERNAL") == "EXTERNAL" else "internal_ip": address.get("address"),
+                            "address_type": str(address.get("addressType") or "EXTERNAL").lower(),
+                            "attached_to": ", ".join(str(u).rsplit("/", 1)[-1] for u in address.get("users") or []) or None,
+                        }.items() if v},
+                        relations={d.REL_SUBNET: (str(address.get("subnetwork")),)} if address.get("subnetwork") else {},
+                        flags=(d.FLAG_UNATTACHED_IP,) if not attached and str(address.get("addressType") or "EXTERNAL") == "EXTERNAL" else (),
+                        est_monthly_usd=7.3 if str(address.get("addressType") or "EXTERNAL") == "EXTERNAL" else 0.0,
+                        cost_note="external address 0.01/hour, attached or not",
+                    )
+                    if not out.add(item):
+                        return
+            out.read(read_addresses, region=region, actions=actions)
 
     def _gke(self, reader, project, scope, out):
         def read():

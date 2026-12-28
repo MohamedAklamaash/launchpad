@@ -112,7 +112,7 @@ type in that project would otherwise drop the old roles without adding the v3 cu
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: gcp-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/gcp/policy.json -->
-Policy version **7**.
+Policy version **8**.
 
 **APIs the script enables**
 
@@ -215,6 +215,7 @@ Bound with the IAM condition `launchpad-named-compute-v3`: Only VMs, disks and f
 
 | Inventory | API calls | Role it relies on | Discarded from the response |
 |---|---|---|---|
+| VPC networks, subnetworks, firewalls, Cloud Routers and addresses | `networks.list`, `subnetworks.list`, `firewalls.list`, `routers.list`, `addresses.list` | `roles/compute.networkAdmin` | nothing sensitive is returned |
 | GKE clusters | `projects.locations.clusters.list` | `roles/container.clusterViewer` | `masterAuth` |
 | Cloud Run services | `projects.locations.services.list` | `roles/run.viewer` | `template.containers.env`, `template.volumes` |
 | Cloud SQL instances | `instances.list` | `roles/cloudsql.admin` | `serverCaCert`, `settings.databaseFlags` |

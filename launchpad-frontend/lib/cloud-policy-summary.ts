@@ -614,7 +614,7 @@ export const BYO_POLICY = {
 } as const;
 
 export const GCP_POLICY = {
-  "version": 7,
+  "version": 8,
   "apis": [
     {
       "api": "artifactregistry.googleapis.com",
@@ -792,6 +792,20 @@ export const GCP_POLICY = {
   ],
   "actAsOnlyOn": "launchpad-runtime and launchpad-builder",
   "discovery": [
+    {
+      "service": "networks",
+      "label": "VPC networks, subnetworks, firewalls, Cloud Routers and addresses",
+      "api": "compute.googleapis.com",
+      "calls": [
+        "networks.list",
+        "subnetworks.list",
+        "firewalls.list",
+        "routers.list",
+        "addresses.list"
+      ],
+      "grant": "roles/compute.networkAdmin",
+      "discards": []
+    },
     {
       "service": "gke",
       "label": "GKE clusters",
