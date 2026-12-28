@@ -47,6 +47,10 @@ case "$1 $2" in
   "ec2 describe-nat-gateways")
     case "$*" in *nat-live*) echo "available" ;; *) echo "deleted" ;; esac ;;
   "ecs describe-services") case "$*" in *live-svc*) echo "ACTIVE" ;; *) echo "INACTIVE" ;; esac ;;
+  "ecs list-clusters")
+    [ "$region" = "us-west-2" ] && [ "${FAKE_CLEAN:-0}" != "1" ] && { echo "arn:aws:ecs:us-west-2:111122223333:cluster/infra-abc-123-cluster"; exit 0; }
+    echo "None" ;;
+  "ecs describe-clusters") echo "ACTIVE" ;;
   "secretsmanager describe-secret") echo "2026-12-16T10:00:00Z" ;;
   "rds describe-db-snapshots")
     [ "$region" = "us-west-2" ] && [ "${FAKE_CLEAN:-0}" != "1" ] && { echo "arn:aws:rds:us-west-2:111122223333:snapshot:lp-final-0193"; exit 0; }
@@ -63,6 +67,7 @@ case "$1 $2" in
   "logs describe-log-groups")
     case "$region $*" in
       "us-west-2 "*"/aws/eks/infra-"*) [ "${FAKE_CLEAN:-0}" = "1" ] && { echo "None"; exit 0; }; echo "/aws/eks/infra-abc-123/cluster" ;;
+      "us-west-2 "*"--log-group-name-prefix /ecs/"*) [ "${FAKE_CLEAN:-0}" = "1" ] && { echo "None"; exit 0; }; echo "/ecs/hello-aws-615897c7-task /ecs/customer-own-logs" ;;
       *) echo "None" ;;
     esac ;;
   "dynamodb describe-table")
@@ -73,9 +78,14 @@ case "$1 $2" in
   "route53 list-resource-record-sets")
     printf 'app.example.com.\tA\n_abc.app.example.com.\tCNAME\n' ;;
   "kms describe-key") echo "PendingDeletion" ;;
-  "iam get-role") echo "LaunchpadDeploymentRole" ;;
+  "iam get-role") case "$*" in *Federated*) echo "arn:aws:iam::111122223333:oidc-provider/18-218-113-216.sslip.io" ;; *) echo "LaunchpadDeploymentRole" ;; esac ;;
   "iam list-roles") echo "None" ;;
-  "iam list-open-id-connect-providers") echo "arn:aws:iam::111122223333:oidc-provider/launchpad1.example.com" ;;
+  "iam list-open-id-connect-providers")
+    printf '%s\t%s\t%s\t%s\n' "arn:aws:iam::111122223333:oidc-provider/launchpad1.example.com" \
+      "arn:aws:iam::111122223333:oidc-provider/18-218-113-216.sslip.io" \
+      "arn:aws:iam::111122223333:oidc-provider/lp-tagged.example.net" \
+      "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com" ;;
+  "iam list-open-id-connect-provider-tags") case "$*" in *lp-tagged*) echo "create_aws_role.sh" ;; *) echo "None" ;; esac ;;
   "s3api list-buckets") echo "None" ;;
   *) echo "unexpected call: $*" >&2; exit 99 ;;
 esac
@@ -109,10 +119,18 @@ grep -q 'scheduled for deletion.*k-pending' "$WORK/out" || fail "pending-deletio
 grep -q 'COSTS MONEY.*log-group:/ecs/app ~\$0.001/day' "$WORK/out" || fail "leftover log group (stored logs cost money) not listed"
 grep -q 'eu-central-1(denied by an SCP)' "$WORK/out" || fail "SCP-denied region not reported as skipped"
 grep -q 'expected, free.*LaunchpadDeploymentRole' "$WORK/out" || fail "deployment role not shown as expected"
-grep -q 'RESULT: 7 billable resource(s) still exist, about \$1.572/day, plus 1 whose cost depends on size' "$WORK/out" || fail "summary count or total wrong"
-grep -q 'expected, free.*oidc-provider/launchpad1.example.com' "$WORK/out" || fail "keyless OIDC provider not listed"
+grep -q 'RESULT: 8 billable resource(s) still exist, about \$1.573/day, plus 1 whose cost depends on size' "$WORK/out" || fail "summary count or total wrong"
+grep -q 'expected, free.*oidc-provider/launchpad1.example.com' "$WORK/out" || fail "keyless OIDC provider (named launchpad) not listed"
+grep -q 'expected, free.*oidc-provider/18-218-113-216.sslip.io' "$WORK/out" || fail "the OIDC provider the deployment role trusts not listed"
+grep -q 'expected, free.*oidc-provider/lp-tagged.example.net' "$WORK/out" || fail "the OIDC provider tagged launchpad:managed-by not listed"
+grep -q 'token.actions.githubusercontent.com' "$WORK/out" && fail "the customer's own OIDC provider must not be listed"
+grep -q 'COSTS MONEY.*application task logs.*/ecs/hello-aws-615897c7-task ~\$0.001/day' "$WORK/out" || fail "application task log group not found by its name pattern"
+grep -q 'remove: aws logs delete-log-group --region us-west-2 --log-group-name /ecs/hello-aws-615897c7-task' "$WORK/out" || fail "no removal command for the app log group"
+grep -q 'customer-own-logs' "$WORK/out" && fail "a log group outside the task naming pattern must not be listed"
+grep -q 'left over, free.*ECS cluster.*cluster/infra-abc-123-cluster' "$WORK/out" || fail "empty ECS cluster found by name not listed"
+grep -q 'remove: aws ecs delete-cluster --region us-west-2 --cluster infra-abc-123-cluster' "$WORK/out" || fail "no removal command for the ECS cluster"
 grep -q 'route53' "$FAKE_LOG" && fail "DNS checked without --hostnames"
-READ_ONLY='^(sts get-caller-identity|ec2 describe-|resourcegroupstaggingapi get-resources|ecs describe-|kms describe-|secretsmanager describe-|rds describe-|codebuild list-|logs describe-|dynamodb describe-|route53 list-|iam get-|iam list-|s3api list-|ce get-)'
+READ_ONLY='^(sts get-caller-identity|ec2 describe-|resourcegroupstaggingapi get-resources|ecs describe-|ecs list-|kms describe-|secretsmanager describe-|rds describe-|codebuild list-|logs describe-|dynamodb describe-|route53 list-|iam get-|iam list-|s3api list-|ce get-)'
 if grep -Eiv "$READ_ONLY" "$FAKE_LOG"; then
   fail "a non-read-only AWS call was made"
 fi
@@ -166,6 +184,6 @@ bash "$SCRIPT" --regions us-west-2 --format json > "$WORK/out" 2>&1
 rc=$?
 set -e
 [ "$rc" = "2" ] || fail "json mode must keep exit 2 for billable leftovers, got $rc"
-python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["ok"] is False and r["usd_per_day_total"] == 1.572 and r["unpriced_billable"] == 1, r' "$WORK/out" \
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["ok"] is False and r["usd_per_day_total"] == 1.573 and r["unpriced_billable"] == 1, r' "$WORK/out" \
   || fail "json totals wrong"
 echo "ok - JSON report carries the per-day total and exit 2"
