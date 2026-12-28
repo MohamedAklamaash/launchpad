@@ -208,11 +208,16 @@ def _response_view(response):
 
 
 def _error_code(view):
+    """The provider's machine-readable reason, never its message: Google's ErrorInfo reason when
+    present (BILLING_DISABLED, SERVICE_DISABLED, ...), else the error code or status (Azure's
+    error.code such as SubscriptionNotFound, Google's PERMISSION_DENIED)."""
     error = view["body"].get("error")
     if isinstance(error, dict):
-        code = error.get("code") or error.get("status")
-        if isinstance(code, str | int) and re.fullmatch(r"[A-Za-z0-9_.]{1,64}", str(code)):
-            return str(code)
+        details = error.get("details") if isinstance(error.get("details"), list) else []
+        reasons = [str(d.get("reason")) for d in details if isinstance(d, dict) and d.get("reason")]
+        for code in [*reasons, error.get("code"), error.get("status")]:
+            if isinstance(code, str | int) and re.fullmatch(r"[A-Za-z0-9_.]{1,64}", str(code)):
+                return str(code)
     return "error"
 
 

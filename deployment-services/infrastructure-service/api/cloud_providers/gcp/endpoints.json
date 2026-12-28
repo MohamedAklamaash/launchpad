@@ -1,0 +1,20 @@
+{
+  "_doc": "Google API hosts the GCP adapter calls (api/cloud_providers/endpoints.py). CLOUD_API_ENDPOINT_URL_GCP redirects all of them to one local emulator under <override>/<name>.",
+  "sts": "https://sts.googleapis.com",
+  "iamcredentials": "https://iamcredentials.googleapis.com",
+  "iam": "https://iam.googleapis.com",
+  "storage": "https://storage.googleapis.com",
+  "run": "https://run.googleapis.com",
+  "run_regional": "https://{region}-run.googleapis.com",
+  "logging": "https://logging.googleapis.com",
+  "monitoring": "https://monitoring.googleapis.com",
+  "container": "https://container.googleapis.com",
+  "compute": "https://compute.googleapis.com",
+  "sqladmin": "https://sqladmin.googleapis.com",
+  "redis": "https://redis.googleapis.com",
+  "artifactregistry": "https://artifactregistry.googleapis.com",
+  "secretmanager": "https://secretmanager.googleapis.com",
+  "cloudbuild": "https://cloudbuild.googleapis.com",
+  "cloudresourcemanager": "https://cloudresourcemanager.googleapis.com",
+  "serviceusage": "https://serviceusage.googleapis.com"
+}

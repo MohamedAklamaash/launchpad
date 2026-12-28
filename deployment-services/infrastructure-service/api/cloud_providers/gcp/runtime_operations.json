@@ -295,7 +295,7 @@
     "steps": [
       {
         "method": "POST",
-        "url": "https://{region}-run.googleapis.com/apis/domains.cloudrun.com/v1/namespaces/{project}/domainmappings",
+        "url": "{run_regional_base}/apis/domains.cloudrun.com/v1/namespaces/{project}/domainmappings",
         "audience": "cloud-platform",
         "body": {
           "apiVersion": "domains.cloudrun.com/v1",
@@ -339,7 +339,7 @@
     "steps": [
       {
         "method": "POST",
-        "url": "https://sts.googleapis.com/v1/token",
+        "url": "{sts_base}/v1/token",
         "audience": null,
         "tokens_in_body": [
           "deployer"

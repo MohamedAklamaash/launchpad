@@ -20,7 +20,17 @@ from shared.tag_contract import INFRA, tag_key
 
 COSTS_DIR = str(Path(__file__).resolve().parent)
 SCRIPT = "delete_gcp_launchpad.sh"
-COMPUTE = "https://compute.googleapis.com/compute/v1"
+
+
+def _api(service, version):
+    from api.cloud_providers import endpoints
+
+    return f"{endpoints.url('gcp', service)}/{version}"
+
+
+def COMPUTE():
+    return _api("compute", "compute/v1")
+
 PEERING = "servicenetworking-googleapis-com"
 
 
@@ -80,7 +90,7 @@ class GcpTeardown(TeardownPort):
     def _aggregated(self, kind):
         params = {}
         while True:
-            page = self.client.call("GET", f"{COMPUTE}/projects/{self.project}/aggregated/{kind}", params=params)
+            page = self.client.call("GET", f"{COMPUTE()}/projects/{self.project}/aggregated/{kind}", params=params)
             for scope in (page.get("items") or {}).values():
                 yield from scope.get(kind) or []
             token = page.get("nextPageToken")
@@ -89,7 +99,7 @@ class GcpTeardown(TeardownPort):
             params["pageToken"] = token
 
     def _global(self, kind):
-        return self._pages(f"{COMPUTE}/projects/{self.project}/global/{kind}", "items")
+        return self._pages(f"{COMPUTE()}/projects/{self.project}/global/{kind}", "items")
 
     @staticmethod
     def _where(item):
@@ -105,12 +115,12 @@ class GcpTeardown(TeardownPort):
     def _scanners(self):
         """(scope, list function) in deletion order: what uses a thing comes before the thing."""
         p, r = self.project, self.region
-        run = f"https://run.googleapis.com/v2/projects/{p}/locations/{r}/services"
-        gke = f"https://container.googleapis.com/v1/projects/{p}/locations"
-        sql = f"https://sqladmin.googleapis.com/v1/projects/{p}/instances"
+        run = f"{_api('run', 'v2')}/projects/{p}/locations/{r}/services"
+        gke = f"{_api('container', 'v1')}/projects/{p}/locations"
+        sql = f"{_api('sqladmin', 'v1')}/projects/{p}/instances"
         return [
             ("run", lambda: [
-                Found("run.service", s["name"].rsplit("/", 1)[-1], r, f"https://run.googleapis.com/v2/{s['name']}", "sweep")
+                Found("run.service", s["name"].rsplit("/", 1)[-1], r, f"{_api('run', 'v2')}/{s['name']}", "sweep")
                 for s in self._pages(run, "services") if self._labelled(s)]),
             ("gke", lambda: [
                 Found("container.cluster", c["name"], c["location"], f"{gke}/{c['location']}/clusters/{c['name']}",
@@ -123,15 +133,15 @@ class GcpTeardown(TeardownPort):
                 Found("sql.instance", i["name"], i.get("region", r), f"{sql}/{i['name']}", "terraform")
                 for i in self._pages(sql, "items") if self._labelled(i, "settings.userLabels")]),
             ("redis", lambda: self._named(
-                "redis.instance", f"https://redis.googleapis.com/v1/projects/{p}/locations/{r}/instances", "instances",
-                "https://redis.googleapis.com/v1")),
+                "redis.instance", f"{_api('redis', 'v1')}/projects/{p}/locations/{r}/instances", "instances",
+                _api("redis", "v1"))),
             ("artifacts", lambda: self._named(
                 "artifactregistry.repository",
-                f"https://artifactregistry.googleapis.com/v1/projects/{p}/locations/{r}/repositories", "repositories",
-                "https://artifactregistry.googleapis.com/v1")),
+                f"{_api('artifactregistry', 'v1')}/projects/{p}/locations/{r}/repositories", "repositories",
+                _api("artifactregistry", "v1"))),
             ("secrets", lambda: self._named(
-                "secretmanager.secret", f"https://secretmanager.googleapis.com/v1/projects/{p}/secrets", "secrets",
-                "https://secretmanager.googleapis.com/v1", location="global")),
+                "secretmanager.secret", f"{_api('secretmanager', 'v1')}/projects/{p}/secrets", "secrets",
+                _api("secretmanager", "v1"), location="global")),
             ("compute.loadBalancers", self._load_balancers),
             ("compute.negs", lambda: self._compute(
                 "compute.networkEndpointGroup",
@@ -234,7 +244,7 @@ class GcpTeardown(TeardownPort):
             self._follow(link, found, seen)
 
     def _state_objects(self):
-        url = f"https://storage.googleapis.com/storage/v1/b/{self.state_bucket}/o"
+        url = f"{_api('storage', 'storage/v1')}/b/{self.state_bucket}/o"
         objects = self._pages(url, "items", {"prefix": f"infra/{self.infra_id}/", "versions": "true"})
         return [Found("storage.objects", f"gs://{self.state_bucket}/{o['name']}#{o['generation']}", self.region,
                       f"{url}/{quote(o['name'], safe='')}?generation={o['generation']}", "terraform")

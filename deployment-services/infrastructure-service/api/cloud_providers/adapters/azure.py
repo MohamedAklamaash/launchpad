@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import ClassVar
 from urllib.parse import urlencode, urlsplit
 
+from api.cloud_providers import endpoints
 from api.cloud_providers.adapters.base import (
     BindingMismatch,
     IdentityCallbackAdapter,
@@ -552,8 +553,8 @@ class AzureAdapter(IdentityCallbackAdapter):
                 f"/subscriptions/{subscription}/resourceGroups/{resource_group}/providers/"
                 f"Microsoft.ManagedIdentity/userAssignedIdentities/{resource_name(infra.id)}-workloads"
             ),
-            "arm_base": "https://management.azure.com",
-            "loganalytics_base": "https://api.loganalytics.io",
+            "arm_base": endpoints.url("azure", "arm"),
+            "loganalytics_base": endpoints.url("azure", "loganalytics"),
         }
 
     def build_context(self, infra, environment) -> dict:
@@ -569,7 +570,7 @@ class AzureAdapter(IdentityCallbackAdapter):
             "registry": registry,
             "registry_id": (f"/subscriptions/{subscription}/resourceGroups/{resource_group}"
                             f"/providers/Microsoft.ContainerRegistry/registries/{registry.split('.', 1)[0]}"),
-            "arm_base": "https://management.azure.com",
+            "arm_base": endpoints.url("azure", "arm"),
         }
 
     def runtime_token(self, infra, audience) -> str:

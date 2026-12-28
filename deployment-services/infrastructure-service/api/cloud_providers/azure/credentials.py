@@ -12,9 +12,9 @@ import time
 import uuid
 
 import jwt
+from api.cloud_providers import endpoints
 from api.cloud_providers.azure.platform_identity import PlatformCertificate
 
-LOGIN = "https://login.microsoftonline.com"
 ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 ASSERTION_LIFETIME_SECONDS = 300
 # Terraform exchanges the same assertion whenever azurerm needs a token during one run.
@@ -22,7 +22,7 @@ TERRAFORM_ASSERTION_LIFETIME_SECONDS = 3600
 
 
 def token_url(tenant_id) -> str:
-    return f"{LOGIN}/{tenant_id}/oauth2/v2.0/token"
+    return f"{endpoints.url('azure', 'login')}/{tenant_id}/oauth2/v2.0/token"
 
 
 def _b64url(raw: bytes) -> str:

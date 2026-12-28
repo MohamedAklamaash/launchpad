@@ -23,11 +23,9 @@ import time
 from dataclasses import dataclass
 
 import requests
+from api.cloud_providers import endpoints
 from api.cloud_providers.gcp import policy_data
 
-STS_URL = "https://sts.googleapis.com/v1/token"
-IAM_CREDENTIALS = "https://iamcredentials.googleapis.com/v1"
-IAM = "https://iam.googleapis.com/v1"
 CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 TOKEN_EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange"
 JWT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
@@ -49,6 +47,18 @@ class AccessToken:
 
     def __repr__(self) -> str:
         return f"AccessToken(expires_at={self.expires_at})"
+
+
+def sts_url() -> str:
+    return f"{endpoints.url('gcp', 'sts')}/v1/token"
+
+
+def iam_credentials_url() -> str:
+    return f"{endpoints.url('gcp', 'iamcredentials')}/v1"
+
+
+def iam_url() -> str:
+    return f"{endpoints.url('gcp', 'iam')}/v1"
 
 
 def pool_name(project_number: str) -> str:
@@ -94,7 +104,7 @@ def exchange(infra_id, project_number: str, *, session=None) -> str:
         from api.services.provisioning_messages import NO_OIDC_ISSUER
 
         raise FederationError(NO_OIDC_ISSUER) from None
-    body = _post_json(session, STS_URL, {
+    body = _post_json(session, sts_url(), {
         "grantType": TOKEN_EXCHANGE_GRANT,
         "audience": audience(project_number, infra_id),
         "scope": CLOUD_PLATFORM_SCOPE,
@@ -109,7 +119,7 @@ def exchange(infra_id, project_number: str, *, session=None) -> str:
 
 
 def impersonate(federated_token: str, service_account: str, *, session=None, clock=time.time) -> AccessToken:
-    body = _post_json(session, f"{IAM_CREDENTIALS}/projects/-/serviceAccounts/{service_account}:generateAccessToken", {
+    body = _post_json(session, f"{iam_credentials_url()}/projects/-/serviceAccounts/{service_account}:generateAccessToken", {
         "scope": [CLOUD_PLATFORM_SCOPE],
         "lifetime": f"{ACCESS_TOKEN_LIFETIME_SECONDS}s",
     }, bearer=federated_token, what=f"Impersonating {service_account}")
@@ -170,7 +180,7 @@ def list_providers(project_number: str, token: str, *, session=None) -> list:
     for _ in range(MAX_PROVIDER_PAGES):
         params = {"pageSize": 100, **({"pageToken": page_token} if page_token else {})}
         try:
-            response = session.get(f"{IAM}/{pool_name(project_number)}/providers", params=params,
+            response = session.get(f"{iam_url()}/{pool_name(project_number)}/providers", params=params,
                                    headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS)
         except requests.RequestException as e:
             raise FederationError(f"Reading the workload identity pool failed: {type(e).__name__}") from None
@@ -194,7 +204,7 @@ def verify_bucket_owner(bucket: str, project_number: str, token: str, *, session
 
     session = session or requests
     try:
-        response = session.get(f"https://storage.googleapis.com/storage/v1/b/{bucket}",
+        response = session.get(f"{endpoints.url('gcp', 'storage')}/storage/v1/b/{bucket}",
                                headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS)
         owner = str(response.json().get("projectNumber") or "") if response.status_code == 200 else ""
     except (requests.RequestException, ValueError, AttributeError):

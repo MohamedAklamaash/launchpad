@@ -11,12 +11,13 @@ Mock-verified only: never run against a real subscription (real Azure runs are o
 from pathlib import Path
 
 from api.cloud_providers import rest_teardown as rt
+from api.cloud_providers.azure.state_backend import ARM
 from api.cloud_providers.teardown import Resource, TeardownPort, VerifyReport
 from shared.tag_contract import INFRA, tag_key
 
 COSTS_DIR = str(Path(__file__).resolve().parent)
 SCRIPT = "delete_azure_launchpad.sh"
-ARM = "https://management.azure.com"
+
 GROUP_API = "2021-04-01"
 SOFT_DELETE_DAYS = 7
 
@@ -75,7 +76,7 @@ class AzureTeardown(TeardownPort):
         self.infra_id = str(infra.id)
         self.subscription = adapter.normalize_code(infra.code)
         self.group = adapter.terraform_scope(infra)
-        self.group_url = f"{ARM}/subscriptions/{self.subscription}/resourceGroups/{self.group}"
+        self.group_url = f"{ARM()}/subscriptions/{self.subscription}/resourceGroups/{self.group}"
         self.name = resource_name(infra.id)
         self.vault = f"{self.name}-kv"
         self.state_account = adapter.terraform_identity(infra)["state_account"]
@@ -109,7 +110,7 @@ class AzureTeardown(TeardownPort):
     def _node_groups(self, clusters):
         groups = []
         for cluster in clusters:
-            url = f"{ARM}{cluster['id']}"
+            url = f"{ARM()}{cluster['id']}"
             details = self.client.call("GET", url, params={"api-version": API_VERSIONS[cluster["type"].lower()][0]})
             node = (details.get("properties") or {}).get("nodeResourceGroup")
             if node:
@@ -144,7 +145,7 @@ class AzureTeardown(TeardownPort):
         if arm_type not in API_VERSIONS:
             raise rt.CloudError(f"no api-version known for {arm_type}; delete it with az")
         version, extra = API_VERSIONS[arm_type]
-        self.client.call("DELETE", f"{ARM}{resource.id}", params={"api-version": version, **extra})
+        self.client.call("DELETE", f"{ARM()}{resource.id}", params={"api-version": version, **extra})
 
     def _soft_deleted(self, live=()) -> list:
         """The Key Vault goes to soft delete for SOFT_DELETE_DAYS (free; the name stays reserved).
@@ -194,7 +195,7 @@ class AzureTeardown(TeardownPort):
             scan.unchecked.append("AKS node group: its name could not be read before the cluster was deleted; "
                                   f"run {SCRIPT} --verify")
         for group in (self.infra.metadata or {}).get("teardown_node_groups") or []:
-            url = f"{ARM}/subscriptions/{self.subscription}/resourceGroups/{group}"
+            url = f"{ARM()}/subscriptions/{self.subscription}/resourceGroups/{group}"
 
             def read(url=url):
                 body = self.client.call("GET", url, params={"api-version": GROUP_API})

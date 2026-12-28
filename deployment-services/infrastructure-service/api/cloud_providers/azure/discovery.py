@@ -18,9 +18,10 @@ from pathlib import Path
 from api.cloud_providers import discovery as d
 from api.cloud_providers import rest_discovery as rd
 from api.cloud_providers.azure import policy_data
+from api.cloud_providers.azure.state_backend import ARM
 
 HERE = str(Path(__file__).resolve().parent)
-ARM = "https://management.azure.com"
+
 PORTAL = "https://portal.azure.com/#@/resource"
 INFRA_TAG = "launchpad-infra"
 MANAGED_TAGS = ("launchpad-managed", "managed-by")
@@ -111,7 +112,7 @@ class AzureDiscovery(d.DiscoveryPort):
         resource_group = self.adapter.terraform_scope(infra)
         token = self._arm_token(credentials)
         reader = rd.RestReader(lambda: token, scope, session=self._session)
-        base = f"{ARM}/subscriptions/{subscription}/resourceGroups/{resource_group}/providers"
+        base = f"{ARM()}/subscriptions/{subscription}/resourceGroups/{resource_group}/providers"
         readers = {
             d.NETWORKS: self._networks,
             d.KUBERNETES: self._aks,
