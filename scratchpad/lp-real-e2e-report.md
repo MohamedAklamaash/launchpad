@@ -30,3 +30,29 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   172.31.93.0/24, so this run uses 172.31.94.0/24.
 
 ## Log
+
+### 23:00–23:40 IST: stack bring-up
+
+- PASS: `gen-env.py` (laptop, sealed RSA-3072 OIDC key), production env patched for the run (`MODE=prod`,
+  `DEPLOY_ENV=production`, `REAL_PROVISIONING_PROVIDERS=gcp,azure,byo`, `AZURE_DEFAULT_TRUST_MODE=web_identity`,
+  quotas raised, dummy GitHub OAuth/SMTP values: GitHub sign-in is not used, the test user is minted through
+  `UserFacadeService.upsertUser` inside auth-service like the e2e harness). `check-env.sh`: `env OK (direct mode,
+  DEPLOY_ENV=production)`.
+- PASS: compose project `lp-rege` on test@100.125.20.116 at images `2718730`, frontend built from this checkout,
+  edge 172.31.94.0/24; all 16 services healthy; infrastructure-service logs `booting in MODE=prod — real AWS path
+  active`. Seeded user `lp-rege-tester` (github_id 97000000042), tokens captured (never written to the repo).
+- BUG (product, fixed): `ttl_hours` on infrastructure create was dropped by the `ALLOWED_CREATE_FIELDS` filter
+  before it was read, so the wizard's trial TTL never applied. PR #454 (`lp-real-e2e-ttl-create`), three
+  service-level regression tests, the first fails on main. Workaround on this stack: `POST .../ttl {"hours": 2}`.
+- FAIL → workaround: Cloudflare quick tunnel **from the test host** cannot connect: outbound TCP 7844 to every
+  Cloudflare edge IP is refused on that network (QUIC blocked too); `cloudflared` logs `connection refused`
+  for 198.41.192.x/198.41.200.x. The laptop can reach 7844, so `cloudflare/cloudflared:2026.12.0` runs on the
+  laptop with `--url http://100.125.20.116:28480` (Caddy's :80 published on the host's Tailscale address only;
+  compose overlay uses `!override`, not `!reset`, which silently removes the port) and `systemd-inhibit` keeps the
+  laptop awake. `CLOUDFLARED_IP` is the edge gateway, so Caddy trusts the forwarded client IP on that path.
+- BLOCKED (external, in progress): the quick tunnel registers (`Registered tunnel connection … location=bom10
+  protocol=quic`) and prints `https://magazine-distribute-champion-subscribe.trycloudflare.com`, but Cloudflare's own
+  authoritative DNS returns NXDOMAIN for the name (DoH `Status: 3`, also from dns.google) after 10+ minutes; two
+  earlier quick tunnels behaved the same. Without a resolvable public issuer, AWS and GCP cannot fetch
+  `/.well-known/*`, so no keyless onboarding can start yet. A localhost.run fallback was refused by the
+  tool-permission classifier and is not pursued.
