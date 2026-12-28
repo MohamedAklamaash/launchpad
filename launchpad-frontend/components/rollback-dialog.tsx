@@ -86,16 +86,17 @@ export function RollbackDialog({ open, onOpenChange, appId, deployment, onRolled
               </div>
             </dl>
 
+            <p className="text-xs text-muted-foreground">
+              Rolling back restores the image and resources above. Environment variables are not rolled back:
+              the app keeps its current values, and a rollback never restores an old secret.
+            </p>
+
             {(preview.added_keys.length > 0 || preview.removed_keys.length > 0 || preview.values_changed) ? (
               <div className="rounded-md border border-warning/30 bg-warning-soft p-4 space-y-2">
                 <div className="flex items-start gap-2">
                   <ShieldAlert className="size-4 text-warning shrink-0 mt-0.5" />
                   <p className="text-xs font-medium text-foreground">Environment config has changed since this deploy</p>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Rolling back restores the image and resources above. Environment variable values are always
-                  read fresh from the app&apos;s current config, a rollback never restores an old secret.
-                </p>
                 <div className="space-y-1 pt-1">
                   {preview.added_keys.map((k) => (
                     <div key={`add-${k}`} className="flex items-center gap-1.5 text-xs font-mono">
