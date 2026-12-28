@@ -84,7 +84,7 @@ pnpm test --workers=1
 
 `tests/webhooks.spec.ts` sends signed GitHub deliveries through Caddy and the gateway to a
 disposable app it creates and deletes. It covers ping, a push that deploys once, redelivery and
-replay, pushes that must not deploy, the uniform 401, the body cap, a 650-delivery burst, a paused
+replay, pushes that must not deploy, the uniform 401, the body cap, a 1100-delivery burst, a paused
 auto-deploy, a deleted app, and the dashboard's generate and rotate flow. It runs with the rest of the suite.
 
 Its last case checks that the gateway rate limit still applies to other routes. That case spends
@@ -93,9 +93,9 @@ stack whose `MAX_USER_REQUESTS` is lowered to the same value:
 
 ```bash
 # on the test host, after the main run
-sed -i 's/^MAX_USER_REQUESTS=.*/MAX_USER_REQUESTS=300/' <project>/repo/deploy/ec2/env/gateway.env
+sed -i 's/^MAX_USER_REQUESTS=.*/MAX_USER_REQUESTS=1000/' <project>/repo/deploy/ec2/env/gateway.env
 # recreate the gateway, then:
-E2E_GATEWAY_LIMIT=300 E2E_WORKERS=1 <project>/repo/e2e/stack/test.sh tests/webhooks.spec.ts
+E2E_GATEWAY_LIMIT=1000 E2E_WORKERS=1 <project>/repo/e2e/stack/test.sh tests/webhooks.spec.ts
 ```
 
 ## CI

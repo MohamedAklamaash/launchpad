@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     MAX_USER_REQUESTS: int = int(os.getenv("MAX_USER_REQUESTS", "600"))
     RATE_LIMIT_WINDOW_SECONDS: int = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "300"))
     RATE_LIMIT_TRUSTED_PROXY_HOPS: int = int(os.getenv("RATE_LIMIT_TRUSTED_PROXY_HOPS", "0"))
+    # application-service's DATA_UPLOAD_MAX_MEMORY_SIZE (2.5 MiB).
+    WEBHOOK_MAX_BODY_BYTES: int = int(os.getenv("WEBHOOK_MAX_BODY_BYTES", str(2_621_440)))
 
     @property
     def cors_allow_origins_list(self) -> list[str]:

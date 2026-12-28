@@ -40,7 +40,7 @@ interface Creds {
 }
 
 const UNIFORM_401 = { error: 'Invalid signature' };
-const BURST = 650;
+const BURST = 1100;
 const sha = () => randomBytes(20).toString('hex');
 const sign = (secret: string, body: string | Buffer) => 'sha256=' + createHmac('sha256', secret).update(body).digest('hex');
 
@@ -65,7 +65,8 @@ function deliver(
   const key = opts.secret === undefined ? secret : opts.secret;
   if (opts.signature !== undefined) headers['X-Hub-Signature-256'] = opts.signature;
   else if (key !== null) headers['X-Hub-Signature-256'] = sign(key, body);
-  return edge.post(`/api/webhooks/github/${id}`, { headers, data: body, failOnStatusCode: false });
+  // A Buffer goes out byte for byte; a string that is not valid JSON would be JSON-encoded first.
+  return edge.post(`/api/webhooks/github/${id}`, { headers, data: Buffer.from(body), failOnStatusCode: false });
 }
 
 const push = (ref: string, after = sha(), extra: Record<string, unknown> = {}) =>
@@ -246,9 +247,8 @@ test.describe('GitHub webhooks through the edge', () => {
     const overEdge = await deliver(appId, padded(3_500_000));
     expect(overEdge.status()).toBe(413);
 
-    const overDjango = await deliver(appId, padded(2_700_000));
-    expect(overDjango.status()).toBeGreaterThanOrEqual(400);
-    expect(overDjango.status()).toBeLessThan(500);
+    const overApp = await deliver(appId, padded(2_700_000));
+    expect(overApp.status(), 'under the edge cap, over the 2.5 MiB application-service limit').toBe(413);
 
     await expectNoNewDeployment(page, before);
   });
@@ -300,8 +300,9 @@ test.describe('GitHub webhooks through the edge', () => {
     expect((await pageApi<AppDetail>(page, `/applications/${appId}/`)).auto_deploy_paused).toBe(false);
   });
 
-  test('a deleted app answers like an unknown one', async ({ page }) => {
+  test('a deleted app answers like an unknown one', async ({ page, guard }) => {
     test.skip(!appId, 'setup did not create an app');
+    guard.allowResponse(404, new RegExp(`/api/applications/${appId}(/|$)`));
     await page.goto('/dashboard');
     await settled(page);
     await pageApi(page, `/applications/${appId}/`, { method: 'DELETE' });
