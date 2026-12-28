@@ -27,6 +27,14 @@ def uses_keyless_trust(infrastructure) -> bool:
     return isinstance(identity, dict) and identity.get("trust_mode") == WEB_IDENTITY
 
 
+def needs_platform_aws_keys(infrastructure) -> bool:
+    """Only an AWS infrastructure still on external_id trust is reached with Launchpad's own IAM
+    user keys. Keyless AWS goes through the session broker, and every other provider (Google
+    Cloud, Azure, bring-your-own Kubernetes) never touches platform AWS at all."""
+    provider = str(getattr(infrastructure, "cloud_provider", "") or "").lower()
+    return provider == "aws" and not uses_keyless_trust(infrastructure)
+
+
 def fetch_session_credentials(infrastructure, *, purpose="runtime", duration_seconds=3600, policy=None) -> dict:
     from shared.resilience.http_client import ResilientHttpClient
 

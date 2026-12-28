@@ -238,9 +238,27 @@ def test_changes_to_a_keyless_infra_need_no_platform_keys(production, monkeypatc
     keyless = SimpleNamespace(exited_at=None, is_mock=False, provider_identity={"trust_mode": "web_identity"})
     require_accepts_changes(keyless)
 
-    external_id = SimpleNamespace(exited_at=None, is_mock=False, provider_identity={})
+    external_id = SimpleNamespace(exited_at=None, is_mock=False, cloud_provider="aws", provider_identity={})
     with pytest.raises(PlatformAwsNotConfiguredError):
         require_accepts_changes(external_id)
+
+
+@pytest.mark.parametrize("provider,identity", [
+    ("byo", {"connect_mode": "agent", "namespace": "launchpad"}),
+    ("gcp", {"provider": "projects/1/locations/global/workloadIdentityPools/launchpad/providers/lp"}),
+    ("azure", {"trust_mode": "web_identity"}),
+])
+def test_changes_to_a_non_aws_infra_never_need_platform_aws_keys(production, monkeypatch, provider, identity):
+    """Real run (lp-real-e2e): on a keyless production host (no platform AWS keys, by design) creating an
+    app on a bring-your-own Kubernetes infrastructure answered 409 platform_aws_not_configured, because
+    the guard asked every non-keyless infrastructure for the AWS keys. Only AWS on external_id needs them."""
+    from api.common.envs import application as envs_mod
+    from api.services.exit_enforcement import require_accepts_changes
+
+    _set_env(monkeypatch, PLACEHOLDER_PLATFORM_ENV)
+    monkeypatch.setattr(envs_mod, "PLATFORM_AWS_ENV_VARS", ())
+    infra = SimpleNamespace(exited_at=None, is_mock=False, cloud_provider=provider, provider_identity=identity)
+    require_accepts_changes(infra)
 
 
 def test_startup_on_a_keyless_host_with_no_platform_aws_values_at_all():
