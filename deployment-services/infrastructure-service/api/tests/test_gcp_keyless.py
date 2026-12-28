@@ -265,12 +265,24 @@ def test_exchange_failures_name_the_step_and_survive_log_redaction(monkeypatch, 
 def test_every_gcp_message_survives_log_redaction(message):
     from api.services.log_redaction import redact_provisioning_text
     from api.services.provisioning_messages import (
+        GCP_NEVER_CONNECTED,
         GCP_NO_CREDENTIAL,
         GCP_NO_STATE_BUCKET,
     )
 
-    for text in (message, GCP_NO_CREDENTIAL, GCP_NO_STATE_BUCKET):
+    for text in (message, GCP_NEVER_CONNECTED, GCP_NO_CREDENTIAL, GCP_NO_STATE_BUCKET):
         assert redact_provisioning_text(text).text == text
+
+
+def test_a_never_connected_infrastructure_is_not_told_to_refresh():
+    """Real run (lp-real-e2e): the Delete-everything dry run on a GCP infrastructure whose setup command
+    never ran answered 'connected before keyless access ... run the Refresh policy command'. Nothing was
+    ever connected, so there is nothing to refresh."""
+    infra = _infra()
+    assert not infra.is_cloud_authenticated
+    with pytest.raises(ProvisioningUnavailable, match="never connected") as failed:
+        ADAPTERS["gcp"].provisioning_credentials(infra)
+    assert "Refresh" not in str(failed.value)
 
 
 def test_an_infrastructure_connected_before_keyless_access_is_told_to_rerun():
