@@ -2,7 +2,7 @@
 // Generated from the policy data by cloud_policy_generate.py --write; CI fails if it drifts.
 // BEGIN GENERATED: cloud-policy-summary — source: deployment-services/infrastructure-service/api/cloud_providers/{azure,byo,gcp}/policy.json
 export const AZURE_POLICY = {
-  "version": 4,
+  "version": 5,
   "scope": "one resource group",
   "actions": [
     {
@@ -151,6 +151,21 @@ export const AZURE_POLICY = {
       "computeTypes": []
     },
     {
+      "action": "Microsoft.Network/virtualNetworks/read",
+      "why": "Discovery: list the virtual networks and subnets already in the resource group (address space, delegations, NAT). Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Network/networkSecurityGroups/read",
+      "why": "Discovery: list the network security groups and summarize their rules (which ones admit the internet). Read only.",
+      "computeTypes": []
+    },
+    {
+      "action": "Microsoft.Network/publicIPAddresses/read",
+      "why": "Discovery: list public IP addresses and whether each is attached. Read only.",
+      "computeTypes": []
+    },
+    {
       "action": "Microsoft.ContainerService/managedClusters/*",
       "why": "Create the AKS cluster and deploy your apps into it.",
       "computeTypes": [
@@ -194,6 +209,36 @@ export const AZURE_POLICY = {
     }
   ],
   "discovery": [
+    {
+      "service": "networks",
+      "label": "Virtual networks and subnets",
+      "api": "management.azure.com",
+      "calls": [
+        "Microsoft.Network/virtualNetworks (list by resource group)"
+      ],
+      "grant": "Microsoft.Network/virtualNetworks/read",
+      "discards": []
+    },
+    {
+      "service": "networks",
+      "label": "Network security groups",
+      "api": "management.azure.com",
+      "calls": [
+        "Microsoft.Network/networkSecurityGroups (list by resource group)"
+      ],
+      "grant": "Microsoft.Network/networkSecurityGroups/read",
+      "discards": []
+    },
+    {
+      "service": "networks",
+      "label": "Public IP addresses",
+      "api": "management.azure.com",
+      "calls": [
+        "Microsoft.Network/publicIPAddresses (list by resource group)"
+      ],
+      "grant": "Microsoft.Network/publicIPAddresses/read",
+      "discards": []
+    },
     {
       "service": "aks",
       "label": "AKS clusters",

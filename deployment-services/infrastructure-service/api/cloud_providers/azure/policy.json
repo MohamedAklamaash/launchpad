@@ -1,28 +1,32 @@
 {
-  "version": 4,
+  "version": 5,
   "version_hashes": {
     "1": "68e882cbd7198f861fca01b132eaa4c5f5fc37d954dfeeb2f8939e7fe95e854a",
     "2": "c50054248a6874b4b1f7262508b79bc0f0c652a79afc0a4964904c85c03d7a4d",
     "3": "eb362f941d358f9369c3f89a63f728f0a07d544bb9ce854c2cfcd32a78fc2a83",
-    "4": "436db110d81ac9c4e4b8fcc0e8c76fc833459b3616a76a3f060b202968483603"
+    "4": "436db110d81ac9c4e4b8fcc0e8c76fc833459b3616a76a3f060b202968483603",
+    "5": "455c0453b322c2ad3decd10fcff0f31c5d8c180921e37ee83d98e34f003a9ab6"
   },
   "document_hashes": {
     "aks": {
       "1": "f66cbb226827b346d24814e9dde8833851f42565c363b0e52787ac15eb0bbb35",
       "2": "f66cbb226827b346d24814e9dde8833851f42565c363b0e52787ac15eb0bbb35",
       "3": "d7919c01438c161d2f7f406ae95da0a0c155600ab1cc0d67358db29ded090983",
-      "4": "a7c256b810680756f4772a59813a4922d4693e9c9900903d8c422c169fe7f8e2"
+      "4": "a7c256b810680756f4772a59813a4922d4693e9c9900903d8c422c169fe7f8e2",
+      "5": "542f09b519fcd2858246d6c3cf655f938d2ecdd269218a14ef3f548de1244f62"
     },
     "container_apps": {
       "1": "4c8319e6f0ccbd8ac3ddc54d30cd6ef3a4314b7d7dd139b7e597e18b903ca028",
       "2": "4c8319e6f0ccbd8ac3ddc54d30cd6ef3a4314b7d7dd139b7e597e18b903ca028",
       "3": "ab52c461e7aac14e58e7caf70a94ba6be9f87c45960adede065246f3abc4bdfc",
-      "4": "1952af3a2ce15544bdf4f9e8ce5b69427920d3c3ebc7340656047ca977375b70"
+      "4": "1952af3a2ce15544bdf4f9e8ce5b69427920d3c3ebc7340656047ca977375b70",
+      "5": "af84d93af6199a606a2353f09bcd8274afdc86ac08b32fcabe2015767a0e372b"
     },
     "azure_vm": {
       "2": "6d188155d55e3c35f9d1c35d37179b2fe9e7514b04fb3e1d8d26216b32b55e17",
       "3": "4f15b08828cc7de80263b698b8e6bee4c861e02b71d659282b99a3f46881eba4",
-      "4": "30eb39287f7f8cdbb78fd7e5edf9607c7dc07e9aaaf2ebd90696010a5c1fabe3"
+      "4": "30eb39287f7f8cdbb78fd7e5edf9607c7dc07e9aaaf2ebd90696010a5c1fabe3",
+      "5": "0c92df07be66390e7a41f23fcb2321e1ae093845ba2c801e42ab65ddaacd9ad6"
     }
   },
   "notes": [
@@ -31,7 +35,8 @@
     "No Key Vault, no storage data plane, no subscription-level writes.",
     "Changing any action requires bumping version; generate.py binds each released version to a content hash.",
     "v3: what a first real apply needs. Key Vault (the secrets module), the Terraform state storage account plus blob data access (Entra ID auth), AKS data actions for the brokered deploy bearer, and roleAssignments read/write/delete limited by an ABAC condition on Launchpad's assignment to AcrPull and Network Contributor.",
-    "v4: read-only discovery. The dashboard lists what already exists in the resource group (AKS clusters, Container Apps environments and apps, Azure Database and Cache servers, load balancers and application gateways) through plain /read actions, whatever the infrastructure's own compute type. Still nothing outside the one resource group. Discovery never reads cluster credentials (no listClusterUserCredential), container app secrets (no listSecrets) or environment variables (the Container Apps API returns the app's template, which Launchpad discards except for name, revision, FQDN and status)."
+    "v4: read-only discovery. The dashboard lists what already exists in the resource group (AKS clusters, Container Apps environments and apps, Azure Database and Cache servers, load balancers and application gateways) through plain /read actions, whatever the infrastructure's own compute type. Still nothing outside the one resource group. Discovery never reads cluster credentials (no listClusterUserCredential), container app secrets (no listSecrets) or environment variables (the Container Apps API returns the app's template, which Launchpad discards except for name, revision, FQDN and status).",
+    "v5: discovery reads the network layer too (virtual networks with their subnets, network security groups with their rules, public IP addresses). The role already carried Microsoft.Network/virtualNetworks/*, networkSecurityGroups/* and publicIPAddresses/* for provisioning; v5 names the three plain /read actions explicitly beside them (no new capability) so the declared discovery reads stay literal /read actions, and the Your cloud page can show networks, rules open to the internet and unattached addresses."
   ],
   "cannot": [
     "Cannot reach anything outside the one resource group you connect.",
@@ -163,6 +168,18 @@
     {
       "action": "Microsoft.Storage/storageAccounts/*",
       "why": "Create the Terraform state storage account (shared keys and public blob access off) and its tfstate container."
+    },
+    {
+      "action": "Microsoft.Network/virtualNetworks/read",
+      "why": "Discovery: list the virtual networks and subnets already in the resource group (address space, delegations, NAT). Read only."
+    },
+    {
+      "action": "Microsoft.Network/networkSecurityGroups/read",
+      "why": "Discovery: list the network security groups and summarize their rules (which ones admit the internet). Read only."
+    },
+    {
+      "action": "Microsoft.Network/publicIPAddresses/read",
+      "why": "Discovery: list public IP addresses and whether each is attached. Read only."
     }
   ],
   "compute_type_actions": {
@@ -230,6 +247,36 @@
     "scope": "resource_group",
     "notes": "What the dashboard's inventory reads, with the action each read relies on. Every call is a GET; Launchpad's role is scoped to one resource group, so the inventory covers that resource group only.",
     "reads": [
+      {
+        "service": "networks",
+        "label": "Virtual networks and subnets",
+        "api": "management.azure.com",
+        "calls": [
+          "Microsoft.Network/virtualNetworks (list by resource group)"
+        ],
+        "action": "Microsoft.Network/virtualNetworks/read",
+        "discards": []
+      },
+      {
+        "service": "networks",
+        "label": "Network security groups",
+        "api": "management.azure.com",
+        "calls": [
+          "Microsoft.Network/networkSecurityGroups (list by resource group)"
+        ],
+        "action": "Microsoft.Network/networkSecurityGroups/read",
+        "discards": []
+      },
+      {
+        "service": "networks",
+        "label": "Public IP addresses",
+        "api": "management.azure.com",
+        "calls": [
+          "Microsoft.Network/publicIPAddresses (list by resource group)"
+        ],
+        "action": "Microsoft.Network/publicIPAddresses/read",
+        "discards": []
+      },
       {
         "service": "aks",
         "label": "AKS clusters",
