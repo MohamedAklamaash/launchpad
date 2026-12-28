@@ -108,15 +108,10 @@ class GcpDiscovery(d.DiscoveryPort):
         """VPC networks and firewalls are global; subnetworks, Cloud Routers (NAT) and addresses are
         regional. Every row links to its network, so the topology view works for GCP too."""
         actions = self.actions_for(d.NETWORKS)
-        network_of = {}
-
-        def network_name(url) -> str:
-            return str(url or "").rsplit("/", 1)[-1]
 
         def read_networks():
             for network in reader.pages(f"{COMPUTE}/projects/{project}/global/networks", "items"):
                 name = str(network.get("name") or "")
-                network_of[str(network.get("selfLink") or "")] = name
                 subnets = network.get("subnetworks") or []
                 item = d.InventoryItem(
                     id=str(network.get("selfLink") or f"projects/{project}/global/networks/{name}"), kind="compute.network",
@@ -140,7 +135,6 @@ class GcpDiscovery(d.DiscoveryPort):
         def read_firewalls():
             for rule in reader.pages(f"{COMPUTE}/projects/{project}/global/firewalls", "items"):
                 name = str(rule.get("name") or "")
-                network = network_name(rule.get("network"))
                 direction = str(rule.get("direction") or "INGRESS").lower()
                 sources = [str(r) for r in rule.get("sourceRanges") or []]
                 rows = []
@@ -165,7 +159,7 @@ class GcpDiscovery(d.DiscoveryPort):
                         "direction": direction, "priority": str(rule.get("priority")) if rule.get("priority") is not None else None,
                         "targets": ", ".join(rule.get("targetTags") or []) or None, "description": str(rule.get("description") or "")[:200] or None,
                     }.items() if v},
-                    relations={d.REL_NETWORK: (f"{COMPUTE}/projects/{project}/global/networks/{network}",)} if network else {},
+                    relations={d.REL_NETWORK: (str(rule.get("network")),)} if rule.get("network") else {},
                     details={"inbound" if direction == "ingress" else "outbound": rows[:100]},
                     flags=tuple(flags), est_monthly_usd=0.0,
                 )

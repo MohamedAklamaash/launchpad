@@ -85,35 +85,36 @@ FWD_GLOBAL = {"items": [
 ]}
 
 
+LINK = f"https://www.googleapis.com/compute/v1/projects/{PROJECT}"
 NETWORKS = {"items": [
-    {"name": "prod", "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod", "autoCreateSubnetworks": False,
-     "subnetworks": [f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/subnetworks/prod-apps"],
+    {"name": "prod", "selfLink": f"{LINK}/global/networks/prod", "autoCreateSubnetworks": False,
+     "subnetworks": [f"{LINK}/regions/us-central1/subnetworks/prod-apps"],
      "routingConfig": {"routingMode": "REGIONAL"}, "mtu": 1460, "creationTimestamp": "2023-01-01T00:00:00.000-08:00"},
-    {"name": "default", "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/default", "autoCreateSubnetworks": True,
-     "subnetworks": [f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/{r}/subnetworks/default" for r in ("us-central1", "europe-west1")]},
+    {"name": "default", "selfLink": f"{LINK}/global/networks/default", "autoCreateSubnetworks": True,
+     "subnetworks": [f"{LINK}/regions/{r}/subnetworks/default" for r in ("us-central1", "europe-west1")]},
 ]}
 SUBNETS = {"items": [
-    {"name": "prod-apps", "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/subnetworks/prod-apps",
-     "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod", "ipCidrRange": "10.10.0.0/20",
+    {"name": "prod-apps", "selfLink": f"{LINK}/regions/us-central1/subnetworks/prod-apps",
+     "network": f"{LINK}/global/networks/prod", "ipCidrRange": "10.10.0.0/20",
      "privateIpGoogleAccess": True, "logConfig": {"enable": True}, "secondaryIpRanges": [{"rangeName": "pods", "ipCidrRange": "10.20.0.0/16"}]},
-    {"name": "default", "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/subnetworks/default",
-     "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/default", "ipCidrRange": "10.128.0.0/20"},
+    {"name": "default", "selfLink": f"{LINK}/regions/us-central1/subnetworks/default",
+     "network": f"{LINK}/global/networks/default", "ipCidrRange": "10.128.0.0/20"},
 ]}
 FIREWALLS = {"items": [
-    {"name": "default-allow-ssh", "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/default", "direction": "INGRESS",
+    {"name": "default-allow-ssh", "network": f"{LINK}/global/networks/default", "direction": "INGRESS",
      "priority": 65534, "sourceRanges": ["0.0.0.0/0"], "allowed": [{"IPProtocol": "tcp", "ports": ["22"]}]},
-    {"name": "prod-allow-web", "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod", "direction": "INGRESS",
+    {"name": "prod-allow-web", "network": f"{LINK}/global/networks/prod", "direction": "INGRESS",
      "priority": 1000, "sourceRanges": ["0.0.0.0/0"], "allowed": [{"IPProtocol": "tcp", "ports": ["80", "443"]}], "targetTags": ["web"]},
-    {"name": "prod-internal", "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod", "direction": "INGRESS",
+    {"name": "prod-internal", "network": f"{LINK}/global/networks/prod", "direction": "INGRESS",
      "priority": 1000, "sourceRanges": ["10.10.0.0/20"], "allowed": [{"IPProtocol": "all"}]},
 ]}
 ROUTERS = {"items": [
-    {"name": "prod-router", "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod",
-     "nats": [{"name": "prod-nat"}], "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/routers/prod-router"},
+    {"name": "prod-router", "network": f"{LINK}/global/networks/prod",
+     "nats": [{"name": "prod-nat"}], "selfLink": f"{LINK}/regions/us-central1/routers/prod-router"},
 ]}
 ADDRESSES = {"items": [
     {"name": "prod-lb-ip", "address": "34.1.2.3", "addressType": "EXTERNAL", "status": "IN_USE",
-     "users": [f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/forwardingRules/payments-ilb"]},
+     "users": [f"{LINK}/regions/us-central1/forwardingRules/payments-ilb"]},
     {"name": "old-ip", "address": "35.4.5.6", "addressType": "EXTERNAL", "status": "RESERVED"},
 ]}
 
@@ -197,7 +198,7 @@ def test_networks_link_their_rows_and_raise_the_sre_flags():
     ssh = rows["default-allow-ssh"]
     assert ssh.flags == (d.FLAG_OPEN_TO_WORLD,) and ssh.status == "open to the world"
     assert ssh.details["inbound"] == [{"protocol": "tcp", "ports": "22", "source": "0.0.0.0/0"}]
-    assert ssh.relations[d.REL_NETWORK] == (rows["default"].id,)
+    assert ssh.relations[d.REL_NETWORK] == (rows["default"].id,) and rows["default"].id.startswith("https://www.googleapis.com/")
     assert rows["prod-allow-web"].flags == (d.FLAG_OPEN_WEB,) and rows["prod-internal"].flags == ()
     router = rows["prod-router"]
     assert router.counts == {"nat_gateways": 1} and router.est_monthly_usd == 32.4

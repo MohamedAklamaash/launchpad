@@ -157,7 +157,11 @@ def get_inventory(user, infra_id, *, regions=(), refresh=False, cached_only=Fals
     }
     snapshot = DiscoverySnapshot.objects.filter(infrastructure=infra, regions_key=key).first()
     if not refresh and _fresh(snapshot):
-        return Inventory.from_dict(snapshot.payload), True, meta
+        # A snapshot written before a category existed still answers with every section (the missing
+        # ones as `unsupported`), so the page never meets a tab without a section behind it.
+        cached = with_unsupported(Inventory.from_dict(snapshot.payload), CATEGORIES, port.section_labels(),
+                                  provider_label=adapter.label)
+        return cached, True, meta
     if cached_only:
         return None, False, meta
 
