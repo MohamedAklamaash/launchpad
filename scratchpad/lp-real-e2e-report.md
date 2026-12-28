@@ -261,3 +261,20 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   external_id → `PlatformAwsNotConfigured`. The Deployment, Service, Ingress, NetworkPolicies, ConfigMap and build
   Jobs stay in the customer's namespace, and the image tag stays in the registry. Fix to propose: open the AWS
   session only for AWS resources; Kubernetes runtimes clean up through the runtime/cluster transport.
+
+### 02:10–02:20 IST: Delete everything started on AWS and kind; GCP rows deleted
+
+- PASS (UI): infrastructure page → *Settings* dialog → *Danger zone* → **Delete everything**: the dry-run dialog listed
+  *Cloud resources (9)*, *Launchpad's access (1)*, *Launchpad's data (2)*, a "Keep database snapshots (they keep
+  billing)" checkbox (left unchecked) and the typed confirmation `rege-aws`. Run started 19:41:42 UTC; steps `apps`,
+  `custom_domains`, `databases` succeeded at once, `terraform_teardown` running.
+  FINDING (UX): the dialog said *"Currently costing $0.00 per day"* and *"cost unknown"* for every one of the 9
+  resources, for an infrastructure that bills about $2.50/day (NAT, ALB, IPs): the inventory's cost hints do not
+  reach the AWS legacy nuke plan.
+- BYO: `GET …/nuke/plan` (dry-run through the agent) answered **504** at the gateway's 10 s timeout (same class as
+  PR #460; the plan route is not covered by it); `POST …/nuke {confirm_name: rege-kind}` → 202, run PENDING.
+- GCP: `GET …/nuke/plan` on the never-connected infrastructure answered 409 *"connected before keyless access …
+  run the Refresh policy command"*, a misleading message for an infrastructure that was never connected (minor);
+  `DELETE /infrastructures/{id}` → 204 (rows only, nothing in the cloud), then 404.
+- PR #465 (`lp-real-e2e-k8s-cleanup-no-aws-session`): app cleanup jobs take the session from
+  `targets.platform_session` (none for BYO/brokered clusters), 2 tests.
