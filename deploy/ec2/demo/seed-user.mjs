@@ -20,9 +20,9 @@ await InitOrgEventsPublisher();
 const r = await new UserFacadeService().upsertUser({
     token: 'demo-mode-no-github-token',
     github_id: process.env.DEMO_GITHUB_ID || '97000000001',
-    username: process.env.DEMO_USERNAME || 'maya-acme',
+    username: process.env.DEMO_USERNAME || 'aklamaash',
     avatar_url: 'https://avatars.githubusercontent.com/u/583231?v=4',
-    email: process.env.DEMO_EMAIL || 'maya@acme-robotics.example',
+    email: process.env.DEMO_EMAIL || 'aklamaash@example.test',
 });
 try {
     await drainOutboxFully();

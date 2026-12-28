@@ -41,7 +41,7 @@ $C exec -T -e DEMO_EMAIL -e DEMO_USERNAME -e DEMO_GITHUB_ID auth-service node de
 $C exec -T -u root auth-service rm -f demo-seed-user.mjs || true
 sed -n 's/^DEMO_TOKENS //p' "$work/user.out" > "$work/tokens.json"
 [ -s "$work/tokens.json" ] || { echo "seed-user.mjs printed no tokens" >&2; exit 1; }
-echo "ok    demo owner ${DEMO_EMAIL:-maya@acme-robotics.example}"
+echo "ok    demo owner ${DEMO_EMAIL:-aklamaash@example.test}"
 
 echo "== seed through the API (gateway)"
 # The tokens travel on stdin, ahead of the script, never on a command line.

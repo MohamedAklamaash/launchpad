@@ -43,7 +43,7 @@ Fill in before starting:
 | Demo is over | owner confirmation | anyone still needs the demo stack |
 | Purge chosen | `--purge-demo` on the command line | not chosen. `promote.sh` refuses the move without it, and `--keep-demo` is refused while demo rows exist |
 | Gate passes | `promote.sh` prints `ok    no demo infrastructures left` before the flip | it refuses. Delete the listed demo infrastructures in the dashboard, or restore, and start again |
-| Residue decided | the demo owner `maya@acme-robotics.example` and the orgs `Acme Robotics` and `maya-acme` stay in `auth_db` after a purge | nobody decided whether they stay (harmless, but visible in member lists) or are removed by hand |
+| Residue decided | the demo owner `aklamaash@example.test` and the orgs `Acme Robotics` and `aklamaash` stay in `auth_db` after a purge | nobody decided whether they stay (harmless, but visible in member lists) or are removed by hand |
 
 ## 4. During and after
 
