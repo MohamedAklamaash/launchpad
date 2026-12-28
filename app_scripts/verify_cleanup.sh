@@ -399,8 +399,9 @@ _scan_global() {
   # by 'launchpad' in its name. Your own providers (GitHub Actions, ...) are never listed. Nuke
   # (last infrastructure) and delete_aws_role.sh remove it when no role still trusts it.
   local trusted tags ours
+  # One row per trust statement (the ExternalId statement has no Federated principal: "None").
   trusted=$(_probe global "role trust" aws iam get-role --role-name LaunchpadDeploymentRole \
-    --query 'Role.AssumeRolePolicyDocument.Statement[].Principal.Federated' --output text) || true
+    --query 'Role.AssumeRolePolicyDocument.Statement[].Principal.Federated' --output text | tr '\n\t' '  ') || true
   providers=$(_probe global "oidc providers" aws iam list-open-id-connect-providers \
     --query "OpenIDConnectProviderList[].Arn" --output text) || true
   for provider in $providers; do

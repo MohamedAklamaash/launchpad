@@ -78,7 +78,7 @@ case "$1 $2" in
   "route53 list-resource-record-sets")
     printf 'app.example.com.\tA\n_abc.app.example.com.\tCNAME\n' ;;
   "kms describe-key") echo "PendingDeletion" ;;
-  "iam get-role") case "$*" in *Federated*) echo "arn:aws:iam::111122223333:oidc-provider/18-218-113-216.sslip.io" ;; *) echo "LaunchpadDeploymentRole" ;; esac ;;
+  "iam get-role") case "$*" in *Federated*) printf 'None\narn:aws:iam::111122223333:oidc-provider/18-218-113-216.sslip.io\n' ;; *) echo "LaunchpadDeploymentRole" ;; esac ;;
   "iam list-roles") echo "None" ;;
   "iam list-open-id-connect-providers")
     printf '%s\t%s\t%s\t%s\n' "arn:aws:iam::111122223333:oidc-provider/launchpad1.example.com" \
