@@ -21,6 +21,7 @@ from shared.ratelimit.quota import QuotaExceeded
 
 from api.fields import EnvsDecryptionError
 from api.models.application import Application
+from api.models.deployment import Deployment
 from api.repositories.application import ApplicationRepository
 from api.services.application_service import ApplicationService
 from api.services.application_sleep_service import ApplicationSleepService
@@ -338,6 +339,20 @@ class ApplicationRetryDeployView(APIView):
             if app.auto_deploy_paused:
                 app.auto_deploy_paused = False
                 app.save(update_fields=['auto_deploy_paused'])
+
+            # An app that has served a successful deployment keeps its live service, rule, target group and
+            # task definition: the next deploy updates them in place, exactly as a redeploy does. Only an
+            # app that never went live has partial resources from the failed attempt worth removing.
+            # (Real run: the cleanup of a previously live service ran after the retried deploy had
+            # succeeded and deleted the service that deploy had just updated.)
+            was_live = Deployment.objects.filter(application=app, status=Deployment.STATUS_SUCCEEDED).exists()
+            if was_live:
+                app.status = 'CREATED'
+                app.error_message = None
+                app.save(update_fields=['status', 'error_message'])
+                DeploymentQueue.enqueue_deployment(pk, str(app.infrastructure_id))
+                return Response({"message": "Deployment retry queued successfully",
+                                 "application_id": str(pk), "status": "QUEUED"}, status=status.HTTP_202_ACCEPTED)
 
             service_arn = app.service_arn
             listener_rule_arn = app.listener_rule_arn

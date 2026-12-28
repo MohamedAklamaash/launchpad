@@ -124,6 +124,22 @@ def execute_wake_job(app_id, job):
     DeploymentQueue.ack_job(job)
 
 
+CLEANUP_REF_KEYS = ('service_arn', 'listener_rule_arn', 'host_forward_rule_arn', 'target_group_arn', 'task_definition_arn')
+
+
+def live_refs(app_id) -> set:
+    """The AWS resources the application row points at right now: whatever a newer deployment has
+    registered since a cleanup job was queued is live again and must not be deleted by that job."""
+    from api.models.application import Application
+
+    row = Application.objects.filter(id=app_id).values(*CLEANUP_REF_KEYS).first()
+    return {value for value in (row or {}).values() if value}
+
+
+def without_live_refs(job: dict, live: set) -> dict:
+    return {key: (None if key in CLEANUP_REF_KEYS and value in live else value) for key, value in job.items()}
+
+
 class Command(BaseCommand):
     help = 'Run the deployment worker'
 
@@ -229,6 +245,10 @@ class Command(BaseCommand):
                     logger.info(f"Cleaned up Kubernetes resources for deleted app {app_id}")
                     DeploymentQueue.ack_job(job)
                     return
+                # A cleanup job carries the ARNs as they were when it was queued. If a newer deployment
+                # has since registered the same resource on the application row, that resource is live
+                # again and belongs to it: skip it instead of deleting a running service.
+                job = without_live_refs(job, live_refs(app_id))
                 if job.get('service_arn'):
                     env = infra.environments.first()
                     cleanup._delete_ecs_service(session, env.cluster_arn if env else None, job['service_arn'])
