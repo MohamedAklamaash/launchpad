@@ -140,6 +140,15 @@ def without_live_refs(job: dict, live: set) -> dict:
     return {key: (None if key in CLEANUP_REF_KEYS and value in live else value) for key, value in job.items()}
 
 
+def cleanup_session(infrastructure):
+    """Launchpad's AWS session for the resources a cleanup job deletes, or None for a cluster
+    Launchpad reaches without one (a bring-your-own cluster, a brokered GKE/AKS target): asking AWS
+    for a session there raised PlatformAwsNotConfigured and left the customer's namespace full."""
+    from api.k8s.targets import platform_session
+
+    return platform_session(infrastructure)
+
+
 class Command(BaseCommand):
     help = 'Run the deployment worker'
 
@@ -224,7 +233,6 @@ class Command(BaseCommand):
                 _close_db()
 
         def run_cleanup(job):
-            from aws.session import create_boto3_session
 
             from api.models.infrastructure import Infrastructure
             app_id = job.get('app_id')
@@ -236,7 +244,7 @@ class Command(BaseCommand):
                 return
             try:
                 infra = Infrastructure.objects.get(id=job['infrastructure_id'])
-                session = create_boto3_session(infra)
+                session = cleanup_session(infra)
                 cleanup = ApplicationCleanupService()
                 from api.k8s.deployer import K8S_RUNTIME_REFS
                 if job.get('runtime') in K8S_RUNTIME_REFS:
