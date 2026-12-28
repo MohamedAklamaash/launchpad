@@ -231,3 +231,14 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   `infra-01a2bded-0fd1785d-regedb` `creating`, single-AZ, engine 17.9.
 - NOTE: the dead worker's cleanup lock (`cleanup-0670578e`) outlived its worker for the full lock TTL (~10 min),
   holding the queued recovery deploy of `hello-aws` meanwhile.
+
+### 02:00 IST: recovery with the fixed worker; BYO redeploy and rollback; RDS available
+
+- PASS (fix #464 observed live): after the stale lock expired, the re-run cleanup job **skipped the live service
+  and target group**, removed only the stale task-definition revision, then the queued recovery deploy started a
+  CodeBuild build (19:30:48 UTC).
+- PASS (BYO): redeploy with `APP_MESSAGE="kind deployment two"` → ACTIVE in ~1.5 min, page shows it. Rollback to the
+  first deployment → 202, `ROLLBACK` row SUCCEEDED, a new ReplicaSet rolled out (revision 3), but the page still shows
+  the message and the Deployment's env still carries `APP_MESSAGE`: see the rollback-semantics note below.
+- PASS: RDS `infra-01a2bded-0fd1785d-regedb` reached `available` in ~7 min (db.t3.micro, single-AZ, postgres 17.9);
+  Launchpad shows the database ACTIVE with its endpoint host. Deleting it next.
