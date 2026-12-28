@@ -54,6 +54,15 @@ export function NoAccessNotice({
   );
 }
 
+export function UnsupportedNotice({ section, providerLabel }: { section: InventorySection; providerLabel: string }) {
+  return (
+    <Notice tone="info" title={`${section.label} are not listed for ${providerLabel} yet`}>
+      {section.access[0]?.message ?? `Launchpad does not list ${section.label.toLowerCase()} on ${providerLabel} yet.`} The other sections are
+      unaffected.
+    </Notice>
+  );
+}
+
 export function ReadFailureNotice({ section, onRetry }: { section: InventorySection; onRetry: () => void }) {
   const failed = section.access.filter((a) => a.status === 'error' || a.status === 'timeout');
   if (failed.length === 0) return null;

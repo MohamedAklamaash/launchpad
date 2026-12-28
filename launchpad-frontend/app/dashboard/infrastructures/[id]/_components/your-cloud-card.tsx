@@ -9,6 +9,7 @@ import { adapterFor } from '@/lib/providers';
 import { providerOf } from '@/lib/cloud-providers';
 import type { Infrastructure } from '@/types/infrastructure';
 import type { Inventory } from '@/types/inventory';
+import { inventorySentence } from '@/lib/inventory';
 
 /**
  * One line on the infrastructure page: what already exists in the connected account, from the
@@ -61,14 +62,15 @@ export function YourCloudCard({ infra }: { infra: Infrastructure }) {
         {state === 'loading' ? (
           <Skeleton className="mt-1 h-3 w-64 max-w-full" />
         ) : state === 'unread' ? (
-          <span className="block text-xs text-muted-foreground">Not read yet. Open to list the clusters, databases and load balancers already in your {adapter.accountNoun}.</span>
+          <span className="block text-xs text-muted-foreground">Not read yet. Open to list the networks, clusters, databases, storage and more already in your {adapter.accountNoun}.</span>
         ) : state === 'failed' ? (
           <span className="block text-xs text-muted-foreground">Could not read your {adapter.accountNoun} just now. Open to try again.</span>
         ) : inventory ? (
           <span className="block truncate text-xs text-muted-foreground">
-            {inventory.summary.kubernetes + inventory.summary.containers} clusters, {inventory.summary.databases} databases and{' '}
-            {inventory.summary.load_balancers} load balancers already in your {adapter.accountNoun}
-            {inventory.regions_scanned.length ? ` (${inventory.regions_scanned.join(', ')})` : ''}
+            {inventorySentence(inventory.summary, inventory.regions_scanned).replace(/\.$/, '')} already in your {adapter.accountNoun}
+            {inventory.findings_summary.total > 0
+              ? `; ${inventory.findings_summary.total} findings${inventory.findings_summary.by_severity.high > 0 ? `, ${inventory.findings_summary.by_severity.high} high` : ''}`
+              : ''}
             {inventory.partial ? '. Some services could not be read.' : '.'}
             {inventory.simulated ? ' Simulated.' : ''}
           </span>

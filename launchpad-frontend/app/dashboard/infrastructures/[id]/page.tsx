@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { buttonVariants } from '@/components/ui/button-variants';
 import Link from 'next/link';
 import { AppWindow } from 'lucide-react';
@@ -45,6 +45,14 @@ import { CompleteExitDialog } from './_components/complete-exit-dialog';
 import { InviteUserDialog } from './_components/invite-user-dialog';
 
 export default function InfrastructureDetailPage() {
+  return (
+    <Suspense>
+      <InfrastructureDetailPageInner />
+    </Suspense>
+  );
+}
+
+function InfrastructureDetailPageInner() {
   const router = useRouter();
   const params = useParams();
   useConsentOutcome();
@@ -53,7 +61,9 @@ export default function InfrastructureDetailPage() {
 
   const { infra, apps, loading, loadData } = useInfrastructureData(id);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [nukeOpen, setNukeOpen] = useState(false);
+  const searchParams = useSearchParams();
+  // The Your cloud findings link a Launchpad-managed row straight to the teardown flow.
+  const [nukeOpen, setNukeOpen] = useState(searchParams.get('action') === 'delete-everything');
   const [refreshPolicyOpen, setRefreshPolicyOpen] = useState(false);
   const [cfnRefreshOpen, setCfnRefreshOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);

@@ -66,13 +66,20 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 |---|---|
 | Entry point | a `link` named **Your cloud** on the infrastructure page once the account is connected |
 | Page title | `heading` level 1 **Your cloud** |
-| Sections | a `tablist` named **Inventory sections** with one `tab` per section; the tab's name starts with the section label from the API (`Kubernetes clusters`, `Containers`, `Databases`, `Load balancers`) |
-| Filters | a `searchbox` named **Search inventory**; a `group` named **Managed by** with `aria-pressed` buttons **All**, **Launchpad**, **Existing** |
+| Sections | a `tablist` named **Inventory sections** with one `tab` per section whose name starts with the section label from the API (`Networks`, `Compute`, `Kubernetes clusters`, `Containers`, `Databases`, `Load balancers`, `Storage`, `Registries`, `DNS`, `CDN`, `Identity`, `Observability`, in that order; the first is `Networks`), then a `tab` **Findings** (with its count) and a `tab` **Topology** |
+| Filters | a `searchbox` named **Search inventory**; a `group` named **Managed by** with `aria-pressed` buttons **All**, **Launchpad**, **Existing**; a `combobox` **Resource kind** when a section has several kinds; a `combobox` **Signal** when a section has flagged rows; a `group` named **Regions** with the **Looked in** chips and the **Add region** button |
 | Refresh | a `button` **Refresh** (reads the account again) |
-| Rows | a `table` whose first column is the resource name; each row with a console link has a `link` named **Open \<name\> in the \<provider\> console** |
+| Export | a `button` **Export** opening a menu with **CSV of the filtered rows** and **JSON of the filtered rows** |
+| Rows | a `table` whose first column is the resource name; `columnheader`s **Name**, **Status**, **Signals**, **Region**, **Created**, **Est. cost** carry `aria-sort`; each row with a console link has a `link` named **Open \<name\> in the \<provider\> console**; clicking a row (or Enter on it) opens the drawer |
+| Drawer | a `dialog` labelled **\<name\> details** with `region`s **Attributes**, **Tags**, and when present **Signals**, **Related** and one per detail table (**Inbound rules**, **Routes**, **Listeners**, …); buttons **Open in the \<provider\> console**, **View topology** (networks), **Show what is in it** (networks and subnets), and for a Launchpad-managed row a `link` **Remove with the infrastructure** (opens the infrastructure page with the **Delete everything** dialog) |
+| Topology | a `region` named **Network topology** with a `combobox` **Network**; the header reads **N subnets · N resources**; each resource is a `button` named **\<name\>, \<kind\>** |
+| Findings | the **Findings** tab shows `group`s **Finding type** (All, Public exposure, Cost leak, Hygiene, Versions) and **Severity** (Any severity, High, Medium, Low, Info), then a `table` whose finding titles are `button`s, each row ending in a `link` **Open \<name\> in the \<provider\> console** (existing) or **Remove \<name\> with the infrastructure** (Launchpad-managed); with nothing to show, a `heading` **Nothing to flag** |
 | Simulated | on a demo stack a `status` region titled **Simulated inventory** |
 | No access | a `status` region whose title starts with **No access to**, listing the actions to grant |
-| Overview | a `region` named **Your cloud** on `/dashboard` once an account has been read |
+| Not listed yet | a `status` region whose title ends with **are not listed for \<provider\> yet** for a section the provider's adapter does not read |
+| Overview | a `region` named **Your cloud** on `/dashboard` once an account has been read, with tiles **Networks**, **Clusters**, **Databases**, **Findings** |
+| Command palette | entries **Your cloud: \<infra name\>** and **Findings: \<infra name\>** per connected infrastructure (group **Your cloud**) |
+| Deep links | `?view=findings`, `?view=topology`, `?category=<category>`, `?flag=<flag>` select the view on load; `/dashboard/infrastructures/<id>?action=delete-everything` opens the **Delete everything** dialog |
 
 ## Databases (infrastructure page)
 | Thing | Role / name |
