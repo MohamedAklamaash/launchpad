@@ -314,6 +314,26 @@ _scan_untagged() {
       _classify "arn:aws:logs:${region}:${ACCOUNT_ID}:log-group:${name}" "$region" present
     done
   done
+  # Application task log groups (/ecs/<app>-<id>-task): the deployer creates them outside Terraform
+  # and untagged, so only their name pattern finds them. They store logs, which bill.
+  names=$(_probe "$region" "app log groups" aws logs describe-log-groups --region "$region" \
+    --log-group-name-prefix "/ecs/" --query 'logGroups[].logGroupName' --output text) || true
+  for name in $names; do
+    case "$name" in
+      /ecs/*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-task)
+        _record present "logs:log-group" "CloudWatch log group (application task logs)" "$region" \
+          "arn:aws:logs:${region}:${ACCOUNT_ID}:log-group:${name}" 1 "0.001" \
+          "aws logs delete-log-group --region ${region} --log-group-name ${name}" \
+          "named like a Launchpad task definition; left behind by an application delete" ;;
+    esac
+  done
+  # ECS clusters by name: an empty cluster is free and the tagging index can lag or miss it.
+  names=$(_probe "$region" "ecs clusters" aws ecs list-clusters --region "$region" \
+    --query "clusterArns[?contains(@, '${ENV_PREFIX}')]" --output text) || true
+  for name in $names; do
+    _still_exists "$name" "$region" || continue
+    _classify "$name" "$region" present
+  done
   names=$(_probe "$region" "lock table" aws dynamodb describe-table --region "$region" \
     --table-name "launchpad-tf-locks-${ACCOUNT_ID}-${region}" --query 'Table.TableArn' --output text) || true
   for name in $names; do
@@ -373,12 +393,27 @@ _scan_global() {
     [ -n "$INFRA_ID" ] && case "$role" in *"$INFRA_ID"*|"$ENV_PREFIX"*) ;; *) continue ;; esac
     _classify "arn:aws:iam::${ACCOUNT_ID}:role/${role}" global present
   done
-  # Keyless trust's IAM OIDC provider is named after Launchpad's issuer host. Nuke (last
-  # infrastructure) and delete_aws_role.sh remove it when they tagged it and no role still
-  # trusts it, so one that is still here is either still in use or predates the tag.
+  # Keyless trust's IAM OIDC provider is named after Launchpad's issuer host, whatever that host
+  # is for the Launchpad you use: it is recognised by the tag create_aws_role.sh puts on it
+  # (launchpad:managed-by), by LaunchpadDeploymentRole trusting it, or (created before the tag)
+  # by 'launchpad' in its name. Your own providers (GitHub Actions, ...) are never listed. Nuke
+  # (last infrastructure) and delete_aws_role.sh remove it when no role still trusts it.
+  local trusted tags ours
+  # One row per trust statement (the ExternalId statement has no Federated principal: "None").
+  trusted=$(_probe global "role trust" aws iam get-role --role-name LaunchpadDeploymentRole \
+    --query 'Role.AssumeRolePolicyDocument.Statement[].Principal.Federated' --output text | tr '\n\t' '  ') || true
   providers=$(_probe global "oidc providers" aws iam list-open-id-connect-providers \
-    --query "OpenIDConnectProviderList[?contains(Arn, 'launchpad')].Arn" --output text) || true
+    --query "OpenIDConnectProviderList[].Arn" --output text) || true
   for provider in $providers; do
+    ours=0
+    case " $trusted " in *" $provider "*) ours=1 ;; esac
+    case "$provider" in *launchpad*) ours=1 ;; esac
+    if [ "$ours" = 0 ]; then
+      tags=$(_probe global "oidc provider tags" aws iam list-open-id-connect-provider-tags \
+        --open-id-connect-provider-arn "$provider" --query "Tags[?Key=='launchpad:managed-by'].Value" --output text) || true
+      [ -n "$tags" ] && ours=1
+    fi
+    [ "$ours" = 1 ] || continue
     _record expected "iam:oidc-provider" "IAM OIDC provider" global "$provider" 0 "0.000" \
       "LAUNCHPAD_REMOVE_ALL=1 bash delete_aws_role.sh" \
       "keyless trust; kept while a role trusts it or if created before policy v13"
