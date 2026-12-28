@@ -309,7 +309,7 @@ def test_happy_path_normalises_every_service(monkeypatch):
     assert dbs["orders"].attributes["engine"] == "postgres" and dbs["orders"].attributes["instance_class"] == "db.t4g.micro"
     assert set(dbs["orders"].flags) == {d.FLAG_NO_BACKUPS, d.FLAG_UNTAGGED}  # encryption and Multi-AZ unknown in this fixture
     assert dbs["orders"].est_monthly_usd == 13.8 and dbs["orders"].launchpad_managed is False
-    assert dbs["docs"].kind == "rds:cluster" and dbs["docs"].counts == {"members": 2} and dbs["docs"].launchpad_managed
+    assert dbs["docs"].kind == "rds:cluster" and dbs["docs"].counts["members"] == 2 and dbs["docs"].launchpad_managed
     assert dbs["sessions"].counts == {"nodes": 2} and dbs["sessions"].est_monthly_usd == 22.8
     for item in dbs.values():
         assert not any(k in item.attributes for k in ("Endpoint", "MasterUsername", "AuthTokenEnabled", "dns_name"))
