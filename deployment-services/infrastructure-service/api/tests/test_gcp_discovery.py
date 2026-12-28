@@ -85,8 +85,46 @@ FWD_GLOBAL = {"items": [
 ]}
 
 
+NETWORKS = {"items": [
+    {"name": "prod", "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod", "autoCreateSubnetworks": False,
+     "subnetworks": [f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/subnetworks/prod-apps"],
+     "routingConfig": {"routingMode": "REGIONAL"}, "mtu": 1460, "creationTimestamp": "2023-01-01T00:00:00.000-08:00"},
+    {"name": "default", "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/default", "autoCreateSubnetworks": True,
+     "subnetworks": [f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/{r}/subnetworks/default" for r in ("us-central1", "europe-west1")]},
+]}
+SUBNETS = {"items": [
+    {"name": "prod-apps", "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/subnetworks/prod-apps",
+     "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod", "ipCidrRange": "10.10.0.0/20",
+     "privateIpGoogleAccess": True, "logConfig": {"enable": True}, "secondaryIpRanges": [{"rangeName": "pods", "ipCidrRange": "10.20.0.0/16"}]},
+    {"name": "default", "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/subnetworks/default",
+     "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/default", "ipCidrRange": "10.128.0.0/20"},
+]}
+FIREWALLS = {"items": [
+    {"name": "default-allow-ssh", "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/default", "direction": "INGRESS",
+     "priority": 65534, "sourceRanges": ["0.0.0.0/0"], "allowed": [{"IPProtocol": "tcp", "ports": ["22"]}]},
+    {"name": "prod-allow-web", "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod", "direction": "INGRESS",
+     "priority": 1000, "sourceRanges": ["0.0.0.0/0"], "allowed": [{"IPProtocol": "tcp", "ports": ["80", "443"]}], "targetTags": ["web"]},
+    {"name": "prod-internal", "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod", "direction": "INGRESS",
+     "priority": 1000, "sourceRanges": ["10.10.0.0/20"], "allowed": [{"IPProtocol": "all"}]},
+]}
+ROUTERS = {"items": [
+    {"name": "prod-router", "network": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks/prod",
+     "nats": [{"name": "prod-nat"}], "selfLink": f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/routers/prod-router"},
+]}
+ADDRESSES = {"items": [
+    {"name": "prod-lb-ip", "address": "34.1.2.3", "addressType": "EXTERNAL", "status": "IN_USE",
+     "users": [f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/forwardingRules/payments-ilb"]},
+    {"name": "old-ip", "address": "35.4.5.6", "addressType": "EXTERNAL", "status": "RESERVED"},
+]}
+
+
 def _routes(**overrides):
     routes = {
+        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks": NETWORKS,
+        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/firewalls": FIREWALLS,
+        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/subnetworks": SUBNETS,
+        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/routers": ROUTERS,
+        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/addresses": ADDRESSES,
         f"{gcp_discovery.CONTAINER}/projects/{PROJECT}/locations/-/clusters": GKE,
         f"{gcp_discovery.RUN}/projects/{PROJECT}/locations/us-central1/services": RUN,
         f"{gcp_discovery.SQL}/projects/{PROJECT}/instances": SQL,
@@ -137,6 +175,36 @@ def test_inventory_normalizes_every_section_and_marks_launchpad_rows():
     lbs = inventory.section(d.LOAD_BALANCERS)
     assert [(i.name, i.region) for i in lbs.items] == [("payments-ilb", "us-central1"), ("lp-abc123-https", "global")]
     assert lbs.items[0].attributes["target"] == "payments-be" and lbs.items[1].launchpad_managed
+
+
+def test_networks_link_their_rows_and_raise_the_sre_flags():
+    inventory = _discover(FakeSession(_routes()))
+    section = inventory.section(d.NETWORKS)
+    assert section.label == "Networks (VPC)" and not inventory.partial
+    assert {a.status for a in section.access} == {d.ACCESS_OK}
+    assert sorted({a.region for a in section.access}) == ["global", "us-central1"]
+    rows = {i.name: i for i in section.items if i.kind != "compute.subnetwork"}
+    prod = rows["prod"]
+    assert prod.kind == "compute.network" and prod.region == "global" and prod.counts == {"subnets": 1}
+    assert prod.attributes["mode"] == "custom" and prod.flags == ()
+    assert rows["default"].attributes["mode"] == "auto" and d.FLAG_UNTAGGED in rows["default"].flags
+    rows.update({i.name: i for i in section.items if i.kind == "compute.subnetwork" and i.name != "default"})
+    subnet = rows["prod-apps"]
+    assert subnet.kind == "compute.subnetwork" and subnet.attributes["cidr"] == "10.10.0.0/20"
+    assert subnet.relations == {d.REL_NETWORK: (prod.id,)} and subnet.flags == ()
+    assert subnet.attributes["secondary_ranges"] == "10.20.0.0/16"
+    assert d.FLAG_NO_FLOW_LOGS in next(i for i in section.items if i.kind == "compute.subnetwork" and i.name == "default").flags
+    ssh = rows["default-allow-ssh"]
+    assert ssh.flags == (d.FLAG_OPEN_TO_WORLD,) and ssh.status == "open to the world"
+    assert ssh.details["inbound"] == [{"protocol": "tcp", "ports": "22", "source": "0.0.0.0/0"}]
+    assert ssh.relations[d.REL_NETWORK] == (rows["default"].id,)
+    assert rows["prod-allow-web"].flags == (d.FLAG_OPEN_WEB,) and rows["prod-internal"].flags == ()
+    router = rows["prod-router"]
+    assert router.counts == {"nat_gateways": 1} and router.est_monthly_usd == 32.4
+    assert rows["old-ip"].flags == (d.FLAG_UNATTACHED_IP,) and rows["old-ip"].status == "unattached"
+    assert rows["prod-lb-ip"].flags == () and rows["prod-lb-ip"].attributes["attached_to"] == "payments-ilb"
+    assert inventory.section(d.COMPUTE).unsupported is False  # the port does not read compute: the service adds `unsupported`
+    assert inventory.section(d.COMPUTE).items == () and inventory.section(d.COMPUTE).access == ()
 
 
 def test_no_secret_looking_field_reaches_the_inventory():
@@ -208,6 +276,8 @@ def test_required_actions_match_the_policy_reads_and_the_adapter_exposes_the_por
     declared = {f"{r['api']}/{c}" for r in policy_data.discovery()["reads"] for c in r["calls"]}
     assert set(port.required_actions()) == declared
     assert set(port.actions_for(d.KUBERNETES)) == {"container.googleapis.com/projects.locations.clusters.list"}
+    assert set(port.actions_for(d.NETWORKS)) == {f"compute.googleapis.com/{c}" for c in ("networks.list", "subnetworks.list", "firewalls.list", "routers.list", "addresses.list")}
+    assert port.supported_categories() == (d.NETWORKS, *d.CORE_CATEGORIES)
     assert set(port.actions_for(d.DATABASES)) == {"sqladmin.googleapis.com/instances.list", "redis.googleapis.com/projects.locations.instances.list"}
     assert set(d.CORE_CATEGORIES) <= set(port.section_labels()) <= set(d.CATEGORIES)
 
