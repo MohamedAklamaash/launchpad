@@ -113,3 +113,20 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   change `BYO_AGENT_IMAGE`). Workaround here: the documented `LAUNCHPAD_AGENT_IMAGE` mirror path (image loaded
   into the kind node, `imagePullPolicy: IfNotPresent`).
 - PR #460 (`lp-real-e2e-gateway-callback-timeout`): 90 s gateway timeout for the two callbacks + 4 tests.
+
+### 00:15–00:20 IST: GCP (gkm-solutions, billing off)
+
+- PASS (UI): wizard Google Cloud → `rege-gcp`, project `gkm-solutions`, Iowa (us-central1), Cloud Run →
+  infrastructure `01a2bdf7-cef0-7bfe-807c-9641fe70c135`; the command carried `LAUNCHPAD_OIDC_ISSUER` (keyless only)
+  and the pinned script.
+- PASS (failure surfaced, by design): `create_gcp_service_account.sh` printed the plan (pool `launchpad`, provider
+  `lp-263a98c743c0ea8503c0e486` trusting our issuer for this infra only, state bucket
+  `gs://lp-tfstate-0f7509c90487626ba526`) and then **stopped at the read-only preflight**:
+  `[FAIL] Billing is not enabled on gkm-solutions — Link a billing account: <console link>`, org-policy checks PASS,
+  `Nothing was changed in your project. Fix them and re-run the same command.` Exit 1, token not burned.
+- PASS (second surface): with the documented `LAUNCHPAD_SKIP_PREFLIGHT=1` the next step, *Enabling APIs*, failed on
+  Google's `FAILED_PRECONDITION … UREQ_PROJECT_BILLING_NOT_FOUND` and the script translated it:
+  `Enable billing on the project (https://console.cloud.google.com/billing), then run the command again.`
+  Still nothing created: no service accounts, no workload identity pool, none of the Launchpad APIs enabled.
+- So the WIF token exchange itself could not run on this project (it needs the APIs the enable step gates). The
+  keyless exchange was proven for real on AWS instead. Billing was NOT enabled, per the brief.
