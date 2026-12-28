@@ -278,3 +278,24 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   `DELETE /infrastructures/{id}` → 204 (rows only, nothing in the cloud), then 404.
 - PR #465 (`lp-real-e2e-k8s-cleanup-no-aws-session`): app cleanup jobs take the session from
   `targets.platform_session` (none for BYO/brokered clusters), 2 tests.
+
+### 02:20–02:30 IST: kind teardown complete; AWS nuke stopped by an SCP-denied read
+
+- PASS (**BYO Delete everything**): run COMPLETED → DELETED in ~6 min: `destroy`, `sweep`, `verify`, `revoke_access`,
+  `verify_access_revoked`, `purge_data` all success; 16 resources: ingress, service, 2 build jobs, deployment,
+  3 network policies, configmap deleted; the `launchpad-deployer` ServiceAccount deleted (revoking Role, RoleBinding,
+  token and pull secret); the agent token revoked ("its next poll is refused"); sealed credential, identity and the
+  infrastructure row purged. Two **manual** items with exact commands: the namespace (the token is namespace-scoped)
+  and Retain volumes.
+- PASS (customer script): `delete_k8s_service_account.sh --dry-run` listed only `kube-root-ca.crt` and the default
+  ServiceAccount; the real run deleted the namespace; `--verify` → `RESULT: nothing left`, certificate
+  `ok: true, leftovers: [], unchecked_scopes: []`; no `launchpad-discovery` ClusterRole. Then `kind delete cluster
+  lp-rege-k8s`, the lab registry container and its volume removed. BYO target: **PASS end to end**.
+- FAIL (product robustness) **AWS Delete everything stopped at `sweep`** after `terraform_teardown` and `leftovers`
+  succeeded (CloudFront, ALB, NAT, target groups gone): the sweep's `tagged_outside_the_tagging_index` probe called
+  `ec2:DescribeAddresses` and this account's **organization SCP explicitly denies that action for the role**
+  (`p-vdhz2fa4`; the owner's console role may call it). One denied read aborted the whole run (`FAILED`,
+  `destroy_failure` email) instead of marking the scope unchecked or asking for access, and `state_backend`,
+  `verify` and `deployment_role` never ran. Neither policy v14 nor v15 grants `ec2:DescribeAddresses` either, so
+  even without the SCP the sweep would be refused on a fresh account unless the role has it. Completing the AWS
+  cleanup customer-side (verify_cleanup.sh + exact removals + delete_aws_role.sh) below.
