@@ -71,7 +71,7 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
 - PASS (UI): wizard AWS → account `797781631637`, region US East (Ohio), ECS Fargate, "Delete automatically after:
   1 day" → infrastructure `rege-aws` `01a2bded-0091-705e-b06f-4b98aa441baa`; the connect page showed the keyless
   command (`LAUNCHPAD_TRUST_MODE=web_identity`, `LAUNCHPAD_OIDC_ISSUER=https://18-218-113-216.sslip.io`,
-  script pinned to `27187300`). Screenshots `shots/01-03`.
+  script pinned to `27187300`). Screenshots `shots/01-02` (the connect-page shot was kept out of the repo: it showed the single-use token).
 - BUG confirmed live: `expires_at` was `null` after the wizard's "1 day" (PR #454). Safety net set by API:
   `POST /infrastructures/{id}/ttl {"hours": 2}` → `expires_at 2026-12-28T20:35:30Z`.
 - PASS (real cloud shell = laptop, profile aklamaash-gkm): `create_aws_role.sh` preflight v2 all PASS (region, 11
@@ -276,7 +276,7 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
 - GCP: `GET …/nuke/plan` on the never-connected infrastructure answered 409 *"connected before keyless access …
   run the Refresh policy command"*, a misleading message for an infrastructure that was never connected (minor);
   `DELETE /infrastructures/{id}` → 204 (rows only, nothing in the cloud), then 404.
-- PR #465 (`lp-real-e2e-k8s-cleanup-no-aws-session`): app cleanup jobs take the session from
+- PR #466 (`lp-real-e2e-k8s-cleanup-no-aws-session`): app cleanup jobs take the session from
   `targets.platform_session` (none for BYO/brokered clusters), 2 tests.
 
 ### 02:20–02:30 IST: kind teardown complete; AWS nuke stopped by an SCP-denied read
@@ -386,13 +386,19 @@ Found, not fixed (for the owner):
   `18-218-113-216.sslip.io` deleted by `delete_aws_role.sh`. Relay `i-0e70aa180a320b596` terminated, its volume,
   `sg-0e91dc15b7733933f` and key pair `lp-rege-relay` deleted. The `$10` budget I created was account-wide and
   already over its line from the owner's other projects, so it was deleted again to avoid misleading alerts.
+- AWS free objects by name (not covered by the verifier): no IAM role, customer-managed policy or instance profile
+  matching `infra-01a2bded`/`launchpad`/`hello-aws` (the Terraform task-execution and build roles went with the
+  destroy); no log groups, security groups, ECR repositories, buckets or KMS aliases with those names in
+  us-east-2 or us-east-1.
 - GCP: `delete_gcp_launchpad.sh --verify` → `RESULT: nothing billable left` (exit 0); no service accounts, pools or
   buckets were ever created; billing stays off.
 - Azure: nothing created (subscription disabled).
 - Kind: `delete_k8s_service_account.sh --verify` → `nothing left`, certificate `ok: true`; cluster `lp-rege-k8s`
   deleted; registry container and volume removed.
 - Test host: compose project `lp-rege` down with volumes and networks; `lp-rege/*` images and the mirrored agent image
-  removed; `~/lp-rege` removed; `lp-final`'s stack untouched; 124 GB free.
+  removed; `~/lp-rege` removed; the images this run pulled (`kindest/node`, `cloudflare/cloudflared:2026.12.0`,
+  `httpd:2.4.62-alpine`, `registry:2.8.3`) removed, one dangling `kindest/node:<none>` layer left; `lp-final`'s stack
+  and the shared `kind` network untouched; 129 GB free.
 - Launchpad data: the stack's databases were destroyed with the stack (rows for `rege-aws`'s failed destroy run
   included); the live host was never touched.
 - Laptop: cloudflared containers, reverse tunnel, sleep inhibitor and scratch worktrees removed; tokens deleted.
@@ -411,5 +417,5 @@ Found, not fixed (for the owner):
 | GCP / Azure / kind | | $0 |
 | **Total** | | **about $0.30** (budget limit was $10) |
 
-Evidence: screenshots in `scratchpad/lp-real-e2e-shots/`, the onboarding transcript in
+Evidence: screenshots in `scratchpad/lp-real-e2e-shots/` (the four connect-page shots that showed onboarding commands were not committed: their single-use tokens are void, but docs/REAL_RUN.md asks for them to be blurred), the onboarding transcript in
 `scratchpad/lp-real-e2e-aws-onboard.log`, verifier outputs in `scratchpad/lp-real-e2e-verify-aws-*.txt`.
