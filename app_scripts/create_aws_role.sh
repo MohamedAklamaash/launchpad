@@ -1005,8 +1005,9 @@ _write_trust_policy() {
 # - v12: app URLs, DNS and TLS live in your account. cloudfront distribution actions (distribution/* only) put an HTTPS CloudFront URL (d<id>.cloudfront.net) in front of your load balancer, and per-domain distributions serve custom domains with an ACM certificate in us-east-1 (the existing launchpad-tagged acm grants). The managed cache/origin-request policies are read, never created. route53: when a custom domain falls in a hosted zone of yours, Launchpad writes its ACM validation, ownership and alias/CNAME records there; ChangeResourceRecordSets is limited to CNAME, TXT, A and AAAA records. Without a matching zone the records are shown for you to add.
 # - v13: keyless trust. The role can trust Launchpad's OIDC issuer (sts:AssumeRoleWithWebIdentity) instead of a Launchpad IAM user, only for tokens with aud sts.amazonaws.com and sub infra:<your infrastructure id> (web_identity_trust). That is the trust policy; the grants in every document are unchanged, so no infrastructure is flagged.
 # - v14: cloudfront:CreateDistribution has no resource type (AWS Service Authorization Reference), so it moves to Resource "*" together with cloudfront:TagResource (CreateDistributionWithTags authorizes both); the v12 distribution/* grant denied the create. Update, delete, read and untag stay on distribution/*.
+# - v15: read-only discovery (docs/DISCOVERY.md). The dashboard's Your cloud page lists the EKS clusters that already exist in your account next to the ECS clusters, databases and load balancers it could already read under ecs:*, rds:*, elasticache:* and elasticloadbalancing:*. eks:ListClusters/DescribeCluster/ListNodegroups/DescribeNodegroup/ListFargateProfiles are granted on every compute type (list and describe only; no cluster access entry, no kubeconfig). The EKS document's Deny no longer covers eks:DescribeCluster on clusters Launchpad did not create, so they can be described too; it still denies every access-entry and access-policy action outside infra-* clusters.
 # Review before running. To narrow scope, edit launchpad-policy.json before this script runs.
-POLICY_VERSION=14
+POLICY_VERSION=15
 # Keyless trust binding: Launchpad's tokens carry exactly this audience and subject prefix.
 WEB_IDENTITY_AUDIENCE="sts.amazonaws.com"
 WEB_IDENTITY_SUBJECT_PREFIX="infra:"
@@ -1189,6 +1190,17 @@ case "$COMPUTE_TYPE" in
           ]
         }
       }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "eks:ListClusters",
+        "eks:DescribeCluster",
+        "eks:ListNodegroups",
+        "eks:DescribeNodegroup",
+        "eks:ListFargateProfiles"
+      ],
+      "Resource": "*"
     }
   ]
 }
@@ -1375,6 +1387,17 @@ EOF
     {
       "Effect": "Allow",
       "Action": [
+        "eks:ListClusters",
+        "eks:DescribeCluster",
+        "eks:ListNodegroups",
+        "eks:DescribeNodegroup",
+        "eks:ListFargateProfiles"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
         "eks:CreateCluster",
         "eks:List*",
         "eks:Describe*"
@@ -1396,8 +1419,7 @@ EOF
       "Effect": "Deny",
       "Action": [
         "eks:*AccessEntr*",
-        "eks:*AccessPolic*",
-        "eks:DescribeCluster"
+        "eks:*AccessPolic*"
       ],
       "NotResource": [
         "arn:aws:eks:*:__LAUNCHPAD_ACCOUNT_ID__:cluster/infra-*",

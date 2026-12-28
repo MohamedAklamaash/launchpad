@@ -266,11 +266,20 @@ def test_script_reports_the_current_version_on_both_callbacks():
 
 def test_default_document_is_unchanged_by_the_eks_addition():
     """An existing golden expectation depends on document() with no argument staying
-    exactly the ECS/Fargate-only statement list, with no EKS grants mixed in."""
+    exactly the base statement list, with no EKS management grants mixed in. Since v15 the base
+    carries the read-only EKS discovery grants (List*/Describe*), and nothing else from eks:."""
     document = policy_data.document()
     assert document["Statement"] == policy_data.statements()
     assert all(statement["Effect"] == "Allow" for statement in document["Statement"])
-    assert "eks:" not in policy_data.document_json()
+    eks_actions = {
+        action
+        for statement in document["Statement"]
+        for action in ([statement["Action"]] if isinstance(statement["Action"], str) else statement["Action"])
+        if action.startswith("eks:")
+    }
+    assert eks_actions == {"eks:ListClusters", "eks:DescribeCluster", "eks:ListNodegroups",
+                           "eks:DescribeNodegroup", "eks:ListFargateProfiles"}
+    assert "eks:CreateCluster" not in policy_data.document_json()
 
 
 def test_eks_document_appends_the_eks_statements():
@@ -373,9 +382,11 @@ def test_required_version_for_matches_committed_data():
     onboarding) adds another base-statement grant (cloudformation:*). v11 (in-account
     builds) adds a base-statement codebuild grant; v12 (customer-account app URLs) adds
     base-statement cloudfront and route53 grants. v13 (keyless trust binding) left the statements
-    alone. v14 moves cloudfront:CreateDistribution/TagResource to "*", so every type requires v14."""
-    assert policy_data.required_version_for("ecs_fargate") == 14
-    assert policy_data.required_version_for("eks") == 14
+    alone. v14 moves cloudfront:CreateDistribution/TagResource to "*", so every type requires v14.
+    v15 (read-only discovery) adds the EKS list/describe reads to the base statements and drops
+    eks:DescribeCluster from the EKS Deny, so every type requires v15."""
+    assert policy_data.required_version_for("ecs_fargate") == 15
+    assert policy_data.required_version_for("eks") == 15
 
 
 def test_check_fails_when_a_compute_type_is_missing_from_document_hashes(sandbox):
