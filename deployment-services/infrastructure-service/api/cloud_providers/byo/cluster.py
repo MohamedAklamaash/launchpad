@@ -20,7 +20,8 @@ from shared.k8s.endpoint import UnsafeEndpoint, pin
 ACCESS_TTL_SECONDS = 3600
 MAX_CA_BYTES = 64 * 1024
 MAX_TOKEN_CHARS = 8192
-MAX_REGISTRY_SECRET_CHARS = 4096
+# Amazon ECR authorization tokens are about 4.3 KB; GitHub, GitLab and Docker Hub tokens are far shorter.
+MAX_REGISTRY_SECRET_CHARS = 8192
 _TOKEN = re.compile(rf"[A-Za-z0-9._-]{{20,{MAX_TOKEN_CHARS}}}")
 _PEM_CERT = re.compile(rb"-----BEGIN CERTIFICATE-----")
 
