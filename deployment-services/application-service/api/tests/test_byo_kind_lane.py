@@ -300,6 +300,9 @@ def test_in_cluster_build_pushes_to_the_registry_and_the_image_deploys(byo_app, 
     settings.STATIC_URL = settings.STATIC_URL or "/static/"
     settings.ROOT_URLCONF = "api.tests.lane_urls"
     server = LiveServer("0.0.0.0:0")
+    # Request threads are daemon threads that stop() never joins; a context fetch still being served
+    # at teardown would then race the flush of the shared in-memory connection.
+    server.thread.httpd.daemon_threads = False
     try:
         port = server.url.rsplit(":", 1)[-1]
         settings.BUILD_CONTEXT_PUBLIC_URL = f"http://{HOST_IP}:{port}/api/v1"

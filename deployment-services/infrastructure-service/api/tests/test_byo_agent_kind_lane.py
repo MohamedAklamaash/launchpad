@@ -72,8 +72,18 @@ def server(settings, transactional_db):
     # until the namespace is gone, and a poll served from the server thread during the flush breaks
     # the shared in-memory connection ("DatabaseWrapper objects created in a thread ...").
     live = LiveServer("0.0.0.0:0")
+    finish_requests_before_stopping(live)
     yield live
     live.stop()
+
+
+def finish_requests_before_stopping(live) -> None:
+    """Make live.stop() wait for the requests still being served. Django's ThreadedWSGIServer runs
+    each request on a daemon thread, which socketserver neither tracks nor joins, so stop() returned
+    while an agent long-poll (up to BYO_AGENT_POLL_WAIT_SECONDS) was still on the shared in-memory
+    connection, and the flush that followed failed the lane at teardown. Non-daemon threads are
+    joined by server_close(). The agent sends Connection: close, so no handler outlives its request."""
+    live.thread.httpd.daemon_threads = False
 
 
 def _kubectl(*args) -> str:
