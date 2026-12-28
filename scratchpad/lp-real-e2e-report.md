@@ -88,3 +88,28 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   the used token.
 - NOTE: at callback time infrastructure-service logged `AMQP Producer not connected — buffering message` for
   `infrastructure.created`; watching whether the mirror catches up.
+
+### 00:05–00:20 IST: AWS provisioned; BYO connected in agent mode; GCP wizard
+
+- PASS: AWS provisioning `rege-aws` went PROVISIONING → **ACTIVE in about 6 minutes** (terraform apply 18:35:04 UTC,
+  ACTIVE by 18:41 UTC; 9,773 log lines, 1,190 withheld). Tagged in us-east-2 (`launchpad:managed`): VPC, 5 subnets,
+  2 route tables, IGW, NAT gateway + EIP, security group, ALB + listener + target group, ECS cluster, ECR repository,
+  CodeBuild project, CloudWatch log group, state bucket `launchpad-tf-state-797781631637-us-east-2`, source bucket,
+  DynamoDB lock table. Nothing in us-east-1 (the SCP-denied region) besides whatever CloudFront/ACM reports below.
+- PASS (BYO, by design): the connect command in **direct** mode created the namespace, ServiceAccount, Role,
+  RoleBinding, token and registry pull secret, and Launchpad refused the callback with HTTP 400
+  `identity.server: server resolves to a private or loopback address Launchpad cannot reach` (kind's API server is
+  `https://127.0.0.1:35657`). The script said the cluster objects were in place and only the report failed; the
+  token was not burned. Direct mode is BLOCKED on this host (no public API server, Tailscale is CGNAT = private by
+  the product's rule), as expected for an on-prem cluster.
+- PASS (BYO, agent): clicking "No, it is private or on-prem" switched the command to `LAUNCHPAD_CONNECT_MODE=agent`;
+  the rerun was idempotent (`unchanged` for every object), callback **202**, infrastructure
+  `rege-kind` `01a2bdf1-894d-78d1-8026-d347d461851d` `is_cloud_authenticated=true`, `connect_mode=agent`,
+  registry `lp-rege-registry:5000/launchpad/hello` (plain HTTP, auth), exposure ingress.
+- BUG (release/ops, blocker for real BYO agent customers): the default agent image
+  `mohamedaklamaash/launchpad-k8s-agent:latest` is a **private Docker Hub repository** (Hub API: object not found;
+  the kind node: `pull access denied … insufficient_scope`), unlike the service images, which are public. A
+  customer's cluster cannot pull it. Owner action: make the Hub repo public (or publish under a public name and
+  change `BYO_AGENT_IMAGE`). Workaround here: the documented `LAUNCHPAD_AGENT_IMAGE` mirror path (image loaded
+  into the kind node, `imagePullPolicy: IfNotPresent`).
+- PR #460 (`lp-real-e2e-gateway-callback-timeout`): 90 s gateway timeout for the two callbacks + 4 tests.
