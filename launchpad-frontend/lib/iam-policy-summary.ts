@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 15,
+  policyVersion: 16,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -54,9 +54,17 @@ export const IAM_POLICY_SUMMARY = {
     {
       id: 'discovery',
       title: 'Read what already exists in your account',
-      actions: ['eks:ListClusters', 'eks:DescribeCluster', 'eks:ListNodegroups', 'eks:DescribeNodegroup', 'eks:ListFargateProfiles'],
+      actions: [
+        'eks:ListClusters',
+        'eks:DescribeCluster',
+        'eks:ListNodegroups',
+        'eks:DescribeNodegroup',
+        'eks:ListFargateProfiles',
+        'autoscaling:DescribeAutoScalingGroups',
+        'cloudwatch:DescribeAlarms',
+      ],
       resource: '*',
-      note: 'List and describe only, so the dashboard can show the EKS clusters already in your account next to the ECS clusters, databases and load balancers it can already read. No cluster access entry, no kubeconfig, no secret is read.',
+      note: 'List and describe only, so the Your cloud page can show the EKS clusters, Auto Scaling groups and CloudWatch alarms already in your account next to the networks, instances, databases, load balancers, buckets and registries it can already read. No cluster access entry, no kubeconfig, no secret is read.',
     },
     {
       id: 'acm',

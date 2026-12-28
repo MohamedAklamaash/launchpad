@@ -1006,8 +1006,9 @@ _write_trust_policy() {
 # - v13: keyless trust. The role can trust Launchpad's OIDC issuer (sts:AssumeRoleWithWebIdentity) instead of a Launchpad IAM user, only for tokens with aud sts.amazonaws.com and sub infra:<your infrastructure id> (web_identity_trust). That is the trust policy; the grants in every document are unchanged, so no infrastructure is flagged.
 # - v14: cloudfront:CreateDistribution has no resource type (AWS Service Authorization Reference), so it moves to Resource "*" together with cloudfront:TagResource (CreateDistributionWithTags authorizes both); the v12 distribution/* grant denied the create. Update, delete, read and untag stay on distribution/*.
 # - v15: read-only discovery (docs/DISCOVERY.md). The dashboard's Your cloud page lists the EKS clusters that already exist in your account next to the ECS clusters, databases and load balancers it could already read under ecs:*, rds:*, elasticache:* and elasticloadbalancing:*. eks:ListClusters/DescribeCluster/ListNodegroups/DescribeNodegroup/ListFargateProfiles are granted on every compute type (list and describe only; no cluster access entry, no kubeconfig). The EKS document's Deny no longer covers eks:DescribeCluster on clusters Launchpad did not create, so they can be described too; it still denies every access-entry and access-policy action outside infra-* clusters.
+# - v16: read-only discovery, the rest of the account (docs/DISCOVERY.md). The Your cloud page now lists networks (VPCs, subnets, route tables, gateways, endpoints, security groups, NACLs, addresses), EC2 instances, S3 bucket metadata, EBS, ECR, Route53, CloudFront, the Launchpad role and CloudWatch log groups, all under grants the policy already carried (ec2:*, s3:*, ecr:*, logs:*, route53 and cloudfront reads, iam:*). Two reads were missing and are added here, list/describe only: autoscaling:DescribeAutoScalingGroups (Auto Scaling groups beside their instances) and cloudwatch:DescribeAlarms (alarm state in the Observability section). Nothing is created, changed or read beyond that.
 # Review before running. To narrow scope, edit launchpad-policy.json before this script runs.
-POLICY_VERSION=15
+POLICY_VERSION=16
 # Keyless trust binding: Launchpad's tokens carry exactly this audience and subject prefix.
 WEB_IDENTITY_AUDIENCE="sts.amazonaws.com"
 WEB_IDENTITY_SUBJECT_PREFIX="infra:"
@@ -1201,6 +1202,14 @@ case "$COMPUTE_TYPE" in
         "eks:ListFargateProfiles"
       ],
       "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "autoscaling:DescribeAutoScalingGroups",
+        "cloudwatch:DescribeAlarms"
+      ],
+      "Resource": "*"
     }
   ]
 }
@@ -1392,6 +1401,14 @@ EOF
         "eks:ListNodegroups",
         "eks:DescribeNodegroup",
         "eks:ListFargateProfiles"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "autoscaling:DescribeAutoScalingGroups",
+        "cloudwatch:DescribeAlarms"
       ],
       "Resource": "*"
     },
