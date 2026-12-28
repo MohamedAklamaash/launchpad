@@ -214,3 +214,20 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
 - Because main is on hold, the four open fixes plus #464 are being validated live on this stack with images built
   on the host from branch `lp-rege-stack` (main + #460 #461 #462 #463 #464): `infrastructure-service/-worker`,
   `application-service/-worker`, `gateway-service` as `lp-rege/<svc>:local` through the compose overlay.
+
+### 01:50–02:00 IST: fixed images live; BYO deploy; database creation
+
+- PASS: stack rolled to the locally built fixed images (`lp-rege/*:local`, branch `lp-rege-stack`), all healthy.
+  With PR #462's guard the kind app was accepted: `POST /applications/` → 201 `hello-kind`
+  `01a2be1b-44c2-7342-8102-6b3031259707`.
+- PASS (**on-prem, agent mode, in-cluster build**): BuildKit Job `lp-build-d401caa4…` (`moby/buildkit:v0.18.2-rootless`)
+  completed in **27 s**, fetched the context from Launchpad over the public URL, pushed
+  `lp-rege-registry:5000/launchpad/hello:hello-kind-31930f29…` to the in-cluster registry (plain HTTP, htpasswd);
+  the agent created Deployment (app + `public.ecr.aws/nginx` sidecar), Service and Ingress; rollout complete;
+  Launchpad records `http://localhost/hello-kind`; `http://127.0.0.1:28580/hello-kind/` on the host → 200 with
+  `hello-launchpad v1`. Deployment history: 1 SUCCEEDED (`31930f2`). Nothing dialed into the cluster.
+- PASS: with PR #463's pre-check the database create was accepted: `POST …/databases/` → 202 `regedb`
+  `01a2be1b-585c-7b56-b69a-96f2becbf08a` (postgres 17, `db.t3.micro`, 20 GB); RDS shows
+  `infra-01a2bded-0fd1785d-regedb` `creating`, single-AZ, engine 17.9.
+- NOTE: the dead worker's cleanup lock (`cleanup-0670578e`) outlived its worker for the full lock TTL (~10 min),
+  holding the queued recovery deploy of `hello-aws` meanwhile.
