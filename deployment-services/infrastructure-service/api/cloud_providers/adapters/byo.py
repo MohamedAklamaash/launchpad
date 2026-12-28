@@ -74,9 +74,11 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
 
     provider_id = "byo"
     policy_module_path = "api.cloud_providers.byo.policy_data"
+    # GA, but Launchpad reaches a cluster it did not create: real clusters stay an operator decision.
+    requires_operator_opt_in = True
 
     def enabled(self) -> bool:
-        """Real (non-demo) clusters are opt-in, like every Beta provider's real path."""
+        """Real (non-demo) clusters are opt-in: `byo` in REAL_PROVISIONING_PROVIDERS on both Django services."""
         return self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
 
     def real_path_configured(self) -> bool:

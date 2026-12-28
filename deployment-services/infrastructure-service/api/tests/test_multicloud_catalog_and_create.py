@@ -1,5 +1,5 @@
 """F10 contract: provider catalog, /capabilities, and create-time validation for aws | gcp | azure | byo.
-AWS behaviour must not change. GCP, Azure and BYO are Beta: creatable on demo deployments, and in
+AWS behaviour must not change. GCP and Azure are Beta, BYO is GA with an operator opt-in: creatable on demo deployments, and in
 production only when listed in REAL_PROVISIONING_PROVIDERS with their real trust configured."""
 import pytest
 from api.tests.org_authz_support import (
@@ -104,7 +104,7 @@ def test_capabilities_endpoint_lists_all_providers_and_gates_beta_ones_to_demo(s
     available = {p["id"]: p["available"] for p in data["providers"]}
     assert available == {"aws": True, "gcp": demo, "azure": demo, "byo": demo}
     statuses = {p["id"]: p["status"] for p in data["providers"]}
-    assert statuses == {"aws": "ga", "gcp": "beta", "azure": "beta", "byo": "beta"}
+    assert statuses == {"aws": "ga", "gcp": "beta", "azure": "beta", "byo": "ga"}
     aws = next(p for p in data["providers"] if p["id"] == "aws")
     assert {c["id"]: c["enabled"] for c in aws["compute"]} == {"ecs_fargate": True, "eks": False, "ec2": demo}
     assert [c["value"] for c in data["compute_types"]] == ["ecs_fargate", "eks"]
@@ -279,7 +279,7 @@ def test_production_offers_a_beta_provider_only_when_the_operator_lists_it(produ
     production.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp", "azure", "byo"})
     providers = {p["id"]: p for p in _capabilities()}
     assert {k: p["available"] for k, p in providers.items()} == {"aws": True, "gcp": True, "azure": True, "byo": True}
-    assert {k: p["status"] for k, p in providers.items()} == {"aws": "ga", "gcp": "beta", "azure": "beta", "byo": "beta"}
+    assert {k: p["status"] for k, p in providers.items()} == {"aws": "ga", "gcp": "beta", "azure": "beta", "byo": "ga"}
     assert providers["gcp"]["onboarding"]["default_trust_mode"] == "web_identity"
     assert providers["azure"]["onboarding"]["default_trust_mode"] == "web_identity"
 

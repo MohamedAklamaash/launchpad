@@ -20,7 +20,7 @@ images and holds no DNS zone, certificate or long-lived key for your account.
 | Google Cloud | Docker host on Compute Engine | Preview |
 | **Azure** | Container Apps, AKS | Beta |
 | Azure | Docker host on an Azure VM | Preview |
-| **Your Kubernetes cluster** | Your cluster, reached directly or through an outbound agent | Beta |
+| **Your Kubernetes cluster** | Your cluster, reached directly or through an outbound agent | GA (agent mode run on a real cluster; direct mode proven on kind) |
 
 **Beta** means live and real-capable, not yet verified on a real account. **Preview** (the Docker host
 VMs) means simulated on demo deployments only: there is no real VM runtime yet, so deploys are refused.
@@ -32,7 +32,9 @@ tested with mocks and a local AWS emulator and have not yet run on real AWS. Eve
 end to end on demo deployments, where provisioning and deploys are simulated. None of them has run
 against a real cloud account yet. An operator can switch Google Cloud, Azure and bring-your-own
 Kubernetes to real provisioning and deploys (keyless for GCP and Azure; `docs/MULTICLOUD_REAL.md`),
-but those paths are mock-verified only. Bring-your-own Kubernetes is also proven on a kind cluster in CI,
+but the GCP and Azure paths are mock-verified only. Bring-your-own Kubernetes is GA: agent mode has run end to end on a
+real cluster (connect, in-cluster build, deploy, URL, logs, redeploy, rollback, delete, Delete everything, verifier
+certificate), direct mode is proven on a kind cluster in CI, and real clusters are an operator opt-in. It is also proven on kind in CI,
 not yet on a managed cluster.
 No customers yet. Not SOC 2 or ISO certified.
 
@@ -136,7 +138,7 @@ in demo mode with seeded data, see [docs/DEMO.md](docs/DEMO.md) and `deploy/ec2/
 For users:
 - [User Onboarding Guide](docs/USER_ONBOARDING_GUIDE.md) - connect an AWS account
 - [Connect Google Cloud](docs/ONBOARDING_GCP.md), [Connect Azure](docs/ONBOARDING_AZURE.md),
-  [Connect your Kubernetes cluster](docs/ONBOARDING_KUBERNETES.md) - Beta
+  [Connect your Kubernetes cluster](docs/ONBOARDING_KUBERNETES.md) - GA (operator opt-in)
 - [IAM Policies](docs/IAM_POLICIES.md) - AWS permissions
 - [Keyless trust](docs/KEYLESS_TRUST.md) - how the role trusts Launchpad without keys
 - [Runtime Logs](docs/RUNTIME_LOGS.md) - who can read app logs and what is recorded

@@ -44,21 +44,22 @@ const h3 = 'flex items-center gap-2 text-lg font-semibold text-foreground';
 const gcp = adapterFor('gcp');
 const azure = adapterFor('azure');
 const byo = adapterFor('byo');
-const BETA_LABELS = new Intl.ListFormat('en', { type: 'conjunction' }).format(
-  PROVIDER_ADAPTERS.filter((a) => a.status === 'beta').map((a) => a.label),
+const OTHER_LABELS = new Intl.ListFormat('en', { type: 'conjunction' }).format(
+  PROVIDER_ADAPTERS.filter((a) => a.id !== 'aws').map((a) => a.label),
 );
 const doc = (file: string) => `${LINKS.repo}/blob/main/docs/${file}`;
 
 export function CloudPolicySections() {
   return (
     <section aria-labelledby="other-clouds">
-      <h2 id="other-clouds" className="text-xl font-semibold text-foreground sm:text-2xl">{BETA_LABELS}</h2>
+      <h2 id="other-clouds" className="text-xl font-semibold text-foreground sm:text-2xl">{OTHER_LABELS}</h2>
       <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
-        All are in Beta: live and real-capable, not yet verified on a real account. The Google Cloud and Azure scripts are tested with
+        Google Cloud and Azure are in Beta: live and real-capable, not yet verified on a real account. Their scripts are tested with
         stubbed gcloud and az command-line tools and their provisioning is mock-verified; neither has run against a real project or
-        subscription yet, and outside demo deployments each connects only when the operator turns its real path on. Launchpad stores no credential for Google Cloud and one sealed, one-year client secret for Azure. The Kubernetes
-        script and deploy path run in CI against a real kind cluster; Launchpad stores your cluster&rsquo;s ServiceAccount token sealed
-        with AES-256-GCM, and connecting a real cluster is enabled per deployment. The lists below are generated from the same policy
+        subscription yet, and outside demo deployments each connects only when the operator turns its real path on. Launchpad stores no credential for Google Cloud and one sealed, one-year client secret for Azure. Your own Kubernetes
+        cluster is GA: agent mode has run end to end on a real cluster, and direct mode is proven in CI against a real kind cluster.
+        In direct mode Launchpad stores your cluster&rsquo;s ServiceAccount token sealed with AES-256-GCM; in agent mode it stores no
+        cluster token. Connecting a real cluster is enabled per deployment. The lists below are generated from the same policy
         data the scripts apply.
       </p>
       <div className="mt-8 grid gap-10 lg:grid-cols-2">

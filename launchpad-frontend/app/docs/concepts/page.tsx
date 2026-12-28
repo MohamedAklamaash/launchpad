@@ -26,7 +26,7 @@ const HELD: [string, string][] = [
   ['Environment variables', 'Encrypted with Fernet in Launchpad’s database and written into your task definition (or Kubernetes Secret) at deploy time.'],
   ['Your GitHub token', 'From sign-in, sealed with AES-256-GCM. Launchpad uses it to download the commit it builds.'],
   ['Webhook secrets', 'One per app, used to check the signature on every push GitHub sends.'],
-  ['Credentials for your account', 'None that last. On AWS Launchpad holds temporary role sessions of at most 2 hours, in memory only. Two Beta cases are different: an older Azure connection holds one client secret, and a bring-your-own Kubernetes cluster holds a namespace-scoped ServiceAccount token, both sealed with AES-256-GCM.'],
+  ['Credentials for your account', 'None that last. On AWS Launchpad holds temporary role sessions of at most 2 hours, in memory only. Two cases are different: an older Azure connection (Beta) holds one client secret, and a bring-your-own Kubernetes cluster connected in direct mode holds a namespace-scoped ServiceAccount token, both sealed with AES-256-GCM. In agent mode Launchpad holds no cluster token at all.'],
 ];
 
 export default function Concepts() {
@@ -45,8 +45,10 @@ export default function Concepts() {
         </p>
         <Table caption="What runs where" head={['Where', 'What']} rows={WHERE} />
         <p>
-          Google Cloud, Azure and bring-your-own Kubernetes are in Beta: live and real-capable, not yet verified on a real account. They are
-          simulated end to end on demo deployments and have never been run against a real cloud account; AWS is the only provider proven on one.
+          Google Cloud and Azure are in Beta: live and real-capable, not yet verified on a real account. They are simulated end to end on
+          demo deployments and have never been run against a real cloud account. AWS and bring-your-own Kubernetes are GA: the Kubernetes
+          agent mode has run end to end on a real cluster, and direct mode is proven on a kind cluster in CI. Real clusters are turned on
+          per deployment by the operator.
         </p>
       </Section>
 
@@ -154,8 +156,8 @@ export default function Concepts() {
 
       <Section id="infrastructure" title="Infrastructures and environments">
         <p>
-          An <strong className="text-foreground">infrastructure</strong> is one cloud account (an AWS account, or in Beta a GCP project, Azure subscription or
-          Kubernetes cluster) in one region, with a compute target and CPU and memory ceilings. The{' '}
+          An <strong className="text-foreground">infrastructure</strong> is one cloud account (an AWS account, a Kubernetes cluster you bring, or in Beta a GCP
+          project or Azure subscription) in one region, with a compute target and CPU and memory ceilings. The{' '}
           <strong className="text-foreground">environment</strong> is what Launchpad provisions for it: the network, load balancer, cluster, registry,
           builder and CloudFront URL. Each infrastructure has exactly one environment, and Launchpad’s emails use the word environment for it, as in “Your
           environment is live”.

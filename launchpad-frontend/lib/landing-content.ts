@@ -24,9 +24,11 @@ function join(items: string[], word: 'or' | 'and'): string {
 
 const GA = PROVIDER_ADAPTERS.filter((a) => a.status === 'ga');
 const BETA = PROVIDER_ADAPTERS.filter((a) => a.status === 'beta');
+// The GA clouds that bill the customer for what Launchpad creates; a cluster the customer brings has no such bill.
+const GA_BILLING = GA.filter((a) => Object.values(a.compute).some((c) => c.costs !== 'estimate'));
 
-export const GA_ACCOUNT_NOUNS = join(GA.map((a) => a.accountNoun), 'or');
-export const GA_LABELS = join(GA.map((a) => a.label), 'or');
+export const GA_ACCOUNT_NOUNS = join(GA_BILLING.map((a) => a.accountNoun), 'or');
+export const GA_LABELS = join(GA_BILLING.map((a) => a.label), 'or');
 export const BETA_LABELS = join(BETA.map((a) => a.label), 'and');
 export const BETA_VERB = BETA.length === 1 ? 'is' : 'are';
 
@@ -208,7 +210,7 @@ export const FIT = {
   notYet: [
     'You need a SOC 2 or ISO attestation.',
     'You need SSO, SAML or SCIM.',
-    'You need Google Cloud, Azure or your own Kubernetes cluster proven in production: all three are in Beta, live and real-capable but not yet verified on a real account.',
+    'You need Google Cloud or Azure proven in production: both are in Beta, live and real-capable but not yet verified on a real account.',
     'Your app has no Dockerfile and you rely on buildpacks.',
     'You need highly available managed databases.',
     'You need a status page or an SLA.',
