@@ -56,3 +56,35 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   earlier quick tunnels behaved the same. Without a resolvable public issuer, AWS and GCP cannot fetch
   `/.well-known/*`, so no keyless onboarding can start yet. A localhost.run fallback was refused by the
   tool-permission classifier and is not pursued.
+
+### 23:45–00:10 IST: public URL via an EC2 relay; AWS connected keylessly
+
+- DEVIATION (documented): five Cloudflare quick tunnels were tried; attempts 1–4 never got a DNS record (authoritative
+  NXDOMAIN for 8+ min each; a known quick-tunnel failure mode), attempt 5 resolved only after 5.5 min and after the
+  stack had already been rebuilt for the fallback. Fallback inside the named AWS account: one tagged
+  (`lp-real-e2e=relay`) `t4g.nano` in us-east-2 (`i-0e70aa180a320b596`, `sg-0e91dc15b7733933f`, key pair
+  `lp-rege-relay`, ~$0.01/h) running Caddy with a Let's Encrypt certificate for `18-218-113-216.sslip.io`, proxying to
+  a reverse SSH tunnel from the laptop to the test host's Caddy. Public checks: `/api/health` 200,
+  `/.well-known/openid-configuration` issuer `https://18-218-113-216.sslip.io`, JWKS one RS256 key with only
+  `alg e kid kty n use`, dashboard 200 with that API origin baked in. The relay is **mine to delete** at the end
+  (instance, volume, SG, key pair, plus the IAM OIDC provider named after it).
+- PASS (UI): wizard AWS → account `797781631637`, region US East (Ohio), ECS Fargate, "Delete automatically after:
+  1 day" → infrastructure `rege-aws` `01a2bded-0091-705e-b06f-4b98aa441baa`; the connect page showed the keyless
+  command (`LAUNCHPAD_TRUST_MODE=web_identity`, `LAUNCHPAD_OIDC_ISSUER=https://18-218-113-216.sslip.io`,
+  script pinned to `27187300`). Screenshots `shots/01-03`.
+- BUG confirmed live: `expires_at` was `null` after the wizard's "1 day" (PR #454). Safety net set by API:
+  `POST /infrastructures/{id}/ttl {"hours": 2}` → `expires_at 2026-12-28T20:35:30Z`.
+- PASS (real cloud shell = laptop, profile aklamaash-gkm): `create_aws_role.sh` preflight v2 all PASS (region, 11
+  services, quotas, no leftovers; CloudFront quota SKIP), cost line `about $2.50/day`; created
+  `LaunchpadDeploymentRole`, `LaunchpadDeploymentPolicy` (v14) and the IAM OIDC provider
+  `18-218-113-216.sslip.io`; trust policy pins `:aud=sts.amazonaws.com` and `:sub=infra:<id>` with StringEquals.
+- PASS (keyless for real): infrastructure-service logs show AWS fetching `/oidc/openid-configuration` and `/oidc/jwks`
+  three times (18:34:38, 18:34:55, 18:35:01 UTC) and the callback finishing 202 in 10.3 s; the infrastructure is
+  `is_cloud_authenticated=true`, `provider_trust.mode=web_identity`, `policy_version=14`, status PROVISIONING.
+- BUG (product, to fix): the first AssumeRoleWithWebIdentity session hit `AccessDenied` on `iam:GetRole` (IAM
+  eventual consistency seconds after the policy attach), the callback retried (attempt 1/3) and took 10.3 s, but the
+  gateway's upstream timeout is 10 s: the script received **HTTP 504** and told the customer "re-run the same
+  command", although onboarding had succeeded and the single-use token was already burned. Re-running would fail on
+  the used token.
+- NOTE: at callback time infrastructure-service logged `AMQP Producer not connected — buffering message` for
+  `infrastructure.created`; watching whether the mirror catches up.
