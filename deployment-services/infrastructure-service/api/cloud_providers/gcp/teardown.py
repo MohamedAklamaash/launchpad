@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
+from api.cloud_providers import endpoints
 from api.cloud_providers import rest_teardown as rt
 from api.cloud_providers.teardown import Resource, TeardownPort, VerifyReport
 from shared.tag_contract import INFRA, tag_key
@@ -23,12 +24,11 @@ SCRIPT = "delete_gcp_launchpad.sh"
 
 
 def _api(service, version):
-    from api.cloud_providers import endpoints
 
     return f"{endpoints.url('gcp', service)}/{version}"
 
 
-def COMPUTE():
+def compute_api():
     return _api("compute", "compute/v1")
 
 PEERING = "servicenetworking-googleapis-com"
@@ -90,7 +90,7 @@ class GcpTeardown(TeardownPort):
     def _aggregated(self, kind):
         params = {}
         while True:
-            page = self.client.call("GET", f"{COMPUTE()}/projects/{self.project}/aggregated/{kind}", params=params)
+            page = self.client.call("GET", f"{compute_api()}/projects/{self.project}/aggregated/{kind}", params=params)
             for scope in (page.get("items") or {}).values():
                 yield from scope.get(kind) or []
             token = page.get("nextPageToken")
@@ -99,7 +99,7 @@ class GcpTeardown(TeardownPort):
             params["pageToken"] = token
 
     def _global(self, kind):
-        return self._pages(f"{COMPUTE()}/projects/{self.project}/global/{kind}", "items")
+        return self._pages(f"{compute_api()}/projects/{self.project}/global/{kind}", "items")
 
     @staticmethod
     def _where(item):

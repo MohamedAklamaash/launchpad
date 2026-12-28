@@ -16,6 +16,7 @@ import hashlib
 from pathlib import Path
 
 from api.cloud_providers import discovery as d
+from api.cloud_providers import endpoints
 from api.cloud_providers import rest_discovery as rd
 from api.cloud_providers.gcp import policy_data
 
@@ -23,28 +24,27 @@ HERE = str(Path(__file__).resolve().parent)
 
 
 def _api(service, version):
-    from api.cloud_providers import endpoints
 
     return f"{endpoints.url('gcp', service)}/{version}"
 
 
-def CONTAINER():
+def container_api():
     return _api("container", "v1")
 
 
-def RUN():
+def run_api():
     return _api("run", "v2")
 
 
-def SQL():
+def sql_api():
     return _api("sqladmin", "v1")
 
 
-def REDIS():
+def redis_api():
     return _api("redis", "v1")
 
 
-def COMPUTE():
+def compute_api():
     return _api("compute", "compute/v1")
 
 CONSOLE = "https://console.cloud.google.com"
@@ -132,7 +132,7 @@ class GcpDiscovery(d.DiscoveryPort):
         actions = self.actions_for(d.NETWORKS)
 
         def read_networks():
-            for network in reader.pages(f"{COMPUTE()}/projects/{project}/global/networks", "items"):
+            for network in reader.pages(f"{compute_api()}/projects/{project}/global/networks", "items"):
                 name = str(network.get("name") or "")
                 subnets = network.get("subnetworks") or []
                 item = d.InventoryItem(
@@ -155,7 +155,7 @@ class GcpDiscovery(d.DiscoveryPort):
         out.read(read_networks, region="global", actions=actions)
 
         def read_firewalls():
-            for rule in reader.pages(f"{COMPUTE()}/projects/{project}/global/firewalls", "items"):
+            for rule in reader.pages(f"{compute_api()}/projects/{project}/global/firewalls", "items"):
                 name = str(rule.get("name") or "")
                 direction = str(rule.get("direction") or "INGRESS").lower()
                 sources = [str(r) for r in rule.get("sourceRanges") or []]
@@ -191,7 +191,7 @@ class GcpDiscovery(d.DiscoveryPort):
 
         for region in scope.regions:
             def read_subnets(region=region):
-                for subnet in reader.pages(f"{COMPUTE()}/projects/{project}/regions/{region}/subnetworks", "items"):
+                for subnet in reader.pages(f"{compute_api()}/projects/{project}/regions/{region}/subnetworks", "items"):
                     name = str(subnet.get("name") or "")
                     network = str(subnet.get("network") or "")
                     item = d.InventoryItem(
@@ -214,7 +214,7 @@ class GcpDiscovery(d.DiscoveryPort):
             out.read(read_subnets, region=region, actions=actions)
 
             def read_routers(region=region):
-                for router in reader.pages(f"{COMPUTE()}/projects/{project}/regions/{region}/routers", "items"):
+                for router in reader.pages(f"{compute_api()}/projects/{project}/regions/{region}/routers", "items"):
                     name = str(router.get("name") or "")
                     nats = router.get("nats") or []
                     item = d.InventoryItem(
@@ -233,7 +233,7 @@ class GcpDiscovery(d.DiscoveryPort):
             out.read(read_routers, region=region, actions=actions)
 
             def read_addresses(region=region):
-                for address in reader.pages(f"{COMPUTE()}/projects/{project}/regions/{region}/addresses", "items"):
+                for address in reader.pages(f"{compute_api()}/projects/{project}/regions/{region}/addresses", "items"):
                     name = str(address.get("name") or "")
                     status = str(address.get("status") or "").lower()
                     attached = status == "in_use"
@@ -258,7 +258,7 @@ class GcpDiscovery(d.DiscoveryPort):
 
     def _gke(self, reader, project, scope, out):
         def read():
-            for cluster in reader.get(f"{CONTAINER()}/projects/{project}/locations/-/clusters").get("clusters") or []:
+            for cluster in reader.get(f"{container_api()}/projects/{project}/locations/-/clusters").get("clusters") or []:
                 location = str(cluster.get("location") or "")
                 if _region_of(location) not in scope.regions:
                     continue
@@ -284,7 +284,7 @@ class GcpDiscovery(d.DiscoveryPort):
     def _cloud_run(self, reader, project, scope, out):
         for region in scope.regions:
             def read(region=region):
-                for service in reader.pages(f"{RUN()}/projects/{project}/locations/{region}/services", "services"):
+                for service in reader.pages(f"{run_api()}/projects/{project}/locations/{region}/services", "services"):
                     full = str(service.get("name") or "")
                     name = full.rsplit("/", 1)[-1]
                     managed, infra_id = _managed(service)
@@ -304,7 +304,7 @@ class GcpDiscovery(d.DiscoveryPort):
 
     def _databases(self, reader, project, scope, out):
         def read_sql():
-            for instance in reader.pages(f"{SQL()}/projects/{project}/instances", "items"):
+            for instance in reader.pages(f"{sql_api()}/projects/{project}/instances", "items"):
                 region = str(instance.get("region") or "")
                 if region not in scope.regions:
                     continue
@@ -327,7 +327,7 @@ class GcpDiscovery(d.DiscoveryPort):
         out.read(read_sql, actions=tuple(f"{r['api']}/{c}" for r in self._reads() if r["service"] == "cloud_sql" for c in r["calls"]))
         for region in scope.regions:
             def read_redis(region=region):
-                for instance in reader.pages(f"{REDIS()}/projects/{project}/locations/{region}/instances", "instances"):
+                for instance in reader.pages(f"{redis_api()}/projects/{project}/locations/{region}/instances", "instances"):
                     full = str(instance.get("name") or "")
                     name = full.rsplit("/", 1)[-1]
                     managed, infra_id = _managed(instance)
@@ -362,13 +362,13 @@ class GcpDiscovery(d.DiscoveryPort):
 
         for region in scope.regions:
             def read(region=region):
-                for rule in reader.pages(f"{COMPUTE()}/projects/{project}/regions/{region}/forwardingRules", "items"):
+                for rule in reader.pages(f"{compute_api()}/projects/{project}/regions/{region}/forwardingRules", "items"):
                     if not out.add(rule_item(rule, region)):
                         return
             out.read(read, region=region, actions=self.actions_for(d.LOAD_BALANCERS))
 
         def read_global():
-            for rule in reader.pages(f"{COMPUTE()}/projects/{project}/global/forwardingRules", "items"):
+            for rule in reader.pages(f"{compute_api()}/projects/{project}/global/forwardingRules", "items"):
                 if not out.add(rule_item(rule, "global")):
                     return
         out.read(read_global, region="global", actions=self.actions_for(d.LOAD_BALANCERS))

@@ -266,8 +266,9 @@ jobs:
           pip install -r deployment-services/requirements.txt -r payment-service/requirements.txt
           pytest==9.1.1 pytest-django==4.12.0
 
+      # The fakecloud-marked tests have their own job (test-fakecloud) with terraform.
       - name: Tests
-        run: python -m pytest -q
+        run: python -m pytest -q -m "not fakecloud"
         working-directory: ${{ matrix.service }}
 
   test-fakecloud:

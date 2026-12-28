@@ -31,6 +31,21 @@ from shared.errors.failure_hints import explain_failure
 
 pytestmark = [pytest.mark.django_db, pytest.mark.fakecloud]
 
+
+def _production_mode(monkeypatch):
+    """MODE=prod for every module that holds app_config (some bind it at import): nothing is simulated,
+    credential keys are required, mock script runs are refused."""
+    import dataclasses
+
+    from api.common.envs import application
+
+    original = application.app_config
+    replaced = dataclasses.replace(original, mode="prod")
+    for name, module in list(sys.modules.items()):
+        held = getattr(module, "app_config", None) if (name == "api" or name.startswith("api.")) else None
+        if held is not None and (held is original or getattr(held, "mode", None) in ("dev", "prod")):
+            monkeypatch.setattr(module, "app_config", replaced)
+
 ISSUER = "https://launchpad.example.test"
 PROJECT = "acme-prod-123"
 NUMBER = "123456789012"
@@ -52,8 +67,8 @@ def cloud(monkeypatch, settings):
     sys.modules["api.services.infra_queue"] = fake_queue
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     monkeypatch.setattr("api.messaging.producer.producer.infra_producer", MagicMock())
-    # Production behaviour: nothing is simulated, every real path is on for gcp.
-    monkeypatch.setattr("shared.mode.is_dev_mode", lambda mode: False)
+    # Production mode: nothing is simulated (teardown, credential keys, mock-script refusals all see MODE=prod).
+    _production_mode(monkeypatch)
     monkeypatch.setenv("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", base64.b64encode(os.urandom(32)).decode())
     monkeypatch.setenv("LAUNCHPAD_OIDC_ISSUER", ISSUER)
     monkeypatch.setenv("LAUNCHPAD_OIDC_SIGNING_KEYS", seal(SIGNING_PEM, _credential_keys(), aad=oidc_issuer.SIGNING_KEY_AAD))
@@ -236,20 +251,20 @@ def test_cloud_run_deploy_rollback_sleep_wake_logs_metrics_and_domain(cloud):
         "every Cloud Run call bears the impersonated deployer token"
 
 
-@pytest.mark.parametrize("failure, code, hint", [
-    ("billing_disabled", "BILLING_DISABLED", "gcp_billing_disabled"),
-    ("service_disabled", "SERVICE_DISABLED", "gcp_api_disabled"),
-    ("quota", "RATE_LIMIT_EXCEEDED", "gcp_quota_exceeded"),
-    ("permission_denied", "IAM_PERMISSION_DENIED", "gcp_permission_denied"),
+@pytest.mark.parametrize("failure, code, hint, body_words", [
+    ("billing_disabled", "BILLING_DISABLED", "gcp_billing_disabled", "Billing account"),
+    ("service_disabled", "SERVICE_DISABLED", "gcp_api_disabled", "has not been used"),
+    ("quota", "RATE_LIMIT_EXCEEDED", "gcp_quota_exceeded", "Quota exceeded"),
+    ("permission_denied", "IAM_PERMISSION_DENIED", "gcp_permission_denied", "denied on resource"),
 ])
-def test_a_projects_failure_becomes_a_named_error_and_a_plain_language_hint(cloud, failure, code, hint):
+def test_a_projects_failure_becomes_a_named_error_and_a_plain_language_hint(cloud, failure, code, hint, body_words):
     infra = _infra(keyless=True, environment=True)
     cloud.pool_provider(infra.id)
     cloud.failures.add(failure)
     response = _operation(infra, "deploy", DEPLOY)
     assert response.status_code == 409, response.data
     error = response.data["error"]
-    assert code in error and "Billing account" not in error, "the reason, not the provider's message body"
+    assert code in error and body_words not in error, "the reason, not the provider's message body"
     explained = explain_failure(error, "gcp", "deploy")
     assert explained and explained["code"] == hint, (error, explained)
 
@@ -347,9 +362,9 @@ def test_discovery_reads_every_section_with_the_deployer_token(cloud):
                    cloud.run_services[f"projects/{PROJECT}/locations/{REGION}/services/web"], key="services")
     adapter = ADAPTERS["gcp"]
     inventory = adapter.discovery_port().discover(infra, adapter.discovery_credentials(infra), d.DiscoveryScope(regions=(REGION,)))
-    names = {item.kind: item.name for section in inventory.sections for item in section.items}
-    assert names["compute.network"] in (f"{name}-vpc", "default") and names["container.cluster"] == name
-    assert names["run.service"] == "web" and names["sql.instance"] == "lp-db1"
+    items = {(item.kind, item.name) for section in inventory.sections for item in section.items}
+    assert {("compute.network", f"{name}-vpc"), ("compute.network", "default"), ("container.cluster", name),
+            ("run.service", "web"), ("sql.instance", "lp-db1"), ("redis.instance", "lp-cache")} <= items, items
     assert all(a.status == d.ACCESS_OK for section in inventory.sections for a in section.access), inventory.to_dict()
     assert all(r.method == "GET" for r in cloud.requests if r.path.startswith(("/compute/", "/container/", "/run/", "/sqladmin/", "/redis/")))
     assert {r.path.split("/")[1] for r in cloud.requests} >= {"compute", "container", "run", "sqladmin", "redis"}
@@ -388,13 +403,14 @@ def test_teardown_inventories_sweeps_and_verifies_clean_over_http(cloud):
         outcomes = port.sweep(ctx)
     assert {o.status for o in outcomes} == {"deleted"}, [(o.name, o.status, o.reason) for o in outcomes]
     kinds = [kind for kind, _ in cloud.deleted]
-    assert kinds.index("compute") < kinds.index("storage.object") if "compute" in kinds else True, "state goes last"
+    assert kinds[-1] == "storage.object" and kinds.count("storage.object") == 1, "the state object goes last"
     assert not any(path.endswith("/networks/default") for _, path in cloud.deleted)
     report = port.verify(ctx)
     assert report.launchpad_done and not report.blocking_launchpad, report.to_dict()
     manual = {r.kind for r in report.leftovers}
     assert manual <= {"gcp:iam.workloadIdentityPoolProvider", "gcp:iam.impersonationBinding", "gcp:iam.workloadIdentityPool",
-                      "gcp:iam.serviceAccount", "gcp:iam.customRole", "gcp:storage.bucket"} or not manual
+                      "gcp:iam.serviceAccount", "gcp:iam.customRole", "gcp:storage.bucket"}
+    assert all(r.status == "manual" for r in report.leftovers), "only the access objects Launchpad cannot remove remain"
 
 
 def test_a_denied_delete_is_reported_as_access_required(cloud):

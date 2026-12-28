@@ -13,7 +13,7 @@ SUB = "11111111-2222-3333-4444-555555555555"
 TENANT = "22222222-3333-4444-5555-666666666666"
 RG = "launchpad-demo"
 INFRA_ID = "0193a5b2-7c41-7d3e-9f00-112233445566"
-BASE = f"{az.ARM()}/subscriptions/{SUB}/resourceGroups/{RG}/providers"
+BASE = f"{az.arm_url()}/subscriptions/{SUB}/resourceGroups/{RG}/providers"
 RID = f"/subscriptions/{SUB}/resourceGroups/{RG}/providers"
 SECRET_MARKERS = ("SUPERSECRET", "adminuser", "-----BEGIN", "sshPublicKey", "secretRef")
 

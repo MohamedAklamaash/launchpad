@@ -130,7 +130,7 @@ impersonation. Cloud Run / GKE / Terraform apply remain impossible without billi
 |---|---|---|---|
 | AWS `ecs_fargate`, `eks` | GA | GA | unchanged |
 | BYO `byo_k8s` | GA (#467) | GA, keep the operator opt-in | real-cluster agent-mode run 2026-12-28 + kind lane; direct mode kind-only, said so in docs |
-| GCP `cloud_run`, `gke_autopilot` | Beta | **stay Beta** | every Launchpad-side path is now proven over HTTP with real tokens, but no request has ever reached Google. "Verified on a real account" would be false. Promote after one real run: free IAM/WIF + STS exchange (above), then one billed Cloud Run deploy + teardown (minutes of spend) |
+| GCP `cloud_run`, `gke_autopilot` | Beta | **stay Beta** | every onboarding, runtime-operation, build, discovery and teardown path is now proven over HTTP with real tokens (GKE cluster read excepted), but no request has ever reached Google. "Verified on a real account" would be false. Promote after one real run: free IAM/WIF + STS exchange (above), then one billed Cloud Run deploy + teardown (minutes of spend) |
 | Azure `container_apps`, `aks` | Beta | **stay Beta** | same reasoning; additionally there is no enabled subscription to even try the free Entra part |
 | VM kinds `ec2`, `gce`, `azure_vm` | Preview | **stay Preview** | no real runtime exists (section 5) |
 

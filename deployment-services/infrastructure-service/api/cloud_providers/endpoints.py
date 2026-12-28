@@ -9,9 +9,11 @@ import json
 import os
 from functools import cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 PROVIDERS_DIR = Path(__file__).resolve().parent
 ENV_PREFIX = "CLOUD_API_ENDPOINT_URL_"
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class EndpointError(Exception):
@@ -30,13 +32,20 @@ def override(provider_id: str) -> str | None:
     value = os.environ.get(f"{ENV_PREFIX}{provider_id.upper()}", "").strip().rstrip("/")
     if not value:
         return None
-    if not value.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]", "https://")):
+    parts = urlsplit(value)
+    loopback = parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS
+    if not (loopback or parts.scheme == "https") or parts.username or parts.password or not parts.hostname:
         raise EndpointError(f"{ENV_PREFIX}{provider_id.upper()} must be a loopback http:// or an https:// URL")
     return value
 
 
 def overridden_providers() -> list:
     return sorted(key[len(ENV_PREFIX):].lower() for key in os.environ if key.startswith(ENV_PREFIX) and os.environ[key].strip())
+
+
+def api(provider_id: str, service: str, version: str) -> str:
+    """`url(...)` plus the API version path, e.g. https://compute.googleapis.com/compute/v1."""
+    return f"{url(provider_id, service)}/{version}"
 
 
 def url(provider_id: str, service: str, **params) -> str:

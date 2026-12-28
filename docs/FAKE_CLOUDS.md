@@ -13,7 +13,7 @@ planes the adapters talk to, and the **real** adapter code runs against them ove
 | Provisioning | `terraform validate` of the rendered root, with the pinned providers (no apply, no plan) | the same, plus the storage-account state backend PUTs |
 | Runtime operations (the broker application-service calls) | Cloud Run v2 deploy, operation poll, `setIamPolicy`, rollback, sleep, wake, Cloud Logging, Cloud Monitoring, domain mapping | Container Apps PUT/poll, rollback, stop/start, Log Analytics query, Monitor metrics, custom domain |
 | In-account builds | downscoped STS token, source upload, Cloud Build start/status/logs/cancel | ACR Tasks upload URL, blob PUT, scheduleRun, runs, log SAS, cancel |
-| Cluster access | (GKE read is covered by the existing stub tests) | `listClusterUserCredential` and the AKS server-app token |
+| Cluster access | not covered here (the GKE read keeps its existing stub tests) | `listClusterUserCredential` and the AKS server-app token |
 | Discovery | Compute, GKE, Cloud Run, Cloud SQL, Memorystore, forwarding rules; a disabled API becomes an *unsupported* section | every resource type by resource group with pinned api-versions; an unregistered provider becomes *unsupported* |
 | Teardown and verifier | inventory, label sweep in dependency order, state objects last, verify | tag sweep in dependency order, state account last, verify |
 | Failure paths | billing disabled, API disabled, quota, permission denied, each surfaced as the ErrorInfo reason and matched to a `failure_hint` | subscription disabled or missing, provider not registered, quota, authorization failed, each surfaced as the ARM `error.code` and matched to a `failure_hint` |
@@ -34,7 +34,8 @@ Run the fakes standalone for a manual session:
 
 ```bash
 cd deployment-services && python -m fakecloud --issuer https://launchpad.example.test --jwks /path/to/jwks.json
-# prints CLOUD_API_ENDPOINT_URL_GCP / _AZURE to export for infrastructure-service (MODE=dev only)
+# prints CLOUD_API_ENDPOINT_URL_GCP / _AZURE to export for infrastructure-service. The stack must run MODE=prod
+# (in MODE=dev every provider is simulated and nothing calls the fakes) with DEPLOY_ENV unset or demo: production refuses overrides.
 ```
 
 ## What the fakes cannot prove
@@ -45,6 +46,7 @@ cd deployment-services && python -m fakecloud --issuer https://launchpad.example
 - IAM and Entra propagation delays, real quotas, billing states and organization policies.
 - A real `terraform apply`: the roots validate against the provider schemas, nothing is planned or applied.
 - The customer scripts' behaviour against real `gcloud` / `az` (they are tested against stubbed CLIs).
+- Azure `registry_login` (an exchange against the customer's own `*.azurecr.io` host) and the GKE cluster read: outside the seam, stub tests only.
 
 Status wording stays honest: GCP and Azure remain **Beta** until a real run; see
 `scratchpad/lp-fakecloud-report.md` for the recommendation per target.

@@ -27,15 +27,23 @@
     },
     {
       "code": "gcp_permission_denied",
-      "match": "IAM_PERMISSION_DENIED|PERMISSION_DENIED|Permission .{0,80} denied on|googleapi: Error 403|does not have permission|forbidden",
+      "match": "IAM_PERMISSION_DENIED|PERMISSION_DENIED|Permission .{0,80} denied on|googleapi: Error 403|does not have permission",
       "reason": "Launchpad's deployer service account is missing a role this step needs in the project.",
-      "next_step": "Run the Refresh policy command from the infrastructure page to re-apply the current roles, then retry. The /security page lists every role the command grants."
+      "next_step": "Run the Refresh policy command from the infrastructure page to re-apply the current roles, then retry. The /security page lists every role the command grants.",
+      "stages": [
+        "provision",
+        "deploy"
+      ]
     },
     {
       "code": "gcp_not_found",
-      "match": "googleapi: Error 404|NOT_FOUND|was not found|does not exist",
+      "match": "googleapi: Error 404|\\bNOT_FOUND\\b",
       "reason": "Something this step expected in the project is gone: a resource was deleted outside Launchpad, or the project id is wrong.",
-      "next_step": "Check the project id on the infrastructure page and the resource in the console. If it was deleted by hand, run Delete everything and connect the project again."
+      "next_step": "Check the project id on the infrastructure page and the resource in the console. If it was deleted by hand, run Delete everything and connect the project again.",
+      "stages": [
+        "provision",
+        "deploy"
+      ]
     }
   ]
 }

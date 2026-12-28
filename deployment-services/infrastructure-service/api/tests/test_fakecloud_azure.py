@@ -34,6 +34,21 @@ from shared.errors.failure_hints import explain_failure
 
 pytestmark = [pytest.mark.django_db, pytest.mark.fakecloud]
 
+
+def _production_mode(monkeypatch):
+    """MODE=prod for every module that holds app_config (some bind it at import): nothing is simulated,
+    credential keys are required, mock script runs are refused."""
+    import dataclasses
+
+    from api.common.envs import application
+
+    original = application.app_config
+    replaced = dataclasses.replace(original, mode="prod")
+    for name, module in list(sys.modules.items()):
+        held = getattr(module, "app_config", None) if (name == "api" or name.startswith("api.")) else None
+        if held is not None and (held is original or getattr(held, "mode", None) in ("dev", "prod")):
+            monkeypatch.setattr(module, "app_config", replaced)
+
 ISSUER = "https://launchpad.example.test"
 SUBSCRIPTION = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
 TENANT = "11111111-2222-4333-8444-555555555555"
@@ -57,7 +72,7 @@ def cloud(monkeypatch, settings):
     sys.modules["api.services.infra_queue"] = fake_queue
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     monkeypatch.setattr("api.messaging.producer.producer.infra_producer", MagicMock())
-    monkeypatch.setattr("shared.mode.is_dev_mode", lambda mode: False)
+    _production_mode(monkeypatch)
     monkeypatch.setenv("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", base64.b64encode(os.urandom(32)).decode())
     monkeypatch.setenv("LAUNCHPAD_OIDC_ISSUER", ISSUER)
     monkeypatch.setenv("LAUNCHPAD_OIDC_SIGNING_KEYS", seal(SIGNING_PEM, _credential_keys(), aad=oidc_issuer.SIGNING_KEY_AAD))
@@ -232,14 +247,14 @@ def test_container_apps_deploy_rollback_sleep_wake_logs_metrics_and_domain(cloud
     assert domain.status_code == 200 and domain.data["verification_id"].startswith("FAKEVERIFY")
 
 
-@pytest.mark.parametrize("failure, code, hint", [
-    ("subscription_disabled", "ReadOnlyDisabledSubscription", "azure_subscription_disabled"),
-    ("subscription_not_found", "SubscriptionNotFound", "azure_subscription_disabled"),
-    ("provider_not_registered", "MissingSubscriptionRegistration", "azure_provider_not_registered"),
-    ("quota", "QuotaExceeded", "azure_quota_exceeded"),
-    ("authorization_failed", "AuthorizationFailed", "azure_authorization_failed"),
+@pytest.mark.parametrize("failure, code, hint, body_words", [
+    ("subscription_disabled", "ReadOnlyDisabledSubscription", "azure_subscription_disabled", "read only"),
+    ("subscription_not_found", "SubscriptionNotFound", "azure_subscription_disabled", "could not be found"),
+    ("provider_not_registered", "MissingSubscriptionRegistration", "azure_provider_not_registered", "aka.ms"),
+    ("quota", "QuotaExceeded", "azure_quota_exceeded", "approved"),
+    ("authorization_failed", "AuthorizationFailed", "azure_authorization_failed", "over scope"),
 ])
-def test_a_subscriptions_failure_becomes_a_named_error_and_a_plain_language_hint(cloud, failure, code, hint):
+def test_a_subscriptions_failure_becomes_a_named_error_and_a_plain_language_hint(cloud, failure, code, hint, body_words):
     from api.models.environment import Environment
 
     infra = _infra(keyless=True, environment=True)
@@ -249,7 +264,7 @@ def test_a_subscriptions_failure_becomes_a_named_error_and_a_plain_language_hint
     response = _operation(infra, "deploy", _deploy_params(environment.ecr_repository_url))
     assert response.status_code == 409, response.data
     error = response.data["error"]
-    assert code in error and "aka.ms" not in error, "the code, never the provider's message"
+    assert code in error and body_words not in error, "the code, never the provider's message"
     explained = explain_failure(error, "azure", "deploy")
     assert explained and explained["code"] == hint, (error, explained)
 

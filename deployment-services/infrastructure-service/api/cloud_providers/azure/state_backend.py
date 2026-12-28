@@ -14,7 +14,7 @@ from api.services import provisioning_messages as msg
 ARM_SCOPE = "https://management.azure.com/.default"
 
 
-def ARM():
+def arm_url():
     from api.cloud_providers import endpoints
 
     return endpoints.url("azure", "arm")
@@ -44,7 +44,7 @@ def arm_token(credentials, *, session=requests):
 
 def _account_url(subscription_id, resource_group, account):
     return (
-        f"{ARM()}/subscriptions/{subscription_id}/resourceGroups/{resource_group}"
+        f"{arm_url()}/subscriptions/{subscription_id}/resourceGroups/{resource_group}"
         f"/providers/Microsoft.Storage/storageAccounts/{account}"
     )
 
@@ -121,7 +121,7 @@ def verify_resource_group_access(credentials, resource_group, *, infra_id, sessi
     alone would not show that its owner meant it for this infrastructure."""
     token = arm_token(credentials, session=session)
     response = session.get(
-        f"{ARM()}/subscriptions/{credentials['ARM_SUBSCRIPTION_ID']}/resourcegroups/{resource_group}",
+        f"{arm_url()}/subscriptions/{credentials['ARM_SUBSCRIPTION_ID']}/resourcegroups/{resource_group}",
         params={"api-version": RESOURCE_GROUP_API_VERSION},
         headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS,
     )

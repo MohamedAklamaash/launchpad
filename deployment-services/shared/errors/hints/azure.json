@@ -33,15 +33,23 @@
     },
     {
       "code": "azure_authorization_failed",
-      "match": "AuthorizationFailed|LinkedAuthorizationFailed|does not have authorization to perform action|InsufficientPrivileges|Forbidden",
+      "match": "AuthorizationFailed|LinkedAuthorizationFailed|does not have authorization to perform action|InsufficientPrivileges",
       "reason": "Launchpad's role on the resource group is missing an action this step needs.",
-      "next_step": "Run the Refresh policy command from the infrastructure page to re-apply the current role definition and assignment, then retry. The /security page lists every action the role grants."
+      "next_step": "Run the Refresh policy command from the infrastructure page to re-apply the current role definition and assignment, then retry. The /security page lists every action the role grants.",
+      "stages": [
+        "provision",
+        "deploy"
+      ]
     },
     {
       "code": "azure_not_found",
-      "match": "ResourceNotFound|ResourceGroupNotFound|ParentResourceNotFound|was not found|could not be found",
+      "match": "ResourceNotFound|ResourceGroupNotFound|ParentResourceNotFound",
       "reason": "Something this step expected in the resource group is gone: a resource was deleted outside Launchpad, or the subscription or group name is wrong.",
-      "next_step": "Check the subscription and resource group on the infrastructure page and the resource in the portal. If it was deleted by hand, run Delete everything and connect the subscription again."
+      "next_step": "Check the subscription and resource group on the infrastructure page and the resource in the portal. If it was deleted by hand, run Delete everything and connect the subscription again.",
+      "stages": [
+        "provision",
+        "deploy"
+      ]
     }
   ]
 }
