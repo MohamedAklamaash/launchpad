@@ -200,6 +200,11 @@ Quotas (application-service, per hour, `0` disables): `PLATFORM_BUILD_MAX_PER_US
 - check-cfn-template: cfn-lint over the generated CloudFormation templates.
 - check-python (gateway, payment, deployment-services, k8s-agent): `python -m compileall <dir> -q` and `ruff check <dir>` (config: root `ruff.toml`).
 - test-python: `pytest` in application-service, infrastructure-service and payment-service.
+- test-fakecloud: `pytest -m fakecloud` in infrastructure-service: the real GCP and Azure adapters over HTTP against
+  `deployment-services/fakecloud/` (fake STS/Entra verifying Launchpad's signed tokens, Cloud Run / Container Apps runtime
+  operations, in-account builds, discovery, teardown, failure hints) plus `terraform validate` of the rendered roots;
+  reached through `CLOUD_API_ENDPOINT_URL_<PROVIDER>` (`api/cloud_providers/endpoints.py`, forbidden in production).
+  `docs/FAKE_CLOUDS.md`.
 - test-k8s-kind: `deploy/k8s-kind/run-kind-lane.sh` — real kind cluster: deploy, rollout, rollback, logs, BYO onboarding through `create_k8s_service_account.sh` (incl. an authenticated registry), an in-cluster BuildKit build, the base-domain host route, teardown, and BYO agent mode (the agent image built and loaded, the Launchpad side forbidden to dial the API server, deploy/logs/sleep/wake/delete, discovery and teardown through the agent).
 - test-k8s-agent: `pytest k8s-agent/tests` — the agent's own guarantees (signature, expiry, replay, allowlist, revocation).
 - check-terraform: `terraform fmt -check -recursive` over `infra/{aws,gcp,azure}` in infrastructure-service and the three platform trees, then `init -backend=false && validate` per module and per golden example root (no plan/apply — CI has no cloud credentials).

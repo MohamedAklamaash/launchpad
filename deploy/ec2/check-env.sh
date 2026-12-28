@@ -299,6 +299,9 @@ else
         m="$(val "$dir/$f" MODE)"
         [ "${m,,}" = prod ] || bad "$f MODE must be prod on the production stack (got '${m}'); MODE=dev mocks AWS"
         [ -z "$(val "$dir/$f" AWS_ENDPOINT_URL)" ] || bad "$f must not set AWS_ENDPOINT_URL (an AWS emulator) in production"
+        for ov in $(grep -oE '^CLOUD_API_ENDPOINT_URL_[A-Z]+=.+' "$dir/$f" 2>/dev/null | cut -d= -f1); do
+            bad "$f must not set $ov (a cloud API emulator, deployment-services/fakecloud) in production"
+        done
         placeholders=""
         for k in $(platform_vars "$f"); do
             keyless_optional "$f" "$k" && continue

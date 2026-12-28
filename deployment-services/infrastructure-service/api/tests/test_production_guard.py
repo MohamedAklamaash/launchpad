@@ -165,6 +165,15 @@ def test_startup_refuses_aws_emulator_endpoint_in_production():
     assert "AWS_ENDPOINT_URL" in result.stderr
 
 
+def test_startup_refuses_cloud_api_emulator_endpoints_in_production():
+    result = _import_settings({
+        **REAL_PLATFORM_ENV, "DEPLOY_ENV": "production", "MODE": "prod",
+        "CLOUD_API_ENDPOINT_URL_GCP": "http://127.0.0.1:8601",
+    })
+    assert result.returncode != 0
+    assert "CLOUD_API_ENDPOINT_URL_GCP" in result.stderr
+
+
 def test_dns_writer_startup_refuses_placeholder_dns_values_in_production():
     result = _import_settings({
         "LAUNCHPAD_PROCESS_ROLE": "dns_writer", "DEPLOY_ENV": "production", "MODE": "prod",

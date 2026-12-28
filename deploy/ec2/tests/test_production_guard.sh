@@ -93,6 +93,10 @@ setkey env/application.env AWS_ENDPOINT_URL http://floci:4566
 check && no "AWS_ENDPOINT_URL passed in production" || ok "AWS_ENDPOINT_URL refused in production"
 sed -i '/^AWS_ENDPOINT_URL=/d' "$work/host/env/application.env"
 
+setkey env/infrastructure.env CLOUD_API_ENDPOINT_URL_GCP http://127.0.0.1:8601
+check && no "CLOUD_API_ENDPOINT_URL_GCP passed in production" || ok "CLOUD_API_ENDPOINT_URL_GCP refused in production"
+sed -i '/^CLOUD_API_ENDPOINT_URL_GCP=/d' "$work/host/env/infrastructure.env"
+
 setkey env/infrastructure.env AWS_ACCESS_KEY_ID AKIAREALPLATFORMKEY1
 setkey env/infrastructure.env AWS_SECRET_ACCESS_KEY real-looking-secret-value
 setkey env/infrastructure.env LAUNCHPAD_PLATFORM_PRINCIPAL_ARN arn:aws:iam::403260035234:user/launchpad-platform

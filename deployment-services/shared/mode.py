@@ -3,6 +3,8 @@ import os
 DEV_MODE = "dev"
 PROD_MODE = "prod"
 PRODUCTION_DEPLOY_ENV = "production"
+# CLOUD_API_ENDPOINT_URL_<PROVIDER> points a provider adapter at a local emulator (deployment-services/fakecloud).
+CLOUD_ENDPOINT_OVERRIDE_PREFIX = "CLOUD_API_ENDPOINT_URL_"
 
 PLATFORM_AWS_NOT_CONFIGURED_MESSAGE = (
     "Platform AWS is not configured on this Launchpad deployment yet, so AWS accounts "
@@ -123,6 +125,11 @@ def enforce_production_guards(service_name: str, platform_vars, logger) -> None:
         raise ProductionGuardError(
             f"{service_name}: AWS_ENDPOINT_URL (an AWS emulator) is forbidden when "
             "DEPLOY_ENV=production."
+        )
+    overrides = sorted(k for k in os.environ if k.startswith(CLOUD_ENDPOINT_OVERRIDE_PREFIX) and os.environ[k].strip())
+    if overrides:
+        raise ProductionGuardError(
+            f"{service_name}: {', '.join(overrides)} (a cloud API emulator) is forbidden when DEPLOY_ENV=production."
         )
     placeholders = placeholder_platform_vars(platform_vars)
     if not placeholders:
