@@ -191,7 +191,7 @@ function InfrastructureDetailPageInner() {
       />
 
       <NukeInfrastructureDialog
-        open={nukeOpen}
+        open={nukeOpen && isOwner}
         onOpenChange={setNukeOpen}
         infraId={id}
         infraName={infra.name}

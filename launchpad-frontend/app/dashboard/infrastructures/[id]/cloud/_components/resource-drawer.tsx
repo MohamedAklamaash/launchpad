@@ -67,6 +67,7 @@ export function ResourceDrawer({
   item,
   infraId,
   consoleLabel,
+  canTeardown,
   onOpenChange,
   onShowRelated,
   onShowTopology,
@@ -74,6 +75,8 @@ export function ResourceDrawer({
   item: InventoryItem | null;
   infraId: string;
   consoleLabel: string;
+  /** Owners and admins only: the teardown flow deletes the whole infrastructure. */
+  canTeardown: boolean;
   onOpenChange: (open: boolean) => void;
   onShowRelated: (id: string) => void;
   onShowTopology: (networkId: string) => void;
@@ -121,7 +124,7 @@ export function ResourceDrawer({
                     Show what is in it
                   </Button>
                 )}
-                {item.launchpad_managed && (
+                {item.launchpad_managed && canTeardown && (
                   <Link href={`/dashboard/infrastructures/${item.launchpad_infra_id ?? infraId}?action=delete-everything`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
                     <Trash2 className="size-3.5" aria-hidden="true" />
                     Remove with the infrastructure

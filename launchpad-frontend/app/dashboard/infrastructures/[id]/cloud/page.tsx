@@ -86,7 +86,9 @@ function YourCloud() {
   }, [filters.view, filters.category, filters.flag]);
 
   const isSuperAdmin = user?.role === 'super_admin';
-  const canRefreshPolicy = orgRole.allow('manage_infrastructure', isSuperAdmin && infra?.user_id === user?.id);
+  // The same gate the infrastructure page uses for Delete everything: owners and admins.
+  const canManage = orgRole.allow('manage_infrastructure', isSuperAdmin && infra?.user_id === user?.id);
+  const canRefreshPolicy = canManage;
 
   const showRelated = useCallback(
     (relatedId: string) => {
@@ -268,6 +270,7 @@ function YourCloud() {
                   onChange={setFilters}
                   consoleLabel={consoleLabel}
                   infraId={infra.id}
+                  canTeardown={canManage}
                   onOpenItem={(f) => void openFinding(f)}
                 />
               )}
@@ -344,6 +347,7 @@ function YourCloud() {
         item={selected}
         infraId={infra.id}
         consoleLabel={consoleLabel}
+        canTeardown={canManage}
         onOpenChange={(open) => !open && setSelected(null)}
         onShowRelated={showRelated}
         onShowTopology={(network) => {

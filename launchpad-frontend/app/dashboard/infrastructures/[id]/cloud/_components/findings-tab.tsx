@@ -34,6 +34,7 @@ export function FindingsTab({
   onChange,
   consoleLabel,
   infraId,
+  canTeardown,
   onOpenItem,
 }: {
   data: InventoryFindings | null;
@@ -42,6 +43,8 @@ export function FindingsTab({
   onChange: (patch: Partial<InventoryFilters>) => void;
   consoleLabel: string;
   infraId: string;
+  /** Owners and admins only: the teardown flow deletes the whole infrastructure. */
+  canTeardown: boolean;
   onOpenItem: (finding: Finding) => void;
 }) {
   if (!data) {
@@ -119,7 +122,7 @@ export function FindingsTab({
                     )}
                   </td>
                   <td className={cn(CELL, 'text-right whitespace-nowrap')}>
-                    {f.launchpad_managed ? (
+                    {f.launchpad_managed && canTeardown ? (
                       <Link
                         href={`/dashboard/infrastructures/${f.launchpad_infra_id ?? infraId}?action=delete-everything`}
                         className={buttonVariants({ variant: 'ghost', size: 'sm' })}
