@@ -230,6 +230,8 @@ export interface NukePlan {
   usd_per_day: number | null;
   shared_with: string[];
   legacy: boolean;
+  /** Per-day estimate at list prices (legacy AWS plans only): the recorded rows have no NAT gateway or public IPs. */
+  estimate?: { items: { label: string; usd_per_day: number }[]; usd_per_day: number } | null;
 }
 
 export interface NukeCertificate {
