@@ -338,7 +338,11 @@ class Command(BaseCommand):
                     infra_queues[infra_id].put(job)
                     logger.info(f"Queued job for existing infra worker {infra_id}")
 
-        reap_interval = int(os.environ.get('DEPLOYMENT_REAP_INTERVAL', '120'))
+        # A job whose lock was held by a dead worker waits in the processing queue until the reaper
+        # sees the lock gone (the lock expires within DEPLOYMENT_LOCK_TIMEOUT), so this interval is
+        # the other half of how long a dead worker blocks an application. One LRANGE plus one
+        # EXISTS per job: cheap enough to run often.
+        reap_interval = int(os.environ.get('DEPLOYMENT_REAP_INTERVAL', '30'))
 
         def _reaper_loop():
             while True:
