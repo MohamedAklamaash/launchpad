@@ -254,9 +254,9 @@ def unchecked_reason(scope: str, error: Exception, check_yourself: str) -> str:
     action = re.search(r"perform: ([A-Za-z0-9-]+:[A-Za-z0-9]+)", message)
     if denied:
         what = action.group(1) if action else "the read it needs"
-        return (f"AWS denied {what} to LaunchpadDeploymentRole, so {scope} could not be checked. If this "
-                "infrastructure's policy is behind, run the Refresh policy command and retry; if your organization's "
-                f"service control policy blocks the call, check it yourself: {check_yourself}")
+        return (f"AWS denied {what} to LaunchpadDeploymentRole, so {scope} could not be checked. Launchpad's "
+                "policy grants this read, so the denial most likely comes from your organization's service control "
+                f"policy; check it yourself: {check_yourself}")
     code = error.response.get("Error", {}).get("Code", "error") if isinstance(error, ClientError) else type(error).__name__
     return f"{scope} could not be checked ({code}). Retry, or check it yourself: {check_yourself}"
 

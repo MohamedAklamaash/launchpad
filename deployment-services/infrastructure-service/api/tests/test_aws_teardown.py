@@ -289,7 +289,7 @@ def test_a_denied_elastic_ip_probe_marks_that_scope_unchecked_and_keeps_the_inde
     assert scan.unchecked == ["us-east-1: Elastic IPs"]
     reason = scan.unchecked_reasons["us-east-1: Elastic IPs"]
     assert "AWS denied ec2:DescribeAddresses to LaunchpadDeploymentRole" in reason
-    assert "service control policy" in reason and "Refresh policy" in reason
+    assert "service control policy" in reason and "check it yourself" in reason
     assert scan.unchecked_commands["us-east-1: Elastic IPs"].startswith("aws ec2 describe-addresses --region us-east-1")
     clients["iam"].get_paginator.assert_called_once_with("list_roles")
 
@@ -328,7 +328,7 @@ def test_verify_reports_a_denied_read_as_unchecked_with_the_command_to_check_it(
 
     [left] = ctx.run.leftovers
     assert left["type"] == "unchecked" and left["id"] == "us-east-1: tagged resources"
-    assert "AWS denied tag:GetResources" in left["reason"] and "Refresh policy" in left["reason"]
+    assert "AWS denied tag:GetResources" in left["reason"] and "service control policy" in left["reason"]
     assert left["manual_commands"] == [
         f"aws resourcegroupstaggingapi get-resources --region us-east-1 --tag-filters Key=launchpad:infra,Values={ctx.infra.id}"]
 
