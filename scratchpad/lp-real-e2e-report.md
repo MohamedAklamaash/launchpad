@@ -130,3 +130,25 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   Still nothing created: no service accounts, no workload identity pool, none of the Launchpad APIs enabled.
 - So the WIF token exchange itself could not run on this project (it needs the APIs the enable step gates). The
   keyless exchange was proven for real on AWS instead. Billing was NOT enabled, per the brief.
+
+### 00:20–00:40 IST: first app on AWS; two more product bugs
+
+- PASS (UI): *Deploy an application* → repository `https://github.com/MohamedAklamaash/launchpad` (public), branch
+  `main`, Dockerfile `examples/hello-launchpad/Dockerfile`, build context `examples/hello-launchpad`, Small
+  (0.25 vCPU / 0.5 GB), port 8080, infrastructure `rege-aws` → app `hello-aws` `01a2bdfe-5b4c-734b-a685-461e73b4c5aa`.
+  The repo list said *"GitHub no longer accepts the stored token … You can still paste the repository URL"*
+  (expected: the seeded user has no GitHub login).
+- BUG (product, fixed in PR): the first deploy FAILED with `GitHub API returned status 401 resolving
+  MohamedAklamaash/launchpad@main` + hint `source_fetch_failed`. The stored token (a placeholder here; a revoked or
+  expired token for a real user) was sent to GitHub, which answers 401 even for a **public** repository that needs
+  no token. Fix: `aws/github_source.py` retries once anonymously when a stored token is rejected (commit resolve and
+  tarball download), private repos still get "not found or no access". Test-stack workaround: dropped the
+  placeholder token from the user mirror row, then *Retry*.
+- PASS: retry → BUILDING → **CodeBuild build `infra-01a2bded-0fd1785d-build:1bfbb636-…` SUCCEEDED in the
+  customer's account** (BUILD_GENERAL1_MEDIUM, started 18:54 UTC, source from the public repo, image pushed to the
+  infra's ECR) → DEPLOYING on ECS.
+- BUG (product, fixed in PR): creating an app on the **BYO Kubernetes** infrastructure answered 409
+  `platform_aws_not_configured` ("Platform AWS is not configured … AWS accounts cannot be connected"). 
+  `require_accepts_changes` demands the legacy platform AWS keys for every infrastructure that is not keyless
+  **AWS**, so on a keyless production host (no platform keys, by design) no GCP/Azure/BYO app can be created or
+  deployed. Fix: only AWS infrastructures on external_id trust need the platform keys.
