@@ -1,0 +1,9 @@
+Launchpad cleanup check (read-only)
+AWS account: 797781631637
+Looking for: ManagedBy=launchpad
+
+== global
+  [expected, free]        IAM OIDC provider: arn:aws:iam::797781631637:oidc-provider/launchpad1.aklamaash.me
+      keyless trust; kept while a role trusts it or if created before policy v13
+
+RESULT: nothing billable left. 1 free leftover(s) listed above.

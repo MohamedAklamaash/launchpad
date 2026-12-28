@@ -11,12 +11,12 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
 
 | Target | Result | Notes |
 |---|---|---|
-| Stack (production mode, quick tunnel, seeded user) | PENDING | |
-| A. AWS 797781631637 us-east-2 ECS Fargate keyless | PENDING | |
-| B. GCP gkm-solutions (billing off) | PENDING | |
-| C. Azure | PENDING | |
-| D. On-prem kind (agent mode, in-cluster build) | PENDING | |
-| Cleanup proof | PENDING | |
+| Stack (production mode, public URL, seeded user) | **PASS** | `MODE=prod`, `DEPLOY_ENV=production`, keyless issuer, real-capable providers on; public URL via an EC2+sslip.io relay after five Cloudflare quick tunnels failed to get DNS |
+| A. AWS 797781631637 us-east-2 ECS Fargate keyless | **PASS** (Nuke: FAIL at `sweep`, finished customer-side) | keyless onboarding, provisioning 6 min, CodeBuild, CloudFront URL, logs, redeploy, signed webhook, rollback, RDS create/delete all PASS; 6 product bugs fixed in PRs, 1 severe |
+| B. GCP gkm-solutions (billing off) | **PASS (expected failure surfaced)** | preflight FAIL on billing with the exact next step, API-enable failure translated; nothing created; `delete_gcp_launchpad.sh --verify` exit 0 |
+| C. Azure | **BLOCKED** | the only subscription (`271e4904-2c4f-4beb-9b33-b94b4ab9581c`) is `Disabled` (`az account list --all`); nothing can be created, skipped per the brief |
+| D. On-prem kind (agent mode, in-cluster build) | **PASS** | direct mode correctly refused (private API server); agent mode connect, 27 s BuildKit build, deploy, URL, logs, redeploy, rollback, delete, Delete everything + customer verifier certificate; 1 bug fixed (#466), 1 ops blocker (private agent image) |
+| Cleanup proof | **PASS** | `verify_cleanup.sh`: nothing billable left in us-east-2/us-east-1; role, policy and the run's OIDC provider deleted; relay instance/SG/key pair/budget deleted; kind cluster, registry, stack, volumes, images and dirs gone on the test host; GCP verifier exit 0 |
 
 ## Baseline inventory (read-only, before anything was created)
 
@@ -316,3 +316,100 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   issuer); only the live host's `launchpad1.aklamaash.me` provider remains, as before the run.
 - Launchpad side: `DELETE /infrastructures/rege-aws` → 204 and the row went to DESTROYING (a destroy run with no role
   left to assume; this stack is torn down at the end anyway).
+
+
+## Summary
+
+### What the owner asked for, and what happened
+
+- **Setting the terminal command → launching apps → deleting apps → nuking infra**, end to end, for real, on AWS and
+  on a bring-your-own cluster: done. GCP exercised up to the billing wall (the product stopped itself, correctly).
+  Azure blocked by a disabled subscription.
+- Every step was driven the way a user does it: the dashboard wizard (provider, account, region, compute, TTL), the
+  copied setup command run in the real cloud shell context (laptop with the owner's AWS profile / gcloud / kubectl),
+  the application form, the connect page's "No, it is private" switch, Settings → Danger zone → Delete everything
+  with the typed confirmation. API calls were used for the second app and for polling.
+
+### Timings observed (UTC, 2026-12-28)
+
+| Stage | Time |
+|---|---|
+| AWS keyless onboarding callback (incl. one IAM-consistency retry) | 10.3 s |
+| AWS provisioning (VPC, NAT, ALB, ECS, ECR, CodeBuild, CloudFront) | ~6 min |
+| CodeBuild build of hello-launchpad (BUILD_GENERAL1_MEDIUM) | ~1.5 min build, ~3.5 min queue to ACTIVE |
+| Redeploy (rebuild + ECS rollout) | ~2.5 min |
+| Rollback (no rebuild) | ~2 min |
+| RDS db.t3.micro create / delete | ~7 min / ~6 min |
+| AWS Delete everything until the sweep failure | ~6 min (CloudFront, ALB, NAT, ECS service all gone by then) |
+| BYO connect (agent) → connection check ACTIVE | ~1 min |
+| BYO in-cluster build + deploy | 27 s build, ACTIVE in ~1.5 min |
+| BYO Delete everything | ~6 min |
+
+### Bugs found
+
+Fixed in PRs (all green CI on their branches; **left open** because lp-final holds main for the RC `31930f29`;
+#454 merged before the hold):
+
+| PR | Bug |
+|---|---|
+| #454 (merged) | `ttl_hours` on infrastructure create was dropped before being read; the wizard's TTL never applied |
+| #460 | gateway 10 s upstream timeout answered 504 to a 10.3 s onboarding callback; the script told the customer to re-run a burned token |
+| #461 | a rejected stored GitHub token made public-repo deploys fail with 401; now retried anonymously |
+| #462 | non-AWS infrastructures (BYO/GCP/Azure) refused with `platform_aws_not_configured` on a keyless host |
+| #463 | database pre-check simulated IAM without `aws:RequestedRegion`; a region SCP made every action read as denied |
+| #464 | **SEVERE**: Retry queued a cleanup of the LIVE service and deleted it after the retried deploy succeeded (dashboard kept saying ACTIVE, URL 503, rollback 409) |
+| #466 | deleting a BYO app opened an AWS session first → `PlatformAwsNotConfigured`, namespace left full, job in DLQ |
+
+Found, not fixed (for the owner):
+
+1. **AWS Delete everything aborts on one SCP-denied read**: the sweep's `ec2:DescribeAddresses` probe was denied by the
+   organization SCP and the run went FAILED at `sweep` instead of marking the scope unchecked / asking for access;
+   `state_backend`, `verify`, `deployment_role` never ran. Neither policy v14 nor v15 grants `ec2:DescribeAddresses`.
+2. **`mohamedaklamaash/launchpad-k8s-agent` is a private Docker Hub repository**: a customer's cluster cannot pull the
+   default agent image. Owner action: make it public (service images are).
+3. Delete-everything dialog shows "$0.00 per day" / "cost unknown" for every AWS resource of a ~$2.50/day infrastructure.
+4. `verify_cleanup.sh` hardcodes the live issuer `launchpad1.aklamaash.me`, missed this run's provider, the empty
+   ECS cluster and the app's log group; app delete leaves `/ecs/<app>-task` log groups behind.
+5. `GET …/nuke/plan` for a BYO infrastructure 504s at the gateway's 10 s timeout (same class as #460).
+6. `GET …/nuke/plan` on a never-connected GCP infrastructure says "connected before keyless access … run Refresh".
+7. A dead worker's deployment lock blocks the app for the full lock TTL (~10 min) after a restart.
+8. Rollback keeps current env values (disclosed by the preview); worth a sentence in the dialog.
+
+### Cleanup proof
+
+- AWS: `verify_cleanup.sh --regions us-east-2` (us-east-1 included) → `RESULT: nothing billable left. 1 free
+  leftover(s)` = the live host's OIDC provider, which predates this run and was never touched
+  (`scratchpad/lp-real-e2e-verify-aws-final.txt`). Tag index still shows the NAT gateway in state `deleted` and
+  the ECS cluster in state `INACTIVE` (both gone; index lag). CloudFront: none. ACM us-east-1: 0. CodeBuild: none.
+  DynamoDB: none. Tagged VPCs: none. RDS instances/snapshots/subnet groups: 0. Secrets Manager: only the owner's
+  other projects' secrets. IAM: `LaunchpadDeploymentRole`, `LaunchpadDeploymentPolicy` and OIDC provider
+  `18-218-113-216.sslip.io` deleted by `delete_aws_role.sh`. Relay `i-0e70aa180a320b596` terminated, its volume,
+  `sg-0e91dc15b7733933f` and key pair `lp-rege-relay` deleted. The `$10` budget I created was account-wide and
+  already over its line from the owner's other projects, so it was deleted again to avoid misleading alerts.
+- GCP: `delete_gcp_launchpad.sh --verify` → `RESULT: nothing billable left` (exit 0); no service accounts, pools or
+  buckets were ever created; billing stays off.
+- Azure: nothing created (subscription disabled).
+- Kind: `delete_k8s_service_account.sh --verify` → `nothing left`, certificate `ok: true`; cluster `lp-rege-k8s`
+  deleted; registry container and volume removed.
+- Test host: compose project `lp-rege` down with volumes and networks; `lp-rege/*` images and the mirrored agent image
+  removed; `~/lp-rege` removed; `lp-final`'s stack untouched; 124 GB free.
+- Launchpad data: the stack's databases were destroyed with the stack (rows for `rege-aws`'s failed destroy run
+  included); the live host was never touched.
+- Laptop: cloudflared containers, reverse tunnel, sleep inhibitor and scratch worktrees removed; tokens deleted.
+
+### Cost estimate (list prices, us-east-2)
+
+| Item | Duration | Estimate |
+|---|---|---|
+| NAT gateway + ALB + 3 public IPv4 (infrastructure baseline) | ~1 h 10 min | ~$0.13 |
+| Fargate 0.25 vCPU / 0.5 GB (one task; 4 builds × redeploys) | ~1 h | ~$0.02 |
+| CodeBuild general1.medium | 4 builds × ~1 min | ~$0.04 |
+| RDS db.t3.micro + 20 GB gp3 | ~22 min | ~$0.01 |
+| Final snapshot (deleted by Nuke) | ~5 min | <$0.01 |
+| CloudFront, ECR, S3, DynamoDB, CloudWatch, data transfer | | ~$0.03 |
+| EC2 relay t4g.nano + public IPv4 + 8 GB gp3 | ~2 h 40 min | ~$0.03 |
+| GCP / Azure / kind | | $0 |
+| **Total** | | **about $0.30** (budget limit was $10) |
+
+Evidence: screenshots in `scratchpad/lp-real-e2e-shots/`, the onboarding transcript in
+`scratchpad/lp-real-e2e-aws-onboard.log`, verifier outputs in `scratchpad/lp-real-e2e-verify-aws-*.txt`.
