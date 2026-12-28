@@ -278,7 +278,7 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
                 <>
                   <p className="tabular text-xs text-muted-foreground">
                     {plan.estimate
-                      ? <>Currently costing about {usd(plan.estimate.usd_per_day)}: an estimate at list prices for {plan.estimate.items.map((i) => i.label.toLowerCase()).join(', ')}.</>
+                      ? <>Currently costing about {usd(plan.estimate.usd_per_day)}: an estimate at list prices ({plan.estimate.items.map((i) => i.label).join(', ')}).</>
                       : <>Currently costing {usd(plan.usd_per_day)}.</>}
                   </p>
                   <ResourceGroups resources={plan.resources} />
