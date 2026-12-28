@@ -10,7 +10,15 @@ import time
 import requests
 from api.services import provisioning_messages as msg
 
-ARM = "https://management.azure.com"
+# The token scope is an identifier Entra recognises, not a host that is called.
+ARM_SCOPE = "https://management.azure.com/.default"
+
+
+def arm_url():
+    from api.cloud_providers import endpoints
+
+    return endpoints.url("azure", "arm")
+
 STORAGE_API_VERSION = "2023-05-01"
 STATE_CONTAINER = "tfstate"
 READY_POLL_SECONDS = 5
@@ -26,7 +34,7 @@ def arm_token(credentials, *, session=requests):
     from api.cloud_providers.azure.credentials import token_form, token_url
 
     response = session.post(
-        token_url(credentials["ARM_TENANT_ID"]), data=token_form(credentials, f"{ARM}/.default"),
+        token_url(credentials["ARM_TENANT_ID"]), data=token_form(credentials, ARM_SCOPE),
         timeout=HTTP_TIMEOUT_SECONDS,
     )
     if response.status_code != 200:
@@ -36,7 +44,7 @@ def arm_token(credentials, *, session=requests):
 
 def _account_url(subscription_id, resource_group, account):
     return (
-        f"{ARM}/subscriptions/{subscription_id}/resourceGroups/{resource_group}"
+        f"{arm_url()}/subscriptions/{subscription_id}/resourceGroups/{resource_group}"
         f"/providers/Microsoft.Storage/storageAccounts/{account}"
     )
 
@@ -113,7 +121,7 @@ def verify_resource_group_access(credentials, resource_group, *, infra_id, sessi
     alone would not show that its owner meant it for this infrastructure."""
     token = arm_token(credentials, session=session)
     response = session.get(
-        f"{ARM}/subscriptions/{credentials['ARM_SUBSCRIPTION_ID']}/resourcegroups/{resource_group}",
+        f"{arm_url()}/subscriptions/{credentials['ARM_SUBSCRIPTION_ID']}/resourcegroups/{resource_group}",
         params={"api-version": RESOURCE_GROUP_API_VERSION},
         headers={"Authorization": f"Bearer {token}"}, timeout=HTTP_TIMEOUT_SECONDS,
     )

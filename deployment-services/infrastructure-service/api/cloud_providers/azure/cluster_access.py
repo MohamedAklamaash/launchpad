@@ -12,7 +12,11 @@ import time
 import requests
 import yaml
 from api.cloud_providers.azure.credentials import token_form, token_url
-from api.cloud_providers.azure.state_backend import ARM, HTTP_TIMEOUT_SECONDS
+from api.cloud_providers.azure.state_backend import (
+    ARM_SCOPE,
+    HTTP_TIMEOUT_SECONDS,
+    arm_url,
+)
 from api.services import provisioning_messages as msg
 
 AKS_SERVER_APP_SCOPE = "6dae42f8-4368-4678-94ff-3960e28e3630/.default"
@@ -74,9 +78,9 @@ def _server_and_ca(kubeconfig_b64):
 def cluster_access(credentials, *, cluster_id, resource_group, session=None, clock=time.time):
     session = session or requests
     parse_cluster_id(cluster_id, subscription_id=credentials["ARM_SUBSCRIPTION_ID"], resource_group=resource_group)
-    arm_token, _ = _token(session, credentials, f"{ARM}/.default")
+    arm_token, _ = _token(session, credentials, ARM_SCOPE)
     response = session.post(
-        f"{ARM}{cluster_id}/listClusterUserCredential",
+        f"{arm_url()}{cluster_id}/listClusterUserCredential",
         params={"api-version": CLUSTER_API_VERSION},
         headers={"Authorization": f"Bearer {arm_token}"},
         timeout=HTTP_TIMEOUT_SECONDS,

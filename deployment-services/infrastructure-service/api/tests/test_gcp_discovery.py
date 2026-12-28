@@ -121,17 +121,17 @@ ADDRESSES = {"items": [
 
 def _routes(**overrides):
     routes = {
-        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/networks": NETWORKS,
-        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/firewalls": FIREWALLS,
-        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/subnetworks": SUBNETS,
-        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/routers": ROUTERS,
-        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/addresses": ADDRESSES,
-        f"{gcp_discovery.CONTAINER}/projects/{PROJECT}/locations/-/clusters": GKE,
-        f"{gcp_discovery.RUN}/projects/{PROJECT}/locations/us-central1/services": RUN,
-        f"{gcp_discovery.SQL}/projects/{PROJECT}/instances": SQL,
-        f"{gcp_discovery.REDIS}/projects/{PROJECT}/locations/us-central1/instances": REDIS,
-        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/regions/us-central1/forwardingRules": FWD_REGIONAL,
-        f"{gcp_discovery.COMPUTE}/projects/{PROJECT}/global/forwardingRules": FWD_GLOBAL,
+        f"{gcp_discovery.compute_api()}/projects/{PROJECT}/global/networks": NETWORKS,
+        f"{gcp_discovery.compute_api()}/projects/{PROJECT}/global/firewalls": FIREWALLS,
+        f"{gcp_discovery.compute_api()}/projects/{PROJECT}/regions/us-central1/subnetworks": SUBNETS,
+        f"{gcp_discovery.compute_api()}/projects/{PROJECT}/regions/us-central1/routers": ROUTERS,
+        f"{gcp_discovery.compute_api()}/projects/{PROJECT}/regions/us-central1/addresses": ADDRESSES,
+        f"{gcp_discovery.container_api()}/projects/{PROJECT}/locations/-/clusters": GKE,
+        f"{gcp_discovery.run_api()}/projects/{PROJECT}/locations/us-central1/services": RUN,
+        f"{gcp_discovery.sql_api()}/projects/{PROJECT}/instances": SQL,
+        f"{gcp_discovery.redis_api()}/projects/{PROJECT}/locations/us-central1/instances": REDIS,
+        f"{gcp_discovery.compute_api()}/projects/{PROJECT}/regions/us-central1/forwardingRules": FWD_REGIONAL,
+        f"{gcp_discovery.compute_api()}/projects/{PROJECT}/global/forwardingRules": FWD_GLOBAL,
     }
     routes.update(overrides)
     return routes
@@ -222,13 +222,13 @@ def test_only_get_requests_with_the_deployer_token_and_only_scoped_regions():
     urls = [url for url, _params, _headers in session.calls]
     assert all(not url.endswith(("/delete", ":setIamPolicy")) for url in urls)
     assert not [u for u in urls if "europe-west1" in u or "asia-south1" in u], "never scans regions outside the scope"
-    assert f"{gcp_discovery.RUN}/projects/{PROJECT}/locations/us-central1/services" in urls
+    assert f"{gcp_discovery.run_api()}/projects/{PROJECT}/locations/us-central1/services" in urls
 
 
 def test_denied_and_disabled_reads_become_access_rows_not_errors():
     session = FakeSession(_routes(**{
-        f"{gcp_discovery.CONTAINER}/projects/{PROJECT}/locations/-/clusters": (403, {"error": {"message": "caller lacks container.clusters.list"}}),
-        f"{gcp_discovery.REDIS}/projects/{PROJECT}/locations/us-central1/instances": (403, {"error": {"status": "PERMISSION_DENIED",
+        f"{gcp_discovery.container_api()}/projects/{PROJECT}/locations/-/clusters": (403, {"error": {"message": "caller lacks container.clusters.list"}}),
+        f"{gcp_discovery.redis_api()}/projects/{PROJECT}/locations/us-central1/instances": (403, {"error": {"status": "PERMISSION_DENIED",
                                                                                                         "message": "Cloud Memorystore for Redis API has not been used in project 1 before or it is disabled"}}),
     }))
     inventory = _discover(session)
@@ -247,7 +247,7 @@ def test_denied_and_disabled_reads_become_access_rows_not_errors():
 
 def test_item_cap_truncates_and_deadline_turns_into_timeout_rows():
     many = {"clusters": [{"name": f"c{i}", "location": "us-central1", "status": "RUNNING"} for i in range(5)]}
-    session = FakeSession(_routes(**{f"{gcp_discovery.CONTAINER}/projects/{PROJECT}/locations/-/clusters": many}))
+    session = FakeSession(_routes(**{f"{gcp_discovery.container_api()}/projects/{PROJECT}/locations/-/clusters": many}))
     inventory = _discover(session, d.DiscoveryScope(regions=("us-central1",), max_items_per_section=2))
     gke = inventory.section(d.KUBERNETES)
     assert len(gke.items) == 2 and gke.truncated and inventory.partial
@@ -262,7 +262,7 @@ def test_categories_narrow_the_run():
     session = FakeSession(_routes())
     inventory = _discover(session, d.DiscoveryScope(regions=("us-central1",), categories=(d.DATABASES,)))
     assert [s.category for s in inventory.sections] == [d.DATABASES]
-    assert all(gcp_discovery.CONTAINER not in url and gcp_discovery.RUN not in url for url, _p, _h in session.calls)
+    assert all(gcp_discovery.container_api() not in url and gcp_discovery.run_api() not in url for url, _p, _h in session.calls)
 
 
 def test_missing_token_is_unavailable_not_a_crash():

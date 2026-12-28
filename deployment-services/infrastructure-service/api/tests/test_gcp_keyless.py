@@ -121,7 +121,7 @@ class FakeGoogle:
 
     def post(self, url, json, headers, timeout):
         self.posts.append((url, json, headers))
-        if url == federation.STS_URL:
+        if url == federation.sts_url():
             return SimpleNamespace(status_code=self.sts_status, json=lambda: {"access_token": "federated-token"})
         self.issued += 1
         token = f"deployer-token-{self.issued}"

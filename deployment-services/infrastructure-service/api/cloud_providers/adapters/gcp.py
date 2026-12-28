@@ -5,6 +5,7 @@ import tempfile
 from contextlib import contextmanager
 from typing import ClassVar
 
+from api.cloud_providers import endpoints
 from api.cloud_providers.adapters.base import (
     BindingMismatch,
     IdentityCallbackAdapter,
@@ -201,9 +202,9 @@ class GcpAdapter(IdentityCallbackAdapter):
                 "type": "external_account",
                 "audience": audience,
                 "subject_token_type": federation.JWT_TOKEN_TYPE,
-                "token_url": federation.STS_URL,
+                "token_url": federation.sts_url(),
                 "service_account_impersonation_url": (
-                    f"{federation.IAM_CREDENTIALS}/projects/-/serviceAccounts/{account}:generateAccessToken"
+                    f"{federation.iam_credentials_url()}/projects/-/serviceAccounts/{account}:generateAccessToken"
                 ),
                 "credential_source": {
                     "url": endpoint.url,
@@ -246,9 +247,10 @@ class GcpAdapter(IdentityCallbackAdapter):
             "runtime_sa": f"{service_account_ids()['runtime']}@{project}.iam.gserviceaccount.com",
             "network": environment.vpc_id,
             "subnetwork": f"projects/{project}/regions/{region}/subnetworks/{resource_name(infra.id)}-workloads",
-            "run_base": "https://run.googleapis.com",
-            "logging_base": "https://logging.googleapis.com",
-            "monitoring_base": "https://monitoring.googleapis.com",
+            "run_base": endpoints.url("gcp", "run"),
+            "run_regional_base": endpoints.url("gcp", "run_regional", region=region),
+            "logging_base": endpoints.url("gcp", "logging"),
+            "monitoring_base": endpoints.url("gcp", "monitoring"),
         }
 
     def runtime_token(self, infra, audience) -> str:
@@ -265,7 +267,7 @@ class GcpAdapter(IdentityCallbackAdapter):
             raise ProvisioningUnavailable(msg.CLUSTER_NOT_IN_SCOPE)
         token = self._deployer_token(infra)
         try:
-            response = requests.get(f"https://container.googleapis.com/v1/{match.group(0)}",
+            response = requests.get(f"{endpoints.url('gcp', 'container')}/v1/{match.group(0)}",
                                     headers={"Authorization": f"Bearer {token.token}"}, timeout=15)
         except requests.RequestException as e:
             raise ProvisioningUnavailable(f"Reading the GKE cluster failed: {type(e).__name__}") from None
@@ -358,9 +360,10 @@ class GcpAdapter(IdentityCallbackAdapter):
             "region": infra.region,
             "bucket": identity["build_bucket"],
             "builder_sa": identity["builder_email"],
-            "cloudbuild_base": "https://cloudbuild.googleapis.com",
-            "logging_base": "https://logging.googleapis.com",
-            "storage_upload_base": "https://storage.googleapis.com/upload/storage/v1",
+            "cloudbuild_base": endpoints.url("gcp", "cloudbuild"),
+            "logging_base": endpoints.url("gcp", "logging"),
+            "storage_upload_base": f"{endpoints.url('gcp', 'storage')}/upload/storage/v1",
+            "sts_base": endpoints.url("gcp", "sts"),
         }
 
     def demo_names(self, infra, region, compute_type):

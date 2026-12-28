@@ -1,0 +1,7 @@
+{
+  "_doc": "Microsoft hosts the Azure adapter calls (api/cloud_providers/endpoints.py). CLOUD_API_ENDPOINT_URL_AZURE redirects all of them to one local emulator under <override>/<name>. ADMIN_CONSENT_URL (a browser redirect for the customer) and the customer's own *.azurecr.io registry are not control-plane calls and stay fixed.",
+  "login": "https://login.microsoftonline.com",
+  "arm": "https://management.azure.com",
+  "loganalytics": "https://api.loganalytics.io",
+  "graph": "https://graph.microsoft.com"
+}
