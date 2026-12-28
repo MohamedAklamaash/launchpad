@@ -299,3 +299,20 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   `verify` and `deployment_role` never ran. Neither policy v14 nor v15 grants `ec2:DescribeAddresses` either, so
   even without the SCP the sweep would be refused on a fresh account unless the role has it. Completing the AWS
   cleanup customer-side (verify_cleanup.sh + exact removals + delete_aws_role.sh) below.
+
+### 02:25–02:35 IST: AWS cleanup completed customer-side
+
+- `verify_cleanup.sh --regions us-east-2 --cost` (us-east-1 always included) after the failed sweep: `RESULT: nothing
+  billable left. 5 free leftover(s)`: a subnet (already gone when I tried), the lock table, the role, the live
+  host's OIDC provider (not mine; untouched) and the state bucket. The RDS final snapshot had been deleted by the
+  nuke's `databases` step. FINDING: the verifier lists the hardcoded issuer `launchpad1.aklamaash.me` as "keyless
+  trust" and did not list this run's provider `18-218-113-216.sslip.io`; it also did not list the empty ECS cluster
+  `infra-01a2bded-0fd1785d-cluster` or the app log group `/ecs/hello-aws-615897c7-task` that were still there.
+- Manual removals by exact id (owner CLI): ECS cluster → INACTIVE; log group deleted (the build and Container
+  Insights log groups were already gone); DynamoDB lock table → DELETING; state bucket
+  `launchpad-tf-state-797781631637-us-east-2` emptied (13 delete markers) and deleted.
+- `delete_aws_role.sh` (LAUNCHPAD_EXPECTED_ACCOUNT_ID=797781631637): detached and deleted `LaunchpadDeploymentPolicy`,
+  deleted `LaunchpadDeploymentRole`, **deleted the IAM OIDC provider `18-218-113-216.sslip.io`** (the run's random
+  issuer); only the live host's `launchpad1.aklamaash.me` provider remains, as before the run.
+- Launchpad side: `DELETE /infrastructures/rege-aws` → 204 and the row went to DESTROYING (a destroy run with no role
+  left to assume; this stack is torn down at the end anyway).
