@@ -242,6 +242,30 @@ def test_plan_lists_everything_and_mutates_nothing(make_infra, monkeypatch):
     assert not NukeRun.objects.filter(infrastructure_id=infra.id).exists()
 
 
+def test_aws_plan_prices_recorded_rows_from_the_catalog_and_carries_the_estimate(make_infra):
+    """Real run (lp-real-e2e): the Delete-everything dialog said '$0.00 per day' and 'cost unknown' for every
+    row of an AWS environment billing about $2 a day (NAT gateway, load balancer, public IPs)."""
+    from api.models.environment import Environment
+
+    owner, infra = make_infra(provider="aws", is_mock=True)
+    Environment.objects.filter(infrastructure=infra).update(
+        cluster_arn="arn:aws:ecs:us-east-1:123456789012:cluster/c", alb_arn="arn:aws:elasticloadbalancing:us-east-1:"
+        "123456789012:loadbalancer/app/lb/1", ecr_repository_url="123456789012.dkr.ecr.us-east-1.amazonaws.com/r",
+        vpc_id="vpc-1", cdn_distribution_id="E123")
+
+    resp = _request("get", owner, str(infra.id), path="plan/")
+    assert resp.status_code == 200, resp.data
+    rows = {r["kind"]: r for r in resp.data["resources"]}
+    assert rows["aws:alb_arn"]["billable"] is True and rows["aws:alb_arn"]["usd_per_day"] == 0.54
+    assert rows["aws:ecr_repository_url"]["usd_per_day"] == 0.01
+    assert rows["aws:vpc_id"]["billable"] is False and rows["aws:cluster_arn"]["billable"] is False
+    assert rows["aws:cdn_distribution_id"]["billable"] is True
+    assert resp.data["usd_per_day"] == 0.55
+    estimate = resp.data["estimate"]
+    assert estimate["usd_per_day"] >= 1.98
+    assert any("NAT" in item["label"] for item in estimate["items"])
+
+
 def test_a_provider_without_a_real_teardown_is_refused(make_infra):
     owner, infra = make_infra(is_mock=False)
     resp = _request("post", owner, str(infra.id), data={"confirm_name": "demo-infra"})

@@ -61,7 +61,22 @@ class NukeService:
         except TeardownUnavailable as e:
             raise ValueError(str(e)) from e
         result["legacy"] = port.legacy_nuke
+        if port.legacy_nuke:
+            # The recorded inventory has no row for the NAT gateway or the public IPs, which are most
+            # of an idle AWS environment's bill: give the dialog the same per-day estimate the
+            # infrastructure page shows, so it never says $0.00 for an environment that bills.
+            result["estimate"] = self._estimate(infra)
         return result
+
+    @staticmethod
+    def _estimate(infra):
+        from api.services.cost_hints import infra_estimate
+
+        try:
+            return infra_estimate(infra)
+        except Exception:
+            logger.warning("nuke plan: cost estimate unavailable for %s", infra.id, exc_info=True)
+            return None
 
     @staticmethod
     def _port(infra, retain_snapshots: bool):

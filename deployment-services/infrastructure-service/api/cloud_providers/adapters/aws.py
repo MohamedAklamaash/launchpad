@@ -6,6 +6,13 @@ from api.cloud_providers.adapters.base import (
 from shared.cloud_catalog import is_vm
 from shared.enums.orchestrator import ComputeType
 
+# Recorded environment fields that are ids, not ARNs, and the teardown-catalog kind that prices them.
+RECORDED_KINDS = {
+    "ecr_repository_url": "ecr:repository", "build_project": "codebuild:project",
+    "build_source_bucket": "s3:bucket", "build_log_group": "logs:log-group",
+    "cdn_distribution_id": "cloudfront:distribution", "vpc_id": "ec2:vpc",
+}
+
 
 class AwsAdapter(CloudProviderAdapter):
     provider_id = "aws"
@@ -33,7 +40,33 @@ class AwsAdapter(CloudProviderAdapter):
     def teardown(self, infra):
         from api.cloud_providers.teardown import LegacyNukeTeardown
 
-        return LegacyNukeTeardown(self.demo_teardown_resources)
+        return LegacyNukeTeardown(self.recorded_teardown_resources)
+
+    def recorded_teardown_resources(self, infra) -> list:
+        """What Launchpad recorded for the environment, priced from the teardown catalog (the table the
+        sweep, verify and verify_cleanup.sh share) so the dry run shows what each row costs instead of
+        'cost unknown'. The NAT gateway and public IPs are not recorded per id; the plan's estimate
+        carries them."""
+        from dataclasses import replace
+
+        from api.cloud_providers.aws.teardown import catalog
+
+        priced = []
+        for resource in self.demo_teardown_resources(infra):
+            if resource.owner != "terraform":
+                priced.append(resource)
+                continue
+            field = resource.kind.split(":", 1)[-1]
+            if resource.id.startswith("arn:"):
+                entry = catalog.describe(resource.id)
+            else:
+                entry = catalog.by_kind(RECORDED_KINDS.get(field, ""))
+            if entry is None or entry.kind == "unknown":
+                priced.append(resource)
+                continue
+            priced.append(replace(resource, billable=entry.billable,
+                                  usd_per_day=entry.usd_per_day if entry.billable else 0.0))
+        return priced
 
     def terraform_identity(self, infra) -> dict:
         from shared.tag_contract import tags_for

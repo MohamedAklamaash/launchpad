@@ -33,6 +33,11 @@ def kinds() -> tuple[Kind, ...]:
     return _catalog()[0]
 
 
+def by_kind(name: str) -> Kind | None:
+    """The catalog row for a kind name ('ec2:vpc'), for resources Launchpad knows by id, not by ARN."""
+    return next((k for k in kinds() if k.kind == name), None)
+
+
 def describe(arn: str) -> Kind:
     """The first catalog row whose arn_pattern matches, the same rule as verify_cleanup.sh's case."""
     known, unknown = _catalog()
