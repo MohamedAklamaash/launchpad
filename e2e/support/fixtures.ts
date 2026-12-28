@@ -30,6 +30,8 @@ const ALWAYS_ALLOWED_RESPONSES: AllowedResponse[] = [
   // The live build log of an in-progress build is 404 once the build ends (documented on the view):
   // the panel can still be polling for a moment after the app moves on to DEPLOYING.
   { status: 404, url: /\/api\/applications\/[^/]+\/build-logs\/current(\/stream)?\/?(\?|$)/ },
+  // Metrics before the first deploy finishes are 409 not_deployed; the panel says so.
+  { status: 409, url: /\/api\/applications\/[^/]+\/metrics\/?(\?|$)/ },
 ];
 
 // Failed requests are judged by status and URL in the response listener; the browser's own

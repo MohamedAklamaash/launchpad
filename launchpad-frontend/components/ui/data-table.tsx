@@ -163,7 +163,7 @@ export function FilterToggle({
         >
           {o.icon}
           {o.label}
-          {o.count !== undefined && <span className="font-mono text-2xs tabular-nums text-faint">{o.count}</span>}
+          {o.count !== undefined && <span className="font-mono text-2xs tabular-nums text-muted-foreground">{o.count}</span>}
         </button>
       ))}
     </div>

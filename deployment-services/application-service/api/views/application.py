@@ -472,8 +472,7 @@ def application_github_webhook(request, app_id: str):
     signature_header = request.headers.get('X-Hub-Signature-256', '')
 
     if not signature_header.startswith('sha256='):
-        return Response({"error": "Missing or malformed X-Hub-Signature-256"},
-                        status=status.HTTP_401_UNAUTHORIZED)
+        return _invalid_webhook_signature()
 
     app = Application.objects.filter(id=app_id).first()
     if app is None or not app.github_webhook_secret:

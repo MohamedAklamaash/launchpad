@@ -301,8 +301,9 @@ jobs:
 
       # The real K8sDeployer through the generic kubeconfig target: deploy v1, roll out v2,
       # roll back to v1 (each checked over HTTP through ingress-nginx), runtime logs, delete.
+      # A green run takes ~14 min (agent mode and the in-cluster build); 15 timed out under load.
       - name: Deploy, roll out, roll back, logs and delete on kind
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: deploy/k8s-kind/run-kind-lane.sh
 
   check-deploy-config:

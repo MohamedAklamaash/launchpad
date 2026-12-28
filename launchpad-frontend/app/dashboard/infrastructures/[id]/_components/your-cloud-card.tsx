@@ -50,7 +50,6 @@ export function YourCloudCard({ infra }: { infra: Infrastructure }) {
   return (
     <Link
       href={href}
-      aria-label="Your cloud"
       className="group flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 outline-none transition-colors hover:border-hairline-strong focus-visible:ring-2 focus-visible:ring-ring/60"
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-1 text-muted-foreground">

@@ -322,7 +322,7 @@ def test_missing_or_malformed_signature_is_401_and_changes_nothing(mock_enqueue,
 
     app, _ = app_row
     response = _raw_post(app.id, PUSH, signature)
-    assert response.status_code == 401
+    assert (response.status_code, response.data) == (401, {"error": "Invalid signature"})
     mock_enqueue.assert_not_called()
     app = Application.objects.get(id=app.id)
     assert app.project_commit_hash == "c"
