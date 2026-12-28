@@ -115,6 +115,8 @@ class AzureDiscovery(d.DiscoveryPort):
         }
         sections = []
         for category in scope.categories:
+            if category not in readers:
+                continue
             collector = rd.Collector(category, LABELS[category], scope)
             readers[category](reader, base, collector)
             sections.append(collector.section())

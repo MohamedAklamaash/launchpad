@@ -1,10 +1,13 @@
+import csv
+import io
 import logging
 from dataclasses import asdict
 
-from api.cloud_providers.discovery import CATEGORIES, DiscoveryUnavailable
+from api.cloud_providers import findings as findings_module
+from api.cloud_providers.discovery import CATEGORIES, FLAGS, DiscoveryUnavailable
 from api.services import discovery_service
 from django.conf import settings
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -80,6 +83,19 @@ def _int_param(request, name, default):
         OpenApiParameter("region", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False),
         OpenApiParameter("managed", OpenApiTypes.BOOL, OpenApiParameter.QUERY, required=False),
         OpenApiParameter("q", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False),
+        OpenApiParameter("kind", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
+                         description="One resource kind, e.g. ec2:subnet"),
+        OpenApiParameter("flag", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
+                         description="Rows carrying this SRE signal: " + ", ".join(FLAGS)),
+        OpenApiParameter("related_to", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
+                         description="Rows that point at this row id (a network, a subnet), plus the row itself"),
+        OpenApiParameter("sort", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
+                         description="name, status, region, created_at, est_monthly_usd, kind, flags; prefix - for descending"),
+        OpenApiParameter("view", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
+                         description="`findings` returns the Findings tab (filters: group, severity, region, managed); "
+                                     "`topology` with `network=<id>` returns one network with its subnets and their rows"),
+        OpenApiParameter("export", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
+                         description="`csv` or `json` exports every filtered row (no pagination) as a download"),
         OpenApiParameter("page", OpenApiTypes.INT, OpenApiParameter.QUERY, required=False),
         OpenApiParameter("page_size", OpenApiTypes.INT, OpenApiParameter.QUERY, required=False),
     ],
@@ -101,6 +117,18 @@ def infrastructure_inventory(request: HttpRequest, infra_id):
         page = _int_param(request, 'page', 1)
         page_size = _int_param(request, 'page_size', discovery_service.DEFAULT_PAGE_SIZE)
         regions = [r for r in (request.GET.get('regions') or '').split(',') if r.strip()]
+        flag = request.GET.get('flag') or None
+        if flag and flag not in FLAGS:
+            raise ValueError(f"flag must be one of {', '.join(FLAGS)}")
+        view = request.GET.get('view') or None
+        if view and view not in ('findings', 'topology'):
+            raise ValueError("view must be findings or topology")
+        export = request.GET.get('export') or None
+        if export and export not in ('csv', 'json'):
+            raise ValueError("export must be csv or json")
+        sort = request.GET.get('sort') or None
+        descending = bool(sort and sort.startswith('-'))
+        sort = sort.lstrip('-') if sort else None
 
         if refresh:
             try:
@@ -124,12 +152,45 @@ def infrastructure_inventory(request: HttpRequest, infra_id):
         if inventory is None:
             # cached=1 and nothing fresh: the caller decides whether to trigger a read.
             return Response(status=status.HTTP_204_NO_CONTENT)
-        rows = discovery_service.filter_items(
-            inventory, category=category, region=request.GET.get('region') or None, managed=managed,
-            query=request.GET.get('q'),
-        )
-        page_data = discovery_service.paginate(rows, page, page_size)
         port = meta["port"]
+        if view == 'findings':
+            findings, summary = discovery_service.findings_for(
+                inventory, group=request.GET.get('group') or None, severity=request.GET.get('severity') or None,
+                region=request.GET.get('region') or None, managed=managed,
+            )
+            page_data = discovery_service.paginate(findings, page, page_size)
+            return Response({
+                'infrastructure_id': str(meta["infrastructure"].id), 'provider': inventory.provider,
+                'account_id': inventory.account_id, 'regions_scanned': list(inventory.regions_scanned),
+                'fetched_at': inventory.fetched_at, 'cached': cached, 'simulated': inventory.simulated,
+                'partial': inventory.partial, 'summary': summary,
+                'groups': list(findings_module.GROUPS), 'severities': list(findings_module.SEVERITIES),
+                'filters': {'group': request.GET.get('group') or None, 'severity': request.GET.get('severity') or None,
+                            'region': request.GET.get('region') or None, 'managed': managed},
+                'page': {'number': page_data['number'], 'size': page_data['size'], 'total': page_data['total']},
+                'findings': [f.to_dict() for f in page_data['items']],
+            })
+        if view == 'topology':
+            network = request.GET.get('network') or ''
+            if not network:
+                raise ValueError("topology needs network=<row id>")
+            topo = discovery_service.topology(inventory, network)
+            return Response({
+                'infrastructure_id': str(meta["infrastructure"].id), 'provider': inventory.provider,
+                'fetched_at': inventory.fetched_at, 'cached': cached, 'simulated': inventory.simulated,
+                'network': asdict(topo['network']),
+                'subnets': [{'subnet': asdict(s['subnet']), 'items': [asdict(i) for i in s['items']]} for s in topo['subnets']],
+                'unplaced': [asdict(i) for i in topo['unplaced']],
+            })
+        rows = discovery_service.sort_items(discovery_service.filter_items(
+            inventory, category=category, region=request.GET.get('region') or None, managed=managed,
+            query=request.GET.get('q'), kind=request.GET.get('kind') or None, flag=flag,
+            related_to=request.GET.get('related_to') or None,
+        ), sort, descending)
+        if export:
+            return _export(rows, export, inventory, meta["infrastructure"])
+        page_data = discovery_service.paginate(rows, page, page_size)
+        findings, findings_summary = discovery_service.findings_for(inventory)
         return Response({
             'infrastructure_id': str(meta["infrastructure"].id),
             'provider': inventory.provider,
@@ -143,23 +204,55 @@ def infrastructure_inventory(request: HttpRequest, infra_id):
             'simulated': inventory.simulated,
             'partial': inventory.partial,
             'summary': inventory.summary(),
+            'findings_summary': findings_summary,
             'sections': [
                 {
                     'category': s.category, 'label': s.label, 'count': len(s.items), 'truncated': s.truncated,
-                    'access': [asdict(a) for a in s.access], 'denied': s.denied,
+                    'access': [asdict(a) for a in s.access], 'denied': s.denied, 'unsupported': s.unsupported,
                     'actions': list(port.actions_for(s.category)),
+                    'kinds': sorted({i.kind for i in s.items}),
+                    'flags': sum(len(i.flags) for i in s.items),
                 }
                 for s in inventory.sections
             ],
             'read_actions': list(port.required_actions()),
             'denied_actions': discovery_service.denied_actions(inventory),
             'filters': {'category': category, 'region': request.GET.get('region') or None,
-                        'managed': managed, 'q': request.GET.get('q') or None},
+                        'managed': managed, 'q': request.GET.get('q') or None, 'kind': request.GET.get('kind') or None,
+                        'flag': flag, 'related_to': request.GET.get('related_to') or None,
+                        'sort': (('-' if descending else '') + sort) if sort else None},
             'page': {'number': page_data['number'], 'size': page_data['size'], 'total': page_data['total']},
             'items': [asdict(item) for item in page_data['items']],
         })
     except Exception as e:
         return _error_response(e)
+
+
+def _export(rows, fmt, inventory, infra):
+    flat = discovery_service.export_rows(rows)
+    stamp = inventory.fetched_at.replace(':', '').replace('-', '')[:15]
+    filename = f"your-cloud-{inventory.provider}-{inventory.account_id}-{stamp}.{fmt}"
+    if fmt == 'json':
+        response = Response({
+            'infrastructure_id': str(infra.id), 'provider': inventory.provider, 'account_id': inventory.account_id,
+            'regions_scanned': list(inventory.regions_scanned), 'fetched_at': inventory.fetched_at,
+            'simulated': inventory.simulated, 'items': [asdict(i) for i in rows],
+        })
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
+    columns = []
+    for row in flat:
+        for key in row:
+            if key not in columns:
+                columns.append(key)
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=columns, extrasaction='ignore')
+    writer.writeheader()
+    for row in flat:
+        writer.writerow(row)
+    response = HttpResponse(buffer.getvalue(), content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
 
 
 @extend_schema(

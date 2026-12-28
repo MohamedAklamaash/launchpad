@@ -115,13 +115,25 @@ def test_demo_inventory_is_realistic_deterministic_and_marked_simulated(factory,
     assert "eks:ListClusters" in first["read_actions"]
     kinds = {item["kind"] for item in first["items"]}
     assert {"eks:cluster", "ecs:cluster", "rds:db", "elasticloadbalancing:loadbalancer"} <= kinds
-    for item in first["items"]:
-        assert item["console_url"].startswith("https://us-east-1.console.aws.amazon.com/")
-        assert item["region"] == "us-east-1"
+    everything = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id), path="/x/?page_size=200").data
+    assert everything["page"]["total"] == sum(first["summary"].values()) > 50
+    for item in everything["items"]:
+        assert item["console_url"].startswith("https://") and ".console.aws.amazon.com/" in item["console_url"]
+        assert item["region"] in ("us-east-1", "global")
+        assert item["region"] == "global" or item["console_url"].startswith(("https://us-east-1.console.aws.amazon.com/", "https://s3.console"))
+    assert [s["category"] for s in first["sections"]] == list(d.CATEGORIES)
     labels = {s["category"]: s["label"] for s in first["sections"]}
-    assert "EKS" in labels[d.KUBERNETES] and "ECS" in labels[d.CONTAINERS]
+    assert "EKS" in labels[d.KUBERNETES] and "ECS" in labels[d.CONTAINERS] and "VPC" in labels[d.NETWORKS]
     for section in first["sections"]:
-        assert section["access"][0]["status"] == "ok" and section["actions"]
+        assert section["access"][0]["status"] == "ok" and section["actions"] and section["unsupported"] is False
+    # the multi-VPC fixture: two existing networks, their subnets linked to them, the legacy leaks flagged
+    networks = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id), path="/x/?category=networks&page_size=200").data
+    vpcs = [i for i in networks["items"] if i["kind"] == "ec2:vpc"]
+    subnets = [i for i in networks["items"] if i["kind"] == "ec2:subnet"]
+    assert len(vpcs) >= 2 and len(subnets) >= 5  # plus Launchpad's own network when the environment is active
+    assert all(s["relations"]["network"][0] in {v["id"] for v in vpcs} for s in subnets)
+    assert {"open_to_world", "idle_nat", "unattached_ip", "no_flow_logs", "public_subnet"} <= {f for i in networks["items"] for f in i["flags"]}
+    assert first["findings_summary"]["total"] > 10 and first["findings_summary"]["by_severity"]["high"] >= 3
 
 
 def test_active_environment_rows_are_flagged_launchpad_managed(factory, demo):
@@ -136,10 +148,10 @@ def test_active_environment_rows_are_flagged_launchpad_managed(factory, demo):
     Database.objects.create(name="orders", environment=env, engine="postgres", engine_version="16",
                             instance_class="db.t4g.micro", allocated_storage=20, status="ACTIVE",
                             organization_id=org.id)
-    managed = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id), path="/x/?managed=true").data
-    assert managed["page"]["total"] == 3
-    assert {i["kind"] for i in managed["items"]} == {"ecs:cluster", "rds:db", "elasticloadbalancing:loadbalancer"}
-    assert all(i["launchpad_infra_id"] == str(infra.id) for i in managed["items"])
+    managed = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id), path="/x/?managed=true&page_size=200").data
+    kinds = {i["kind"] for i in managed["items"]}
+    assert {"ecs:cluster", "rds:db", "elasticloadbalancing:loadbalancer", "ec2:vpc", "ec2:subnet", "ec2:security-group"} <= kinds
+    assert all(i["launchpad_infra_id"] == str(infra.id) for i in managed["items"] if i["kind"] != "iam:role")
     existing = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id), path="/x/?managed=false").data
     assert existing["page"]["total"] >= 4 and not any(i["launchpad_managed"] for i in existing["items"])
 
@@ -147,7 +159,7 @@ def test_active_environment_rows_are_flagged_launchpad_managed(factory, demo):
 def test_filters_and_pagination_apply_to_the_cached_rows(factory, demo):
     org, infra = demo
     user = _member(org, "developer")
-    everything = call(factory, _view(), user, infra_id=str(infra.id)).data
+    everything = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?page_size=200").data
     total = everything["page"]["total"]
     assert total == sum(everything["summary"].values()) and len(everything["items"]) == total
 
@@ -165,6 +177,103 @@ def test_filters_and_pagination_apply_to_the_cached_rows(factory, demo):
     assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?category=buckets").status_code == 400
     assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?managed=maybe").status_code == 400
     assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?page=x").status_code == 400
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?flag=nope").status_code == 400
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?view=nope").status_code == 400
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?export=xml").status_code == 400
+
+
+def test_kind_flag_relation_filters_and_sorting(factory, demo):
+    org, infra = demo
+    user = _member(org, "developer")
+    subnets = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?kind=ec2:subnet&sort=name").data
+    assert subnets["page"]["total"] >= 5 and all(i["kind"] == "ec2:subnet" for i in subnets["items"])
+    assert [i["name"] for i in subnets["items"]] == sorted(i["name"] for i in subnets["items"])
+    by_cost = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?sort=-est_monthly_usd&page_size=3").data
+    costs = [i["est_monthly_usd"] for i in by_cost["items"]]
+    assert costs == sorted(costs, reverse=True) and by_cost["filters"]["sort"] == "-est_monthly_usd"
+    open_sg = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?flag=open_to_world").data
+    assert open_sg["page"]["total"] == 1 and open_sg["items"][0]["kind"] == "ec2:security-group"
+    assert open_sg["items"][0]["details"]["inbound"][0]["source"] == "0.0.0.0/0"
+    vpc = subnets["items"][0]["relations"]["network"][0]
+    in_vpc = call(factory, _view(), user, infra_id=str(infra.id), path=f"/x/?related_to={vpc}&page_size=200").data
+    assert vpc in {i["id"] for i in in_vpc["items"]}
+    assert all(i["id"] == vpc or vpc in i["relations"].get("network", []) for i in in_vpc["items"])
+    tagged = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?q=team%3D").data
+    assert tagged["page"]["total"] >= 1 and all("team" in i["tags"] for i in tagged["items"])
+
+
+def test_findings_view_lists_signals_most_severe_first(factory, demo):
+    org, infra = demo
+    user = _member(org, "viewer")
+    data = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?view=findings&page_size=200").data
+    assert data["summary"]["total"] == data["page"]["total"] > 10
+    severities = [f["severity"] for f in data["findings"]]
+    rank = {"high": 0, "medium": 1, "low": 2, "info": 3}
+    assert [rank[s] for s in severities] == sorted(rank[s] for s in severities)
+    flags = {f["flag"] for f in data["findings"]}
+    assert {"open_to_world", "public_database", "public_bucket", "idle_nat", "unattached_ip", "no_healthy_targets", "eol_version"} <= flags
+    nat = next(f for f in data["findings"] if f["flag"] == "idle_nat")
+    assert nat["group"] == "cost" and nat["est_monthly_usd"] == 32.4 and nat["console_url"] and nat["remedy"]
+    assert data["summary"]["cost_leak_monthly_usd"] > 50
+    cost_only = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?view=findings&group=cost").data
+    assert cost_only["page"]["total"] == data["summary"]["by_group"]["cost"]
+    assert all(f["group"] == "cost" for f in cost_only["findings"])
+    high = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?view=findings&severity=high").data
+    assert high["page"]["total"] == data["summary"]["by_severity"]["high"]
+
+
+def test_topology_view_groups_a_networks_rows_by_subnet(factory, demo):
+    org, infra = demo
+    user = _member(org, "viewer")
+    networks = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?kind=ec2:vpc").data
+    prod = next(i for i in networks["items"] if i["attributes"]["default"] == "no" and not i["launchpad_managed"])
+    topo = call(factory, _view(), user, infra_id=str(infra.id), path=f"/x/?view=topology&network={prod['id']}").data
+    assert topo["network"]["id"] == prod["id"] and len(topo["subnets"]) == 4
+    placed = {i["kind"] for s in topo["subnets"] for i in s["items"]}
+    assert {"ec2:natgateway", "ec2:instance", "eks:cluster", "rds:db", "elasticloadbalancing:loadbalancer"} <= placed
+    unplaced = {i["kind"] for i in topo["unplaced"]}
+    assert {"ec2:security-group", "ec2:internet-gateway"} <= unplaced and "ec2:subnet" not in unplaced
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?view=topology&network=vpc-nope").status_code == 404
+    assert call(factory, _view(), user, infra_id=str(infra.id), path="/x/?view=topology").status_code == 400
+
+
+def test_export_csv_and_json_carry_every_filtered_row(factory, demo):
+    org, infra = demo
+    user = _member(org, "viewer")
+    csv_resp = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?category=networks&export=csv")
+    assert csv_resp.status_code == 200 and csv_resp["Content-Type"].startswith("text/csv")
+    assert "attachment; filename=\"your-cloud-aws-" in csv_resp["Content-Disposition"]
+    lines = csv_resp.content.decode().splitlines()
+    header = lines[0].split(",")
+    assert header[:4] == ["category", "kind", "name", "id"] and "flags" in header and "tag:team" in header
+    networks = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?category=networks&page_size=200").data
+    assert len(lines) - 1 == networks["page"]["total"]
+    json_resp = call(factory, _view(), user, infra_id=str(infra.id), path="/x/?export=json")
+    assert json_resp.status_code == 200 and "attachment" in json_resp["Content-Disposition"]
+    assert len(json_resp.data["items"]) == sum(networks["summary"].values()) and "page" not in json_resp.data
+
+
+def test_port_that_knows_only_the_core_sections_gets_the_rest_as_unsupported(factory, demo, monkeypatch):
+    org, infra = demo
+    port = ADAPTERS["aws"].discovery_port()
+    seen = {}
+
+    def core_only(self, i, scope):
+        seen["categories"] = scope.categories
+        return d.build_inventory("aws", i.code, scope, [
+            d.Section(category=d.KUBERNETES, label="Kubernetes clusters (EKS)",
+                      access=(d.SectionAccess(category=d.KUBERNETES, status=d.ACCESS_OK, region="us-east-1"),)),
+        ], labels=self.section_labels(), simulated=True)
+
+    monkeypatch.setattr(type(port), "demo_inventory", core_only)
+    monkeypatch.setattr(type(port), "supported_categories", lambda self: d.CORE_CATEGORIES)
+    resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
+    assert resp.status_code == 200 and seen["categories"] == d.CORE_CATEGORIES
+    assert [s["category"] for s in resp.data["sections"]] == list(d.CATEGORIES)
+    networks = next(s for s in resp.data["sections"] if s["category"] == d.NETWORKS)
+    assert networks["unsupported"] is True and networks["access"][0]["status"] == "unsupported"
+    assert "does not list networks" in networks["access"][0]["message"].lower()
+    assert resp.data["partial"] is False and resp.data["denied_actions"] == []
 
 
 # ── regions ──────────────────────────────────────────────────────────────────────
