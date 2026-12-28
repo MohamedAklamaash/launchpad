@@ -175,14 +175,17 @@ class ByoDiscovery(d.DiscoveryPort):
             with_transport = getattr(reader.transport, "__enter__", None)
             context = reader.transport if with_transport else _NoContext()
             with context:
+                readers = {
+                    d.KUBERNETES: self._cluster,
+                    d.CONTAINERS: self._workloads,
+                    d.DATABASES: self._databases,
+                    d.LOAD_BALANCERS: self._traffic,
+                }
                 for category in scope.categories:
+                    if category not in readers:
+                        continue
                     collector = rd.Collector(category, LABELS[category], scope)
-                    {
-                        d.KUBERNETES: self._cluster,
-                        d.CONTAINERS: self._workloads,
-                        d.DATABASES: self._databases,
-                        d.LOAD_BALANCERS: self._traffic,
-                    }[category](reader, namespace, account, collector)
+                    readers[category](reader, namespace, account, collector)
                     sections.append(collector.section())
         except ProvisioningUnavailable as e:
             # The transport's messages are the fixed, customer-safe ones (no token, CA or body).

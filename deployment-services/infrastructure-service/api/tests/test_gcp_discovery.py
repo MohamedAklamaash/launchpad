@@ -209,7 +209,7 @@ def test_required_actions_match_the_policy_reads_and_the_adapter_exposes_the_por
     assert set(port.required_actions()) == declared
     assert set(port.actions_for(d.KUBERNETES)) == {"container.googleapis.com/projects.locations.clusters.list"}
     assert set(port.actions_for(d.DATABASES)) == {"sqladmin.googleapis.com/instances.list", "redis.googleapis.com/projects.locations.instances.list"}
-    assert set(port.section_labels()) == set(d.CATEGORIES)
+    assert set(d.CORE_CATEGORIES) <= set(port.section_labels()) <= set(d.CATEGORIES)
 
 
 @pytest.mark.parametrize("compute_type", ["cloud_run", "gke_autopilot", "gce"])

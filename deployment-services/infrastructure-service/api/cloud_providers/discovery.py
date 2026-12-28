@@ -1,8 +1,9 @@
 """Read-only discovery of what already exists in a connected account.
 
 One DiscoveryPort per provider turns the account's own list/describe calls into this
-normalized inventory, so the dashboard can show a customer's existing clusters, container
-services, databases and load balancers without a provider branch anywhere else.
+normalized inventory, so the dashboard can show a customer's existing networks, compute,
+clusters, databases, load balancers, storage, registries, DNS, CDN and observability resources
+without a provider branch anywhere else.
 
 Rules every port follows:
 - read-only: list/describe/get only, with the actions it needs declared in required_actions();
@@ -20,20 +21,83 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 
+NETWORKS = "networks"
+COMPUTE = "compute"
 KUBERNETES = "kubernetes"
 CONTAINERS = "containers"
 DATABASES = "databases"
 LOAD_BALANCERS = "load_balancers"
-CATEGORIES = (KUBERNETES, CONTAINERS, DATABASES, LOAD_BALANCERS)
+STORAGE = "storage"
+REGISTRIES = "registries"
+DNS = "dns"
+CDN = "cdn"
+IDENTITY = "identity"
+OBSERVABILITY = "observability"
+CATEGORIES = (
+    NETWORKS, COMPUTE, KUBERNETES, CONTAINERS, DATABASES, LOAD_BALANCERS,
+    STORAGE, REGISTRIES, DNS, CDN, IDENTITY, OBSERVABILITY,
+)
+# The four sections every port had before networks and the rest; a port that only knows these
+# gets the others reported as `unsupported` (data, not an error) by the service.
+CORE_CATEGORIES = (KUBERNETES, CONTAINERS, DATABASES, LOAD_BALANCERS)
 
 # Provider-neutral section titles; a port can override the wording per provider
 # (AWS: "Containers (ECS)", GCP: "Containers (Cloud Run)").
 DEFAULT_SECTION_LABELS = {
+    NETWORKS: "Networks",
+    COMPUTE: "Compute",
     KUBERNETES: "Kubernetes clusters",
     CONTAINERS: "Containers",
     DATABASES: "Databases",
     LOAD_BALANCERS: "Load balancers",
+    STORAGE: "Storage",
+    REGISTRIES: "Registries",
+    DNS: "DNS",
+    CDN: "CDN",
+    IDENTITY: "Identity",
+    OBSERVABILITY: "Observability",
 }
+
+# Region of a resource that has none (S3 buckets, hosted zones, CloudFront, IAM).
+GLOBAL = "global"
+
+# Relationship keys an item may carry in `relations` (ids of other inventory rows), so the
+# dashboard can draw network -> subnet -> workload without knowing the provider.
+REL_NETWORK = "network"
+REL_SUBNET = "subnet"
+REL_FIREWALL = "firewall"
+REL_PARENT = "parent"
+RELATION_KEYS = (REL_NETWORK, REL_SUBNET, REL_FIREWALL, REL_PARENT)
+
+# SRE signals a port may raise on a row. The id is the contract; wording, severity and the
+# finding group live in findings.py so every provider's rows produce the same Findings tab.
+FLAG_PUBLIC_SUBNET = "public_subnet"
+FLAG_OPEN_TO_WORLD = "open_to_world"
+FLAG_OPEN_WEB = "open_web"
+FLAG_PUBLIC_DATABASE = "public_database"
+FLAG_PUBLIC_BUCKET = "public_bucket"
+FLAG_PUBLIC_INSTANCE = "public_instance"
+FLAG_INTERNET_FACING = "internet_facing"
+FLAG_IDLE_NAT = "idle_nat"
+FLAG_UNATTACHED_IP = "unattached_ip"
+FLAG_UNATTACHED_VOLUME = "unattached_volume"
+FLAG_NO_HEALTHY_TARGETS = "no_healthy_targets"
+FLAG_STOPPED_WITH_VOLUMES = "stopped_with_volumes"
+FLAG_UNTAGGED = "untagged"
+FLAG_UNENCRYPTED = "unencrypted"
+FLAG_NO_FLOW_LOGS = "no_flow_logs"
+FLAG_NO_BACKUPS = "no_backups"
+FLAG_SINGLE_AZ = "single_az"
+FLAG_NO_VERSIONING = "no_versioning"
+FLAG_NO_RETENTION = "no_retention"
+FLAG_EOL_VERSION = "eol_version"
+FLAG_EOL_SOON = "eol_soon"
+FLAGS = (
+    FLAG_PUBLIC_SUBNET, FLAG_OPEN_TO_WORLD, FLAG_OPEN_WEB, FLAG_PUBLIC_DATABASE, FLAG_PUBLIC_BUCKET,
+    FLAG_PUBLIC_INSTANCE, FLAG_INTERNET_FACING, FLAG_IDLE_NAT, FLAG_UNATTACHED_IP, FLAG_UNATTACHED_VOLUME,
+    FLAG_NO_HEALTHY_TARGETS, FLAG_STOPPED_WITH_VOLUMES, FLAG_UNTAGGED, FLAG_UNENCRYPTED, FLAG_NO_FLOW_LOGS,
+    FLAG_NO_BACKUPS, FLAG_SINGLE_AZ, FLAG_NO_VERSIONING, FLAG_NO_RETENTION, FLAG_EOL_VERSION, FLAG_EOL_SOON,
+)
 
 ACCESS_OK = "ok"
 ACCESS_DENIED = "denied"
@@ -47,6 +111,28 @@ ITEM_ACCESS_FULL = "full"
 ITEM_ACCESS_LIMITED = "limited"
 
 _SECRET_KEY = re.compile(r"secret|token|password|passwd|kubeconfig|credential|private|env", re.IGNORECASE)
+# Tag keys are the customer's own words; one that looks like a secret is dropped, not an error.
+_SECRET_TAG = re.compile(r"secret|token|password|passwd|credential", re.IGNORECASE)
+MAX_TAGS = 50
+MAX_TAG_LENGTH = 256
+
+
+def clean_tags(raw) -> dict:
+    """The resource's own tags (AWS Key/Value lists or plain dicts) for display: secret-looking
+    keys dropped, values stringified and capped, at most MAX_TAGS. `aws:`-style system tags stay."""
+    if isinstance(raw, dict):
+        pairs = list(raw.items())
+    else:
+        pairs = [(t.get("Key", t.get("key")), t.get("Value", t.get("value"))) for t in (raw or []) if isinstance(t, dict)]
+    tags = {}
+    for key, value in pairs:
+        key = str(key or "")
+        if not key or _SECRET_TAG.search(key):
+            continue
+        tags[key[:MAX_TAG_LENGTH]] = str("" if value is None else value)[:MAX_TAG_LENGTH]
+        if len(tags) >= MAX_TAGS:
+            break
+    return tags
 
 
 class DiscoveryUnavailable(Exception):
@@ -101,11 +187,20 @@ class InventoryItem:
     console_url: str | None = None
     # Display-only integers: {"nodes": 3, "services": 2, "tasks": 5, "node_groups": 1}.
     counts: dict = field(default_factory=dict)
-    # Display-only strings: engine, instance_class, scheme, lb_type, mode, location.
+    # Display-only strings: engine, instance_class, scheme, lb_type, mode, location, cidr, zone.
     attributes: dict = field(default_factory=dict)
     est_monthly_usd: float | None = None
     cost_note: str | None = None
     access: str = ITEM_ACCESS_FULL
+    # The resource's own tags, cleaned by clean_tags(); what the drawer shows under Tags.
+    tags: dict = field(default_factory=dict)
+    # {RELATION_KEY: (ids of other rows,)}: network, subnet, firewall, parent. Drives the topology view.
+    relations: dict = field(default_factory=dict)
+    # Structured, display-only JSON (lists of dicts of strings/ints): firewall rules, routes,
+    # listeners, target health, subnets' free addresses. Keys obey the same no-secret rule.
+    details: dict = field(default_factory=dict)
+    # SRE signals from FLAGS; findings.py turns them into the Findings tab.
+    flags: tuple = ()
 
     def __post_init__(self):
         if self.category not in CATEGORIES:
@@ -120,6 +215,24 @@ class InventoryItem:
                 raise ValueError(f"attribute {key!r} looks like a secret; discovery never carries one")
             if not isinstance(value, str):
                 raise TypeError(f"attribute {key!r} must be a string")
+        for key in self.details:
+            if _SECRET_KEY.search(str(key)):
+                raise ValueError(f"detail {key!r} looks like a secret; discovery never carries one")
+        unknown = set(self.relations) - set(RELATION_KEYS)
+        if unknown:
+            raise ValueError(f"unknown relation keys {sorted(unknown)}")
+        object.__setattr__(self, "relations", {k: tuple(str(v) for v in vs) for k, vs in self.relations.items()})
+        object.__setattr__(self, "flags", tuple(self.flags))
+        unknown_flags = set(self.flags) - set(FLAGS)
+        if unknown_flags:
+            raise ValueError(f"unknown flags {sorted(unknown_flags)}")
+        for key in self.tags:
+            if _SECRET_TAG.search(str(key)):
+                raise ValueError(f"tag {key!r} looks like a secret; pass tags through clean_tags()")
+
+    @property
+    def est_daily_usd(self) -> float | None:
+        return None if self.est_monthly_usd is None else round(self.est_monthly_usd / 30, 2)
 
 
 @dataclass(frozen=True)
@@ -132,6 +245,9 @@ class SectionAccess:
     region: str | None = None
     actions: tuple = ()
     message: str | None = None
+    # The provider service inside the section this row is about ("ec2", "autoscaling"), when a
+    # section is fed by more than one and only some could be read.
+    service: str | None = None
 
     def __post_init__(self):
         if self.category not in CATEGORIES:
@@ -162,6 +278,10 @@ class Section:
     @property
     def denied(self) -> bool:
         return any(a.status == ACCESS_DENIED for a in self.access)
+
+    @property
+    def unsupported(self) -> bool:
+        return bool(self.access) and all(a.status == ACCESS_UNSUPPORTED for a in self.access)
 
 
 @dataclass(frozen=True)
@@ -209,6 +329,31 @@ class Inventory:
         )
 
 
+def unsupported_section(category, label, *, provider_label=None) -> Section:
+    """A section this provider has no service for: a definitive answer, shown as such."""
+    where = f" on {provider_label}" if provider_label else ""
+    return Section(category=category, label=label, access=(SectionAccess(
+        category=category, status=ACCESS_UNSUPPORTED,
+        message=f"Launchpad does not list {label.lower()}{where} yet.",
+    ),))
+
+
+def with_unsupported(inventory: Inventory, categories, labels=None, *, provider_label=None) -> Inventory:
+    """The inventory with an `unsupported` section for every requested category the port did not
+    produce, in CATEGORIES order. The service calls this so a port that only knows the core four
+    never has to."""
+    labels = {**DEFAULT_SECTION_LABELS, **(labels or {})}
+    present = {s.category: s for s in inventory.sections}
+    ordered = tuple(
+        present.get(c) or unsupported_section(c, labels[c], provider_label=provider_label)
+        for c in CATEGORIES if c in categories or c in present
+    )
+    return Inventory(
+        provider=inventory.provider, account_id=inventory.account_id, regions_scanned=inventory.regions_scanned,
+        sections=ordered, fetched_at=inventory.fetched_at, simulated=inventory.simulated, partial=inventory.partial,
+    )
+
+
 def empty_inventory(provider, account_id, scope: DiscoveryScope, *, labels=None, simulated=False) -> Inventory:
     labels = {**DEFAULT_SECTION_LABELS, **(labels or {})}
     return Inventory(
@@ -242,6 +387,12 @@ class DiscoveryPort:
 
     def section_labels(self) -> dict:
         return dict(DEFAULT_SECTION_LABELS)
+
+    def supported_categories(self) -> tuple:
+        """The categories this port can read, in CATEGORIES order. Default: the ones it labels
+        (ports written before networks and the rest label only the core four)."""
+        labelled = set(self.section_labels())
+        return tuple(c for c in CATEGORIES if c in labelled)
 
     def required_actions(self) -> tuple:
         """Every read action the port can issue, for the policy data and the dashboard's

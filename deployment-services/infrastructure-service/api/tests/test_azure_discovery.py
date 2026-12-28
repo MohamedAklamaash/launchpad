@@ -222,7 +222,7 @@ def test_required_actions_are_the_policy_reads_and_the_adapter_exposes_the_port(
         assert action in policy_data.actions("container_apps"), action
     assert port.actions_for(d.KUBERNETES) == ("Microsoft.ContainerService/managedClusters/read",)
     assert port.actions_for(d.CONTAINERS) == ("Microsoft.App/containerApps/read",)
-    assert set(port.section_labels()) == set(d.CATEGORIES)
+    assert set(d.CORE_CATEGORIES) <= set(port.section_labels()) <= set(d.CATEGORIES)
 
 
 @pytest.mark.parametrize("compute_type", ["container_apps", "aks", "azure_vm"])

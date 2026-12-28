@@ -71,11 +71,12 @@ def test_inventory_round_trips_through_a_dict_and_summarises_counts():
     ])
     assert [s.category for s in inventory.sections] == list(d.CATEGORIES)
     assert inventory.partial is True and inventory.simulated is False
-    assert inventory.summary() == {d.KUBERNETES: 1, d.CONTAINERS: 0, d.DATABASES: 0, d.LOAD_BALANCERS: 0}
+    assert inventory.summary() == {**dict.fromkeys(d.CATEGORIES, 0), d.KUBERNETES: 1}
     assert inventory.section(d.CONTAINERS).label == d.DEFAULT_SECTION_LABELS[d.CONTAINERS]
 
     data = inventory.to_dict()
-    assert data["sections"][0]["items"][0]["counts"] == {"nodes": 3, "node_groups": 1}
+    k8s = next(s for s in data["sections"] if s["category"] == d.KUBERNETES)
+    assert k8s["items"][0]["counts"] == {"nodes": 3, "node_groups": 1}
     assert d.Inventory.from_dict(data) == inventory
 
 
@@ -114,7 +115,8 @@ def test_every_adapter_exposes_the_discovery_hooks():
         assert port is None or isinstance(port, d.DiscoveryPort), provider_id
         if port is not None:
             assert port.provider_id == provider_id
-            assert set(port.section_labels()) == set(d.CATEGORIES)
+            assert set(port.section_labels()) <= set(d.CATEGORIES) and set(d.CORE_CATEGORIES) <= set(port.section_labels())
+            assert set(port.supported_categories()) == set(port.section_labels())
             assert all(isinstance(a, str) and ":" in a or "/" in a or "." in a for a in port.required_actions())
         assert adapter.discovers() is (port is not None)
         assert adapter.discovery_regions(_infra(region="r1")) == ("r1",)

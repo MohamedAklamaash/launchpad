@@ -12,7 +12,9 @@ from api.cloud_providers.discovery import (
     DiscoveryScope,
     DiscoveryUnavailable,
     Inventory,
+    with_unsupported,
 )
+from api.cloud_providers.findings import build_findings, findings_summary
 from api.cloud_providers.registry import adapter_for
 from api.models.discovery_snapshot import DiscoverySnapshot
 from api.models.infrastructure import Infrastructure
@@ -93,6 +95,18 @@ def _fresh(snapshot) -> bool:
 
 
 def _run(adapter, port, infra, scope: DiscoveryScope) -> Inventory:
+    """One read, over the categories this port supports; the others come back as `unsupported`
+    sections (data), so a port written for the core four never sees a category it cannot read."""
+    supported = tuple(c for c in scope.categories if c in port.supported_categories())
+    narrowed = DiscoveryScope(
+        regions=scope.regions, categories=supported, timeout_seconds=scope.timeout_seconds,
+        max_items_per_section=scope.max_items_per_section, started_at=scope.started_at,
+    )
+    inventory = _read(adapter, port, infra, narrowed)
+    return with_unsupported(inventory, scope.categories, port.section_labels(), provider_label=adapter.label)
+
+
+def _read(adapter, port, infra, scope: DiscoveryScope) -> Inventory:
     if infra.is_mock or settings.DEMO_MODE:
         return port.demo_inventory(infra, scope)
     try:
@@ -164,8 +178,17 @@ def get_inventory(user, infra_id, *, regions=(), refresh=False, cached_only=Fals
     return inventory, False, meta
 
 
-def filter_items(inventory: Inventory, *, category=None, region=None, managed=None, query=None) -> list:
-    """Rows from the cached inventory matching the dashboard's filters, in section order."""
+def _haystack(item) -> str:
+    tags = " ".join(f"{k}={v}" for k, v in item.tags.items())
+    attributes = " ".join(item.attributes.values())
+    relations = " ".join(v for values in item.relations.values() for v in values)
+    return f"{item.name} {item.id} {item.kind} {item.status or ''} {attributes} {tags} {relations}".lower()
+
+
+def filter_items(inventory: Inventory, *, category=None, region=None, managed=None, query=None, kind=None,
+                 flag=None, related_to=None) -> list:
+    """Rows from the cached inventory matching the dashboard's filters, in section order. `related_to`
+    is the id of a row (a network, a subnet) and keeps the rows that point at it, plus the row itself."""
     needle = (query or "").strip().lower()
     rows = []
     for section in inventory.sections:
@@ -176,10 +199,92 @@ def filter_items(inventory: Inventory, *, category=None, region=None, managed=No
                 continue
             if managed is not None and item.launchpad_managed != managed:
                 continue
-            if needle and needle not in f"{item.name} {item.id} {item.kind} {item.status or ''}".lower():
+            if kind and item.kind != kind:
+                continue
+            if flag and flag not in item.flags:
+                continue
+            if related_to and item.id != related_to and not any(related_to in v for v in item.relations.values()):
+                continue
+            if needle and needle not in _haystack(item):
                 continue
             rows.append(item)
     return rows
+
+
+def sort_items(rows, sort=None, descending=False) -> list:
+    """Stable sort of filtered rows by one column: name, status, region, created_at, est_monthly_usd,
+    kind, flags (count). Unknown or empty keeps section order."""
+    keys = {
+        "name": lambda i: (i.name or "").lower(), "status": lambda i: (i.status or "").lower(),
+        "region": lambda i: i.region or "", "created_at": lambda i: i.created_at or "",
+        "est_monthly_usd": lambda i: i.est_monthly_usd if i.est_monthly_usd is not None else -1.0,
+        "kind": lambda i: i.kind, "flags": lambda i: len(i.flags),
+    }
+    key = keys.get(sort or "")
+    if key is None:
+        return list(rows)
+    return sorted(rows, key=key, reverse=descending)
+
+
+def findings_for(inventory: Inventory, *, group=None, severity=None, region=None, managed=None) -> tuple[list, dict]:
+    """The Findings tab: every flag on every row as a Finding (most severe first), filtered, with
+    the counts over the unfiltered list."""
+    findings = build_findings(inventory)
+    summary = findings_summary(findings)
+    filtered = [
+        f for f in findings
+        if (not group or f.group == group) and (not severity or f.severity == severity)
+        and (not region or f.region == region) and (managed is None or f.launchpad_managed == managed)
+    ]
+    return filtered, summary
+
+
+def topology(inventory: Inventory, network_id: str) -> dict:
+    """One network and everything that points at it (subnets, and per subnet the rows in it), for
+    the dashboard's topology view. Provider-neutral: built only from `relations`."""
+    from api.cloud_providers.discovery import REL_NETWORK, REL_SUBNET
+
+    rows = [item for section in inventory.sections for item in section.items]
+    network = next((r for r in rows if r.id == network_id), None)
+    if network is None:
+        raise LookupError("No row with that id in this inventory")
+    in_network = [r for r in rows if network_id in r.relations.get(REL_NETWORK, ())]
+    subnets = [r for r in in_network if r.kind.endswith(":subnet") or r.kind == "subnet"]
+    subnet_ids = {s.id for s in subnets}
+    by_subnet = {s.id: [] for s in subnets}
+    unplaced = []
+    for row in in_network:
+        if row.id in subnet_ids:
+            continue
+        placed = False
+        for subnet_id in row.relations.get(REL_SUBNET, ()):
+            if subnet_id in by_subnet:
+                by_subnet[subnet_id].append(row)
+                placed = True
+        if not placed:
+            unplaced.append(row)
+    return {"network": network, "subnets": [{"subnet": s, "items": by_subnet[s.id]} for s in subnets],
+            "unplaced": unplaced}
+
+
+def export_rows(rows) -> list[dict]:
+    """Flat rows for CSV/JSON export: one line per resource, tags and relations joined."""
+    out = []
+    for item in rows:
+        out.append({
+            "category": item.category, "kind": item.kind, "name": item.name, "id": item.id, "region": item.region or "",
+            "status": item.status or "", "version": item.version or "", "created_at": item.created_at or "",
+            "managed_by_launchpad": "yes" if item.launchpad_managed else "no",
+            "est_monthly_usd": "" if item.est_monthly_usd is None else item.est_monthly_usd,
+            "flags": " ".join(item.flags),
+            "network": " ".join(item.relations.get("network", ())), "subnets": " ".join(item.relations.get("subnet", ())),
+            "firewalls": " ".join(item.relations.get("firewall", ())),
+            **{f"attr:{k}": v for k, v in sorted(item.attributes.items())},
+            **{f"count:{k}": v for k, v in sorted(item.counts.items())},
+            **{f"tag:{k}": v for k, v in sorted(item.tags.items())},
+            "console_url": item.console_url or "",
+        })
+    return out
 
 
 def paginate(rows, page: int, page_size: int) -> dict:
@@ -215,6 +320,7 @@ def org_summary(user) -> dict:
     accounts = 0
     unscanned = []
     simulated = False
+    findings_total = {"total": 0, "high": 0, "medium": 0, "cost_leak_monthly_usd": 0.0}
     for infra in infras:
         snapshot = snapshots.get(infra.id)
         if snapshot is None:
@@ -224,8 +330,13 @@ def org_summary(user) -> dict:
         accounts += 1
         simulated = simulated or inventory.simulated
         for section in inventory.sections:
-            counts[section.category] += len(section.items)
+            counts[section.category] = counts.get(section.category, 0) + len(section.items)
             managed += sum(1 for item in section.items if item.launchpad_managed)
+        summary = findings_summary(build_findings(inventory))
+        findings_total["total"] += summary["total"]
+        findings_total["high"] += summary["by_severity"]["high"]
+        findings_total["medium"] += summary["by_severity"]["medium"]
+        findings_total["cost_leak_monthly_usd"] = round(findings_total["cost_leak_monthly_usd"] + summary["cost_leak_monthly_usd"], 2)
     return {
         "accounts_scanned": accounts,
         "accounts_unscanned": unscanned,
@@ -233,4 +344,5 @@ def org_summary(user) -> dict:
         "launchpad_managed": managed,
         "existing": sum(counts.values()) - managed,
         "simulated": simulated,
+        "findings": findings_total,
     }
