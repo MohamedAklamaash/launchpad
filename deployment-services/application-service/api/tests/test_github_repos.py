@@ -104,10 +104,10 @@ def test_list_maps_github_401_and_rate_limit(monkeypatch):
 
 
 def test_list_in_dev_mode_needs_no_token_and_uses_the_github_login(dev_mode):
-    user = SimpleNamespace(metadata={"github": {"username": "maya"}})
+    user = SimpleNamespace(metadata={"github": {"username": "aklamaash"}})
     repos = list_repositories(user, None, "")
-    assert repos[0]["full_name"] == "maya/hello-launchpad"
-    assert list_repositories(user, None, "orders")[0]["full_name"] == "maya/orders-api"
+    assert repos[0]["full_name"] == "aklamaash/hello-launchpad"
+    assert list_repositories(user, None, "orders")[0]["full_name"] == "aklamaash/orders-api"
 
 
 # ── inspection ────────────────────────────────────────────────────────────────
@@ -168,9 +168,9 @@ def test_inspect_unknown_repo_and_branch(monkeypatch):
 
 
 def test_inspect_in_dev_mode_is_deterministic(dev_mode):
-    info = inspect_repository(None, "https://github.com/maya/orders-api")
+    info = inspect_repository(None, "https://github.com/aklamaash/orders-api")
     assert info["dockerfile_path"] == "services/api/Dockerfile" and info["port"] == 8000
-    assert inspect_repository(None, "https://github.com/maya/anything")["port"] == 8080
+    assert inspect_repository(None, "https://github.com/aklamaash/anything")["port"] == 8080
 
 
 @pytest.mark.parametrize("text,port", [
@@ -195,20 +195,20 @@ def user_row(schema_db):
 
     return User.objects.create(
         id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u",
-        metadata={"github": {"username": "maya", "token": seal(TOKEN, settings.GITHUB_TOKEN_ENCRYPTION_KEYS)}},
+        metadata={"github": {"username": "aklamaash", "token": seal(TOKEN, settings.GITHUB_TOKEN_ENCRYPTION_KEYS)}},
     )
 
 
 @pytest.mark.django_db
 def test_repositories_view_uses_the_stored_token(monkeypatch, user_row):
     client = _use(monkeypatch, _Client([("/user/repos", _Resp(200, [
-        {"full_name": "maya/app", "html_url": "https://github.com/maya/app", "default_branch": "main", "private": False},
+        {"full_name": "aklamaash/app", "html_url": "https://github.com/aklamaash/app", "default_branch": "main", "private": False},
     ]))]))
     request = APIRequestFactory().get("/api/v1/applications/github/repos/", {"q": "app"})
     force_authenticate(request, user=SimpleNamespace(id=user_row.id))
     response = github_repositories(request)
     assert response.status_code == 200
-    assert response.data["repositories"][0]["full_name"] == "maya/app"
+    assert response.data["repositories"][0]["full_name"] == "aklamaash/app"
     assert client.calls[0][1]["headers"]["Authorization"] == f"token {TOKEN}"
 
 
@@ -226,9 +226,9 @@ def test_repositories_view_without_a_github_token_is_409(schema_db):
 @pytest.mark.django_db
 def test_repository_info_view_validates_url_and_returns_inspection(monkeypatch, user_row):
     _use(monkeypatch, _Client([
-        ("/repos/maya/app/git/trees/main", _Resp(200, {"tree": [{"path": "Dockerfile", "type": "blob"}]})),
-        ("/repos/maya/app/contents/Dockerfile", _Resp(200, {"content": _dockerfile(8080)})),
-        ("/repos/maya/app", _Resp(200, {"default_branch": "main"})),
+        ("/repos/aklamaash/app/git/trees/main", _Resp(200, {"tree": [{"path": "Dockerfile", "type": "blob"}]})),
+        ("/repos/aklamaash/app/contents/Dockerfile", _Resp(200, {"content": _dockerfile(8080)})),
+        ("/repos/aklamaash/app", _Resp(200, {"default_branch": "main"})),
     ]))
     factory = APIRequestFactory()
     bad = factory.get("/api/v1/applications/github/repo-info/", {"url": "not a repo"})
@@ -237,7 +237,7 @@ def test_repository_info_view_validates_url_and_returns_inspection(monkeypatch, 
     missing = factory.get("/api/v1/applications/github/repo-info/")
     force_authenticate(missing, user=SimpleNamespace(id=user_row.id))
     assert github_repository_info(missing).status_code == 400
-    ok = factory.get("/api/v1/applications/github/repo-info/", {"url": "https://github.com/maya/app"})
+    ok = factory.get("/api/v1/applications/github/repo-info/", {"url": "https://github.com/aklamaash/app"})
     force_authenticate(ok, user=SimpleNamespace(id=user_row.id))
     response = github_repository_info(ok)
     assert response.status_code == 200

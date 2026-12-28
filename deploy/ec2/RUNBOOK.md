@@ -554,7 +554,7 @@ It differed from the real host in four ways:
   `docker compose up -d --force-recreate --no-deps caddy` after any Caddyfile change.
 - **The purge leaves the demo owner and orgs.** `seed-demo.sh --purge` removes the seeded
   infrastructures, apps and databases, and their mirrors in application_db and payments_db. The
-  user `maya@acme-robotics.example` and the orgs `Acme Robotics` and `maya-acme` stay in
+  user `aklamaash@example.test` and the orgs `Acme Robotics` and `aklamaash` stay in
   `auth_db`. Decide on them before go-live (docs/RELEASE_GO_NO_GO.md).
 - **A first install fails smoke on TLS** until the certificate is trusted. On the real host, ACME
   needs DNS pointing at it first; on a test host, trust Caddy's local root. Run the same

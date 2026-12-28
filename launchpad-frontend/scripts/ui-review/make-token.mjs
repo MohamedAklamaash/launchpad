@@ -6,8 +6,8 @@ export const SECRET = process.env.FIXTURE_JWT_SECRET || 'launchpad-ui-review-fix
 export const USER = {
   id: '0193a4c2-7d10-7b3e-9a41-2f6c8e1d5a01',
   accountId: '0193a4c2-7d10-7b3e-9a41-2f6c8e1d5a02',
-  email: 'maya@acme-robotics.example',
-  userName: 'Maya Chen',
+  email: 'aklamaash@example.test',
+  userName: 'Aklamaash',
   role: 'super_admin',
 };
 

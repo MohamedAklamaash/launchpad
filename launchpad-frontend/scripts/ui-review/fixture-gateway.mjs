@@ -70,7 +70,7 @@ const MEMBERS = [
 
 const ORGS = [
   { id: ORG_TEAM_ID, name: 'Acme Robotics', role: 'owner', is_personal: false },
-  { id: ORG_PERSONAL_ID, name: 'Maya Chen', role: 'owner', is_personal: true },
+  { id: ORG_PERSONAL_ID, name: 'Aklamaash', role: 'owner', is_personal: true },
 ];
 
 const INVITATIONS = [
@@ -86,7 +86,7 @@ const CURRENT_USER = {
   profile_url: 'https://avatars.githubusercontent.com/u/9919?v=4',
   infra_id: Object.values(IDS.infra),
   metadata: {
-    github: { id: '58132947', username: 'mayachen-acme', profile_url: 'https://avatars.githubusercontent.com/u/9919?v=4', email: USER.email },
+    github: { id: '58132947', username: 'aklamaash', profile_url: 'https://avatars.githubusercontent.com/u/9919?v=4', email: USER.email },
   },
   created_at: ago(212 * DAY),
   updated_at: ago(3 * DAY),
@@ -1010,7 +1010,7 @@ route('POST', '/api/infrastructures/:id/custom-domains/:dom/verify', ({ res, req
 route('DELETE', '/api/infrastructures/:id/custom-domains/:dom', ({ res, req }) => send(res, req, 204));
 
 const GITHUB_REPOS = [
-  { full_name: 'mayachen-acme/hello-launchpad', html_url: 'https://github.com/mayachen-acme/hello-launchpad', default_branch: 'main', private: false, description: 'Sample app: one Dockerfile, port 8080, answers 200 on /', pushed_at: ago(2 * DAY) },
+  { full_name: 'aklamaash/hello-launchpad', html_url: 'https://github.com/aklamaash/hello-launchpad', default_branch: 'main', private: false, description: 'Sample app: one Dockerfile, port 8080, answers 200 on /', pushed_at: ago(2 * DAY) },
   { full_name: 'acme-robotics/storefront', html_url: 'https://github.com/acme-robotics/storefront', default_branch: 'main', private: true, description: 'Next.js storefront', pushed_at: ago(4 * HOUR) },
   { full_name: 'acme-robotics/orders-api', html_url: 'https://github.com/acme-robotics/orders-api', default_branch: 'develop', private: true, description: 'FastAPI service with a Dockerfile under services/api', pushed_at: ago(9 * DAY) },
   { full_name: 'acme-robotics/no-dockerfile', html_url: 'https://github.com/acme-robotics/no-dockerfile', default_branch: 'main', private: true, description: 'A static site with no Dockerfile yet', pushed_at: ago(30 * DAY) },

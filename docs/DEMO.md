@@ -25,7 +25,7 @@ and remove them when flipping back to production.
 
 Then, in the browser you will present from:
 
-1. Open the sign-in link once. It lands on the dashboard as Maya (Acme Robotics). Close the tab;
+1. Open the sign-in link once. It lands on the dashboard as Aklamaash (Acme Robotics). Close the tab;
    the session stays. Re-run `seed-demo.sh` for a fresh link if you sign out.
 2. Open the dashboard (`/dashboard`) and the seeded `storefront` app page
    (Applications → storefront) in the signed-in window.
