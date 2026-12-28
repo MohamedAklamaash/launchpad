@@ -152,3 +152,23 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   `require_accepts_changes` demands the legacy platform AWS keys for every infrastructure that is not keyless
   **AWS**, so on a keyless production host (no platform keys, by design) no GCP/Azure/BYO app can be created or
   deployed. Fix: only AWS infrastructures on external_id trust need the platform keys.
+
+### 00:35–00:50 IST: live URL, logs, redeploy; database pre-check bug
+
+- PASS: **live URL** `https://d1oyxwp70u7kxj.cloudfront.net/hello-aws/` → HTTP/2 200 via CloudFront (`x-cache: Miss`,
+  `server: nginx` = the routing sidecar), page shows `hello-launchpad`, `Version v1`, region `us-east-2`, the container
+  name. Dashboard shows *Live URL · CloudFront* with Open / Copy URL (screenshot `shots/08-app-live.png`).
+- PASS: runtime logs through the API (`/applications/{id}/logs`): `hello-launchpad v1 listening on 0.0.0.0:8080` and the
+  health-check request lines. Build logs through the API: the CodeBuild phases, `FROM public.ecr.aws/docker/library/
+  python:3.12-alpine@sha256:…`, the pushed digest, all phases SUCCEEDED.
+- PASS: **redeploy with a config change**: env `APP_MESSAGE="deployment two via Launchpad"` (PATCH update) +
+  Deploy → QUEUED → BUILDING → DEPLOYING → ACTIVE in ~2.5 min; the live page shows the message; two SUCCEEDED
+  deployments in history.
+- BUG (product, to fix): creating a database answered 422 `policy_refresh_required` with
+  `denied_actions: rds:CreateDBInstance, rds:CreateDBSubnetGroup, secretsmanager:CreateSecret`, although the role
+  holds policy v14 with `rds:*` and `secretsmanager:*` on `*`. `iam_precheck.py` calls `SimulatePrincipalPolicy`
+  with no `ContextEntries`; this account's organization SCP denies every region but us-east-2 on
+  `aws:RequestedRegion`, and with the key absent the simulator reports **explicitDeny for every action**
+  (`ecs:CreateService` simulates as denied too, yet the ECS deploy ran). Any customer behind a region SCP (common)
+  can never create a database. Fix: pass `aws:RequestedRegion = infra.region` as a context entry.
+- Safety-net TTL left untouched (expires 20:35 UTC): the AWS work is planned to finish before it.
