@@ -122,7 +122,7 @@ export function RowLink({ href, children, className }: { href: string; children:
   );
 }
 
-export const TABLE_SHELL = 'overflow-hidden rounded-lg border border-border bg-card shadow-card';
+export const TABLE_SHELL = 'relative overflow-hidden rounded-lg border border-border bg-card shadow-card';
 export const HEAD_ROW = 'border-b border-border bg-surface-1';
 export const ROW = 'relative border-b border-border transition-colors duration-(--duration-fast) last:border-0 hover:bg-surface-1';
 export const CELL = 'px-4 py-3 align-middle';

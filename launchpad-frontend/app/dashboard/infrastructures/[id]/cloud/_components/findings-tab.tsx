@@ -82,7 +82,7 @@ export function FindingsTab({
           action={filtered ? <Button variant="outline" onClick={() => onChange({ group: null, severity: null })}>Clear filters</Button> : undefined}
         />
       ) : (
-        <div className={TABLE_SHELL}>
+        <div className={cn(TABLE_SHELL, 'overflow-x-auto')}>
           <table className="w-full text-sm">
             <thead>
               <tr className={HEAD_ROW}>

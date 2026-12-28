@@ -126,9 +126,7 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
       await expect(table.getByRole('button', { name: first.title })).toBeVisible();
       await expect(table.getByRole('link', { name: /^(Open .* in the .* console|Remove .* with the infrastructure)$/ }).first()).toBeVisible();
       await page.getByRole('group', { name: 'Severity' }).getByRole('button', { name: /^High/ }).click();
-      await page.waitForLoadState('networkidle');
-      const highRows = await table.locator('tbody tr').count();
-      expect(highRows).toBe(Math.min(inventory.findings_summary.by_severity.high, 50));
+      await expect(table.locator('tbody tr')).toHaveCount(Math.min(inventory.findings_summary.by_severity.high, 50));
     } else {
       await expect(page.getByRole('heading', { name: 'Nothing to flag' })).toBeVisible();
     }
