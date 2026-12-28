@@ -1,0 +1,64 @@
+Launchpad cleanup check (read-only)
+AWS account: 797781631637
+Looking for: ManagedBy=launchpad
+
+== us-east-2
+  [left over, free]        Subnet: arn:aws:ec2:us-east-2:797781631637:subnet/subnet-008f6e5ff170630db
+      remove: aws ec2 delete-subnet --region us-east-2 --subnet-id subnet-008f6e5ff170630db
+  [expected, free]        Terraform lock table: arn:aws:dynamodb:us-east-2:797781631637:table/launchpad-tf-locks-797781631637-us-east-2
+      shared by every infrastructure in this account and region; Nuke of the last one deletes it
+
+== global
+  [expected, free]        IAM role: LaunchpadDeploymentRole
+      Launchpad's access; remove it with delete_aws_role.sh when you are done with Launchpad
+  [expected, free]        IAM OIDC provider: arn:aws:iam::797781631637:oidc-provider/launchpad1.aklamaash.me
+      keyless trust; kept while a role trusts it or if created before policy v13
+  [expected, free]        S3 bucket (Terraform state): launchpad-tf-state-797781631637-us-east-2
+      cents per month; kept while another infrastructure in this account uses it
+
+== spend, last 3 days: one line per service per day, oldest day first (whole account; Cost Explorer lags by up to a day)
+AWS Glue	0
+AWS Key Management Service	0
+AWS Lambda	0.000000474
+AWS Secrets Manager	0.194058384
+Amazon EC2 Container Registry (ECR)	0.01070436
+EC2 - Other	0.6906008291
+Amazon Elastic Compute Cloud - Compute	7.0176000758
+Amazon Route 53	0.1774193548
+Amazon Simple Notification Service	0
+Amazon Simple Storage Service	0.0200805614
+Amazon Textract	0
+Amazon Virtual Private Cloud	0.48
+AmazonCloudWatch	0.061290312
+CloudWatch Events	0
+AWS Glue	0
+AWS Lambda	0.0000049592
+AWS Secrets Manager	0.193833384
+Amazon EC2 Container Registry (ECR)	0.01070436
+EC2 - Other	0.6917170159
+Amazon Elastic Compute Cloud - Compute	7.0176
+Amazon Route 53	0.1774193548
+Amazon Simple Notification Service	0
+Amazon Simple Queue Service	0
+Amazon Simple Storage Service	0.0258540496
+Amazon Textract	0
+Amazon Virtual Private Cloud	0.48
+AmazonCloudWatch	0.061290312
+CloudWatch Events	0
+AWS Certificate Manager	0
+AWS Glue	0
+AWS Key Management Service	0
+AWS Lambda	0.0000035415
+AWS Secrets Manager	0.193888384
+Amazon EC2 Container Registry (ECR)	0.01070436
+EC2 - Other	0.6928551378
+Amazon Elastic Compute Cloud - Compute	7.0176
+Amazon Location Service	0.00001
+Amazon Route 53	0.1774193548
+Amazon Simple Storage Service	0.028511458
+Amazon Textract	0
+Amazon Virtual Private Cloud	0.48
+AmazonCloudWatch	0.061290312
+CloudWatch Events	0
+
+RESULT: nothing billable left. 5 free leftover(s) listed above.

@@ -1,0 +1,114 @@
+==========================================
+Launchpad AWS Role Setup
+AWS account:      797781631637
+Trust:            keyless (Launchpad OIDC issuer https://18-218-113-216.sslip.io)
+Deploy region:    us-east-2 (the role itself is global)
+==========================================
+IAM permissions your AWS identity needs for this script (an administrator has them all):
+  sts:GetCallerIdentity
+  iam:GetRole
+  iam:CreateRole
+  iam:UpdateAssumeRolePolicy
+  iam:UpdateRole
+  iam:TagRole
+  iam:GetPolicy
+  iam:GetPolicyVersion
+  iam:ListPolicyVersions
+  iam:CreatePolicy
+  iam:CreatePolicyVersion
+  iam:DeletePolicyVersion
+  iam:AttachRolePolicy
+  iam:GetOpenIDConnectProvider
+  iam:CreateOpenIDConnectProvider
+  iam:AddClientIDToOpenIDConnectProvider
+  iam:TagOpenIDConnectProvider
+
+Account preflight v2, region us-east-2 (read-only; a read your identity may not make is skipped)
+  [PASS] Region us-east-2 is usable (3 availability zones)
+  [PASS] VPC and networking (EC2)
+  [PASS] ECS
+  [PASS] Load balancers (ELB)
+  [PASS] Container registry (ECR)
+  [PASS] Image builds (CodeBuild)
+  [PASS] Logs (CloudWatch Logs)
+  [PASS] Terraform lock table (DynamoDB)
+  [PASS] App URL (CloudFront)
+  [PASS] Custom-domain certificates (ACM in us-east-1)
+  [PASS] Database credentials (Secrets Manager)
+  [PASS] Database encryption keys (KMS)
+  [PASS] VPCs: 2 of 5 in use
+  [PASS] Internet gateways: 2 of 5 in use
+  [PASS] Elastic IPs (one for the NAT gateway): 4 of 5 in use
+  [PASS] NAT gateways per availability zone: ? of 5 in use
+  [PASS] Application Load Balancers: 0 of 50 in use
+  [PASS] Fargate On-Demand vCPUs: ? of 12 in use
+  [SKIP] CloudFront distributions quota: not readable (Service Quotas); check it in the console if provisioning fails
+  [PASS] CodeBuild concurrent builds (Linux/Medium): 15
+  [PASS] No leftovers from earlier Launchpad infrastructures in us-east-2
+  [INFO] VPC(s) already using 10.0.0.0/16: vpc-059920048969956d2. No conflict; only matters if you peer them later.
+  [INFO] Estimated cost while running: about $2.50/day (~$75/month) for one 0.25 vCPU app and no database: NAT gateway $1.08, load balancer ~$0.60, public IPs $0.36, Fargate $0.30, Container Insights, logs.
+         Prices vary by region and traffic. It starts when provisioning finishes; Nuke stops it.
+Preflight v2: 0 failed, 0 warning(s).
+Ensuring IAM OIDC identity provider for https://18-218-113-216.sslip.io...
+Ensuring IAM role...
+Creating IAM role...
+{
+    "Role": {
+        "Path": "/",
+        "RoleName": "LaunchpadDeploymentRole",
+        "RoleId": "AROA3TP35UKKUVE3AVKXW",
+        "Arn": "arn:aws:iam::797781631637:role/LaunchpadDeploymentRole",
+        "CreateDate": "2026-12-28T18:34:41+00:00",
+        "AssumeRolePolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Effect": "Allow",
+                    "Principal": {
+                        "Federated": "arn:aws:iam::797781631637:oidc-provider/18-218-113-216.sslip.io"
+                    },
+                    "Action": "sts:AssumeRoleWithWebIdentity",
+                    "Condition": {
+                        "StringEquals": {
+                            "18-218-113-216.sslip.io:aud": "sts.amazonaws.com",
+                            "18-218-113-216.sslip.io:sub": [
+                                "infra:01a2bded-0091-705e-b06f-4b98aa441baa"
+                            ]
+                        }
+                    }
+                }
+            ]
+        }
+    }
+}
+Tagging role with served compute types (ecs_fargate)...
+Ensuring deployment policy (latest permissions)...
+Creating deployment policy...
+{
+    "Policy": {
+        "PolicyName": "LaunchpadDeploymentPolicy",
+        "PolicyId": "ANPA3TP35UKKULUCRYPQP",
+        "Arn": "arn:aws:iam::797781631637:policy/LaunchpadDeploymentPolicy",
+        "Path": "/",
+        "DefaultVersionId": "v1",
+        "AttachmentCount": 0,
+        "PermissionsBoundaryUsageCount": 0,
+        "IsAttachable": true,
+        "CreateDate": "2026-12-28T18:34:48+00:00",
+        "UpdateDate": "2026-12-28T18:34:48+00:00"
+    }
+}
+Attaching policy to role...
+
+Role ARN: arn:aws:iam::797781631637:role/LaunchpadDeploymentRole
+
+IAM role and policy are in place in AWS account 797781631637.
+Notifying Launchpad (onboarding) at https://18-218-113-216.sslip.io/api/infrastructures/onboarding/callback...
+Callback HTTP status: 504
+
+ERROR: Launchpad did not accept the onboarding callback (HTTP 504).
+       Your IAM role and policy are already in place; only the notification failed.
+       Launchpad had a problem on its side. Wait a minute, then re-run the same command.
+       Response: Gateway Timeout
+
+Launchpad setup did not finish. See the message above for what to do next.
