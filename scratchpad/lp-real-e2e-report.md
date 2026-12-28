@@ -190,3 +190,19 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   already merged (19:00 UTC); #460 (gateway timeout), #461 (GitHub fallback), #462 (non-AWS guard) and #463 (IAM
   pre-check region) stay open with green branch CI. Merging was also refused by this session's tool-permission
   classifier, so merges are for the owner/lp-final in any case.
+
+### 01:15 IST: SEVERE product bug: "Retry" deleted the live ECS service after the next deploy succeeded
+
+- Sequence (worker logs, UTC): 19:02:58 the webhook deploy FAILED at source fetch (401) → 19:09:35 I pressed
+  *Retry* → `ApplicationRetryDeployView` enqueued **a cleanup job carrying the app's current `service_arn`**
+  (the live service from deployment 2) and a new deploy → the deploy took the app lock first; the cleanup job found
+  it locked (*"locked during cleanup, leaving in processing queue for retry"*) → 19:12:03 deployment 3 ACTIVE, lock
+  released → 19:12:26 the reaper picked the orphaned cleanup job (*"Reaped 1 orphaned job(s)"*), acquired the lock
+  as `cleanup-<worker>`, **scaled `hello-aws-service` to 0 and deleted it**. The dashboard kept saying ACTIVE with
+  the live URL while the URL answered **503**; `aws ecs list-services` showed no service. Rollback attempts in that
+  window answered 409 "a deployment is already in progress" (the cleanup held the lock).
+- Impact: any app that ever failed a deploy and is then retried loses its running service as soon as the retry
+  succeeds (or a few seconds later). Recovery here: a plain *Deploy* recreated the service.
+- Fix to propose: the retry view must not treat a previously live service as "partial resources" (enqueue cleanup
+  only when no SUCCEEDED deployment exists), and `run_cleanup` must re-check the application at execution time
+  (skip unless the app is still FAILED/DELETING, and never delete a `service_arn` that a newer deployment owns).
