@@ -384,9 +384,11 @@ def test_required_version_for_matches_committed_data():
     base-statement cloudfront and route53 grants. v13 (keyless trust binding) left the statements
     alone. v14 moves cloudfront:CreateDistribution/TagResource to "*", so every type requires v14.
     v15 (read-only discovery) adds the EKS list/describe reads to the base statements and drops
-    eks:DescribeCluster from the EKS Deny, so every type requires v15."""
-    assert policy_data.required_version_for("ecs_fargate") == 15
-    assert policy_data.required_version_for("eks") == 15
+    eks:DescribeCluster from the EKS Deny, so every type requires v15. v16 (the rest of discovery)
+    adds autoscaling:DescribeAutoScalingGroups and cloudwatch:DescribeAlarms to the base statements, so
+    every type requires v16."""
+    assert policy_data.required_version_for("ecs_fargate") == 16
+    assert policy_data.required_version_for("eks") == 16
 
 
 def test_check_fails_when_a_compute_type_is_missing_from_document_hashes(sandbox):
