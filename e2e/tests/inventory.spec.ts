@@ -99,7 +99,7 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
     const unsupported = inventory.sections.find((s) => s.unsupported);
     if (unsupported) {
       await tabs.getByRole('tab', { name: new RegExp(`^${escapeRe(unsupported.label)}`) }).click();
-      await expect(page.getByRole('status').filter({ hasText: /are not listed for .* yet$/ })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: /are not listed for .+ yet/ })).toBeVisible();
     }
 
     // Networks: rows link to their network, and the topology view draws one network with its subnets.
@@ -156,7 +156,7 @@ test('Overview summarises what already exists across connected accounts', async 
   const panel = page.getByRole('region', { name: 'Your cloud' });
   await expect(panel).toBeVisible();
   await expect(panel.getByText(/across \d+ accounts?\.|No account has been read yet\./)).toBeVisible();
-  await expect(panel.getByText('Findings')).toBeVisible();
+  await expect(panel.getByText('Findings', { exact: true })).toBeVisible();
 });
 
 test('Cmd-K reaches Your cloud and its findings', async ({ page }) => {

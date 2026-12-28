@@ -112,7 +112,7 @@
 :root {
   --background: oklch(0.988 0.003 85);
   --foreground: oklch(0.2 0.01 75);
-  --faint: oklch(0.55 0.01 75);
+  --faint: oklch(0.52 0.01 75);
   --surface-1: oklch(0.972 0.004 85);
   --surface-2: oklch(1 0 0);
   --surface-3: oklch(0.948 0.005 85);

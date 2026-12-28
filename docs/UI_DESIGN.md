@@ -70,7 +70,7 @@ text) in both themes; the numbers are recorded in the PR that set them (#272).
 | `--surface-1` / `--surface-3` | `0.972` / `0.948` | `0.18` / `0.235` | insets, wells, hover |
 | `--foreground` | ink `0.2` | `0.95` | primary text |
 | `--muted-foreground` | `0.47` (6.6:1) | `0.71` (7.5:1) | secondary text |
-| `--faint` | `0.55` (4.6:1) | `0.6` (4.9:1) | tertiary text, idle icons |
+| `--faint` | `0.52` (4.7:1 on every light surface) | `0.6` (4.9:1) | tertiary text, idle icons |
 | `--primary` | ink | near-white | primary button fill |
 | `--brand` | cobalt `0.53 0.19 258` (5.2:1) | `0.74 0.13 255` (8.4:1) | progress, focus, links, selection |
 | `--success` | green 155 | green 155 | healthy, active, verified |
