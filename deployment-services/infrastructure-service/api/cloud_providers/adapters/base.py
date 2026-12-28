@@ -45,6 +45,9 @@ class CloudProviderAdapter:
     terraform_layout = None
     # provisioning_credentials keys whose values are flags, not secrets: kept out of log redaction.
     non_secret_env: ClassVar[frozenset] = frozenset()
+    # A GA provider whose real path the operator still turns on per deployment (REAL_PROVISIONING_PROVIDERS),
+    # because it reaches infrastructure Launchpad does not create (a cluster the customer brings).
+    requires_operator_opt_in = False
 
     @property
     def catalog(self):
@@ -55,9 +58,12 @@ class CloudProviderAdapter:
         return self.catalog.label
 
     def available(self) -> bool:
-        """GA providers everywhere; Beta providers on demo deployments, and in production when the
-        operator lists them in REAL_PROVISIONING_PROVIDERS and this deployment can reach them for real."""
-        if self.catalog.status == GA or bool(getattr(settings, "DEMO_MODE", False)):
+        """GA providers everywhere (unless they require the operator's opt-in); Beta providers on demo
+        deployments, and in production when the operator lists them in REAL_PROVISIONING_PROVIDERS and
+        this deployment can reach them for real."""
+        if bool(getattr(settings, "DEMO_MODE", False)):
+            return True
+        if self.catalog.status == GA and not self.requires_operator_opt_in:
             return True
         return self.provider_id in settings.REAL_PROVISIONING_PROVIDERS and self.real_path_configured()
 
@@ -67,6 +73,8 @@ class CloudProviderAdapter:
 
     def unavailable_message(self) -> str:
         status = self.catalog.status
+        if status == GA:
+            return f"{self.label} is not enabled on this deployment: the operator has not turned it on."
         note = " (live and real-capable, not yet verified on a real account)" if status == BETA else ""
         return f"{self.label} is in {STATUS_LABELS.get(status, status)}{note} and is not enabled on this deployment."
 

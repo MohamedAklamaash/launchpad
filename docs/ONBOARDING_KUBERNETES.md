@@ -1,9 +1,11 @@
 # Connect your own Kubernetes cluster
 
-**Status: Beta (live, real-capable, not yet verified on a real managed cluster). Real clusters are opt-in per deployment (`byo` in `REAL_PROVISIONING_PROVIDERS`).** The onboarding script, the connection check and
-the deploy path (deploy, roll out, roll back, logs, delete) run in CI against a real
-[kind](https://kind.sigs.k8s.io) cluster using only the access this script grants. They have not
-yet been run against a managed cluster (EKS, GKE, AKS, ...) by the Launchpad team.
+**Status: GA. Real clusters are opt-in per deployment (`byo` in `REAL_PROVISIONING_PROVIDERS`).** Agent mode
+(the cluster dials out; Launchpad never reaches your API server) was run end to end on a real cluster on
+2026-12-28: connect, in-cluster build, deploy, URL, logs, redeploy, rollback, delete, Delete everything and the
+customer verifier certificate. Direct mode (Launchpad dials a public API server) is proven on a real
+[kind](https://kind.sigs.k8s.io) cluster in CI only, using only the access this script grants; the onboarding
+script, the connection check and the deploy path (deploy, roll out, roll back, logs, delete) run there on every CI run.
 
 **Image builds run inside your cluster.** Each deploy runs one rootless BuildKit Job in the
 Launchpad namespace: it fetches the build context from Launchpad over a single-use URL (the source

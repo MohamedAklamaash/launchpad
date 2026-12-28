@@ -83,13 +83,15 @@ Say this plainly when asked, and at the end:
 | Provisioning, builds, deploys, logs, metrics, costs, rollback | Simulated with provider-specific names and URLs | Real cloud calls on AWS; GCP, Azure and your own Kubernetes cluster (Beta) only where the operator opts in; VM targets are refused |
 | AWS | The earlier design (builds on Launchpad's side, ExternalId trust) ran end to end on a real AWS account once. In-account builds (CodeBuild), the CloudFront URL, custom domains in your Route53 zone and keyless trust are mock- and emulator-verified only | GA |
 | GCP and Azure | **Beta: live and real-capable, mock-verified only, no real-cloud run yet** | Beta, opt-in per deployment |
-| Your Kubernetes cluster | **Beta**: simulated on this demo. Deploys for real on a kind cluster in CI; not yet run on a managed cluster | Beta, opt-in per deployment |
+| Your Kubernetes cluster | **GA**: simulated on this demo. Agent mode ran end to end on a real cluster (2026-12-28); direct mode is proven on kind in CI | GA, opt-in per deployment |
 | Docker host (VM) on every cloud | **Preview: simulated only**. The Terraform modules are validated, but none has been applied | Not available yet |
 
 One sentence: *"What you saw is the real product with the cloud calls simulated. AWS has run
-end to end on a real account, and the newest in-account pieces are next in line for that. GCP,
-Azure and your own cluster are in Beta: live and real-capable, but they have not run against a real cloud account yet."*
-Never claim GCP, Azure or bring-your-own Kubernetes have been verified on a real account, or that
+end to end on a real account, and the newest in-account pieces are next in line for that. Your own
+cluster is GA: the agent mode ran end to end on a real cluster. GCP and Azure are in Beta: live and real-capable,
+but they have not run against a real cloud account yet."*
+Never claim GCP or Azure have been verified on a real account, that bring-your-own Kubernetes in direct mode
+has run anywhere but kind, or that
 the in-account builder, CloudFront URL or keyless trust have run on real AWS.
 
 ## If something breaks

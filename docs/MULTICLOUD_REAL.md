@@ -1,11 +1,10 @@
-# Google Cloud, Azure and your own Kubernetes for real (Beta)
+# Google Cloud, Azure (Beta) and your own Kubernetes (GA) for real
 
-**Read this first.** AWS is the only provider Launchpad has run against a real cloud account. Google
-Cloud, Azure and bring-your-own Kubernetes are **Beta** (live, real-capable, not yet verified on a
-real account):
+**Read this first.** AWS and bring-your-own Kubernetes are the providers Launchpad has run for real.
+Bring-your-own Kubernetes is **GA** (since 2026-12-29): agent mode was run end to end on a real cluster (connect, in-cluster build, deploy, URL, logs, redeploy, rollback, delete, Delete everything, customer verifier certificate); direct mode against a public API server is proven on kind in CI only. Real clusters stay operator opt-in (`byo` in `REAL_PROVISIONING_PROVIDERS` on both Django services).
+Google Cloud and Azure are **Beta** (live, real-capable, not yet verified on a real account):
 - every real path below is tested against stubbed clouds (recorded request shapes, a stubbed `gcloud`
   and `az`, `terraform validate` in CI);
-- bring-your-own Kubernetes is also proven on a kind cluster in CI;
 - none of them has run against a real Google Cloud project or Azure tenant.
 
 The first customer to turn one on is the first real run. Expect rough edges, and use a dedicated
@@ -81,7 +80,8 @@ need a real run to confirm.
   and for air-gapped clusters `BUILDKIT_IMAGE` / `BUILD_FETCH_IMAGE` pointing at mirrors the cluster can pull.
 - BYO policy v4 (batch/jobs create, metrics.k8s.io reads) needs the `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` bump in
   the same release, like every policy bump.
-- Everything above is proven on kind in CI only; see `plan/F11-byo-onprem-kubernetes.md`.
+- Agent mode ran end to end on a real cluster on 2026-12-28; direct mode (Launchpad dials a public API server) is proven
+  on kind in CI only; see `plan/F11-byo-onprem-kubernetes.md`.
 
 ## Image builds
 

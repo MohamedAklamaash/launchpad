@@ -2,6 +2,7 @@ from django.conf import settings
 from shared.cloud_catalog import (
     BETA,
     CONTAINERS,
+    GA,
     KUBERNETES,
     PROVIDER_IDS,
     VM,
@@ -71,7 +72,10 @@ def select_runtime(application):
 
 
 def unavailable_message(runtime, infra):
-    if status_of(infra.compute_type) == BETA:
+    status = status_of(infra.compute_type)
+    if status == GA:
+        return f"{runtime.label}: real deployments are not enabled on this deployment (the operator has not turned them on)."
+    if status == BETA:
         return (
             f"{runtime.label} is in Beta (live and real-capable, not yet verified on a real account): "
             "real deployments are not enabled on this deployment."

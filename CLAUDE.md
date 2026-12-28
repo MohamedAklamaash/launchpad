@@ -8,11 +8,12 @@ AWS account of its own:
 - Images build in the customer's account (CodeBuild).
 - App URLs, DNS and TLS live there too (CloudFront, the customer's Route53 zone and ACM;
   `docs/APP_URLS_AND_DOMAINS.md`).
-Google Cloud, Azure and bring-your-own Kubernetes are **Beta** (live, real-capable, not yet verified on a
+Bring-your-own Kubernetes is **GA** (since 2026-12-29): agent mode was run end to end on a real cluster (connect, in-cluster build, deploy, URL, logs, redeploy, rollback, delete, Delete everything, customer verifier certificate); direct mode against a public API server is proven on kind in CI only. Real clusters stay operator opt-in (`byo` in `REAL_PROVISIONING_PROVIDERS` on both Django services).
+Google Cloud and Azure are **Beta** (live, real-capable, not yet verified on a
 real account; not GA): simulated end to end on demo
 deployments, and real-capable in production when the operator lists them in `REAL_PROVISIONING_PROVIDERS`
-(GCP and Azure keyless through Launchpad's OIDC issuer; `docs/MULTICLOUD_REAL.md`), but never run against a
-real cloud account (BYO is proven on kind only). Every provider
+(keyless through Launchpad's OIDC issuer; `docs/MULTICLOUD_REAL.md`), but never run against a
+real cloud account. Every provider
 plugs in through one registry: see *Providers and compute* and `docs/ADDING_A_PROVIDER.md`.
 
 ## Services
@@ -56,7 +57,7 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
 | `aws` | `ecs_fargate` (containers, default), `eks` (kubernetes), `ec2` (vm) | GA; `eks` needs `EKS_ENABLED` (+ `EKS_PUBLIC_ACCESS_CIDRS` outside dev); `ec2` is Preview |
 | `gcp` | `gke_autopilot`, `cloud_run`, `gce` | Beta (`gce` Preview): demo, or real when `gcp` is in `REAL_PROVISIONING_PROVIDERS` and `LAUNCHPAD_OIDC_*` is set (keyless only: Workload Identity Federation, one provider per infra, `api/cloud_providers/gcp/federation.py`) |
 | `azure` | `aks`, `container_apps`, `azure_vm` | Beta (`azure_vm` Preview): demo, or real when `azure` is in `REAL_PROVISIONING_PROVIDERS`; trust `web_identity` (federated credential, default with the issuer), `consent` or `client_secret` (`AZURE_DEFAULT_TRUST_MODE`) |
-| `byo` | `byo_k8s` | Beta: demo, or real when `byo` is in `REAL_PROVISIONING_PROVIDERS`. Two reachability modes picked by `provider_identity.connect_mode` and served by one `ClusterTransport` port (`byo/transport.py`): **direct** stores a namespace-scoped ServiceAccount token sealed with AES-256-GCM under `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` (`Infrastructure.provider_credential`); **agent** stores no cluster token, only the agent token's hash and a sealed Ed25519 signing key (`byo/agent.py`, `k8s-agent/`). Proven on kind in CI only |
+| `byo` | `byo_k8s` | GA with an operator opt-in (`requires_operator_opt_in`): demo, or real when `byo` is in `REAL_PROVISIONING_PROVIDERS`. Two reachability modes picked by `provider_identity.connect_mode` and served by one `ClusterTransport` port (`byo/transport.py`): **direct** stores a namespace-scoped ServiceAccount token sealed with AES-256-GCM under `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` (`Infrastructure.provider_credential`); **agent** stores no cluster token, only the agent token's hash and a sealed Ed25519 signing key (`byo/agent.py`, `k8s-agent/`). Agent mode proven on a real cluster (2026-12-28); direct mode on kind in CI only |
 
 - VM targets (`ec2`/`gce`/`azure_vm`, "Docker host") need demo mode, or `VM_ENABLED` plus the provider in
   `REAL_PROVISIONING_PROVIDERS`; even then there is no real VM runtime, so deploys are refused. Modules are validate-only.
@@ -64,11 +65,12 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
   `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` outside dev) gates every non-AWS real path: availability in
   `/capabilities` (`adapter.available()` = GA, demo, or listed + `real_path_configured()`), `LayoutProvisioner`
   (GCP/Azure Terraform; runs get fresh OIDC tokens from a loopback endpoint, `api/services/oidc_token_server.py`,
-  through the `terraform_session` port), the serverless and cluster-access brokers, and BYO. All mock-verified,
-  never applied to a real account.
-- Statuses (`shared/cloud_catalog.py`, `STATUS_LABELS`): `ga`; `beta` = live, real-capable, not yet verified on a real
-  account (GCP, Azure, BYO); `preview` = no real runtime yet (the VM kinds, on every provider). Gating is by
-  `REAL_PROVISIONING_PROVIDERS`, never by the label (`adapter.available()` treats everything but `ga` alike).
+  through the `terraform_session` port), the serverless and cluster-access brokers, and BYO. GCP/Azure mock-verified,
+  never applied to a real account; BYO agent mode run on a real cluster.
+- Statuses (`shared/cloud_catalog.py`, `STATUS_LABELS`): `ga` (AWS; BYO, whose adapter sets `requires_operator_opt_in`
+  so real clusters still need `byo` in `REAL_PROVISIONING_PROVIDERS`); `beta` = live, real-capable, not yet verified on a real
+  account (GCP, Azure); `preview` = no real runtime yet (the VM kinds, on every provider). Gating is by
+  `REAL_PROVISIONING_PROVIDERS`, never by the label (`adapter.available()` treats everything but ungated `ga` alike).
 - Never describe a Beta or Preview target as verified on a real cloud account.
 
 ## Auth model

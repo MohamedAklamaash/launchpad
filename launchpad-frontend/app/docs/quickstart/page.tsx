@@ -51,11 +51,11 @@ export default function Quickstart() {
         <p>In the dashboard, open <strong className="text-foreground">Infrastructure</strong> and choose <strong className="text-foreground">New infrastructure</strong>. The form has four steps:</p>
         <Steps>
           <li>
-            <strong className="text-foreground">Provider</strong>: AWS, or in Beta Google Cloud, Azure or your own Kubernetes cluster. Beta means live and
+            <strong className="text-foreground">Provider</strong>: AWS, your own Kubernetes cluster, or in Beta Google Cloud or Azure. Beta means live and
             real-capable, not yet verified on a real account: the scripts are tested against stubbed cloud tools and their provisioning is
-            mock-verified, nothing has run in a real Google Cloud project or Azure subscription, and the Kubernetes path is proven only on a local
-            kind cluster. AWS is the only provider proven on a real account. Outside demo deployments a Beta provider shows as not available until
-            the operator turns its real path on.
+            mock-verified, and nothing has run in a real Google Cloud project or Azure subscription. Your own Kubernetes cluster is GA: agent mode
+            has run end to end on a real cluster, direct mode is proven on a kind cluster in CI. Outside demo deployments a Beta provider, and your
+            own cluster, show as not available until the operator turns their real path on.
           </li>
           <li><strong className="text-foreground">Account</strong>: a name, such as production or staging, and the 12-digit AWS account ID (or the GCP project ID or Azure subscription ID).</li>
           <li>

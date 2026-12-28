@@ -178,7 +178,7 @@ def test_vm_policy_documents_exist_and_leave_existing_types_unflagged(provider, 
 def test_a_beta_providers_vm_target_stays_preview():
     from shared.cloud_catalog import BETA, GA, PREVIEW, status_of
 
-    assert status_of("gke_autopilot") == status_of("cloud_run") == status_of("aks") == status_of("byo_k8s") == BETA
+    assert status_of("gke_autopilot") == status_of("cloud_run") == status_of("aks") == BETA
     assert {status_of(c) for c in VM_IDS.values()} == {PREVIEW}
-    assert status_of("ecs_fargate") == status_of("eks") == GA
+    assert status_of("ecs_fargate") == status_of("eks") == status_of("byo_k8s") == GA
     assert status_of("nope") is None

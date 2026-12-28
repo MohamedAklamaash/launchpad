@@ -15,8 +15,10 @@ A new provider starts as **Preview** (no real path yet) and becomes **Beta** onc
 real-capable, not yet verified on a real account. Only `GA` changes gating; Preview and Beta both run
 end to end on demo deployments (simulated), and by default `available()` refuses them everywhere else. A real path opens only when the provider id is
 listed in `REAL_PROVISIONING_PROVIDERS` and the adapter's `real_path_configured()` says this
-deployment can reach it (GCP: Launchpad's OIDC issuer; Azure and `byo`: always). GCP, Azure and
-`byo` all do this today (status `BETA`), and none has run against a real account (`docs/MULTICLOUD_REAL.md`).
+deployment can reach it (GCP: Launchpad's OIDC issuer; Azure and `byo`: always). GCP and Azure do this
+today (status `BETA`), and neither has run against a real account (`docs/MULTICLOUD_REAL.md`). `byo` is `GA`
+but keeps the opt-in through `requires_operator_opt_in = True` on its adapter: a GA provider that reaches
+infrastructure Launchpad did not create stays an operator decision, while its label says what has been proven.
 
 ## 1. Catalog entry
 
@@ -25,7 +27,7 @@ the dashboard read (through `GET /api/infrastructures/capabilities`).
 
 ```python
 "byo": Provider(
-    id="byo", label="Your Kubernetes cluster", status=BETA, regions=[],
+    id="byo", label="Your Kubernetes cluster", status=GA, regions=[],
     compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES),),
     databases=(),
     onboarding_script="create_k8s_service_account.sh", onboarding_shell="bash",

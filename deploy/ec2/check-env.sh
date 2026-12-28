@@ -117,7 +117,7 @@ norm_providers() { tr ',' '\n' <<<"$1" | tr -d ' ' | tr '[:upper:]' '[:lower:]' 
 for p in $(tr ',' ' ' <<<"$real_providers"); do
     case "$(tr '[:upper:]' '[:lower:]' <<<"$p")" in
         gcp|azure|byo) ;;
-        *) bad "infrastructure.env REAL_PROVISIONING_PROVIDERS lists '$p'; known Beta providers are gcp, azure, byo" ;;
+        *) bad "infrastructure.env REAL_PROVISIONING_PROVIDERS lists '$p'; known opt-in providers are gcp, azure, byo" ;;
     esac
 done
 [ "$(norm_providers "$real_providers")" = "$(norm_providers "$app_real_providers")" ] \

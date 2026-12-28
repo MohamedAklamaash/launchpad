@@ -170,7 +170,10 @@ PROVIDERS = {
         },
     ),
     "byo": Provider(
-        id="byo", label="Your Kubernetes cluster", status=BETA, regions=[],
+        # GA since 2026-12-29: agent mode proven on a real cluster (connect, in-cluster build, deploy, URL,
+        # logs, redeploy, rollback, delete, Delete everything, verifier certificate); direct mode on kind in CI.
+        # Real clusters stay operator opt-in (`byo` in REAL_PROVISIONING_PROVIDERS): ByoKubernetesAdapter.
+        id="byo", label="Your Kubernetes cluster", status=GA, regions=[],
         compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES),),
         databases=(),
         onboarding_script="create_k8s_service_account.sh", onboarding_shell="bash",

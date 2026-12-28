@@ -55,7 +55,7 @@ export const byo: ProviderAdapter = {
   cloudShell: 'Your terminal',
   credentialsHint: 'a terminal where kubectl is signed in, as a cluster admin, to cluster',
   defaultRegion: '',
-  status: 'beta',
+  status: 'ga',
   features: { cloudFormation: false, evidencePack: false, exitExport: false, policyRefresh: true },
   exports: {
     evidence: 'Not available for a cluster you bring yet.',
