@@ -33,8 +33,12 @@ API_VERSIONS = {
     "Microsoft.Cache/redis": "2024-03-01",
     "Microsoft.Network/loadBalancers": "2024-01-01",
     "Microsoft.Network/applicationGateways": "2024-01-01",
+    "Microsoft.Network/virtualNetworks": "2024-01-01",
+    "Microsoft.Network/networkSecurityGroups": "2024-01-01",
+    "Microsoft.Network/publicIPAddresses": "2024-01-01",
 }
 SERVICE_CATEGORY = {
+    "networks": d.NETWORKS,
     "aks": d.KUBERNETES,
     "container_apps": d.CONTAINERS,
     "databases": d.DATABASES,
@@ -42,6 +46,7 @@ SERVICE_CATEGORY = {
     "resources": None,
 }
 LABELS = {
+    d.NETWORKS: "Networks (virtual networks)",
     d.KUBERNETES: "Kubernetes clusters (AKS)",
     d.CONTAINERS: "Containers (Container Apps)",
     d.DATABASES: "Databases (Azure Database, Azure Cache)",
@@ -108,6 +113,7 @@ class AzureDiscovery(d.DiscoveryPort):
         reader = rd.RestReader(lambda: token, scope, session=self._session)
         base = f"{ARM}/subscriptions/{subscription}/resourceGroups/{resource_group}/providers"
         readers = {
+            d.NETWORKS: self._networks,
             d.KUBERNETES: self._aks,
             d.CONTAINERS: self._container_apps,
             d.DATABASES: self._databases,
@@ -125,6 +131,120 @@ class AzureDiscovery(d.DiscoveryPort):
     def _list(self, reader, base, resource_type):
         url = f"{base}/{resource_type}"
         yield from reader.pages(url, "value", {"api-version": API_VERSIONS[resource_type]}, next_link="nextLink")
+
+    def _networks(self, reader, base, out):
+        """Virtual networks (with their subnets as rows), network security groups (rules summarized,
+        open-to-the-world flagged) and public IP addresses (unattached flagged), in the resource group."""
+
+        def read_vnets():
+            for vnet in self._list(reader, base, "Microsoft.Network/virtualNetworks"):
+                props = _props(vnet)
+                managed, infra_id = _managed(vnet)
+                vnet_id = str(vnet.get("id") or "")
+                subnets = props.get("subnets") or []
+                prefixes = (props.get("addressSpace") or {}).get("addressPrefixes") or []
+                item = d.InventoryItem(
+                    id=vnet_id, kind="microsoft.network/virtualnetworks", category=d.NETWORKS,
+                    name=str(vnet.get("name") or ""), region=vnet.get("location"), status=props.get("provisioningState"),
+                    created_at=rd.iso((vnet.get("systemData") or {}).get("createdAt")),
+                    launchpad_managed=managed, launchpad_infra_id=infra_id, console_url=_portal(vnet_id),
+                    counts={"subnets": len(subnets), "peerings": len(props.get("virtualNetworkPeerings") or [])},
+                    attributes={k: v for k, v in {
+                        "cidr": ", ".join(str(p) for p in prefixes) or None,
+                        "ddos_protection": "yes" if props.get("enableDdosProtection") else "no",
+                    }.items() if v},
+                    tags=d.clean_tags(vnet.get("tags")),
+                    flags=(d.FLAG_UNTAGGED,) if not vnet.get("tags") else (), est_monthly_usd=0.0,
+                    cost_note="free; peering, NAT and public addresses bill",
+                )
+                if not out.add(item):
+                    return
+                for subnet in subnets:
+                    sprops = _props(subnet)
+                    nsg = (sprops.get("networkSecurityGroup") or {}).get("id")
+                    nat = (sprops.get("natGateway") or {}).get("id")
+                    subnet_id = str(subnet.get("id") or f"{vnet_id}/subnets/{subnet.get('name')}")
+                    sub_item = d.InventoryItem(
+                        id=subnet_id, kind="microsoft.network/virtualnetworks/subnets", category=d.NETWORKS,
+                        name=str(subnet.get("name") or ""), region=vnet.get("location"), status=sprops.get("provisioningState"),
+                        console_url=_portal(vnet_id), launchpad_managed=managed, launchpad_infra_id=infra_id,
+                        counts={"ip_configurations": len(sprops.get("ipConfigurations") or [])},
+                        attributes={k: v for k, v in {
+                            "cidr": sprops.get("addressPrefix") or ", ".join(str(p) for p in sprops.get("addressPrefixes") or []) or None,
+                            "nat_gateway": str(nat).rsplit("/", 1)[-1] if nat else None,
+                            "exposure": "private" if (sprops.get("defaultOutboundAccess") is False or nat) else "default outbound",
+                            "delegation": ", ".join(str((dl.get("properties") or {}).get("serviceName") or "") for dl in sprops.get("delegations") or []) or None,
+                        }.items() if v},
+                        relations={k: v for k, v in {d.REL_NETWORK: (vnet_id,), d.REL_FIREWALL: (str(nsg),) if nsg else ()}.items() if v},
+                        est_monthly_usd=0.0,
+                    )
+                    if not out.add(sub_item):
+                        return
+        out.read(read_vnets, actions=("Microsoft.Network/virtualNetworks/read",))
+
+        def read_nsgs():
+            for nsg in self._list(reader, base, "Microsoft.Network/networkSecurityGroups"):
+                props = _props(nsg)
+                managed, infra_id = _managed(nsg)
+                nsg_id = str(nsg.get("id") or "")
+                inbound, outbound = [], []
+                for rule in sorted(props.get("securityRules") or [], key=lambda r: int((r.get("properties") or {}).get("priority") or 0)):
+                    rp = rule.get("properties") or {}
+                    row = {
+                        "priority": int(rp.get("priority") or 0), "action": str(rp.get("access") or "").lower(),
+                        "protocol": str(rp.get("protocol") or "*").replace("*", "all").lower(),
+                        "ports": str(rp.get("destinationPortRange") or ", ".join(rp.get("destinationPortRanges") or []) or "*").replace("*", "all"),
+                        "source": str(rp.get("sourceAddressPrefix") or ", ".join(rp.get("sourceAddressPrefixes") or []) or "*"),
+                        "name": str(rule.get("name") or ""),
+                    }
+                    (inbound if str(rp.get("direction") or "Inbound") == "Inbound" else outbound).append(row)
+                world = [r for r in inbound if r["action"] == "allow" and r["source"] in ("*", "Internet", "0.0.0.0/0", "::/0")]
+                flags = []
+                if world:
+                    web_only = all(r["protocol"] == "tcp" and r["ports"] in ("80", "443", "80, 443", "443, 80") for r in world)
+                    flags.append(d.FLAG_OPEN_WEB if web_only else d.FLAG_OPEN_TO_WORLD)
+                if not nsg.get("tags"):
+                    flags.append(d.FLAG_UNTAGGED)
+                attached = [str(x.get("id") or "") for x in (props.get("subnets") or []) + (props.get("networkInterfaces") or [])]
+                item = d.InventoryItem(
+                    id=nsg_id, kind="microsoft.network/networksecuritygroups", category=d.NETWORKS,
+                    name=str(nsg.get("name") or ""), region=nsg.get("location"),
+                    status="open to the world" if d.FLAG_OPEN_TO_WORLD in flags else "web only" if d.FLAG_OPEN_WEB in flags else "restricted",
+                    created_at=rd.iso((nsg.get("systemData") or {}).get("createdAt")),
+                    launchpad_managed=managed, launchpad_infra_id=infra_id, console_url=_portal(nsg_id),
+                    counts={"inbound_rules": len(inbound), "outbound_rules": len(outbound), "attached": len(attached)},
+                    relations={d.REL_SUBNET: tuple(a for a in attached if "/subnets/" in a)} if any("/subnets/" in a for a in attached) else {},
+                    details={"inbound": inbound[:100], "outbound": outbound[:100]}, tags=d.clean_tags(nsg.get("tags")),
+                    flags=tuple(flags), est_monthly_usd=0.0,
+                )
+                if not out.add(item):
+                    return
+        out.read(read_nsgs, actions=("Microsoft.Network/networkSecurityGroups/read",))
+
+        def read_public_ips():
+            for ip in self._list(reader, base, "Microsoft.Network/publicIPAddresses"):
+                props = _props(ip)
+                managed, infra_id = _managed(ip)
+                ip_id = str(ip.get("id") or "")
+                attached_to = (props.get("ipConfiguration") or {}).get("id") or (props.get("natGateway") or {}).get("id")
+                item = d.InventoryItem(
+                    id=ip_id, kind="microsoft.network/publicipaddresses", category=d.NETWORKS,
+                    name=str(ip.get("name") or ""), region=ip.get("location"), status="attached" if attached_to else "unattached",
+                    created_at=rd.iso((ip.get("systemData") or {}).get("createdAt")),
+                    launchpad_managed=managed, launchpad_infra_id=infra_id, console_url=_portal(ip_id),
+                    attributes={k: v for k, v in {
+                        "public_ip": props.get("ipAddress"), "allocation": str(props.get("publicIPAllocationMethod") or "").lower() or None,
+                        "sku": (ip.get("sku") or {}).get("name"), "attached_to": str(attached_to).rsplit("/", 1)[-1] if attached_to else None,
+                        "dns_name": (props.get("dnsSettings") or {}).get("fqdn"),
+                    }.items() if v},
+                    relations={d.REL_PARENT: (str(attached_to),)} if attached_to else {},
+                    tags=d.clean_tags(ip.get("tags")),
+                    flags=((d.FLAG_UNATTACHED_IP,) if not attached_to else ()) + ((d.FLAG_UNTAGGED,) if not ip.get("tags") else ()),
+                    est_monthly_usd=3.65, cost_note="standard public IP about 0.005/hour, attached or not",
+                )
+                if not out.add(item):
+                    return
+        out.read(read_public_ips, actions=("Microsoft.Network/publicIPAddresses/read",))
 
     def _aks(self, reader, base, out):
         def read():

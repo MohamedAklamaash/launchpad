@@ -90,8 +90,40 @@ GWS = {"value": [{"id": f"{RID}/Microsoft.Network/applicationGateways/edge", "na
                                  "sslCertificates": [{"name": "c", "properties": {"data": "-----BEGIN SUPERSECRET"}}]}}]}
 
 
+VNETS = {"value": [{"id": f"{RID}/Microsoft.Network/virtualNetworks/payments-vnet", "name": "payments-vnet", "location": "eastus",
+                    "tags": {"team": "payments"},
+                    "properties": {"provisioningState": "Succeeded", "addressSpace": {"addressPrefixes": ["10.1.0.0/16"]},
+                                   "subnets": [
+                                       {"id": f"{RID}/Microsoft.Network/virtualNetworks/payments-vnet/subnets/apps", "name": "apps",
+                                        "properties": {"addressPrefix": "10.1.0.0/24", "provisioningState": "Succeeded",
+                                                       "networkSecurityGroup": {"id": f"{RID}/Microsoft.Network/networkSecurityGroups/apps-nsg"},
+                                                       "natGateway": {"id": f"{RID}/Microsoft.Network/natGateways/egress"},
+                                                       "ipConfigurations": [{"id": "/x"}, {"id": "/y"}]}},
+                                       {"id": f"{RID}/Microsoft.Network/virtualNetworks/payments-vnet/subnets/data", "name": "data",
+                                        "properties": {"addressPrefix": "10.1.1.0/24", "delegations": [{"properties": {"serviceName": "Microsoft.DBforPostgreSQL/flexibleServers"}}]}},
+                                   ]}}]}
+NSGS = {"value": [
+    {"id": f"{RID}/Microsoft.Network/networkSecurityGroups/apps-nsg", "name": "apps-nsg", "location": "eastus", "tags": {"team": "payments"},
+     "properties": {"subnets": [{"id": f"{RID}/Microsoft.Network/virtualNetworks/payments-vnet/subnets/apps"}],
+                    "securityRules": [{"name": "web", "properties": {"priority": 100, "direction": "Inbound", "access": "Allow", "protocol": "Tcp",
+                                                                       "destinationPortRanges": ["80", "443"], "sourceAddressPrefix": "Internet"}}]}},
+    {"id": f"{RID}/Microsoft.Network/networkSecurityGroups/legacy-nsg", "name": "legacy-nsg", "location": "eastus",
+     "properties": {"securityRules": [{"name": "ssh", "properties": {"priority": 200, "direction": "Inbound", "access": "Allow", "protocol": "*",
+                                                                       "destinationPortRange": "22", "sourceAddressPrefix": "*"}}]}},
+]}
+PIPS = {"value": [
+    {"id": f"{RID}/Microsoft.Network/publicIPAddresses/edge-ip", "name": "edge-ip", "location": "eastus", "sku": {"name": "Standard"}, "tags": {"team": "payments"},
+     "properties": {"ipAddress": "20.1.2.3", "publicIPAllocationMethod": "Static", "ipConfiguration": {"id": f"{RID}/Microsoft.Network/applicationGateways/edge/frontendIPConfigurations/f"}}},
+    {"id": f"{RID}/Microsoft.Network/publicIPAddresses/old-ip", "name": "old-ip", "location": "eastus", "sku": {"name": "Standard"},
+     "properties": {"ipAddress": "20.4.5.6", "publicIPAllocationMethod": "Static"}},
+]}
+
+
 def _routes(**overrides):
     routes = {
+        f"{BASE}/Microsoft.Network/virtualNetworks": VNETS,
+        f"{BASE}/Microsoft.Network/networkSecurityGroups": NSGS,
+        f"{BASE}/Microsoft.Network/publicIPAddresses": PIPS,
         f"{BASE}/Microsoft.ContainerService/managedClusters": AKS,
         f"{BASE}/Microsoft.App/managedEnvironments": ENVS,
         f"{BASE}/Microsoft.App/containerApps": APPS,
@@ -148,6 +180,26 @@ def test_inventory_normalizes_every_resource_type_in_the_resource_group():
     assert [(i.name, i.attributes["lb_type"]) for i in lbs.items] == [("kubernetes", "load_balancer"), ("edge", "application_gateway")]
     assert lbs.items[0].attributes["scheme"] == "public" and lbs.items[0].counts == {"frontends": 1, "rules": 2}
     assert lbs.items[1].status == "Running" and lbs.items[1].counts == {"listeners": 1}
+
+
+def test_networks_link_subnets_and_raise_the_sre_flags():
+    inventory = _discover(FakeSession(_routes()))
+    section = inventory.section(d.NETWORKS)
+    assert section.label == "Networks (virtual networks)" and {a.status for a in section.access} == {d.ACCESS_OK}
+    rows = {i.name: i for i in section.items}
+    vnet = rows["payments-vnet"]
+    assert vnet.kind == "microsoft.network/virtualnetworks" and vnet.attributes["cidr"] == "10.1.0.0/16" and vnet.counts["subnets"] == 2
+    apps = rows["apps"]
+    assert apps.kind == "microsoft.network/virtualnetworks/subnets" and apps.relations[d.REL_NETWORK] == (vnet.id,)
+    assert apps.relations[d.REL_FIREWALL] == (rows["apps-nsg"].id,) and apps.attributes["nat_gateway"] == "egress" and apps.attributes["exposure"] == "private"
+    assert rows["data"].attributes["delegation"] == "Microsoft.DBforPostgreSQL/flexibleServers"
+    assert rows["apps-nsg"].flags == (d.FLAG_OPEN_WEB,) and rows["apps-nsg"].relations[d.REL_SUBNET] == (apps.id,)
+    assert rows["apps-nsg"].details["inbound"][0]["ports"] == "80, 443"
+    assert set(rows["legacy-nsg"].flags) == {d.FLAG_OPEN_TO_WORLD, d.FLAG_UNTAGGED} and rows["legacy-nsg"].status == "open to the world"
+    assert rows["legacy-nsg"].details["inbound"] == [{"priority": 200, "action": "allow", "protocol": "all", "ports": "22", "source": "*", "name": "ssh"}]
+    assert rows["edge-ip"].status == "attached" and rows["edge-ip"].flags == () and rows["edge-ip"].attributes["public_ip"] == "20.1.2.3"
+    assert set(rows["old-ip"].flags) == {d.FLAG_UNATTACHED_IP, d.FLAG_UNTAGGED}
+    assert inventory.section(d.COMPUTE).items == () and inventory.section(d.COMPUTE).access == ()
 
 
 def test_no_secret_looking_field_reaches_the_inventory():
@@ -221,6 +273,8 @@ def test_required_actions_are_the_policy_reads_and_the_adapter_exposes_the_port(
     for action in port.required_actions():
         assert action in policy_data.actions("container_apps"), action
     assert port.actions_for(d.KUBERNETES) == ("Microsoft.ContainerService/managedClusters/read",)
+    assert port.actions_for(d.NETWORKS) == ("Microsoft.Network/networkSecurityGroups/read", "Microsoft.Network/publicIPAddresses/read", "Microsoft.Network/virtualNetworks/read")
+    assert port.supported_categories() == (d.NETWORKS, *d.CORE_CATEGORIES)
     assert port.actions_for(d.CONTAINERS) == ("Microsoft.App/containerApps/read",)
     assert set(d.CORE_CATEGORIES) <= set(port.section_labels()) <= set(d.CATEGORIES)
 

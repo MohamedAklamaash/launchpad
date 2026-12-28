@@ -142,6 +142,7 @@ def test_azure_v4_discovery_reads_are_plain_read_actions_in_every_compute_type()
         "Microsoft.ContainerService/managedClusters/read", "Microsoft.ContainerService/managedClusters/agentPools/read",
         "Microsoft.App/managedEnvironments/read", "Microsoft.App/containerApps/read",
         "Microsoft.Network/loadBalancers/read", "Microsoft.Network/applicationGateways/read",
+        "Microsoft.Network/virtualNetworks/read", "Microsoft.Network/networkSecurityGroups/read", "Microsoft.Network/publicIPAddresses/read",
         "Microsoft.Resources/subscriptions/resourceGroups/resources/read",
     }
     for compute_type in azure.COMPUTE_TYPES:
@@ -151,8 +152,8 @@ def test_azure_v4_discovery_reads_are_plain_read_actions_in_every_compute_type()
             ("listclusterusercredential/action", "listclusteradmincredential/action", "listsecrets/action"))]
         for action in azure.discovery_actions():
             assert action in actions, action
-    assert {read["service"] for read in discovery["reads"]} == {"aks", "container_apps", "databases", "load_balancers", "resources"}
-    assert azure.required_version_for("container_apps") == azure.current_version() == 4
+    assert {read["service"] for read in discovery["reads"]} == {"networks", "aks", "container_apps", "databases", "load_balancers", "resources"}
+    assert azure.required_version_for("container_apps") == azure.current_version() == 5
     assert "Microsoft.Resources/subscriptions/resources/read" not in azure.actions("aks"), "no subscription-wide listing"
 
 

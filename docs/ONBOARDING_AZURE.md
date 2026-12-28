@@ -155,7 +155,7 @@ tag, and run the script again.
 ## Exactly what is granted
 
 <!-- BEGIN GENERATED: azure-permissions — source: deployment-services/infrastructure-service/api/cloud_providers/azure/policy.json -->
-Policy version **4**. Custom role `Launchpad Deployer <resource group> <subscription prefix>`, assignable only to the resource group you connect.
+Policy version **5**. Custom role `Launchpad Deployer <resource group> <subscription prefix>`, assignable only to the resource group you connect.
 
 | Action | Only for | Why |
 |---|---|---|
@@ -188,6 +188,9 @@ Policy version **4**. Custom role `Launchpad Deployer <resource group> <subscrip
 | `Microsoft.Resources/subscriptions/resourceGroups/read` | all | Read the resource group itself. |
 | `Microsoft.Resources/subscriptions/resourceGroups/resources/read` | all | Discovery: one call that lists every resource in the resource group with its type, so the inventory marks what Launchpad created and what was already there. Read only. |
 | `Microsoft.Storage/storageAccounts/*` | all | Create the Terraform state storage account (shared keys and public blob access off) and its tfstate container. |
+| `Microsoft.Network/virtualNetworks/read` | all | Discovery: list the virtual networks and subnets already in the resource group (address space, delegations, NAT). Read only. |
+| `Microsoft.Network/networkSecurityGroups/read` | all | Discovery: list the network security groups and summarize their rules (which ones admit the internet). Read only. |
+| `Microsoft.Network/publicIPAddresses/read` | all | Discovery: list public IP addresses and whether each is attached. Read only. |
 | `Microsoft.ContainerService/managedClusters/*` | AKS (Kubernetes) | Create the AKS cluster and deploy your apps into it. |
 | `Microsoft.App/managedEnvironments/*` | Azure Container Apps | The Container Apps environment. |
 | `Microsoft.App/containerApps/*` | Azure Container Apps | Create and update the container apps that run your apps. |
@@ -207,6 +210,9 @@ Policy version **4**. Custom role `Launchpad Deployer <resource group> <subscrip
 
 | Inventory | API calls | Action it relies on | Discarded from the response |
 |---|---|---|---|
+| Virtual networks and subnets | `Microsoft.Network/virtualNetworks (list by resource group)` | `Microsoft.Network/virtualNetworks/read` | nothing sensitive is returned |
+| Network security groups | `Microsoft.Network/networkSecurityGroups (list by resource group)` | `Microsoft.Network/networkSecurityGroups/read` | nothing sensitive is returned |
+| Public IP addresses | `Microsoft.Network/publicIPAddresses (list by resource group)` | `Microsoft.Network/publicIPAddresses/read` | nothing sensitive is returned |
 | AKS clusters | `Microsoft.ContainerService/managedClusters (list by resource group)`, `Microsoft.ContainerService/managedClusters/agentPools (list)` | `Microsoft.ContainerService/managedClusters/read` | `properties.linuxProfile`, `properties.servicePrincipalProfile`, `properties.windowsProfile` |
 | Container Apps | `Microsoft.App/managedEnvironments (list by resource group)`, `Microsoft.App/containerApps (list by resource group)` | `Microsoft.App/containerApps/read` | `properties.template.containers.env`, `properties.configuration.secrets`, `properties.configuration.registries` |
 | Azure Database and Cache servers | `Microsoft.DBforPostgreSQL/flexibleServers (list by resource group)`, `Microsoft.DBforMySQL/flexibleServers (list by resource group)`, `Microsoft.Cache/redis (list by resource group)` | `Microsoft.DBforPostgreSQL/flexibleServers/*` | `properties.administratorLogin`, `properties.accessKeys` |
