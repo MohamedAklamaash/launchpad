@@ -16,10 +16,10 @@ export function Stepper({ current, gate, onSelect }: { current: number; gate: nu
               type="button"
               onClick={() => reachable && onSelect(i)}
               disabled={!reachable}
-              aria-label={`Step ${i + 1}: ${st.title}`}
               className="flex items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed"
             >
               <span
+                aria-hidden="true"
                 className={cn(
                   'flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums',
                   state === 'done' && 'border-brand bg-brand text-background',
@@ -29,7 +29,7 @@ export function Stepper({ current, gate, onSelect }: { current: number; gate: nu
               >
                 {state === 'done' ? <Check className="size-3" /> : i + 1}
               </span>
-              <span className={cn('hidden text-xs sm:block', state === 'todo' ? 'text-muted-foreground' : 'text-foreground')}>{st.title}</span>
+              <span className={cn('text-xs max-sm:sr-only', state === 'todo' ? 'text-muted-foreground' : 'text-foreground')}><span className="sr-only">Step {i + 1}: </span>{st.title}</span>
             </button>
             {i < STEPS.length - 1 && <span className={cn('mx-3 h-px flex-1', i < current ? 'bg-brand' : 'bg-border')} />}
           </li>

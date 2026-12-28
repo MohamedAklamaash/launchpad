@@ -64,7 +64,7 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 ## Your cloud (`/dashboard/infrastructures/<id>/cloud`, providers whose capabilities say `discovery: true`)
 | Thing | Role / name |
 |---|---|
-| Entry point | a `link` named **Your cloud** on the infrastructure page once the account is connected |
+| Entry point | a `link` whose name starts with **Your cloud** (its content, summary line included) on the infrastructure page once the account is connected |
 | Page title | `heading` level 1 **Your cloud** |
 | Sections | a `tablist` named **Inventory sections** with one `tab` per section; the tab's name starts with the section label from the API (`Kubernetes clusters`, `Containers`, `Databases`, `Load balancers`) |
 | Filters | a `searchbox` named **Search inventory**; a `group` named **Managed by** with `aria-pressed` buttons **All**, **Launchpad**, **Existing** |

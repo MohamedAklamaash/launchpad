@@ -84,7 +84,7 @@ export function YourCloudPanel({ infrastructures }: { infrastructures: Infrastru
             {firstUnscanned && (
               <p>
                 {unscanned.length === 1 ? '1 account not read yet.' : `${unscanned.length} accounts not read yet.`}{' '}
-                <Link href={`/dashboard/infrastructures/${firstUnscanned.id}/cloud`} className="rounded-sm text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60">
+                <Link href={`/dashboard/infrastructures/${firstUnscanned.id}/cloud`} className="rounded-sm text-brand underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
                   Read {firstUnscanned.name}
                 </Link>
               </p>
