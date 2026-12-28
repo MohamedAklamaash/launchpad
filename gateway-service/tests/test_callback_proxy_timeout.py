@@ -86,3 +86,22 @@ def test_proxy_request_passes_the_timeout_to_httpx(monkeypatch):
 
     assert TestClient(app).post("/cb", json={}).status_code == 202
     assert seen["timeout"] == 90.0
+
+
+def test_the_nuke_plan_dry_run_is_proxied_with_the_long_timeout(monkeypatch):
+    """A bring-your-own cluster in agent mode answers each listing call through the agent's long
+    poll; the dry run took over 10 s on a real cluster and the dialog showed a 504 for a plan that
+    finished."""
+    from app.services.proxy import DEFAULT_TIMEOUT, PLAN_TIMEOUT
+
+    seen = {}
+
+    async def _fake_proxy_request(url, request, timeout=DEFAULT_TIMEOUT):
+        from starlette.responses import JSONResponse
+        seen["timeout"] = timeout
+        return JSONResponse({"url": url})
+
+    monkeypatch.setattr("app.api.endpoints.infrastructure.proxy_request", _fake_proxy_request)
+    resp = _client().get("/infrastructures/018e1234-abcd-7000-8000-000000000001/nuke/plan")
+    assert resp.status_code == 200, resp.text
+    assert seen["timeout"] == PLAN_TIMEOUT > 10
