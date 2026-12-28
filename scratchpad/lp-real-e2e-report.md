@@ -172,3 +172,21 @@ Stack: separate production-mode Launchpad on test@100.125.20.116, compose projec
   (`ecs:CreateService` simulates as denied too, yet the ECS deploy ran). Any customer behind a region SCP (common)
   can never create a database. Fix: pass `aws:RequestedRegion = infra.region` as a context entry.
 - Safety-net TTL left untouched (expires 20:35 UTC): the AWS work is planned to finish before it.
+
+### 00:50–01:15 IST: signed webhook push; merge hold
+
+- PASS: **webhook**: *Generate webhook secret* (API) returned the URL `…/api/webhooks/github/<app id>` and a secret;
+  a delivery with a wrong `X-Hub-Signature-256` → 401 `Invalid signature`; `ping` → 200 `pong`; a signed `push` to
+  `refs/heads/main` with `after=31930f29` (the commit just merged to main) → 202 `accepted`, and the app recorded
+  `last_webhook_result=deployed`.
+- The deploy it queued first FAILED again with the GitHub 401: my earlier workaround (dropping the placeholder token in
+  the application-service mirror) had been undone because my API helper re-minted the session through
+  `upsertUser`, which re-stores the placeholder token and re-syncs the mirror. Dropped it in auth-service and the
+  mirror, switched the helper to `POST /auth/refresh`, *Retry* → deployment 3 (`31930f2`) ACTIVE at 19:12 UTC.
+  Three SUCCEEDED deployments in history. (PR #461 is the real fix.)
+- Rollback: the first attempt 40 s after the app turned ACTIVE answered 409 *"A deployment is already in progress"*;
+  retried (below).
+- lp-final asked all workers to hold merges to main until the RC `31930f29` is verified; acknowledged. #454 had
+  already merged (19:00 UTC); #460 (gateway timeout), #461 (GitHub fallback), #462 (non-AWS guard) and #463 (IAM
+  pre-check region) stay open with green branch CI. Merging was also refused by this session's tool-permission
+  classifier, so merges are for the owner/lp-final in any case.
