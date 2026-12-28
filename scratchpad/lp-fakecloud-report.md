@@ -8,8 +8,8 @@ the only real cloud calls were free, read-only or IAM-only checks on the owner's
 
 | PR | Scope | State |
 |---|---|---|
-| #467 `lp-fakecloud-byo-ga` | **A.** Bring-your-own Kubernetes Beta → GA in the catalog and everything derived; real clusters stay operator opt-in (`requires_operator_opt_in` on the adapter, honoured by base `available()`); wording everywhere: agent mode proven on a real cluster (2026-12-28), direct mode proven on kind only | see PR for CI state (kind lane re-run after the known shutdown race) |
-| `lp-fakecloud` | **B.** Endpoint seam, fake GCP and Azure control planes, 31 end-to-end tests over HTTP, `terraform validate` of rendered roots, GCP/Azure failure hints, production guard, CI job `test-fakecloud`, `docs/FAKE_CLOUDS.md`, this report | PR opened from this branch |
+| #467 `lp-fakecloud-byo-ga` (merged) | **A.** Bring-your-own Kubernetes Beta → GA in the catalog and everything derived; real clusters stay operator opt-in (`requires_operator_opt_in` on the adapter, honoured by base `available()`); wording everywhere: agent mode proven on a real cluster (2026-12-28), direct mode proven on kind only | merged 2026-12-29 after a fully green CI (the kind lane needed one re-run for the known shutdown race) |
+| #478 `lp-fakecloud` | **B.** Endpoint seam, fake GCP and Azure control planes, 31 end-to-end HTTP tests + 7 `terraform validate` cases (38 marked `fakecloud`), GCP/Azure failure hints, production guard, CI job `test-fakecloud`, `docs/FAKE_CLOUDS.md`, this report | open; CI running |
 
 ### A: BYO to GA, one decision flagged
 
@@ -110,8 +110,11 @@ everything created was deleted in the same run):
   creation; the provider came back ACTIVE with the condition recorded exactly); `gcloud iam
   service-accounts create lp-fakecloud-deployer`; `add-iam-policy-binding ... roles/iam.workloadIdentityUser
   --member principal://iam.googleapis.com/projects/1013397616871/locations/global/workloadIdentityPools/lp-fakecloud-pool/subject/infra:<uuid>`.
-  Then provider, pool and service account were deleted; `billingEnabled` is still `false`. What was **not**
-  tried: `gcloud storage buckets create` (the state bucket; Cloud Storage needs billing) and the STS
+  Then provider, pool and service account were deleted; `billingEnabled` is still `false`. **One thing persists:**
+  the four API enablements (`iam`, `iamcredentials`, `sts`, `cloudresourcemanager`) stay on in `gkm-solutions`.
+  They are free; revert with
+  `gcloud services disable iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com cloudresourcemanager.googleapis.com --project gkm-solutions`
+  if unwanted. What was **not** tried: `gcloud storage buckets create` (the state bucket; Cloud Storage needs billing) and the STS
   exchange itself (needs a public issuer, below).
 
 Not done, and why: an STS exchange against **our** issuer needs a publicly reachable OIDC issuer whose
@@ -176,7 +179,8 @@ clouds get billing.
 ## 6. Remaining gaps found on the way (not fixed here)
 
 - **Serverless app delete does not delete the Cloud Run service / Container App.** `cleanup_application`
-  removes Kubernetes runtime refs and ECS pieces only; a deleted serverless app keeps running until the
+  removes Kubernetes `runtime_refs` and ECS pieces only, and `ServerlessRuntime` never writes `runtime_refs`
+  (confirmed by grep: zero references in `api/runtimes/serverless.py`); a deleted serverless app keeps running until the
   infrastructure teardown sweep. Small generic fix: a `delete` runtime operation per provider in
   `runtime_operations.json` (Cloud Run `DELETE services/{service}` → operation; Container Apps `DELETE
   containerApps/{service}`) and a `ServerlessRuntime.delete` hook called from cleanup. The fakes already

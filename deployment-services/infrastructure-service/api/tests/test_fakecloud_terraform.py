@@ -83,7 +83,9 @@ def test_the_rendered_root_validates_against_the_real_providers(tmp_path, provid
     env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
     cache = os.environ.get("TF_PLUGIN_CACHE_DIR")
     if cache:
-        env["TF_PLUGIN_CACHE_DIR"] = cache
+        # terraform init refuses a cache dir that does not exist; one shared cache downloads each provider once.
+        os.makedirs(cache, exist_ok=True)
+        env.update(TF_PLUGIN_CACHE_DIR=cache, TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE="true")
     init = subprocess.run(["terraform", "init", "-backend=false", "-no-color", "-input=false"], cwd=work,
                           capture_output=True, text=True, env=env, timeout=600, check=False)
     assert init.returncode == 0, init.stdout + init.stderr
