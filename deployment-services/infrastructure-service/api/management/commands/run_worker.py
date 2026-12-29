@@ -155,7 +155,6 @@ def ensure_infra_created_published(infra):
         infra_producer.publish_infra_created(
             user_id=infra.user_id, infra_id=infra.id, name=infra.name,
             cloud_provider=infra.cloud_provider, compute_type=infra.compute_type,
-            max_cpu=infra.max_cpu, max_memory=infra.max_memory,
             code=infra.code, is_cloud_authenticated=infra.is_cloud_authenticated, is_mock=infra.is_mock,
             metadata=infra.metadata or {}, organization_id=infra.organization_id, region=infra.region, provider_identity=infra.provider_identity,
         )

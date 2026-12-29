@@ -83,10 +83,10 @@ export function ResourceDrawer({
 }) {
   return (
     <Sheet open={item !== null} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-y-auto sm:w-[520px] sm:max-w-[680px]" aria-label={item ? `${item.name} details` : 'Resource details'}>
+      <SheetContent className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:w-[520px] data-[side=right]:sm:max-w-[680px]" aria-label={item ? `${item.name} details` : 'Resource details'}>
         {item && (
           <>
-            <SheetHeader className="pr-8">
+            <SheetHeader className="px-4 pb-0 pr-12 pt-4">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-2xs uppercase tracking-wide text-muted-foreground">{kindLabel(item.kind)}</span>
                 <ManagedChip managed={item.launchpad_managed} />
@@ -95,7 +95,7 @@ export function ResourceDrawer({
               <SheetDescription className="break-all font-mono text-xs">{item.id}</SheetDescription>
             </SheetHeader>
 
-            <div className="mt-4 space-y-5 px-4 pb-6 sm:px-0">
+            <div className="min-w-0 space-y-5 px-4 pb-6">
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <ItemStatus item={item} />
                 {item.region && <span className="font-mono text-muted-foreground">{item.region}</span>}
@@ -188,7 +188,7 @@ export function ResourceDrawer({
                               key={id}
                               type="button"
                               onClick={() => onShowRelated(id)}
-                              className="rounded-sm border border-border px-1.5 py-px text-left font-mono text-xs text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+                              className="rounded-sm border border-border px-1.5 py-px break-all text-left font-mono text-xs text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
                               title="Show the rows in it"
                             >
                               {id}
@@ -210,7 +210,7 @@ export function ResourceDrawer({
                   Tags <span className="font-mono text-2xs text-faint">{Object.keys(item.tags).length}</span>
                 </h3>
                 {Object.keys(item.tags).length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No tags. Owner and purpose cannot be traced from the cloud itself.</p>
+                  <p className="break-words text-xs text-muted-foreground">No tags. Owner and purpose cannot be traced from the cloud itself.</p>
                 ) : (
                   <dl>
                     {Object.entries(item.tags).map(([key, value]) => (

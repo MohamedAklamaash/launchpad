@@ -37,9 +37,6 @@ export function InfraCard({ infra, appCount }: { infra: Infrastructure; appCount
             {appCount === null ? <Skeleton className="inline-block h-3 w-12 align-middle" /> : `${appCount} app${appCount === 1 ? '' : 's'}`}
           </span>
         )}
-        <span className="font-mono tabular-nums">
-          {infra.max_cpu} vCPU · {infra.max_memory} GB
-        </span>
       </div>
     </Link>
   );

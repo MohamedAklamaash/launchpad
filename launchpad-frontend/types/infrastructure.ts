@@ -53,8 +53,6 @@ export interface Infrastructure {
   /** Admin-consent progress, for providers whose trust starts with a consent redirect. */
   provider_consent?: ProviderConsentStatus | null;
   provider_status?: 'ga' | 'beta' | 'preview';
-  max_cpu: number;
-  max_memory: number;
   code: string;
   compute_type: ComputeType;
   owner_id: string;
@@ -100,8 +98,6 @@ export interface InfrastructureCreate {
   name: string;
   cloud_provider: CloudProvider;
   region?: string;
-  max_cpu: number;
-  max_memory: number;
   code: string;
   compute_type: ComputeType;
   metadata?: { aws_region?: string;[key: string]: string | undefined };

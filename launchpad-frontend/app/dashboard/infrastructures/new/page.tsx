@@ -59,8 +59,6 @@ export default function NewInfrastructurePage() {
     code: '',
     compute_type: defaultComputeFor(DEFAULT_PROVIDER, undefined),
     region: adapterFor(DEFAULT_PROVIDER).defaultRegion,
-    max_cpu: 4,
-    max_memory: 8,
   });
 
   const provider = providers.find((p) => p.id === formData.cloud_provider) ?? providers[0];
@@ -112,10 +110,8 @@ export default function NewInfrastructurePage() {
     code: meta.idPattern.test(code),
     region: !hasRegions || formData.region.length > 0,
     compute: enabledCompute.includes(formData.compute_type),
-    cpu: formData.max_cpu > 0,
-    memory: formData.max_memory > 0,
   };
-  const stepValid = [checks.provider, checks.name && checks.code && checks.region, checks.compute && checks.cpu && checks.memory];
+  const stepValid = [checks.provider, checks.name && checks.code && checks.region, checks.compute];
   const firstInvalid = stepValid.findIndex((v) => !v);
   const gate = firstInvalid === -1 ? steps.length - 1 : firstInvalid;
   const allReady = Object.values(checks).every(Boolean);
@@ -140,8 +136,6 @@ export default function NewInfrastructurePage() {
         code,
         compute_type: formData.compute_type,
         ...(hasRegions ? { region: formData.region } : {}),
-        max_cpu: formData.max_cpu,
-        max_memory: formData.max_memory,
         ...(ttlHours !== null ? { ttl_hours: ttlHours } : {}),
         ...meta.createExtras(formData.region),
       };
@@ -203,8 +197,6 @@ export default function NewInfrastructurePage() {
                 computeType={formData.compute_type}
                 options={provider?.compute ?? []}
                 providerLabel={meta.label}
-                maxCpu={formData.max_cpu}
-                maxMemory={formData.max_memory}
                 estimate={parseCostEstimate(provider?.compute.find((c) => c.id === formData.compute_type)?.baselineCost)}
                 set={set}
               />
@@ -243,8 +235,6 @@ export default function NewInfrastructurePage() {
           computeType={formData.compute_type}
           regionLabel={formData.region ? selectedRegionLabel : ''}
           hasRegion={hasRegions}
-          maxCpu={formData.max_cpu}
-          maxMemory={formData.max_memory}
         />
       </div>
     </div>

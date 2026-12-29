@@ -30,8 +30,6 @@ export function DetailsGroup({ infra, isOwner, editingName, setEditingName, infr
           { label: 'Compute', value: computeLabel(infra.compute_type) },
           { label: 'Region', value: regionOf(infra) ?? 'Not set', mono: true },
           { label: 'Status', value: infra.status },
-          { label: 'Max CPU', value: `${infra.max_cpu} vCPU` },
-          { label: 'Max memory', value: `${infra.max_memory} GB` },
           { label: 'Cloud access', value: infra.is_cloud_authenticated ? 'Connected' : 'Not connected' },
           { label: 'Created', value: new Date(infra.created_at).toLocaleDateString() },
         ].map(({ label, value, mono }) => (

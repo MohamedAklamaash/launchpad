@@ -75,7 +75,6 @@ export default function DashboardPage() {
   const count = infrastructures.length;
   const active = infrastructures.filter((i) => i.status === 'ACTIVE').length;
   const liveApps = apps?.filter((a) => a.status === 'ACTIVE' && !a.is_sleeping).length ?? null;
-  const totalCpu = infrastructures.reduce((s, i) => s + Number(i.max_cpu || 0), 0);
   const appsByInfra = apps ? Map.groupBy(apps, (a) => a.infrastructure_id) : null;
   const cloudsInUse = [...new Set(infrastructures.map(providerOf))];
   const firstName = user?.user_name?.split(' ')[0];
@@ -161,7 +160,7 @@ export default function DashboardPage() {
               <Skeleton className="mt-2 h-4 w-96 max-w-full" />
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
               <Stat
                 label="Infrastructures"
                 value={count}
@@ -175,7 +174,6 @@ export default function DashboardPage() {
               />
               <Stat label="Active" value={active} unit={`of ${count}`} />
               <Stat label="Running apps" value={liveApps} unit={apps ? `of ${apps.length}` : undefined} />
-              <Stat label="Compute limit" value={totalCpu} unit="vCPU" />
             </div>
           )}
 

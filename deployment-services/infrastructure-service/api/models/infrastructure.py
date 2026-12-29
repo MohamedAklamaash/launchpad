@@ -41,8 +41,10 @@ class Infrastructure(models.Model):
         choices=ComputeType.choices,
         default=ComputeType.ECS_FARGATE,
     )
-    max_cpu = models.FloatField()
-    max_memory = models.FloatField()
+    # Retired: per-infrastructure ceilings no longer exist (compute is serverless). Kept nullable-by-default
+    # so rolling deploys keep working; drop both columns in a later release.
+    max_cpu = models.FloatField(default=0, editable=False)
+    max_memory = models.FloatField(default=0, editable=False)
     is_cloud_authenticated = models.BooleanField(default=False)
     is_mock = models.BooleanField(default=False, editable=False)
     code = models.TextField(null=True, blank=True)
