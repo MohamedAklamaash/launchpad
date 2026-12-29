@@ -7,6 +7,8 @@ from django.apps import apps
 
 @pytest.fixture
 def ready_with(monkeypatch):
+    monkeypatch.setenv("AMQP_CONSUMERS_ENABLED", "true")
+
     def run(argv):
         monkeypatch.setattr(sys, "argv", argv)
         with (

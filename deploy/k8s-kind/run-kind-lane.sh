@@ -31,6 +31,17 @@ BYO_REPO="launchpad/sample"
 INGRESS_NGINX="https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml"
 work="$(mktemp -d)"
 
+# A hung test must fail in minutes with every thread's stack and the captured output, not hold the
+# job to its timeout. pytest-timeout (CI installs it) kills the run via a watchdog thread; without
+# it, only the built-in faulthandler dump is available.
+TEST_TIMEOUT_SECONDS="${TEST_TIMEOUT_SECONDS:-600}"
+if "${PYTHON:-python3}" -c "import pytest_timeout" 2>/dev/null; then
+    PYTEST_GUARD=(--timeout="$TEST_TIMEOUT_SECONDS" --timeout-method=thread)
+else
+    echo "pytest-timeout is not installed: a hung test is dumped but not stopped" >&2
+    PYTEST_GUARD=(-o "faulthandler_timeout=$TEST_TIMEOUT_SECONDS")
+fi
+
 cleanup() {
     if [ "${KEEP:-0}" != 1 ]; then
         kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
@@ -214,13 +225,13 @@ echo "==> kind lane"
 export LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS=true
 (cd "$repo/deployment-services/infrastructure-service" && \
     LAUNCHPAD_BYO_CALLBACK="$work/byo-callback.json" LAUNCHPAD_BYO_ACCESS_OUT="$work/byo-access.json" \
-    "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_byo_kind_lane.py -rA)
+    "${PYTHON:-python3}" -m pytest -q "${PYTEST_GUARD[@]}" -p no:cacheprovider api/tests/test_byo_kind_lane.py -rA)
 LANE_HOST_IP="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep -E '^[0-9]+\.' | head -1)"
 cd "$repo/deployment-services/application-service"
 LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_KIND_INGRESS_URL="http://127.0.0.1:$HOST_PORT" \
     LAUNCHPAD_KIND_IMAGE="$IMAGE" LAUNCHPAD_BYO_ACCESS="$work/byo-access.json" LAUNCHPAD_AGENT_HOST_IP="$LANE_HOST_IP" \
     LAUNCHPAD_KIND_SAMPLE_APP="$here/sample-app" \
-    LAUNCHPAD_BYO_IMAGE="$REGISTRY:5000/$BYO_REPO" "${PYTHON:-python3}" -m pytest -q \
+    LAUNCHPAD_BYO_IMAGE="$REGISTRY:5000/$BYO_REPO" "${PYTHON:-python3}" -m pytest -q "${PYTEST_GUARD[@]}" \
     -p no:cacheprovider api/tests/test_k8s_kind_lane.py api/tests/test_k8s_kind_brokered_access.py \
     api/tests/test_byo_kind_lane.py -rA
 
@@ -318,7 +329,7 @@ echo "==> Launchpad-side teardown with only the scripted token (ByoTeardown over
 (cd "$repo/deployment-services/infrastructure-service" && \
     LAUNCHPAD_BYO_CALLBACK="$work/byo-callback.json" LAUNCHPAD_BYO_TEARDOWN_LANE=1 \
     LAUNCHPAD_BYO_TEARDOWN_OUT="$work/byo-teardown.json" \
-    "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_byo_teardown_kind_lane.py -rA)
+    "${PYTHON:-python3}" -m pytest -q "${PYTEST_GUARD[@]}" -p no:cacheprovider api/tests/test_byo_teardown_kind_lane.py -rA)
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -z "$(kubectl -n lp-byo get deployments,services,ingresses,persistentvolumeclaims,networkpolicies -o name)" ] \
     || fail "namespace not empty after Launchpad teardown: $(kubectl -n lp-byo get all,pvc -o name | tr '\n' ' ')"
@@ -390,7 +401,7 @@ agent_done="$work/byo-agent-done"
     LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_AGENT_HOST_IP="$HOST_IP" LAUNCHPAD_AGENT_IMAGE="$AGENT_IMAGE" \
     LAUNCHPAD_BYO_AGENT_REGISTRY="$REGISTRY:5000/$BYO_REPO" LAUNCHPAD_BYO_AGENT_REGISTRY_USERNAME="$REGISTRY_USER" \
     LAUNCHPAD_BYO_AGENT_REGISTRY_PASSWORD="$REGISTRY_PASSWORD" \
-    "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider api/tests/test_byo_agent_kind_lane.py -rA \
+    "${PYTHON:-python3}" -m pytest -q "${PYTEST_GUARD[@]}" -p no:cacheprovider api/tests/test_byo_agent_kind_lane.py -rA \
     > "$work/agent-infra.log" 2>&1) &
 agent_infra_pid=$!
 for _ in $(seq 1 420); do
@@ -407,7 +418,7 @@ echo "    agent connected; infrastructure-service half is serving the relay"
 agent_app_exit=0
 (cd "$repo/deployment-services/application-service" && env -u LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS \
     LAUNCHPAD_BYO_AGENT_READY="$agent_ready" LAUNCHPAD_KIND_INGRESS_URL="http://127.0.0.1:$HOST_PORT" \
-    LAUNCHPAD_BYO_IMAGE="$REGISTRY:5000/$BYO_REPO" "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider \
+    LAUNCHPAD_BYO_IMAGE="$REGISTRY:5000/$BYO_REPO" "${PYTHON:-python3}" -m pytest -q "${PYTEST_GUARD[@]}" -p no:cacheprovider \
     api/tests/test_byo_agent_kind_lane.py -rA) || agent_app_exit=$?
 : > "$agent_done"
 agent_infra_exit=0

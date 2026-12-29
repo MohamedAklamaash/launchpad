@@ -91,6 +91,7 @@ def _kubectl(*args) -> str:
                           text=True, timeout=120).stdout
 
 
+@pytest.mark.timeout(DONE_WAIT_SECONDS + 600)
 def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.byo.agent import AgentTransport
