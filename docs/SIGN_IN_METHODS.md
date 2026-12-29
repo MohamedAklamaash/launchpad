@@ -59,8 +59,8 @@ call fails there is no email and the account gets the `@users.noreply.github.com
 
 `POST /api/auth/signup {email, user_name}` always answers `202`. A new address gets a 6-digit code (10 minutes);
 verify with `POST /api/auth/authenticate-with-otp {email, otp, new_password}` (the password is required for these
-accounts; the clickable-link `GET` form is refused). Limits: 3 sign-ups per address and 20 per client IP per hour
-(throttled requests send nothing and answer the same), 5 wrong codes per 10 minutes, and the existing 10-failure
+accounts; the clickable-link `GET` form is refused). Limits per hour: `SIGNUP_MAX_PER_EMAIL_PER_HOUR` (3) per address
+and `SIGNUP_MAX_PER_IP_PER_HOUR` (20) per client IP (throttled requests send nothing and answer the same), 5 wrong codes per 10 minutes, and the existing 10-failure
 sign-in lockout per address. The gateway forwards the real client IP (`RATE_LIMIT_TRUSTED_PROXY_HOPS`).
 Forgot, reset and change password are the existing flows and revoke sessions as before.
 
@@ -68,3 +68,14 @@ Forgot, reset and change password are the existing flows and revoke sessions as 
 
 Accepting an organization invitation still needs a verified credential whose email equals the invited email, whichever
 method created it.
+
+## Known limits
+
+- An email-and-password account cannot add GitHub: GitHub sign-in needs its own row to hold the repo token, and one
+  account has one row. A Google-first or GitHub-first account can. Merging the two rows is not built.
+- A `users` row with no `account_id` (a GitHub user who has not signed in since accounts were backfilled) is refused
+  by Google with `account_conflict`; signing in with GitHub once links it.
+- Sign-in lockout stays per address (10 failures in 15 minutes, as before). Per-IP limits are the gateway's global
+  one and the sign-up caps above; there is no per-IP login lockout.
+- The flags and Google values are read at runtime from `/api/auth/methods`: flipping them needs a service restart,
+  not a frontend rebuild.

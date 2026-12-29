@@ -105,10 +105,10 @@ These three skip themselves when `/api/auth/methods` does not report `email_sign
 
 ### Local backend images and the fake Google
 
-`up.sh` builds `auth-service`, `notification-service` and `gateway-service` from this checkout
+With `E2E_LOCAL_BACKEND=1`, `up.sh` builds `auth-service`, `notification-service` and `gateway-service` from this checkout
 (`compose.e2e-local-images.yml`, tags `$E2E_PROJECT/<service>:local`) so the stack runs the code under
 test, not the published `:latest`. `run-remote.sh` syncs `identity-services/` and `gateway-service/` for that.
-`E2E_LOCAL_BACKEND=0` pulls all three at `E2E_TAG` instead (then the sign-up and Google specs skip unless that tag has the feature).
+By default all three are pulled at `E2E_TAG` (the sign-up and Google specs skip unless that tag has the feature).
 `down.sh` removes those images by exact name.
 
 `up.sh` also writes into `deploy/ec2/env/auth.env`: `EMAIL_SIGNUP_ENABLED=true`, `GOOGLE_SIGNIN_ENABLED=true`,

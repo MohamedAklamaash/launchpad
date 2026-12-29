@@ -198,7 +198,7 @@ export class UserFacadeService extends BaseService {
         if (!invited?.email_verified_at) return;
         throw new HttpError(
             409,
-            'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google.',
+            'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google. GitHub cannot be added to an email and password account yet.',
             { code: 'account_exists' },
         );
     }

@@ -1,4 +1,4 @@
-# Layered over the stack by env.sh unless E2E_LOCAL_BACKEND=0: backend services built from this
+# Layered over the stack by env.sh when E2E_LOCAL_BACKEND=1: backend services built from this
 # checkout by up.sh, for changes that are not in the published :latest images yet.
 services:
   auth-service:

@@ -13,7 +13,7 @@ const KNOWN_ERRORS: Record<string, string> = {
   account_conflict:
     'This email is already linked to a different sign-in account, such as another GitHub or Google account. Contact support.',
   account_exists:
-    'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google.',
+    'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google. GitHub cannot be added to an email and password account yet.',
 };
 
 const ACCOUNT_CONFLICT = /already linked to a different GitHub account/i;

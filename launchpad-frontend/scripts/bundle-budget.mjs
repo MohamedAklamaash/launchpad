@@ -2,6 +2,7 @@
 // gzipped) exceeds its budget. Run after `next build`: node scripts/bundle-budget.mjs
 // Budgets sit a few percent above the sizes at the time they were set (2026-12-11: public pages
 // 201-243 KB, dashboard 316-327 KB). Raise one only with a reason in the commit message.
+// 2026-12-30: / 258 -> 262; /login gained Google sign-in, email sign-up (lazy chunk) and their error copy, and sat at 257.9-258.0.
 // 2026-12-29: /dashboard 345 -> 352; the settings page gained the change-password card (shared api-error and password-policy code), and other dashboard pages already sat at 344.6.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import zlib from 'node:zlib';
 
 const BUDGETS = [
   { prefix: '/dashboard', kb: 352 },
-  { prefix: '/', kb: 258 },
+  { prefix: '/', kb: 262 },
 ];
 const budgetFor = (route) => BUDGETS.find((b) => route === b.prefix || route.startsWith(b.prefix === '/' ? '/' : `${b.prefix}/`)).kb;
 const root = path.resolve(import.meta.dirname, '..');
