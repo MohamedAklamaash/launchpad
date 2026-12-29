@@ -177,8 +177,13 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, simulate
               : 'Databases can be created once this infrastructure is Active.'
           }
           action={
-            supported && environmentActive && canManage ? (
-              <Button size="sm" onClick={() => setCreateOpen(true)}>
+            supported && canManage ? (
+              <Button
+                size="sm"
+                disabled={!environmentActive}
+                title={environmentActive ? undefined : 'Available once this infrastructure is Active'}
+                onClick={() => setCreateOpen(true)}
+              >
                 <Plus className="size-3.5" /> Create a database
               </Button>
             ) : undefined
