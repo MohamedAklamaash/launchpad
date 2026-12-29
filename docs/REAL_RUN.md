@@ -231,3 +231,15 @@ These depend on AWS itself:
 - **Container Insights and ALB metrics**: none on Floci, so the app page's metrics have never
   shown real data.
 - **The cost table above**: compare it with the bill the next day.
+
+## EC2 (Docker host) run, 2026-12-29
+
+One real run of the AWS `ec2` compute target (account 797781631637, us-east-2, keyless, public sample app
+`examples/hello-launchpad`, one t3.small, about two hours): connect, provision (the shared network, instance
+profile, registry and builder in about two minutes), in-account build, deploy to a per-app instance, URL
+answers over HTTP on the instance's public DNS name, CloudWatch logs, in-place redeploy and rollback over SSM
+Run Command, stop/start (the public DNS name changes on start, the URL is refreshed), app delete (instance,
+security group and log group gone), Delete everything, nothing tagged left. The URL is plain HTTP on the
+instance DNS name: an ALB costs more than the instance, an Elastic IP cannot be audited under the account's
+service control policy, and CloudFront in front is a follow-up. The tag index still lists a terminated instance
+and its volume for a while, so the verify step counts them as leftovers (see the run report).

@@ -140,14 +140,15 @@ def test_preview_demo_outputs_describe_a_docker_host(provider, code, region, clu
     assert lines[-1] == "[MOCK] environment ACTIVE"
 
 
-def test_vm_entries_are_preview_even_on_a_ga_provider(settings):
+def test_only_ec2_has_left_preview_among_the_vm_entries(settings):
     from api.views.capabilities import list_capabilities
     from rest_framework.test import APIRequestFactory
 
     settings.DEMO_MODE = True
     data = list_capabilities(APIRequestFactory().get("/x/")).data
     statuses = {c["id"]: c["status"] for p in data["providers"] for c in p["compute"]}
-    assert {statuses[c] for c in VM_IDS.values()} == {"preview"}
+    assert statuses["ec2"] == "beta"
+    assert {statuses[c] for c in ("gce", "azure_vm")} == {"preview"}
     assert statuses["ecs_fargate"] == "ga"
     aws = next(p for p in data["providers"] if p["id"] == "aws")
     assert aws["status"] == "ga"
@@ -182,6 +183,7 @@ def test_a_beta_providers_vm_target_stays_preview():
     from shared.cloud_catalog import BETA, GA, PREVIEW, status_of
 
     assert status_of("gke_autopilot") == status_of("cloud_run") == status_of("aks") == BETA
-    assert {status_of(c) for c in VM_IDS.values()} == {PREVIEW}
+    assert status_of("ec2") == BETA
+    assert {status_of(c) for c in ("gce", "azure_vm")} == {PREVIEW}
     assert status_of("ecs_fargate") == status_of("eks") == status_of("byo_k8s") == GA
     assert status_of("nope") is None

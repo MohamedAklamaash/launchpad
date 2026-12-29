@@ -131,7 +131,7 @@ PROVIDERS = {
             Compute("ecs_fargate", "ECS Fargate", CONTAINERS, export_format=ECS_TASK_DEFINITION),
             Compute("eks", "EKS (Kubernetes)", KUBERNETES),
             Compute(
-                "ec2", "EC2 (Docker host)", VM, status=PREVIEW,
+                "ec2", "EC2 (Docker host)", VM, status=BETA,
                 machine_sizes=(
                     MachineSize("t3.small", 2, 2), MachineSize("t3.medium", 2, 4),
                     MachineSize("t3.large", 2, 8), MachineSize("t3.xlarge", 4, 16),
@@ -281,12 +281,12 @@ def default_machine_size(compute_type):
 
 
 def status_of(compute_type):
-    """The status that applies to one compute target: its own when it is Preview, else its provider's."""
+    """The status that applies to one compute target: its own when it is Preview or Beta, else its provider's."""
     provider = provider_of_compute(compute_type)
     if provider is None:
         return None
     compute = next(c for c in provider.compute if c.id == compute_type)
-    return compute.status if compute.status == PREVIEW else provider.status
+    return compute.status if compute.status in (PREVIEW, BETA) else provider.status
 
 
 def database_engines(provider_id):
