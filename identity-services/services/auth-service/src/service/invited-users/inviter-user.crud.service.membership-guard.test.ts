@@ -79,7 +79,7 @@ test('register refuses to touch a credential already linked to an account (flag 
             service.register(
                 {
                     email: 'a@example.com',
-                    password: 'secret123',
+                    password: 'a-long-test-secret-9',
                     user_name: 'a',
                     infra_id: INFRA,
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any

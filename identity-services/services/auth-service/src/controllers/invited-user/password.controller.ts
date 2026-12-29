@@ -44,13 +44,16 @@ export const UpdatePassword = async (req: Request, res: Response) => {
         const token = getAuthHeader(req);
         const payload = verifySessionToken(token);
         const { oldPassword, newPassword } = req.body;
-        const success = await invitedUserFacade.updatePassword({
+        const session = await invitedUserFacade.updatePassword({
             user_id: payload.sub,
             old_password: oldPassword,
             new_password: newPassword,
+            org_id: payload.org_id,
+            account_id: payload.account_id,
+            auth_time: payload.auth_time,
         });
 
-        return res.status(200).json({ success });
+        return res.status(200).json({ ...session, success: true });
     } catch (error: unknown) {
         return rethrowAsHttpError(error);
     }

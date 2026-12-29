@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { InvitedUser, UserOTP, PasswordSettings, RefreshToken } from '@/db';
 import { sequelize } from '@/db/sequalize';
 import { hashPassword, comparePassword } from '@/utils/handle-password';
+import { assertPasswordAllowed } from '@/utils/password-policy';
 import { signAccessToken, verifyAccessToken } from '@/utils/handle-token';
 import {
     MAX_OTP_ATTEMPTS,
@@ -124,6 +125,7 @@ export class PasswordService extends BaseService {
                 throw new HttpError(401, 'This reset link was already used. Request a new code.');
             }
 
+            assertPasswordAllowed(newPassword, { email: user.email, name: user.user_name });
             user.password_hash = await hashPassword(newPassword);
             user.forgot_password = false;
             user.password_reset_required_at = null;
@@ -151,13 +153,27 @@ export class PasswordService extends BaseService {
     }
 
     public async updatePassword(input: InvitedUserUpdatePasswordInput) {
-        const { user_id: userId, old_password: oldPassword, new_password: newPassword } = input;
+        const {
+            user_id: userId,
+            old_password: oldPassword,
+            new_password: newPassword,
+            org_id: session_org_id,
+            account_id,
+            auth_time,
+        } = input;
         return sequelize.transaction(async (transaction) => {
             const user = await InvitedUser.findByPk(userId, { transaction });
             if (!user) throw new HttpError(404, 'User not found');
 
             const valid = await comparePassword(oldPassword, user.password_hash);
             if (!valid) throw new HttpError(401, 'Invalid current password');
+            assertPasswordAllowed(newPassword, { email: user.email, name: user.user_name });
+            if (await comparePassword(newPassword, user.password_hash)) {
+                throw new HttpError(
+                    400,
+                    'The new password must be different from the current one.',
+                );
+            }
 
             user.password_hash = await hashPassword(newPassword);
             await user.save({ transaction });
@@ -169,8 +185,12 @@ export class PasswordService extends BaseService {
                 { transaction },
             );
             await RefreshToken.destroy({ where: { user_id: user.id }, transaction });
+            const session = await this.createRefreshToken(user.id, transaction, session_org_id);
 
-            return true;
+            return this.buildAuthResponse(user, session.token_id, auth_time, {
+                accountId: account_id,
+                orgId: session_org_id,
+            });
         });
     }
 

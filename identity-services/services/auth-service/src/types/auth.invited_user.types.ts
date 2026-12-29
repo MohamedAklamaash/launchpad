@@ -66,4 +66,7 @@ export interface InvitedUserUpdatePasswordInput {
     user_id: string;
     old_password: string;
     new_password: string;
+    org_id?: string;
+    account_id?: string;
+    auth_time?: number;
 }

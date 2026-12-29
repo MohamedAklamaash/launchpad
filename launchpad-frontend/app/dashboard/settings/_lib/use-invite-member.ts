@@ -1,3 +1,4 @@
+import { describeApiError } from "@/lib/api-error";
 import { useState } from "react";
 import { toast } from "sonner";
 import { authApi } from "@/lib/api/auth";
@@ -36,14 +37,7 @@ export function useInviteMember(
       );
       setInvited(await authApi.listInvitedUsers());
     } catch (err: unknown) {
-      const e = err as {
-        response?: { data?: { message?: string; error?: string } };
-      };
-      toast.error(
-        e.response?.data?.message ||
-          e.response?.data?.error ||
-          "Failed to invite",
-      );
+      toast.error(describeApiError(err, "Could not send the invitation. Try again.").message);
     } finally {
       setInviting(false);
     }

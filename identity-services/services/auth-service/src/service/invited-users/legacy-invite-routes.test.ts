@@ -8,7 +8,7 @@ const { InvitedUserService } = await import('@/service/invited-users/inviter-use
 const INFRA = '22222222-2222-4222-8222-222222222222';
 const registerBody = {
     email: 'victim@example.com',
-    password: 'secret123',
+    password: 'a-long-test-secret-9',
     user_name: 'victim',
     infra_id: INFRA,
     role: 'user',

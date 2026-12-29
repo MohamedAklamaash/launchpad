@@ -46,6 +46,14 @@ export const authApi = {
     await apiClient.post('/api/auth/reset-password', { token, newPassword });
   },
 
+  updatePassword: async (oldPassword: string, newPassword: string): Promise<void> => {
+    const { data } = await apiClient.post('/api/auth/update-password', { oldPassword, newPassword });
+    if (data?.access_token && data?.refresh_token) {
+      localStorage.setItem('access_token', data.access_token);
+      localStorage.setItem('refresh_token', data.refresh_token);
+    }
+  },
+
   inviteUser: async (payload: {
     email: string;
     password: string;
