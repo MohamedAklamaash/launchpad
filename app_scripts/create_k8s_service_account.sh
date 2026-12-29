@@ -478,18 +478,26 @@ _default_ingress_class() {
   printf '%s' "$default"
 }
 
-# Where well-known ingress controllers run, by IngressClass .spec.controller. App pods get a
+# Where the ingress controller runs: first by the pods' well-known label (anywhere in the
+# cluster: k3s installs Traefik in kube-system, Helm installs land wherever the customer chose),
+# then by the chart's usual namespace, by IngressClass .spec.controller. App pods get a
 # default-deny NetworkPolicy that admits this namespace on the serving port.
 _ingress_controller_namespace() {
-  local controller namespace
+  local controller selector namespace found
   controller="$("${KUBECTL[@]}" get ingressclass "$INGRESS_CLASS" -o jsonpath='{.spec.controller}' 2>/dev/null || true)"
   case "$controller" in
-    k8s.io/ingress-nginx) namespace=ingress-nginx ;;
-    traefik.io/ingress-controller) namespace=traefik ;;
-    webapprouting.kubernetes.azure.com/nginx) namespace=app-routing-system ;;
-    haproxy.org/ingress-controller/haproxy) namespace=haproxy-controller ;;
+    k8s.io/ingress-nginx) selector=app.kubernetes.io/name=ingress-nginx; namespace=ingress-nginx ;;
+    traefik.io/ingress-controller) selector=app.kubernetes.io/name=traefik; namespace=traefik ;;
+    webapprouting.kubernetes.azure.com/nginx) selector=app.kubernetes.io/name=nginx; namespace=app-routing-system ;;
+    haproxy.org/ingress-controller/haproxy) selector=app.kubernetes.io/name=kubernetes-ingress; namespace=haproxy-controller ;;
+    projectcontour.io/contour) selector=app.kubernetes.io/name=contour; namespace=projectcontour ;;
     *) return 0 ;;
   esac
+  found="$("${KUBECTL[@]}" get pods --all-namespaces -l "$selector" -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' 2>/dev/null | head -1 || true)"
+  if [ -n "$found" ] && _dns_label "$found"; then
+    printf '%s' "$found"
+    return 0
+  fi
   "${KUBECTL[@]}" get namespace "$namespace" >/dev/null 2>&1 && printf '%s' "$namespace"
   return 0
 }

@@ -116,7 +116,9 @@ Optional settings: `LAUNCHPAD_K8S_CONTEXT` (kubectl context, default the current
 and `LAUNCHPAD_INGRESS_NAMESPACE`, the namespace your ingress controller runs in. Each app gets a
 default-deny NetworkPolicy that admits only that namespace on the serving port, so on a CNI that
 enforces NetworkPolicy the apps are unreachable without it. The script finds it for ingress-nginx,
-Traefik, HAProxy and the AKS app-routing add-on; for any other controller it says so and you set it. Run `... | bash -s -- --help` for
+Traefik, HAProxy, Contour and the AKS app-routing add-on by looking up the controller's pods by their
+well-known label anywhere in the cluster (k3s runs Traefik in `kube-system`), falling back to the
+chart's usual namespace; for any other controller it says so and you set it. Run `... | bash -s -- --help` for
 the full list.
 
 To see the manifests without applying anything, add `--dry-run`: `... | bash -s -- --dry-run`.
