@@ -61,7 +61,7 @@ export function YourCloudCard({ infra }: { infra: Infrastructure }) {
         {state === 'loading' ? (
           <Skeleton className="mt-1 h-3 w-64 max-w-full" />
         ) : state === 'unread' ? (
-          <span className="block text-xs text-muted-foreground">Not read yet. Open to list the networks, clusters, databases, storage and more already in your {adapter.accountNoun}.</span>
+          <span className="block text-xs text-muted-foreground">Open to list the networks, clusters, databases, storage and more already in your {adapter.accountNoun}.</span>
         ) : state === 'failed' ? (
           <span className="block text-xs text-muted-foreground">Could not read your {adapter.accountNoun} just now. Open to try again.</span>
         ) : inventory ? (
