@@ -223,7 +223,9 @@ Images are built by a Job in your namespace, so your cluster needs:
   AppArmor nodes: schedule the Launchpad namespace on a pool without AppArmor (Amazon Linux,
   Flatcar, Bottlerocket), or build elsewhere and point your Dockerfile's `FROM` at your registry.
   Deploys, logs, roll-backs and teardown are unaffected. Verified on k3s on Ubuntu 24.04 (the run
-  report on branch `lp-byo-direct`).
+  report on branch `lp-byo-direct`). The connect script says so up front: its summary's
+  *In-cluster builds* line names the AppArmor node image it saw (Ubuntu, Debian, SUSE) instead of
+  letting the first build fail.
 
 Air-gapped clusters: builds need the context download and base-image pulls, so they cannot run
 fully offline. Mirror the build images and your base images into a registry the cluster reaches,

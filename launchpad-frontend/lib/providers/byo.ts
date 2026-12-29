@@ -95,6 +95,7 @@ export const byo: ProviderAdapter = {
   nextSteps: [
     'You run one script where kubectl reaches your cluster. It creates a namespace and a ServiceAccount limited to it, then Launchpad checks the connection on its own.',
     'Your apps run in that namespace on capacity you already have, behind your ingress controller. Nothing else in the cluster changes.',
+    'Images build inside the cluster, except on AppArmor nodes (Ubuntu, Debian or SUSE node images: AKS default pools, GKE Ubuntu images, k3s on Ubuntu), where in-cluster builds are not available yet. The connect script tells you at connect time; deploys still work with images built elsewhere.',
   ],
   shortLabel: 'K8s',
   mark: MARKS.kubernetes,

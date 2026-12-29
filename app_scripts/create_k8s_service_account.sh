@@ -377,6 +377,7 @@ echo "  Ingress class:    $INGRESS_CLASS"
 echo "  Ingress traffic:  ${INGRESS_NAMESPACE:-not detected (set LAUNCHPAD_INGRESS_NAMESPACE if your CNI enforces NetworkPolicy)}"
 echo "  Registry:         ${REGISTRY:-none yet (set LAUNCHPAD_REGISTRY before your first deploy)}${REGISTRY:+$([ "$REGISTRY_INSECURE" = true ] && echo ' (plain HTTP)')}"
 echo "  Policy version:   $POLICY_VERSION"
+[ "$MOCK_MODE" = "1" ] || echo "  In-cluster builds: $(_build_nodes_note)"
 case "$DISCOVERY" in
   on) echo "  Discovery:        cluster-wide, read only (ClusterRole $CLUSTER_ROLE)" ;;
   *) echo "  Discovery:        this namespace only (add --discovery to let the dashboard list the whole cluster)" ;;
@@ -500,6 +501,25 @@ _ingress_controller_namespace() {
   fi
   "${KUBECTL[@]}" get namespace "$namespace" >/dev/null 2>&1 && printf '%s' "$namespace"
   return 0
+}
+
+# AppArmor hosts (Ubuntu, Debian, SUSE images: AKS default pools, GKE Ubuntu images, k3s on Ubuntu)
+# apply containerd's default profile to every container, which denies the mount-propagation change
+# rootless BuildKit needs, and the baseline Pod Security level forbids Unconfined; in-cluster builds
+# do not run there yet (docs/ONBOARDING_KUBERNETES.md, Builds). Say so now, not at the first build.
+_build_nodes_note() {
+  local images apparmor total
+  images="$("${KUBECTL[@]}" get nodes -o jsonpath='{range .items[*]}{.status.nodeInfo.osImage}{"\n"}{end}' 2>/dev/null || true)"
+  total="$(grep -c . <<<"$images" || true)"
+  apparmor="$(grep -c -i -E 'ubuntu|debian|suse' <<<"$images" || true)"
+  if [ "${total:-0}" = 0 ]; then
+    printf 'node OS not readable; AppArmor nodes (Ubuntu, Debian, SUSE) cannot run in-cluster builds yet'
+  elif [ "${apparmor:-0}" = 0 ]; then
+    printf 'no AppArmor node image seen (Ubuntu, Debian and SUSE images would block them)'
+  else
+    printf 'NOT AVAILABLE on %s of %s nodes: AppArmor node image (%s). Deploys work; images must be built elsewhere or on a pool without AppArmor (Amazon Linux, Flatcar, Bottlerocket). See the Builds section of the Kubernetes guide.' \
+      "$apparmor" "$total" "$(grep -i -E 'ubuntu|debian|suse' <<<"$images" | head -1)"
+  fi
 }
 
 # Every object carries the teardown labels, so delete_k8s_service_account.sh and
