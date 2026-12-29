@@ -8,6 +8,17 @@ Redis on ElastiCache, MongoDB-compatible on DocumentDB). They use the same Terra
 `Database` rows and the same create / delete / Delete everything flow. Everything lives in the infrastructure's
 one VPC; no second VPC is ever created.
 
+## Switch: `EC2_DATABASES_ENABLED` (default off)
+
+Set `EC2_DATABASES_ENABLED=true` in **both** `infrastructure.env` and `application.env` (`check-env.sh` requires
+them to agree and warns while it is on). Off, the API refuses to create a database on an `ec2` infrastructure,
+`/capabilities` reports `databases: false` for `ec2` (the dashboard shows "Databases aren't available on EC2 (Docker
+host) infrastructures yet"), the Terraform root gets no data subnets, client group or `random` provider, and a deploy
+with a database attached is refused. Demo mode simulates it regardless. Keep it off until the checklist below passes
+on a real account. Databases that already exist keep rendering if the flag is switched off later (so a destroy of
+the module is never implied by the flag), and the network pieces stay while a database exists; do not turn the flag
+off while apps still hold the client group.
+
 ## What Terraform builds
 
 `TerraformConfigMixin._generate_config_ec2` renders, per live `Database` row, the same `modules/rds`

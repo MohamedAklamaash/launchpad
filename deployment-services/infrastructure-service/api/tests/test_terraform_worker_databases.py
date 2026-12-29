@@ -190,9 +190,26 @@ def test_ec2_example_root_is_the_generator_output(db, make_infra_env):
     assert normalized(committed.read_text()) == normalized(config.replace('"./modules/', '"../../modules/'))
 
 
-def test_ec2_config_pins_the_providers_every_database_module_needs(make_infra_env):
+def test_ec2_config_is_unchanged_while_databases_are_off_and_none_exist(make_infra_env, settings):
+    settings.EC2_DATABASES_ENABLED = False
     infra, _env = make_infra_env()
-    assert 'source  = "hashicorp/random"' in _ec2_config(infra)
+    config = _ec2_config(infra)
+    assert "databases = true" not in config and "hashicorp/random" not in config
+
+
+def test_ec2_config_adds_the_database_network_and_providers_once_enabled(make_infra_env, settings):
+    settings.EC2_DATABASES_ENABLED = True
+    infra, _env = make_infra_env()
+    config = _ec2_config(infra)
+    assert "databases = true" in config and 'source  = "hashicorp/random"' in config
+
+
+def test_ec2_config_keeps_rendering_existing_databases_when_the_flag_is_switched_off(make_infra_env, make_db_row, settings):
+    settings.EC2_DATABASES_ENABLED = False
+    infra, env = make_infra_env()
+    row = make_db_row(env, name="old-db", status="ACTIVE")
+    config = _ec2_config(infra)
+    assert f'module "{row.module_name()}"' in config and "databases = true" in config
 
 
 # ── output reconciliation ────────────────────────────────────────────────────

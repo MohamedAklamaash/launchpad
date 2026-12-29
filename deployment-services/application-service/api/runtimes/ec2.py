@@ -13,6 +13,7 @@ import shlex
 import time
 
 from botocore.exceptions import ClientError
+from django.conf import settings
 from django.db import transaction
 from shared.aws.cost_tags import TAG_APP_KEY, TAG_INFRA_KEY, TAG_MANAGED_KEY
 from shared.cloud_catalog import default_machine_size
@@ -346,6 +347,8 @@ class Ec2DockerRuntime:
             self._terminate(ec2, instance_id)
             current = None
         injections = DeploymentDatabaseEnvMixin()._build_database_injections(application)
+        if injections[0] and not settings.EC2_DATABASES_ENABLED:
+            raise Ec2RuntimeError("Managed databases on EC2 (Docker host) are not enabled on this deployment yet")
         wanted_groups = self._wanted_groups(ec2, environment, refs["security_group_id"], bool(injections[0]))
         if current is None:
             instance_id = self._launch(session, infrastructure, application, environment, wanted_groups)

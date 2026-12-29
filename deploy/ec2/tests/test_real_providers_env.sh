@@ -48,4 +48,9 @@ set_key infrastructure.env AZURE_DEFAULT_TRUST_MODE web_identity
 set_key infrastructure.env VM_ENABLED true
 check; grep -q "WARN: VM_ENABLED=true" "$work/out" && ok "VM_ENABLED warns" || no "VM_ENABLED does not warn"
 
+set_key infrastructure.env EC2_DATABASES_ENABLED true
+refused "EC2_DATABASES_ENABLED must match" "EC2_DATABASES_ENABLED must be the same"
+set_key application.env EC2_DATABASES_ENABLED true
+check; grep -q "WARN: EC2_DATABASES_ENABLED=true" "$work/out" && ok "EC2_DATABASES_ENABLED warns" || no "EC2_DATABASES_ENABLED does not warn"
+
 [ "$fails" = 0 ] && echo "All real-provider env checks passed." || { echo "$fails failed."; exit 1; }

@@ -13,5 +13,5 @@ output "data_subnet_ids" {
 
 output "app_security_group_id" {
   description = "Group attached to app instances that use a managed database; the only source a database port is open to."
-  value       = aws_security_group.app_clients.id
+  value       = one(aws_security_group.app_clients[*].id)
 }

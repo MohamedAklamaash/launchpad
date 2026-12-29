@@ -239,6 +239,7 @@ EKS_HOST_MODE_ENABLED = os.environ.get('EKS_HOST_MODE_ENABLED', 'True').lower() 
 
 # Providers whose Beta real runtimes (serverless containers) may run. Same variable as
 # infrastructure-service, which gates its runtime-operation broker independently. Empty: off.
+EC2_DATABASES_ENABLED = os.environ.get('EC2_DATABASES_ENABLED', 'False').lower() == 'true'
 REAL_PROVISIONING_PROVIDERS = frozenset(
     p.strip().lower() for p in os.environ.get("REAL_PROVISIONING_PROVIDERS", "").split(",") if p.strip()
 )

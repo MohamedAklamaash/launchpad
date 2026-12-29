@@ -34,11 +34,12 @@ provider "aws" {
 }
 
 module "network" {
-  source = "../../modules/vm_network"
-  name   = "infra-0193a6f2-ae258db0"
-  region = "us-east-1"
-  scope  = "123456789012"
-  cidr   = "10.0.0.0/16"
+  source    = "../../modules/vm_network"
+  name      = "infra-0193a6f2-ae258db0"
+  region    = "us-east-1"
+  scope     = "123456789012"
+  cidr      = "10.0.0.0/16"
+  databases = true
 }
 
 module "ecr" {

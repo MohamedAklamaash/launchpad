@@ -361,9 +361,11 @@ def test_create_rejects_eks_infrastructure(factory, make_infra_env):
     assert "ecs_fargate" in resp.data["error"]
 
 
-def test_create_is_queued_on_an_ec2_infrastructure(factory, make_infra_env):
+def test_create_is_queued_on_an_ec2_infrastructure(factory, make_infra_env, settings):
     from api.models.database import Database
     from api.views.database import database_list_create
+
+    settings.EC2_DATABASES_ENABLED = True
 
     owner, infra, env = make_infra_env()
     infra.compute_type = "ec2"
@@ -552,3 +554,32 @@ def test_demo_infra_database_is_removed_outside_dev_without_provisioning(
     db.refresh_from_db()
     assert db.status == "DELETED"
     _stub_infra_queue.enqueue_provision.assert_not_called()
+
+
+def test_create_is_refused_on_ec2_while_the_flag_is_off(factory, make_infra_env, settings):
+    from api.models.database import Database
+    from api.views.database import database_list_create
+
+    settings.EC2_DATABASES_ENABLED = False
+    settings.DEMO_MODE = False
+    owner, infra, env = make_infra_env()
+    infra.compute_type = "ec2"
+    infra.save(update_fields=["compute_type"])
+
+    resp = _create(factory, database_list_create, owner, str(infra.id), **VALID_CREATE)
+
+    assert resp.status_code == 400
+    assert "not enabled" in resp.data["error"]
+    assert not Database.objects.filter(environment=env).exists()
+
+
+@pytest.mark.parametrize("flag,expected", [(False, False), (True, True)])
+def test_capabilities_tell_the_ui_whether_ec2_databases_are_on(settings, flag, expected):
+    from api.cloud_providers.registry import provider_capabilities
+
+    settings.EC2_DATABASES_ENABLED = flag
+    settings.DEMO_MODE = False
+    aws = next(p for p in provider_capabilities() if p["id"] == "aws")
+    by_id = {c["id"]: c.get("databases") for c in aws["compute"]}
+    assert by_id["ec2"] is expected
+    assert by_id["ecs_fargate"] is True and by_id["eks"] is False

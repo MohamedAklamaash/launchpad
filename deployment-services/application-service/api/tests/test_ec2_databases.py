@@ -70,7 +70,8 @@ class FakeAws:
 
 
 @pytest.fixture
-def stack(schema_db, monkeypatch):
+def stack(schema_db, monkeypatch, settings):
+    settings.EC2_DATABASES_ENABLED = True
     from api.models.application import Application
     from api.models.database import Database
     from api.models.environment import Environment
@@ -125,6 +126,15 @@ def test_an_app_with_a_database_gets_the_client_group_env_and_a_secret_fetched_o
     assert json.dumps({"password": "ORDERS_DB_PASSWORD", "username": "ORDERS_DB_USERNAME"}) in script
     assert "trap 'rm -f /run/launchpad-app.env' EXIT" in script
     assert "umask 077" in script
+
+
+@pytest.mark.django_db
+def test_a_deploy_with_a_database_is_refused_while_the_flag_is_off(stack, settings):
+    settings.EC2_DATABASES_ENABLED = False
+    aws = FakeAws()
+    with pytest.raises(Ec2RuntimeError, match="not enabled"):
+        _deploy(stack, aws, stack.make_app(attached=True))
+    aws.ec2.run_instances.assert_not_called()
 
 
 @pytest.mark.django_db

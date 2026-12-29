@@ -13,6 +13,11 @@ EKS_SUPPORTED_CLUSTER_VERSIONS = {"1.29", "1.30", "1.31"}
 DEFAULT_EKS_CLUSTER_VERSION = "1.31"
 _BUILD_IMAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}")
 _LIVE_DB_STATUSES_FOR_CONFIG = ['PENDING', 'PROVISIONING', 'ACTIVE', 'ERROR']
+_RANDOM_PROVIDER_BLOCK = """
+    random = {
+      source  = "hashicorp/random"
+      version = ">=3.6,<4.0"
+    }"""
 _VPC_DB_NETWORK = {
     "vpc_id": "module.vpc.vpc_id", "subnet_ids": "module.vpc.private_subnet_ids", "depends_on": "module.vpc",
 }
@@ -384,6 +389,9 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
             network=_VM_DB_NETWORK,
         )
         db_secret_arns = TerraformConfigMixin._db_secret_arn_refs(infra_id)
+        has_databases = bool(settings.EC2_DATABASES_ENABLED) or TerraformConfigMixin._live_dbs_for_infra(infra_id).exists()
+        random_provider = _RANDOM_PROVIDER_BLOCK if has_databases else ""
+        network_databases = "\n  databases = true" if has_databases else ""
 
         return f"""
 terraform {{
@@ -398,11 +406,7 @@ terraform {{
     aws = {{
       source  = "hashicorp/aws"
       version = ">=5.13,<6.0"
-    }}
-    random = {{
-      source  = "hashicorp/random"
-      version = ">=3.6,<4.0"
-    }}
+    }}{random_provider}
   }}
 }}
 
@@ -426,7 +430,7 @@ module "network" {{
   name   = "{env_name}"
   region = {json.dumps(str(vars.get('aws_region', 'us-west-2')))}
   scope  = "{account_id}"
-  cidr   = {json.dumps(str(vars.get('vpc_cidr', '10.0.0.0/16')))}
+  cidr   = {json.dumps(str(vars.get('vpc_cidr', '10.0.0.0/16')))}{network_databases}
 }}
 
 module "ecr" {{

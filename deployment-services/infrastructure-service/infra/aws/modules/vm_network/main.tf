@@ -38,7 +38,7 @@ resource "aws_route_table_association" "public" {
 }
 
 resource "aws_subnet" "data" {
-  count                   = 2
+  count                   = var.databases ? 2 : 0
   vpc_id                  = aws_vpc.this.id
   cidr_block              = cidrsubnet(var.cidr, 8, 10 + count.index)
   availability_zone       = data.aws_availability_zones.available.names[count.index]
@@ -47,6 +47,7 @@ resource "aws_subnet" "data" {
 }
 
 resource "aws_security_group" "app_clients" {
+  count       = var.databases ? 1 : 0
   name        = "${var.name}-app-clients"
   description = "Held by app instances that use a managed database. It has no rules of its own; a database allows its port only from this group."
   vpc_id      = aws_vpc.this.id

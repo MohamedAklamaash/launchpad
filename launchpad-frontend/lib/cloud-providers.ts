@@ -15,6 +15,8 @@ export interface ProviderCompute {
   kind: ComputeKind;
   status: ProviderStatus;
   enabled: boolean;
+  /** Whether this deployment lets managed databases be created here; absent when the provider registry decides. */
+  databases?: boolean;
   /** The raw `baseline_cost` (list prices per day); the wizard parses it with parseCostEstimate so other pages do not load lib/cost. Absent on deployments that do not send it. */
   baselineCost?: unknown;
 }
@@ -122,7 +124,7 @@ type RawProvider = {
   status?: string;
   available?: boolean;
   regions?: RawRegion[];
-  compute?: { id?: string; label?: string; kind?: string; status?: string; enabled?: boolean; baseline_cost?: unknown }[];
+  compute?: { id?: string; label?: string; kind?: string; status?: string; enabled?: boolean; databases?: boolean; baseline_cost?: unknown }[];
   databases?: { engine?: string; label?: string; versions?: unknown; instance_classes?: unknown }[];
   default_compute?: string;
   discovery?: boolean;
@@ -148,7 +150,7 @@ function normalizeProvider(raw: RawProvider): ProviderCapability | null {
       const d = COMPUTE_REGISTRY[c.id as ComputeType]!;
       const kind: ComputeKind = isComputeKind(c.kind) ? c.kind : d.kind;
       const status: ProviderStatus = isProviderStatus(c.status) ? c.status : d.preview ? 'preview' : adapter.status;
-      return { id: c.id as ComputeType, label: c.label || d.label, kind, status, enabled: c.enabled !== false, baselineCost: c.baseline_cost };
+      return { id: c.id as ComputeType, label: c.label || d.label, kind, status, enabled: c.enabled !== false, databases: typeof c.databases === 'boolean' ? c.databases : undefined, baselineCost: c.baseline_cost };
     });
   const databases = (raw.databases ?? [])
     .filter((d): d is { engine: string; label?: string; versions?: unknown; instance_classes?: unknown } => typeof d.engine === 'string')
