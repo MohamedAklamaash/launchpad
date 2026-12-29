@@ -183,7 +183,7 @@ class ApplicationDetailDeleteView(APIView):
             "cpu": app.alloted_cpu, "memory": app.alloted_memory, "storage": app.alloted_storage,
             "machine_size": app.machine_size,
             "port": app.port, "url": app.project_remote_url, "branch": app.project_branch,
-            "dockerfile_path": app.dockerfile_path, "build_context": app.build_context or "", "envs": _visible_envs(request, app),
+            "dockerfile_path": app.dockerfile_path, "build_strategy": app.build_strategy, "build_context": app.build_context or "", "envs": _visible_envs(request, app),
             "attached_database_ids": app.attached_database_ids or [],
             **preview_detail(app),
             "deployment_url": app.deployment_url,

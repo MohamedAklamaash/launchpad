@@ -19,6 +19,24 @@
       "next_step": "Check the repository URL and branch, and that your GitHub sign-in can still read it (sign out and in again to refresh access). Then deploy again."
     },
     {
+      "code": "buildpacks_unavailable",
+      "match": "Buildpacks are not available|\\(buildpacks\\) are not available",
+      "stages": [
+        "build"
+      ],
+      "reason": "This target cannot build a repository without a Dockerfile yet.",
+      "next_step": "Add a Dockerfile to the repository, set its path on the application, then deploy again."
+    },
+    {
+      "code": "buildpacks_no_language",
+      "match": "No supported language found|No buildpack groups passed detection",
+      "stages": [
+        "build"
+      ],
+      "reason": "The repository has no Dockerfile and Launchpad found no language it can build without one.",
+      "next_step": "Add a Dockerfile, or add the file your language uses at the build context root (package.json for Node.js, requirements.txt for Python, go.mod for Go, pom.xml for Maven, Gemfile for Ruby), then deploy again."
+    },
+    {
       "code": "dockerfile_missing",
       "match": "Dockerfile[^\\n]{0,60}(not found|no such file|does not exist)|failed to read dockerfile",
       "stages": [

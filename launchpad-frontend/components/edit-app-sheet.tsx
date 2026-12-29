@@ -14,6 +14,8 @@ import { databaseApi } from '@/lib/api/databases';
 import { toast } from 'sonner';
 import { EnvEditor } from '@/components/env-editor';
 import { computeMachineSizes } from '@/lib/cloud-providers';
+import { strategyHint, strategyOptions, usesDockerfilePath, type BuildStrategy } from '@/lib/build-strategy';
+import { useBuildpacks } from '@/lib/use-buildpacks';
 
 interface Props {
   app: Application;
@@ -29,6 +31,7 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
     description: app.description ?? '',
     project_branch: app.branch,
     dockerfile_path: app.dockerfile_path,
+    build_strategy: (app.build_strategy ?? 'auto') as BuildStrategy,
     port: String(app.port),
     machine_size: app.machine_size,
   });
@@ -53,6 +56,8 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
 
   const set = (k: string, v: string | number) => setForm((p) => ({ ...p, [k]: v }));
   const machineSizes = computeMachineSizes(computeType);
+  const buildpacks = useBuildpacks();
+  const strategies = strategyOptions(buildpacks);
 
   const handleSave = async () => {
     setSaving(true);
@@ -62,6 +67,7 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
         description: form.description,
         project_branch: form.project_branch.trim(),
         dockerfile_path: form.dockerfile_path.trim(),
+        ...(strategies.length > 0 ? { build_strategy: form.build_strategy } : {}),
         port: Number(form.port),
         ...(machineSizes.length > 0 && form.machine_size ? { machine_size: form.machine_size } : {}),
         envs: Object.fromEntries(envs.filter(([k]) => k.trim())),
@@ -101,9 +107,25 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
             <Field id="edit-branch" label="Branch">
               <Input id="edit-branch" value={form.project_branch} onChange={(e) => set('project_branch', e.target.value)} className="font-mono" />
             </Field>
-            <Field id="edit-dockerfile" label="Dockerfile">
-              <Input id="edit-dockerfile" value={form.dockerfile_path} onChange={(e) => set('dockerfile_path', e.target.value)} className="font-mono" />
-            </Field>
+            {strategies.length > 0 && (
+              <Field id="edit-build-strategy" label="Build with" hint={strategyHint(buildpacks, form.build_strategy)}>
+                <Select value={form.build_strategy} onValueChange={(v) => v && set('build_strategy', v)}>
+                  <SelectTrigger id="edit-build-strategy" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {strategies.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            {usesDockerfilePath(buildpacks, form.build_strategy) && (
+              <Field id="edit-dockerfile" label="Dockerfile">
+                <Input id="edit-dockerfile" value={form.dockerfile_path} onChange={(e) => set('dockerfile_path', e.target.value)} className="font-mono" />
+              </Field>
+            )}
           </Section>
 
           <Section label="Resources">

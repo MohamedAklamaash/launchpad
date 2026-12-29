@@ -126,6 +126,12 @@ if grep -qi '\bgcp\b' <<<"$real_providers"; then
     { [ -n "$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_ISSUER)" ] && [ -n "$(val "$dir/infrastructure.env" LAUNCHPAD_OIDC_SIGNING_KEYS)" ]; } \
         || bad "infrastructure.env REAL_PROVISIONING_PROVIDERS lists gcp, which needs LAUNCHPAD_OIDC_ISSUER and LAUNCHPAD_OIDC_SIGNING_KEYS (keyless is its only trust)"
 fi
+# Buildpacks (builds without a Dockerfile, docs/BUILDPACKS.md): off by default and never run in a real
+# CodeBuild project yet. One decides what the dashboard offers, the other what builds run, so they must agree.
+bp_infra="$(val "$dir/infrastructure.env" BUILDPACKS_ENABLED | tr '[:upper:]' '[:lower:]')"
+bp_app="$(val "$dir/application.env" BUILDPACKS_ENABLED | tr '[:upper:]' '[:lower:]')"
+[ "${bp_infra:-false}" = "${bp_app:-false}" ] \
+    || bad "BUILDPACKS_ENABLED must be the same in infrastructure.env and application.env"
 case "$(val "$dir/infrastructure.env" AZURE_DEFAULT_TRUST_MODE)" in
     ''|web_identity|consent|client_secret) ;;
     *) bad "infrastructure.env AZURE_DEFAULT_TRUST_MODE must be web_identity, consent or client_secret" ;;

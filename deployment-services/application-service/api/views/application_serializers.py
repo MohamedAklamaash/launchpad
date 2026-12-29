@@ -43,6 +43,7 @@ class AppDetailSerializer(serializers.Serializer):
     url = serializers.CharField(help_text="GitHub repo URL")
     branch = serializers.CharField()
     dockerfile_path = serializers.CharField()
+    build_strategy = serializers.ChoiceField(choices=["auto", "dockerfile", "buildpacks"])
     envs = serializers.DictField(child=serializers.CharField())
     attached_database_ids = serializers.ListField(child=serializers.UUIDField())
     deployment_url = serializers.CharField(allow_null=True)
@@ -66,6 +67,7 @@ class AppCreateSerializer(serializers.Serializer):
     description = serializers.CharField(required=False)
     project_commit_hash = serializers.CharField(required=False, help_text="Specific commit SHA (optional)")
     dockerfile_path = serializers.CharField(required=False, default="Dockerfile")
+    build_strategy = serializers.ChoiceField(choices=["auto", "dockerfile", "buildpacks"], required=False, default="auto")
     port = serializers.IntegerField(required=False, default=8080)
     alloted_cpu = serializers.FloatField(required=False, help_text="Optional on managed compute (default 0.25 vCPU; ECS Fargate must be one of: 0.25, 0.5, 1.0, 2.0, 4.0). Ignored on VM targets: pick machine_size.")
     alloted_memory = serializers.FloatField(required=False, help_text="Optional on managed compute (default 0.5 GB; ECS Fargate: 0.5-2.0 GB depending on CPU tier). Ignored on VM targets.")
@@ -88,6 +90,7 @@ class AppUpdateSerializer(serializers.Serializer):
     port = serializers.IntegerField(required=False)
     project_branch = serializers.CharField(required=False)
     dockerfile_path = serializers.CharField(required=False)
+    build_strategy = serializers.ChoiceField(choices=["auto", "dockerfile", "buildpacks"], required=False)
     attached_database_ids = serializers.ListField(
         child=serializers.UUIDField(), required=False,
         help_text="Full replacement list. Does not trigger a redeploy — redeploy to apply.",

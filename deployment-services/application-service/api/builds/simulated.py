@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 class SimulatedBuilder(BuildBackend):
     id = "simulated"
     task_prefix = MOCK_TASK_ID_PREFIX
+    supports_buildpacks = True
 
     def start(self, application, infrastructure, environment, build) -> BuildHandle:
         logger.warning(

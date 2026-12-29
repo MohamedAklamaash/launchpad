@@ -17,6 +17,7 @@ import time
 import requests
 from aws.github_source import fetch_source_tarball
 
+from api.builds.buildpacks import missing_dockerfile_note
 from api.builds.port import (
     BuildBackend,
     BuildError,
@@ -56,7 +57,7 @@ def context_tarball(source_path, dest_path, build_context, dockerfile_path) -> s
             found = found or relative == dockerfile
             dst.addfile(member, src.extractfile(member) if member.isfile() else None)
     if not found:
-        raise BuildError(f"{dockerfile} was not found in the build context")
+        raise BuildError(f"{dockerfile} was not found in the build context{missing_dockerfile_note()}")
     return dockerfile
 
 

@@ -10,6 +10,7 @@ from django.conf import settings
 from shared.cloud_catalog import PROVIDERS, get_provider
 from shared.mode import is_dev_mode
 
+from api.builds.buildpacks import check_backend_supports
 from api.builds.port import (
     BuildBackend,
     BuildError,
@@ -110,8 +111,12 @@ def start_build(application, infrastructure, sha: str) -> BuildHandle:
         destination=image_ref(environment.ecr_repository_url, application.name, image_tag),
         build_context=application.build_context or "",
         dockerfile_path=application.dockerfile_path or "Dockerfile",
+        build_strategy=application.build_strategy,
+        port=application.port,
     )
-    return select_backend(infrastructure, environment).start(application, infrastructure, environment, request)
+    backend = select_backend(infrastructure, environment)
+    check_backend_supports(request.build_strategy, backend)
+    return backend.start(application, infrastructure, environment, request)
 
 
 def wait_for_build(handle: BuildHandle, timeout: int | None = None) -> BuildResult:

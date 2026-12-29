@@ -55,6 +55,14 @@ def test_provisioning_errors_survive_redaction_and_map(raw, code):
       "Cannot have more than 0 builds in queue for the account"), "codebuild_concurrency"),
     ("toomanyrequests: You have reached your pull rate limit.", "docker_hub_rate_limit"),
     ("GitHub API returned status 404", "source_fetch_failed"),
+    (("No supported language found in the repository for a build without a Dockerfile. Add a Dockerfile, or add "
+      "one of: package.json."), "buildpacks_no_language"),
+    ("ERROR: No buildpack groups passed detection.\nERROR: failed to detect: buildpack(s) failed with err",
+     "buildpacks_no_language"),
+    (("Dockerfile was not found in the build context. Builds without a Dockerfile (buildpacks) are not available "
+      "on this target yet."), "buildpacks_unavailable"),
+    ("Docker Hub rate limit exceeded while pulling the buildpacks builder image.",
+     "buildpacks_docker_hub_rate_limit"),
 ])
 def test_build_errors(raw, code):
     assert explain_failure(raw, "aws", "build")["code"] == code

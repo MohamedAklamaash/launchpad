@@ -61,6 +61,8 @@ class BuildBackend:
     # Whether the backend needs the environment's provisioned build outputs (a build project and a
     # source bucket); a builder that runs inside the customer's own cluster needs none.
     needs_build_outputs: bool = True
+    # Whether the backend can build a repository that has no Dockerfile (api/builds/buildpacks.py).
+    supports_buildpacks: bool = False
 
     def start(self, application, infrastructure, environment, build) -> BuildHandle:
         raise NotImplementedError
@@ -83,6 +85,8 @@ class BuildRequest:
     destination: str
     build_context: str
     dockerfile_path: str
+    build_strategy: str = "auto"
+    port: int = 8080
 
 
 def build_timeout_seconds() -> int:
@@ -123,10 +127,24 @@ def tarball_top_dir(tarball_path) -> str:
     return top_dir
 
 
-def summarize_build_failure(log_tail: str | None) -> str | None:
+def tarball_file_names(tarball_path) -> list[str]:
+    with tarfile.open(tarball_path, "r:gz") as tar:
+        return [m.name for m in tar.getmembers() if m.isfile()]
+
+
+DOCKER_HUB_RATE_LIMIT_BUILDPACKS_MESSAGE = (
+    "Docker Hub rate limit exceeded while pulling the buildpacks builder image. "
+    "Docker Hub limits anonymous pulls per IP address and CodeBuild shares addresses; "
+    "wait a few minutes and deploy again, or add a Dockerfile that uses ECR Public Gallery images."
+)
+
+
+def summarize_build_failure(log_tail: str | None, buildpacks: bool = False) -> str | None:
     if not log_tail:
         return None
     if _DOCKER_HUB_RATE_LIMIT_RE.search(log_tail):
+        if buildpacks:
+            return DOCKER_HUB_RATE_LIMIT_BUILDPACKS_MESSAGE
         return (
             "Docker Hub rate limit exceeded. "
             "Update your Dockerfile to use ECR Public Gallery images "

@@ -1,4 +1,5 @@
 import type { AppHealthState } from '@/lib/app-health';
+import type { BuildStrategy } from '@/lib/build-strategy';
 import type { FailureHint } from './failure-hint';
 
 export type ApplicationStatus = 'CREATED' | 'BUILDING' | 'PUSHING_IMAGE' | 'DEPLOYING' | 'ACTIVE' | 'SLEEPING' | 'FAILED';
@@ -37,6 +38,7 @@ export interface Application {
   url: string;
   branch: string;
   dockerfile_path: string;
+  build_strategy: BuildStrategy;
   build_context: string | null;
   envs: Record<string, string>;
   attached_database_ids: string[];
@@ -104,6 +106,7 @@ export interface ApplicationCreate {
   project_remote_url: string;
   project_branch: string;
   dockerfile_path?: string;
+  build_strategy?: BuildStrategy;
   build_context?: string;
   port?: number;
   /** Managed compute is sized by Launchpad: omit. VM targets: a machine type id. */
@@ -187,6 +190,7 @@ export interface ApplicationUpdate {
   alerts_enabled?: boolean;
   project_branch?: string;
   dockerfile_path?: string;
+  build_strategy?: BuildStrategy;
   port?: number;
   machine_size?: string;
   envs?: Record<string, string>;

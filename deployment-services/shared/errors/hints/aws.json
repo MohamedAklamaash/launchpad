@@ -100,6 +100,15 @@
       "next_step": "Deploy again. If it repeats, click Reprovision on the infrastructure so its registry and network (NAT gateway) are recreated."
     },
     {
+      "code": "buildpacks_docker_hub_rate_limit",
+      "match": "rate limit exceeded while pulling the buildpacks builder",
+      "stages": [
+        "build"
+      ],
+      "reason": "Docker Hub refused the anonymous pull of the buildpacks builder image because of its rate limit. CodeBuild shares IP addresses, so the limit can be reached without any pull of yours.",
+      "next_step": "Deploy again in a few minutes. If it keeps happening, add a Dockerfile that uses ECR Public images (for example public.ecr.aws/docker/library/python:3.12-slim)."
+    },
+    {
       "code": "docker_hub_rate_limit",
       "match": "toomanyrequests|pull rate limit",
       "stages": [
