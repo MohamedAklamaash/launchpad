@@ -65,6 +65,7 @@ export const handleInfraNotification = async (job: Job): Promise<void> => {
         error,
         database_name,
         manual_step_url,
+        app_name,
     } = job.data;
 
     if (!email || !event) {
@@ -81,8 +82,9 @@ export const handleInfraNotification = async (job: Job): Promise<void> => {
         env.DASHBOARD_URL,
         database_name,
         manual_step_url,
+        app_name,
     );
-    const subject = getInfraEmailSubject(event, infra_name, database_name);
+    const subject = getInfraEmailSubject(event, infra_name, database_name, app_name);
 
     logger.info({ job_id: job.id, email, event }, 'Sending infra notification email');
     await sendMail(email, subject, rendered.html, rendered.text);

@@ -21,6 +21,7 @@ import { toast } from 'sonner';
 import { EditAppSheet } from '@/components/edit-app-sheet';
 import { DeploymentHistory } from '@/components/deployment-history';
 import { AppMetricsPanel } from '@/components/app-metrics-panel';
+import { AppAlertsToggle } from '@/components/app-alerts-toggle';
 import { AppLiveLogs } from '@/components/app-live-logs';
 import { CustomDomainsPanel } from '@/components/custom-domains-panel';
 import { ActionBar } from './_components/action-bar';
@@ -271,6 +272,12 @@ export default function ApplicationDetailPage() {
       {canSeeLogs && infra && (
         <div className="space-y-3">
           <h2 className="text-sm font-medium text-foreground">Observability</h2>
+          <AppAlertsToggle
+            appId={id}
+            enabled={app.alerts_enabled ?? true}
+            canEdit={canEdit && !app.infrastructure_exited}
+            onChange={(enabled) => setApp((prev) => (prev ? { ...prev, alerts_enabled: enabled } : prev))}
+          />
           <AppMetricsPanel appId={id} infraId={infra.id} computeType={infra.compute_type} isMock={infra.is_mock} cloudProvider={infra.cloud_provider} />
           <AppLiveLogs appId={id} infraId={infra.id} computeType={infra.compute_type} cloudProvider={infra.cloud_provider} />
         </div>

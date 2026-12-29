@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { HealthBadge } from '@/components/health-badge';
 import { StatusRail } from '@/components/ui/data-table';
 import { Plus, AppWindow } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
@@ -71,7 +72,10 @@ export function ApplicationsSection({ infra, infraId: id, apps, canDeploy }: App
                     {app.cpu} vCPU · {app.memory} GB · :{app.port}
                   </p>
                 </div>
-                <StatusBadge status={app.status} />
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                  <StatusBadge status={app.status} />
+                  <HealthBadge app={app} simulated={infra.is_mock} />
+                </div>
               </Link>
             </li>
           ))}

@@ -381,10 +381,28 @@ class Ec2DockerRuntime:
         )
 
     def metrics(self, application, *, time_range, start, end, period):
-        from api.services.app_metrics_service import SERIES_KEYS, _build_result
+        from api.services.app_metrics_service import (
+            CALL_DEADLINE_SECONDS,
+            VM_UNAVAILABLE,
+            AppMetricsService,
+            _budget_config,
+            _build_result,
+            _metric_query,
+        )
 
-        unavailable = dict.fromkeys(SERIES_KEYS, "not_reported_by_provider")
-        return _build_result(time_range, period, application.infrastructure.compute_type, {}, unavailable)
+        instance = [{"Name": "InstanceId", "Value": self._instance_id(application)}]
+        queries = [
+            _metric_query("cpu_percent", "AWS/EC2", "CPUUtilization", instance, "Average", period),
+            _metric_query("network_in_bytes", "AWS/EC2", "NetworkIn", instance, "Sum", period),
+            _metric_query("network_out_bytes", "AWS/EC2", "NetworkOut", instance, "Sum", period),
+        ]
+        deadline = time.monotonic() + CALL_DEADLINE_SECONDS
+        session = self._session(application.infrastructure)
+        cloudwatch = session.client("cloudwatch", config=_budget_config(deadline))
+        series = AppMetricsService()._run_queries(cloudwatch, queries, start, end, deadline)
+        return _build_result(
+            time_range, period, application.infrastructure.compute_type, series, dict(VM_UNAVAILABLE),
+        )
 
     def map_domain(self, application, hostname: str) -> dict:
         raise ValueError("Custom domains are not available on EC2 (Docker host) compute yet.")

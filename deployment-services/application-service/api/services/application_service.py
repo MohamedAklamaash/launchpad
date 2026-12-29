@@ -427,6 +427,12 @@ class ApplicationService:
             app.description = update_data['description']
             update_fields.append('description')
         
+        if 'alerts_enabled' in update_data:
+            if not isinstance(update_data['alerts_enabled'], bool):
+                raise ValueError("alerts_enabled must be true or false")
+            app.alerts_enabled = update_data['alerts_enabled']
+            update_fields.append('alerts_enabled')
+
         if 'envs' in update_data:
             app.envs = update_data['envs']
             update_fields.append('envs')

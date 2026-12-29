@@ -107,7 +107,11 @@ def test_application_list_items_carry_status_for_the_dashboard(factory, org):
     from datetime import datetime
 
     assert datetime.fromisoformat(item["updated_at"].replace("Z", "+00:00")).tzinfo is not None
-    assert set(item) == {"id", "name", "cpu", "memory", "port", "status", "is_sleeping", "updated_at"}
+    assert set(item) == {
+        "id", "name", "cpu", "memory", "port", "status", "is_sleeping", "health_state", "health_reason",
+        "alerts_enabled", "updated_at",
+    }
+    assert item["health_state"] == "sleeping"
     json.dumps(resp.data)
 
 

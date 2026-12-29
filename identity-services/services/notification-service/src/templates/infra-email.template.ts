@@ -1,5 +1,11 @@
 import { renderEmail, type Fact, type RenderedEmail } from './layout';
-import { DATABASE_EVENTS, EVENT_LABELS, FAILURE_EVENTS, type InfraEvent } from './infra-events';
+import {
+    APP_EVENTS,
+    DATABASE_EVENTS,
+    EVENT_LABELS,
+    FAILURE_EVENTS,
+    type InfraEvent,
+} from './infra-events';
 import { summarizeInfraError } from './infra-error-summary';
 
 const AWS_CONSOLE_URL = /^https:\/\/([a-z0-9-]+\.)?console\.aws\.amazon\.com\/[^\s"'<>]*$/;
@@ -15,6 +21,7 @@ export const getInfraEmail = (
     dashboardUrl?: string,
     databaseName?: string,
     manualStepUrl?: string,
+    appName?: string,
 ): RenderedEmail => {
     const { title, tone, label, intro } = EVENT_LABELS[event];
     const consoleUrl = event === 'destroy_success' ? safeConsoleUrl(manualStepUrl) : undefined;
@@ -23,10 +30,13 @@ export const getInfraEmail = (
         : intro;
     const name = infraName || 'your environment';
     const isDatabaseEvent = DATABASE_EVENTS.has(event);
+    const isAppEvent = APP_EVENTS.has(event);
+    const app = appName || 'your application';
     const isFailure = FAILURE_EVENTS.has(event);
     const dbName = databaseName || 'unnamed';
 
     const facts: Fact[] = [
+        ...(isAppEvent ? [{ label: 'Application', value: app }] : []),
         { label: 'Environment', value: name },
         ...(isDatabaseEvent ? [{ label: 'Database', value: dbName }] : []),
         { label: 'Status', value: label, badge: tone },
@@ -55,14 +65,24 @@ export const getInfraEmail = (
         tone,
         greeting: `Hi ${userName || 'there'},`,
         intro: [
-            isDatabaseEvent
-                ? ['Your database ', { b: dbName }, ' in environment ', { b: name }, ` ${outcome}`]
-                : ['Your environment ', { b: name }, ` ${outcome}`],
+            isAppEvent
+                ? ['Your application ', { b: app }, ' in environment ', { b: name }, ` ${outcome}`]
+                : isDatabaseEvent
+                  ? [
+                        'Your database ',
+                        { b: dbName },
+                        ' in environment ',
+                        { b: name },
+                        ` ${outcome}`,
+                    ]
+                  : ['Your environment ', { b: name }, ` ${outcome}`],
         ],
         facts,
         callout,
         cta,
-        reason: 'You received this email because of activity on a Launchpad environment you own.',
+        reason: isAppEvent
+            ? 'You received this email because you are an owner or admin of this application. You can turn these alerts off in the application settings.'
+            : 'You received this email because of activity on a Launchpad environment you own.',
     });
 };
 
@@ -74,6 +94,15 @@ export const getInfraEmailTemplate = (
     dashboardUrl?: string,
     databaseName?: string,
     manualStepUrl?: string,
+    appName?: string,
 ) =>
-    getInfraEmail(event, infraName, userName, error, dashboardUrl, databaseName, manualStepUrl)
-        .html;
+    getInfraEmail(
+        event,
+        infraName,
+        userName,
+        error,
+        dashboardUrl,
+        databaseName,
+        manualStepUrl,
+        appName,
+    ).html;

@@ -29,6 +29,9 @@ class AppDetailResponse(BaseModel):
     infrastructure_id: str
     status: str = Field(description="CREATED | BUILDING | DEPLOYING | ACTIVE | SLEEPING | FAILED")
     is_sleeping: bool
+    health_state: str | None = Field(default=None, description="healthy | degraded | unhealthy | sleeping | deploying | not_deployed")
+    health_reason: str | None = None
+    alerts_enabled: bool = True
     cpu: float = Field(description="CPU in vCPU")
     memory: float = Field(description="Memory in GB")
     storage: float
@@ -54,11 +57,17 @@ class AppListItem(BaseModel):
     port: int
     status: str = Field(description="CREATED | BUILDING | DEPLOYING | ACTIVE | SLEEPING | FAILED")
     is_sleeping: bool
+    health_state: str | None = Field(default=None, description="healthy | degraded | unhealthy | sleeping | deploying | not_deployed")
+    health_reason: str | None = None
+    alerts_enabled: bool = True
     updated_at: str
 
 
 class AppUpdateBody(BaseModel):
     description: str | None = None
+    alerts_enabled: bool | None = Field(
+        default=None, description="Email owners and admins when a deploy fails or a running app turns unhealthy or recovers",
+    )
     envs: dict[str, str] | None = Field(default=None, example={"NODE_ENV": "production"})
     alloted_cpu: float | None = Field(default=None, description="CPU in vCPU (ECS Fargate must be one of: 0.25, 0.5, 1.0, 2.0, 4.0)")
     alloted_memory: float | None = Field(default=None, description="Memory in GB (ECS Fargate: 0.5-2.0 GB depending on CPU tier)")
@@ -81,6 +90,7 @@ class AppUpdateResponse(BaseModel):
     alloted_memory: float = Field(description="Memory in GB")
     port: int
     attached_database_ids: list[str] = []
+    alerts_enabled: bool | None = None
     updated_at: str
 
 
@@ -178,6 +188,8 @@ class AppMetricsSeries(BaseModel):
     http_4xx: list[MetricPoint]
     http_5xx: list[MetricPoint]
     healthy_targets: list[MetricPoint]
+    network_in_bytes: list[MetricPoint] = []
+    network_out_bytes: list[MetricPoint] = []
 
 
 class AppMetricsResponse(BaseModel):

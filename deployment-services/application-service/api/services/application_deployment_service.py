@@ -34,6 +34,7 @@ from api.k8s.deployer import EKSDeployer
 from api.models import Application, Environment
 from api.repositories.infrastructure import InfrastructureRepository
 from api.runtimes.registry import select_runtime_or_fail
+from api.services.app_alerts import DEPLOY_FAILURE, send_app_alert
 from api.services.deployment_build_budget import (
     BuildLimitExceeded,
     DeploymentBuildBudgetMixin,
@@ -49,6 +50,13 @@ from api.services.deployment_records import DeploymentRecordsMixin
 __all__ = ["ApplicationDeploymentService", "BuildLimitExceeded"]
 
 logger = logging.getLogger(__name__)
+
+
+def mark_deploy_failed(application: Application, error: Exception) -> None:
+    application.status = 'FAILED'
+    application.error_message = sanitize_deploy_error(error)
+    application.save(update_fields=['status', 'error_message'])
+    send_app_alert(application, DEPLOY_FAILURE, application.error_message)
 
 
 class ApplicationDeploymentService(
@@ -156,9 +164,7 @@ class ApplicationDeploymentService(
                     except Exception as cleanup_error:
                         logger.error(f"Failed to cleanup {resource_type} {resource_id}: {cleanup_error}")
 
-            application.status = 'FAILED'
-            application.error_message = sanitize_deploy_error(e)
-            application.save(update_fields=['status', 'error_message'])
+            mark_deploy_failed(application, e)
 
             if image_tag:
                 failed_tag = self._pinned_image_tag(application, resolved_sha) if resolved_sha else image_tag
@@ -654,9 +660,7 @@ class ApplicationDeploymentService(
                         self._cleanup_resource(session, resource_type, resource_id, application, environment)
                     except Exception as cleanup_error:
                         logger.error(f"Failed to cleanup {resource_type} {resource_id} during rollback unwind: {cleanup_error}")
-            application.status = 'FAILED'
-            application.error_message = sanitize_deploy_error(e)
-            application.save(update_fields=['status', 'error_message'])
+            mark_deploy_failed(application, e)
             self._record_deployment(
                 application, image_tag=target.image_tag, resolved_sha=target.commit_sha,
                 status='FAILED', triggered_by='ROLLBACK', tag_source=target.tag_source,
@@ -680,9 +684,7 @@ class ApplicationDeploymentService(
         try:
             deployment_url = runtime.rollback(self, application, target)
         except Exception as e:
-            application.status = 'FAILED'
-            application.error_message = sanitize_deploy_error(e)
-            application.save(update_fields=['status', 'error_message'])
+            mark_deploy_failed(application, e)
             self._record_deployment(application, status='FAILED', **record)
             raise
         self._record_deployment(application, status='SUCCEEDED', **record)

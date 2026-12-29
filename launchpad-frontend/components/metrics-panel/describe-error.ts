@@ -1,10 +1,4 @@
-const UNAVAILABLE_REASONS: Record<string, string> = {
-  eks_container_insights_pending: "Container Insights hasn't reported data for this app yet, it can take a few minutes after deploy.",
-};
-
-export function unavailableMessage(code: string): string {
-  return UNAVAILABLE_REASONS[code] ?? `Metrics unavailable (${code}).`;
-}
+export { unavailableMessage } from '@/lib/metric-reasons';
 
 export interface MetricsError {
   kind: 'not_deployed' | 'policy' | 'unavailable' | 'not_found' | 'error';

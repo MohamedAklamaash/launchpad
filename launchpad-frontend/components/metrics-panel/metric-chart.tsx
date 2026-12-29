@@ -16,7 +16,7 @@ import { CHART_HEIGHT } from './constants';
 import { LineSpec, timeTick, toChartRows } from './chart-data';
 import { ChartTooltip } from './chart-tooltip';
 
-export function MetricChart({ title, unit, lines, range, yDomain, unavailableReason, allowDecimals = true }: {
+export function MetricChart({ title, unit, lines, range, yDomain, unavailableReason, note, allowDecimals = true }: {
   title: string;
   unit: string;
   lines: LineSpec[];
@@ -24,6 +24,7 @@ export function MetricChart({ title, unit, lines, range, yDomain, unavailableRea
   yDomain?: [number, number];
   allowDecimals?: boolean;
   unavailableReason?: string;
+  note?: string;
 }) {
   const data = useMemo(() => toChartRows(lines), [lines]);
   const hasData = data.length > 0;
@@ -32,6 +33,7 @@ export function MetricChart({ title, unit, lines, range, yDomain, unavailableRea
   return (
     <div className="rounded-md border border-border bg-surface-1 p-3">
       <p className="mb-2 text-xs font-medium text-foreground">{title}</p>
+      {note && !unavailableReason && <p className="mb-2 text-xs text-muted-foreground">{note}</p>}
       {unavailableReason ? (
         <div style={{ height: CHART_HEIGHT }} className="flex items-center justify-center px-4 text-center">
           <p className="text-xs text-muted-foreground">{unavailableReason}</p>

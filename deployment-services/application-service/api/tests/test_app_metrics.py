@@ -269,7 +269,7 @@ def test_mock_ecs_populates_every_series(factory, make_stack):
     stack = make_stack()
     resp = _get(factory, stack.owner, str(stack.app.id))
     assert resp.status_code == 200
-    for key in metrics_mod.SERIES_KEYS:
+    for key in set(metrics_mod.SERIES_KEYS) - set(metrics_mod.NETWORK_KEYS):
         assert len(resp.data["series"][key]) > 0
     assert resp.data["unavailable"] == {}
 
@@ -282,7 +282,7 @@ def test_mock_eks_populates_every_series(factory, make_stack):
     stack = make_stack(compute_type="eks")
     resp = _get(factory, stack.owner, str(stack.app.id))
     assert resp.status_code == 200
-    for key in metrics_mod.SERIES_KEYS:
+    for key in set(metrics_mod.SERIES_KEYS) - set(metrics_mod.NETWORK_KEYS):
         assert len(resp.data["series"][key]) > 0
     assert resp.data["unavailable"] == {}
 
@@ -344,7 +344,7 @@ def test_ecs_query_construction_and_dimensions(make_stack, monkeypatch):
     assert len(fake_cw.calls) == 1
     queries = fake_cw.calls[0]["MetricDataQueries"]
     ids = {q["Id"] for q in queries}
-    assert ids == set(metrics_mod.SERIES_KEYS)
+    assert ids == set(metrics_mod.SERIES_KEYS) - set(metrics_mod.NETWORK_KEYS)
     assert fake_cw.calls[0]["ScanBy"] == "TimestampAscending"
 
     by_id = {q["Id"]: q for q in queries}
