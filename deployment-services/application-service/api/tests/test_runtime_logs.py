@@ -865,3 +865,24 @@ def test_budget_is_checked_before_param_validation(factory, make_stack, fake_red
 
     second = _get(factory, stack.owner, str(stack.app.id))
     assert second.status_code == 429
+
+
+@pytest.mark.django_db
+def test_empty_page_with_next_token_is_followed_until_events(factory, make_stack, monkeypatch):
+    calls = []
+
+    def sparse(self, **kwargs):
+        calls.append(dict(kwargs))
+        if len(calls) == 1:
+            return {"events": [], "nextToken": "t1"}
+        if len(calls) == 2:
+            return {"events": [], "nextToken": "t2"}
+        return {"events": [{"timestamp": 1_700_000_000_000, "message": "hello", "logStreamName": "s", "eventId": "1"}]}
+
+    monkeypatch.setattr(MockClient, "filter_log_events", sparse)
+    stack = make_stack(name="sparse")
+    resp = _get(factory, stack.owner, str(stack.app.id))
+    assert resp.status_code == 200
+    assert len(calls) == 3
+    assert calls[1]["nextToken"] == "t1" and calls[2]["nextToken"] == "t2"
+    assert [e["message"] for e in resp.data["events"]] == ["hello"]

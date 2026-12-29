@@ -112,6 +112,10 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
       await expect(topology).toBeVisible();
       await expect(topology.getByRole('combobox', { name: 'Network' })).toBeVisible();
       await expect(topology.getByText(/\d+ subnets · \d+ resources/)).toBeVisible();
+      // A network with fewer subnets than grid columns must not leave a filled, empty panel beside them.
+      const grid = topology.getByTestId('topology-subnets');
+      await expect(grid).toBeVisible();
+      await expect(grid).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
 
     // Findings: every flag on every row, most severe first, with a console link or the teardown flow.

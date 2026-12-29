@@ -142,7 +142,6 @@ test('6:00-8:00 storefront: redeploy, build logs, live logs, URL and metrics, ro
   await shot(page, info, '10-build-logs');
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Load logs' }).click();
   const lines = page.getByRole('log', { name: 'Runtime logs' }).locator(':scope > div');
   await expect.poll(() => lines.count(), { timeout: 30_000 }).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Live', exact: true }).click();
