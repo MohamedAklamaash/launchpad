@@ -11,6 +11,12 @@ older non-default versions, which IAM requires before it allows the delete). For
 trust it also deletes the IAM OIDC identity provider for Launchpad's issuer, but only one
 that create_aws_role.sh created (its launchpad:managed-by tag) and no other role trusts.
 
+If another Launchpad install or infrastructure still trusts the role (a second infra:<id> subject,
+another issuer, an ExternalId that is not this infrastructure's, or a statement that names none),
+nothing shared is deleted: the role, the policy, the OIDC provider and the Terraform state stay, and
+only this infrastructure's own trust statement is removed (needs LAUNCHPAD_INFRA_ID). If the trust
+policy cannot be read, it counts as shared.
+
 Safe to run repeatedly: anything already gone is skipped. It only touches the two
 fixed Launchpad names, and it refuses a role that is managed by a CloudFormation stack
 (delete the stack instead) or that carries no Launchpad tag (created by an older script).
@@ -27,6 +33,9 @@ because without the role Launchpad can no longer remove them. Afterwards run ver
 
 Environment variables (all optional):
   LAUNCHPAD_EXPECTED_ACCOUNT_ID    Abort unless you are signed in to this AWS account.
+  LAUNCHPAD_INFRA_ID               This infrastructure's id (the dashboard sets it). Tells the script which
+                                   trust statement is yours when the role is shared. Without it a role
+                                   that names more than one infrastructure is left untouched.
   LAUNCHPAD_ASSUME_YES             Set to "1" to skip the typed account-id confirmation.
   LAUNCHPAD_DELETE_UNTAGGED        Set to "1" to also remove a role that has no Launchpad tag.
   LAUNCHPAD_OIDC_ISSUER            Launchpad's issuer (https origin), to find its OIDC provider when
@@ -180,10 +189,104 @@ done
 OIDC_PROVIDERS="${_present# }"
 unset _present _arn
 
+# Whether the role is also trusted by something else. Anything unreadable counts as shared: the safe
+# answer to "is another install using this?" is yes. python3 reads the trust policy because the AWS
+# CLI's own queries cannot say which statements belong to which infrastructure.
+SHARED_REASONS=""
+TRUST_PY=$(cat <<'PYEOF'
+import json, os, sys
+
+doc = json.loads(os.environ["TRUST_DOC"])
+mine_id = os.environ.get("MINE_ID", "")
+issuer = os.environ.get("ISSUER_HOST", "")
+mine = {mine_id, "infra:" + mine_id} if mine_id else set()
+
+
+def as_list(value):
+    return value if isinstance(value, list) else [] if value is None else [value]
+
+
+def statements():
+    found = doc.get("Statement", [])
+    return [found] if isinstance(found, dict) else found
+
+
+def identifier_keys(statement):
+    equals = (statement.get("Condition") or {}).get("StringEquals") or {}
+    return [k for k in equals if k == "sts:ExternalId" or k.endswith(":sub")]
+
+
+def provider_host(statement):
+    federated = as_list((statement.get("Principal") or {}).get("Federated"))
+    return federated[0].split("oidc-provider/")[-1] if federated else None
+
+
+def classify():
+    identities, hosts, unattributed = set(), set(), 0
+    for statement in statements():
+        if statement.get("Effect") != "Allow":
+            continue
+        keys = identifier_keys(statement)
+        if not keys:
+            unattributed += 1
+            continue
+        host = provider_host(statement)
+        if host:
+            hosts.add(host)
+        equals = statement["Condition"]["StringEquals"]
+        identities |= {str(v) for k in keys for v in as_list(equals[k])}
+    others = identities - mine if mine_id else (identities if len(identities) > 1 else set())
+    foreign_hosts = hosts - {issuer} if issuer else (hosts if len(hosts) > 1 else set())
+    if others:
+        print("the trust policy names %d other infrastructure(s)" % len(others))
+    if foreign_hosts:
+        print("the trust policy names another issuer (%s)" % ", ".join(sorted(foreign_hosts)))
+    if unattributed:
+        print("the trust policy has a statement that is not tied to one infrastructure")
+
+
+def strip():
+    kept, changed = [], False
+    for statement in statements():
+        keys = identifier_keys(statement) if statement.get("Effect") == "Allow" else []
+        if not keys:
+            kept.append(statement)
+            continue
+        equals = statement["Condition"]["StringEquals"]
+        left = {k: [v for v in as_list(equals[k]) if str(v) not in mine] for k in keys}
+        if any(len(left[k]) != len(as_list(equals[k])) for k in keys):
+            changed = True
+        if all(left[k] for k in keys):
+            equals.update({k: v[0] if len(v) == 1 else v for k, v in left.items()})
+            kept.append(statement)
+    if changed and any(s.get("Effect") == "Allow" for s in kept):
+        doc["Statement"] = kept
+        print(json.dumps(doc))
+
+
+{"classify": classify, "strip": strip}[sys.argv[1]]()
+PYEOF
+)
+
+_trust_py() {
+  TRUST_DOC="$TRUST_DOC" MINE_ID="${LAUNCHPAD_INFRA_ID:-}" ISSUER_HOST="${LAUNCHPAD_OIDC_ISSUER#https://}" \
+    python3 -I -c "$TRUST_PY" "$1"
+}
+
+if [ "$ROLE_PRESENT" = "1" ]; then
+  TRUST_DOC=""
+  if ! command -v python3 >/dev/null 2>&1; then
+    SHARED_REASONS="python3 is not installed, so the role's trust policy cannot be read (CloudShell has it)"
+  elif ! TRUST_DOC=$(aws iam get-role --role-name "${ROLE_NAME}" --query Role.AssumeRolePolicyDocument --output json 2>/dev/null) \
+      || ! SHARED_REASONS=$(_trust_py classify 2>/dev/null); then
+    SHARED_REASONS="the role's trust policy could not be read"
+  fi
+fi
+
 # Remove-all: the Terraform state backend, one bucket and one lock table per region Launchpad used.
 STATE_BUCKETS=""
 LOCK_TABLES=""
-if [ "${LAUNCHPAD_REMOVE_ALL:-0}" = "1" ]; then
+if [ "${LAUNCHPAD_REMOVE_ALL:-0}" = "1" ] && [ -z "$SHARED_REASONS" ]; then
   if ! STATE_BUCKETS=$(aws s3api list-buckets \
       --query "Buckets[?starts_with(Name, 'launchpad-tf-state-${ACCOUNT_ID}-')].Name" --output text 2>&1); then
     _abort_aws "s3:ListAllMyBuckets" "$STATE_BUCKETS"
@@ -240,6 +343,16 @@ if [ "$ROLE_PRESENT" = "0" ] && [ "$POLICY_PRESENT" = "0" ] && [ -z "$OIDC_PROVI
   exit 0
 fi
 
+if [ -n "$SHARED_REASONS" ]; then
+  echo "${ROLE_NAME} in account ${ACCOUNT_ID} is shared, so it is NOT being deleted:"
+  printf '%s\n' "$SHARED_REASONS" | sed 's/^/  - /'
+  echo "The role, ${POLICY_NAME}, the IAM OIDC provider and the Terraform state stay."
+  if [ -n "${LAUNCHPAD_INFRA_ID:-}" ]; then
+    echo "Only this infrastructure's own trust statement (${LAUNCHPAD_INFRA_ID}) is removed from the role."
+  else
+    echo "Nothing is changed: set LAUNCHPAD_INFRA_ID to this infrastructure's id to remove only its trust statement."
+  fi
+else
 echo "This will remove from account ${ACCOUNT_ID}:"
 [ "$ROLE_PRESENT" = "1" ] && echo "  - IAM role   ${ROLE_NAME}"
 [ "$POLICY_PRESENT" = "1" ] && echo "  - IAM policy ${POLICY_NAME} (all versions)"
@@ -257,6 +370,7 @@ if [ "${LAUNCHPAD_OTHER_INFRAS:-0}" != "0" ]; then
   echo "WARNING: ${LAUNCHPAD_OTHER_INFRAS} other Launchpad infrastructure(s) use this account. They stop working,"
   echo "         and Launchpad can no longer delete what they created. Delete them first if you are leaving."
 fi
+fi
 
 if [ "${LAUNCHPAD_ASSUME_YES:-0}" != "1" ]; then
   printf 'Type the AWS account id (%s) to confirm: ' "$ACCOUNT_ID"
@@ -269,6 +383,35 @@ if [ "${LAUNCHPAD_ASSUME_YES:-0}" != "1" ]; then
     echo "Account id did not match. Nothing was changed." >&2
     exit 1
   fi
+fi
+
+_remove_own_trust_statement() {
+  local policy_file new_doc
+  if [ -z "${LAUNCHPAD_INFRA_ID:-}" ]; then
+    echo "Kept: everything. Re-run with LAUNCHPAD_INFRA_ID=<this infrastructure's id> to remove only its trust statement."
+    return 0
+  fi
+  if ! new_doc=$(_trust_py strip 2>/dev/null); then
+    echo "Kept: everything. This infrastructure's trust statement could not be worked out from the policy."
+    return 0
+  fi
+  if [ -z "$new_doc" ]; then
+    echo "Already gone: no trust statement for ${LAUNCHPAD_INFRA_ID} on ${ROLE_NAME}"
+    return 0
+  fi
+  policy_file=$(mktemp)
+  printf '%s' "$new_doc" > "$policy_file"
+  _remove "removed ${LAUNCHPAD_INFRA_ID} from the trust policy of ${ROLE_NAME}" \
+    aws iam update-assume-role-policy --role-name "${ROLE_NAME}" --policy-document "file://${policy_file}"
+  rm -f "$policy_file"
+}
+
+if [ -n "$SHARED_REASONS" ]; then
+  _remove_own_trust_statement
+  echo ""
+  echo "Kept: IAM role ${ROLE_NAME}, IAM policy ${POLICY_NAME}, the IAM OIDC provider and the Terraform state"
+  echo "(another Launchpad install or infrastructure still uses them)."
+  exit 0
 fi
 
 # IAM refuses delete-role while a policy is attached, and delete-policy while it is

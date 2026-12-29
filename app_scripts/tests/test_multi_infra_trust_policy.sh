@@ -844,6 +844,118 @@ test_without_remove_all_state_backend_is_kept() {
   teardown
 }
 
+_add_trust_statement() {
+  # $1: principal Federated ARN, $2: the :sub condition key, $3: the sub value. Adds another install's statement.
+  python3 - "$STATE_DIR/role.json" "$1" "$2" "$3" <<'PYEOF'
+import json, sys
+path, arn, key, sub = sys.argv[1:]
+role = json.load(open(path))
+role["Role"]["AssumeRolePolicyDocument"]["Statement"].append({
+    "Effect": "Allow", "Principal": {"Federated": arn}, "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {"StringEquals": {key: sub, key.replace(":sub", ":aud"): "sts.amazonaws.com"}}})
+json.dump(role, open(path, "w"))
+PYEOF
+}
+
+_assert_shared_role_kept() {
+  [ -f "$STATE_DIR/role.json" ] && pass "role is kept" || fail "role must be kept"
+  [ -f "$STATE_DIR/policy.json" ] && pass "policy is kept" || fail "policy must be kept"
+  assert_no_call "iam.detach-role-policy"
+  assert_no_call "iam.delete-role"
+  assert_no_call "iam.delete-policy"
+  assert_no_call "iam.delete-open-id-connect-provider"
+  assert_no_call "s3api.delete-bucket"
+}
+
+test_delete_keeps_a_role_another_infrastructure_trusts() {
+  setup
+  _install_launchpad_role
+  run_create_role infra-bbbb ecs_fargate
+  : > "$STATE_DIR/calls.log"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_INFRA_ID=infra-aaaa
+  assert_exit_zero "a shared role is not an error"
+  _assert_shared_role_kept
+  assert_contains "$LAST_LOG" "is shared, so it is NOT being deleted" "says plainly the role stays"
+  assert_contains "$LAST_LOG" "removed infra-aaaa from the trust policy" "removes this infrastructure's own statement"
+  local trust
+  trust=$(cat "$STATE_DIR/last-applied-trust-policy.json")
+  assert_contains "$trust" "infra-bbbb" "the other infrastructure keeps its trust"
+  assert_not_contains "$trust" "infra-aaaa" "this infrastructure's trust is gone"
+
+  : > "$STATE_DIR/calls.log"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_INFRA_ID=infra-aaaa
+  assert_exit_zero "running again is a no-op"
+  assert_contains "$LAST_LOG" "Already gone: no trust statement for infra-aaaa" "second run finds nothing of ours"
+  teardown
+}
+
+test_delete_keeps_everything_when_the_role_is_shared_and_the_infra_is_unknown() {
+  setup
+  _install_launchpad_role
+  run_create_role infra-bbbb ecs_fargate
+  : > "$STATE_DIR/calls.log"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1
+  assert_exit_zero "shared role without an infrastructure id exits cleanly"
+  _assert_shared_role_kept
+  assert_no_call "iam.update-assume-role-policy"
+  assert_contains "$LAST_LOG" "LAUNCHPAD_INFRA_ID" "says how to remove only this infrastructure's statement"
+  teardown
+}
+
+test_delete_keeps_a_role_another_issuer_trusts_even_with_remove_all() {
+  setup
+  _install_launchpad_role
+  _seed_state_backend
+  echo "arn:aws:iam::111111111111:oidc-provider/other.example.test" > "$STATE_DIR/other-oidc-providers.txt"
+  _add_trust_statement "arn:aws:iam::111111111111:oidc-provider/other.example.test" "other.example.test:sub" "infra:zzzz"
+  : > "$STATE_DIR/calls.log"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_REMOVE_ALL=1 LAUNCHPAD_INFRA_ID=infra-aaaa \
+    LAUNCHPAD_OIDC_ISSUER=https://launchpad.example.test
+  assert_exit_zero "another issuer's statement keeps the role"
+  _assert_shared_role_kept
+  [ -d "$STATE_DIR/buckets/launchpad-tf-state-111111111111-us-west-2" ] \
+    && pass "state bucket is kept" || fail "state bucket must be kept"
+  assert_no_call "dynamodb.delete-table"
+  assert_contains "$LAST_LOG" "another issuer (other.example.test)" "names the other issuer"
+  teardown
+}
+
+test_delete_keeps_a_role_with_a_second_subject_on_the_same_issuer() {
+  setup
+  _install_launchpad_role
+  echo "arn:aws:iam::111111111111:oidc-provider/launchpad.example.test" > "$STATE_DIR/other-oidc-providers.txt"
+  _add_trust_statement "arn:aws:iam::111111111111:oidc-provider/launchpad.example.test" "launchpad.example.test:sub" "infra:other"
+  : > "$STATE_DIR/calls.log"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_INFRA_ID=infra-aaaa LAUNCHPAD_OIDC_ISSUER=https://launchpad.example.test
+  assert_exit_zero "a second subject keeps the role"
+  _assert_shared_role_kept
+  assert_contains "$LAST_LOG" "names 1 other infrastructure(s)" "counts the other infrastructure"
+  teardown
+}
+
+test_delete_keeps_a_role_whose_trust_policy_cannot_be_read() {
+  setup
+  _install_launchpad_role
+  : > "$STATE_DIR/calls.log"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_INFRA_ID=infra-aaaa FAKE_AWS_TRUST_READ_FAIL=1
+  assert_exit_zero "an unreadable trust policy is not an error"
+  _assert_shared_role_kept
+  assert_no_call "iam.update-assume-role-policy"
+  assert_contains "$LAST_LOG" "could not be read" "says why the role stays"
+  teardown
+}
+
+test_delete_removes_a_role_only_this_infrastructure_trusts() {
+  setup
+  _install_launchpad_role
+  : > "$STATE_DIR/calls.log"
+  run_script "$DELETE_ROLE_SH" LAUNCHPAD_ASSUME_YES=1 LAUNCHPAD_INFRA_ID=infra-aaaa
+  assert_exit_zero "sole user: delete succeeds"
+  [ ! -f "$STATE_DIR/role.json" ] && pass "role is gone" || fail "role should be deleted"
+  [ ! -f "$STATE_DIR/policy.json" ] && pass "policy is gone" || fail "policy should be deleted"
+  teardown
+}
+
 test_single_to_list_merge
 test_dedupe_same_infra
 test_compute_type_union_never_downgrades
@@ -883,6 +995,12 @@ test_delete_confirms_account_id
 test_remove_all_deletes_state_backend
 test_remove_all_refuses_while_tagged_resources_remain
 test_without_remove_all_state_backend_is_kept
+test_delete_keeps_a_role_another_infrastructure_trusts
+test_delete_keeps_everything_when_the_role_is_shared_and_the_infra_is_unknown
+test_delete_keeps_a_role_another_issuer_trusts_even_with_remove_all
+test_delete_keeps_a_role_with_a_second_subject_on_the_same_issuer
+test_delete_keeps_a_role_whose_trust_policy_cannot_be_read
+test_delete_removes_a_role_only_this_infrastructure_trusts
 
 echo ""
 # ── Keyless trust (LAUNCHPAD_TRUST_MODE=web_identity) ───────────────────────────────

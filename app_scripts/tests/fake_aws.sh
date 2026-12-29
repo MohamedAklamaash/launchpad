@@ -99,6 +99,13 @@ case "$SERVICE.$ACTION" in
       exit 0
     fi
     case "$QUERY" in
+      Role.AssumeRolePolicyDocument)
+        if [ -n "${FAKE_AWS_TRUST_READ_FAIL:-}" ]; then
+          echo "An error occurred (AccessDenied) when calling the GetRole operation" >&2
+          exit 254
+        fi
+        python3 -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1]))['Role']['AssumeRolePolicyDocument'], indent=2))" "$ROLE_FILE"
+        ;;
       length\(Role.AssumeRolePolicyDocument*)
         python3 - "$ROLE_FILE" "$QUERY" <<'PYEOF2'
 import json, re, sys
