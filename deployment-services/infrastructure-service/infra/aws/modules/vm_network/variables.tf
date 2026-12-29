@@ -21,3 +21,9 @@ variable "cidr" {
   type    = string
   default = "10.0.0.0/16"
 }
+
+variable "databases" {
+  description = "Create the data subnets and the database client security group (managed databases, docs/EC2_DATABASES.md)."
+  type        = bool
+  default     = false
+}

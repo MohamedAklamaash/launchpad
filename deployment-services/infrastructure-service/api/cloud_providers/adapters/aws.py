@@ -3,6 +3,7 @@ from api.cloud_providers.adapters.base import (
     OnboardingRejected,
     demo_vm_host_lines,
 )
+from django.conf import settings
 from shared.cloud_catalog import is_vm
 from shared.enums.orchestrator import ComputeType
 
@@ -22,6 +23,7 @@ class AwsAdapter(CloudProviderAdapter):
     app_cdn_computes = (ComputeType.ECS_FARGATE,)
     app_cdn_min_policy_version = 14
     cdn_certificate_region = "us-east-1"
+    database_computes = (ComputeType.ECS_FARGATE, ComputeType.EC2)
 
     def provisions_for_real(self, compute_type) -> bool:
         return True
@@ -104,11 +106,18 @@ class AwsAdapter(CloudProviderAdapter):
             credentials["AWS_DEFAULT_REGION"], self.terraform_scope(infra),
         )
 
+    def databases_enabled(self, compute_type):
+        if compute_type == ComputeType.EC2:
+            return bool(settings.EC2_DATABASES_ENABLED or getattr(settings, "DEMO_MODE", False))
+        return compute_type in self.database_computes
+
     def database_refusal(self, infra, engine):
-        if infra.compute_type != ComputeType.ECS_FARGATE:
+        if infra.compute_type == ComputeType.EC2 and self.databases_enabled(ComputeType.EC2) is False:
+            return "Managed databases on EC2 (Docker host) are not enabled on this deployment yet."
+        if not self.databases_enabled(infra.compute_type):
             return (
-                "Managed databases are only available on ecs_fargate infrastructures. "
-                f"This infrastructure uses {infra.compute_type}."
+                f"Managed databases are only available on {' and '.join(self.database_computes)} "
+                f"infrastructures. This infrastructure uses {infra.compute_type}."
             )
         return None
 

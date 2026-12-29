@@ -269,6 +269,9 @@ EKS_ENABLED = os.environ.get('EKS_ENABLED', 'False').lower() == 'true'
 # VM (plain Docker host) compute: ec2 / gce / azure_vm. Always on in demo mode. Outside demo
 # mode it needs this flag and a provider that provisions it for real (provisions_for_real).
 VM_ENABLED = os.environ.get('VM_ENABLED', 'False').lower() == 'true'
+# Managed databases on EC2 (Docker host) infrastructures (docs/EC2_DATABASES.md): mock-verified only, off
+# until a real-account run passes. Gates creating one; databases that already exist keep rendering.
+EC2_DATABASES_ENABLED = os.environ.get('EC2_DATABASES_ENABLED', 'False').lower() == 'true'
 
 # GCP/Azure (Beta) Terraform provisioning has never run against a real account.
 # Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.

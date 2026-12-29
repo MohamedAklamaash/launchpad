@@ -76,7 +76,7 @@ export function DatabasesSection({ infraId, cloudProvider, computeType, simulate
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<DatabaseCreate>(() => blankForm(firstEngine, adapter.databases[firstEngine]));
-  const supported = computeSupportsDatabases(computeType);
+  const supported = providers.find((p) => p.id === adapter.id)?.compute.find((c) => c.id === computeType)?.databases ?? computeSupportsDatabases(computeType);
   const [deleteTarget, setDeleteTarget] = useState<ManagedDatabase | null>(null);
   const [confirmName, setConfirmName] = useState('');
   const [deleting, setDeleting] = useState(false);

@@ -133,6 +133,14 @@ esac
 if [ -n "$real_providers" ] && [[ "$(val "$dir/infrastructure.env" VM_ENABLED | tr '[:upper:]' '[:lower:]')" = true ]]; then
     echo "WARN: VM_ENABLED=true also offers the GCE and Azure VM Docker-host targets, which have no real runtime yet (only AWS EC2 does); deploys to them are refused" >&2
 fi
+# Managed databases on EC2 (docs/EC2_DATABASES.md): one value in both services, and a reminder while it is on.
+ec2_db_infra="$(val "$dir/infrastructure.env" EC2_DATABASES_ENABLED | tr '[:upper:]' '[:lower:]')"
+ec2_db_app="$(val "$dir/application.env" EC2_DATABASES_ENABLED | tr '[:upper:]' '[:lower:]')"
+[ "${ec2_db_infra:-false}" = "${ec2_db_app:-false}" ] \
+    || bad "EC2_DATABASES_ENABLED must be the same in infrastructure.env and application.env"
+if [ "$ec2_db_infra" = true ]; then
+    echo "WARN: EC2_DATABASES_ENABLED=true offers managed databases on EC2 (Docker host), which has never run on a real account" >&2
+fi
 # Azure consent onboarding (optional): both values or neither; the certificate is a sealed value or a
 # file reference, never an inline PEM. Checked without printing either.
 azure_app="$(val "$dir/infrastructure.env" AZURE_PLATFORM_CLIENT_ID)"

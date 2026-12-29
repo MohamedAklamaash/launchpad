@@ -13,11 +13,26 @@ EKS_SUPPORTED_CLUSTER_VERSIONS = {"1.29", "1.30", "1.31"}
 DEFAULT_EKS_CLUSTER_VERSION = "1.31"
 _BUILD_IMAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}")
 _LIVE_DB_STATUSES_FOR_CONFIG = ['PENDING', 'PROVISIONING', 'ACTIVE', 'ERROR']
+_RANDOM_PROVIDER_BLOCK = """
+    random = {
+      source  = "hashicorp/random"
+      version = ">=3.6,<4.0"
+    }"""
+_VPC_DB_NETWORK = {
+    "vpc_id": "module.vpc.vpc_id", "subnet_ids": "module.vpc.private_subnet_ids", "depends_on": "module.vpc",
+}
+_VM_DB_NETWORK = {
+    "vpc_id": "module.network.network_id", "subnet_ids": "module.network.data_subnet_ids",
+    "app_sg": "module.network.app_security_group_id", "depends_on": "module.network",
+}
 
 
 class TerraformConfigMixin:
     @staticmethod
-    def _db_module_blocks(infra_id: str, env_name: str, app_sg_id: str, skip_final_snapshot: bool = False) -> str:
+    def _db_module_blocks(infra_id: str, env_name: str, app_sg_id: str, skip_final_snapshot: bool = False,
+                          network: dict | None = None) -> str:
+        network = network or _VPC_DB_NETWORK
+        app_sg_hcl = network.get("app_sg") or f'"{app_sg_id}"'
         live_dbs = TerraformConfigMixin._live_dbs_for_infra(infra_id)
         skip_final_snapshot_hcl = "true" if skip_final_snapshot else "false"
 
@@ -36,13 +51,13 @@ module "{mod}" {{
   instance_class              = "{db.instance_class}"
   allocated_storage           = {db.allocated_storage}
   db_name                     = "{db.name}"
-  vpc_id                      = module.vpc.vpc_id
-  private_subnet_ids          = module.vpc.private_subnet_ids
-  app_security_group_id       = "{app_sg_id}"
+  vpc_id                      = {network["vpc_id"]}
+  private_subnet_ids          = {network["subnet_ids"]}
+  app_security_group_id       = {app_sg_hcl}
   final_snapshot_identifier   = "{db.final_snapshot_id}"
   skip_final_snapshot         = {skip_final_snapshot_hcl}
 
-  depends_on = [module.vpc]
+  depends_on = [{network["depends_on"]}]
 }}
 
 output "{mod}_endpoint" {{ value = module.{mod}.endpoint }}
@@ -57,11 +72,11 @@ module "{mod}" {{
   engine_version              = "{db.engine_version}"
   node_type                   = "{db.instance_class}"
   db_name                     = "{db.name}"
-  vpc_id                      = module.vpc.vpc_id
-  private_subnet_ids          = module.vpc.private_subnet_ids
-  app_security_group_id       = "{app_sg_id}"
+  vpc_id                      = {network["vpc_id"]}
+  private_subnet_ids          = {network["subnet_ids"]}
+  app_security_group_id       = {app_sg_hcl}
 
-  depends_on = [module.vpc]
+  depends_on = [{network["depends_on"]}]
 }}
 
 output "{mod}_endpoint" {{ value = module.{mod}.endpoint }}
@@ -77,13 +92,13 @@ module "{mod}" {{
   instance_class              = "{db.instance_class}"
   allocated_storage           = {db.allocated_storage}
   db_name                     = "{db.name}"
-  vpc_id                      = module.vpc.vpc_id
-  private_subnet_ids          = module.vpc.private_subnet_ids
-  app_security_group_id       = "{app_sg_id}"
+  vpc_id                      = {network["vpc_id"]}
+  private_subnet_ids          = {network["subnet_ids"]}
+  app_security_group_id       = {app_sg_hcl}
   final_snapshot_identifier   = "{db.final_snapshot_id}"
   skip_final_snapshot         = {skip_final_snapshot_hcl}
 
-  depends_on = [module.vpc]
+  depends_on = [{network["depends_on"]}]
 }}
 
 output "{mod}_endpoint" {{ value = module.{mod}.endpoint }}
@@ -369,6 +384,14 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
         if not re.fullmatch(r"\d{12}", str(account_id)):
             raise ValueError(f"account_id must be a 12-digit AWS account id, got {account_id!r}")
         build_block = TerraformConfigMixin._build_module_block(vars, env_name, account_id)
+        db_blocks = TerraformConfigMixin._db_module_blocks(
+            infra_id, env_name, "", skip_final_snapshot=bool(vars.get("skip_final_snapshot", False)),
+            network=_VM_DB_NETWORK,
+        )
+        db_secret_arns = TerraformConfigMixin._db_secret_arn_refs(infra_id)
+        has_databases = bool(settings.EC2_DATABASES_ENABLED) or TerraformConfigMixin._live_dbs_for_infra(infra_id).exists()
+        random_provider = _RANDOM_PROVIDER_BLOCK if has_databases else ""
+        network_databases = "\n  databases = true" if has_databases else ""
 
         return f"""
 terraform {{
@@ -383,7 +406,7 @@ terraform {{
     aws = {{
       source  = "hashicorp/aws"
       version = ">=5.13,<6.0"
-    }}
+    }}{random_provider}
   }}
 }}
 
@@ -407,7 +430,7 @@ module "network" {{
   name   = "{env_name}"
   region = {json.dumps(str(vars.get('aws_region', 'us-west-2')))}
   scope  = "{account_id}"
-  cidr   = {json.dumps(str(vars.get('vpc_cidr', '10.0.0.0/16')))}
+  cidr   = {json.dumps(str(vars.get('vpc_cidr', '10.0.0.0/16')))}{network_databases}
 }}
 
 module "ecr" {{
@@ -421,9 +444,10 @@ module "identity" {{
   region         = {json.dumps(str(vars.get('aws_region', 'us-west-2')))}
   scope          = "{account_id}"
   repository_arn = module.ecr.repository_arn
+  db_secret_arns = {db_secret_arns}
 }}
 
 output "vpc_id" {{ value = module.network.network_id }}
 output "cluster_arn" {{ value = "arn:aws:ec2:{region}:{account_id}:vpc/${{module.network.network_id}}" }}
 output "ecr_repository_url" {{ value = module.ecr.repository_url }}
-{build_block}"""
+{db_blocks}{build_block}"""

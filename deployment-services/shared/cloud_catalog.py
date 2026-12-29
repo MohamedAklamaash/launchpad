@@ -294,7 +294,8 @@ def database_engines(provider_id):
     return [engine for engine, _ in provider.databases] if provider else []
 
 
-def capabilities(*, available, compute_enabled, database_options=None, default_trust_mode=None, discovers=None):
+def capabilities(*, available, compute_enabled, database_options=None, default_trust_mode=None, discovers=None,
+                 databases_enabled=None):
     return [
         {
             "id": p.id,
@@ -307,6 +308,7 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
                     "id": c.id, "label": c.label, "kind": c.kind, "status": c.status,
                     "enabled": bool(compute_enabled(c.id)), "baseline_cost": _baseline_cost(p.id, c.id),
                     "sizing": c.sizing,
+                    **_databases_flag(databases_enabled, c.id),
                     "machine_sizes": [
                         {"id": m.id, "vcpu": m.vcpu, "memory_gb": m.memory_gb} for m in c.machine_sizes
                     ],
@@ -332,6 +334,11 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
         }
         for p in PROVIDERS.values()
     ]
+
+
+def _databases_flag(databases_enabled, compute_type):
+    value = databases_enabled(compute_type) if databases_enabled else None
+    return {} if value is None else {"databases": bool(value)}
 
 
 def _baseline_cost(provider_id, compute_type):

@@ -7,11 +7,13 @@ over HTTP on port 80: an ALB costs more than the instance it would front and an 
 audited under the account's service control policy, so the URL changes when the instance is stopped
 and started (wake refreshes it). Everything it creates carries the launchpad:infra / launchpad:app tags.
 """
+import json
 import logging
 import shlex
 import time
 
 from botocore.exceptions import ClientError
+from django.conf import settings
 from django.db import transaction
 from shared.aws.cost_tags import TAG_APP_KEY, TAG_INFRA_KEY, TAG_MANAGED_KEY
 from shared.cloud_catalog import default_machine_size
@@ -19,6 +21,7 @@ from shared.errors.deploy_errors import sanitize_deploy_error
 
 from api.common.naming import app_slug, image_ref
 from api.models.environment import Environment
+from api.services.deployment_database_env import DeploymentDatabaseEnvMixin
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,16 @@ LOG_RETENTION_DAYS = 14
 SSM_ONLINE_SECONDS = 420
 COMMAND_SECONDS = 300
 SG_DELETE_SECONDS = 180
+DB_ENV_FILE = "/run/launchpad-app.env"
+SECRET_TO_ENV = (
+    "import json, sys\n"
+    "secret = json.load(sys.stdin)\n"
+    "for key, name in json.loads(sys.argv[1]).items():\n"
+    "    value = str(secret[key])\n"
+    "    if '\\n' in value:\n"
+    "        sys.exit('secret value for ' + name + ' has a newline')\n"
+    "    print(name + '=' + value)\n"
+)
 USER_DATA = "#!/bin/bash\nset -eu\ndnf install -y docker\nsystemctl enable --now docker\n"
 FINISHED = {"Success", "Failed", "Cancelled", "TimedOut"}
 
@@ -68,10 +81,39 @@ def _poll(check, seconds, what, interval=5):
         time.sleep(interval)
 
 
-def container_script(*, image, registry, region, port, log_group, stream, env) -> str:
+def secret_bindings(secrets) -> dict:
+    """{secret arn: {json key: env var name}} from the ECS-style `valueFrom` entries the database
+    injection builds (`<arn>:<key>::`)."""
+    bindings = {}
+    for entry in secrets:
+        arn, key = entry["valueFrom"].removesuffix("::").rsplit(":", 1)
+        bindings.setdefault(arn, {})[key] = entry["name"]
+    return bindings
+
+
+def _database_secret_lines(region, bindings) -> list:
+    """Fetch each database secret on the instance and write it to a root-only file that only exists
+    for the `docker run`, so no secret value is ever part of the command Launchpad sends."""
+    lines = ["umask 077", f"trap 'rm -f {DB_ENV_FILE}' EXIT", f": > {DB_ENV_FILE}"]
+    for arn, mapping in sorted(bindings.items()):
+        lines.append(
+            f"secret=$(aws secretsmanager get-secret-value --region {shlex.quote(region)} "
+            f"--secret-id {shlex.quote(arn)} --query SecretString --output text)"
+        )
+        lines.append(
+            f"printf '%s' \"$secret\" | python3 -c {shlex.quote(SECRET_TO_ENV)} "
+            f"{shlex.quote(json.dumps(mapping, sort_keys=True))} >> {DB_ENV_FILE}"
+        )
+    return lines
+
+
+def container_script(*, image, registry, region, port, log_group, stream, env, secrets=()) -> str:
     env_flags = " ".join(f"-e {shlex.quote(f'{k}={v}')}" for k, v in sorted(env.items()))
+    bindings = secret_bindings(secrets)
+    env_file_flag = f"--env-file {DB_ENV_FILE} " if bindings else ""
     return "\n".join([
         "set -eu",
+        *(_database_secret_lines(region, bindings) if bindings else []),
         "cloud-init status --wait >/dev/null 2>&1 || true",
         "for i in $(seq 1 60); do systemctl is-active --quiet docker && break; sleep 3; done",
         (f"aws ecr get-login-password --region {shlex.quote(region)} | "
@@ -81,7 +123,7 @@ def container_script(*, image, registry, region, port, log_group, stream, env) -
         (f"docker run -d --name app --restart unless-stopped -p {PUBLIC_PORT}:{int(port)} "
          f"--log-driver awslogs --log-opt awslogs-region={shlex.quote(region)} "
          f"--log-opt awslogs-group={shlex.quote(log_group)} --log-opt awslogs-stream={shlex.quote(stream)} "
-         f"{env_flags} {shlex.quote(image)} >/dev/null"),
+         f"{env_file_flag}{env_flags} {shlex.quote(image)} >/dev/null"),
         HEALTH_LOOP,
     ])
 
@@ -166,6 +208,23 @@ class Ec2DockerRuntime:
         }])
         return group
 
+    def _client_security_group(self, ec2, environment) -> str:
+        name = f"{environment_name(environment)}-app-clients"
+        found = ec2.describe_security_groups(Filters=[
+            {"Name": "group-name", "Values": [name]}, {"Name": "vpc-id", "Values": [environment.vpc_id]},
+        ])["SecurityGroups"]
+        if not found:
+            raise Ec2RuntimeError(
+                "This infrastructure has no database client security group yet; reprovision the infrastructure "
+                "to enable managed databases"
+            )
+        return found[0]["GroupId"]
+
+    def _wanted_groups(self, ec2, environment, app_group, uses_database) -> list:
+        if not uses_database:
+            return [app_group]
+        return [app_group, self._client_security_group(ec2, environment)]
+
     def _describe(self, ec2, instance_id):
         try:
             reservations = ec2.describe_instances(InstanceIds=[instance_id])["Reservations"]
@@ -175,10 +234,12 @@ class Ec2DockerRuntime:
             raise
         return reservations[0]["Instances"][0] if reservations else None
 
-    def _launch(self, session, infrastructure, application, environment, security_group) -> str:
+    def _launch(self, session, infrastructure, application, environment, security_groups) -> str:
         ec2 = session.client("ec2")
         name = f"{environment_name(environment)}-{app_slug(application.name)}"
-        subnet = ec2.describe_subnets(Filters=[{"Name": "vpc-id", "Values": [environment.vpc_id]}])["Subnets"]
+        subnet = ec2.describe_subnets(Filters=[
+            {"Name": "vpc-id", "Values": [environment.vpc_id]}, {"Name": "map-public-ip-on-launch", "Values": ["true"]},
+        ])["Subnets"]
         if not subnet:
             raise Ec2RuntimeError("No subnet found in the infrastructure's network")
         ami = session.client("ssm").get_parameter(Name=AMI_PARAMETER)["Parameter"]["Value"]
@@ -191,7 +252,7 @@ class Ec2DockerRuntime:
                     IamInstanceProfile={"Name": f"{environment_name(environment)}-host"},
                     NetworkInterfaces=[{
                         "DeviceIndex": 0, "SubnetId": subnet[0]["SubnetId"], "AssociatePublicIpAddress": True,
-                        "Groups": [security_group],
+                        "Groups": security_groups,
                     }],
                     MetadataOptions={"HttpTokens": "required", "HttpEndpoint": "enabled", "HttpPutResponseHopLimit": 1},
                     BlockDeviceMappings=[{"DeviceName": "/dev/xvda", "Ebs": {
@@ -248,14 +309,21 @@ class Ec2DockerRuntime:
 
         return f"http://{_poll(dns, 120, 'the instance public address')}"
 
-    def _start_container(self, session, application, environment, instance_id, image, group):
+    def _start_container(self, session, application, environment, instance_id, image, group, injections):
         envs = application.envs if isinstance(application.envs, dict) else {}
+        db_env, db_secrets = injections
         region = session.region_name
         registry = environment.ecr_repository_url.split("/", 1)[0]
         self._run(session, instance_id, container_script(
             image=image, registry=registry, region=region, port=application.port or PUBLIC_PORT, log_group=group,
-            stream=f"app/{instance_id}", env={str(k): str(v) for k, v in envs.items()},
+            stream=f"app/{instance_id}", env={**{str(k): str(v) for k, v in envs.items()}, **db_env},
+            secrets=db_secrets,
         ))
+
+    def _sync_groups(self, ec2, instance_id, current, wanted):
+        have = {g["GroupId"] for g in current.get("SecurityGroups", [])}
+        if have != set(wanted):
+            ec2.modify_instance_attribute(InstanceId=instance_id, Groups=wanted)
 
     def _apply(self, application, environment, image) -> str:
         infrastructure = application.infrastructure
@@ -278,15 +346,21 @@ class Ec2DockerRuntime:
         if current and (current["State"]["Name"] in ("terminated", "shutting-down") or current["InstanceType"] != wanted):
             self._terminate(ec2, instance_id)
             current = None
+        injections = DeploymentDatabaseEnvMixin()._build_database_injections(application)
+        if injections[0] and not settings.EC2_DATABASES_ENABLED:
+            raise Ec2RuntimeError("Managed databases on EC2 (Docker host) are not enabled on this deployment yet")
+        wanted_groups = self._wanted_groups(ec2, environment, refs["security_group_id"], bool(injections[0]))
         if current is None:
-            instance_id = self._launch(session, infrastructure, application, environment, refs["security_group_id"])
+            instance_id = self._launch(session, infrastructure, application, environment, wanted_groups)
             refs["instance_id"] = instance_id
             self._save_refs(application, refs)
-        elif current["State"]["Name"] == "stopped":
-            ec2.start_instances(InstanceIds=[instance_id])
+        else:
+            self._sync_groups(ec2, instance_id, current, wanted_groups)
+            if current["State"]["Name"] == "stopped":
+                ec2.start_instances(InstanceIds=[instance_id])
         ec2.get_waiter("instance_running").wait(InstanceIds=[instance_id], WaiterConfig={"Delay": 5, "MaxAttempts": 60})
         self._wait_online(session, instance_id)
-        self._start_container(session, application, environment, instance_id, image, group)
+        self._start_container(session, application, environment, instance_id, image, group, injections)
         return self._public_url(ec2, instance_id)
 
     def _activate(self, application, url, instance_id):

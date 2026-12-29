@@ -17,6 +17,9 @@ def provider_capabilities():
         compute_enabled=lambda compute_type: next(
             a for a in ADAPTERS.values() if compute_type in a.catalog.compute_ids()
         ).compute_enabled(compute_type),
+        databases_enabled=lambda compute_type: next(
+            a for a in ADAPTERS.values() if compute_type in a.catalog.compute_ids()
+        ).databases_enabled(compute_type),
         database_options=lambda provider_id, engine: ADAPTERS[provider_id].database_options(engine),
         default_trust_mode=lambda provider_id: ADAPTERS[provider_id].default_trust_mode(),
         discovers=lambda provider_id: ADAPTERS[provider_id].discovers(),

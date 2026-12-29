@@ -83,6 +83,11 @@ class CloudProviderAdapter:
         note = " (live and real-capable, not yet verified on a real account)" if status == BETA else ""
         return f"{self.label} is in {STATUS_LABELS.get(status, status)}{note} and is not enabled on this deployment."
 
+    def databases_enabled(self, compute_type):
+        """Whether managed databases can be created on this compute type, or None when the frontend's own
+        registry decides."""
+        return
+
     def compute_enabled(self, compute_type) -> bool:
         if is_vm(compute_type):
             if getattr(settings, "DEMO_MODE", False):

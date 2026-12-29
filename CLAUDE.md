@@ -62,7 +62,8 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
 - VM targets (`ec2`/`gce`/`azure_vm`, "Docker host") need demo mode, or `VM_ENABLED` plus the provider in
   `REAL_PROVISIONING_PROVIDERS`. Only AWS `ec2` has a real runtime (`AS/api/runtimes/ec2.py`: one instance per app,
   SSM Run Command, CloudWatch logs, public DNS over HTTP; its entry sets `needs_provider_opt_in = False`, so `VM_ENABLED`
-  alone enables it and the native Terraform root `_generate_config_ec2` builds the shared network/profile/registry/builder);
+  alone enables it and the native Terraform root `_generate_config_ec2` builds the shared network/profile/registry/builder,
+  plus managed databases (RDS etc.) in the same VPC, mock-verified only: `docs/EC2_DATABASES.md`);
   `gce` and `azure_vm` still refuse deploys, and their modules are validate-only.
 - `REAL_PROVISIONING_PROVIDERS` (comma list, the same value in infrastructure- and application-service, needs
   `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` outside dev) gates every non-AWS real path: availability in

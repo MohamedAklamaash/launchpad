@@ -45,6 +45,29 @@ data "aws_iam_policy_document" "workload" {
     ]
     resources = ["arn:aws:logs:${var.region}:${var.scope}:log-group:/launchpad/${var.name}/*:*"]
   }
+
+  dynamic "statement" {
+    for_each = length(var.db_secret_arns) > 0 ? [1] : []
+    content {
+      sid       = "ReadManagedDatabaseSecrets"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = var.db_secret_arns
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.db_secret_arns) > 0 ? [1] : []
+    content {
+      sid       = "DecryptManagedDatabaseSecrets"
+      actions   = ["kms:Decrypt"]
+      resources = ["*"]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["secretsmanager.${var.region}.amazonaws.com"]
+      }
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "workload" {
