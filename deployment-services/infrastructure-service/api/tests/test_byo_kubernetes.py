@@ -258,6 +258,7 @@ def test_callback_seals_the_token_and_never_echoes_it(_env):
     (_identity(), _credentials(token="short"), "credentials.token"),
     (_identity(), _credentials(token=None), "credentials.token"),
     (_identity(), _credentials(registry_password=""), "credentials.registry_password"),
+    (_identity(), _credentials(registry_password="x" * 8193), "credentials.registry_password"),
 ])
 def test_callback_rejects_a_bad_identity_without_burning_the_token(identity, credentials, error):
     infra, token = _infra()
@@ -265,6 +266,19 @@ def test_callback_rejects_a_bad_identity_without_burning_the_token(identity, cre
     assert response.status_code == 400 and error in response.data["error"]
     infra.refresh_from_db()
     assert infra.onboarding_token_used_at is None and infra.provider_credential is None
+
+
+def test_callback_accepts_an_ecr_sized_registry_password():
+    """An Amazon ECR authorization token (`aws ecr get-login-password`) is about 4.3 KB, over the old 4 KB cap."""
+    infra, token = _infra()
+    ecr_token = "ZXlKd1lYbHNiMkZrSWpvaV" * 200  # 4,400 characters
+    response = _post(infra, token, credentials=_credentials(registry_password=ecr_token))
+    assert response.status_code == 202, response.data
+    infra.refresh_from_db()
+    assert infra.provider_credential and ecr_token not in infra.provider_credential
+    from api.cloud_providers.byo import cluster
+
+    assert cluster.registry_login(infra)["password"] == ecr_token
 
 
 @pytest.mark.parametrize("address", ["169.254.169.254", "10.1.2.3", "127.0.0.1"])
