@@ -180,6 +180,35 @@ assert_exit_zero "the only IngressClass is used when none is default"
 assert_eq "$(payload | json 'd["identity"]["ingress_class"]')" "traefik" "single class picked"
 teardown
 
+echo "# ingress controller namespace: found by pod label first (k3s runs Traefik in kube-system), fixed name second"
+setup
+run_onboard FAKE_KUBECTL_INGRESS_CLASSES="traefik true" FAKE_KUBECTL_INGRESS_CONTROLLER=traefik.io/ingress-controller \
+  FAKE_KUBECTL_INGRESS_POD_NAMESPACE=kube-system
+assert_exit_zero "traefik in kube-system"
+assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "kube-system" "controller namespace found by pod label"
+assert_contains "$(kubectl_calls)" "get pods --all-namespaces -l app.kubernetes.io/name=traefik" "pods looked up by the controller's label"
+assert_contains "$LAST_LOG" "Ingress traffic:  kube-system" "reports the detected namespace"
+teardown
+
+setup
+run_onboard FAKE_KUBECTL_INGRESS_CLASSES="traefik true" FAKE_KUBECTL_INGRESS_CONTROLLER=traefik.io/ingress-controller
+assert_exit_zero "traefik without labelled pods"
+assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "traefik" "falls back to the chart's usual namespace when it exists"
+teardown
+
+setup
+run_onboard FAKE_KUBECTL_INGRESS_CLASSES="haproxy true" FAKE_KUBECTL_INGRESS_CONTROLLER=haproxy.org/ingress-controller/haproxy
+assert_exit_zero "known controller, no pods, no usual namespace"
+assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "None" "no namespace invented"
+assert_contains "$LAST_LOG" "set LAUNCHPAD_INGRESS_NAMESPACE if your CNI enforces NetworkPolicy" "says what to set"
+teardown
+
+setup
+run_onboard FAKE_KUBECTL_INGRESS_POD_NAMESPACE="Bad Namespace"
+assert_exit_zero "a pod namespace that is not a DNS label is ignored"
+assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "ingress-nginx" "falls back past an unusable pod namespace"
+teardown
+
 setup
 run_onboard FAKE_KUBECTL_NO_TOKEN=1
 assert_exit_nonzero "no token issued fails"

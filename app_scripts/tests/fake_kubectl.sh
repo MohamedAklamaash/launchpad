@@ -5,6 +5,7 @@
 # FAKE_KUBECTL_DENY             substring of an `auth can-i` check to answer "no" to
 # FAKE_KUBECTL_INGRESS_CLASSES  `name default-flag` lines for `get ingressclass` (default: "nginx true")
 # FAKE_KUBECTL_INGRESS_CONTROLLER  .spec.controller of a named IngressClass (default k8s.io/ingress-nginx)
+# FAKE_KUBECTL_INGRESS_POD_NAMESPACE  namespace of the pods a `get pods -A -l <label>` finds (default: none)
 # FAKE_KUBECTL_SERVER           kubeconfig server (default https://k8s.acme.example:6443)
 # FAKE_KUBECTL_UNREACHABLE=1    every cluster call fails
 # FAKE_KUBECTL_NO_TOKEN=1       the token Secret never gets a token
@@ -56,6 +57,9 @@ case "$1" in
         ;;
       nodes)
         case "$*" in *ExternalIP*) printf '' ;; *) printf '172.18.0.2\n172.18.0.3\n' ;; esac
+        ;;
+      pods)
+        [ -z "${FAKE_KUBECTL_INGRESS_POD_NAMESPACE:-}" ] || printf '%s\n' "$FAKE_KUBECTL_INGRESS_POD_NAMESPACE"
         ;;
       serviceaccount)
         grep -q "kind: ServiceAccount" "$state/applied.yaml" 2>/dev/null && printf '7d2f9c4e-1b3a-4c5d-8e6f-0a1b2c3d4e5f'
