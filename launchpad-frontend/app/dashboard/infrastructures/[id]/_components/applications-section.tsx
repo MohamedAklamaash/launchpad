@@ -44,8 +44,13 @@ export function ApplicationsSection({ infra, infraId: id, apps, canDeploy }: App
               : 'Deploying opens once provisioning has finished and this infrastructure is Active.'
           }
           action={
-            infra.status === 'ACTIVE' && canDeploy ? (
-              <Button size="sm" onClick={() => router.push(`/dashboard/applications/new?infra=${id}`)}>
+            canDeploy ? (
+              <Button
+                size="sm"
+                disabled={infra.status !== 'ACTIVE'}
+                title={infra.status === 'ACTIVE' ? undefined : 'Available once this infrastructure is Active'}
+                onClick={() => router.push(`/dashboard/applications/new?infra=${id}`)}
+              >
                 <Plus className="size-3.5" /> Deploy an application
               </Button>
             ) : undefined
