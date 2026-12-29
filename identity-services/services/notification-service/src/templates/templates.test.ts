@@ -254,9 +254,9 @@ test('database subject line references the database, not the infra', () => {
 test('auth email carries the magic link and user name', () => {
     const url = 'https://gw.example.com/auth/authenticate-with-otp?email=a@b.com&otp=123456';
     const html = getAuthEmailTemplate(url, 'Mohamed');
-    assert.match(html, /Welcome aboard, Mohamed/);
-    assert.ok(html.includes(url), 'auth email must contain the sign-in url');
-    assert.match(html, /Activate my account/);
+    assert.match(html, /Hi Mohamed,/);
+    assert.ok(html.includes(url.replace(/&/g, '&amp;')), 'auth email must contain the sign-in url');
+    assert.match(html, /Activate account/);
 });
 
 test('forgot-password email shows the reset code', () => {

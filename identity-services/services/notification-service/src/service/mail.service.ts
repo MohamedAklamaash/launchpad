@@ -24,13 +24,14 @@ transporter.verify((error, _success) => {
     }
 });
 
-export const sendMail = async (to: string, subject: string, html: string) => {
+export const sendMail = async (to: string, subject: string, html: string, text: string) => {
     try {
         const info = await transporter.sendMail({
             from: `Launchpad <${env.FROM_MAIL}>`,
             to,
             subject,
             html,
+            text,
         });
 
         logger.info({ messageId: info.messageId }, 'Email sent successfully');

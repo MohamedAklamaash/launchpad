@@ -1,13 +1,21 @@
-import { renderEmail } from './layout';
+import { renderEmail, type RenderedEmail } from './layout';
 
-export const getAuthEmailTemplate = (url: string, userName: string) =>
+export const getAuthEmail = (url: string, userName: string): RenderedEmail =>
     renderEmail({
         preheader: 'Confirm your email to activate your Launchpad account.',
-        eyebrow: 'Account access',
-        heading: `Welcome aboard, ${userName}`,
-        intro: "You've been invited to Launchpad. Confirm your email to activate your account and start shipping to your own cloud account.",
-        cta: { label: 'Activate my account', url },
-        contentHtml: `<p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#8a8a94;">This sign-in link is single-use and expires shortly. If the button doesn't work, paste this into your browser:</p>
-          <p style="margin:8px 0 0;font-size:13px;word-break:break-all;"><a href="${url}" style="color:#4aa8ff;text-decoration:none;">${url}</a></p>
-          <p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#8a8a94;">Didn't expect this invite? You can safely ignore this email &mdash; no account is created until you confirm.</p>`,
+        heading: 'Activate your Launchpad account',
+        tone: 'neutral',
+        greeting: `Hi ${userName || 'there'},`,
+        intro: [
+            "You've been invited to Launchpad. Confirm your email address to activate your account and start deploying to your own cloud account.",
+        ],
+        cta: { label: 'Activate account', url },
+        notes: [
+            'This link can be used once and expires shortly.',
+            "If you didn't expect this invitation, you can ignore this email. No account is created until you confirm.",
+        ],
+        reason: 'You received this email because someone invited this address to Launchpad.',
     });
+
+export const getAuthEmailTemplate = (url: string, userName: string): string =>
+    getAuthEmail(url, userName).html;

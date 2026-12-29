@@ -1,13 +1,13 @@
 import { Job, UnrecoverableError } from 'bullmq';
 import type { OrgInvitationEmailJob } from '@launchpad/common';
-import { getAuthEmailTemplate } from '@/templates/auth-email.template';
-import { getForgotPasswordTemplate } from '@/templates/forgot-password.template';
-import { getInfraEmailTemplate } from '@/templates/infra-email.template';
+import { getAuthEmail } from '@/templates/auth-email.template';
+import { getForgotPasswordEmail } from '@/templates/forgot-password.template';
+import { getInfraEmail } from '@/templates/infra-email.template';
 import { getInfraEmailSubject } from '@/templates/infra-events';
 import {
     buildInvitationAcceptUrl,
     getInvitationSubject,
-    getInvitationTemplate,
+    getInvitationEmail,
 } from '@/templates/invitation.template';
 import { sendMail } from '@/service/mail.service';
 import { notificationService } from '@/service/notification.service';
@@ -24,10 +24,10 @@ export const handleAuthenticateInvitedUser = async (job: Job): Promise<void> => 
     }
 
     const authUrl = `${env.GATEWAY_SERVICE_URL}/auth/authenticate-with-otp?email=${encodeURIComponent(email)}&otp=${encodeURIComponent(otp)}`;
-    const emailHtml = getAuthEmailTemplate(authUrl, user_name);
+    const message = getAuthEmail(authUrl, user_name);
 
     logger.info({ job_id: job.id, email, user_id }, 'Sending auth email');
-    await sendMail(email, 'Authenticate to Launchpad', emailHtml);
+    await sendMail(email, 'Authenticate to Launchpad', message.html, message.text);
 
     logger.info({ job_id: job.id, user_id }, 'DB write: saving notification record');
     await notificationService.save({
@@ -49,9 +49,9 @@ export const handleForgotPassword = async (job: Job): Promise<void> => {
         );
     }
 
-    const emailHtml = getForgotPasswordTemplate(otp, user_name);
+    const message = getForgotPasswordEmail(otp, user_name);
     logger.info({ job_id: job.id, email }, 'Sending forgot-password email');
-    await sendMail(email, 'Reset Your Launchpad Password', emailHtml);
+    await sendMail(email, 'Reset Your Launchpad Password', message.html, message.text);
 };
 
 export const handleInfraNotification = async (job: Job): Promise<void> => {
@@ -73,7 +73,7 @@ export const handleInfraNotification = async (job: Job): Promise<void> => {
         );
     }
 
-    const html = getInfraEmailTemplate(
+    const rendered = getInfraEmail(
         event,
         infra_name,
         user_name,
@@ -85,7 +85,7 @@ export const handleInfraNotification = async (job: Job): Promise<void> => {
     const subject = getInfraEmailSubject(event, infra_name, database_name);
 
     logger.info({ job_id: job.id, email, event }, 'Sending infra notification email');
-    await sendMail(email, subject, html);
+    await sendMail(email, subject, rendered.html, rendered.text);
 
     await notificationService.save({
         user_id,
@@ -110,7 +110,7 @@ export const handleOrgInvitation = async (job: Job): Promise<void> => {
         );
     }
 
-    const html = getInvitationTemplate({
+    const rendered = getInvitationEmail({
         organizationName: invitation.organization_name ?? '',
         inviterName: invitation.inviter_name ?? '',
         role: invitation.role ?? '',
@@ -121,6 +121,7 @@ export const handleOrgInvitation = async (job: Job): Promise<void> => {
     await sendMail(
         invitation.email,
         getInvitationSubject(invitation.organization_name ?? ''),
-        html,
+        rendered.html,
+        rendered.text,
     );
 };
