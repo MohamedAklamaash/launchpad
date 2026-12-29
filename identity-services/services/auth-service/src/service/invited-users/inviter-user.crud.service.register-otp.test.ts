@@ -151,7 +151,9 @@ test("register: inviting an already-invited-but-unverified user to a second infr
         },
     };
     const findUserSpy = mock.method(InvitedUser, 'findOne', async (opts: { where: object }) =>
-        'email' in (opts.where as Record<string, unknown>) ? existingUser : null,
+        'email' in (opts.where as Record<string, unknown>) || 'logic' in opts.where
+            ? existingUser
+            : null,
     );
     const destroyOtpSpy = mock.method(UserOTP, 'destroy', async () => 0);
     const createOtpSpy = mock.method(UserOTP, 'create', async () => ({ otp: '654321' }));
