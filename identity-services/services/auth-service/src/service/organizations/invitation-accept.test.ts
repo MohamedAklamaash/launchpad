@@ -134,7 +134,7 @@ test('accept: two concurrent accepts of one token yield exactly one membership a
     }
 });
 
-test('accept: expired, revoked, unknown and wrong-email attempts are indistinguishable and change nothing', async () => {
+test('accept: expired, revoked and unknown tokens are indistinguishable, and email mismatches only add a masked hint, none change anything', async () => {
     const cases: {
         name: string;
         seedOpts: SeedOptions;
@@ -196,7 +196,18 @@ test('accept: expired, revoked, unknown and wrong-email attempts are indistingui
             const res = await accept(s.h, s.token, s.h.tokenFor(caller));
 
             assert.equal(res.status, 400, c.name);
-            bodies.push(res.body);
+            if (c.name === 'wrong email' || c.name === 'unverified credential') {
+                assert.deepEqual(res.body, {
+                    message: GENERIC,
+                    details: {
+                        code: 'invitation_email_mismatch',
+                        invited_email_hint: 'i***@example.com',
+                        signed_in_email_hidden: false,
+                    },
+                });
+            } else {
+                bodies.push(res.body);
+            }
             assert.equal(
                 s.h.state.memberships.filter((m) => m.account_id === caller.account_id).length,
                 0,
@@ -341,6 +352,22 @@ test('accept: the invitation token is body-only; GET with a query token does not
         const malformed = await accept(h, 'short', bearer);
         assert.equal(malformed.status, 422);
         assert.equal(h.state.memberships.length, 1);
+    } finally {
+        await h.close();
+    }
+});
+
+test('accept: a GitHub account on a noreply address is told its email is hidden', async () => {
+    const { h, token } = await seed();
+    try {
+        const caller = h.addCredential('users', { email: '12345@users.noreply.github.com' });
+        const res = await accept(h, token, h.tokenFor(caller));
+        assert.equal(res.status, 400);
+        assert.deepEqual((res.body as { details: unknown }).details, {
+            code: 'invitation_email_mismatch',
+            invited_email_hint: 'i***@example.com',
+            signed_in_email_hidden: true,
+        });
     } finally {
         await h.close();
     }

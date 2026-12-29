@@ -23,8 +23,10 @@ export interface AcceptInvitationResult {
     role: string;
 }
 
-const invalidInvitation = () =>
-    new HttpError(400, 'Invitation is invalid, expired, or was issued to a different account');
+const GENERIC_INVALID_MESSAGE =
+    'Invitation is invalid, expired, or was issued to a different account';
+
+const invalidInvitation = () => new HttpError(400, GENERIC_INVALID_MESSAGE);
 
 const MANAGER_ROLES: readonly string[] = [ORG_ROLE.OWNER, ORG_ROLE.ADMIN];
 
@@ -45,12 +47,33 @@ const inviterCanStillInvite = async (
     return invitation.role !== ORG_ROLE.ADMIN || inviter.role === ORG_ROLE.OWNER;
 };
 
+const PLACEHOLDER_EMAIL_SUFFIXES = ['@users.noreply.github.com', '@github.com'];
+
+const maskEmail = (email: string): string => {
+    const [local = '', domain = ''] = normalizeEmail(email).split('@');
+    return `${local.slice(0, 1)}***@${domain}`;
+};
+
+const emailMismatch = (invitationEmail: string, credentialEmail: string) =>
+    new HttpError(400, GENERIC_INVALID_MESSAGE, {
+        code: 'invitation_email_mismatch',
+        invited_email_hint: maskEmail(invitationEmail),
+        signed_in_email_hidden: PLACEHOLDER_EMAIL_SUFFIXES.some((suffix) =>
+            normalizeEmail(credentialEmail).endsWith(suffix),
+        ),
+    });
+
 const requireVerifiedMatchingCredential = (
     credential: CredentialRow | null,
     invitationEmail: string,
 ): CredentialRow => {
-    if (!credential || credential.email_verified_at === null) throw invalidInvitation();
-    if (normalizeEmail(credential.email) !== invitationEmail) throw invalidInvitation();
+    if (!credential) throw invalidInvitation();
+    if (
+        credential.email_verified_at === null ||
+        normalizeEmail(credential.email) !== invitationEmail
+    ) {
+        throw emailMismatch(invitationEmail, credential.email);
+    }
     return credential;
 };
 
