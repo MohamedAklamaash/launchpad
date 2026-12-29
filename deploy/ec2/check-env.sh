@@ -131,7 +131,7 @@ case "$(val "$dir/infrastructure.env" AZURE_DEFAULT_TRUST_MODE)" in
     *) bad "infrastructure.env AZURE_DEFAULT_TRUST_MODE must be web_identity, consent or client_secret" ;;
 esac
 if [ -n "$real_providers" ] && [[ "$(val "$dir/infrastructure.env" VM_ENABLED | tr '[:upper:]' '[:lower:]')" = true ]]; then
-    echo "WARN: VM_ENABLED=true lets customers create Docker-host infrastructures that no real runtime can deploy to" >&2
+    echo "WARN: VM_ENABLED=true also offers the GCE and Azure VM Docker-host targets, which have no real runtime yet (only AWS EC2 does); deploys to them are refused" >&2
 fi
 # Azure consent onboarding (optional): both values or neither; the certificate is a sealed value or a
 # file reference, never an inline PEM. Checked without printing either.
