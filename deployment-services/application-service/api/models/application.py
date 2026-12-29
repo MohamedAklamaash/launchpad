@@ -19,6 +19,8 @@ class Application(models.Model):
     alloted_cpu = models.FloatField(default=0.0)
     alloted_memory = models.FloatField(default=0.0)
     alloted_storage = models.FloatField(default=0.0)
+    # Machine type of a VM target (catalog `machine_sizes`); empty on managed compute.
+    machine_size = models.CharField(max_length=40, blank=True, default='')
 
     project_remote_url = models.CharField(max_length=255)
     project_branch = models.CharField(max_length=255)

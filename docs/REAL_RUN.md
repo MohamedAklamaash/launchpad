@@ -54,7 +54,7 @@ ones as you go, because they are what people will ask about.
 | 2 | **New infrastructure**: AWS, ECS Fargate, your region, the 12-digit account id | dashboard | 1 min | The setup command, with `LAUNCHPAD_REGION` and keyless `LAUNCHPAD_TRUST_MODE=web_identity` among the exports |
 | 3 | Paste the command into **AWS CloudShell** in that account | AWS console | 1–2 min (plus about 1 min to list allowed regions if one is denied) | `Account preflight v1, region …` with PASS lines and a cost line, then the role and policy creation, then "Launchpad was notified" |
 | 4 | Provisioning (Terraform in your account: VPC, NAT, ALB, ECS cluster, ECR, CodeBuild project, CloudFront) | dashboard, infrastructure page | 5–10 min | Live provisioning logs, then **Active** |
-| 5 | **New application**: the hello-launchpad repo, branch `main`, port 8080, smallest CPU/memory, no database | dashboard | 1 min | The app page, status Building |
+| 5 | **New application**: the hello-launchpad repo, branch `main`, port 8080, no database (the app runs at the default 0.25 vCPU / 0.5 GB) | dashboard | 1 min | The app page, status Building |
 | 6 | Build (CodeBuild in your account) | build logs on the app page | 2–4 min (CodeBuild provisioning about 1 min, then the build) | Docker build output, the image pushed to your ECR |
 | 7 | Deploy (ECS service, ALB target healthy, CloudFront) | app page | 3–6 min | **Active** and an `https://….cloudfront.net` URL |
 | 8 | Open the URL | browser | CloudFront can take 5–15 min after its creation in step 4 to serve | The hello-launchpad page with Version `v1`, your region, the container name |

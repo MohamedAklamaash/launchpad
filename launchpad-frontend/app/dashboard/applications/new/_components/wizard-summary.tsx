@@ -1,4 +1,5 @@
 import { InfraMeta } from '@/components/infra-meta';
+import type { MachineSizeSpec } from '@/lib/providers/types';
 import type { Infrastructure } from '@/types/infrastructure';
 import type { NewApplicationForm } from '../_lib/types';
 
@@ -15,7 +16,7 @@ function Unset() {
   return <span className="text-faint">Not set</span>;
 }
 
-export function WizardSummary({ form, infra, envCount }: { form: NewApplicationForm; infra?: Infrastructure; envCount: number }) {
+export function WizardSummary({ form, infra, envCount, machineSize }: { form: NewApplicationForm; infra?: Infrastructure; envCount: number; machineSize?: MachineSizeSpec }) {
   const repo = form.project_remote_url.trim().replace(/^https:\/\/github\.com\//i, '');
   return (
     <aside aria-label="Summary" className="sticky top-6 space-y-4">
@@ -37,11 +38,14 @@ export function WizardSummary({ form, infra, envCount }: { form: NewApplicationF
             {repo ? <span className="data block truncate">{repo}</span> : <Unset />}
             <span className="data block truncate text-muted-foreground">{form.project_branch || 'main'}</span>
           </Row>
-          <Row label="Size">
-            <span className="data">
-              {Number.isNaN(form.alloted_cpu) ? '–' : form.alloted_cpu} vCPU · {Number.isNaN(form.alloted_memory) ? '–' : form.alloted_memory} GB
-            </span>
-            <span className="data block text-muted-foreground">port {Number.isNaN(form.port) ? '–' : form.port}</span>
+          {machineSize && (
+            <Row label="Machine">
+              <span className="data">{machineSize.id}</span>
+              <span className="data block text-muted-foreground">{machineSize.vcpu} vCPU · {machineSize.memoryGb} GB</span>
+            </Row>
+          )}
+          <Row label="Port">
+            <span className="data">{Number.isNaN(form.port) ? '–' : form.port}</span>
           </Row>
           <Row label="Variables">
             <span className="data tabular">{envCount}</span>

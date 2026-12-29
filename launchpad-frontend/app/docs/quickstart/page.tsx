@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { CodeBlock } from '@/components/landing/blocks';
 import { DocsShell } from '@/components/docs/docs-shell';
-import { A, Bullets, C, H3, Note, Section, Steps, Table } from '@/components/docs/prose';
+import { A, Bullets, C, H3, Note, Section, Steps } from '@/components/docs/prose';
 import { LINKS, ONBOARDING_COMMAND } from '@/lib/landing-content';
 
 export const metadata: Metadata = {
@@ -19,14 +19,6 @@ const SCRIPT_PERMISSIONS =
 
 const KEYLESS_SCRIPT_PERMISSIONS =
   'iam:GetOpenIDConnectProvider, iam:CreateOpenIDConnectProvider, iam:AddClientIDToOpenIDConnectProvider, iam:TagOpenIDConnectProvider';
-
-const FARGATE_SIZES: [string, string][] = [
-  ['0.25 vCPU', '0.5, 1 or 2 GB'],
-  ['0.5 vCPU', '1 to 4 GB'],
-  ['1 vCPU', '2 to 8 GB'],
-  ['2 vCPU', '4 to 16 GB'],
-  ['4 vCPU', '8 to 30 GB'],
-];
 
 export default function Quickstart() {
   return (
@@ -140,13 +132,8 @@ export default function Quickstart() {
             names are reserved. Values are encrypted at rest. Changing them later takes effect on the next deploy.
           </li>
         </Bullets>
-        <Table
-          caption="ECS Fargate CPU and memory combinations"
-          head={['CPU', 'Memory']}
-          rows={FARGATE_SIZES.map(([c, m]) => [c, m])}
-        />
         <p>
-          On EKS you can pick from 0.25 to 16 vCPU and 0.5 to 64 GB. Every app counts against the CPU and memory ceilings of its account.
+          You are not asked for CPU or memory. Serverless and Kubernetes targets size each app for you (0.25 vCPU and 0.5 GB to start). A Docker host VM target asks for a machine size instead.
         </p>
         <p>
           Creating the app starts the first deploy straight away. The status moves through Queued, Building, Pushing image and Deploying to

@@ -50,6 +50,23 @@ K8S_MANIFEST = "k8s_manifest"
 CONTAINER_SPEC = "container_spec"
 
 
+# What a managed (serverless) compute kind runs an app at when the caller gives no size. Fargate
+# task definitions require a cpu/memory pair and pods want requests/limits, so the field stays; the
+# customer is simply not asked. Existing apps and API callers that send values keep them.
+MANAGED_DEFAULT_CPU = 0.25
+MANAGED_DEFAULT_MEMORY = 0.5
+
+MANAGED = "managed"
+MACHINE = "machine"
+
+
+@dataclass(frozen=True)
+class MachineSize:
+    id: str
+    vcpu: float
+    memory_gb: float
+
+
 @dataclass(frozen=True)
 class Compute:
     id: str
@@ -57,6 +74,13 @@ class Compute:
     kind: str
     export_format: str = ""
     status: str = GA
+    # Machine types a VM target offers, smallest-sensible first; the first is the default.
+    machine_sizes: tuple = ()
+
+    @property
+    def sizing(self):
+        """"machine": the customer picks a machine type (VM kinds). "managed": the platform sizes it."""
+        return MACHINE if self.kind == VM else MANAGED
 
     @property
     def app_export_format(self):
@@ -106,7 +130,13 @@ PROVIDERS = {
         compute=(
             Compute("ecs_fargate", "ECS Fargate", CONTAINERS, export_format=ECS_TASK_DEFINITION),
             Compute("eks", "EKS (Kubernetes)", KUBERNETES),
-            Compute("ec2", "EC2 (Docker host)", VM, status=PREVIEW),
+            Compute(
+                "ec2", "EC2 (Docker host)", VM, status=PREVIEW,
+                machine_sizes=(
+                    MachineSize("t3.small", 2, 2), MachineSize("t3.medium", 2, 4),
+                    MachineSize("t3.large", 2, 8), MachineSize("t3.xlarge", 4, 16),
+                ),
+            ),
         ),
         databases=(
             ("postgres", "PostgreSQL (Amazon RDS)"),
@@ -128,7 +158,13 @@ PROVIDERS = {
         compute=(
             Compute("gke_autopilot", "GKE Autopilot (Kubernetes)", KUBERNETES),
             Compute("cloud_run", "Cloud Run", CONTAINERS),
-            Compute("gce", "Compute Engine (Docker host)", VM, status=PREVIEW),
+            Compute(
+                "gce", "Compute Engine (Docker host)", VM, status=PREVIEW,
+                machine_sizes=(
+                    MachineSize("e2-small", 2, 2), MachineSize("e2-medium", 2, 4),
+                    MachineSize("e2-standard-2", 2, 8), MachineSize("e2-standard-4", 4, 16),
+                ),
+            ),
         ),
         databases=(
             ("postgres", "Cloud SQL for PostgreSQL"),
@@ -153,7 +189,13 @@ PROVIDERS = {
         compute=(
             Compute("aks", "AKS (Kubernetes)", KUBERNETES),
             Compute("container_apps", "Azure Container Apps", CONTAINERS),
-            Compute("azure_vm", "Azure VM (Docker host)", VM, status=PREVIEW),
+            Compute(
+                "azure_vm", "Azure VM (Docker host)", VM, status=PREVIEW,
+                machine_sizes=(
+                    MachineSize("Standard_B1ms", 1, 2), MachineSize("Standard_B2s", 2, 4),
+                    MachineSize("Standard_B2ms", 2, 8), MachineSize("Standard_B4ms", 4, 16),
+                ),
+            ),
         ),
         databases=(
             ("postgres", "Azure Database for PostgreSQL"),
@@ -212,6 +254,32 @@ def is_vm(compute_type):
     return compute_kind(compute_type) == VM
 
 
+def _compute(compute_type):
+    provider = provider_of_compute(compute_type)
+    return next((c for c in provider.compute if c.id == compute_type), None) if provider else None
+
+
+def compute_sizing(compute_type):
+    """MACHINE when the customer picks a machine type for this compute, else MANAGED."""
+    compute = _compute(compute_type)
+    return compute.sizing if compute else MANAGED
+
+
+def machine_sizes(compute_type):
+    compute = _compute(compute_type)
+    return compute.machine_sizes if compute else ()
+
+
+def machine_size(compute_type, size_id):
+    """The catalog entry for a machine type of this compute, or None."""
+    return next((m for m in machine_sizes(compute_type) if m.id == size_id), None)
+
+
+def default_machine_size(compute_type):
+    sizes = machine_sizes(compute_type)
+    return sizes[0] if sizes else None
+
+
 def status_of(compute_type):
     """The status that applies to one compute target: its own when it is Preview, else its provider's."""
     provider = provider_of_compute(compute_type)
@@ -238,6 +306,14 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
                 {
                     "id": c.id, "label": c.label, "kind": c.kind, "status": c.status,
                     "enabled": bool(compute_enabled(c.id)), "baseline_cost": _baseline_cost(p.id, c.id),
+                    "sizing": c.sizing,
+                    "machine_sizes": [
+                        {"id": m.id, "vcpu": m.vcpu, "memory_gb": m.memory_gb} for m in c.machine_sizes
+                    ],
+                    "default_size": (
+                        None if c.machine_sizes
+                        else {"vcpu": MANAGED_DEFAULT_CPU, "memory_gb": MANAGED_DEFAULT_MEMORY}
+                    ),
                 }
                 for c in p.compute
             ],

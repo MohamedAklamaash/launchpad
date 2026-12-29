@@ -114,7 +114,7 @@ export const byo: ProviderAdapter = {
       recommended: true,
       endpointLabel: 'Ingress address',
       endpointScheme: 'http',
-      sizing: 'range',
+      sizing: 'managed',
       costs: 'estimate',
       databases: false,
     },

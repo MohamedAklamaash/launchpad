@@ -13,22 +13,12 @@ import { applicationApi } from '@/lib/api/applications';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { githubApi, type GithubRepository } from '@/lib/api/github';
 import { Infrastructure } from '@/types/infrastructure';
-import { computeSizing } from '@/lib/cloud-providers';
+import { computeMachineSizes, computeSizing } from '@/lib/cloud-providers';
 import { toast } from 'sonner';
 import { RepositoryStep, type Inspection } from './_components/repository-step';
 import { Stepper } from './_components/stepper';
 import { WizardSummary } from './_components/wizard-summary';
-import {
-  CPU_MEMORY_MAP,
-  EKS_CPU_MAX,
-  EKS_CPU_MIN,
-  EKS_MEMORY_MAX,
-  EKS_MEMORY_MIN,
-  GITHUB_REPO_URL,
-  SIZE_PRESETS,
-  STEPS,
-  type SizePresetId,
-} from './_lib/constants';
+import { GITHUB_REPO_URL, STEPS } from './_lib/constants';
 import { readableCreateError } from './_lib/create-error';
 
 // The second step; loaded when the wizard reaches it.
@@ -46,7 +36,6 @@ function NewApplicationPageInner() {
   const [step, setStep] = useState(0);
   const [inspection, setInspection] = useState<Inspection>({ state: 'idle' });
   const [nameTouched, setNameTouched] = useState(false);
-  const [customSize, setCustomSize] = useState(false);
   const [form, setForm] = useState({
     infrastructure_id: infraId || '',
     name: '',
@@ -56,8 +45,7 @@ function NewApplicationPageInner() {
     dockerfile_path: 'Dockerfile',
     build_context: '',
     port: 8080,
-    alloted_cpu: 0.25,
-    alloted_memory: 0.5,
+    machine_size: '',
   });
 
   const set = (k: string, v: string | number) => {
@@ -66,21 +54,18 @@ function NewApplicationPageInner() {
   };
 
   const selectedInfra = infrastructures.find((i) => i.id === form.infrastructure_id);
-  const rangeSizing = !!selectedInfra && computeSizing(selectedInfra.compute_type) === 'range';
+  const machineSizes = selectedInfra && computeSizing(selectedInfra.compute_type) === 'machine'
+    ? computeMachineSizes(selectedInfra.compute_type)
+    : [];
+  const machineSize = machineSizes.find((m) => m.id === form.machine_size)?.id ?? machineSizes[0]?.id ?? '';
 
   const checks = {
     infra: form.infrastructure_id.trim().length > 0,
     name: /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(form.name),
     url: GITHUB_REPO_URL.test(form.project_remote_url.trim()),
     port: form.port >= 1024 && form.port <= 65535,
-    cpu: rangeSizing
-      ? form.alloted_cpu >= EKS_CPU_MIN && form.alloted_cpu <= EKS_CPU_MAX
-      : form.alloted_cpu in CPU_MEMORY_MAP,
-    memory: rangeSizing
-      ? form.alloted_memory >= EKS_MEMORY_MIN && form.alloted_memory <= EKS_MEMORY_MAX
-      : (CPU_MEMORY_MAP[form.alloted_cpu] ?? []).includes(form.alloted_memory),
   };
-  const stepValid = [checks.url && checks.port, checks.infra && checks.name && checks.cpu && checks.memory];
+  const stepValid = [checks.url && checks.port, checks.infra && checks.name];
   const firstInvalid = stepValid.findIndex((v) => !v);
   const gate = firstInvalid === -1 ? STEPS.length - 1 : firstInvalid;
 
@@ -142,27 +127,7 @@ function NewApplicationPageInner() {
     if (inspection.state === 'done' && inspection.info.branch !== form.project_branch) inspect(form.project_remote_url, form.project_branch);
   };
 
-  const selectInfra = (id: string) => {
-    set('infrastructure_id', id);
-    const infra = infrastructures.find((i) => i.id === id);
-    if (infra && computeSizing(infra.compute_type) === 'range') return;
-    const ladder = CPU_MEMORY_MAP[form.alloted_cpu];
-    if (!ladder) {
-      setForm((p) => ({ ...p, alloted_cpu: 0.25, alloted_memory: 0.5 }));
-    } else if (!ladder.includes(form.alloted_memory)) {
-      set('alloted_memory', ladder[0]);
-    }
-  };
-
-  const applyPreset = (id: SizePresetId) => {
-    if (id === 'custom') {
-      setCustomSize(true);
-      return;
-    }
-    const preset = SIZE_PRESETS.find((p) => p.id === id)!;
-    setCustomSize(false);
-    setForm((p) => ({ ...p, alloted_cpu: preset.cpu, alloted_memory: preset.memory }));
-  };
+  const selectInfra = (id: string) => set('infrastructure_id', id);
 
   const go = (i: number) => setStep(i);
   const next = () => { if (!isLast && stepValid[current]) go(current + 1); };
@@ -172,7 +137,7 @@ function NewApplicationPageInner() {
     setLoading(true);
     try {
       const envs = envVars.reduce((acc, { key, value }) => { if (key) acc[key] = value; return acc; }, {} as Record<string, string>);
-      const app = await applicationApi.create({ ...form, envs });
+      const app = await applicationApi.create({ ...form, machine_size: machineSize || undefined, envs });
       router.push(`/dashboard/applications/${app.id}`);
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: string } } };
@@ -248,9 +213,8 @@ function NewApplicationPageInner() {
                     infraName={infraName}
                     onSelectInfra={selectInfra}
                     nameInvalid={form.name !== '' && !checks.name}
-                    rangeSizing={rangeSizing}
-                    customSize={customSize}
-                    onPreset={applyPreset}
+                    machineSizes={machineSizes}
+                    machineSize={machineSize}
                     envVars={envVars}
                     onEnvVarsChange={setEnvVars}
                   />
@@ -280,7 +244,7 @@ function NewApplicationPageInner() {
       </div>
       {!noInfra && (
         <div className="hidden lg:block lg:pt-24">
-          <WizardSummary form={form} infra={selectedInfra} envCount={envVars.filter(({ key }) => key).length} />
+          <WizardSummary form={form} machineSize={machineSizes.find((m) => m.id === machineSize)} infra={selectedInfra} envCount={envVars.filter(({ key }) => key).length} />
         </div>
       )}
     </div>

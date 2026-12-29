@@ -81,7 +81,8 @@ def test_capabilities_shape_is_the_contract_shape():
     gke = dict(gcp["compute"][0])
     baseline = gke.pop("baseline_cost")
     assert gke == {"id": "gke_autopilot", "label": "GKE Autopilot (Kubernetes)",
-                   "kind": "kubernetes", "status": "ga", "enabled": True}
+                   "kind": "kubernetes", "status": "ga", "enabled": True, "sizing": "managed",
+                   "machine_sizes": [], "default_size": {"vcpu": 0.25, "memory_gb": 0.5}}
     assert set(baseline) == {"items", "usd_per_day", "usd_per_month", "as_of", "basis"}
     assert gcp["regions"][0] == {"value": "us-central1", "label": "Iowa (us-central1)"}
     assert gcp["databases"][0] == {"engine": "postgres", "label": "Cloud SQL for PostgreSQL",

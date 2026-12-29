@@ -29,7 +29,7 @@ import {
 } from '@/components/ui/data-table';
 import { applicationApi } from '@/lib/api/applications';
 import { infrastructureApi } from '@/lib/api/infrastructures';
-import { computeLabel, providerOf } from '@/lib/cloud-providers';
+import { computeLabel, computeSizing, providerOf } from '@/lib/cloud-providers';
 import { useOrgRole } from '@/lib/use-org-role';
 import type { ApplicationSummary } from '@/types/application';
 import type { Infrastructure } from '@/types/infrastructure';
@@ -274,7 +274,7 @@ function ApplicationsPageInner() {
                           <StatusBadge status={app.status} />
                         </td>
                         <td className={`${CELL} hidden whitespace-nowrap font-mono text-xs text-muted-foreground lg:table-cell`}>
-                          {app.cpu} vCPU · {app.memory} GB · :{app.port}
+                          {computeSizing(app.infra.compute_type) === 'machine' ? `${app.cpu} vCPU · ${app.memory} GB · ` : ''}:{app.port}
                         </td>
                       </tr>
                     ))

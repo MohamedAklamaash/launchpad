@@ -13,28 +13,24 @@ import { applicationApi } from '@/lib/api/applications';
 import { databaseApi } from '@/lib/api/databases';
 import { toast } from 'sonner';
 import { EnvEditor } from '@/components/env-editor';
-
-const CPU_OPTIONS = [0.25, 0.5, 1.0, 2.0, 4.0];
-const MEM_RANGES: Record<number, [number, number]> = {
-  0.25: [0.5, 2], 0.5: [1, 4], 1: [2, 8], 2: [4, 16], 4: [8, 30],
-};
+import { computeMachineSizes } from '@/lib/cloud-providers';
 
 interface Props {
   app: Application;
+  computeType?: string;
   open: boolean;
   onClose: () => void;
   onSaved: (updated: Application) => void;
 }
 
-export function EditAppSheet({ app, open, onClose, onSaved }: Props) {
+export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: Props) {
   const [form, setForm] = useState({
     name: app.name,
     description: app.description ?? '',
     project_branch: app.branch,
     dockerfile_path: app.dockerfile_path,
     port: String(app.port),
-    alloted_cpu: app.cpu,
-    alloted_memory: app.memory,
+    machine_size: app.machine_size,
   });
   const [envs, setEnvs] = useState<[string, string][]>(Object.entries(app.envs ?? {}));
   const [saving, setSaving] = useState(false);
@@ -56,7 +52,7 @@ export function EditAppSheet({ app, open, onClose, onSaved }: Props) {
   };
 
   const set = (k: string, v: string | number) => setForm((p) => ({ ...p, [k]: v }));
-  const [minMem, maxMem] = MEM_RANGES[form.alloted_cpu] ?? [0.5, 2];
+  const machineSizes = computeMachineSizes(computeType);
 
   const handleSave = async () => {
     setSaving(true);
@@ -67,8 +63,7 @@ export function EditAppSheet({ app, open, onClose, onSaved }: Props) {
         project_branch: form.project_branch.trim(),
         dockerfile_path: form.dockerfile_path.trim(),
         port: Number(form.port),
-        alloted_cpu: form.alloted_cpu,
-        alloted_memory: form.alloted_memory,
+        ...(machineSizes.length > 0 && form.machine_size ? { machine_size: form.machine_size } : {}),
         envs: Object.fromEntries(envs.filter(([k]) => k.trim())),
         attached_database_ids: attachedIds,
       };
@@ -116,28 +111,20 @@ export function EditAppSheet({ app, open, onClose, onSaved }: Props) {
               <Input id="edit-port" type="number" value={form.port} onChange={(e) => set('port', e.target.value)}
                 min={1024} max={65535} className="font-mono" />
             </Field>
-            <Field id="edit-cpu" label="CPU">
-              <Select value={String(form.alloted_cpu)} onValueChange={(v) => {
-                const cpu = Number(v);
-                set('alloted_cpu', cpu);
-                set('alloted_memory', MEM_RANGES[cpu][0]);
-              }}>
-                <SelectTrigger id="edit-cpu" className="w-full font-mono">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CPU_OPTIONS.map((c) => (
-                    <SelectItem key={c} value={String(c)} className="font-mono">{c} vCPU</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field id="edit-memory" label="Memory" hint={`${minMem} to ${maxMem} GB`}>
-              <Input id="edit-memory" type="number" value={form.alloted_memory}
-                onChange={(e) => set('alloted_memory', Number(e.target.value))}
-                min={minMem} max={maxMem} step={0.5}
-                className="font-mono" />
-            </Field>
+            {machineSizes.length > 0 && (
+              <Field id="edit-machine-size" label="Machine size">
+                <Select value={form.machine_size} onValueChange={(v) => v && set('machine_size', v)}>
+                  <SelectTrigger id="edit-machine-size" className="w-full font-mono">
+                    <SelectValue placeholder="Choose a machine size" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {machineSizes.map((m) => (
+                      <SelectItem key={m.id} value={m.id} className="font-mono">{m.id} · {m.vcpu} vCPU · {m.memoryGb} GB</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
           </Section>
 
           <Section label="Databases">

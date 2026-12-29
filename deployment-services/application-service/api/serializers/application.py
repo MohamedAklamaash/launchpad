@@ -5,7 +5,15 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.core.validators import RegexValidator, URLValidator
 from rest_framework import serializers
-from shared.cloud_catalog import is_vm
+from shared.cloud_catalog import (
+    MACHINE,
+    MANAGED_DEFAULT_CPU,
+    MANAGED_DEFAULT_MEMORY,
+    compute_sizing,
+    default_machine_size,
+    machine_size,
+    machine_sizes,
+)
 from shared.enums.orchestrator import ComputeType
 
 FARGATE_CPU_MEMORY = {
@@ -91,8 +99,11 @@ class ApplicationCreateSerializer(serializers.Serializer):
         help_text='Build context path relative to repo root. Defaults to Dockerfile directory. Use for monorepos.')
     port = serializers.IntegerField(min_value=1024, max_value=65535, default=8080)
     
-    alloted_cpu = serializers.FloatField(min_value=0.25, max_value=EKS_MAX_APP_CPU, default=0.25)
-    alloted_memory = serializers.FloatField(min_value=0.5, max_value=EKS_MAX_APP_MEMORY, default=0.5)
+    # Managed compute is sized by the platform: both are optional and default to the catalog size.
+    # Callers that still send them keep them (validated below). A VM target picks `machine_size`.
+    alloted_cpu = serializers.FloatField(min_value=0.25, max_value=EKS_MAX_APP_CPU, required=False)
+    alloted_memory = serializers.FloatField(min_value=0.5, max_value=EKS_MAX_APP_MEMORY, required=False)
+    machine_size = serializers.CharField(max_length=40, required=False, allow_blank=True)
     alloted_storage = serializers.FloatField(min_value=0.0, max_value=200.0, default=0.0)
     
     envs = serializers.JSONField(required=False, default=dict)
@@ -115,11 +126,16 @@ class ApplicationCreateSerializer(serializers.Serializer):
         return validate_envs_mapping(value)
 
     def validate(self, data):
-        cpu = data.get('alloted_cpu', 0.25)
-        memory = data.get('alloted_memory', 0.5)
-
         compute_type = self.context.get('compute_type')
-        if compute_type == ComputeType.EKS or is_vm(compute_type):
+
+        if compute_sizing(compute_type) == MACHINE:
+            return self._with_machine_size(data, compute_type)
+
+        data.pop('machine_size', None)
+        cpu = data.setdefault('alloted_cpu', MANAGED_DEFAULT_CPU)
+        memory = data.setdefault('alloted_memory', MANAGED_DEFAULT_MEMORY)
+
+        if compute_type == ComputeType.EKS:
             if cpu <= 0 or memory <= 0:
                 raise serializers.ValidationError("CPU and memory must be greater than zero")
             return data
@@ -141,6 +157,17 @@ class ApplicationCreateSerializer(serializers.Serializer):
                 f"For {cpu} vCPU, memory must be between {min_mem}GB and {max_mem}GB"
             )
 
+        return data
+
+    @staticmethod
+    def _with_machine_size(data, compute_type):
+        size_id = data.get('machine_size') or default_machine_size(compute_type).id
+        size = machine_size(compute_type, size_id)
+        if size is None:
+            offered = [m.id for m in machine_sizes(compute_type)]
+            raise serializers.ValidationError(f"Unknown machine size '{size_id}'. Choose one of: {offered}")
+        data['machine_size'] = size.id
+        data['alloted_cpu'], data['alloted_memory'] = size.vcpu, size.memory_gb
         return data
 
 

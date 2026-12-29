@@ -222,9 +222,9 @@ See [DEPLOYMENT_EDGE_CASES.md](./DEPLOYMENT_EDGE_CASES.md) for port/health-check
    - **Name** — used in the app's URL path.
    - **Repository URL** and **Branch**.
    - **Dockerfile path** — default `Dockerfile`.
-   - **CPU / Memory** — on Fargate infrastructures, must fit a valid Fargate
-     combination (see Resource Limits); on Kubernetes infrastructures, free-form within
-     bounds. Either way it must stay within the infrastructure's remaining quota.
+   - **Machine size** — only on VM (Docker host) infrastructures: pick a machine type (its vCPU and
+     memory are shown). Serverless and Kubernetes infrastructures size the app for you: there is no
+     CPU or memory field.
    - **Environment variables** — your app's config.
 2. The first deployment starts automatically. Status moves
    `CREATED → BUILDING → PUSHING_IMAGE → DEPLOYING → ACTIVE`:
@@ -303,21 +303,15 @@ re-applies the ECS-only policy and drops them.
 
 ## Resource Limits
 
-### Fargate CPU/Memory combinations
+### App size
 
-Applies to ECS Fargate infrastructures only:
-
-| CPU (vCPU) | Memory (GB) |
-|------------|-------------|
-| 0.25       | 0.5 – 2     |
-| 0.5        | 1 – 4       |
-| 1          | 2 – 8       |
-| 2          | 4 – 16      |
-| 4          | 8 – 30      |
-
-Kubernetes infrastructures take free-form CPU/memory values instead of the fixed ladder:
-the dashboard offers 0.25–16 vCPU and 0.5–64 GB per app. Your infrastructure's
-`max_cpu`/`max_memory` quota still applies on top.
+Apps on ECS Fargate, EKS, Cloud Run, GKE Autopilot, Container Apps, AKS and bring-your-own
+Kubernetes are not sized by you: Launchpad runs each at 0.25 vCPU and 0.5 GB (the catalog default,
+`MANAGED_DEFAULT_CPU`/`MANAGED_DEFAULT_MEMORY` in `shared/cloud_catalog.py`). The API still accepts
+optional `alloted_cpu`/`alloted_memory` on create and update for older clients; apps that already
+have values keep them. VM targets (EC2, Compute Engine, Azure VM) take a `machine_size` from the
+compute's `machine_sizes` in `GET /api/infrastructures/capabilities`; the vCPU and memory come
+from that catalog entry. The infrastructure's `max_cpu`/`max_memory` quota applies on top.
 
 ### Infrastructure quota
 

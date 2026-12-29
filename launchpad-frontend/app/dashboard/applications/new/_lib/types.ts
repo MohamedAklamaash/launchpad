@@ -7,8 +7,8 @@ export interface NewApplicationForm {
   dockerfile_path: string;
   build_context: string;
   port: number;
-  alloted_cpu: number;
-  alloted_memory: number;
+  /** VM targets only: a machine type id from the compute's catalog. Empty on managed compute. */
+  machine_size: string;
 }
 
 export type SetFormField = (k: string, v: string | number) => void;
