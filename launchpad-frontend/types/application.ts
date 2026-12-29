@@ -4,6 +4,43 @@ import type { FailureHint } from './failure-hint';
 
 export type ApplicationStatus = 'CREATED' | 'BUILDING' | 'PUSHING_IMAGE' | 'DEPLOYING' | 'ACTIVE' | 'SLEEPING' | 'FAILED';
 
+export type AppKind = 'web' | 'worker' | 'cron';
+export type ConcurrencyPolicy = 'forbid' | 'replace';
+
+export interface CronJob {
+  schedule: string;
+  timezone: string;
+  concurrency_policy: ConcurrencyPolicy;
+  timeout_seconds: number;
+  retries: number;
+  description: string | null;
+  next_runs: string[];
+  enforces: { timeout: boolean; retries: boolean };
+}
+
+export type JobRunStatus = 'succeeded' | 'failed' | 'running' | 'unknown';
+
+export interface JobRun {
+  started_at: string;
+  finished_at: string | null;
+  duration_seconds: number | null;
+  exit_code: number | null;
+  status: JobRunStatus;
+}
+
+export interface JobRunsResponse {
+  supported: boolean;
+  runs: JobRun[];
+  note: string | null;
+}
+
+export interface CronPreview {
+  valid: boolean;
+  error: string | null;
+  description: string | null;
+  next_runs: string[];
+}
+
 export interface ApplicationSummary {
   id: string;
   name: string;
@@ -21,6 +58,9 @@ export interface Application {
   name: string;
   description: string | null;
   infrastructure_id: string;
+  kind?: AppKind;
+  start_command?: string | null;
+  job?: CronJob | null;
   status: ApplicationStatus;
   is_sleeping: boolean;
   health_state?: AppHealthState;
@@ -114,6 +154,13 @@ export interface ApplicationCreate {
   alloted_cpu?: number;
   alloted_memory?: number;
   envs?: Record<string, string>;
+  kind?: AppKind;
+  start_command?: string;
+  schedule?: string;
+  timezone?: string;
+  concurrency_policy?: ConcurrencyPolicy;
+  timeout_seconds?: number;
+  retries?: number;
 }
 
 export type RuntimeLogContainer = 'app' | 'proxy';

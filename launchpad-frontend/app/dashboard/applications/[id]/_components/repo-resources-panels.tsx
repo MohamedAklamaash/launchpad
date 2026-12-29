@@ -33,7 +33,7 @@ export function RepoResourcesPanels({ app, computeType }: { app: Application; co
       <Panel title="Resources">
         <dl className="space-y-2.5">
           {machineSize && <Row label="Machine size">{`${machineSize.id} · ${machineSize.vcpu} vCPU · ${machineSize.memoryGb} GB`}</Row>}
-          <Row label="Port">{String(app.port)}</Row>
+          {(!app.kind || app.kind === 'web') && <Row label="Port">{String(app.port)}</Row>}
         </dl>
       </Panel>
     </div>

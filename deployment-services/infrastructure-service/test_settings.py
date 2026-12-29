@@ -76,6 +76,7 @@ EKS_ENABLED = os.environ.get("EKS_ENABLED", "False").lower() == "true"
 # GCP/Azure (Beta) Terraform provisioning has never run against a real account.
 # Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.
 EC2_DATABASES_ENABLED = False
+BACKGROUND_JOBS_ENABLED = False
 REAL_PROVISIONING_PROVIDERS = frozenset(
     p.strip().lower() for p in os.environ.get("REAL_PROVISIONING_PROVIDERS", "").split(",") if p.strip()
 )

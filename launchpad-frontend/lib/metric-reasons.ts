@@ -4,6 +4,7 @@ const REASONS: Record<string, string> = {
   not_reported_by_cluster: 'Not available yet for this cluster: request metrics need an ingress controller that reports them.',
   needs_cloudwatch_agent: "Memory isn't reported by EC2 unless the CloudWatch agent runs on the instance, so Launchpad leaves it out.",
   no_load_balancer: 'This target has no load balancer, so there are no request or health-target metrics.',
+  scheduled_job: 'A cron job runs only on its schedule, so it has no always-on charts. See Recent runs and the logs.',
   load_balancer_not_found: "Launchpad couldn't find this app's load balancer.",
   target_group_not_found: "Launchpad couldn't find this app's load balancer target group.",
   metrics_server_not_installed: "metrics-server isn't installed on this cluster, so CPU and memory can't be read.",

@@ -17,6 +17,10 @@ import { computeMachineSizes, computeSizing } from '@/lib/cloud-providers';
 import type { BuildStrategy } from '@/lib/build-strategy';
 import { useBuildpacks } from '@/lib/use-buildpacks';
 import { toast } from 'sonner';
+import { useProviders } from '@/lib/use-providers';
+import { usePlatformStore } from '@/lib/store/platform';
+import { DEFAULT_JOB_FIELDS, jobFieldsValid, jobPayload, kindAvailable, kindOptions as buildKindOptions, type JobFormFields } from '@/lib/jobs';
+import { useCronPreview } from './_lib/use-cron-preview';
 import { RepositoryStep, type Inspection } from './_components/repository-step';
 import { Stepper } from './_components/stepper';
 import { WizardSummary } from './_components/wizard-summary';
@@ -39,6 +43,9 @@ function NewApplicationPageInner() {
   const buildpacks = useBuildpacks();
   const [inspection, setInspection] = useState<Inspection>({ state: 'idle' });
   const [nameTouched, setNameTouched] = useState(false);
+  const [job, setJob] = useState<JobFormFields>(DEFAULT_JOB_FIELDS);
+  const { providers } = useProviders();
+  const backgroundJobs = usePlatformStore((s) => s.backgroundJobs);
   const [form, setForm] = useState({
     infrastructure_id: infraId || '',
     name: '',
@@ -63,13 +70,22 @@ function NewApplicationPageInner() {
     : [];
   const machineSize = machineSizes.find((m) => m.id === form.machine_size)?.id ?? machineSizes[0]?.id ?? '';
 
+  const appKinds = providers
+    .find((p) => p.id === selectedInfra?.cloud_provider)
+    ?.compute.find((c) => c.id === selectedInfra?.compute_type)?.appKinds ?? ['web'];
+  const kindOptions = buildKindOptions(backgroundJobs, appKinds);
+  const activeJob: JobFormFields = backgroundJobs && kindAvailable(job.kind, appKinds) ? job : { ...job, kind: 'web' };
+  const preview = useCronPreview(activeJob.kind === 'cron', activeJob.schedule, activeJob.timezone);
+  const isWeb = activeJob.kind === 'web';
+
   const checks = {
     infra: form.infrastructure_id.trim().length > 0,
     name: /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(form.name),
     url: GITHUB_REPO_URL.test(form.project_remote_url.trim()),
-    port: form.port >= 1024 && form.port <= 65535,
+    port: !isWeb || (form.port >= 1024 && form.port <= 65535),
+    job: jobFieldsValid(activeJob, preview.state === 'valid'),
   };
-  const stepValid = [checks.url && checks.port, checks.infra && checks.name];
+  const stepValid = [checks.url && checks.port, checks.infra && checks.name && checks.job];
   const firstInvalid = stepValid.findIndex((v) => !v);
   const gate = firstInvalid === -1 ? STEPS.length - 1 : firstInvalid;
 
@@ -141,7 +157,13 @@ function NewApplicationPageInner() {
     setLoading(true);
     try {
       const envs = envVars.reduce((acc, { key, value }) => { if (key) acc[key] = value; return acc; }, {} as Record<string, string>);
-      const app = await applicationApi.create({ ...form, machine_size: machineSize || undefined, envs });
+      const app = await applicationApi.create({
+        ...form,
+        ...(isWeb ? {} : { port: undefined }),
+        machine_size: machineSize || undefined,
+        envs,
+        ...jobPayload(activeJob),
+      });
       router.push(`/dashboard/applications/${app.id}`);
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: string } } };
@@ -203,6 +225,7 @@ function NewApplicationPageInner() {
                     set={set}
                     urlInvalid={form.project_remote_url.trim() !== '' && !checks.url}
                     portInvalid={!checks.port}
+                    showPort={isWeb}
                     inspection={inspection}
                     onPickRepo={pickRepo}
                     onUrlChange={urlChange}
@@ -222,6 +245,10 @@ function NewApplicationPageInner() {
                     machineSize={machineSize}
                     envVars={envVars}
                     onEnvVarsChange={setEnvVars}
+                    kindOptions={kindOptions}
+                    job={activeJob}
+                    onJobChange={(patch) => setJob((p) => ({ ...p, ...patch }))}
+                    preview={preview}
                   />
                 )}
               </div>
@@ -249,7 +276,7 @@ function NewApplicationPageInner() {
       </div>
       {!noInfra && (
         <div className="hidden lg:block lg:pt-24">
-          <WizardSummary form={form} machineSize={machineSizes.find((m) => m.id === machineSize)} infra={selectedInfra} envCount={envVars.filter(({ key }) => key).length} />
+          <WizardSummary form={form} kind={activeJob.kind} machineSize={machineSizes.find((m) => m.id === machineSize)} infra={selectedInfra} envCount={envVars.filter(({ key }) => key).length} />
         </div>
       )}
     </div>

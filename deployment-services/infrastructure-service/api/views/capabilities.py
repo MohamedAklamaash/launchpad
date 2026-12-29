@@ -22,6 +22,7 @@ def list_capabilities(request):
                 "enabled": bool(settings.EKS_ENABLED),
             },
         ],
+        "background_jobs": {"enabled": bool(settings.BACKGROUND_JOBS_ENABLED)},
         "demo_mode": bool(getattr(settings, "DEMO_MODE", False)),
         "preview_deployments": bool(getattr(settings, "PREVIEW_DEPLOYMENTS_ENABLED", False)),
         "buildpacks": buildpacks_capability(),

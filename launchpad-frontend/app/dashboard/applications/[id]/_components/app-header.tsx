@@ -6,6 +6,7 @@ import { HealthBadge } from '@/components/health-badge';
 import { PageHeader } from '@/components/layout/page-header';
 import { InfraMeta } from '@/components/infra-meta';
 import Link from 'next/link';
+import { kindBadge } from '@/lib/jobs';
 import { Application } from '@/types/application';
 import type { Infrastructure } from '@/types/infrastructure';
 
@@ -25,6 +26,11 @@ export function AppHeader({ app, displayStatus, infra, children }: Props) {
       meta={
         <>
           <StatusBadge status={displayStatus} />
+          {kindBadge(app.kind) && (
+            <span className="inline-flex items-center rounded-sm border border-border bg-surface-1 px-1.5 py-0.5 text-2xs font-medium text-foreground">
+              {kindBadge(app.kind)}
+            </span>
+          )}
           <HealthBadge app={app} simulated={infra?.is_mock} />
           {app.auto_deploy_paused && (
             <span className="inline-flex items-center gap-1 rounded-sm border border-warning/30 bg-warning-soft px-1.5 py-0.5 text-2xs text-foreground">

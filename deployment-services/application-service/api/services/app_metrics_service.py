@@ -56,6 +56,7 @@ VM_UNAVAILABLE = {
 }
 
 EKS_CONTAINER_INSIGHTS_PENDING = "eks_container_insights_pending"
+SCHEDULED_JOB = "scheduled_job"
 
 _ACCESS_DENIED_CODES = {"AccessDenied", "AccessDeniedException"}
 _RETRY_LATER_CODES = {
@@ -200,6 +201,9 @@ class AppMetricsService:
         return result
 
     def _ecs_metrics(self, session, app, env, infra, time_range, period, start, end, deadline) -> MetricsResult:
+        if app.kind == "cron":
+            unavailable = dict.fromkeys(CPU_MEM_KEYS + ALB_KEYS, SCHEDULED_JOB)
+            return _build_result(time_range, period, infra.compute_type, {}, unavailable)
         cluster_name = env.cluster_arn.rsplit("/", 1)[-1]
         service_name = app.service_arn.rsplit("/", 1)[-1] if app.service_arn else None
         ecs_dims = [
@@ -210,7 +214,10 @@ class AppMetricsService:
         lb_dim = _alb_dim_value(env.alb_arn)
         tg_dim = _tg_dim_value(app.target_group_arn)
         unavailable = {}
-        if lb_dim is None:
+        if app.kind == "worker":
+            unavailable.update(dict.fromkeys(ALB_KEYS, "no_load_balancer"))
+            lb_dim = None
+        elif lb_dim is None:
             unavailable.update({k: "load_balancer_not_found" for k in ALB_KEYS})
         elif tg_dim is None:
             unavailable.update({k: "target_group_not_found" for k in ALB_KEYS})

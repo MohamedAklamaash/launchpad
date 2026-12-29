@@ -37,6 +37,8 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 | Detection | visible text starting with **Detected** once a repository is chosen; the textbox labelled **Port** carries the detected port |
 | Fallback | a `button` **Paste a URL instead** reveals the textbox labelled **GitHub URL** |
 | Steps | `button` **Next**; on the last step the textbox labelled **App name** and the submit `button` **Deploy application** |
+| App kind (only when the platform reports background jobs enabled) | on the last step, a `group` named **What are you deploying** with `button`s **Web service**, **Background worker**, **Cron job** (`aria-pressed`); a kind the target cannot run is `disabled` and its description reads **Not available on this target yet**. The **Port** textbox is absent for a worker or cron job |
+| Cron job | textboxes **Start command**, **Schedule**, **Time zone**; a polite live region (`#cron-preview`) with "Runs ..." and three next run times, or the error; `group` **If a run is still going when the next one is due**; textboxes/spinbuttons **Time limit (seconds)** and **Retries**. **Deploy application** is disabled while the schedule is invalid |
 
 ## Infrastructure and application pages
 | Thing | Role / name |

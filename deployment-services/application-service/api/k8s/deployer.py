@@ -45,7 +45,7 @@ SIDECAR_RESOURCES = {"cpu": f"{SIDECAR_CPU_MILLI}m", "memory": f"{SIDECAR_MEMORY
 ROLLOUT_TIMEOUT_SECONDS = 600
 ROLLOUT_POLL_INTERVAL_SECONDS = 10
 MAX_FAILURE_MESSAGE_CHARS = 4000
-ORDERED_DELETE_KINDS = ("ingress", "service", "deployment", "configmap", "networkpolicy", "namespace")
+ORDERED_DELETE_KINDS = ("ingress", "service", "cronjob", "deployment", "configmap", "networkpolicy", "namespace")
 
 
 def namespace_for(slug: str) -> str:
@@ -120,6 +120,9 @@ def delete_object(apis, ref: dict):
         "ingress": lambda: apis.networking.delete_namespaced_ingress(name, namespace),
         "service": lambda: apis.core.delete_namespaced_service(name, namespace),
         "deployment": lambda: apis.apps.delete_namespaced_deployment(name, namespace),
+        "cronjob": lambda: apis.batch.delete_namespaced_cron_job(
+            name, namespace, body=k8s.V1DeleteOptions(propagation_policy="Background"),
+        ),
         "configmap": lambda: apis.core.delete_namespaced_config_map(name, namespace),
         "networkpolicy": lambda: apis.networking.delete_namespaced_network_policy(name, namespace),
         "namespace": lambda: apis.core.delete_namespace(name),

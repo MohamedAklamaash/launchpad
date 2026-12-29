@@ -248,6 +248,9 @@ def app_export_data(application: Application) -> dict:
         "target_group_arn": application.target_group_arn,
         "listener_rule_arn": application.listener_rule_arn,
         "runtime_refs": application.runtime_refs,
+        "kind": application.kind,
+        "start_command": application.start_command,
+        "job": application.job_config or None,
         "has_webhook_secret": has_webhook_secret,
         "webhook_url": (
             f"{settings.PUBLIC_GATEWAY_URL}/api/webhooks/github/{application.id}"

@@ -32,6 +32,7 @@ import { ExitedBanner, SleepingBanner } from './_components/app-banners';
 import { DeployProgress } from './_components/deploy-progress';
 import { DeleteDialog } from './_components/delete-dialog';
 import { EnvVarsPanel } from './_components/env-vars-panel';
+import { JobPanel } from './_components/job-panel';
 import { RepoResourcesPanels } from './_components/repo-resources-panels';
 import { WebhookSection } from './_components/webhook-section';
 import { AppCostPanel } from './_components/app-cost';
@@ -248,6 +249,8 @@ export default function ApplicationDetailPage() {
 
       <RepoResourcesPanels app={app} computeType={infra?.compute_type} />
 
+      {app.kind && app.kind !== 'web' && <JobPanel app={app} />}
+
       <AppCostPanel cost={costHints?.estimate?.apps?.find((a) => a.id === id)} simulated={!!infra?.is_mock} />
 
       {!app.preview && (
@@ -305,7 +308,7 @@ export default function ApplicationDetailPage() {
         </div>
       )}
 
-      {canManageDomains && infra && <CustomDomainsPanel appId={id} infraId={infra.id} />}
+      {canManageDomains && infra && (!app.kind || app.kind === 'web') && <CustomDomainsPanel appId={id} infraId={infra.id} />}
 
       <DeleteDialog
         open={deleteOpen}

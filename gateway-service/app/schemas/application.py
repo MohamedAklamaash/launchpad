@@ -15,6 +15,13 @@ class AppCreateBody(BaseModel):
     alloted_memory: float | None = Field(default=None, example=0.5,
                                           description="Required by the service, no default applied. Memory in GB (ECS Fargate: 0.5-2.0 GB depending on CPU tier)")
     envs: dict[str, str] | None = Field(default=None, example={"NODE_ENV": "production"})
+    kind: str | None = Field(default=None, description="web (default), worker or cron")
+    start_command: str | None = Field(default=None, description="Worker and cron: replaces the image's default command")
+    schedule: str | None = Field(default=None, example="0 3 * * *", description="Cron only: 5-field cron expression")
+    timezone: str | None = Field(default=None, example="UTC", description="Cron only: IANA time zone, default UTC")
+    concurrency_policy: str | None = Field(default=None, description="Cron only: forbid (default) or replace")
+    timeout_seconds: int | None = Field(default=None, description="Cron only: run time limit, 60 to 86400")
+    retries: int | None = Field(default=None, description="Cron only: retries after a failed run, 0 to 5")
 
 
 class AppCreateResponse(BaseModel):
@@ -31,6 +38,9 @@ class AppDetailResponse(BaseModel):
     is_sleeping: bool
     health_state: str | None = Field(default=None, description="healthy | degraded | unhealthy | sleeping | deploying | not_deployed")
     health_reason: str | None = None
+    kind: str = Field(default="web", description="web | worker | cron")
+    start_command: str | None = None
+    job: dict | None = Field(default=None, description="Cron only: schedule, time zone, next runs and what the target enforces")
     alerts_enabled: bool = True
     cpu: float = Field(description="CPU in vCPU")
     memory: float = Field(description="Memory in GB")
@@ -55,6 +65,7 @@ class AppListItem(BaseModel):
     cpu: float = Field(description="CPU in vCPU")
     memory: float = Field(description="Memory in GB")
     port: int
+    kind: str = Field(default="web", description="web | worker | cron")
     status: str = Field(description="CREATED | BUILDING | DEPLOYING | ACTIVE | SLEEPING | FAILED")
     is_sleeping: bool
     health_state: str | None = Field(default=None, description="healthy | degraded | unhealthy | sleeping | deploying | not_deployed")
@@ -74,6 +85,12 @@ class AppUpdateBody(BaseModel):
     port: int | None = None
     project_branch: str | None = None
     dockerfile_path: str | None = None
+    start_command: str | None = None
+    schedule: str | None = None
+    timezone: str | None = None
+    concurrency_policy: str | None = None
+    timeout_seconds: int | None = None
+    retries: int | None = None
     attached_database_ids: list[str] | None = Field(
         default=None,
         description="Full replacement list of managed database ids to inject into this app. "

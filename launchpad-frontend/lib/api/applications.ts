@@ -7,6 +7,8 @@ import {
   AppMetricsResponse,
   BuildLogsQuery,
   BuildLogsResponse,
+  CronPreview,
+  JobRunsResponse,
   Deployment,
   PrPreview,
   RollbackPreview,
@@ -49,6 +51,16 @@ export const applicationApi = {
 
   wake: async (id: string): Promise<void> => {
     await apiClient.post(`/api/applications/${id}/wake`);
+  },
+
+  cronPreview: async (schedule: string, timezone: string): Promise<CronPreview> => {
+    const { data } = await apiClient.post('/api/applications/cron-preview', { schedule, timezone });
+    return data;
+  },
+
+  runs: async (id: string, limit = 10): Promise<JobRunsResponse> => {
+    const { data } = await apiClient.get(`/api/applications/${id}/runs`, { params: { limit } });
+    return data;
   },
 
   rotateWebhookSecret: async (id: string): Promise<{ webhook_url: string; secret: string; instructions: string }> => {

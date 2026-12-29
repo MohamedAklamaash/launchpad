@@ -28,6 +28,7 @@ interface Props {
   set: SetFormField;
   urlInvalid: boolean;
   portInvalid: boolean;
+  showPort?: boolean;
   inspection: Inspection;
   buildpacks: BuildpacksCapability;
   onPickRepo: (repo: GithubRepository) => void;
@@ -69,7 +70,7 @@ function DetectedLine({ inspection, dockerfilePath, port, buildpacks, strategy }
   );
 }
 
-export function RepositoryStep({ form, set, urlInvalid, portInvalid, inspection, buildpacks, onPickRepo, onUrlChange, onBranchBlur }: Props) {
+export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = true, inspection, buildpacks, onPickRepo, onUrlChange, onBranchBlur }: Props) {
   const [pickerReason, setPickerReason] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const showUrl = manual || pickerReason !== null;
@@ -112,12 +113,12 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, inspection,
             <Field id="app-branch" label="Branch" hint="Deploys build this branch">
               <Input id="app-branch" value={form.project_branch} onChange={(e) => set('project_branch', e.target.value)} onBlur={onBranchBlur} className="font-mono" aria-describedby={fieldHintId('app-branch')} />
             </Field>
-            <Field id="app-port" label="Port" hint="What the container listens on" error={portInvalid ? 'Use a port from 1024 to 65535.' : undefined}>
+            {showPort && <Field id="app-port" label="Port" hint="What the container listens on" error={portInvalid ? 'Use a port from 1024 to 65535.' : undefined}>
               <Input id="app-port" type="number" value={Number.isNaN(form.port) ? '' : form.port}
                 onChange={(e) => set('port', e.target.value === '' ? NaN : parseInt(e.target.value, 10))}
                 min={1024} max={65535} className="font-mono"
                 aria-invalid={portInvalid || undefined} aria-describedby={portInvalid ? fieldErrorId('app-port') : fieldHintId('app-port')} />
-            </Field>
+            </Field>}
           </div>
           {strategies.length > 0 && (
             <Field id="app-build-strategy" label="Build with" hint={strategyHint(buildpacks, form.build_strategy)}>

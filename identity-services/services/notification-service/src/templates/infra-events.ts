@@ -12,7 +12,8 @@ export type InfraEvent =
     | 'ttl_warning'
     | 'deploy_failure'
     | 'app_unhealthy'
-    | 'app_recovered';
+    | 'app_recovered'
+    | 'cron_failed';
 
 export const ALL_INFRA_EVENTS: InfraEvent[] = [
     'provision_success',
@@ -27,6 +28,7 @@ export const ALL_INFRA_EVENTS: InfraEvent[] = [
     'deploy_failure',
     'app_unhealthy',
     'app_recovered',
+    'cron_failed',
 ];
 
 export const EVENT_LABELS: Record<
@@ -105,6 +107,12 @@ export const EVENT_LABELS: Record<
         label: 'Healthy',
         intro: 'is serving traffic again.',
     },
+    cron_failed: {
+        title: 'A scheduled run failed',
+        tone: 'danger',
+        label: 'Run failed',
+        intro: 'had a scheduled run fail. Check the run history and logs in the dashboard.',
+    },
 };
 
 const CLEAN_SUBJECTS: Record<InfraEvent, (name: string) => string> = {
@@ -120,9 +128,15 @@ const CLEAN_SUBJECTS: Record<InfraEvent, (name: string) => string> = {
     deploy_failure: (n) => `Action needed: the deploy of "${n}" failed`,
     app_unhealthy: (n) => `Action needed: "${n}" is unhealthy`,
     app_recovered: (n) => `"${n}" has recovered`,
+    cron_failed: (n) => `Action needed: a scheduled run of "${n}" failed`,
 };
 
-export const APP_EVENTS = new Set<InfraEvent>(['deploy_failure', 'app_unhealthy', 'app_recovered']);
+export const APP_EVENTS = new Set<InfraEvent>([
+    'deploy_failure',
+    'app_unhealthy',
+    'app_recovered',
+    'cron_failed',
+]);
 
 export const DATABASE_EVENTS = new Set<InfraEvent>([
     'database_create_success',
@@ -152,4 +166,5 @@ export const FAILURE_EVENTS = new Set<InfraEvent>([
     'database_create_failure',
     'database_delete_failure',
     'deploy_failure',
+    'cron_failed',
 ]);

@@ -272,6 +272,9 @@ VM_ENABLED = os.environ.get('VM_ENABLED', 'False').lower() == 'true'
 # Managed databases on EC2 (Docker host) infrastructures (docs/EC2_DATABASES.md): mock-verified only, off
 # until a real-account run passes. Gates creating one; databases that already exist keep rendering.
 EC2_DATABASES_ENABLED = os.environ.get('EC2_DATABASES_ENABLED', 'False').lower() == 'true'
+# Background workers and cron jobs as app kinds (docs/BACKGROUND_JOBS.md). Same value in application- and
+# infrastructure-service; off is the one-line rollback and leaves every existing web app untouched.
+BACKGROUND_JOBS_ENABLED = os.environ.get('BACKGROUND_JOBS_ENABLED', 'False').lower() == 'true'
 
 # Per-pull-request preview deployments (application-service enforces; this service only reports it in
 # /capabilities). Must equal application-service's value. Off by default.

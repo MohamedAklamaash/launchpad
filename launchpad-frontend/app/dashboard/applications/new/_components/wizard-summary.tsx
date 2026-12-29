@@ -1,5 +1,6 @@
 import { InfraMeta } from '@/components/infra-meta';
 import type { MachineSizeSpec } from '@/lib/providers/types';
+import type { AppKind } from '@/types/application';
 import type { Infrastructure } from '@/types/infrastructure';
 import type { NewApplicationForm } from '../_lib/types';
 
@@ -16,7 +17,7 @@ function Unset() {
   return <span className="text-faint">Not set</span>;
 }
 
-export function WizardSummary({ form, infra, envCount, machineSize }: { form: NewApplicationForm; infra?: Infrastructure; envCount: number; machineSize?: MachineSizeSpec }) {
+export function WizardSummary({ form, kind = 'web', infra, envCount, machineSize }: { form: NewApplicationForm; kind?: AppKind; infra?: Infrastructure; envCount: number; machineSize?: MachineSizeSpec }) {
   const repo = form.project_remote_url.trim().replace(/^https:\/\/github\.com\//i, '');
   return (
     <aside aria-label="Summary" className="sticky top-6 space-y-4">
@@ -44,9 +45,13 @@ export function WizardSummary({ form, infra, envCount, machineSize }: { form: Ne
               <span className="data block text-muted-foreground">{machineSize.vcpu} vCPU · {machineSize.memoryGb} GB</span>
             </Row>
           )}
-          <Row label="Port">
-            <span className="data">{Number.isNaN(form.port) ? '–' : form.port}</span>
-          </Row>
+          {kind === 'web' ? (
+            <Row label="Port">
+              <span className="data">{Number.isNaN(form.port) ? '–' : form.port}</span>
+            </Row>
+          ) : (
+            <Row label="Kind">{kind === 'cron' ? 'Cron job' : 'Background worker'}</Row>
+          )}
           <Row label="Variables">
             <span className="data tabular">{envCount}</span>
           </Row>

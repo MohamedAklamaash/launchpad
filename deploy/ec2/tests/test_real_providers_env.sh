@@ -62,4 +62,9 @@ refused "BUILDPACKS_ENABLED must match" "BUILDPACKS_ENABLED must be the same"
 set_key application.env BUILDPACKS_ENABLED TRUE
 check && ok "BUILDPACKS_ENABLED passes when both services agree (case does not matter)" || { no "buildpacks agree"; cat "$work/out"; }
 
+set_key infrastructure.env BACKGROUND_JOBS_ENABLED true
+refused "BACKGROUND_JOBS_ENABLED must match" "BACKGROUND_JOBS_ENABLED must be the same"
+set_key application.env BACKGROUND_JOBS_ENABLED true
+check; grep -q "WARN: BACKGROUND_JOBS_ENABLED=true" "$work/out" && ok "BACKGROUND_JOBS_ENABLED warns" || no "BACKGROUND_JOBS_ENABLED does not warn"
+
 [ "$fails" = 0 ] && echo "All real-provider env checks passed." || { echo "$fails failed."; exit 1; }

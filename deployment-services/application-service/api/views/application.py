@@ -20,6 +20,7 @@ from shared.kill_switch import PlatformPaused
 from shared.ratelimit.quota import QuotaExceeded
 
 from api.fields import EnvsDecryptionError
+from api.jobs.presentation import job_fields
 from api.models.application import Application
 from api.models.deployment import Deployment
 from api.repositories.application import ApplicationRepository
@@ -122,6 +123,7 @@ class ApplicationListCreateView(APIView):
             apps = self.service.get_user_applications(request.user.id, infra_id, actor=request.user)
             return Response([{"id": str(a.id), "name": a.name, "cpu": a.alloted_cpu,
                                "memory": a.alloted_memory, "port": a.port, "status": a.status,
+                               "kind": a.kind,
                                "is_sleeping": a.is_sleeping, **health_fields(a),
                                "alerts_enabled": a.alerts_enabled,
                                "updated_at": serializers.DateTimeField().to_representation(a.updated_at)}
@@ -177,6 +179,7 @@ class ApplicationDetailDeleteView(APIView):
             "id": str(app.id), "name": app.name, "description": app.description,
             "infrastructure_id": str(app.infrastructure_id),
             "status": app.status, "is_sleeping": app.is_sleeping, **health_fields(app),
+            **job_fields(app),
             "alerts_enabled": app.alerts_enabled,
             "auto_deploy_paused": app.auto_deploy_paused,
             "webhook_configured": bool(app.github_webhook_secret),

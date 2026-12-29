@@ -18,11 +18,13 @@ logger = logging.getLogger(__name__)
 DEPLOY_FAILURE = "deploy_failure"
 APP_UNHEALTHY = "app_unhealthy"
 APP_RECOVERED = "app_recovered"
+CRON_FAILURE = "cron_failed"
 
 COOLDOWN_SECONDS = {
     DEPLOY_FAILURE: 15 * 60,
     APP_UNHEALTHY: 60 * 60,
     APP_RECOVERED: 60 * 60,
+    CRON_FAILURE: 15 * 60,
 }
 USER_WINDOW_SECONDS = 3600
 USER_MAX_PER_WINDOW = 6

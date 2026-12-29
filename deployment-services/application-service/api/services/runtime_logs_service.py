@@ -102,7 +102,7 @@ class StreamContext:
     stream_prefix: str | None = None
     container_name: str | None = None
     cluster_arn: str | None = None
-    service_name: str | None = None
+    task_filter: dict | None = None
     task_ids: list = None
     task_ids_refreshed_at: float = 0.0
     ecs_seen: set = field(default_factory=set)
@@ -163,7 +163,7 @@ class RuntimeLogsService:
         slug = app_slug(app.name)
         family = ecs_task_family_for(app)
         log_group = ecs_log_group_for(app)
-        service_name = f"{slug}-service"
+        task_filter = _ecs_task_filter(app, slug, family)
 
         if cursor:
             payload = decode_cursor(cursor, app_id=app.id, user_id=user_id, container=container)
@@ -175,7 +175,7 @@ class RuntimeLogsService:
             aws_token = None
 
         ecs = session.client("ecs", config=_budget_config(deadline))
-        task_ids = self._ecs_task_ids(ecs, env.cluster_arn, service_name, deadline)
+        task_ids = self._ecs_task_ids(ecs, env.cluster_arn, task_filter, deadline)
         stream_prefix, container_name = _ecs_stream_parts(family, container)
         streams = [f"{stream_prefix}/{container_name}/{task_id}" for task_id in task_ids][:100]
 
@@ -225,23 +225,23 @@ class RuntimeLogsService:
             event_count=len(events), total_bytes=total_bytes, truncated=truncated,
         )
 
-    def _ecs_task_ids(self, ecs, cluster_arn, service_name, deadline) -> list:
+    def _ecs_task_ids(self, ecs, cluster_arn, task_filter, deadline) -> list:
         self._check_deadline(deadline)
-        task_arns = self._list_tasks(ecs, cluster_arn, service_name, "RUNNING")
+        task_arns = self._list_tasks(ecs, cluster_arn, task_filter, "RUNNING")
 
         remaining = MAX_ECS_TASKS - len(task_arns)
         if remaining > 0:
             self._check_deadline(deadline)
-            stopped_arns = self._list_tasks(ecs, cluster_arn, service_name, "STOPPED")
+            stopped_arns = self._list_tasks(ecs, cluster_arn, task_filter, "STOPPED")
             if stopped_arns:
                 self._check_deadline(deadline)
                 task_arns = task_arns + self._newest_stopped(ecs, cluster_arn, stopped_arns[:MAX_ECS_TASKS], remaining)
 
         return [arn.rsplit("/", 1)[-1] for arn in task_arns][:MAX_ECS_TASKS]
 
-    def _list_tasks(self, ecs, cluster_arn, service_name, desired_status) -> list:
+    def _list_tasks(self, ecs, cluster_arn, task_filter, desired_status) -> list:
         try:
-            response = ecs.list_tasks(cluster=cluster_arn, serviceName=service_name, desiredStatus=desired_status)
+            response = ecs.list_tasks(cluster=cluster_arn, desiredStatus=desired_status, **task_filter)
         except (ConnectTimeoutError, ReadTimeoutError) as e:
             raise UpstreamError("Timed out contacting the customer's account", code="Timeout") from e
         except ClientError as e:
@@ -359,7 +359,7 @@ class RuntimeLogsService:
             ctx.log_group = ecs_log_group_for(app)
             ctx.stream_prefix, ctx.container_name = _ecs_stream_parts(family, container)
             ctx.cluster_arn = env.cluster_arn
-            ctx.service_name = f"{slug}-service"
+            ctx.task_filter = _ecs_task_filter(app, slug, family)
             ctx.ecs_client = session.client("ecs", config=_budget_config(deadline))
             ctx.logs_client = session.client("logs", config=_budget_config(deadline))
         return ctx
@@ -375,7 +375,7 @@ class RuntimeLogsService:
     def _tail_ecs_stream(self, ctx: StreamContext, watermark: dict, now_ms: int):
         if ctx.task_ids is None or now_ms - ctx.task_ids_refreshed_at >= TASK_LIST_REFRESH_SECONDS * 1000:
             deadline = time.monotonic() + STREAM_CALL_DEADLINE_SECONDS
-            ctx.task_ids = self._ecs_task_ids(ctx.ecs_client, ctx.cluster_arn, ctx.service_name, deadline)
+            ctx.task_ids = self._ecs_task_ids(ctx.ecs_client, ctx.cluster_arn, ctx.task_filter, deadline)
             ctx.task_ids_refreshed_at = now_ms
 
         if not ctx.task_ids:
@@ -448,6 +448,11 @@ class RuntimeLogsService:
             ctx.eks_seen = set(list(ctx.eks_seen)[-1000:])
 
         return events_out, {"ts": now_ms, "ids": []}
+
+
+def _ecs_task_filter(app, slug: str, family: str) -> dict:
+    """Which ECS tasks hold an app's logs: a service's tasks, or a cron job's one-off tasks by family."""
+    return {"family": family} if app.kind == "cron" else {"serviceName": f"{slug}-service"}
 
 
 def _clamp_minutes(minutes) -> int:

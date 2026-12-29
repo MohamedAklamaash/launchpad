@@ -28,6 +28,7 @@ export interface PlatformCapabilities {
   demo_mode?: boolean;
   preview_deployments?: boolean;
   buildpacks?: unknown;
+  background_jobs?: { enabled?: boolean };
 }
 
 export const infrastructureApi = {

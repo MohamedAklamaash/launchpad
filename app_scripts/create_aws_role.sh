@@ -1077,8 +1077,9 @@ _write_trust_policy() {
 # - v15: read-only discovery (docs/DISCOVERY.md). The dashboard's Your cloud page lists the EKS clusters that already exist in your account next to the ECS clusters, databases and load balancers it could already read under ecs:*, rds:*, elasticache:* and elasticloadbalancing:*. eks:ListClusters/DescribeCluster/ListNodegroups/DescribeNodegroup/ListFargateProfiles are granted on every compute type (list and describe only; no cluster access entry, no kubeconfig). The EKS document's Deny no longer covers eks:DescribeCluster on clusters Launchpad did not create, so they can be described too; it still denies every access-entry and access-policy action outside infra-* clusters.
 # - v16: read-only discovery, the rest of the account (docs/DISCOVERY.md). The Your cloud page now lists networks (VPCs, subnets, route tables, gateways, endpoints, security groups, NACLs, addresses), EC2 instances, S3 bucket metadata, EBS, ECR, Route53, CloudFront, the Launchpad role and CloudWatch log groups, all under grants the policy already carried (ec2:*, s3:*, ecr:*, logs:*, route53 and cloudfront reads, iam:*). Two reads were missing and are added here, list/describe only: autoscaling:DescribeAutoScalingGroups (Auto Scaling groups beside their instances) and cloudwatch:DescribeAlarms (alarm state in the Observability section). Nothing is created, changed or read beyond that.
 # - v17: the EC2 (Docker host) compute target runs your app on an instance Launchpad launches in your account. Launchpad starts the container on it with AWS Systems Manager Run Command: ssm:SendCommand only with the AWS-RunShellScript document and only on instances that carry a launchpad:infra tag (it cannot run a command on any other instance in your account), plus read-only ssm:GetCommandInvocation, ssm:ListCommandInvocations and ssm:DescribeInstanceInformation to wait for the result. ssm:GetParameter is limited to AWS's public Amazon Linux image parameters (/aws/service/ami-amazon-linux-latest/*) so a new instance starts from the current Amazon Linux 2023 image. The instance, security group, instance profile and log group are created under the existing ec2:*, iam:* and logs:* grants. Every compute type requires v17 because the account has one role and one document.
+# - v18: cron jobs. A cron app runs on an Amazon EventBridge Scheduler schedule that starts the app's own ECS task, so it fires whether or not Launchpad is up. Launchpad creates, updates and deletes one schedule and one schedule group per cron app (scheduler:CreateSchedule, UpdateSchedule, DeleteSchedule, GetSchedule and the same for schedule groups, plus tagging and reading tags), limited to schedule and schedule-group resources. The role the schedule runs as is created under the existing iam:* grant and can only run that app's task definition. ecs:RunTask and iam:PassRole are already covered by ecs:* and iam:*. Every compute type requires v18 because the account has one role and one document.
 # Review before running. To narrow scope, edit launchpad-policy.json before this script runs.
-POLICY_VERSION=17
+POLICY_VERSION=18
 # Keyless trust binding: Launchpad's tokens carry exactly this audience and subject prefix.
 WEB_IDENTITY_AUDIENCE="sts.amazonaws.com"
 WEB_IDENTITY_SUBJECT_PREFIX="infra:"
@@ -1321,6 +1322,25 @@ case "$COMPUTE_TYPE" in
       "Resource": [
         "arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/*"
       ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "scheduler:CreateSchedule",
+        "scheduler:UpdateSchedule",
+        "scheduler:DeleteSchedule",
+        "scheduler:GetSchedule",
+        "scheduler:CreateScheduleGroup",
+        "scheduler:DeleteScheduleGroup",
+        "scheduler:GetScheduleGroup",
+        "scheduler:TagResource",
+        "scheduler:UntagResource",
+        "scheduler:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:scheduler:*:*:schedule/*",
+        "arn:aws:scheduler:*:*:schedule-group/*"
+      ]
     }
   ]
 }
@@ -1562,6 +1582,25 @@ EOF
       ],
       "Resource": [
         "arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/*"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "scheduler:CreateSchedule",
+        "scheduler:UpdateSchedule",
+        "scheduler:DeleteSchedule",
+        "scheduler:GetSchedule",
+        "scheduler:CreateScheduleGroup",
+        "scheduler:DeleteScheduleGroup",
+        "scheduler:GetScheduleGroup",
+        "scheduler:TagResource",
+        "scheduler:UntagResource",
+        "scheduler:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:scheduler:*:*:schedule/*",
+        "arn:aws:scheduler:*:*:schedule-group/*"
       ]
     },
     {

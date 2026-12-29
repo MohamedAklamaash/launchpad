@@ -18,6 +18,11 @@ from shared.enums.orchestrator import ComputeType
 from shared.resilience.http_client import ResilientHttpClient
 
 from api.common.naming import app_slug, require_k8s_safe_slug
+from api.jobs.config import (
+    JOB_INPUT_FIELDS,
+    job_fields_from,
+    job_update_from,
+)
 from api.messaging.producer.producer import ApplicationEventProducer
 from api.models.application import Application
 from api.models.infrastructure import Infrastructure
@@ -55,6 +60,7 @@ class DeploymentInProgressError(Exception):
     pass
 
 
+JOB_CONFIG_INPUT_FIELDS = ("schedule", "timezone", "concurrency_policy", "timeout_seconds", "retries")
 _CLUSTER_GONE_CODES = {"ResourceNotFoundException", "ClusterNotFoundException"}
 
 
@@ -89,7 +95,7 @@ class ApplicationService:
     _CLIENT_CREATE_FIELDS = frozenset({
         "name", "description", "infrastructure_id", "project_remote_url", "project_branch",
         "project_commit_hash", "dockerfile_path", "build_context", "build_strategy", "port",
-        "alloted_cpu", "alloted_memory", "machine_size", "envs",
+        "alloted_cpu", "alloted_memory", "machine_size", "envs", *JOB_INPUT_FIELDS,
     })
 
     @staticmethod
@@ -210,6 +216,9 @@ class ApplicationService:
         if not project_remote_url:
             raise ValueError("Project remote url is required")
 
+        data.update(job_fields_from(data, infra.compute_type))
+        data = {k: v for k, v in data.items() if k not in JOB_CONFIG_INPUT_FIELDS}
+
         self._reserve_slug(infra, data.get("name"))
         self._validate_compute_shape(infra, requested_cpu, requested_mem)
 
@@ -296,13 +305,14 @@ class ApplicationService:
             runtime_refs = app.runtime_refs
             host_forward_rule_arn = app.host_forward_rule_arn
             preview_leftovers = leftovers_for(app)
+            job_refs = (app.job_state or {}).get('refs')
 
             result = self.app_repo.delete(app_id)
         finally:
             lock.release(app_id, lock_owner)
 
         if preview_leftovers or any([service_arn, listener_rule_arn, target_group_arn, task_definition_arn,
-                                     runtime_refs, host_forward_rule_arn]):
+                                     runtime_refs, host_forward_rule_arn, job_refs]):
             try:
                 DeploymentQueue.enqueue_cleanup(
                     app_id=app_id,
@@ -315,6 +325,7 @@ class ApplicationService:
                     refs=runtime_refs,
                     host_forward_rule_arn=host_forward_rule_arn,
                     **({"preview_leftovers": preview_leftovers} if preview_leftovers else {}),
+                    job_refs=job_refs,
                 )
             except Exception as e:
                 logger.error(f"Failed to enqueue cleanup for {app_id}: {e} — AWS resources may need manual cleanup")
@@ -470,6 +481,10 @@ class ApplicationService:
                 app.infrastructure_id, update_data['attached_database_ids'],
             )
             update_fields.append('attached_database_ids')
+
+        for column, value in job_update_from(app, update_data).items():
+            setattr(app, column, value)
+            update_fields.append(column)
 
         if 'port' in update_data:
             port = int(update_data['port'])

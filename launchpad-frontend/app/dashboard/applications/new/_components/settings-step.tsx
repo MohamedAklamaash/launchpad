@@ -10,7 +10,9 @@ import { EnvEditor } from '@/components/env-editor';
 import { InfraMeta } from '@/components/infra-meta';
 import { Infrastructure } from '@/types/infrastructure';
 import type { MachineSizeSpec } from '@/lib/providers/types';
+import type { JobFormFields, KindOption, PreviewState } from '@/lib/jobs';
 import { NewApplicationForm, SetFormField } from '../_lib/types';
+import { JobFields } from './job-fields';
 
 interface Props {
   form: NewApplicationForm;
@@ -23,10 +25,15 @@ interface Props {
   machineSize: string;
   envVars: Array<{ key: string; value: string }>;
   onEnvVarsChange: (envVars: Array<{ key: string; value: string }>) => void;
+  kindOptions: KindOption[];
+  job: JobFormFields;
+  onJobChange: (patch: Partial<JobFormFields>) => void;
+  preview: PreviewState;
 }
 
 export function SettingsStep({
   form, set, infrastructures, infraName, onSelectInfra, nameInvalid, machineSizes, machineSize, envVars, onEnvVarsChange,
+  kindOptions, job, onJobChange, preview,
 }: Props) {
   const [nameLowercased, setNameLowercased] = useState(false);
   return (
@@ -51,6 +58,8 @@ export function SettingsStep({
             aria-invalid={nameInvalid || undefined} aria-describedby={nameInvalid ? fieldErrorId('app-app-name') : fieldHintId('app-app-name')} />
         </Field>
       </div>
+
+      <JobFields options={kindOptions} job={job} onChange={onJobChange} preview={preview} />
 
       {machineSizes.length > 0 && (
         <div className="space-y-1.5">

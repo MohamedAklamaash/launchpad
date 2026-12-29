@@ -4,6 +4,7 @@ from aws.alb import ALBClient
 from aws.session import create_boto3_session
 
 from api.common.naming import ecs_log_group_for
+from api.jobs.cleanup import cleanup_job_resources
 from api.k8s.deployer import delete_runtime_resources
 from api.k8s.targets import needs_platform_session
 from api.models import Application, Environment
@@ -42,6 +43,10 @@ class ApplicationCleanupService:
             if session is None:
                 logger.info(f"{application.name} was never deployed to its cluster; nothing to clean up")
                 return
+
+            job_refs = (application.job_state or {}).get("refs")
+            if job_refs:
+                cleanup_job_resources(session, job_refs)
 
             if application.service_arn:
                 self._delete_ecs_service(session, environment.cluster_arn, application.service_arn)

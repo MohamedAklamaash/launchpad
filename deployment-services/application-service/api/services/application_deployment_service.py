@@ -1,4 +1,5 @@
 import logging
+import shlex
 import time
 
 from aws.alb import ALBClient
@@ -30,6 +31,7 @@ from api.common.naming import image_tag as _image_tag
 from api.common.naming import new_ecs_log_group as _new_ecs_log_group
 from api.common.naming import new_ecs_task_family as _new_ecs_task_family
 from api.common.naming import target_group_name as _target_group_name
+from api.jobs.deploy import background_jobs
 from api.k8s.deployer import EKSDeployer
 from api.models import Application, Environment
 from api.repositories.infrastructure import InfrastructureRepository
@@ -71,6 +73,8 @@ class ApplicationDeploymentService(
         self.infra_repo = InfrastructureRepository()
     
     def deploy_application(self, application: Application):
+        if application.kind != 'web':
+            return background_jobs.deploy(self, application)
         runtime = select_runtime_or_fail(application)
         if runtime is not None:
             return runtime.deploy(self, application)
@@ -291,7 +295,8 @@ class ApplicationDeploymentService(
 
         db_env, db_secrets = self._build_database_injections(application)
         base_envs = {k: v for k, v in (application.envs or {}).items() if k not in db_env}
-        envs = {**base_envs, **db_env, 'PORT': str(application.port)}
+        serves_http = application.kind == 'web'
+        envs = {**base_envs, **db_env, **({'PORT': str(application.port)} if serves_http else {})}
 
         task_def_arn = ecs.create_task_definition(
             family=task_family,
@@ -306,6 +311,7 @@ class ApplicationDeploymentService(
             tags=app_tags(application.infrastructure_id, _slug(application.name)),
             host_mode=host_mode, app_hostname=app_hostname,
             log_group=log_group_name,
+            serves_http=serves_http, command=None if serves_http else shlex.split(application.start_command or '') or None,
         )
 
         logger.info(f"Created task definition {task_def_arn}")
@@ -414,8 +420,7 @@ class ApplicationDeploymentService(
 
         return sg_id
 
-    def _create_ecs_service(self, session, application: Application, environment: Environment):
-        ecs = ECSClient(session)
+    def _task_network(self, session, application: Application, environment: Environment):
         ec2 = session.client('ec2')
         
         try:
@@ -452,13 +457,22 @@ class ApplicationDeploymentService(
             if not alb_sg_id:
                 raise ValueError("ALB security group ID not found on environment")
 
-            app_sg_id = self._get_or_create_app_security_group(ec2, application, environment, alb_sg_id)
+            app_sg_id = (
+                self._get_or_create_app_security_group(ec2, application, environment, alb_sg_id)
+                if application.kind == 'web'
+                else _shared_get_or_create_app_sg(ec2, application.infrastructure_id, environment.vpc_id)
+            )
             security_group_ids = [app_sg_id]
             logger.info(f"Using app-specific security group: {app_sg_id}")
         except Exception as e:
             logger.error(f"Failed to configure security groups: {e}")
             raise ValueError(f"Failed to configure security groups: {e}")
         
+        return subnet_ids, security_group_ids
+
+    def _create_ecs_service(self, session, application: Application, environment: Environment):
+        ecs = ECSClient(session)
+        subnet_ids, security_group_ids = self._task_network(session, application, environment)
         self._abort_if_exited(application)
         service_arn = ecs.create_service(
             cluster_arn=environment.cluster_arn,
@@ -469,7 +483,7 @@ class ApplicationDeploymentService(
             security_group_ids=security_group_ids,
             container_name=_ecs_task_family_for(application),
             container_port=application.port,
-            use_nginx=True,
+            use_nginx=application.kind == 'web',
             tags=app_tags(application.infrastructure_id, _slug(application.name)),
         )
         
@@ -628,6 +642,8 @@ class ApplicationDeploymentService(
                     raise
 
     def rollback_application(self, application: Application, target) -> str:
+        if application.kind != 'web':
+            return self._rollback_with_runtime(background_jobs, application, target)
         runtime = select_runtime_or_fail(application)
         if runtime is not None:
             return self._rollback_with_runtime(runtime, application, target)

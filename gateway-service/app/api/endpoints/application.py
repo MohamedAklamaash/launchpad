@@ -49,6 +49,11 @@ async def application_github_repository_info(url: str, request: Request):
     return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/github/repo-info/", request)
 
 
+@router.post("/cron-preview", summary="Validate a cron schedule and show its next runs")
+async def application_cron_preview(request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/cron-preview/", request)
+
+
 @router.get("/{app_id}", summary="Get application details", response_model=AppDetailResponse)
 async def application_get(app_id: uuid.UUID, request: Request):
     return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/", request)
@@ -183,6 +188,11 @@ async def application_build_logs_current_stream(app_id: uuid.UUID, request: Requ
     return await proxy_stream_request(
         f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/build-logs/current/stream/", request,
     )
+
+
+@router.get("/{app_id}/runs", summary="Recent runs of a cron job")
+async def application_runs(app_id: uuid.UUID, request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/runs/", request)
 
 
 @router.get("/{app_id}/metrics", summary="Per-application metrics for dashboard charts",

@@ -59,6 +59,15 @@ MANAGED_DEFAULT_MEMORY = 0.5
 MANAGED = "managed"
 MACHINE = "machine"
 
+# What an application is: a web service (URL, port, health), a long-running background worker (no port or
+# URL), or a scheduled cron job. A compute lists the kinds it can run; background kinds are also gated by
+# BACKGROUND_JOBS_ENABLED (docs/BACKGROUND_JOBS.md).
+WEB = "web"
+WORKER = "worker"
+CRON = "cron"
+APP_KINDS = (WEB, WORKER, CRON)
+BACKGROUND_KINDS = (WORKER, CRON)
+
 
 @dataclass(frozen=True)
 class MachineSize:
@@ -76,6 +85,7 @@ class Compute:
     status: str = GA
     # Machine types a VM target offers, smallest-sensible first; the first is the default.
     machine_sizes: tuple = ()
+    app_kinds: tuple = (WEB,)
 
     @property
     def sizing(self):
@@ -128,10 +138,10 @@ PROVIDERS = {
     "aws": Provider(
         id="aws", label="AWS", status=GA, regions=AWS_REGIONS,
         compute=(
-            Compute("ecs_fargate", "ECS Fargate", CONTAINERS, export_format=ECS_TASK_DEFINITION),
-            Compute("eks", "EKS (Kubernetes)", KUBERNETES),
+            Compute("ecs_fargate", "ECS Fargate", CONTAINERS, export_format=ECS_TASK_DEFINITION, app_kinds=APP_KINDS),
+            Compute("eks", "EKS (Kubernetes)", KUBERNETES, app_kinds=APP_KINDS),
             Compute(
-                "ec2", "EC2 (Docker host)", VM, status=BETA,
+                "ec2", "EC2 (Docker host)", VM, status=BETA, app_kinds=APP_KINDS,
                 machine_sizes=(
                     MachineSize("t3.small", 2, 2), MachineSize("t3.medium", 2, 4),
                     MachineSize("t3.large", 2, 8), MachineSize("t3.xlarge", 4, 16),
@@ -216,7 +226,7 @@ PROVIDERS = {
         # logs, redeploy, rollback, delete, Delete everything, verifier certificate); direct mode on kind in CI.
         # Real clusters stay operator opt-in (`byo` in REAL_PROVISIONING_PROVIDERS): ByoKubernetesAdapter.
         id="byo", label="Your Kubernetes cluster", status=GA, regions=[],
-        compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES),),
+        compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES, app_kinds=APP_KINDS),),
         databases=(),
         onboarding_script="create_k8s_service_account.sh", onboarding_shell="bash",
         default_compute="byo_k8s", tag_style="k8s", build_service="in_cluster_buildkit",
@@ -280,6 +290,12 @@ def default_machine_size(compute_type):
     return sizes[0] if sizes else None
 
 
+def app_kinds(compute_type):
+    """The kinds this compute can run, whether or not background jobs are switched on."""
+    compute = _compute(compute_type)
+    return compute.app_kinds if compute else (WEB,)
+
+
 def status_of(compute_type):
     """The status that applies to one compute target: its own when it is Preview or Beta, else its provider's."""
     provider = provider_of_compute(compute_type)
@@ -295,7 +311,7 @@ def database_engines(provider_id):
 
 
 def capabilities(*, available, compute_enabled, database_options=None, default_trust_mode=None, discovers=None,
-                 databases_enabled=None):
+                 databases_enabled=None, background_jobs_enabled=False):
     return [
         {
             "id": p.id,
@@ -308,6 +324,7 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
                     "id": c.id, "label": c.label, "kind": c.kind, "status": c.status,
                     "enabled": bool(compute_enabled(c.id)), "baseline_cost": _baseline_cost(p.id, c.id),
                     "sizing": c.sizing,
+                    "app_kinds": list(c.app_kinds if background_jobs_enabled else (WEB,)),
                     **_databases_flag(databases_enabled, c.id),
                     "machine_sizes": [
                         {"id": m.id, "vcpu": m.vcpu, "memory_gb": m.memory_gb} for m in c.machine_sizes

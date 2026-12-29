@@ -806,7 +806,7 @@ def test_running_tasks_come_first_then_newest_stopped(monkeypatch):
     from api.mock.mock_session import MockSession
 
     ecs = MockSession(region=REGION, account_id=ACCOUNT_ID).client("ecs")
-    task_ids = RuntimeLogsService()._ecs_task_ids(ecs, "arn:aws:ecs:x:1:cluster/cl", "svc", time.monotonic() + 6.0)
+    task_ids = RuntimeLogsService()._ecs_task_ids(ecs, "arn:aws:ecs:x:1:cluster/cl", {"serviceName": "svc"}, time.monotonic() + 6.0)
 
     assert task_ids == ["running-1", "stopped-newest", "stopped-oldest"]
 
