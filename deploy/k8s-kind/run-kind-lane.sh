@@ -442,3 +442,4 @@ PY
 kubectl get clusterrolebinding launchpad-discovery >/dev/null 2>&1 && { echo "FAIL: agent-mode discovery binding survived" >&2; exit 1; }
 echo "    agent-mode cluster: nothing left (namespace, agent, access, discovery binding)"
 fi
+# ci timing probe
