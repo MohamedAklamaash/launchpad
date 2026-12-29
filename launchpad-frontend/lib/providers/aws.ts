@@ -47,7 +47,7 @@ export const aws: ProviderAdapter = {
   status: 'ga',
   recommended: true,
   buildMinutes: '3 to 6',
-  features: { cloudFormation: true, evidencePack: true, exitExport: true, policyRefresh: true },
+  features: { cloudFormation: true, evidencePack: true, exitExport: true, policyRefresh: true, reconnect: false },
   exports: {
     evidence: 'What Launchpad can do in your account, what it actually has, and where they differ.',
     exit: 'A read-only handover archive: inventory, revocation steps, Terraform and CI seed.',

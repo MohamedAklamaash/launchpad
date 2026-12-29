@@ -146,7 +146,7 @@ function InfrastructureDetailPageInner() {
 
       {infra.is_cloud_authenticated && !infra.exited_at && <YourCloudCard infra={infra} />}
 
-      <ConnectionPanel infra={infra} isOwner={isOwner} />
+      <ConnectionPanel infra={infra} isOwner={isOwner} onReconnect={setup.handleShowSetupCommand} reconnecting={setup.reissuingToken} />
 
       <ApplicationsSection infra={infra} infraId={id} apps={apps} canDeploy={canDeploy} />
 

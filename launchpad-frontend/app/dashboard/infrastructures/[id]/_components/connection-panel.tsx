@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Check, Copy, ExternalLink } from 'lucide-react';
+import { Check, Copy, ExternalLink, Terminal } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { adapterFor } from '@/lib/providers';
 import { getOnboardingMisconfiguration, resolveScriptCommand } from '@/lib/onboarding-scripts';
@@ -28,8 +29,17 @@ function disconnectCommand(infra: Infrastructure): string | null {
   return disconnect.commands ? disconnect.commands(infra).join('\n') : null;
 }
 
-export function ConnectionPanel({ infra, isOwner }: { infra: Infrastructure; isOwner: boolean }) {
+type ConnectionPanelProps = {
+  infra: Infrastructure;
+  isOwner: boolean;
+  /** Opens the setup command for a connected infrastructure whose provider can reconnect in place. */
+  onReconnect?: () => void;
+  reconnecting?: boolean;
+};
+
+export function ConnectionPanel({ infra, isOwner, onReconnect, reconnecting = false }: ConnectionPanelProps) {
   const adapter = adapterFor(infra.cloud_provider);
+  const canReconnect = isOwner && infra.is_cloud_authenticated && !infra.exited_at && adapter.features.reconnect && !!onReconnect;
   const status = connectionStatus(infra);
   const identity = infra.provider_identity ?? {};
   const fields = adapter.identityFields
@@ -78,6 +88,20 @@ export function ConnectionPanel({ infra, isOwner }: { infra: Infrastructure; isO
             </div>
           ))}
         </dl>
+      )}
+
+      {canReconnect && (
+        <div className="flex flex-wrap items-start justify-between gap-3 border-t border-border px-4 py-3">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs font-medium text-foreground">Reconnect</p>
+            <p className="text-xs text-muted-foreground">
+              Run the setup command again on the same cluster to replace the token, the registry or the ingress namespace. Your apps stay as they are; the connection is checked again.
+            </p>
+          </div>
+          <Button size="sm" variant="outline" onClick={onReconnect} disabled={reconnecting}>
+            <Terminal className="size-3.5" /> {reconnecting ? 'Preparing…' : 'Show setup command'}
+          </Button>
+        </div>
       )}
 
       {isOwner && (

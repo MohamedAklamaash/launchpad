@@ -222,10 +222,10 @@ class InfrastructureService:
                 return None
             if not InfrastructurePermissions.can_update_infrastructure(infra, user_id):
                 raise PermissionError("Only the infrastructure owner can reissue its onboarding token")
-        if infra.is_cloud_authenticated:
+        adapter = adapter_for(infra.cloud_provider)
+        if infra.is_cloud_authenticated and not (adapter and adapter.reconnectable):
             raise ValueError("Infrastructure is already onboarded; no onboarding token is needed.")
         onboarding_token = infra.issue_onboarding_token()
-        adapter = adapter_for(infra.cloud_provider)
         extras = adapter.onboarding_extras(infra) if adapter else {}
         serialized_infra = InfrastructureSerializer.serialize_instance(infra)
         serialized_infra.update(extras)

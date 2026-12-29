@@ -28,7 +28,7 @@ export const gcp: ProviderAdapter = {
   credentialsHint: 'Google Cloud Shell, signed in to project',
   defaultRegion: 'us-central1',
   status: 'beta',
-  features: { cloudFormation: false, evidencePack: true, exitExport: true, policyRefresh: true },
+  features: { cloudFormation: false, evidencePack: true, exitExport: true, policyRefresh: true, reconnect: false },
   exports: {
     evidence: 'What Launchpad’s service account is granted in your project and what it cannot do. Live drift is not checked yet.',
     exit: 'A read-only handover archive: what Launchpad created, how to delete its service accounts, and Terraform.',

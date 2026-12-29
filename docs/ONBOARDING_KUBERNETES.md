@@ -240,6 +240,21 @@ Run the **Refresh Role** command with `LAUNCHPAD_ROTATE_AGENT_TOKEN=1`. Launchpa
 token and signing key, the script installs them and the agent restarts with the new token; the old
 one stops working the moment Launchpad answers. Nothing is printed.
 
+## Reconnect: a revoked token, a new registry, another ingress namespace
+
+Connecting is repeatable. On the infrastructure page, under your cluster's connection panel, choose
+**Reconnect > Show setup command**: Launchpad issues a fresh single-use onboarding token and shows the
+same command, with the variables you set the first time editable. Run it on the **same cluster**
+(the script re-applies the namespace objects, issues a new ServiceAccount token and posts it); the
+callback replaces the stored token, registry credential, ingress namespace and the rest of the
+identity in place, then the connection check runs again. Apps, deployments and policies are untouched.
+
+Use it when the dashboard reports *rejected the Launchpad ServiceAccount token (HTTP 401)*, *This
+cluster has no container registry*, or when app URLs answer 502 because the ingress controller's
+namespace was wrong (`LAUNCHPAD_INGRESS_NAMESPACE`). The callback refuses a different cluster (the
+`kube-system` namespace UID is the cluster's identity): a rebuilt cluster is a new infrastructure.
+Tokens stay single-use and stored hashed; a reissue invalidates the previous unused one.
+
 ## Undo
 
 **From the dashboard (Delete everything).** Launchpad empties its namespace with its own token:
@@ -323,13 +338,13 @@ returns as `failure_hint`). The table maps each message to its cause and fix.
 | *certificate did not verify against the CA the onboarding script reported* | TLS CA | A proxy or load balancer terminates TLS with its own certificate | Point `LAUNCHPAD_API_SERVER` at a passthrough (TCP) address, or give the script a kubeconfig whose CA is the proxy's |
 | *refused the connection on that address and port* | Firewall / port | Nothing listens there, or the port is rejected | Check the port (6443 or 443) and the firewall rule for Launchpad's address |
 | *did not answer over HTTPS within the timeout* | Firewall / route | Packets are dropped, or the address is not routable from the internet | Open the port to Launchpad's address, or use agent mode |
-| *rejected the Launchpad ServiceAccount token (HTTP 401)* | Authentication | The ServiceAccount or its token Secret was deleted, or the cluster was rebuilt | Run the connect command again (*Show setup command*) |
+| *rejected the Launchpad ServiceAccount token (HTTP 401)* | Authentication | The ServiceAccount or its token Secret was deleted, or the cluster was rebuilt | Reconnect (below): *Reconnect > Show setup command* on the infrastructure page, run on the same cluster. A rebuilt cluster is a new infrastructure |
 | *refused it (HTTP 403)* | Authorization | The Role or RoleBinding is gone | *Refresh Role* command |
 | *The Launchpad Role in namespace … is missing: …* | RBAC | The Role was edited or is from an older policy | *Refresh Role* command |
 | *The Launchpad agent in your cluster has not checked in* | Agent | The agent pod is not running, or cannot reach Launchpad | `kubectl -n launchpad get pods -l app.kubernetes.io/name=launchpad-agent`, then `kubectl -n launchpad logs deploy/launchpad-agent`; allow outbound HTTPS to Launchpad |
 | *The Launchpad agent did not connect within the wait* | Agent | The connect command finished but the Deployment never came up (image pull, egress) | Fix the pod (`kubectl describe pod`), then click *Reprovision* |
 | *The Launchpad agent … refused a command* | Agent allowlist | Launchpad asked for something outside the Role (should not happen; a bug report is welcome) | Nothing to do on your side; the command was never run |
-| *This cluster has no container registry* | Builds | Connected without `LAUNCHPAD_REGISTRY` | Run the connect command again with the registry variables |
+| *This cluster has no container registry* | Builds | Connected without `LAUNCHPAD_REGISTRY` | Reconnect (below) with the registry variables |
 
 Everything else: `kubectl -n launchpad get events --sort-by=.lastTimestamp` on your side, and the
 provisioning log on the infrastructure page on Launchpad's side.

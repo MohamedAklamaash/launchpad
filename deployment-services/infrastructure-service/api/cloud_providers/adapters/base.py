@@ -48,6 +48,11 @@ class CloudProviderAdapter:
     # A GA provider whose real path the operator still turns on per deployment (REAL_PROVISIONING_PROVIDERS),
     # because it reaches infrastructure Launchpad does not create (a cluster the customer brings).
     requires_operator_opt_in = False
+    # An onboarded infrastructure may be reconnected: the owner gets a fresh single-use onboarding
+    # token and re-runs the connect script, whose callback replaces the stored identity and
+    # credential in place (a revoked token, a new registry, another ingress namespace). Providers
+    # whose onboarding creates cloud resources keep the token refused once onboarded.
+    reconnectable = False
 
     @property
     def catalog(self):

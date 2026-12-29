@@ -52,6 +52,9 @@ export interface ProviderFeatures {
   evidencePack: boolean;
   exitExport: boolean;
   policyRefresh: boolean;
+  /** Show setup command keeps working after onboarding: re-running the connect script replaces the
+   *  stored credential and identity in place (a revoked token, a new registry, another ingress namespace). */
+  reconnect: boolean;
 }
 
 export interface ProviderExportCopy {

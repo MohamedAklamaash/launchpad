@@ -56,7 +56,7 @@ export const byo: ProviderAdapter = {
   credentialsHint: 'a terminal where kubectl is signed in, as a cluster admin, to cluster',
   defaultRegion: '',
   status: 'ga',
-  features: { cloudFormation: false, evidencePack: false, exitExport: false, policyRefresh: true },
+  features: { cloudFormation: false, evidencePack: false, exitExport: false, policyRefresh: true, reconnect: true },
   exports: {
     evidence: 'Not available for a cluster you bring yet.',
     exit: 'Not available for a cluster you bring yet: your apps already run in your namespace.',
