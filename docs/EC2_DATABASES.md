@@ -20,7 +20,7 @@ one VPC; no second VPC is ever created.
 | `app_security_group_id` | `module.network.app_security_group_id` | the `<env>-app-clients` group, see below |
 
 The RDS module is unchanged: DB subnet group, a security group whose only ingress rule is the database port from
-`app_security_group_id`, `publicly_accessible = false`, encrypted storage, automated backups at the RDS default,
+`app_security_group_id`, `publicly_accessible = false`, encrypted storage, backup settings unchanged from the ECS path (the module sets no retention, so the AWS default applies),
 a master password that AWS creates and keeps in Secrets Manager (it never enters Terraform state), and the final
 snapshot named `lp-final-<database id>` unless the run is a Nuke without "keep snapshots".
 
@@ -28,7 +28,8 @@ snapshot named `lp-final-<database id>` unless the run is a Nuke without "keep s
 its own**; it only identifies instances. `vm_identity` gains `db_secret_arns`: `secretsmanager:GetSecretValue` on
 exactly the ARNs of this infrastructure's live databases, plus `kms:Decrypt` only through Secrets Manager. The
 instance profile is shared by every app instance of the infrastructure, so an instance can read the secrets of
-this infrastructure's databases and nothing else in the account.
+this infrastructure's databases and nothing else in the account. As on ECS, per-app isolation is at the network
+layer (the client group below), not at the credential layer.
 
 Existing EC2 infrastructures pick up the data subnets and the client group on their next apply (any database
 create, or a policy-refresh reprovision). They are additive.
