@@ -15,6 +15,7 @@ from api.views.application import (
     ApplicationWakeView,
     application_github_webhook,
     application_rotate_webhook_secret,
+    application_source_webhook,
 )
 from api.views.applications_internal import applications_for_mirror
 from api.views.build_context import build_context_download
@@ -38,6 +39,12 @@ from api.views.metrics import metrics_view
 from api.views.nuke_internal import nuke_applications, teardown_inventory
 from api.views.pr_previews import pr_preview_delete, pr_preview_list
 from api.views.runtime_logs import runtime_logs, runtime_logs_stream
+from api.views.source_providers import (
+    source_connection,
+    source_connections,
+    source_repositories,
+    source_repository_info,
+)
 
 urlpatterns = [
     path('applications/', ApplicationListCreateView.as_view(), name='application-list-create'),
@@ -45,6 +52,10 @@ urlpatterns = [
     path('applications/<uuid:app_id>/runs/', application_runs, name='application-runs'),
     path('applications/github/repos/', github_repositories, name='github-repositories'),
     path('applications/github/repo-info/', github_repository_info, name='github-repository-info'),
+    path('applications/sources/connections/', source_connections, name='source-connections'),
+    path('applications/sources/<str:provider>/repos/', source_repositories, name='source-repositories'),
+    path('applications/sources/<str:provider>/repo-info/', source_repository_info, name='source-repository-info'),
+    path('applications/sources/<str:provider>/connection/', source_connection, name='source-connection'),
     path('applications/<uuid:pk>/', ApplicationDetailDeleteView.as_view(), name='application-detail-delete'),
     path('applications/<uuid:pk>/update/', ApplicationUpdateView.as_view(), name='application-update'),
     path('applications/<uuid:pk>/deploy/', ApplicationDeployView.as_view(), name='application-deploy'),
@@ -59,6 +70,7 @@ urlpatterns = [
     path('applications/<uuid:app_id>/previews/<uuid:preview_id>/', pr_preview_delete, name='pr-preview-delete'),
     path('applications/<uuid:app_id>/webhook-secret/', application_rotate_webhook_secret, name='application-webhook-secret'),
     path('webhooks/github/<uuid:app_id>/', application_github_webhook, name='application-github-webhook'),
+    path('webhooks/<str:provider>/<uuid:app_id>/', application_source_webhook, name='application-source-webhook'),
     path('builds/context/<str:token>/', build_context_download, name='build-context-download'),
     path('infrastructures/<uuid:infra_id>/validation/', infrastructure_validation, name='infrastructure-validation'),
     path('infrastructures/<uuid:infra_id>/export-inventory/', export_inventory, name='infrastructure-export-inventory'),

@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 class AppCreateBody(BaseModel):
     name: str = Field(example="my-app")
     infrastructure_id: str = Field(example="018e1234-abcd-7000-8000-000000000001")
+    source_provider: str | None = Field(default=None, example="github", description="github (default), gitlab or bitbucket; the latter two need SOURCE_PROVIDERS_ENABLED")
     project_remote_url: str = Field(example="https://github.com/user/repo")
     project_branch: str | None = Field(default="main", example="main")
     description: str | None = None
@@ -55,6 +56,7 @@ class AppDetailResponse(BaseModel):
     build_id: str | None = None
     error_message: str | None = None
     auto_deploy_paused: bool = False
+    source_provider: str = "github"
     created_at: str
     updated_at: str
 
@@ -170,6 +172,8 @@ class WebhookSecretResponse(BaseModel):
     webhook_url: str
     secret: str = Field(description="Shown only at issue/rotate time; not retrievable later")
     instructions: str
+    provider: str = "github"
+    registered: bool = Field(default=False, description="True when Launchpad registered the webhook with the provider itself")
 
 
 class RuntimeLogEvent(BaseModel):

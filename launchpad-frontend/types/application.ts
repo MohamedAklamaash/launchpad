@@ -68,6 +68,7 @@ export interface Application {
   alerts_enabled?: boolean;
   auto_deploy_paused: boolean;
   webhook_configured: boolean;
+  source_provider?: string;
   last_webhook_at: string | null;
   last_webhook_result: string | null;
   cpu: number;
@@ -145,6 +146,7 @@ export interface ApplicationCreate {
   description?: string;
   project_remote_url: string;
   project_branch: string;
+  source_provider?: string;
   dockerfile_path?: string;
   build_strategy?: BuildStrategy;
   build_context?: string;

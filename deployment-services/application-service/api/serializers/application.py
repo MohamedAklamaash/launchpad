@@ -95,8 +95,9 @@ class ApplicationCreateSerializer(serializers.Serializer):
     project_remote_url = serializers.URLField(
         max_length=255,
         validators=[URLValidator(schemes=['http', 'https'])],
-        help_text='GitHub repository URL'
+        help_text='Repository URL on the chosen source provider'
     )
+    source_provider = serializers.CharField(max_length=16, default='github')
     project_branch = serializers.CharField(max_length=255, default='main')
     project_commit_hash = serializers.CharField(max_length=40, required=False, allow_blank=True)
     
@@ -122,11 +123,19 @@ class ApplicationCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError("Name must be at most 63 characters")
         return value.lower()
     
+    def validate_source_provider(self, value):
+        from api.sources.registry import enabled_provider
+
+        if enabled_provider(value) is None:
+            raise serializers.ValidationError(f"Source provider '{value}' is not available on this Launchpad")
+        return value
+
     def validate_project_remote_url(self, value):
-        if not is_github_repo_url(value):
-            raise serializers.ValidationError(
-                "Only GitHub repositories are supported (https://github.com/<owner>/<repo>)"
-            )
+        from api.sources.registry import enabled_provider
+
+        provider = enabled_provider(self.initial_data.get('source_provider') or 'github')
+        if provider is not None and not provider.owns_url(value):
+            raise serializers.ValidationError(provider.url_hint)
         return value
     
     def validate_envs(self, value):

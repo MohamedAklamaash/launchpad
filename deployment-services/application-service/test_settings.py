@@ -132,6 +132,7 @@ from shared.crypto.github_token import (
 GITHUB_TOKEN_ENCRYPTION_KEYS = _load_github_token_keys(_base64.b64encode(os.urandom(32)).decode(), is_dev=False)
 
 PREVIEW_DEPLOYMENTS_ENABLED = False
+SOURCE_PROVIDERS_ENABLED = False
 PREVIEW_DEPLOYMENTS_MAX_CEILING = 10
 PREVIEW_DEPLOYMENTS_TTL_HOURS = 72
 PREVIEW_DEPLOYS_PER_APP_PER_HOUR = 10

@@ -1,4 +1,12 @@
 import { apiClient } from './client';
+
+export interface WebhookSecret {
+  webhook_url: string;
+  secret: string;
+  instructions: string;
+  provider?: string;
+  registered?: boolean;
+}
 import {
   Application,
   ApplicationCreate,
@@ -63,7 +71,7 @@ export const applicationApi = {
     return data;
   },
 
-  rotateWebhookSecret: async (id: string): Promise<{ webhook_url: string; secret: string; instructions: string }> => {
+  rotateWebhookSecret: async (id: string): Promise<WebhookSecret> => {
     const { data } = await apiClient.post(`/api/applications/${id}/webhook-secret`);
     return data;
   },

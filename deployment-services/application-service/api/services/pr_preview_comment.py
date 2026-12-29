@@ -8,6 +8,7 @@ from aws.github_source import (
 )
 
 from api.models.pr_preview import PullRequestPreview
+from api.sources.registry import provider_for_application
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,8 @@ def _post_once(app) -> None:
         return
     url = preview.application.deployment_url
     if not url or preview.application.infrastructure.is_mock:
+        return
+    if not provider_for_application(preview.parent).comments_on_pull_requests:
         return
     token = get_github_token_for_application(preview.parent)
     if not token:

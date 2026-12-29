@@ -15,7 +15,6 @@ import tempfile
 import time
 
 import requests
-from aws.github_source import fetch_source_tarball
 
 from api.builds.buildpacks import missing_dockerfile_note
 from api.builds.port import (
@@ -30,6 +29,7 @@ from api.builds.port import (
     tarball_top_dir,
 )
 from api.runtimes import broker
+from api.sources.fetch import fetch_source_tarball
 
 logger = logging.getLogger(__name__)
 

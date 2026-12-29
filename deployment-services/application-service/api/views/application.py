@@ -1,6 +1,4 @@
 import hashlib
-import hmac
-import json
 import logging
 import re
 
@@ -40,6 +38,12 @@ from api.services.org_authz import (
     orgs_enabled,
 )
 from api.services.pr_preview_view import preview_detail, preview_settings
+from api.services.source_webhook_registration import (
+    replace_registered_webhook,
+    webhook_url,
+)
+from api.sources.port import InvalidWebhookPayload
+from api.sources.registry import provider_by_id, provider_for_application
 from api.views.application_rollback import (
     ApplicationDeploymentsView,
     ApplicationResumeAutoDeployView,
@@ -75,6 +79,7 @@ __all__ = [
     "ApplicationWakeView",
     "application_github_webhook",
     "application_rotate_webhook_secret",
+    "application_source_webhook",
 ]
 
 logger = logging.getLogger(__name__)
@@ -183,6 +188,7 @@ class ApplicationDetailDeleteView(APIView):
             "alerts_enabled": app.alerts_enabled,
             "auto_deploy_paused": app.auto_deploy_paused,
             "webhook_configured": bool(app.github_webhook_secret),
+            "source_provider": app.source_provider,
             "last_webhook_at": app.last_webhook_at.isoformat() if app.last_webhook_at else None,
             "last_webhook_result": app.last_webhook_result,
             "cpu": app.alloted_cpu, "memory": app.alloted_memory, "storage": app.alloted_storage,
@@ -497,28 +503,28 @@ class ApplicationWakeView(APIView):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def application_github_webhook(request, app_id: str):
-    event_type = request.headers.get('X-GitHub-Event', '')
-    signature_header = request.headers.get('X-Hub-Signature-256', '')
+    return _deliver_webhook(request, "github", app_id)
 
-    if not signature_header.startswith('sha256='):
-        return _invalid_webhook_signature()
 
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def application_source_webhook(request, provider: str, app_id: str):
+    return _deliver_webhook(request, provider, app_id)
+
+
+def _deliver_webhook(request, provider_id: str, app_id: str):
+    provider = provider_by_id(provider_id)
     app = Application.objects.filter(id=app_id).first()
-    if app is None or not app.github_webhook_secret:
-        logger.warning(f"GitHub webhook for app {app_id}: no such app or no webhook secret")
+    if provider is None or app is None or not app.github_webhook_secret or app.source_provider != provider_id:
+        logger.warning(f"{provider_id} webhook for app {app_id}: no such app, provider mismatch or no webhook secret")
         return _invalid_webhook_signature()
 
-    expected_signature = 'sha256=' + hmac.new(
-        app.github_webhook_secret.encode('utf-8'),
-        request.body,
-        hashlib.sha256,
-    ).hexdigest()
-
-    if not hmac.compare_digest(signature_header, expected_signature):
-        logger.warning(f"GitHub webhook signature mismatch for app {app_id}")
+    if not provider.verify_signature(request.headers, request.body, app.github_webhook_secret):
+        logger.warning(f"{provider_id} webhook signature mismatch for app {app_id}")
         return _invalid_webhook_signature()
 
-    response = _handle_verified_delivery(request, app, app_id, event_type)
+    response = _handle_verified_delivery(request, provider, app, app_id)
     _record_webhook_delivery(app_id, response)
     return response
 
@@ -529,7 +535,6 @@ def _invalid_webhook_signature():
 
 _WEBHOOK_RESULTS = {"accepted": "deployed", "pong": "ping", "ignored": "ignored", "duplicate": "duplicate"}
 _PREVIEW_RESULTS = {"accepted": "preview", "removed": "preview_removed"}
-_NULL_SHA = '0' * 40
 
 
 def _record_webhook_delivery(app_id, response):
@@ -542,52 +547,43 @@ def _record_webhook_delivery(app_id, response):
     )
 
 
-def _is_branch_deletion(payload: dict) -> bool:
-    return payload.get('deleted') is True or payload.get('after') == _NULL_SHA
-
-
-def _handle_verified_delivery(request, app, app_id: str, event_type: str):
-    if event_type == 'ping':
+def _handle_verified_delivery(request, provider, app, app_id: str):
+    try:
+        delivery = provider.parse_delivery(request.headers, request.data, request.body)
+    except InvalidWebhookPayload:
+        logger.warning(f"{provider.id} webhook for app {app_id}: unparseable payload")
+        return Response({"error": "Invalid payload"}, status=status.HTTP_400_BAD_REQUEST)
+    if delivery.kind == 'ping':
         return Response({"status": "pong"}, status=status.HTTP_200_OK)
-    if event_type not in ('push', 'pull_request'):
-        return Response({"status": "ignored", "event": event_type}, status=status.HTTP_200_OK)
-
-    payload = request.data if isinstance(request.data, dict) else {}
-    if 'ref' not in payload and 'payload' in payload:
-        try:
-            payload = json.loads(payload['payload'])
-        except (TypeError, ValueError):
-            payload = None
-        if not isinstance(payload, dict):
-            logger.warning(f"GitHub webhook for app {app_id}: unparseable form payload")
-            return Response({"error": "Invalid payload"}, status=status.HTTP_400_BAD_REQUEST)
-
-    if event_type == 'pull_request':
-        return handle_pull_request_delivery(payload, request.body, app)
+    if delivery.kind == 'ignored':
+        return Response({"status": "ignored", "event": delivery.event}, status=status.HTTP_200_OK)
+    if delivery.kind == 'pull_request':
+        return handle_pull_request_delivery(provider.complete_pull_request(app, delivery.pull_request), request.body, app)
 
     if not app.project_branch:
-        logger.info(f"GitHub webhook for app {app_id}: no tracked branch configured; ignoring push")
+        logger.info(f"{provider.id} webhook for app {app_id}: no tracked branch configured; ignoring push")
         return Response({"status": "ignored", "reason": "no tracked branch configured"},
                         status=status.HTTP_200_OK)
 
-    pushed_ref = payload.get('ref', '')
     expected_ref = f"refs/heads/{app.project_branch}"
-    if pushed_ref != expected_ref:
-        logger.info(f"GitHub webhook for app {app_id}: ignoring push to {pushed_ref} (tracks {expected_ref})")
+    push = next((p for p in delivery.pushes if p.ref == expected_ref), None)
+    if push is None:
+        pushed_ref = delivery.pushes[0].ref if delivery.pushes else ''
+        logger.info(f"{provider.id} webhook for app {app_id}: ignoring push to {pushed_ref} (tracks {expected_ref})")
         return Response(
             {"status": "ignored", "reason": f"pushed ref {pushed_ref} != tracked {expected_ref}"},
             status=status.HTTP_200_OK,
         )
 
     if app.infrastructure.exited_at is not None:
-        logger.info(f"GitHub webhook for app {app_id}: infrastructure exited; acknowledging without deploying")
+        logger.info(f"{provider.id} webhook for app {app_id}: infrastructure exited; acknowledging without deploying")
         return Response(
             {"status": "ignored", "reason": "infrastructure exited", "application_id": str(app_id)},
             status=status.HTTP_200_OK,
         )
 
-    if _is_branch_deletion(payload):
-        logger.info(f"GitHub webhook for app {app_id}: tracked branch deleted; ignoring push")
+    if push.deleted:
+        logger.info(f"{provider.id} webhook for app {app_id}: tracked branch deleted; ignoring push")
         return Response(
             {"status": "ignored", "reason": "branch deleted", "application_id": str(app_id)},
             status=status.HTTP_200_OK,
@@ -604,15 +600,15 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
     except Exception:
         logger.warning(f"GitHub webhook dedup check failed for app {app_id}; proceeding")
 
-    pushed_sha = payload.get('after')
+    pushed_sha = push.sha
     if isinstance(pushed_sha, str) and re.fullmatch(r'[0-9a-f]{40}', pushed_sha):
         Application.objects.filter(id=app_id).update(project_commit_hash=pushed_sha)
-        logger.info(f"GitHub webhook for app {app_id}: advanced commit to {pushed_sha}")
+        logger.info(f"{provider.id} webhook for app {app_id}: advanced commit to {pushed_sha}")
     else:
-        logger.warning(f"GitHub webhook for app {app_id}: no usable 'after' SHA in payload")
+        logger.warning(f"{provider.id} webhook for app {app_id}: no usable 'after' SHA in payload")
 
     if app.auto_deploy_paused:
-        logger.info(f"GitHub webhook for app {app_id}: auto-deploy paused by a rollback; acknowledging without deploying")
+        logger.info(f"{provider.id} webhook for app {app_id}: auto-deploy paused by a rollback; acknowledging without deploying")
         return Response(
             {"status": "ignored", "reason": "auto-deploy paused", "application_id": str(app_id)},
             status=status.HTTP_200_OK,
@@ -621,18 +617,18 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
     try:
         charge_deploy_quota(user_id=None, organization_id=app.organization_id, builds=True)
     except (QuotaExceeded, PlatformPaused) as e:
-        logger.warning(f"GitHub webhook for app {app_id}: not deployed, {e}")
+        logger.warning(f"{provider.id} webhook for app {app_id}: not deployed, {e}")
         _release_dedup_key(dedup_key, app_id)
         return quota_exceeded_response(e)
     except HttpError:
-        logger.warning(f"GitHub webhook for app {app_id}: quota limiter unavailable; not deployed")
+        logger.warning(f"{provider.id} webhook for app {app_id}: quota limiter unavailable; not deployed")
         _release_dedup_key(dedup_key, app_id)
         return Response({"error": "Rate limiter unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
     try:
         DeploymentQueue.enqueue_deployment(str(app_id), str(app.infrastructure_id), source="webhook")
     except Exception:
-        logger.exception(f"GitHub webhook failed to enqueue deployment for app {app_id}")
+        logger.exception(f"{provider.id} webhook failed to enqueue deployment for app {app_id}")
         _release_dedup_key(dedup_key, app_id)
         return Response({"error": "Failed to enqueue deployment"},
                         status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -649,11 +645,12 @@ def _release_dedup_key(dedup_key, app_id):
 
 
 @extend_schema(
-    summary="Issue or rotate GitHub webhook secret",
+    summary="Issue or rotate the webhook secret",
     description=(
-        "Generates a fresh per-app HMAC secret for verifying GitHub push webhooks. "
+        "Generates a fresh per-app secret for verifying push webhooks from the source provider. "
         "The secret is returned ONCE and is not retrievable afterwards — paste it into "
-        "GitHub's webhook UI immediately. Calling this again rotates the secret."
+        "the provider's webhook UI immediately (GitLab and Bitbucket webhooks are registered for you when "
+        "the connected token allows it; `registered` says so). Calling this again rotates the secret."
     ),
     parameters=[OpenApiParameter("app_id", OpenApiTypes.UUID, OpenApiParameter.PATH, description="Application UUID")],
     request=None,
@@ -679,22 +676,13 @@ def application_rotate_webhook_secret(request, app_id: str):
                         status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     secret = app.issue_webhook_secret()
-    webhook_url = f"{public_base}/api/webhooks/github/{app_id}"
+    provider = provider_for_application(app)
+    url = webhook_url(public_base, app)
+    registered = replace_registered_webhook(app, url, secret)
     return Response({
-        "webhook_url": webhook_url,
+        "webhook_url": url,
         "secret": secret,
-        "instructions": _webhook_instructions(),
+        "provider": app.source_provider,
+        "registered": registered,
+        "instructions": provider.webhook_instructions(bool(settings.PREVIEW_DEPLOYMENTS_ENABLED)),
     }, status=status.HTTP_200_OK)
-
-
-def _webhook_instructions() -> str:
-    text = (
-        "In GitHub: Settings > Webhooks > Add webhook. Paste the URL and secret, "
-        "set Content type to application/json, and select the 'Just the push event' trigger."
-    )
-    if settings.PREVIEW_DEPLOYMENTS_ENABLED:
-        text = text.replace(
-            "select the 'Just the push event' trigger.",
-            "and select 'Let me select individual events': Pushes, plus Pull requests if you turn on previews.",
-        )
-    return text

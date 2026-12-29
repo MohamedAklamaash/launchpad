@@ -5,9 +5,8 @@ import logging
 import os
 import tempfile
 
-from aws.github_source import fetch_source_tarball
-
 from api.builds.port import MOCK_TASK_ID_PREFIX, BuildBackend, BuildHandle, BuildResult
+from api.sources.fetch import fetch_source_tarball
 
 logger = logging.getLogger(__name__)
 

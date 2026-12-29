@@ -1,4 +1,5 @@
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse
@@ -24,6 +25,9 @@ from app.schemas.application import (
 )
 from app.services.proxy import proxy_request, proxy_stream_request
 
+SourceProviderId = Annotated[str, Path(pattern=r"^(github|gitlab|bitbucket)$", description="Source provider id")]
+WebhookProviderId = Annotated[str, Path(pattern=r"^(gitlab|bitbucket)$", description="Source provider id")]
+
 router = APIRouter(prefix="/applications", tags=["Applications"])
 
 
@@ -47,6 +51,27 @@ async def application_github_repositories(request: Request):
 @router.get("/github/repo-info", summary="Inspect a GitHub repository before deploying it")
 async def application_github_repository_info(url: str, request: Request):
     return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/github/repo-info/", request)
+
+
+@router.get("/sources/connections", summary="The source providers the signed-in user has connected")
+async def application_source_connections(request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/connections/", request)
+
+
+@router.get("/sources/{provider}/repos", summary="List the repositories the signed-in user can read on a source provider")
+async def application_source_repositories(provider: SourceProviderId, request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/{provider}/repos/", request)
+
+
+@router.get("/sources/{provider}/repo-info", summary="Inspect a repository on a source provider before deploying it")
+async def application_source_repository_info(provider: SourceProviderId, url: str, request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/{provider}/repo-info/", request)
+
+
+@router.put("/sources/{provider}/connection", summary="Connect a source provider with a pasted access token")
+@router.delete("/sources/{provider}/connection", summary="Disconnect a source provider", status_code=204)
+async def application_source_connection(provider: SourceProviderId, request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/{provider}/connection/", request)
 
 
 @router.post("/cron-preview", summary="Validate a cron schedule and show its next runs")
@@ -212,6 +237,15 @@ async def application_github_webhook(app_id: uuid.UUID, request: Request):
         return JSONResponse({"error": "Payload too large"}, status_code=413)
     return await proxy_request(
         f"{settings.APPLICATION_SERVICE_URL}/api/v1/webhooks/github/{app_id}/", request,
+    )
+
+
+@webhook_router.post("/{provider}/{app_id}", summary="GitLab and Bitbucket push webhook receiver", status_code=202)
+async def application_source_webhook(provider: WebhookProviderId, app_id: uuid.UUID, request: Request):
+    if len(await request.body()) > settings.WEBHOOK_MAX_BODY_BYTES:
+        return JSONResponse({"error": "Payload too large"}, status_code=413)
+    return await proxy_request(
+        f"{settings.APPLICATION_SERVICE_URL}/api/v1/webhooks/{provider}/{app_id}/", request,
     )
 
 

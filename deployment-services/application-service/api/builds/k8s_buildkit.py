@@ -23,7 +23,6 @@ import re
 import tempfile
 import time
 
-from aws.github_source import fetch_source_tarball
 from django.conf import settings
 from kubernetes import client as k8s
 from kubernetes.client.rest import ApiException
@@ -39,6 +38,7 @@ from api.builds.port import (
 )
 from api.k8s.deployer import connect_target
 from api.k8s.targets import ClusterTarget
+from api.sources.fetch import fetch_source_tarball
 
 logger = logging.getLogger(__name__)
 

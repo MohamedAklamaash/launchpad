@@ -57,6 +57,10 @@ set_key infrastructure.env PREVIEW_DEPLOYMENTS_ENABLED true
 refused "preview flag must match across services" "PREVIEW_DEPLOYMENTS_ENABLED must be the same"
 set_key application.env PREVIEW_DEPLOYMENTS_ENABLED true
 check; grep -q "WARN: PREVIEW_DEPLOYMENTS_ENABLED=true" "$work/out" && ok "preview flag warns" || no "preview flag does not warn"
+set_key infrastructure.env SOURCE_PROVIDERS_ENABLED true
+refused "source providers flag must match across services" "SOURCE_PROVIDERS_ENABLED must be the same"
+set_key application.env SOURCE_PROVIDERS_ENABLED true
+check; grep -q "WARN: SOURCE_PROVIDERS_ENABLED=true" "$work/out" && ok "source providers flag warns" || no "source providers flag does not warn"
 set_key infrastructure.env BUILDPACKS_ENABLED true
 refused "BUILDPACKS_ENABLED must match" "BUILDPACKS_ENABLED must be the same"
 set_key application.env BUILDPACKS_ENABLED TRUE

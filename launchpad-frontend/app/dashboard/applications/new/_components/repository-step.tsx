@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Input } from '@/components/ui/input';
 import { Field, fieldErrorId, fieldHintId } from '@/components/ui/field';
 import { Notice } from '@/components/ui/notice';
@@ -15,7 +16,12 @@ import {
   type BuildpacksCapability,
 } from '@/lib/build-strategy';
 import { NewApplicationForm, SetFormField } from '../_lib/types';
+import { DEFAULT_SOURCE_PROVIDER, repoUrlPlaceholder, shortRepoName, sourceIcon, type SourceProviderCap } from '@/lib/source-providers';
+import { cn } from '@/lib/utils';
 import { RepoPicker } from './repo-picker';
+
+// Only loaded once someone picks a non-default source.
+const SourceRepoPicker = dynamic(() => import('./source-repo-picker').then((m) => m.SourceRepoPicker));
 
 export type Inspection =
   | { state: 'idle' }
@@ -31,6 +37,9 @@ interface Props {
   showPort?: boolean;
   inspection: Inspection;
   buildpacks: BuildpacksCapability;
+  sourceProviders: SourceProviderCap[];
+  sourceProvider: string;
+  onSourceProviderChange: (id: string) => void;
   onPickRepo: (repo: GithubRepository) => void;
   onUrlChange: (url: string) => void;
   onBranchBlur: () => void;
@@ -70,35 +79,63 @@ function DetectedLine({ inspection, dockerfilePath, port, buildpacks, strategy }
   );
 }
 
-export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = true, inspection, buildpacks, onPickRepo, onUrlChange, onBranchBlur }: Props) {
+export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = true, inspection, buildpacks, sourceProviders, sourceProvider, onSourceProviderChange, onPickRepo, onUrlChange, onBranchBlur }: Props) {
   const [pickerReason, setPickerReason] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const showUrl = manual || pickerReason !== null;
   const dockerfiles = inspection.state === 'done' ? inspection.info.dockerfiles : [];
   const strategies = strategyOptions(buildpacks);
+  const active = sourceProviders.find((p) => p.id === sourceProvider) ?? sourceProviders[0];
+  const isDefault = active.id === DEFAULT_SOURCE_PROVIDER;
+  const changeProvider = (id: string) => {
+    setPickerReason(null);
+    setManual(false);
+    onSourceProviderChange(id);
+  };
 
   return (
     <div className="space-y-5">
-      {pickerReason === null && (
+      {sourceProviders.length > 1 && (
+        <div role="radiogroup" aria-label="Where the code lives" className="flex flex-wrap gap-2">
+          {sourceProviders.map((p) => {
+            const Icon = sourceIcon(p.id);
+            const checked = p.id === active.id;
+            return (
+              <button key={p.id} type="button" role="radio" aria-checked={checked} onClick={() => changeProvider(p.id)}
+                className={cn(
+                  'inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-surface-1 focus-visible:ring-2 focus-visible:ring-ring/60',
+                  checked && 'border-brand bg-brand-soft text-foreground',
+                )}>
+                <Icon className="size-4" aria-hidden="true" />
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {pickerReason === null && isDefault && (
         <RepoPicker selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={setPickerReason} />
       )}
+      {pickerReason === null && !isDefault && (
+        <SourceRepoPicker key={active.id} provider={active} selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={setPickerReason} />
+      )}
       {pickerReason !== null && (
-        <Notice tone="info" title="Your GitHub repositories could not be listed">
+        <Notice tone="info" title={`Your ${active.label} repositories could not be listed`}>
           {pickerReason} You can still paste the repository URL.
         </Notice>
       )}
 
       {showUrl ? (
-        <Field id="app-github-url" label="GitHub URL" hint="https://github.com/owner/repo"
-          error={urlInvalid ? 'Enter a GitHub repository URL.' : undefined} fix={urlInvalid ? 'It looks like https://github.com/owner/repo.' : undefined}>
+        <Field id="app-github-url" label={`${active.label} URL`} hint={repoUrlPlaceholder(active.id)}
+          error={urlInvalid ? `Enter a ${active.label} repository URL.` : undefined} fix={urlInvalid ? `It looks like ${repoUrlPlaceholder(active.id)}.` : undefined}>
           <Input id="app-github-url" value={form.project_remote_url} onChange={(e) => onUrlChange(e.target.value)}
-            placeholder="https://github.com/owner/repo" className="font-mono"
+            placeholder={repoUrlPlaceholder(active.id)} className="font-mono"
             aria-invalid={urlInvalid || undefined} aria-describedby={urlInvalid ? fieldErrorId('app-github-url') : fieldHintId('app-github-url')} />
         </Field>
       ) : (
         <p className="text-xs text-muted-foreground">
           {form.project_remote_url ? (
-            <>Selected <span className="font-mono text-foreground">{form.project_remote_url.replace(/^https:\/\/github\.com\//i, '')}</span>. </>
+            <>Selected <span className="font-mono text-foreground">{shortRepoName(form.project_remote_url)}</span>. </>
           ) : null}
           <button type="button" onClick={() => setManual(true)} className="rounded-sm font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
             Paste a URL instead

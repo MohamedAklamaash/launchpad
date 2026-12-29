@@ -75,7 +75,7 @@ def refusal_reason(parent: Application, event: PullRequestEvent) -> str | None:
         return "a preview cannot have previews"
     if event.from_fork:
         return "pull request is from a fork"
-    if not targets_connected_repo(event, parent.project_remote_url):
+    if not targets_connected_repo(event, parent):
         return "pull request is not on the connected repository"
     if event.base_ref != parent.project_branch:
         return f"pull request does not target {parent.project_branch}"
@@ -127,7 +127,8 @@ def _create(parent: Application, event: PullRequestEvent) -> Application:
     app = Application.objects.create(
         name=name, description=f"Preview of pull request #{event.number}",
         user_id=parent.user_id, infrastructure=infra, organization_id=parent.organization_id,
-        project_remote_url=parent.project_remote_url, project_branch=event.head_ref,
+        source_provider=parent.source_provider, project_remote_url=parent.project_remote_url,
+        project_branch=event.head_ref,
         project_commit_hash=event.head_sha,
         alloted_cpu=cpu, alloted_memory=memory, machine_size=machine,
         attached_database_ids=_preview_databases(parent),
@@ -179,10 +180,10 @@ def _copy_envs(app: Application, parent: Application) -> None:
 
 
 def _pull_request_url(parent: Application, number: int) -> str:
-    from aws.github_source import parse_owner_repo
+    from api.sources.registry import provider_for_application
 
-    owner, repo = parse_owner_repo(parent.project_remote_url)
-    return f"https://github.com/{owner}/{repo}/pull/{number}"
+    provider = provider_for_application(parent)
+    return provider.pull_request_url(provider.parse_repo(parent.project_remote_url), number)
 
 
 def _announce_created(app: Application, created: bool) -> None:

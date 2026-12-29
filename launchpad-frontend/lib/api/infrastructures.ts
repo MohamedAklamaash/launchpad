@@ -28,6 +28,7 @@ export interface PlatformCapabilities {
   demo_mode?: boolean;
   preview_deployments?: boolean;
   buildpacks?: unknown;
+  source_providers?: unknown;
   background_jobs?: { enabled?: boolean };
 }
 

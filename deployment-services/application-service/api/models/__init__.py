@@ -11,10 +11,11 @@ from .membership import Membership
 from .organization import Organization
 from .pr_preview import PullRequestPreview
 from .runtime_log_access import RuntimeLogAccess
+from .source_credential import SourceCredential
 from .user import User
 
 __all__ = [
     "Application", "BuildContext", "BuildLogAccess", "CustomDomainRoute", "Database", "Deployment",
     "Environment", "Infrastructure", "InfrastructureUserRole", "Membership", "Organization",
-    "PullRequestPreview", "RuntimeLogAccess", "User",
+    "PullRequestPreview", "RuntimeLogAccess", "SourceCredential", "User",
 ]

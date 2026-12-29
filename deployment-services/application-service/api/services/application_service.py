@@ -52,6 +52,7 @@ from api.services.org_authz import (
 )
 from api.services.pr_preview_leftovers import leftovers_for
 from api.services.pr_preview_settings import apply_preview_settings
+from api.services.source_webhook_registration import remove_registered_webhook
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,7 @@ class ApplicationService:
             raise ValueError("Buildpacks are not enabled on this Launchpad")
 
     _CLIENT_CREATE_FIELDS = frozenset({
-        "name", "description", "infrastructure_id", "project_remote_url", "project_branch",
+        "name", "description", "infrastructure_id", "source_provider", "project_remote_url", "project_branch",
         "project_commit_hash", "dockerfile_path", "build_context", "build_strategy", "port",
         "alloted_cpu", "alloted_memory", "machine_size", "envs", *JOB_INPUT_FIELDS,
     })
@@ -282,6 +283,7 @@ class ApplicationService:
                 raise PermissionError("You don't have permission to delete applications. Required role: SUPER_ADMIN or ADMIN")
 
         self._teardown_previews(app)
+        remove_registered_webhook(app)
         return self.teardown_application(app, app_id)
 
     def _teardown_previews(self, app):

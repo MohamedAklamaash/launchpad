@@ -69,6 +69,29 @@ def test_preview_deployments_flag_is_reported(settings, user, flag):
     force_authenticate(request, user=user)
     assert list_capabilities(request).data["preview_deployments"] is flag
 
+def _source_providers(user):
+    request = APIRequestFactory().get("/api/v1/capabilities/")
+    force_authenticate(request, user=user)
+    return list_capabilities(request).data["source_providers"]
+
+
+def test_source_providers_are_github_only_while_the_flag_is_off(settings, user):
+    settings.SOURCE_PROVIDERS_ENABLED = False
+    assert [p["id"] for p in _source_providers(user)] == ["github"]
+
+
+def test_source_providers_lists_gitlab_and_bitbucket_with_their_token_help_when_on(settings, user):
+    settings.SOURCE_PROVIDERS_ENABLED = True
+    providers = {p["id"]: p for p in _source_providers(user)}
+
+    assert list(providers) == ["github", "gitlab", "bitbucket"]
+    assert providers["github"]["connect"] is None
+    assert providers["gitlab"]["connect"]["scopes"] == ["read_api", "read_repository"]
+    assert providers["gitlab"]["connect"]["supports_base_url"] is True
+    assert providers["bitbucket"]["connect"]["token_url"].startswith("https://")
+    assert providers["bitbucket"]["connect"]["supports_base_url"] is False
+
+
 def _buildpacks(user):
     request = APIRequestFactory().get("/api/v1/capabilities/")
     force_authenticate(request, user=user)

@@ -253,7 +253,7 @@ def app_export_data(application: Application) -> dict:
         "job": application.job_config or None,
         "has_webhook_secret": has_webhook_secret,
         "webhook_url": (
-            f"{settings.PUBLIC_GATEWAY_URL}/api/webhooks/github/{application.id}"
+            f"{settings.PUBLIC_GATEWAY_URL}/api/webhooks/{application.source_provider}/{application.id}"
             if has_webhook_secret else None
         ),
         "task_definition_json": None,

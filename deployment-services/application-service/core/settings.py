@@ -290,6 +290,9 @@ DEPLOY_QUOTA_PER_ORG_PER_HOUR = int(os.environ.get('DEPLOY_QUOTA_PER_ORG_PER_HOU
 # Every preview is a real, billed deployment in the customer's account, so each is bounded: a cap per
 # application, a TTL, and an hourly deploy limit per application on top of the build/deploy quotas.
 PREVIEW_DEPLOYMENTS_ENABLED = os.environ.get('PREVIEW_DEPLOYMENTS_ENABLED', 'False').lower() == 'true'
+
+# GitLab and Bitbucket repositories next to GitHub (docs/SOURCE_PROVIDERS.md). Same value in both Django services.
+SOURCE_PROVIDERS_ENABLED = os.environ.get('SOURCE_PROVIDERS_ENABLED', 'False').lower() == 'true'
 PREVIEW_DEPLOYMENTS_MAX_CEILING = int(os.environ.get('PREVIEW_DEPLOYMENTS_MAX_CEILING', '10'))
 PREVIEW_DEPLOYMENTS_TTL_HOURS = int(os.environ.get('PREVIEW_DEPLOYMENTS_TTL_HOURS', '72'))
 PREVIEW_DEPLOYS_PER_APP_PER_HOUR = int(os.environ.get('PREVIEW_DEPLOYS_PER_APP_PER_HOUR', '10'))
