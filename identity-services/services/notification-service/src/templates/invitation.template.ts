@@ -1,6 +1,5 @@
 import { sanitizeDisplayName } from '@launchpad/common';
-import { renderEmail } from './layout';
-import { escapeHtml } from './html';
+import { renderEmail, type RenderedEmail } from './layout';
 
 export { sanitizeDisplayName };
 
@@ -39,21 +38,38 @@ export interface InvitationTemplateInput {
     acceptUrl: string;
 }
 
-export const getInvitationTemplate = (input: InvitationTemplateInput): string => {
-    const organization = escapeHtml(sanitizeDisplayName(input.organizationName) || 'a team');
-    const inviter = escapeHtml(sanitizeDisplayName(input.inviterName) || 'A teammate');
-    const role = escapeHtml(ROLE_LABELS[input.role] ?? 'Member');
-    const expires = escapeHtml(input.expiresAt.toUTCString());
-    const url = escapeHtml(input.acceptUrl);
+export const getInvitationEmail = (input: InvitationTemplateInput): RenderedEmail => {
+    const organization = sanitizeDisplayName(input.organizationName) || 'a team';
+    const inviter = sanitizeDisplayName(input.inviterName) || 'A teammate';
+    const role = ROLE_LABELS[input.role] ?? 'Member';
 
     return renderEmail({
         preheader: `${inviter} invited you to join ${organization} on Launchpad.`,
-        eyebrow: 'Organization · Invitation',
-        heading: "You've been invited to join a team",
-        intro: `${inviter} invited you to join <strong style="color:#f4f4f5;">${organization}</strong> on Launchpad as <strong style="color:#f4f4f5;">${role}</strong>.`,
-        cta: { label: 'Accept invitation', url },
-        contentHtml: `<p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#8a8a94;">Sign in with the email address this invitation was sent to, then accept. It is single-use and expires on ${expires}. If the button doesn't work, paste this into your browser:</p>
-          <p style="margin:8px 0 0;font-size:13px;word-break:break-all;"><a href="${url}" style="color:#4aa8ff;text-decoration:none;">${url}</a></p>
-          <p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#8a8a94;">Didn't expect this invitation? You can safely ignore this email &mdash; nothing happens until it is accepted.</p>`,
+        heading: `Join ${organization} on Launchpad`,
+        tone: 'neutral',
+        intro: [
+            [
+                inviter,
+                ' invited you to join ',
+                { b: organization },
+                ' on Launchpad as ',
+                { b: role },
+                '.',
+            ],
+        ],
+        facts: [
+            { label: 'Organization', value: organization },
+            { label: 'Role', value: role },
+            { label: 'Invitation expires', value: input.expiresAt.toUTCString() },
+        ],
+        cta: { label: 'Accept invitation', url: input.acceptUrl },
+        notes: [
+            'Sign in with the email address this invitation was sent to, then accept. The invitation can be used once.',
+            "If you didn't expect it, you can ignore this email. Nothing happens until it is accepted.",
+        ],
+        reason: 'You received this email because a Launchpad organization invited this address.',
     });
 };
+
+export const getInvitationTemplate = (input: InvitationTemplateInput): string =>
+    getInvitationEmail(input).html;

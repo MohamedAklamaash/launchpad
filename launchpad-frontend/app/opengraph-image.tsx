@@ -29,8 +29,8 @@ export default function OpengraphImage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
           <svg width="56" height="56" viewBox="0 0 24 24">
             <rect width="24" height="24" rx="6" fill={PAPER} />
-            <path d="M12 5.5 17.5 14h-11L12 5.5Z" fill={INK} />
-            <rect x="6.5" y="16.5" width="11" height="1.75" rx="0.875" fill={COBALT} />
+            <path d="M12 4.6 18 15.2 12 12.4 6 15.2Z" fill={INK} stroke={INK} strokeWidth="1.2" strokeLinejoin="round" />
+            <rect x="6.5" y="18" width="11" height="1.8" rx="0.9" fill={COBALT} />
           </svg>
           <div style={{ fontSize: 38, fontWeight: 600, letterSpacing: -1 }}>Launchpad</div>
         </div>

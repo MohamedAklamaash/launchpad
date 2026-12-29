@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="launchpad-frontend/public/brand/launchpad-lockup-dark.svg">
+    <img src="launchpad-frontend/public/brand/launchpad-lockup-light.svg" alt="Launchpad" height="52">
+  </picture>
+</p>
+
 # Launchpad
 
 Live: https://launchpad1.aklamaash.me · Demo: https://www.loom.com/share/881f6c048cf342b6901eef9c8e7aa68a
