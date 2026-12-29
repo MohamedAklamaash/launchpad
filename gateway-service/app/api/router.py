@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.endpoints import (
+    api_token,
     application,
     auth,
     custom_domain,
@@ -15,6 +16,7 @@ from app.api.endpoints import (
 
 api_router = APIRouter()
 
+api_router.include_router(api_token.router)
 api_router.include_router(auth.router)
 api_router.include_router(auth.user_router)
 api_router.include_router(organization.router)

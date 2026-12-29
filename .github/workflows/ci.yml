@@ -238,6 +238,47 @@ jobs:
       - name: Unit tests (user-service)
         run: pnpm --filter user-service test
 
+  check-cli:
+    name: Lint, test & pack (cli)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: cli/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: cli/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Prettier
+        run: pnpm format
+
+      - name: ESLint
+        run: pnpm lint
+
+      - name: TypeScript
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Tests
+        run: pnpm test
+
+      - name: Pack smoke
+        run: pnpm smoke
+
   test-python:
     name: Tests (${{ matrix.service }})
     runs-on: ubuntu-latest

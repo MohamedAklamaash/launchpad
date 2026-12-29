@@ -277,6 +277,11 @@ IDENTITY = {
     "DELETE /api/organizations/{organization_id}/invitations/{invitation_id}": r(
         "authz", ts(f"{ORG}/invitation-routes.test.ts", "")),
     "POST /api/invitations/accept": r("token", ts(f"{ORG}/invitation-accept.test.ts", "accept: the token is single-use")),
+    "GET /api/api-tokens": r("self", ts("router/api-token.routes.test.ts", "create shows the secret once")),
+    "POST /api/api-tokens": r("self", ts("router/api-token.routes.test.ts", "an API token cannot create, list or revoke tokens")),
+    "DELETE /api/api-tokens/{token_id}": r(
+        "self", ts("router/api-token.routes.test.ts", "one user cannot revoke another user's token")),
+    "GET /api/api-tokens/self": r("token", ts("router/api-token.routes.test.ts", "self describes the token")),
     "GET /api/users/": r(
         "self", "identity-services/services/user-service/src/repositories/user.repositories.test.ts::searchByQuery"),
     "GET /api/users/{user_id}": r(

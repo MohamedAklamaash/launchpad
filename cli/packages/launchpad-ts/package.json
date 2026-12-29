@@ -1,0 +1,34 @@
+{
+    "name": "launchpad-ts",
+    "version": "0.1.0",
+    "description": "Command line client for Launchpad: list, inspect, deploy and tail logs of your applications with a personal API token.",
+    "type": "module",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/MohamedAklamaash/launchpad.git",
+        "directory": "cli/packages/launchpad-ts"
+    },
+    "bin": {
+        "launchpad": "dist/bin.js"
+    },
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "engines": {
+        "node": ">=20"
+    },
+    "keywords": [
+        "launchpad",
+        "cli",
+        "deploy"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "build": "tsup",
+        "test": "node --import tsx --test test/*.test.ts"
+    }
+}

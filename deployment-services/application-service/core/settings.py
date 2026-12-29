@@ -8,7 +8,7 @@ from api.common.envs.application import (
     legacy_platform_builder_enabled,
 )
 from api.common.envs.database import db_config
-from shared.flags import flag_default_on
+from shared.flags import flag_default_off, flag_default_on
 from shared.mode import enforce_production_guards, is_dev_mode
 from shared.observability.log_format import build_logging
 from shared.sse.process_slots import default_stream_cap
@@ -245,6 +245,8 @@ REAL_PROVISIONING_PROVIDERS = frozenset(
 )
 
 ORGS_ENABLED = flag_default_on(os.environ.get('ORGS_ENABLED'))
+API_TOKENS_ENABLED = flag_default_off(os.environ.get('API_TOKENS_ENABLED'))
+AUTH_SERVICE_URL = os.environ.get('AUTH_SERVICE_URL', 'http://auth-service:5001')
 SERVICE_NAME = 'application-service'
 
 from api.common.envs_encryption import load_keys as _load_envs_encryption_keys
