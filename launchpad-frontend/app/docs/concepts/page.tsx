@@ -139,7 +139,7 @@ export default function Concepts() {
         </p>
         <Bullets>
           <li><strong className="text-foreground">From provisioning on:</strong> the NAT gateway and its Elastic IP (hourly, plus per GB through it) and the Application Load Balancer. On EKS, the cluster control plane as well.</li>
-          <li><strong className="text-foreground">Per app:</strong> Fargate tasks (or EKS Auto Mode nodes) for the CPU and memory you pick, and CloudFront requests and data out.</li>
+          <li><strong className="text-foreground">Per app:</strong> Fargate tasks (or EKS Auto Mode nodes) for the default app size (0.25 vCPU, 0.5 GB), and CloudFront requests and data out.</li>
           <li><strong className="text-foreground">Per deploy:</strong> CodeBuild build minutes, and ECR storage for images (Launchpad keeps the last 10 per repository).</li>
           <li>
             <strong className="text-foreground">Logs:</strong> CloudWatch ingestion and storage. Build logs expire after 30 days; app log groups have no

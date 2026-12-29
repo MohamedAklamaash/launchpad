@@ -24,6 +24,7 @@ export interface Application {
   last_webhook_result: string | null;
   cpu: number;
   memory: number;
+  machine_size: string;
   storage: number;
   port: number;
   url: string;
@@ -80,8 +81,10 @@ export interface ApplicationCreate {
   dockerfile_path?: string;
   build_context?: string;
   port?: number;
-  alloted_cpu: number;
-  alloted_memory: number;
+  /** Managed compute is sized by Launchpad: omit. VM targets: a machine type id. */
+  machine_size?: string;
+  alloted_cpu?: number;
+  alloted_memory?: number;
   envs?: Record<string, string>;
 }
 
@@ -157,8 +160,7 @@ export interface ApplicationUpdate {
   project_branch?: string;
   dockerfile_path?: string;
   port?: number;
-  alloted_cpu?: number;
-  alloted_memory?: number;
+  machine_size?: string;
   envs?: Record<string, string>;
   attached_database_ids?: string[];
 }

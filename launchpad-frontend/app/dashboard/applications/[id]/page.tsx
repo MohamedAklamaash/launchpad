@@ -231,7 +231,7 @@ export default function ApplicationDetailPage() {
         placeholderUrls={placeholderUrls}
       />
 
-      <RepoResourcesPanels app={app} />
+      <RepoResourcesPanels app={app} computeType={infra?.compute_type} />
 
       <WebhookSection
         app={app}
@@ -299,6 +299,7 @@ export default function ApplicationDetailPage() {
       {editOpen && (
         <EditAppSheet
           app={app}
+          computeType={infra?.compute_type}
           open={editOpen}
           onClose={() => setEditOpen(false)}
           onSaved={() => loadApp()}

@@ -176,6 +176,7 @@ class ApplicationDetailDeleteView(APIView):
             "last_webhook_at": app.last_webhook_at.isoformat() if app.last_webhook_at else None,
             "last_webhook_result": app.last_webhook_result,
             "cpu": app.alloted_cpu, "memory": app.alloted_memory, "storage": app.alloted_storage,
+            "machine_size": app.machine_size,
             "port": app.port, "url": app.project_remote_url, "branch": app.project_branch,
             "dockerfile_path": app.dockerfile_path, "build_context": app.build_context or "", "envs": _visible_envs(request, app),
             "attached_database_ids": app.attached_database_ids or [],
@@ -229,7 +230,7 @@ class ApplicationUpdateView(APIView):
             return Response({
                 "id": str(updated.id), "name": updated.name, "description": updated.description,
                 "envs": updated.envs, "alloted_cpu": updated.alloted_cpu,
-                "alloted_memory": updated.alloted_memory, "port": updated.port,
+                "alloted_memory": updated.alloted_memory, "machine_size": updated.machine_size, "port": updated.port,
                 "attached_database_ids": updated.attached_database_ids or [],
                 "updated_at": updated.updated_at.isoformat(),
             })

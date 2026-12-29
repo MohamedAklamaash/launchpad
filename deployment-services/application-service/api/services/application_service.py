@@ -5,7 +5,13 @@ import uuid
 from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import transaction
-from shared.cloud_catalog import is_vm
+from shared.cloud_catalog import (
+    MACHINE,
+    compute_sizing,
+    is_vm,
+    machine_size,
+    machine_sizes,
+)
 from shared.enums.orchestrator import ComputeType
 from shared.resilience.http_client import ResilientHttpClient
 
@@ -71,7 +77,7 @@ class ApplicationService:
     _CLIENT_CREATE_FIELDS = frozenset({
         "name", "description", "infrastructure_id", "project_remote_url", "project_branch",
         "project_commit_hash", "dockerfile_path", "build_context", "port",
-        "alloted_cpu", "alloted_memory", "envs",
+        "alloted_cpu", "alloted_memory", "machine_size", "envs",
     })
 
     @staticmethod
@@ -186,6 +192,7 @@ class ApplicationService:
         requested_cpu = validated["alloted_cpu"]
         requested_mem = validated["alloted_memory"]
         data["alloted_cpu"], data["alloted_memory"] = requested_cpu, requested_mem
+        data["machine_size"] = validated.get("machine_size", "")
 
         if requested_cpu > infra.max_cpu or requested_mem > infra.max_memory:
             raise ValueError("Requested resources exceed infrastructure absolute limits")
@@ -450,6 +457,18 @@ class ApplicationService:
             app.port = port
             update_fields.append('port')
         
+        machine_sizing = compute_sizing(getattr(infra, "compute_type", None)) == MACHINE
+        if machine_sizing and 'machine_size' in update_data:
+            size = machine_size(infra.compute_type, update_data['machine_size'])
+            if size is None:
+                offered = [m.id for m in machine_sizes(infra.compute_type)]
+                raise ValueError(f"Unknown machine size '{update_data['machine_size']}'. Choose one of: {offered}")
+            update_data = {**update_data, 'alloted_cpu': size.vcpu, 'alloted_memory': size.memory_gb}
+            app.machine_size = size.id
+            update_fields.append('machine_size')
+        elif machine_sizing:
+            update_data = {k: v for k, v in update_data.items() if k not in ('alloted_cpu', 'alloted_memory')}
+
         if 'alloted_cpu' in update_data or 'alloted_memory' in update_data:
             new_cpu = float(update_data.get('alloted_cpu', app.alloted_cpu))
             new_mem = float(update_data.get('alloted_memory', app.alloted_memory))

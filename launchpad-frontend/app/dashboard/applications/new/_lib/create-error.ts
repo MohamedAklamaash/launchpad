@@ -6,8 +6,7 @@ const FIELD_LABELS: Record<string, string> = {
   dockerfile_path: 'Dockerfile',
   build_context: 'Build context',
   port: 'Port',
-  alloted_cpu: 'CPU',
-  alloted_memory: 'Memory',
+  machine_size: 'Machine size',
   envs: 'Environment variables',
 };
 

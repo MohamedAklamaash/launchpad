@@ -1,4 +1,5 @@
 import { Application } from '@/types/application';
+import { computeMachineSizes } from '@/lib/cloud-providers';
 import { Panel } from './panel';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -10,7 +11,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-export function RepoResourcesPanels({ app }: { app: Application }) {
+export function RepoResourcesPanels({ app, computeType }: { app: Application; computeType?: string }) {
+  const machineSize = computeMachineSizes(computeType ?? '').find((m) => m.id === app.machine_size);
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <Panel title="Repository">
@@ -30,8 +32,7 @@ export function RepoResourcesPanels({ app }: { app: Application }) {
 
       <Panel title="Resources">
         <dl className="space-y-2.5">
-          <Row label="CPU">{`${app.cpu} vCPU`}</Row>
-          <Row label="Memory">{`${app.memory} GB`}</Row>
+          {machineSize && <Row label="Machine size">{`${machineSize.id} · ${machineSize.vcpu} vCPU · ${machineSize.memoryGb} GB`}</Row>}
           <Row label="Port">{String(app.port)}</Row>
         </dl>
       </Panel>

@@ -16,6 +16,12 @@ export interface ScriptEnvSource {
   provider_identity?: ProviderIdentity | null;
 }
 
+export interface MachineSizeSpec {
+  id: string;
+  vcpu: number;
+  memoryGb: number;
+}
+
 export interface ComputeDescriptor {
   label: string;
   kind: ComputeKind;
@@ -31,7 +37,10 @@ export interface ComputeDescriptor {
    * infrastructure's policy grants it (AWS: CloudFront). Recognised by its host suffix. */
   cdn?: { label: string; hostSuffix: string };
   provisionMinutes?: string;
-  sizing: 'ladder' | 'range';
+  /** "managed": serverless or managed Kubernetes, sized by Launchpad, so the app form never asks for CPU or memory.
+   *  "machine": a VM target; the app form asks for one of `machineSizes`. Mirrors shared/cloud_catalog.py. */
+  sizing: 'managed' | 'machine';
+  machineSizes?: MachineSizeSpec[];
   costs: 'actual' | 'estimate';
   databases: boolean;
   /** Preview on every provider: no real runtime yet (the VM targets). */

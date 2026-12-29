@@ -33,7 +33,7 @@ function SourceBadge({ source }: { source: AppCost['source'] }) {
 
 function ActivationNote({ tagActivation, computeType }: { tagActivation: InfrastructureCosts['tag_activation']; computeType: ComputeType }) {
   if (computeCosts(computeType) === 'estimate') {
-    return <p className="text-xs text-muted-foreground">Estimated from each app&apos;s allotted CPU and memory. {computeLabel(computeType)} costs can&apos;t be read per app from the provider&apos;s billing data directly.</p>;
+    return <p className="text-xs text-muted-foreground">Estimated at the default app size (0.25 vCPU, 0.5 GB) for new apps, or the machine type for a VM. {computeLabel(computeType)} costs can&apos;t be read per app from the provider&apos;s billing data directly.</p>;
   }
   if (tagActivation.activated === false) {
     return (

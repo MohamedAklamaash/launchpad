@@ -4,6 +4,7 @@ import type { CloudProvider, ComputeKind, ComputeType } from '@/types/infrastruc
 
 export { adapterFor, isCloudProvider };
 
+import type { MachineSizeSpec } from '@/lib/providers/types';
 import { isProviderStatus, type ProviderStatus } from '@/lib/providers/status';
 
 export type { ProviderStatus };
@@ -94,8 +95,12 @@ export function computeKind(computeType: string): ComputeKind | undefined {
   return COMPUTE_REGISTRY[computeType as ComputeType]?.kind;
 }
 
-export function computeSizing(computeType: string): 'ladder' | 'range' {
-  return COMPUTE_REGISTRY[computeType as ComputeType]?.sizing ?? 'ladder';
+export function computeSizing(computeType: string): 'managed' | 'machine' {
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.sizing ?? 'managed';
+}
+
+export function computeMachineSizes(computeType: string): MachineSizeSpec[] {
+  return COMPUTE_REGISTRY[computeType as ComputeType]?.machineSizes ?? [];
 }
 
 export function computeCosts(computeType: string): 'actual' | 'estimate' {
