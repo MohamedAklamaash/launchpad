@@ -2,6 +2,9 @@
 
 import { Github, Rocket, Server, User as UserIcon, Users } from "lucide-react";
 import Image from "next/image";
+import dynamic from "next/dynamic";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { ORGS_ENABLED } from "@/lib/orgs-enabled";
 import { ROLE_LABEL } from "@/lib/org-matrix";
 import { useOrgRole } from "@/lib/use-org-role";
@@ -9,7 +12,10 @@ import { User } from "@/types/auth";
 import { CHIP, ROLE_STYLES, roleLabel } from "../_lib/constants";
 import { Row } from "./row";
 import { Stat } from "./stat";
-import { ChangePassword } from "./change-password";
+const ChangePassword = dynamic(
+  () => import("./change-password").then((m) => m.ChangePassword),
+  { ssr: false },
+);
 
 export function ProfileTab({
   user,
@@ -26,6 +32,7 @@ export function ProfileTab({
   appCount: number | null;
   memberCount: number;
 }) {
+  const [changing, setChanging] = useState(false);
   return (
     <div className="space-y-8">
     <section className="space-y-3">
@@ -111,7 +118,17 @@ export function ProfileTab({
         </div>
       </div>
     </section>
-    <ChangePassword user={user} />
+    {changing ? (
+      <ChangePassword user={user} />
+    ) : (
+      <section className="space-y-3" aria-labelledby="password-heading">
+        <h2 id="password-heading" className="font-display text-lg font-semibold text-foreground">Password</h2>
+        <div className="panel flex items-center justify-between gap-4 rounded-lg p-5">
+          <p className="text-sm text-muted-foreground">Change the password you use to sign in with email.</p>
+          <Button type="button" variant="outline" onClick={() => setChanging(true)}>Change password</Button>
+        </div>
+      </section>
+    )}
     </div>
   );
 }
