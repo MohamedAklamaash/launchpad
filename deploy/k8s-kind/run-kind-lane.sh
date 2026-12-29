@@ -17,6 +17,15 @@ repo="$(cd "$here/../.." && pwd)"
 LANE="${LANE:-all}"
 case "$LANE" in all|direct|agent) ;; *) echo "LANE must be all, direct or agent (got: $LANE)" >&2; exit 2 ;; esac
 lane_on() { [ "$LANE" = all ] || [ "$LANE" = "$1" ]; }
+retry() {
+    local attempt
+    for attempt in 1 2 3; do
+        "$@" && return 0
+        echo "retry $attempt/3 failed: $*" >&2
+        sleep $((attempt * 5))
+    done
+    return 1
+}
 CLUSTER="${KIND_CLUSTER:-lp-mc-k8s}"
 HOST_PORT="${HOST_PORT:-18480}"
 IMAGE="launchpad-kind-sample"
@@ -98,7 +107,7 @@ export BUILDKIT_IMAGE BUILD_FETCH_IMAGE
 
 echo "==> sample images"
 for version in v1 v2; do
-    docker build -q --build-arg "APP_VERSION=$version" -t "$IMAGE:$version" "$here/sample-app" >/dev/null
+    retry docker build -q --build-arg "APP_VERSION=$version" -t "$IMAGE:$version" "$here/sample-app" >/dev/null
     kind load docker-image --name "$CLUSTER" "$IMAGE:$version" >/dev/null
 done
 
@@ -130,7 +139,7 @@ if lane_on direct; then
 echo "==> builder images mirrored into the lane registry (as an on-prem mirror would)"
 for pair in "$UPSTREAM_BUILDKIT_IMAGE=lane/buildkit:rootless" "$UPSTREAM_FETCH_IMAGE=lane/fetch:busybox"; do
     upstream="${pair%%=*}"; mirrored="127.0.0.1:$REGISTRY_PORT/${pair#*=}"
-    docker image inspect "$upstream" >/dev/null 2>&1 || docker pull -q --platform linux/amd64 "$upstream" >/dev/null
+    docker image inspect "$upstream" >/dev/null 2>&1 || retry docker pull -q --platform linux/amd64 "$upstream" >/dev/null
     docker tag "$upstream" "$mirrored"
     docker push -q "$mirrored" >/dev/null
 done
@@ -387,7 +396,7 @@ fi
 
 if lane_on agent; then
 echo "==> agent image $AGENT_IMAGE (k8s-agent/)"
-docker build -q -f "$repo/k8s-agent/Dockerfile" -t "$AGENT_IMAGE" "$repo" >/dev/null
+retry docker build -q -f "$repo/k8s-agent/Dockerfile" -t "$AGENT_IMAGE" "$repo" >/dev/null
 kind load docker-image --name "$CLUSTER" "$AGENT_IMAGE" >/dev/null
 
 echo "==> agent mode: the Launchpad side never dials the API server; the agent dials out"
