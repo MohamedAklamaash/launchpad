@@ -490,3 +490,44 @@ def test_rolling_back_a_cron_app_applies_the_earlier_image_to_the_schedule(monke
     image = cronjob.spec.job_template.spec.template.spec.containers[0].image
     assert image.endswith(first.image_digest) if first.image_digest else image.endswith(first.image_tag)
     assert Deployment.objects.filter(application=app, triggered_by="ROLLBACK", status="SUCCEEDED").count() == 1
+
+
+# ── Metrics on apps without a load balancer ──────────────────────────────────────────────
+
+def _metrics(app, monkeypatch):
+    from datetime import datetime, timezone
+
+    from api.models import Environment
+    from api.services.app_metrics_service import AppMetricsService
+
+    queried = []
+    service = AppMetricsService()
+    monkeypatch.setattr(service, "_run_queries", lambda _cw, queries, *_a: queried.extend(queries) or {})
+    session = MockSession(region=REGION, account_id=ACCOUNT, infra_id=str(app.infrastructure_id))
+    now = datetime.now(timezone.utc)
+    result = service._ecs_metrics(
+        session, app, Environment.objects.get(infrastructure=app.infrastructure), app.infrastructure,
+        "1h", 60, now, now, 1e12,
+    )
+    return result, queried
+
+
+@pytest.mark.django_db
+def test_an_ecs_worker_reports_cpu_and_memory_and_no_load_balancer_series(monkeypatch):
+    service_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT}:service/infra-abc/nightly-service"
+    app = make_app("ecs_fargate", "worker", service_arn=service_arn)
+
+    result, queried = _metrics(app, monkeypatch)
+
+    assert {q["Id"] for q in queried} == {"cpu_percent", "memory_percent"}
+    assert set(result.unavailable.values()) == {"no_load_balancer"}
+
+
+@pytest.mark.django_db
+def test_an_ecs_cron_app_has_no_always_on_series_and_makes_no_cloud_call(monkeypatch):
+    app = make_app("ecs_fargate", "cron")
+
+    result, queried = _metrics(app, monkeypatch)
+
+    assert queried == []
+    assert set(result.unavailable.values()) == {"scheduled_job"} and "cpu_percent" in result.unavailable

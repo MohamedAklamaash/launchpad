@@ -151,3 +151,41 @@ def test_a_sleeping_cron_app_reports_no_runs_without_reaching_the_instance(runne
 
     assert runner.runs(app, 5) == []
     assert runner.host.scripts == []
+
+
+def _instance_app():
+    saved = []
+    return SimpleNamespace(
+        id=uuid.uuid4(), infrastructure_id=uuid.uuid4(), infrastructure=SimpleNamespace(), name="reports", kind=CRON,
+        desired_count=1, error_message=None,
+        is_sleeping=False, status="ACTIVE", save=lambda **kwargs: saved.append(kwargs["update_fields"]), saved=saved,
+    )
+
+
+def test_sleep_stops_the_instance_which_pauses_the_timer_and_wake_starts_it_again(runner, monkeypatch):
+    from unittest.mock import MagicMock
+
+    from api.jobs import lifecycle
+
+    ec2 = MagicMock()
+    runner.host._session = lambda _infra: SimpleNamespace(region_name="us-east-1", client=lambda _name: ec2)
+    runner.host._wait_online = MagicMock()
+    monkeypatch.setattr(lifecycle, "resolve_runner", lambda _app: runner)
+    queued = []
+    monkeypatch.setattr(
+        "api.services.deployment_queue.DeploymentQueue.enqueue_wake", lambda *args: queued.append(args),
+    )
+    app = _instance_app()
+
+    lifecycle.sleep_background(app)
+    ec2.stop_instances.assert_called_once_with(InstanceIds=["i-0abc"])
+    assert (app.status, app.is_sleeping) == ("SLEEPING", True)
+
+    lifecycle.wake_background(app)
+    assert app.status == "DEPLOYING" and len(queued) == 1
+    ec2.start_instances.assert_not_called()
+
+    lifecycle.complete_wake_background(app)
+    ec2.start_instances.assert_called_once_with(InstanceIds=["i-0abc"])
+    runner.host._wait_online.assert_called_once()
+    assert (app.status, app.is_sleeping) == ("ACTIVE", False)
