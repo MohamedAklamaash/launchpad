@@ -113,3 +113,4 @@ sudo demo/seed-demo.sh --purge     # removes the seeded infrastructures and apps
 sudo ./set-real-mode.sh            # only if the host goes back to production
 sudo ./deploy.sh <release sha>
 ```
+
