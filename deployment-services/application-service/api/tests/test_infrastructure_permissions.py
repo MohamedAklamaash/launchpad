@@ -15,7 +15,7 @@ def make(schema_db):
     def _make(member_role=None, as_invited=False):
         owner = User.objects.create(id=uuid.uuid4(), email=f"o-{uuid.uuid4()}@e.io", user_name="o")
         infra = Infrastructure.objects.create(
-            user=owner, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012"
+            user=owner, name="i", cloud_provider="aws", code="123456789012"
         )
         member = User.objects.create(id=uuid.uuid4(), email=f"m-{uuid.uuid4()}@e.io", user_name="m")
         if member_role is not None:
@@ -76,10 +76,10 @@ def test_role_on_one_infra_grants_nothing_on_another_infra_of_same_owner(schema_
 
     owner = User.objects.create(id=uuid.uuid4(), email=f"o-{uuid.uuid4()}@e.io", user_name="o")
     infra_a = Infrastructure.objects.create(
-        user=owner, name="a", cloud_provider="aws", max_cpu=1, max_memory=1, code="111111111111"
+        user=owner, name="a", cloud_provider="aws", code="111111111111"
     )
     infra_b = Infrastructure.objects.create(
-        user=owner, name="b", cloud_provider="aws", max_cpu=1, max_memory=1, code="222222222222"
+        user=owner, name="b", cloud_provider="aws", code="222222222222"
     )
     member = User.objects.create(id=uuid.uuid4(), email=f"m-{uuid.uuid4()}@e.io", user_name="m")
     InfrastructureUserRole.objects.create(infrastructure=infra_b, user=member, role=UserRole.ADMIN)

@@ -37,7 +37,7 @@ def infra(db):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t", role="super_admin")
     infra = Infrastructure.objects.create(
-        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
         code="123456789012", is_cloud_authenticated=True,
     )
     Environment.objects.create(infrastructure=infra, status="ACTIVE")

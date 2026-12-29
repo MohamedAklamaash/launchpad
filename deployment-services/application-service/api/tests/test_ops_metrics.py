@@ -94,7 +94,7 @@ def test_application_service_gauges_count_applications_and_survive_missing_broke
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
-        user=user, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012",
+        user=user, name="i", cloud_provider="aws", code="123456789012",
     )
     for name, state in [("a", "ACTIVE"), ("b", "ACTIVE"), ("c", "FAILED")]:
         Application.objects.create(

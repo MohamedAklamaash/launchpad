@@ -56,7 +56,7 @@ def infrastructure(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
         user=user, name="infra-x", cloud_provider="aws", compute_type="eks",
-        max_cpu=4.0, max_memory=8.0, is_mock=True, code=ACCOUNT_ID,
+        is_mock=True, code=ACCOUNT_ID,
         is_cloud_authenticated=True, metadata={"aws_region": "us-west-2"},
     )
     Environment.objects.create(

@@ -53,7 +53,7 @@ export default function Quickstart() {
           <li>
             <strong className="text-foreground">Compute</strong>: serverless containers or a Kubernetes cluster. On AWS that is ECS Fargate or EKS (if your
             Launchpad deployment has EKS enabled); on Google Cloud, Cloud Run or GKE Autopilot; on Azure, Container Apps or AKS. This can’t be
-            changed later. You also set CPU and memory ceilings that all apps in this infrastructure share.
+            changed later.
           </li>
           <li><strong className="text-foreground">Region</strong>: where Launchpad builds the network and cluster.</li>
         </Steps>

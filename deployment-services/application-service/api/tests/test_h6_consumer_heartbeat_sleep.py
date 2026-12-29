@@ -93,7 +93,7 @@ def test_environment_consumer_retries_with_connection_sleep_on_transient_error(s
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
-        id=uuid.uuid4(), user=user, name="infra", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        id=uuid.uuid4(), user=user, name="infra", cloud_provider="aws",
     )
     monkeypatch.setattr(
         environment_module.Environment.objects, "update_or_create",

@@ -54,7 +54,7 @@ def _infra(*, is_mock=False, onboarded=False, compute="aks"):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
         user=user, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider="azure", compute_type=compute,
-        max_cpu=4, max_memory=8, code=SUBSCRIPTION, region="westeurope", organization_id=uuid.uuid4(),
+        code=SUBSCRIPTION, region="westeurope", organization_id=uuid.uuid4(),
     )
     if is_mock:
         Infrastructure.objects.filter(id=infra.id).update(is_mock=True)

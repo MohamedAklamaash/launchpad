@@ -229,7 +229,7 @@ def infra_with_builder(schema_db):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
-        id=uuid.uuid4(), user=user, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code=ACCOUNT_ID,
+        id=uuid.uuid4(), user=user, name="i", cloud_provider="aws", code=ACCOUNT_ID,
     )
     Environment.objects.create(id=uuid.uuid4(), infrastructure=infra, build_project=PROJECT, build_log_group=LOG_GROUP)
     return SimpleNamespace(infrastructure=infra)

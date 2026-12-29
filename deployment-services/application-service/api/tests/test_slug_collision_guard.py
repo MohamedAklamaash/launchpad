@@ -21,7 +21,7 @@ def infra(owner):
     from api.models.infrastructure import Infrastructure
     return Infrastructure.objects.create(
         user=owner, name="shared", cloud_provider="aws", code="123456789012",
-        max_cpu=16.0, max_memory=32.0, compute_type=ComputeType.EKS,
+        compute_type=ComputeType.EKS,
     )
 
 

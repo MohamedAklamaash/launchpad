@@ -37,7 +37,7 @@ def infra(settings):
     settings.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp"})
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
-        user=user, name="shop", cloud_provider="gcp", compute_type="gke_autopilot", max_cpu=4, max_memory=8,
+        user=user, name="shop", cloud_provider="gcp", compute_type="gke_autopilot",
         code=PROJECT, region=REGION, organization_id=uuid.uuid4(), is_cloud_authenticated=True,
         provider_identity={"project_id": PROJECT, "project_number": NUMBER, "trust_mode": "web_identity",
                            "service_account_email": f"launchpad-deployer@{PROJECT}.iam.gserviceaccount.com"},

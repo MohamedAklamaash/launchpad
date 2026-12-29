@@ -105,7 +105,7 @@ def _infra(*, compute="container_apps", keyless=False, environment=False):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
         user=user, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider="azure", compute_type=compute,
-        max_cpu=4, max_memory=8, code=SUBSCRIPTION, region=REGION, organization_id=uuid.uuid4(),
+        code=SUBSCRIPTION, region=REGION, organization_id=uuid.uuid4(),
     )
     if keyless:
         Infrastructure.objects.filter(id=infra.id).update(

@@ -73,7 +73,7 @@ def make_infra(db):
         user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
         infra = Infrastructure.objects.create(
             user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code=code, metadata={},
+            code=code, metadata={},
         )
         if is_mock:
             Infrastructure.objects.filter(id=infra.id).update(is_mock=True)
@@ -312,8 +312,7 @@ def test_create_infrastructure_refuses_without_platform_aws(production, monkeypa
     user = User.objects.create(id=uuid.uuid4(), email="c@example.com", user_name="c", role="super_admin")
     request = APIRequestFactory().post(
         "/api/v1/infrastructures/",
-        {"name": "real-one", "cloud_provider": "aws", "code": "210987654321",
-         "max_cpu": 2, "max_memory": 4},
+        {"name": "real-one", "cloud_provider": "aws", "code": "210987654321"},
         format="json",
     )
     force_authenticate(request, user=user)

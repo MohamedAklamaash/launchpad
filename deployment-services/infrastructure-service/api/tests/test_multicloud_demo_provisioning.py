@@ -33,7 +33,7 @@ def _infra(provider, compute, code, region, identity=None):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
         user=user, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider=provider, compute_type=compute,
-        max_cpu=4, max_memory=8, code=code, region=region, provider_identity=identity,
+        code=code, region=region, provider_identity=identity,
         organization_id=uuid.uuid4(), is_cloud_authenticated=True,
     )
     Infrastructure.objects.filter(id=infra.id).update(is_mock=True)
@@ -157,7 +157,7 @@ def test_aws_demo_provisioning_is_unchanged():
     from api.models.user import User
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
-    infra = Infrastructure.objects.create(user=user, name="aws-demo", cloud_provider="aws", max_cpu=4, max_memory=8,
+    infra = Infrastructure.objects.create(user=user, name="aws-demo", cloud_provider="aws",
                                           code="123456789012", metadata={"aws_region": "us-east-1"},
                                           organization_id=uuid.uuid4())
     Infrastructure.objects.filter(id=infra.id).update(is_mock=True)

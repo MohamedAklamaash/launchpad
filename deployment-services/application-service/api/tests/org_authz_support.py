@@ -42,7 +42,7 @@ def make_stack(*, organization, app_organization="same", owner=None, creator=Non
 
     owner = owner or make_db_user()
     infra = Infrastructure.objects.create(
-        user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=64, max_memory=128,
+        user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
         code="123456789012", is_cloud_authenticated=True,
         organization_id=organization.id if organization else None,
     )

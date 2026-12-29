@@ -123,7 +123,7 @@ def byo_app(schema_db, settings, monkeypatch, lane, broker):
     monkeypatch.delenv("DEPLOY_ENV", raising=False)
     user = User.objects.create(id=uuid.uuid4(), email=f"kind-{uuid.uuid4()}@x.io", user_name="kind")
     infra = Infrastructure.objects.create(
-        user=user, name="kind-byo", cloud_provider="byo", compute_type="byo_k8s", max_cpu=4.0, max_memory=8.0,
+        user=user, name="kind-byo", cloud_provider="byo", compute_type="byo_k8s",
         is_mock=False, code="kind-lane", is_cloud_authenticated=True, provider_identity=lane["identity"],
     )
     environment = Environment.objects.create(

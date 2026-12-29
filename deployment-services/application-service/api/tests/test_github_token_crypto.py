@@ -89,7 +89,7 @@ def make_app(schema_db):
             metadata={"github": {"token": stored_token, "username": "octocat"}},
         )
         infra = Infrastructure.objects.create(
-            user=u, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012",
+            user=u, name="i", cloud_provider="aws", code="123456789012",
         )
         return Application.objects.create(
             name="a", user=u, infrastructure=infra,

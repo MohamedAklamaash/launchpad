@@ -31,7 +31,7 @@ def _make_infra(owner, compute_type="ecs_fargate"):
 
     return Infrastructure.objects.create(
         user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider=provider_of_compute(compute_type).id,
-        compute_type=compute_type, max_cpu=4, max_memory=8, code="123456789012",
+        compute_type=compute_type, code="123456789012",
     )
 
 

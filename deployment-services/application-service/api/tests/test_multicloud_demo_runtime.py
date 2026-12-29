@@ -30,7 +30,7 @@ def _stack(provider, compute, region, endpoint, *, is_mock=True, code="acme-demo
     owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
         user=owner, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider=provider, compute_type=compute,
-        max_cpu=4, max_memory=8, code=code, region=region, is_cloud_authenticated=True,
+        code=code, region=region, is_cloud_authenticated=True,
         organization_id=uuid.uuid4(),
     )
     Infrastructure.objects.filter(id=infra.id).update(is_mock=is_mock)
@@ -169,7 +169,7 @@ def test_infra_created_event_carries_region_and_identity_into_the_mirror():
     owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra_id = uuid.uuid4()
     payload = {"id": infra_id, "user_id": owner.id, "name": "m", "cloud_provider": "gcp",
-               "compute_type": "cloud_run", "max_cpu": 4, "max_memory": 8, "code": "acme-demo-1",
+               "compute_type": "cloud_run", "code": "acme-demo-1",
                "organization_id": str(uuid.uuid4()), "region": "asia-south1",
                "provider_identity": {"project_id": "acme-demo-1"}}
     repo = InfrastructureRepository()

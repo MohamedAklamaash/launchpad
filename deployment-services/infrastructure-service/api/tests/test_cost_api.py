@@ -42,7 +42,7 @@ def make_infra(db, make_user):
         owner = owner or make_user()
         return Infrastructure.objects.create(
             user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code=code, metadata={},
+            code=code, metadata={},
             compute_type=compute_type, is_mock=is_mock,
         )
     return _make

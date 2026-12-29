@@ -27,7 +27,7 @@ def make_mock_eks_infra(db):
     )
     infra = Infrastructure.objects.create(
         user=user, name=f"i-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1.0, max_memory=2.0, code="123456789012",
+        code="123456789012",
         compute_type=ComputeType.EKS, metadata={"aws_region": "us-east-1"},
     )
     Infrastructure.objects.filter(id=infra.id).update(is_mock=True)

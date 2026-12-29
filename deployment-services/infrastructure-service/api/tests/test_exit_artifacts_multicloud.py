@@ -51,7 +51,7 @@ def _infra(case, *, owner=None, is_mock=True, identity=None, code=None):
     provider, compute, default_code, default_identity = CASES[case]
     infra = Infrastructure.objects.create(
         user=owner or _user(), name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider=provider, compute_type=compute,
-        max_cpu=4, max_memory=8, code=code or default_code,
+        code=code or default_code,
         region="europe-west1" if provider == "gcp" else "westeurope",
         provider_identity=identity if identity is not None else default_identity, is_cloud_authenticated=True,
         dns_label=uuid.uuid4().hex[:16], policy_version=1,

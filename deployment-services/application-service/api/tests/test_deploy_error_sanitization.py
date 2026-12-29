@@ -118,7 +118,7 @@ def failing_app(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="t")
     infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"i-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512, code="123456789012",
+        code="123456789012",
     )
     return Application.objects.create(
         id=uuid.uuid4(), user=user, infrastructure=infra, name="my-app",

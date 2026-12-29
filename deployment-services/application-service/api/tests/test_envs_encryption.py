@@ -45,7 +45,7 @@ def app(schema_db):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
-        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=2048,
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
     )
     return Application.objects.create(
         user=user, infrastructure=infra, name="my-app",
@@ -102,7 +102,7 @@ def test_empty_and_null_envs_round_trip(schema_db):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
-        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=2048,
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
     )
     empty = Application.objects.create(
         user=user, infrastructure=infra, name="empty-app", project_remote_url="https://github.com/o/r",
@@ -309,7 +309,7 @@ def test_no_plaintext_env_value_in_logs_during_task_definition_creation(caplog):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
-        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
     )
     env = Environment.objects.create(
         infrastructure=infra,

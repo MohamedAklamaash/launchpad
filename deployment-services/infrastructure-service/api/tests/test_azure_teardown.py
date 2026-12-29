@@ -36,7 +36,7 @@ def infra(settings):
     settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
-        user=user, name="shop", cloud_provider="azure", compute_type="aks", max_cpu=4, max_memory=8, code=SUB,
+        user=user, name="shop", cloud_provider="azure", compute_type="aks", code=SUB,
         region="westeurope", organization_id=uuid.uuid4(), is_cloud_authenticated=True,
         provider_identity={"tenant_id": TENANT, "subscription_id": SUB, "client_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
                            "resource_group": RG, "trust_mode": "web_identity"},

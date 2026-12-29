@@ -126,7 +126,7 @@ def test_teardown_is_never_paused(fake_redis, owner, monkeypatch):
 
     monkeypatch.setattr("api.services.nuke_service.InfraQueue", MagicMock())
     infra = Infrastructure.objects.create(
-        user=owner, name="demo", cloud_provider="gcp", max_cpu=1, max_memory=1, code="p", is_mock=True,
+        user=owner, name="demo", cloud_provider="gcp", code="p", is_mock=True,
     )
     kill_switch.pause("maintenance", "ops")
     request = APIRequestFactory().post(f"/api/v1/infrastructures/{infra.id}/nuke/", {"confirm_name": "demo"}, format="json")

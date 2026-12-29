@@ -26,7 +26,7 @@ def make_app(schema_db):
         infra_defaults.update(infra_overrides or {})
         infra = Infrastructure.objects.create(
             id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, compute_type=compute_type, **infra_defaults,
+            compute_type=compute_type, **infra_defaults,
         )
         app_defaults = {
             "name": "my-app", "status": "ACTIVE",

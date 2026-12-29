@@ -22,7 +22,6 @@ def infra_env(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512,
     )
     env = Environment.objects.create(id=uuid.uuid4(), infrastructure=infra, alb_dns=ALB)
     return user, infra, env

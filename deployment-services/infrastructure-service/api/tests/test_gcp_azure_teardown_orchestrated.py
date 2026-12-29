@@ -70,7 +70,7 @@ def test_gcp_runs_to_a_certificate_through_the_orchestrator(settings):
     settings.REAL_PROVISIONING_PROVIDERS = frozenset({"gcp"})
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
-        user=user, name="shop", cloud_provider="gcp", compute_type="gke_autopilot", max_cpu=4, max_memory=8,
+        user=user, name="shop", cloud_provider="gcp", compute_type="gke_autopilot",
         code=gcp.PROJECT, region=gcp.REGION, is_cloud_authenticated=True,
         provider_identity={"project_id": gcp.PROJECT, "project_number": gcp.NUMBER, "trust_mode": "web_identity",
                            "service_account_email": f"launchpad-deployer@{gcp.PROJECT}.iam.gserviceaccount.com"},
@@ -93,7 +93,7 @@ def test_azure_runs_to_a_certificate_with_the_retained_vault(settings):
     settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
-        user=user, name="shop", cloud_provider="azure", compute_type="aks", max_cpu=4, max_memory=8, code=az.SUB,
+        user=user, name="shop", cloud_provider="azure", compute_type="aks", code=az.SUB,
         region="westeurope", is_cloud_authenticated=True,
         provider_identity={"tenant_id": az.TENANT, "subscription_id": az.SUB, "resource_group": az.RG,
                            "client_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "trust_mode": "web_identity"},

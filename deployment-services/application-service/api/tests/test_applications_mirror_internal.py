@@ -16,7 +16,7 @@ def _infra(owner):
     from api.models.infrastructure import Infrastructure
 
     return Infrastructure.objects.create(
-        user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=4, max_memory=8, code="123456789012",
+        user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", code="123456789012",
     )
 
 

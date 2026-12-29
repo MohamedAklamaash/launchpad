@@ -107,7 +107,7 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"kind-{uuid.uuid4()}@x.io", user_name="kind")
     infra = Infrastructure.objects.create(
-        user=user, name="kind-byo-agent", cloud_provider="byo", compute_type="byo_k8s", max_cpu=4, max_memory=8,
+        user=user, name="kind-byo-agent", cloud_provider="byo", compute_type="byo_k8s",
         code="kind-agent", organization_id=uuid.uuid4(),
     )
     Environment.objects.create(infrastructure=infra, status="PENDING")

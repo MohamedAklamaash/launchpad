@@ -65,8 +65,6 @@ def make_infra(db, make_user):
             user=make_user(),
             name=f"infra-{uuid.uuid4()}",
             cloud_provider=cloud_provider,
-            max_cpu=1024,
-            max_memory=512,
             code=code,
             metadata=metadata or {},
         )

@@ -25,7 +25,6 @@ def fixtures(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512,
     )
     Environment.objects.create(
         id=uuid.uuid4(), infrastructure=infra,
@@ -168,7 +167,6 @@ def test_attach_raises_not_ready_without_alb(fixtures):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     bare_infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512,
     )
     app = Application.objects.create(
         id=uuid.uuid4(), user=user, infrastructure=bare_infra, name="bare-app",

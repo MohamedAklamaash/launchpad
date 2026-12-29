@@ -52,7 +52,7 @@ def kind_app(schema_db, settings, monkeypatch):
     monkeypatch.delenv("DEPLOY_ENV", raising=False)
     user = User.objects.create(id=uuid.uuid4(), email=f"kind-{uuid.uuid4()}@x.io", user_name="kind")
     infra = Infrastructure.objects.create(
-        user=user, name="kind", cloud_provider="aws", compute_type="eks", max_cpu=4.0, max_memory=8.0,
+        user=user, name="kind", cloud_provider="aws", compute_type="eks",
         is_mock=False, code="000000000000", is_cloud_authenticated=True,
     )
     environment = Environment.objects.create(

@@ -23,7 +23,7 @@ def exited_infra(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     return Infrastructure.objects.create(
         user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512, exited_at=timezone.now(),
+        exited_at=timezone.now(),
     )
 
 
@@ -107,7 +107,7 @@ def test_is_a_noop_when_not_exited_locally(schema_db):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
-        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
     )
 
     with patch("api.services.exit_status_client.fetch_remote_exit_status") as mock_fetch:

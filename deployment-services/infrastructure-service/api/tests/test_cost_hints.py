@@ -47,7 +47,7 @@ def infra(db):
 
     owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t", role="super_admin")
     infra = Infrastructure.objects.create(
-        user=owner, name="prod", cloud_provider="aws", max_cpu=4, max_memory=8, code="123456789012",
+        user=owner, name="prod", cloud_provider="aws", code="123456789012",
         region="us-east-1",
     )
     Environment.objects.create(infrastructure=infra, status="ACTIVE")
@@ -89,7 +89,7 @@ def test_running_costs_total_leaves_demo_out(infra, db):
     from api.services.cost_hints import running_costs
 
     demo = Infrastructure.objects.create(
-        user=infra.user, name="demo", cloud_provider="gcp", max_cpu=1, max_memory=1, code="p", is_mock=True,
+        user=infra.user, name="demo", cloud_provider="gcp", code="p", is_mock=True,
     )
     summary = running_costs([infra, demo])
     assert {r["name"] for r in summary["infrastructures"]} == {"prod", "demo"}

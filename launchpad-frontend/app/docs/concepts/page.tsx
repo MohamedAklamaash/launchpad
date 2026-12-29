@@ -21,7 +21,7 @@ const WHERE: [string, string][] = [
 ];
 
 const HELD: [string, string][] = [
-  ['Your infrastructures', 'Name, cloud account ID, region, compute target, CPU and memory ceilings, which IAM policy version your role reports, and how the role trusts Launchpad.'],
+  ['Your infrastructures', 'Name, cloud account ID, region, compute target, which IAM policy version your role reports, and how the role trusts Launchpad.'],
   ['Your apps and deploys', 'Repository, branch, Dockerfile path, port and size; every deploy with its commit, image tag, status and a short error summary when it fails.'],
   ['Environment variables', 'Encrypted with Fernet in Launchpad’s database and written into your task definition (or Kubernetes Secret) at deploy time.'],
   ['Your GitHub token', 'From sign-in, sealed with AES-256-GCM. Launchpad uses it to download the commit it builds.'],
@@ -157,7 +157,7 @@ export default function Concepts() {
       <Section id="infrastructure" title="Infrastructures and environments">
         <p>
           An <strong className="text-foreground">infrastructure</strong> is one cloud account (an AWS account, a Kubernetes cluster you bring, or in Beta a GCP
-          project or Azure subscription) in one region, with a compute target and CPU and memory ceilings. The{' '}
+          project or Azure subscription) in one region, with a compute target. The{' '}
           <strong className="text-foreground">environment</strong> is what Launchpad provisions for it: the network, load balancer, cluster, registry,
           builder and CloudFront URL. Each infrastructure has exactly one environment, and Launchpad’s emails use the word environment for it, as in “Your
           environment is live”.

@@ -13,7 +13,7 @@ def test_missing_per_infra_role_defaults_to_user_not_global_role(schema_db):
 
     owner = User.objects.create(id=uuid.uuid4(), email=f"o-{uuid.uuid4()}@e.io", user_name="o")
     infra = Infrastructure.objects.create(
-        user=owner, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012"
+        user=owner, name="i", cloud_provider="aws", code="123456789012"
     )
     invited = User.objects.create(id=uuid.uuid4(), email=f"i-{uuid.uuid4()}@e.io", user_name="i")
 
@@ -35,7 +35,7 @@ def test_replayed_event_with_sparse_roles_does_not_downgrade_existing_admin(sche
 
     owner = User.objects.create(id=uuid.uuid4(), email=f"o-{uuid.uuid4()}@e.io", user_name="o")
     infra = Infrastructure.objects.create(
-        user=owner, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012"
+        user=owner, name="i", cloud_provider="aws", code="123456789012"
     )
     member = User.objects.create(id=uuid.uuid4(), email=f"m-{uuid.uuid4()}@e.io", user_name="m")
     InfrastructureUserRole.objects.create(infrastructure=infra, user=member, role=UserRole.ADMIN)

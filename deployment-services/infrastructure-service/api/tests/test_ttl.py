@@ -17,7 +17,7 @@ def infra(db, monkeypatch):
     monkeypatch.setattr("api.services.nuke_service.InfraQueue", MagicMock())
     owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t", role="super_admin")
     infra = Infrastructure.objects.create(
-        user=owner, name="trial", cloud_provider="gcp", max_cpu=1, max_memory=1, code="p", is_mock=True,
+        user=owner, name="trial", cloud_provider="gcp", code="p", is_mock=True,
         is_cloud_authenticated=True,
     )
     Environment.objects.create(infrastructure=infra, status="ACTIVE")
@@ -208,7 +208,7 @@ def owner(db):
 def _create(owner, **extra):
     from api.services.infrastructure import InfrastructureService
 
-    data = {"name": f"n-{uuid.uuid4()}", "cloud_provider": "AWS", "max_cpu": 1, "max_memory": 1, "code": "123456789012"}
+    data = {"name": f"n-{uuid.uuid4()}", "cloud_provider": "AWS", "code": "123456789012"}
     return InfrastructureService().create_infrastructure(user_id=owner.id, infra_data={**data, **extra})
 
 

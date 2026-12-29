@@ -38,7 +38,7 @@ def ecs_app(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
         user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=2048, is_mock=True, code=ACCOUNT_ID,
+        is_mock=True, code=ACCOUNT_ID,
         is_cloud_authenticated=True,
     )
     env = Environment.objects.create(
@@ -252,7 +252,7 @@ def test_eks_deploy_pins_to_the_resolved_sha_not_the_requested_commit(monkeypatc
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
         user=user, name="infra-eks", cloud_provider="aws", compute_type="eks",
-        max_cpu=4.0, max_memory=8.0, is_mock=True, code=ACCOUNT_ID,
+        is_mock=True, code=ACCOUNT_ID,
         is_cloud_authenticated=True, metadata={"aws_region": "us-west-2"},
     )
     Environment.objects.create(
@@ -940,7 +940,7 @@ def eks_app(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
         user=user, name="infra-eks-rb", cloud_provider="aws", compute_type="eks",
-        max_cpu=4.0, max_memory=8.0, is_mock=True, code=ACCOUNT_ID,
+        is_mock=True, code=ACCOUNT_ID,
         is_cloud_authenticated=True, metadata={"aws_region": "us-west-2"},
     )
     env = Environment.objects.create(

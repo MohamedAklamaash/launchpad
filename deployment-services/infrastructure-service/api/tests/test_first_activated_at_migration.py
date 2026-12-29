@@ -23,7 +23,7 @@ def make_env(db):
         )
         infra = Infrastructure.objects.create(
             user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code="123456789012",
+            code="123456789012",
         )
         return Environment.objects.create(
             infrastructure=infra, status=status, first_activated_at=first_activated_at, vpc_id=vpc_id

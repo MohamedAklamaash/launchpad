@@ -23,12 +23,10 @@ from shared.cloud_catalog import (
 
 pytestmark = pytest.mark.django_db
 
-AWS_BODY = {"name": "aws-infra", "cloud_provider": "aws", "code": "210987654321", "max_cpu": 4, "max_memory": 8}
-GCP_BODY = {"name": "gcp-infra", "cloud_provider": "gcp", "code": "acme-prod-123", "region": "us-central1",
-            "max_cpu": 4, "max_memory": 8}
+AWS_BODY = {"name": "aws-infra", "cloud_provider": "aws", "code": "210987654321"}
+GCP_BODY = {"name": "gcp-infra", "cloud_provider": "gcp", "code": "acme-prod-123", "region": "us-central1"}
 AZURE_SUB = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
-AZURE_BODY = {"name": "az-infra", "cloud_provider": "azure", "code": AZURE_SUB.upper(), "region": "westeurope",
-              "max_cpu": 4, "max_memory": 8}
+AZURE_BODY = {"name": "az-infra", "cloud_provider": "azure", "code": AZURE_SUB.upper(), "region": "westeurope"}
 
 
 # ── catalog ───────────────────────────────────────────────────────────────────────

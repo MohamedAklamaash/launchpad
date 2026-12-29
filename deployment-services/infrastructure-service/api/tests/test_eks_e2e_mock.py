@@ -44,8 +44,6 @@ def test_eks_infra_survives_create_onboard_provision_destroy(user, monkeypatch):
                 "cloud_provider": "aws",
                 "compute_type": "eks",
                 "code": "123456789012",
-                "max_cpu": 1.0,
-                "max_memory": 2.0,
                 "metadata": {"aws_region": "us-east-1"},
             },
         )
@@ -107,7 +105,5 @@ def test_eks_rejected_at_create_when_flag_off(user):
                 "cloud_provider": "aws",
                 "compute_type": "eks",
                 "code": "123456789012",
-                "max_cpu": 1.0,
-                "max_memory": 2.0,
             },
         )

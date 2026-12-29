@@ -93,7 +93,7 @@ def test_infra_updated_consumer_discards_unmaterialized_infra_after_short_budget
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
-        id=uuid.uuid4(), user=user, name="infra", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        id=uuid.uuid4(), user=user, name="infra", cloud_provider="aws",
     )
     ch_next = _deliver(consumer, "infrastructure.updated", {"id": str(infra.id), "name": "renamed-again"})
     ch_next.basic_ack.assert_called_once_with(delivery_tag=1)
@@ -123,7 +123,7 @@ def test_environment_consumer_discards_unknown_infra_after_short_budget_then_pro
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
-        id=uuid.uuid4(), user=user, name="infra", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        id=uuid.uuid4(), user=user, name="infra", cloud_provider="aws",
     )
     next_env_id = str(uuid.uuid4())
     ch_next = _deliver(consumer, "environment.updated", {

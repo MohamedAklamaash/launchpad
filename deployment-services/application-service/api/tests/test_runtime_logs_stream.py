@@ -139,7 +139,7 @@ def make_stack(make_user):
         owner = owner or make_user()
         infra = Infrastructure.objects.create(
             user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", compute_type=compute_type,
-            max_cpu=4.0, max_memory=8.0, is_mock=True, code=ACCOUNT_ID, is_cloud_authenticated=True,
+            is_mock=True, code=ACCOUNT_ID, is_cloud_authenticated=True,
             metadata={"aws_region": REGION},
         )
         cluster_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:cluster/cl-{infra.id}"

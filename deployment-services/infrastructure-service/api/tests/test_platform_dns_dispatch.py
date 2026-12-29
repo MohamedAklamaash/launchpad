@@ -29,7 +29,7 @@ def make_infra(db):
         )
         infra = Infrastructure.objects.create(
             user=user, name=f"i-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1.0, max_memory=2.0, code="123456789012",
+            code="123456789012",
             is_mock=True, metadata={"aws_region": "us-east-1"},
         )
         infra.mint_dns_label()

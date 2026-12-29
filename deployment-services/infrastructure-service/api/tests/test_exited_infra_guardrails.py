@@ -29,7 +29,7 @@ def make_infra(db, make_user):
         owner = make_user()
         infra = Infrastructure.objects.create(
             user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code="123456789012", is_cloud_authenticated=True,
+            code="123456789012", is_cloud_authenticated=True,
         )
         if exited:
             infra.exited_at = timezone.now()

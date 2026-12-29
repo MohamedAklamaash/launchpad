@@ -205,7 +205,7 @@ def nuke_ctx(db):
         owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t",
                                     role="super_admin")
         infra = Infrastructure.objects.create(
-            user=owner, name=f"i-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=512, code=ACCOUNT,
+            user=owner, name=f"i-{uuid.uuid4()}", cloud_provider="aws", code=ACCOUNT,
             metadata={"aws_region": "us-east-1"}, is_cloud_authenticated=True,
         )
         Environment.objects.create(infrastructure=infra, status="ACTIVE", vpc_id="vpc-1")

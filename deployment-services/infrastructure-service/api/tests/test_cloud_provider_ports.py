@@ -152,7 +152,7 @@ def refresh(db):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
-        user=user, name="p", cloud_provider="gcp", compute_type="cloud_run", max_cpu=4, max_memory=8,
+        user=user, name="p", cloud_provider="gcp", compute_type="cloud_run",
         code="acme-prod-1", organization_id=uuid.uuid4(),
     )
     plaintext = ScriptApiKey.issue(user)
@@ -203,7 +203,7 @@ def test_azure_policy_refresh_audit_row_keeps_the_whole_subscription_id(db, sett
     subscription = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
-        user=user, name="az", cloud_provider="azure", compute_type="aks", max_cpu=4, max_memory=8,
+        user=user, name="az", cloud_provider="azure", compute_type="aks",
         code=subscription, organization_id=uuid.uuid4(),
     )
     plaintext = ScriptApiKey.issue(user)

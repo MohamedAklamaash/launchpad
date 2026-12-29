@@ -23,7 +23,7 @@ def completed_byo_run(db, monkeypatch):
     monkeypatch.setattr("api.services.nuke_worker._nuke_applications", lambda infra_id: {"errors": []})
     owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t", role="super_admin")
     infra = Infrastructure.objects.create(
-        user=owner, name="kind", cloud_provider="byo", max_cpu=1, max_memory=1, code="cluster-1", is_mock=True,
+        user=owner, name="kind", cloud_provider="byo", code="cluster-1", is_mock=True,
         provider_identity={"namespace": "apps"},
     )
     Environment.objects.create(infrastructure=infra, status="ACTIVE")

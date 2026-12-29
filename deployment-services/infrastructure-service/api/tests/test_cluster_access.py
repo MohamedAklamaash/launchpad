@@ -45,7 +45,7 @@ def _infra(provider="azure", compute="aks", cluster=CLUSTER, is_mock=False):
     )
     infra = Infrastructure.objects.create(
         user=user, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider=provider, compute_type=compute,
-        max_cpu=4, max_memory=8, code=SUBSCRIPTION if provider == "azure" else "acme-prod-123",
+        code=SUBSCRIPTION if provider == "azure" else "acme-prod-123",
         region="westeurope", provider_identity=identity, organization_id=uuid.uuid4(), is_cloud_authenticated=True,
     )
     Infrastructure.objects.filter(id=infra.id).update(

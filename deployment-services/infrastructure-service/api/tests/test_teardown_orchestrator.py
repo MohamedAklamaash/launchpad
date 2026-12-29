@@ -38,7 +38,7 @@ def make_infra(db):
             id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t", role="super_admin",
         )
         infra = Infrastructure.objects.create(
-            user=owner, name=name, cloud_provider=provider, max_cpu=1024, max_memory=512,
+            user=owner, name=name, cloud_provider=provider,
             code="proj-1", region="us-central1", is_mock=is_mock, is_cloud_authenticated=True,
         )
         Environment.objects.create(infrastructure=infra, status="ACTIVE", cluster_arn="run-svc", vpc_id="net-1")

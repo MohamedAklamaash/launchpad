@@ -34,7 +34,7 @@ def exited_app(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
         user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=2048, is_mock=True, code=ACCOUNT_ID,
+        is_mock=True, code=ACCOUNT_ID,
         is_cloud_authenticated=True, exited_at=timezone.now(),
     )
     app = Application.objects.create(
@@ -60,7 +60,7 @@ def active_app(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
         user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=2048, is_mock=True, code=ACCOUNT_ID,
+        is_mock=True, code=ACCOUNT_ID,
         is_cloud_authenticated=True,
     )
     app = Application.objects.create(
@@ -84,7 +84,7 @@ def exited_sleeping_app(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
         user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=2048, is_mock=True, code=ACCOUNT_ID,
+        is_mock=True, code=ACCOUNT_ID,
         is_cloud_authenticated=True, exited_at=timezone.now(),
     )
     app = Application.objects.create(
@@ -481,7 +481,7 @@ def deployable_app(schema_db, platform_builder_mock_mode):
     from api.models.infrastructure import Infrastructure
     infra = Infrastructure.objects.create(
         user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=2048, is_mock=True, code=ACCOUNT_ID,
+        is_mock=True, code=ACCOUNT_ID,
         is_cloud_authenticated=True,
     )
     env = Environment.objects.create(

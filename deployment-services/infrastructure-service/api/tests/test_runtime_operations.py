@@ -161,7 +161,7 @@ def _infra(provider, compute, *, is_mock=False):
                "alb_dns": "happyhill-1a2b3c4d.westeurope.azurecontainerapps.io"}
     infra = Infrastructure.objects.create(
         id=uuid.UUID(INFRA_ID), user=user, name="golden", cloud_provider=provider, compute_type=compute,
-        max_cpu=4, max_memory=8, code=code, region=region, provider_identity=identity,
+        code=code, region=region, provider_identity=identity,
         organization_id=uuid.uuid4(), is_cloud_authenticated=True,
     )
     Infrastructure.objects.filter(id=infra.id).update(
