@@ -2,6 +2,7 @@
 
 import { Pin } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { HealthBadge } from '@/components/health-badge';
 import { PageHeader } from '@/components/layout/page-header';
 import { InfraMeta } from '@/components/infra-meta';
 import Link from 'next/link';
@@ -24,6 +25,7 @@ export function AppHeader({ app, displayStatus, infra, children }: Props) {
       meta={
         <>
           <StatusBadge status={displayStatus} />
+          <HealthBadge app={app} simulated={infra?.is_mock} />
           {app.auto_deploy_paused && (
             <span className="inline-flex items-center gap-1 rounded-sm border border-warning/30 bg-warning-soft px-1.5 py-0.5 text-2xs text-foreground">
               <Pin className="size-3 text-warning" />

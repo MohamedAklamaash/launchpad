@@ -10,6 +10,7 @@ import { buttonVariants } from '@/components/ui/button-variants';
 import { PageHeader } from '@/components/layout/page-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { STATUS_RANK, StatusBadge } from '@/components/ui/status-badge';
+import { HealthBadge } from '@/components/health-badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ProviderMark } from '@/components/provider-mark';
 import {
@@ -257,6 +258,7 @@ function ApplicationsPageInner() {
                               {app.name}
                             </RowLink>
                             <StatusBadge status={app.status} className="sm:hidden" />
+                            <HealthBadge app={app} simulated={app.infra.is_mock} className="sm:hidden" />
                           </div>
                           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground md:hidden">
                             <ProviderMark provider={providerOf(app.infra)} size={12} />
@@ -271,7 +273,10 @@ function ApplicationsPageInner() {
                           </span>
                         </td>
                         <td className={`${CELL} hidden sm:table-cell`}>
-                          <StatusBadge status={app.status} />
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <StatusBadge status={app.status} />
+                            <HealthBadge app={app} simulated={app.infra.is_mock} />
+                          </div>
                         </td>
                         <td className={`${CELL} hidden whitespace-nowrap font-mono text-xs text-muted-foreground lg:table-cell`}>
                           {computeSizing(app.infra.compute_type) === 'machine' ? `${app.cpu} vCPU · ${app.memory} GB · ` : ''}:{app.port}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getInfraEmailTemplate, safeConsoleUrl } from './infra-email.template';
+import { getInfraEmail, getInfraEmailTemplate, safeConsoleUrl } from './infra-email.template';
 import { getInfraEmailSubject, ALL_INFRA_EVENTS } from './infra-events';
 import { summarizeInfraError } from './infra-error-summary';
 import { getAuthEmailTemplate } from './auth-email.template';
@@ -200,7 +200,7 @@ test('clean subjects read naturally', () => {
 // exhaustiveness at compile time — this locks in that ALL_INFRA_EVENTS itself stays in sync,
 // and that every event renders without throwing.
 test('every InfraEvent renders a template and a subject without throwing', () => {
-    assert.equal(ALL_INFRA_EVENTS.length, 9);
+    assert.equal(ALL_INFRA_EVENTS.length, 12);
     for (const event of ALL_INFRA_EVENTS) {
         const html = getInfraEmailTemplate(event, 'infra-x', 'Mohamed', 'boom', undefined, 'db-x');
         assert.ok(html.length > 0, `expected non-empty html for ${event}`);
@@ -328,4 +328,63 @@ test('only an https AWS console URL is ever rendered as the manual-step link', (
             'https://console.aws.amazon.com/iamv2/home#/roles/details/LaunchpadDeploymentRole',
         ),
     );
+});
+
+test('application alert emails name the application and the environment', () => {
+    const failed = getInfraEmail(
+        'deploy_failure',
+        'prod-infra',
+        'Mohamed',
+        'AccessDenied: not authorized',
+        'https://app.example.com/dashboard',
+        undefined,
+        undefined,
+        'web-api',
+    );
+    assert.match(failed.html, /web-api/);
+    assert.match(failed.html, /prod-infra/);
+    assert.match(failed.html, /Deploy failed/);
+    assert.match(failed.html, /What to do next/);
+    assert.match(failed.html, /turn these alerts off/);
+    assert.equal(
+        getInfraEmailSubject('deploy_failure', 'prod-infra', undefined, 'web-api'),
+        'Action needed: the deploy of "web-api" failed',
+    );
+    assert.equal(
+        getInfraEmailSubject('app_unhealthy', 'prod-infra', undefined, 'web-api'),
+        'Action needed: "web-api" is unhealthy',
+    );
+    assert.equal(
+        getInfraEmailSubject('app_recovered', 'prod-infra', undefined, 'web-api'),
+        '"web-api" has recovered',
+    );
+    assert.equal(
+        getInfraEmailSubject('app_recovered', 'prod-infra'),
+        '"your application" has recovered',
+    );
+});
+
+test('an unhealthy or recovered alert carries no error guidance block', () => {
+    const unhealthy = getInfraEmail(
+        'app_unhealthy',
+        'prod',
+        'Mo',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'web',
+    );
+    assert.doesNotMatch(unhealthy.html, /What to do next/);
+    const recovered = getInfraEmail(
+        'app_recovered',
+        'prod',
+        'Mo',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'web',
+    );
+    assert.match(recovered.html, /serving traffic again/);
 });

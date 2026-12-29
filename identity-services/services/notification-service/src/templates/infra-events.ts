@@ -9,7 +9,10 @@ export type InfraEvent =
     | 'database_create_failure'
     | 'database_delete_success'
     | 'database_delete_failure'
-    | 'ttl_warning';
+    | 'ttl_warning'
+    | 'deploy_failure'
+    | 'app_unhealthy'
+    | 'app_recovered';
 
 export const ALL_INFRA_EVENTS: InfraEvent[] = [
     'provision_success',
@@ -21,6 +24,9 @@ export const ALL_INFRA_EVENTS: InfraEvent[] = [
     'database_delete_success',
     'database_delete_failure',
     'ttl_warning',
+    'deploy_failure',
+    'app_unhealthy',
+    'app_recovered',
 ];
 
 export const EVENT_LABELS: Record<
@@ -81,6 +87,24 @@ export const EVENT_LABELS: Record<
         label: 'Expiring',
         intro: 'reaches the end of the time you set and will be deleted automatically, with everything Launchpad created in your account. Extend it from the dashboard to keep it.',
     },
+    deploy_failure: {
+        title: 'A deploy needs attention',
+        tone: 'danger',
+        label: 'Deploy failed',
+        intro: "couldn't finish deploying. Here's what to do next, then retry from the dashboard.",
+    },
+    app_unhealthy: {
+        title: 'Your application is unhealthy',
+        tone: 'danger',
+        label: 'Unhealthy',
+        intro: 'has no healthy targets serving traffic. Check its logs and metrics in the dashboard.',
+    },
+    app_recovered: {
+        title: 'Your application recovered',
+        tone: 'success',
+        label: 'Healthy',
+        intro: 'is serving traffic again.',
+    },
 };
 
 const CLEAN_SUBJECTS: Record<InfraEvent, (name: string) => string> = {
@@ -93,7 +117,12 @@ const CLEAN_SUBJECTS: Record<InfraEvent, (name: string) => string> = {
     database_delete_success: (n) => `Database "${n}" has been deleted`,
     database_delete_failure: (n) => `Action needed: database "${n}" couldn't be deleted`,
     ttl_warning: (n) => `"${n}" will be deleted automatically soon`,
+    deploy_failure: (n) => `Action needed: the deploy of "${n}" failed`,
+    app_unhealthy: (n) => `Action needed: "${n}" is unhealthy`,
+    app_recovered: (n) => `"${n}" has recovered`,
 };
+
+export const APP_EVENTS = new Set<InfraEvent>(['deploy_failure', 'app_unhealthy', 'app_recovered']);
 
 export const DATABASE_EVENTS = new Set<InfraEvent>([
     'database_create_success',
@@ -106,9 +135,11 @@ export const getInfraEmailSubject = (
     event: InfraEvent,
     infraName?: string,
     databaseName?: string,
+    appName?: string,
 ): string => {
     const build = CLEAN_SUBJECTS[event];
     if (!build) return 'Launchpad environment update';
+    if (APP_EVENTS.has(event)) return build(appName || 'your application');
     const isDatabaseEvent = DATABASE_EVENTS.has(event);
     return build(
         (isDatabaseEvent ? databaseName : infraName) ||
@@ -120,4 +151,5 @@ export const FAILURE_EVENTS = new Set<InfraEvent>([
     'destroy_failure',
     'database_create_failure',
     'database_delete_failure',
+    'deploy_failure',
 ]);

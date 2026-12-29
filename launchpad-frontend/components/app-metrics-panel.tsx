@@ -73,9 +73,9 @@ export function AppMetricsPanel({ appId, infraId, isMock, cloudProvider }: Props
           {isMock && (
             <span
               className="rounded-sm border border-border bg-surface-1 px-1.5 py-0.5 text-2xs text-muted-foreground"
-              title="This is a mock infrastructure: these numbers are generated, not measured."
+              title="This is a demo infrastructure: these numbers are generated, not measured."
             >
-              Sample data
+              Simulated
             </span>
           )}
         </div>

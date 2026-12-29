@@ -75,6 +75,26 @@ def unlimited_build_budget(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_alert_redis(monkeypatch):
+    """Failed-deploy paths queue alert emails; tests must not open Redis sockets for that."""
+    from api.services import app_alerts
+
+    class _Silent:
+        def set(self, *args, **kwargs):
+            return True
+
+        def incr(self, key):
+            return 1
+
+        def expire(self, key, seconds):
+            return True
+
+    monkeypatch.setattr(app_alerts, "_dedupe_redis", lambda: _Silent())
+    monkeypatch.setattr(app_alerts, "_queue", lambda: object())
+    monkeypatch.setattr(app_alerts, "enqueue_infra_notification", lambda client, payload: "job")
+
+
+@pytest.fixture(autouse=True)
 def unlimited_deploy_quota(monkeypatch):
     monkeypatch.setattr("api.services.deploy_quota.charge", lambda rules, subjects: None)
 

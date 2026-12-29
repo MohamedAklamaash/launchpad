@@ -9,6 +9,9 @@ class AppListItemSerializer(serializers.Serializer):
     port = serializers.IntegerField()
     status = serializers.CharField(help_text="CREATED | BUILDING | DEPLOYING | ACTIVE | SLEEPING | FAILED")
     is_sleeping = serializers.BooleanField()
+    health_state = serializers.ChoiceField(choices=["healthy", "degraded", "unhealthy", "sleeping", "deploying", "not_deployed"])
+    health_reason = serializers.CharField()
+    alerts_enabled = serializers.BooleanField()
     updated_at = serializers.DateTimeField()
 
 
@@ -25,6 +28,9 @@ class AppDetailSerializer(serializers.Serializer):
     infrastructure_id = serializers.UUIDField()
     status = serializers.ChoiceField(choices=["CREATED","BUILDING","DEPLOYING","ACTIVE","SLEEPING","FAILED"])
     is_sleeping = serializers.BooleanField()
+    health_state = serializers.ChoiceField(choices=["healthy", "degraded", "unhealthy", "sleeping", "deploying", "not_deployed"])
+    health_reason = serializers.CharField()
+    alerts_enabled = serializers.BooleanField(help_text="Email owners and admins when a deploy fails or a running app turns unhealthy or recovers")
     auto_deploy_paused = serializers.BooleanField()
     webhook_configured = serializers.BooleanField()
     last_webhook_at = serializers.DateTimeField(allow_null=True)
@@ -74,6 +80,7 @@ class AppCreateResponseSerializer(serializers.Serializer):
 
 class AppUpdateSerializer(serializers.Serializer):
     description = serializers.CharField(required=False)
+    alerts_enabled = serializers.BooleanField(required=False)
     envs = serializers.DictField(child=serializers.CharField(), required=False, help_text='e.g. {"NODE_ENV":"production"}')
     alloted_cpu = serializers.FloatField(required=False, help_text="CPU in vCPU (ECS Fargate must be one of: 0.25, 0.5, 1.0, 2.0, 4.0)")
     alloted_memory = serializers.FloatField(required=False, help_text="Memory in GB (ECS Fargate: 0.5-2.0 GB depending on CPU tier)")
@@ -97,6 +104,7 @@ class AppUpdateResponseSerializer(serializers.Serializer):
     machine_size = serializers.CharField(allow_blank=True)
     port = serializers.IntegerField()
     attached_database_ids = serializers.ListField(child=serializers.UUIDField())
+    alerts_enabled = serializers.BooleanField()
     updated_at = serializers.DateTimeField()
 
 

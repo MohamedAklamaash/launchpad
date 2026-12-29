@@ -12,6 +12,7 @@ from aws.session import create_boto3_session, gate_mismatch
 from botocore.config import Config
 from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutError
 from django.conf import settings
+from shared.cloud_catalog import is_vm
 from shared.enums.orchestrator import ComputeType
 from shared.mode import is_dev_mode
 
@@ -47,7 +48,12 @@ ALB_KEYS = (
     "request_count", "latency_p50_ms", "latency_p95_ms",
     "http_4xx", "http_5xx", "healthy_targets",
 )
-SERIES_KEYS = CPU_MEM_KEYS + ALB_KEYS
+NETWORK_KEYS = ("network_in_bytes", "network_out_bytes")
+SERIES_KEYS = CPU_MEM_KEYS + ALB_KEYS + NETWORK_KEYS
+VM_UNAVAILABLE = {
+    "memory_percent": "needs_cloudwatch_agent",
+    **dict.fromkeys(ALB_KEYS, "no_load_balancer"),
+}
 
 EKS_CONTAINER_INSIGHTS_PENDING = "eks_container_insights_pending"
 
@@ -144,6 +150,9 @@ class AppMetricsService:
             raise ValueError(f"range must be one of {sorted(RANGE_SPECS)}")
 
         app = get_owner_authorized_app(user_id, app_id, actor)
+        return self.fetch_metrics(app, time_range)
+
+    def fetch_metrics(self, app, time_range: str) -> MetricsResult:
         infra = app.infrastructure
 
         cached = _cache_get(app.id, time_range)
@@ -341,14 +350,17 @@ class AppMetricsService:
     def _synthetic_metrics(self, app, infra, time_range, period, start, end) -> MetricsResult:
         timestamps = _timestamps(start, end, period)
         seed = int(hashlib.sha256(f"{app.id}:{time_range}".encode()).hexdigest()[:8], 16)
+        on_vm = is_vm(infra.compute_type)
+        unavailable = VM_UNAVAILABLE if on_vm else {}
+        keys = [k for k in SERIES_KEYS if k not in unavailable and (on_vm or k not in NETWORK_KEYS)]
         series = {
             key: [
                 {"t": ts.isoformat(), "v": _synthetic_value(key, seed, i)}
                 for i, ts in enumerate(timestamps)
             ]
-            for key in SERIES_KEYS
+            for key in keys
         }
-        return _build_result(time_range, period, infra.compute_type, series, {})
+        return _build_result(time_range, period, infra.compute_type, series, dict(unavailable))
 
 
 def _floor_to_period(dt: datetime, period: int) -> datetime:
@@ -373,6 +385,7 @@ def _synthetic_value(key: str, seed: int, index: int) -> float:
         "cpu_percent": 80.0, "memory_percent": 75.0, "request_count": 500.0,
         "latency_p50_ms": 120.0, "latency_p95_ms": 300.0,
         "http_4xx": 5.0, "http_5xx": 2.0, "healthy_targets": 2.0,
+        "network_in_bytes": 400000.0, "network_out_bytes": 900000.0,
     }[key]
     return round(magnitude * (0.3 + 0.5 * wave) * (0.7 + 0.3 * noise), 2)
 

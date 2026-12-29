@@ -1,15 +1,11 @@
-import json
 import logging
-import os
-import time
-import uuid
 
-import redis
+from shared.messaging.notification_queue import (
+    enqueue_infra_notification,
+    notification_redis,
+)
 
 logger = logging.getLogger(__name__)
-
-QUEUE_NAME = "notification-event"
-JOB_NAME = "infra-notification-event"
 
 _redis_client = None
 
@@ -17,13 +13,7 @@ _redis_client = None
 def _get_redis():
     global _redis_client
     if _redis_client is None:
-        _redis_client = redis.Redis(
-            host=os.environ.get("REDIS_HOST", "localhost"),
-            port=int(os.environ.get("REDIS_PORT", "6379")),
-            password=os.environ.get("REDIS_PASSWORD", ""),
-            db=int(os.environ.get("NOTIFICATION_REDIS_DB", "1")),
-            decode_responses=True,
-        )
+        _redis_client = notification_redis()
     return _redis_client
 
 
@@ -41,39 +31,17 @@ def _enqueue(user_id: str, email: str, user_name: str, infra_id: str, infra_name
              event: str, error: str | None = None, database_name: str | None = None,
              manual_step_url: str | None = None):
     try:
-        r = _get_redis()
-        job_id = str(uuid.uuid4())
-        timestamp = int(time.time() * 1000)
-
-        job_data = {
-            "name": JOB_NAME,
-            "data": json.dumps({
-                "user_id": user_id,
-                "email": email,
-                "user_name": user_name,
-                "infra_id": infra_id,
-                "infra_name": infra_name,
-                "event": event,
-                "error": error,
-                "database_name": database_name,
-                "manual_step_url": manual_step_url,
-            }),
-            "opts": json.dumps({"attempts": 3, "backoff": {"type": "exponential", "delay": 1000}}),
-            "timestamp": timestamp,
-            "delay": 0,
-            "priority": 0,
-            "processedOn": 0,
-            "finishedOn": 0,
-            "returnvalue": "null",
-            "stacktrace": "[]",
-            "attemptsMade": 0,
-        }
-
-        pipe = r.pipeline()
-        pipe.hset(f"bull:{QUEUE_NAME}:{job_id}", mapping=job_data)
-        pipe.lpush(f"bull:{QUEUE_NAME}:wait", job_id)
-        pipe.execute()
-
+        job_id = enqueue_infra_notification(_get_redis(), {
+            "user_id": user_id,
+            "email": email,
+            "user_name": user_name,
+            "infra_id": infra_id,
+            "infra_name": infra_name,
+            "event": event,
+            "error": error,
+            "database_name": database_name,
+            "manual_step_url": manual_step_url,
+        })
         logger.info(f"Enqueued infra notification job {job_id} for event={event} to {email}")
     except Exception as e:
         logger.error(f"Failed to enqueue notification for event={event}: {e}")

@@ -1,3 +1,4 @@
+import type { AppHealthState } from '@/lib/app-health';
 import type { FailureHint } from './failure-hint';
 
 export type ApplicationStatus = 'CREATED' | 'BUILDING' | 'PUSHING_IMAGE' | 'DEPLOYING' | 'ACTIVE' | 'SLEEPING' | 'FAILED';
@@ -6,6 +7,9 @@ export interface ApplicationSummary {
   id: string;
   name: string;
   status: ApplicationStatus;
+  is_sleeping?: boolean;
+  health_state?: AppHealthState;
+  health_reason?: string;
   cpu: number;
   memory: number;
   port: number;
@@ -18,6 +22,9 @@ export interface Application {
   infrastructure_id: string;
   status: ApplicationStatus;
   is_sleeping: boolean;
+  health_state?: AppHealthState;
+  health_reason?: string;
+  alerts_enabled?: boolean;
   auto_deploy_paused: boolean;
   webhook_configured: boolean;
   last_webhook_at: string | null;
@@ -142,7 +149,9 @@ export type MetricSeriesName =
   | 'latency_p95_ms'
   | 'http_4xx'
   | 'http_5xx'
-  | 'healthy_targets';
+  | 'healthy_targets'
+  | 'network_in_bytes'
+  | 'network_out_bytes';
 
 export interface AppMetricsResponse {
   range: AppMetricsRange;
@@ -157,6 +166,7 @@ export interface AppMetricsResponse {
 export interface ApplicationUpdate {
   name?: string;
   description?: string;
+  alerts_enabled?: boolean;
   project_branch?: string;
   dockerfile_path?: string;
   port?: number;

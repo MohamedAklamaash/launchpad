@@ -23,6 +23,7 @@ from api.fields import EnvsDecryptionError
 from api.models.application import Application
 from api.models.deployment import Deployment
 from api.repositories.application import ApplicationRepository
+from api.services.app_health import health_fields
 from api.services.application_service import ApplicationService
 from api.services.application_sleep_service import ApplicationSleepService
 from api.services.deploy_quota import charge_deploy_quota, quota_exceeded_response
@@ -117,7 +118,8 @@ class ApplicationListCreateView(APIView):
             apps = self.service.get_user_applications(request.user.id, infra_id, actor=request.user)
             return Response([{"id": str(a.id), "name": a.name, "cpu": a.alloted_cpu,
                                "memory": a.alloted_memory, "port": a.port, "status": a.status,
-                               "is_sleeping": a.is_sleeping,
+                               "is_sleeping": a.is_sleeping, **health_fields(a),
+                               "alerts_enabled": a.alerts_enabled,
                                "updated_at": serializers.DateTimeField().to_representation(a.updated_at)}
                               for a in apps])
         except Exception as e:
@@ -170,7 +172,8 @@ class ApplicationDetailDeleteView(APIView):
         return Response({
             "id": str(app.id), "name": app.name, "description": app.description,
             "infrastructure_id": str(app.infrastructure_id),
-            "status": app.status, "is_sleeping": app.is_sleeping,
+            "status": app.status, "is_sleeping": app.is_sleeping, **health_fields(app),
+            "alerts_enabled": app.alerts_enabled,
             "auto_deploy_paused": app.auto_deploy_paused,
             "webhook_configured": bool(app.github_webhook_secret),
             "last_webhook_at": app.last_webhook_at.isoformat() if app.last_webhook_at else None,
@@ -232,6 +235,7 @@ class ApplicationUpdateView(APIView):
                 "envs": updated.envs, "alloted_cpu": updated.alloted_cpu,
                 "alloted_memory": updated.alloted_memory, "machine_size": updated.machine_size, "port": updated.port,
                 "attached_database_ids": updated.attached_database_ids or [],
+                "alerts_enabled": updated.alerts_enabled,
                 "updated_at": updated.updated_at.isoformat(),
             })
         except InfrastructureBlockedError as e:

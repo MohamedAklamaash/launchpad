@@ -361,6 +361,9 @@ class Command(BaseCommand):
 
         threading.Thread(target=_reaper_loop, daemon=True, name="deploy-reaper").start()
 
+        from api.services.app_health_monitor import start_health_monitor
+        start_health_monitor()
+
         while True:
             try:
                 job = DeploymentQueue.dequeue_deployment()

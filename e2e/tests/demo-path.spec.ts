@@ -152,7 +152,7 @@ test('6:00-8:00 storefront: redeploy, build logs, live logs, URL and metrics, ro
 
   await expect(page.getByText(/url/i).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Metrics' })).toBeVisible();
-  await expect(page.getByText('Sample data').first()).toBeVisible();
+  await expect(page.getByText('Simulated', { exact: true }).first()).toBeVisible();
   await shot(page, info, '12-url-and-metrics');
 
   const deployments = await pageApi<Deployment[]>(page, `/applications/${appId}/deployments`);
