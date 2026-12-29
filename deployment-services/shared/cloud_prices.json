@@ -1,9 +1,10 @@
 {
   "as_of": "2026-06",
   "currency": "USD",
-  "basis": "On-demand list prices in each provider's cheapest common US region, rounded. Estimates for the always-on baseline Launchpad creates before any app runs; traffic, storage and app compute come on top.",
+  "basis": "On-demand list prices in each provider's cheapest common US region, rounded. Estimates for the always-on baseline Launchpad creates plus the apps and databases on it; traffic, storage, requests and data transfer come on top.",
   "providers": {
     "aws": {
+      "price_region": "us-east-1",
       "compute": {
         "ecs_fargate": [
           {"label": "NAT gateway", "usd_per_day": 1.08},
@@ -16,12 +17,13 @@
           {"label": "Public IPv4 addresses (NAT, load balancer)", "usd_per_day": 0.36},
           {"label": "Load balancer", "usd_per_day": 0.54}
         ],
-        "ec2": [
-          {"label": "EC2 Docker host (t3.small)", "usd_per_day": 0.50},
-          {"label": "Public IPv4 address", "usd_per_day": 0.12}
-        ]
+        "ec2": []
       },
       "app": {"vcpu_hour": 0.0405, "gb_hour": 0.0044},
+      "vm": {
+        "volume_gb": 16, "volume_gb_month": 0.08, "public_ip_hour": 0.005,
+        "machine_hourly": {"t3.small": 0.0208, "t3.medium": 0.0416, "t3.large": 0.0832, "t3.xlarge": 0.1664}
+      },
       "databases": {
         "postgres": {"default": 0.39},
         "mysql": {"default": 0.39},
@@ -30,6 +32,7 @@
       }
     },
     "gcp": {
+      "price_region": "us-central1",
       "compute": {
         "gke_autopilot": [
           {"label": "GKE cluster management fee (one Autopilot cluster per billing account is covered by the free tier)", "usd_per_day": 2.40},
@@ -45,6 +48,10 @@
         ]
       },
       "app": {"vcpu_hour": 0.0445, "gb_hour": 0.0049},
+      "vm": {
+        "volume_gb": 16, "volume_gb_month": 0.10, "public_ip_hour": 0.005,
+        "machine_hourly": {"e2-small": 0.0168, "e2-medium": 0.0335, "e2-standard-2": 0.067, "e2-standard-4": 0.134}
+      },
       "databases": {
         "postgres": {"default": 0.25, "db-f1-micro": 0.25, "db-g1-small": 0.83, "db-custom-1-3840": 1.24},
         "mysql": {"default": 0.25, "db-f1-micro": 0.25, "db-g1-small": 0.83, "db-custom-1-3840": 1.24},
@@ -52,6 +59,7 @@
       }
     },
     "azure": {
+      "price_region": "eastus",
       "compute": {
         "aks": [
           {"label": "AKS Standard tier control plane", "usd_per_day": 2.40},
@@ -67,6 +75,10 @@
         ]
       },
       "app": {"vcpu_hour": 0.0410, "gb_hour": 0.0045},
+      "vm": {
+        "volume_gb": 16, "volume_gb_month": 0.075, "public_ip_hour": 0.005,
+        "machine_hourly": {"Standard_B1ms": 0.0207, "Standard_B2s": 0.0416, "Standard_B2ms": 0.0832, "Standard_B4ms": 0.166}
+      },
       "databases": {
         "postgres": {"default": 0.41, "B_Standard_B1ms": 0.41, "GP_Standard_D2s_v3": 4.21},
         "mysql": {"default": 0.41, "B_Standard_B1ms": 0.41, "GP_Standard_D2s_v3": 4.21},
@@ -74,6 +86,7 @@
       }
     },
     "byo": {
+      "price_region": "",
       "compute": {
         "byo_k8s": []
       },

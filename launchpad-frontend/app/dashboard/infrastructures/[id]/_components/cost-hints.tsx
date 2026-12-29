@@ -2,8 +2,8 @@ import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { CostEstimateLine } from '@/components/cost-estimate';
-import { formatPerDay } from '@/lib/cost';
-import type { InfraCostHints } from '../_lib/use-cost-hints';
+import { APP_STATE_LABEL, formatPerDay, formatPerMonth } from '@/lib/cost';
+import type { InfraCostHints } from '@/lib/use-cost-hints';
 
 /** The always-on cost, and for a real infrastructure that has sat unused, the way to stop paying for it. */
 export function CostHints({
@@ -39,6 +39,19 @@ export function CostHints({
       )}
       <section aria-label="Estimated cost" className="rounded-lg border border-border bg-card px-4 py-3">
         <CostEstimateLine estimate={estimate} />
+        {estimate.apps && estimate.apps.length > 0 && (
+          <ul aria-label="Estimated cost per application" className="mt-2 divide-y divide-border rounded-md border border-border bg-surface-1 text-xs">
+            {estimate.apps.map((app) => (
+              <li key={app.id} className="flex items-baseline justify-between gap-3 px-3 py-1.5">
+                <span className="min-w-0 break-words text-foreground">
+                  {app.name}
+                  {app.state !== 'running' && <span className="text-muted-foreground"> ({APP_STATE_LABEL[app.state]})</span>}
+                </span>
+                <span className="tabular shrink-0 text-muted-foreground">about {formatPerMonth(app.usd_per_month)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {simulated && <p className="mt-1 text-xs text-muted-foreground">Simulated: nothing is billed.</p>}
       </section>
     </>

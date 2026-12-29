@@ -335,9 +335,9 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
 
 
 def _baseline_cost(provider_id, compute_type):
-    from shared.cloud_prices import estimate
+    from shared.cloud_prices import baseline_estimate
 
-    return estimate(provider_id, compute_type)
+    return baseline_estimate(provider_id, compute_type)
 
 
 def _database_entry(provider_id, engine, label, database_options):

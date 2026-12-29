@@ -13,7 +13,10 @@ from rest_framework.response import Response
 
 from api.models.application import Application
 
-MIRROR_FIELDS = ("id", "infrastructure_id", "name", "user_id", "alloted_cpu", "alloted_memory")
+MIRROR_FIELDS = (
+    "id", "infrastructure_id", "name", "user_id", "alloted_cpu", "alloted_memory",
+    "machine_size", "status", "is_sleeping",
+)
 
 
 @extend_schema(exclude=True)
@@ -22,14 +25,18 @@ MIRROR_FIELDS = ("id", "infrastructure_id", "name", "user_id", "alloted_cpu", "a
 @permission_classes([AllowAny])
 def applications_for_mirror(request):
     """The source of truth infrastructure-service reconciles its Application mirror against.
-    Reached only with X-INTERNAL-TOKEN (no gateway route); optional ?infrastructure_id= filter."""
+    Reached only with X-INTERNAL-TOKEN (no gateway route); optional ?infrastructure_id= or
+    ?infrastructure_ids=a,b filter."""
     rows = Application.objects.order_by("id")
     infrastructure_id = request.query_params.get("infrastructure_id")
-    if infrastructure_id:
-        try:
+    infrastructure_ids = request.query_params.get("infrastructure_ids")
+    try:
+        if infrastructure_id:
             rows = rows.filter(infrastructure_id=uuid.UUID(infrastructure_id))
-        except ValueError:
-            return Response({"error": "infrastructure_id must be a UUID"}, status=status.HTTP_400_BAD_REQUEST)
+        if infrastructure_ids:
+            rows = rows.filter(infrastructure_id__in=[uuid.UUID(i) for i in infrastructure_ids.split(",")])
+    except ValueError:
+        return Response({"error": "infrastructure ids must be UUIDs"}, status=status.HTTP_400_BAD_REQUEST)
     rows = rows.annotate(last_deployed_at=Max("deployments__created_at"))
     applications = [
         {

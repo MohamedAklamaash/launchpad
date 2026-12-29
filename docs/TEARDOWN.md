@@ -179,7 +179,16 @@ database engine has no price.
 - Before create: `/capabilities` carries `baseline_cost` per compute target and `usd_per_day` per
   database engine/class, for the wizard's cost line.
 - Per infrastructure: `GET /api/infrastructures/{id}/cost-hints` gives the estimate (baseline +
-  databases + apps) and `idle` (costs money and no deploy for `IDLE_HINT_DAYS`, default 7; 0 turns it
+  databases + apps), the `region` and `price_region` it was priced for, the `assumptions`, an `apps`
+  list with each application's own estimate, and `idle` (costs money and no deploy for `IDLE_HINT_DAYS`, default 7; 0 turns it
   off). Idle is measured by deploys only: Launchpad does not read request traffic cheaply yet.
 - Overview: `GET /api/infrastructures/running-costs` lists everything still running with its cost
   per day; demo infrastructures are listed as simulated and left out of the total.
+- Per application (the app page's "Estimated cost", the same call): a managed app (Fargate, pods,
+  Cloud Run...) costs its vCPU and GB-hours at the catalog size (0.25 vCPU and 0.5 GB by default) while
+  it runs and nothing while sleeping or never deployed; a VM app (`machine_sizes` in the catalog) costs
+  its instance, disk and public IPv4 while running and only its disk while stopped (`vm` in the price
+  data, one instance per app, no shared host). The state and machine size come from application-service
+  (`internal/applications/mirror/`); if it is unreachable every app is assumed to be running. It is an
+  estimate for `price_region`, never a bill: the infrastructure page's Costs panel reads the actual spend
+  by Launchpad tag from Cost Explorer for owners.
