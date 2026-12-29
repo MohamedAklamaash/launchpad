@@ -30,6 +30,14 @@ case ",${FAKE_AWS_DENY:-}," in
     ;;
 esac
 
+# FAKE_AWS_EXPIRED="iam.get-role" fails like an expired session token does.
+case ",${FAKE_AWS_EXPIRED:-}," in
+  *",$SERVICE.$ACTION,"*)
+    echo "An error occurred (ExpiredToken) when calling the $ACTION operation: The security token included in the request is expired" >&2
+    exit 254
+    ;;
+esac
+
 # Pulls the value following a --flag from the remaining args.
 _flag() {
   local flag="$1"; shift
