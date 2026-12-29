@@ -312,9 +312,12 @@ class MockClient:
     def create_log_group(self, **kwargs):
         return {}
 
+    def delete_log_group(self, **kwargs):
+        return {}
+
     def list_tasks(self, **kwargs):
         cluster_name = str(kwargs.get("cluster", "cluster")).split("/")[-1]
-        service_name = kwargs.get("serviceName", "")
+        service_name = kwargs.get("serviceName") or kwargs.get("family", "")
         desired_status = kwargs.get("desiredStatus", "RUNNING")
         if not service_name or service_name in self._deleted_services:
             return {"taskArns": []}
@@ -328,10 +331,51 @@ class MockClient:
         now = datetime.now(timezone.utc)
         return {
             "tasks": [
-                {"taskArn": arn, "stoppedAt": now - timedelta(seconds=index)}
+                {
+                    "taskArn": arn, "stoppedAt": now - timedelta(seconds=index),
+                    "startedAt": now - timedelta(seconds=index + 30), "lastStatus": "STOPPED",
+                    "containers": [{"exitCode": 0}],
+                }
                 for index, arn in enumerate(arns)
             ]
         }
+
+    def stop_task(self, **kwargs):
+        return {"task": {"taskArn": kwargs.get("task", "")}}
+
+    def list_task_definitions(self, **kwargs):
+        family = kwargs.get("familyPrefix", "app")
+        return {"taskDefinitionArns": [self._arn(f"task-definition/{family}:1")]}
+
+    def create_schedule_group(self, **kwargs):
+        return {"ScheduleGroupArn": self._arn(f"schedule-group/{kwargs.get('Name', 'group')}")}
+
+    def delete_schedule_group(self, **kwargs):
+        return {}
+
+    def create_schedule(self, **kwargs):
+        return {"ScheduleArn": self._arn(f"schedule/{kwargs.get('GroupName', 'default')}/{kwargs.get('Name', '')}")}
+
+    def update_schedule(self, **kwargs):
+        return self.create_schedule(**kwargs)
+
+    def delete_schedule(self, **kwargs):
+        return {}
+
+    def create_role(self, **kwargs):
+        return {"Role": {"RoleName": kwargs.get("RoleName", ""), "Arn": f"arn:aws:iam::{self._account_id}:role/{kwargs.get('RoleName', '')}"}}
+
+    def get_role(self, **kwargs):
+        return self.create_role(**kwargs)
+
+    def put_role_policy(self, **kwargs):
+        return {}
+
+    def delete_role_policy(self, **kwargs):
+        return {}
+
+    def delete_role(self, **kwargs):
+        return {}
 
     def filter_log_events(self, **kwargs):
         streams = kwargs.get("logStreamNames") or []

@@ -154,6 +154,14 @@ app_previews="$(val "$dir/application.env" PREVIEW_DEPLOYMENTS_ENABLED | tr '[:u
 if [ "$infra_previews" = true ]; then
     echo "WARN: PREVIEW_DEPLOYMENTS_ENABLED=true lets applications that opt in deploy a billed copy of themselves per pull request in the customer's account (capped, expiring); unproven on a real account" >&2
 fi
+# Background workers and cron jobs (docs/BACKGROUND_JOBS.md): one value in both services.
+jobs_infra="$(val "$dir/infrastructure.env" BACKGROUND_JOBS_ENABLED | tr '[:upper:]' '[:lower:]')"
+jobs_app="$(val "$dir/application.env" BACKGROUND_JOBS_ENABLED | tr '[:upper:]' '[:lower:]')"
+[ "${jobs_infra:-false}" = "${jobs_app:-false}" ] \
+    || bad "BACKGROUND_JOBS_ENABLED must be the same in infrastructure.env and application.env"
+if [ "$jobs_infra" = true ]; then
+    echo "WARN: BACKGROUND_JOBS_ENABLED=true offers workers and cron jobs, which have never run on a real account" >&2
+fi
 # Azure consent onboarding (optional): both values or neither; the certificate is a sealed value or a
 # file reference, never an inline PEM. Checked without printing either.
 azure_app="$(val "$dir/infrastructure.env" AZURE_PLATFORM_CLIENT_ID)"

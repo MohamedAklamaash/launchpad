@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "version_hashes": {
     "1": "7c217c09b949cc2f6f81b4fc7643fdfe089971ffcd212924cc1c319b2d8eeda3",
     "2": "6587ea60a3f6d1322b0d2b20d37e489cba642285f52648d2b7ea4ba9ad5164de",
@@ -17,7 +17,8 @@
     "14": "5981cdfa9d1b1f809016b2b7f1a14e1e3de897cab87d6953b4dd5eca00dbe786",
     "15": "a239050893cb3f1d203143a92e250334487945c7388062842cdf9b809f4a0a79",
     "16": "0741b1277b09733b4f7e422e355597cc2326e9215f14ca66bc0e08df02458a28",
-    "17": "8b10e1b393c9ebc19845f4402bf7ba13c6ce608d60f3d35eb6cf56c595823048"
+    "17": "8b10e1b393c9ebc19845f4402bf7ba13c6ce608d60f3d35eb6cf56c595823048",
+    "18": "94ba5dbc45c48fc5ee9a82d1c9b756dd98eb9aaaf5c95d8ba500ae9254b8c6ef"
   },
   "document_hashes": {
     "1": {
@@ -94,6 +95,11 @@
       "ecs_fargate": "8a15efc9c128b92d0f238f3d335cf9c7a7ae72c4273db6ccbbdfc1da8aa499e8",
       "eks": "3f9f4db2f65ec6d6c7aa68648499080ddbe6323ad3bb2593d3cb7b34d980ed1f",
       "ec2": "8a15efc9c128b92d0f238f3d335cf9c7a7ae72c4273db6ccbbdfc1da8aa499e8"
+    },
+    "18": {
+      "eks": "691abb45f45219d62c37d40157149366d3db23cd89307dab202e6465695b37d9",
+      "ec2": "9cc01293f61b5b36339a1eff9681032a9fd220b8d6d24a5e683cde9f2f948028",
+      "ecs_fargate": "9cc01293f61b5b36339a1eff9681032a9fd220b8d6d24a5e683cde9f2f948028"
     }
   },
   "notes": [
@@ -204,7 +210,8 @@
     "v14: cloudfront:CreateDistribution has no resource type (AWS Service Authorization Reference), so it moves to Resource \"*\" together with cloudfront:TagResource (CreateDistributionWithTags authorizes both); the v12 distribution/* grant denied the create. Update, delete, read and untag stay on distribution/*.",
     "v15: read-only discovery (docs/DISCOVERY.md). The dashboard's Your cloud page lists the EKS clusters that already exist in your account next to the ECS clusters, databases and load balancers it could already read under ecs:*, rds:*, elasticache:* and elasticloadbalancing:*. eks:ListClusters/DescribeCluster/ListNodegroups/DescribeNodegroup/ListFargateProfiles are granted on every compute type (list and describe only; no cluster access entry, no kubeconfig). The EKS document's Deny no longer covers eks:DescribeCluster on clusters Launchpad did not create, so they can be described too; it still denies every access-entry and access-policy action outside infra-* clusters.",
     "v16: read-only discovery, the rest of the account (docs/DISCOVERY.md). The Your cloud page now lists networks (VPCs, subnets, route tables, gateways, endpoints, security groups, NACLs, addresses), EC2 instances, S3 bucket metadata, EBS, ECR, Route53, CloudFront, the Launchpad role and CloudWatch log groups, all under grants the policy already carried (ec2:*, s3:*, ecr:*, logs:*, route53 and cloudfront reads, iam:*). Two reads were missing and are added here, list/describe only: autoscaling:DescribeAutoScalingGroups (Auto Scaling groups beside their instances) and cloudwatch:DescribeAlarms (alarm state in the Observability section). Nothing is created, changed or read beyond that.",
-    "v17: the EC2 (Docker host) compute target runs your app on an instance Launchpad launches in your account. Launchpad starts the container on it with AWS Systems Manager Run Command: ssm:SendCommand only with the AWS-RunShellScript document and only on instances that carry a launchpad:infra tag (it cannot run a command on any other instance in your account), plus read-only ssm:GetCommandInvocation, ssm:ListCommandInvocations and ssm:DescribeInstanceInformation to wait for the result. ssm:GetParameter is limited to AWS's public Amazon Linux image parameters (/aws/service/ami-amazon-linux-latest/*) so a new instance starts from the current Amazon Linux 2023 image. The instance, security group, instance profile and log group are created under the existing ec2:*, iam:* and logs:* grants. Every compute type requires v17 because the account has one role and one document."
+    "v17: the EC2 (Docker host) compute target runs your app on an instance Launchpad launches in your account. Launchpad starts the container on it with AWS Systems Manager Run Command: ssm:SendCommand only with the AWS-RunShellScript document and only on instances that carry a launchpad:infra tag (it cannot run a command on any other instance in your account), plus read-only ssm:GetCommandInvocation, ssm:ListCommandInvocations and ssm:DescribeInstanceInformation to wait for the result. ssm:GetParameter is limited to AWS's public Amazon Linux image parameters (/aws/service/ami-amazon-linux-latest/*) so a new instance starts from the current Amazon Linux 2023 image. The instance, security group, instance profile and log group are created under the existing ec2:*, iam:* and logs:* grants. Every compute type requires v17 because the account has one role and one document.",
+    "v18: cron jobs. A cron app runs on an Amazon EventBridge Scheduler schedule that starts the app's own ECS task, so it fires whether or not Launchpad is up. Launchpad creates, updates and deletes one schedule and one schedule group per cron app (scheduler:CreateSchedule, UpdateSchedule, DeleteSchedule, GetSchedule and the same for schedule groups, plus tagging and reading tags), limited to schedule and schedule-group resources. The role the schedule runs as is created under the existing iam:* grant and can only run that app's task definition. ecs:RunTask and iam:PassRole are already covered by ecs:* and iam:*. Every compute type requires v18 because the account has one role and one document."
   ],
   "web_identity_trust": {
     "audience": "sts.amazonaws.com",
@@ -443,6 +450,25 @@
       ],
       "Resource": [
         "arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/*"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "scheduler:CreateSchedule",
+        "scheduler:UpdateSchedule",
+        "scheduler:DeleteSchedule",
+        "scheduler:GetSchedule",
+        "scheduler:CreateScheduleGroup",
+        "scheduler:DeleteScheduleGroup",
+        "scheduler:GetScheduleGroup",
+        "scheduler:TagResource",
+        "scheduler:UntagResource",
+        "scheduler:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:scheduler:*:*:schedule/*",
+        "arn:aws:scheduler:*:*:schedule-group/*"
       ]
     }
   ],

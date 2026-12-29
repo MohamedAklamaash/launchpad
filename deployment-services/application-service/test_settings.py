@@ -140,6 +140,7 @@ PREVIEW_REAP_INTERVAL_SECONDS = 300
 # Providers whose Beta real runtimes (serverless containers) may run. Same variable as
 # infrastructure-service, which gates its runtime-operation broker independently. Empty: off.
 EC2_DATABASES_ENABLED = False
+BACKGROUND_JOBS_ENABLED = False
 REAL_PROVISIONING_PROVIDERS = frozenset(
     p.strip().lower() for p in os.environ.get("REAL_PROVISIONING_PROVIDERS", "").split(",") if p.strip()
 )

@@ -37,7 +37,9 @@ def get_deployed_environment(app: Application, infra) -> Environment:
     if not env or env.status != "ACTIVE" or not env.cluster_arn:
         raise NotDeployedError("Environment is not active")
     is_eks = infra.compute_type == ComputeType.EKS
-    deployed = (app.runtime_refs or {}).get("namespace") if is_eks else app.service_arn
+    deployed = (app.runtime_refs or {}).get("namespace") if is_eks else app.service_arn or (
+        app.kind == "cron" and app.task_definition_arn
+    )
     if not deployed:
         raise NotDeployedError("Application has not been deployed")
     return env

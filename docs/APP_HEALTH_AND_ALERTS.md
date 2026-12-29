@@ -54,6 +54,10 @@ events:
 | `deploy_failure` | a deploy or rollback fails (the sanitized error only) |
 | `app_unhealthy` | the app has been Unhealthy for 10 minutes (two probes) |
 | `app_recovered` | an app that had an `app_unhealthy` email is no longer Unhealthy |
+| `cron_failed` | a cron app's scheduled run failed (15-minute cooldown; `docs/BACKGROUND_JOBS.md`) |
+
+Worker apps (no URL, no load balancer) are not probed through `GetMetricData`: the same cycle asks the
+target whether the worker has a running process and raises `app_unhealthy` / `app_recovered` from that.
 
 Recipients are organization owners and admins (with organizations off: the application's owner).
 Dedupe: per application and event, one email per cooldown (15 minutes for deploy failures, 1 hour for

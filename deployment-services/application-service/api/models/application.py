@@ -30,6 +30,10 @@ class Application(models.Model):
 
     auto_deploy_paused = models.BooleanField(default=False)
 
+    kind = models.CharField(max_length=16, default='web')
+    job_config = models.JSONField(default=dict, blank=True)
+    job_state = models.JSONField(default=dict, blank=True)
+
     alerts_enabled = models.BooleanField(default=True)
     health_state = models.CharField(max_length=16, blank=True, default='')
     health_changed_at = models.DateTimeField(null=True, blank=True)

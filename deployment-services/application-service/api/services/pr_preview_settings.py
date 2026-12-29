@@ -30,6 +30,8 @@ def _set_enabled(app, value) -> None:
         raise ValueError("preview_deployments must be true or false")  # noqa: TRY004
     if value and not settings.PREVIEW_DEPLOYMENTS_ENABLED:
         raise ValueError("Preview deployments are not enabled on this platform")
+    if value and app.kind != "web":
+        raise ValueError("Preview deployments are only for web services, not workers or cron jobs")
     app.preview_deployments = value
 
 

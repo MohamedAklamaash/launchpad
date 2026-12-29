@@ -191,7 +191,7 @@ class Ec2DockerRuntime:
             if e.response.get("Error", {}).get("Code") != "ResourceAlreadyExistsException":
                 raise
 
-    def _ensure_security_group(self, ec2, infrastructure, application, environment) -> str:
+    def _ensure_security_group(self, ec2, infrastructure, application, environment, inbound=True) -> str:
         name = f"{environment_name(environment)}-{app_slug(application.name)}-ec2"[:255]
         found = ec2.describe_security_groups(Filters=[
             {"Name": "group-name", "Values": [name]}, {"Name": "vpc-id", "Values": [environment.vpc_id]},
@@ -202,10 +202,11 @@ class Ec2DockerRuntime:
             GroupName=name, Description=f"Launchpad app {app_slug(application.name)}: HTTP in", VpcId=environment.vpc_id,
             TagSpecifications=[{"ResourceType": "security-group", "Tags": _tags(infrastructure, application, name)}],
         )["GroupId"]
-        ec2.authorize_security_group_ingress(GroupId=group, IpPermissions=[{
-            "IpProtocol": "tcp", "FromPort": PUBLIC_PORT, "ToPort": PUBLIC_PORT,
-            "IpRanges": [{"CidrIp": "0.0.0.0/0", "Description": "App HTTP"}],
-        }])
+        if inbound:
+            ec2.authorize_security_group_ingress(GroupId=group, IpPermissions=[{
+                "IpProtocol": "tcp", "FromPort": PUBLIC_PORT, "ToPort": PUBLIC_PORT,
+                "IpRanges": [{"CidrIp": "0.0.0.0/0", "Description": "App HTTP"}],
+            }])
         return group
 
     def _client_security_group(self, ec2, environment) -> str:
@@ -325,7 +326,10 @@ class Ec2DockerRuntime:
         if have != set(wanted):
             ec2.modify_instance_attribute(InstanceId=instance_id, Groups=wanted)
 
-    def _apply(self, application, environment, image) -> str:
+    def prepare_host(self, application, environment, inbound=True) -> tuple:
+        """The application's instance, running and reachable over SSM, with its log group and security
+        group in place: everything before the container starts. Returns (session, instance_id, log_group,
+        database injections)."""
         infrastructure = application.infrastructure
         application.status = "DEPLOYING"
         application.save(update_fields=["status"])
@@ -335,7 +339,9 @@ class Ec2DockerRuntime:
         self._ensure_log_group(session, infrastructure, application, group)
         refs = self._refs(application)
         refs["log_group"] = group
-        refs["security_group_id"] = self._ensure_security_group(ec2, infrastructure, application, environment)
+        refs["security_group_id"] = self._ensure_security_group(
+            ec2, infrastructure, application, environment, inbound=inbound,
+        )
         self._save_refs(application, refs)
         application.log_group_name = group
         application.save(update_fields=["log_group_name"])
@@ -360,8 +366,12 @@ class Ec2DockerRuntime:
                 ec2.start_instances(InstanceIds=[instance_id])
         ec2.get_waiter("instance_running").wait(InstanceIds=[instance_id], WaiterConfig={"Delay": 5, "MaxAttempts": 60})
         self._wait_online(session, instance_id)
+        return session, instance_id, group, injections
+
+    def _apply(self, application, environment, image) -> str:
+        session, instance_id, group, injections = self.prepare_host(application, environment)
         self._start_container(session, application, environment, instance_id, image, group, injections)
-        return self._public_url(ec2, instance_id)
+        return self._public_url(session.client("ec2"), instance_id)
 
     def _activate(self, application, url, instance_id):
         application.deployment_url = url

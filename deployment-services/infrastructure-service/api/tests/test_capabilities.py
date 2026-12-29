@@ -85,3 +85,31 @@ def test_buildpacks_are_off_by_default_and_list_the_verified_languages(monkeypat
 def test_buildpacks_follow_the_platform_flag(monkeypatch, user):
     monkeypatch.setenv("BUILDPACKS_ENABLED", "true")
     assert _buildpacks(user)["enabled"] is True
+
+
+def _kinds(settings_obj, enabled, user):
+    settings_obj.BACKGROUND_JOBS_ENABLED = enabled
+    request = APIRequestFactory().get("/api/v1/capabilities/")
+    force_authenticate(request, user=user)
+    data = list_capabilities(request).data
+    kinds = {
+        compute["id"]: compute["app_kinds"]
+        for provider in data["providers"] for compute in provider["compute"]
+    }
+    return data["background_jobs"], kinds
+
+
+def test_background_kinds_are_offered_only_on_the_targets_that_run_them(settings, user):
+    flag, kinds = _kinds(settings, True, user)
+
+    assert flag == {"enabled": True}
+    runnable = {"ecs_fargate", "eks", "ec2", "byo_k8s"}
+    assert {c for c, k in kinds.items() if "cron" in k and "worker" in k} == runnable
+    assert all(kinds[c] == ["web"] for c in set(kinds) - runnable)
+
+
+def test_with_the_flag_off_every_target_is_web_only(settings, user):
+    flag, kinds = _kinds(settings, False, user)
+
+    assert flag == {"enabled": False}
+    assert set(map(tuple, kinds.values())) == {("web",)}

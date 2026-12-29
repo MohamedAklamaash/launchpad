@@ -33,6 +33,7 @@ from api.views.exit_inventory import export_inventory
 from api.views.github_repos import github_repositories, github_repository_info
 from api.views.health import health_check, liveness_check, readiness_check
 from api.views.infrastructure_validation import infrastructure_validation
+from api.views.job_runs import application_cron_preview, application_runs
 from api.views.metrics import metrics_view
 from api.views.nuke_internal import nuke_applications, teardown_inventory
 from api.views.pr_previews import pr_preview_delete, pr_preview_list
@@ -40,6 +41,8 @@ from api.views.runtime_logs import runtime_logs, runtime_logs_stream
 
 urlpatterns = [
     path('applications/', ApplicationListCreateView.as_view(), name='application-list-create'),
+    path('applications/cron-preview/', application_cron_preview, name='application-cron-preview'),
+    path('applications/<uuid:app_id>/runs/', application_runs, name='application-runs'),
     path('applications/github/repos/', github_repositories, name='github-repositories'),
     path('applications/github/repo-info/', github_repository_info, name='github-repository-info'),
     path('applications/<uuid:pk>/', ApplicationDetailDeleteView.as_view(), name='application-detail-delete'),

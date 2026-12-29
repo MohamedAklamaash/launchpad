@@ -200,7 +200,7 @@ test('clean subjects read naturally', () => {
 // exhaustiveness at compile time — this locks in that ALL_INFRA_EVENTS itself stays in sync,
 // and that every event renders without throwing.
 test('every InfraEvent renders a template and a subject without throwing', () => {
-    assert.equal(ALL_INFRA_EVENTS.length, 12);
+    assert.equal(ALL_INFRA_EVENTS.length, 13);
     for (const event of ALL_INFRA_EVENTS) {
         const html = getInfraEmailTemplate(event, 'infra-x', 'Mohamed', 'boom', undefined, 'db-x');
         assert.ok(html.length > 0, `expected non-empty html for ${event}`);
@@ -361,6 +361,25 @@ test('application alert emails name the application and the environment', () => 
     assert.equal(
         getInfraEmailSubject('app_recovered', 'prod-infra'),
         '"your application" has recovered',
+    );
+});
+
+test('a failed scheduled run names the application and carries guidance', () => {
+    const failed = getInfraEmail(
+        'cron_failed',
+        'prod-infra',
+        'Mohamed',
+        'The run exited with code 2',
+        'https://app.example.com/dashboard',
+        undefined,
+        undefined,
+        'nightly-report',
+    );
+    assert.match(failed.html, /nightly-report/);
+    assert.match(failed.html, /What to do next/);
+    assert.equal(
+        getInfraEmailSubject('cron_failed', 'prod-infra', undefined, 'nightly-report'),
+        'Action needed: a scheduled run of "nightly-report" failed',
     );
 });
 

@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 17,
+  policyVersion: 18,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -73,6 +73,24 @@ export const IAM_POLICY_SUMMARY = {
       resource: 'AWS-RunShellScript, instances tagged launchpad:infra, AWS public Amazon Linux image parameters',
       condition: 'SendCommand only on instances that carry a launchpad:infra tag; GetParameter only under /aws/service/ami-amazon-linux-latest/',
       note: 'Used by the EC2 (Docker host) compute target to start and replace your container on the instance Launchpad launched. It cannot run a command on any other instance in your account.',
+    },
+    {
+      id: 'scheduler',
+      title: 'Run cron jobs on a schedule',
+      actions: [
+        'scheduler:CreateSchedule',
+        'scheduler:UpdateSchedule',
+        'scheduler:DeleteSchedule',
+        'scheduler:GetSchedule',
+        'scheduler:CreateScheduleGroup',
+        'scheduler:DeleteScheduleGroup',
+        'scheduler:GetScheduleGroup',
+        'scheduler:TagResource',
+        'scheduler:UntagResource',
+        'scheduler:ListTagsForResource',
+      ],
+      resource: 'EventBridge Scheduler schedules and schedule groups',
+      note: 'Used by cron jobs: one schedule and one schedule group per cron app start the app\'s own task on time, even when Launchpad is not running. Launchpad also creates one role per cron app, under the iam grant above, that can only run that app\'s task.',
     },
     {
       id: 'acm',

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from django.db import close_old_connections
 
+from api.jobs.monitor import check_background_jobs
 from api.models.application import Application
 from api.services import app_alerts
 from api.services.app_health import UNHEALTHY, derive_health, probe_from_series
@@ -44,13 +45,14 @@ def apply_probe(app: Application, probe: str | None, now: datetime) -> None:
 
 def monitored_apps():
     return Application.objects.filter(
-        status="ACTIVE", is_sleeping=False,
+        status="ACTIVE", is_sleeping=False, kind="web",
         infrastructure__exited_at__isnull=True, infrastructure__is_mock=False,
     ).select_related("infrastructure", "user")
 
 
 def run_probe_cycle(now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
+    check_background_jobs(now)
     probed = 0
     for app in monitored_apps():
         try:

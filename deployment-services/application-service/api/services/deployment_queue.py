@@ -129,7 +129,8 @@ class DeploymentQueue:
                         listener_rule_arn: str | None = None, target_group_arn: str | None = None,
                         task_definition_arn: str | None = None, runtime: str | None = None,
                         refs: dict | None = None, host_forward_rule_arn: str | None = None,
-                        preview_leftovers: dict | None = None):
+                        preview_leftovers: dict | None = None,
+                        job_refs: dict | None = None):
         try:
             job = {
                 "app_id": str(app_id),
@@ -142,6 +143,8 @@ class DeploymentQueue:
                 "host_forward_rule_arn": host_forward_rule_arn,
                 "retry_count": 0,
             }
+            if job_refs:
+                job["job_refs"] = job_refs
             if runtime:
                 job["runtime"] = runtime
                 job["refs"] = refs

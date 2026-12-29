@@ -18,7 +18,7 @@ class ECSClient:
         self.service_stable_poll_interval = int(os.environ.get('ECS_SERVICE_STABLE_POLL_INTERVAL', '10'))
         self.failed_tasks_threshold = int(os.environ.get('ECS_FAILED_TASKS_THRESHOLD', '3'))
     
-    def create_task_definition(self, family, image, cpu, memory, envs, execution_role_arn, container_port=8000, app_name=None, secrets=None, tags=None, host_mode=False, app_hostname=None, log_group=None):
+    def create_task_definition(self, family, image, cpu, memory, envs, execution_role_arn, container_port=8000, app_name=None, secrets=None, tags=None, host_mode=False, app_hostname=None, log_group=None, serves_http=True, command=None):
         log_group = log_group or f'/ecs/{family}'
         env_vars = [{'name': k, 'value': str(v)} for k, v in (envs or {}).items()]
         logger.info(f"Creating task definition with {len(env_vars)} environment variables: {list(envs.keys()) if envs else []}")
@@ -48,10 +48,10 @@ class ECSClient:
         
         nginx_config = (
             self._generate_nginx_config(app_name, container_port, host_mode=host_mode, app_hostname=app_hostname)
-            if app_name else None
+            if app_name and serves_http else None
         )
 
-        if app_name:
+        if app_name and serves_http:
             env_vars = inject_routing_envs(env_vars, app_name, host_mode=host_mode)
         
         container_definitions = []
@@ -62,17 +62,8 @@ class ECSClient:
             'essential': True,
             'environment': env_vars,
             **({'secrets': secrets} if secrets else {}),
-            'portMappings': [{
-                'containerPort': container_port,
-                'protocol': 'tcp'
-            }],
-            'healthCheck': {
-                'command': ['CMD-SHELL', f'nc -z 127.0.0.1 {container_port} || exit 1'],
-                'interval': 10,
-                'timeout': 5,
-                'retries': 3,
-                'startPeriod': 60,
-            },
+            **({'command': command} if command else {}),
+            **(self._http_container_settings(container_port) if serves_http else {}),
             'logConfiguration': {
                 'logDriver': 'awslogs',
                 'options': {
@@ -151,6 +142,22 @@ class ECSClient:
         )
         return response['taskDefinition']['taskDefinitionArn']
     
+    @staticmethod
+    def _http_container_settings(container_port):
+        return {
+            'portMappings': [{
+                'containerPort': container_port,
+                'protocol': 'tcp'
+            }],
+            'healthCheck': {
+                'command': ['CMD-SHELL', f'nc -z 127.0.0.1 {container_port} || exit 1'],
+                'interval': 10,
+                'timeout': 5,
+                'retries': 3,
+                'startPeriod': 60,
+            },
+        }
+
     def _generate_nginx_config(self, app_name, backend_port, host_mode=False, app_hostname=None):
         return generate_nginx_config(app_name, backend_port, host_mode=host_mode, app_hostname=app_hostname)
     
@@ -211,17 +218,12 @@ class ECSClient:
                         'assignPublicIp': 'DISABLED'
                     }
                 },
-                loadBalancers=[{
-                    'targetGroupArn': target_group_arn,
-                    'containerName': lb_container_name,
-                    'containerPort': lb_container_port
-                }],
                 deploymentConfiguration={
                     'deploymentCircuitBreaker': {'enable': True, 'rollback': True},
                     'maximumPercent': 200,
                     'minimumHealthyPercent': 100,
                 },
-                healthCheckGracePeriodSeconds=self.health_check_grace_period,
+                **self._load_balancer_settings(target_group_arn, lb_container_name, lb_container_port),
                 enableECSManagedTags=True,
                 propagateTags='SERVICE',
                 **({'tags': as_lower_tags(tags)} if tags else {}),
@@ -238,6 +240,18 @@ class ECSClient:
                     return response['services'][0]['serviceArn']
             raise
     
+    def _load_balancer_settings(self, target_group_arn, container_name, container_port):
+        if not target_group_arn:
+            return {}
+        return {
+            'loadBalancers': [{
+                'targetGroupArn': target_group_arn,
+                'containerName': container_name,
+                'containerPort': container_port,
+            }],
+            'healthCheckGracePeriodSeconds': self.health_check_grace_period,
+        }
+
     def wait_for_service_stable(self, cluster_arn, service_name, timeout=None, expected_task_definition_arn=None):
         import time
         if timeout is None:

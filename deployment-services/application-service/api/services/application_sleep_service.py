@@ -2,6 +2,11 @@ import logging
 
 from aws.session import create_boto3_session
 
+from api.jobs.lifecycle import (
+    complete_wake_background,
+    sleep_background,
+    wake_background,
+)
 from api.models.application import Application
 from api.models.environment import Environment
 from api.repositories.infrastructure import InfrastructureRepository
@@ -34,6 +39,10 @@ class ApplicationSleepService:
         if not infra:
             raise ValueError("Infrastructure not found")
         require_accepts_changes(infra)
+
+        if application.kind != 'web':
+            sleep_background(application)
+            return
 
         from api.runtimes.registry import real_runtime_for
         runtime = real_runtime_for(infra)
@@ -85,6 +94,10 @@ class ApplicationSleepService:
             raise ValueError("Infrastructure not found")
         require_accepts_changes(infra)
 
+        if application.kind != 'web':
+            wake_background(application)
+            return
+
         from api.runtimes.registry import real_runtime_for
         runtime = real_runtime_for(infra)
         if runtime is not None:
@@ -122,6 +135,18 @@ class ApplicationSleepService:
             raise
 
     def complete_wake(self, application: Application):
+        if application.kind != 'web':
+            try:
+                complete_wake_background(application)
+            except Exception as e:
+                from shared.errors.deploy_errors import sanitize_deploy_error
+
+                logger.error(f"Wake did not complete for application {application.name}: {e}")
+                application.status = 'FAILED'
+                application.error_message = sanitize_deploy_error(e)
+                application.save(update_fields=['status', 'error_message'])
+            return
+
         from aws.alb import ALBClient
         from shared.errors.deploy_errors import sanitize_deploy_error
 

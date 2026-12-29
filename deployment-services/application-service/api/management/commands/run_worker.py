@@ -282,6 +282,9 @@ class Command(BaseCommand):
                 # has since registered the same resource on the application row, that resource is live
                 # again and belongs to it: skip it instead of deleting a running service.
                 job = without_live_refs(job, live_refs(app_id))
+                if job.get('job_refs'):
+                    from api.jobs.cleanup import cleanup_job_resources
+                    cleanup_job_resources(session, job['job_refs'])
                 if job.get('service_arn'):
                     env = infra.environments.first()
                     cleanup._delete_ecs_service(session, env.cluster_arn if env else None, job['service_arn'])

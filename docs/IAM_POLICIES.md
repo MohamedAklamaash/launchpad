@@ -436,6 +436,25 @@ Attach this policy to the role:
       "Resource": [
         "arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/*"
       ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "scheduler:CreateSchedule",
+        "scheduler:UpdateSchedule",
+        "scheduler:DeleteSchedule",
+        "scheduler:GetSchedule",
+        "scheduler:CreateScheduleGroup",
+        "scheduler:DeleteScheduleGroup",
+        "scheduler:GetScheduleGroup",
+        "scheduler:TagResource",
+        "scheduler:UntagResource",
+        "scheduler:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:scheduler:*:*:schedule/*",
+        "arn:aws:scheduler:*:*:schedule-group/*"
+      ]
     }
   ]
 }
@@ -783,6 +802,25 @@ cat > deployment-policy.json <<'EOF'
       "Resource": [
         "arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/*"
       ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "scheduler:CreateSchedule",
+        "scheduler:UpdateSchedule",
+        "scheduler:DeleteSchedule",
+        "scheduler:GetSchedule",
+        "scheduler:CreateScheduleGroup",
+        "scheduler:DeleteScheduleGroup",
+        "scheduler:GetScheduleGroup",
+        "scheduler:TagResource",
+        "scheduler:UntagResource",
+        "scheduler:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:scheduler:*:*:schedule/*",
+        "arn:aws:scheduler:*:*:schedule-group/*"
+      ]
     }
   ]
 }
@@ -1113,7 +1151,7 @@ This policy may be updated as Launchpad adds features. Check for updates:
 - [GitHub](https://github.com/MohamedAklamaash/launchpad/blob/main/docs/IAM_POLICIES.md)
 
 <!-- BEGIN GENERATED: policy version — source: deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json -->
-**Policy version**: 17
+**Policy version**: 18
 <!-- END GENERATED -->
 
 **Document revision**: 2.3.0  

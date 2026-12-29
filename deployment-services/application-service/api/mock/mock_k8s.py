@@ -189,9 +189,24 @@ class MockNetworkingV1Api(_MockApi):
         return self._delete("ingress", namespace, name)
 
 
+class MockBatchV1Api(_MockApi):
+    def create_namespaced_cron_job(self, namespace, body):
+        return self._create("cronjob", namespace, body)
+
+    def read_namespaced_cron_job(self, name, namespace):
+        return self._read("cronjob", namespace, name)
+
+    def delete_namespaced_cron_job(self, name, namespace, **kwargs):
+        return self._delete("cronjob", namespace, name)
+
+    def list_namespaced_job(self, namespace, **kwargs):
+        return k8s.V1JobList(items=[])
+
+
 class MockK8sApis:
     def __init__(self, state: MockK8sState):
         self.state = state
+        self.batch = MockBatchV1Api(state)
         self.core = MockCoreV1Api(state)
         self.apps = MockAppsV1Api(state)
         self.networking = MockNetworkingV1Api(state)

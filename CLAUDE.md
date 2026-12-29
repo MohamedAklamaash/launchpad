@@ -86,6 +86,15 @@ in the parent's infrastructure, built and torn down through the normal deploy an
 smallest size, TTL-reaped, no database by default, forks ignored. Never run on a real account.
 `docs/PREVIEW_DEPLOYMENTS.md`.
 
+## Workers and cron jobs
+
+`Application.kind` is `web`, `worker` or `cron` (`docs/BACKGROUND_JOBS.md`), behind `BACKGROUND_JOBS_ENABLED` in
+application- and infrastructure-service. `shared/cloud_catalog.py` `Compute.app_kinds` says which computes offer the
+background kinds; `application-service/api/jobs/registry.py` maps each such compute to one `JobRunner`
+(`api/jobs/runners/`: ECS = EventBridge Scheduler + RunTask, Kubernetes = Deployment/CronJob through
+`api/k8s/background.py`, EC2 = SSM + systemd timer) and `test_background_jobs_api.py` keeps the two in step. Cron on
+AWS needs IAM policy v18 (scheduler grants). Never describe workers or cron as verified on a real account.
+
 ## Auth model
 
 - **User auth:** JWT issued by auth-service; Django services verify it in `shared/middleware/authentication.py`.

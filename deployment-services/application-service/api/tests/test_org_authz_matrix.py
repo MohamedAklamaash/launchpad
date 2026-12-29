@@ -109,7 +109,7 @@ def test_application_list_items_carry_status_for_the_dashboard(factory, org):
     assert datetime.fromisoformat(item["updated_at"].replace("Z", "+00:00")).tzinfo is not None
     assert set(item) == {
         "id", "name", "cpu", "memory", "port", "status", "is_sleeping", "health_state", "health_reason",
-        "alerts_enabled", "updated_at",
+        "alerts_enabled", "updated_at", "kind",
     }
     assert item["health_state"] == "sleeping"
     json.dumps(resp.data)
@@ -456,6 +456,16 @@ def test_metrics_matrix(factory, org, role):
     _, app = make_stack(organization=org, env_status="PENDING")
     resp = call(factory, application_metrics, _as(org, role), app_id=app.id)
     assert resp.status_code == (409 if _allowed(role, Capability.LOGS_METRICS) else 403)
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_runs_matrix(factory, org, role):
+    from api.views.job_runs import application_runs
+
+    _, app = make_stack(organization=org)
+    with patch("api.views.job_runs.run_history", return_value={"supported": True, "runs": [], "note": None}):
+        resp = call(factory, application_runs, _as(org, role), app_id=app.id)
+    assert resp.status_code == (200 if _allowed(role, Capability.LOGS_METRICS) else 403)
 
 
 # ── EXIT inventory and the custom-domain application lookup ──────────────────────────

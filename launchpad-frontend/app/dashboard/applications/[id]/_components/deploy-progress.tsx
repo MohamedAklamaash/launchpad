@@ -31,6 +31,7 @@ interface Props {
 }
 
 function liveUrl(app: Application): string | null {
+  if (app.kind && app.kind !== 'web') return null;
   return app.deployment_url || app.host_url;
 }
 
@@ -117,7 +118,7 @@ export function DeployProgress({ app, appId, infra, canSeeLogs, canRetry, retryi
         </Notice>
       )}
 
-      {(app.host_url || app.deployment_url) && (
+      {(!app.kind || app.kind === 'web') && (app.host_url || app.deployment_url) && (
         <div className="overflow-hidden rounded-lg border border-border bg-card">
           <div className="divide-y divide-border">
             {app.host_url && <UrlRow label="Host URL" url={app.host_url} placeholder={placeholderUrls} />}

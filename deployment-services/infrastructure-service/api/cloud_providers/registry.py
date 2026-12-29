@@ -12,7 +12,10 @@ def adapter_for(provider_id):
 
 
 def provider_capabilities():
+    from django.conf import settings
+
     return capabilities(
+        background_jobs_enabled=bool(settings.BACKGROUND_JOBS_ENABLED),
         available=lambda provider_id: ADAPTERS[provider_id].available(),
         compute_enabled=lambda compute_type: next(
             a for a in ADAPTERS.values() if compute_type in a.catalog.compute_ids()

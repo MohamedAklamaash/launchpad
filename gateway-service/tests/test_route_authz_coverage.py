@@ -195,6 +195,8 @@ DJANGO = {
         "api/v1/metrics/": r("ops", why="Prometheus scrape on the internal network; no gateway route"),
         "api/v1/applications/<uuid:app_id>/logs/": r("authz", app("test_runtime_logs_and_stream_matrix")),
         "api/v1/applications/<uuid:app_id>/metrics/": r("authz", app("test_metrics_matrix")),
+        "api/v1/applications/<uuid:app_id>/runs/": r("authz", app("test_runs_matrix")),
+        "api/v1/applications/cron-preview/": r("self", f"{APP_TESTS}/test_background_jobs_api.py::test_cron_preview"),
         "api/v1/applications/<uuid:app_id>/deployments/<uuid:deployment_id>/build-logs/": r(
             "authz", app("test_build_logs_and_stream_matrix")),
         "api/v1/applications/<uuid:app_id>/build-logs/current/": r("authz", app("test_build_logs_and_stream_matrix")),
