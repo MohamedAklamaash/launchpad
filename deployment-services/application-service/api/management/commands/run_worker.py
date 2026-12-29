@@ -7,6 +7,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from aws.github_source import SourceFetchError
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import connections
 from shared import kill_switch
@@ -15,6 +16,9 @@ from shared.observability.request_context import run_in_job_context
 from api.builds.port import BuildError
 from api.runtimes.registry import PreviewRuntimeUnavailable
 from api.services.application_deployment_service import BuildLimitExceeded
+from api.services.pr_preview_comment import post_preview_comment
+from api.services.pr_preview_leftovers import delete_preview_leftovers
+from api.services.pr_preview_service import prepare_for_deploy, reap_due_previews
 
 os.environ['DB_CONN_MAX_AGE'] = '0'
 
@@ -50,8 +54,15 @@ def execute_deploy_job(app_id, job):
         DeploymentQueue.ack_job(job)
         return
 
+    if not prepare_for_deploy(app):
+        logger.info(f"Skipping deploy for {app_id}: its preview deployments are switched off")
+        DeploymentQueue.ack_job(job)
+        return
+
     url = ApplicationDeploymentService().deploy_application(app)
     logger.info(f"Deployed {app_id} at {url}")
+    if getattr(app, 'pr_preview', None) is not None:
+        post_preview_comment(app)
     DeploymentQueue.ack_job(job)
 
 
@@ -245,12 +256,18 @@ class Command(BaseCommand):
             try:
                 infra = Infrastructure.objects.get(id=job['infrastructure_id'])
                 session = cleanup_session(infra)
+
+                def remove_preview_leftovers():
+                    if job.get('preview_leftovers') and session is not None:
+                        delete_preview_leftovers(session, infra.environments.first(), job['preview_leftovers'])
+
                 cleanup = ApplicationCleanupService()
                 from api.runtimes.registry import runtime_by_ref
                 owner_runtime = runtime_by_ref(job.get('runtime'))
                 if owner_runtime is not None:
                     owner_runtime.cleanup(session, job.get('refs') or {})
                     logger.info(f"Cleaned up {owner_runtime.label} resources for deleted app {app_id}")
+                    remove_preview_leftovers()
                     DeploymentQueue.ack_job(job)
                     return
                 from api.k8s.deployer import K8S_RUNTIME_REFS
@@ -258,6 +275,7 @@ class Command(BaseCommand):
                     from api.k8s.deployer import delete_runtime_resources
                     delete_runtime_resources(session, infra, infra.environments.first(), job.get('refs') or {})
                     logger.info(f"Cleaned up Kubernetes resources for deleted app {app_id}")
+                    remove_preview_leftovers()
                     DeploymentQueue.ack_job(job)
                     return
                 # A cleanup job carries the ARNs as they were when it was queued. If a newer deployment
@@ -276,6 +294,7 @@ class Command(BaseCommand):
                 if job.get('task_definition_arn'):
                     cleanup._deregister_task_definition(session, job['task_definition_arn'])
                 logger.info(f"Cleaned up AWS resources for deleted app {app_id}")
+                remove_preview_leftovers()
                 DeploymentQueue.ack_job(job)
             except Exception:
                 logger.exception(f"AWS cleanup failed for app {app_id}")
@@ -363,6 +382,21 @@ class Command(BaseCommand):
 
         from api.services.app_health_monitor import start_health_monitor
         start_health_monitor()
+
+        def _preview_reaper_loop():
+            interval = settings.PREVIEW_REAP_INTERVAL_SECONDS
+            while True:
+                time.sleep(interval)
+                try:
+                    outcome = reap_due_previews()
+                    if any(outcome.values()):
+                        logger.info(f"Preview reaper: {outcome}")
+                except Exception:
+                    logger.exception("Preview reaper error")
+                finally:
+                    _close_db()
+
+        threading.Thread(target=_preview_reaper_loop, daemon=True, name="preview-reaper").start()
 
         while True:
             try:

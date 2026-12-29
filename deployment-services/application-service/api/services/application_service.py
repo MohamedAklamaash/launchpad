@@ -5,6 +5,7 @@ import uuid
 from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from shared.cloud_catalog import (
     MACHINE,
     compute_sizing,
@@ -19,6 +20,7 @@ from api.common.naming import app_slug, require_k8s_safe_slug
 from api.messaging.producer.producer import ApplicationEventProducer
 from api.models.application import Application
 from api.models.infrastructure import Infrastructure
+from api.models.pr_preview import PullRequestPreview
 from api.repositories.application import ApplicationRepository
 from api.repositories.infrastructure import InfrastructureRepository
 from api.repositories.user import UserRepository
@@ -42,6 +44,8 @@ from api.services.org_authz import (
     require_app_capability,
     require_org_capability,
 )
+from api.services.pr_preview_leftovers import leftovers_for
+from api.services.pr_preview_settings import apply_preview_settings
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +264,15 @@ class ApplicationService:
             if not InfrastructurePermissions.can_delete_application(infra, user_id):
                 raise PermissionError("You don't have permission to delete applications. Required role: SUPER_ADMIN or ADMIN")
 
+        self._teardown_previews(app)
+        return self.teardown_application(app, app_id)
+
+    def _teardown_previews(self, app):
+        for preview in Application.objects.filter(pr_preview__parent_id=app.id).defer("envs"):
+            self.teardown_application(preview)
+
+    def teardown_application(self, app, app_id=None):
+        app_id = app_id if app_id is not None else str(app.id)
         lock = DeploymentLock()
         lock_owner = f"delete-{uuid.uuid4().hex[:8]}"
         if not lock.acquire(app_id, lock_owner):
@@ -274,13 +287,14 @@ class ApplicationService:
             task_definition_arn = app.task_definition_arn
             runtime_refs = app.runtime_refs
             host_forward_rule_arn = app.host_forward_rule_arn
+            preview_leftovers = leftovers_for(app)
 
             result = self.app_repo.delete(app_id)
         finally:
             lock.release(app_id, lock_owner)
 
-        if any([service_arn, listener_rule_arn, target_group_arn, task_definition_arn,
-                runtime_refs, host_forward_rule_arn]):
+        if preview_leftovers or any([service_arn, listener_rule_arn, target_group_arn, task_definition_arn,
+                                     runtime_refs, host_forward_rule_arn]):
             try:
                 DeploymentQueue.enqueue_cleanup(
                     app_id=app_id,
@@ -292,6 +306,7 @@ class ApplicationService:
                     runtime=(runtime_refs or {}).get('runtime'),
                     refs=runtime_refs,
                     host_forward_rule_arn=host_forward_rule_arn,
+                    **({"preview_leftovers": preview_leftovers} if preview_leftovers else {}),
                 )
             except Exception as e:
                 logger.error(f"Failed to enqueue cleanup for {app_id}: {e} — AWS resources may need manual cleanup")
@@ -345,7 +360,11 @@ class ApplicationService:
             notify_infrastructure_service_of_deleted_application,
         )
 
-        apps = list(Application.objects.filter(infrastructure_id=infrastructure_id))
+        apps = list(
+            Application.objects.filter(infrastructure_id=infrastructure_id)
+            .annotate(is_preview=Exists(PullRequestPreview.objects.filter(application_id=OuterRef("pk"))))
+            .order_by("-is_preview")
+        )
         deleted_count = 0
         errors = []
         log_groups = []
@@ -480,6 +499,12 @@ class ApplicationService:
         if 'dockerfile_path' in update_data:
             app.dockerfile_path = update_data['dockerfile_path'].strip() or app.dockerfile_path
             update_fields.append('dockerfile_path')
+
+        def preview_databases(ids):
+            self._require_database_attach(actor, infra, user_id, app=app)
+            return self._validated_database_ids(app.infrastructure_id, ids)
+
+        update_fields.extend(apply_preview_settings(app, update_data, preview_databases))
 
         if update_fields:
             app.save(update_fields=update_fields)

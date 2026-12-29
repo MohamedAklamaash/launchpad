@@ -53,4 +53,9 @@ refused "EC2_DATABASES_ENABLED must match" "EC2_DATABASES_ENABLED must be the sa
 set_key application.env EC2_DATABASES_ENABLED true
 check; grep -q "WARN: EC2_DATABASES_ENABLED=true" "$work/out" && ok "EC2_DATABASES_ENABLED warns" || no "EC2_DATABASES_ENABLED does not warn"
 
+set_key infrastructure.env PREVIEW_DEPLOYMENTS_ENABLED true
+refused "preview flag must match across services" "PREVIEW_DEPLOYMENTS_ENABLED must be the same"
+set_key application.env PREVIEW_DEPLOYMENTS_ENABLED true
+check; grep -q "WARN: PREVIEW_DEPLOYMENTS_ENABLED=true" "$work/out" && ok "preview flag warns" || no "preview flag does not warn"
+
 [ "$fails" = 0 ] && echo "All real-provider env checks passed." || { echo "$fails failed."; exit 1; }

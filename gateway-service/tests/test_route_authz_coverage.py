@@ -164,6 +164,10 @@ DJANGO = {
         "api/v1/applications/<uuid:pk>/deployments/<uuid:deployment_id>/rollback/": r(
             "authz", app("test_rollback_family_matrix")),
         "api/v1/applications/<uuid:pk>/resume-auto-deploy/": r("authz", app("test_rollback_family_matrix")),
+        "api/v1/applications/<uuid:app_id>/previews/": r(
+            "authz", app("test_pr_preview_list_matrix")),
+        "api/v1/applications/<uuid:app_id>/previews/<uuid:preview_id>/": r(
+            "authz", app("test_pr_preview_delete_matrix")),
         "api/v1/applications/<uuid:app_id>/webhook-secret/": r("authz", app("test_rotate_webhook_secret_matrix")),
         "api/v1/builds/context/<str:token>/": r(
             "token", f"{APP_TESTS}/test_k8s_buildkit.py::test_context_download_is_single_use_and_token_bound"),

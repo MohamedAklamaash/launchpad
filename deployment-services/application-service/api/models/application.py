@@ -34,6 +34,9 @@ class Application(models.Model):
     health_state = models.CharField(max_length=16, blank=True, default='')
     health_changed_at = models.DateTimeField(null=True, blank=True)
     health_alert_open = models.BooleanField(default=False)
+    preview_deployments = models.BooleanField(default=False)
+    preview_max_concurrent = models.PositiveSmallIntegerField(default=3)
+    preview_database_ids = models.JSONField(default=list, blank=True)
 
     last_webhook_at = models.DateTimeField(null=True, blank=True)
     last_webhook_result = models.CharField(max_length=32, null=True, blank=True)

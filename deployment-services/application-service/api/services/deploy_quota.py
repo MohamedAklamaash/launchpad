@@ -27,6 +27,20 @@ def charge_deploy_quota(*, user_id, organization_id, builds: bool) -> None:
     charge(_rules(actions), subjects)
 
 
+def charge_preview_quota(*, application_id, organization_id) -> None:
+    """A preview build counts as a build and a deploy for the organization, and against its own
+    per-application hourly limit, charged first so a chatty repo hits that limit before it
+    uses up the organization's quota for real deploys."""
+    require_running()
+    preview_rule = QuotaRule(
+        action="preview", scope="app", limit=settings.PREVIEW_DEPLOYS_PER_APP_PER_HOUR, noun="preview deploys",
+    )
+    charge(
+        [preview_rule, *_rules(("deploy", "build"))],
+        {"app": application_id, "org": organization_id},
+    )
+
+
 def quota_exceeded_response(exc: QuotaExceeded | PlatformPaused) -> Response:
     if isinstance(exc, PlatformPaused):
         return Response(exc.as_response_body(), status=status.HTTP_503_SERVICE_UNAVAILABLE)

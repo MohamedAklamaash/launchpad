@@ -5,6 +5,8 @@ const WEBHOOK_RESULT_LABELS: Record<string, string> = {
   ignored: 'ignored',
   duplicate: 'duplicate delivery',
   ping: 'ping received',
+  preview: 'pull request preview queued',
+  preview_removed: 'pull request preview removed',
   error: 'failed to queue a deploy',
 };
 

@@ -128,7 +128,8 @@ class DeploymentQueue:
     def enqueue_cleanup(app_id: str, infrastructure_id: str, service_arn: str | None = None,
                         listener_rule_arn: str | None = None, target_group_arn: str | None = None,
                         task_definition_arn: str | None = None, runtime: str | None = None,
-                        refs: dict | None = None, host_forward_rule_arn: str | None = None):
+                        refs: dict | None = None, host_forward_rule_arn: str | None = None,
+                        preview_leftovers: dict | None = None):
         try:
             job = {
                 "app_id": str(app_id),
@@ -144,6 +145,8 @@ class DeploymentQueue:
             if runtime:
                 job["runtime"] = runtime
                 job["refs"] = refs
+            if preview_leftovers:
+                job["preview_leftovers"] = preview_leftovers
             DeploymentQueue.get_redis().rpush(DeploymentQueue.QUEUE_NAME, json.dumps(stamp_job(job)))
             logger.info(f"Enqueued cleanup for application {app_id}")
         except Exception as e:

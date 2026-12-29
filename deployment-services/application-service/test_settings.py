@@ -131,6 +131,12 @@ from shared.crypto.github_token import (
 
 GITHUB_TOKEN_ENCRYPTION_KEYS = _load_github_token_keys(_base64.b64encode(os.urandom(32)).decode(), is_dev=False)
 
+PREVIEW_DEPLOYMENTS_ENABLED = False
+PREVIEW_DEPLOYMENTS_MAX_CEILING = 10
+PREVIEW_DEPLOYMENTS_TTL_HOURS = 72
+PREVIEW_DEPLOYS_PER_APP_PER_HOUR = 10
+PREVIEW_REAP_INTERVAL_SECONDS = 300
+
 # Providers whose Beta real runtimes (serverless containers) may run. Same variable as
 # infrastructure-service, which gates its runtime-operation broker independently. Empty: off.
 EC2_DATABASES_ENABLED = False

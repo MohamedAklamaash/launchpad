@@ -60,3 +60,12 @@ def test_capabilities_is_not_auth_exempt(settings):
     exempt = list(getattr(settings, "INTERNAL_AUTH_EXEMPT_PATHS", []))
     exempt += list(getattr(settings, "INTERNAL_AUTH_EXEMPT_PREFIXES", []))
     assert not any("capabilities" in path for path in exempt)
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_preview_deployments_flag_is_reported(settings, user, flag):
+    settings.PREVIEW_DEPLOYMENTS_ENABLED = flag
+    request = APIRequestFactory().get("/api/v1/capabilities/")
+    force_authenticate(request, user=user)
+    assert list_capabilities(request).data["preview_deployments"] is flag
+

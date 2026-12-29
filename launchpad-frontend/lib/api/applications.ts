@@ -8,6 +8,7 @@ import {
   BuildLogsQuery,
   BuildLogsResponse,
   Deployment,
+  PrPreview,
   RollbackPreview,
   RuntimeLogsQuery,
   RuntimeLogsResponse,
@@ -53,6 +54,15 @@ export const applicationApi = {
   rotateWebhookSecret: async (id: string): Promise<{ webhook_url: string; secret: string; instructions: string }> => {
     const { data } = await apiClient.post(`/api/applications/${id}/webhook-secret`);
     return data;
+  },
+
+  listPreviews: async (id: string): Promise<PrPreview[]> => {
+    const { data } = await apiClient.get(`/api/applications/${id}/previews`);
+    return data;
+  },
+
+  deletePreview: async (id: string, previewId: string): Promise<void> => {
+    await apiClient.delete(`/api/applications/${id}/previews/${previewId}`);
   },
 
   listDeployments: async (id: string): Promise<Deployment[]> => {

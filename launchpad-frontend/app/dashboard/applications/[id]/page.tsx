@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -17,6 +18,7 @@ import { infrastructureApi } from '@/lib/api/infrastructures';
 import { useAuthStore } from '@/lib/store/auth';
 import { useOrgRole } from '@/lib/use-org-role';
 import { useDemoMode } from '@/lib/use-demo-mode';
+import { usePlatformStore } from '@/lib/store/platform';
 import { toast } from 'sonner';
 import { EditAppSheet } from '@/components/edit-app-sheet';
 import { DeploymentHistory } from '@/components/deployment-history';
@@ -34,6 +36,8 @@ import { RepoResourcesPanels } from './_components/repo-resources-panels';
 import { WebhookSection } from './_components/webhook-section';
 import { AppCostPanel } from './_components/app-cost';
 import { useCostHints } from '@/lib/use-cost-hints';
+import { PreviewBanner } from './_components/app-banners';
+const PreviewsPanel = dynamic(() => import('./_components/previews-panel').then((m) => m.PreviewsPanel), { ssr: false });
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, POLLING_STATUSES } from './_lib/constants';
 import { PendingAction, WebhookCredentials } from './_lib/types';
 
@@ -58,6 +62,11 @@ export default function ApplicationDetailPage() {
   const user = useAuthStore((s) => s.user);
   const orgRole = useOrgRole();
   const demoMode = useDemoMode();
+  const previewsAvailable = usePlatformStore((s) => s.previewDeployments);
+  const loadPlatform = usePlatformStore((s) => s.load);
+  useEffect(() => {
+    void loadPlatform();
+  }, [loadPlatform]);
   const legacyCanEdit = user?.role === 'super_admin' || user?.role === 'admin';
   const canEdit = orgRole.allow('deploy', legacyCanEdit);
   const canEditEnvs = orgRole.allow('env_vars', legacyCanEdit);
@@ -224,6 +233,8 @@ export default function ApplicationDetailPage() {
 
       {app.is_sleeping && <SleepingBanner />}
 
+      {app.preview && <PreviewBanner preview={app.preview} />}
+
       <DeployProgress
         app={app}
         appId={id}
@@ -239,14 +250,20 @@ export default function ApplicationDetailPage() {
 
       <AppCostPanel cost={costHints?.estimate?.apps?.find((a) => a.id === id)} simulated={!!infra?.is_mock} />
 
-      <WebhookSection
-        app={app}
-        canEdit={canEdit}
-        webhookCreds={webhookCreds}
-        webhookLoading={webhookLoading}
-        onGenerate={generateWebhook}
-        onCopy={copyToClipboard}
-      />
+      {!app.preview && (
+        <WebhookSection
+          app={app}
+          canEdit={canEdit}
+          webhookCreds={webhookCreds}
+          webhookLoading={webhookLoading}
+          onGenerate={generateWebhook}
+          onCopy={copyToClipboard}
+        />
+      )}
+
+      {!app.preview && previewsAvailable && (
+        <PreviewsPanel app={app} appId={id} canEdit={canEdit && !app.infrastructure_exited} onChanged={() => loadApp()} />
+      )}
 
       {(canEditEnvs || (app.envs && Object.keys(app.envs).length > 0)) && (
         <EnvVarsPanel
