@@ -1,7 +1,11 @@
 import { Job, UnrecoverableError } from 'bullmq';
 import type { OrgInvitationEmailJob } from '@launchpad/common';
 import { getAuthEmail } from '@/templates/auth-email.template';
-import { getForgotPasswordEmail } from '@/templates/forgot-password.template';
+import {
+    getForgotPasswordEmail,
+    getGithubOnlyPasswordEmail,
+} from '@/templates/forgot-password.template';
+import { publicOrigin } from '@/templates/email-origin';
 import { getInfraEmail } from '@/templates/infra-email.template';
 import { getInfraEmailSubject } from '@/templates/infra-events';
 import {
@@ -40,7 +44,23 @@ export const handleAuthenticateInvitedUser = async (job: Job): Promise<void> => 
     logger.info({ job_id: job.id, user_id }, 'DB write: notification saved');
 };
 
+const handleGithubOnlyPassword = async (job: Job): Promise<void> => {
+    const { email, user_name } = job.data;
+    const message = getGithubOnlyPasswordEmail(
+        user_name,
+        new URL('/login', publicOrigin(env.DASHBOARD_URL)).toString(),
+    );
+    logger.info({ job_id: job.id, email }, 'Sending GitHub-only password reset notice');
+    await sendMail(
+        email,
+        'Your Launchpad account signs in with GitHub',
+        message.html,
+        message.text,
+    );
+};
+
 export const handleForgotPassword = async (job: Job): Promise<void> => {
+    if (job.data.github_only) return handleGithubOnlyPassword(job);
     const { email, otp, user_name } = job.data;
 
     if (!email || !otp) {

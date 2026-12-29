@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { loginUrlWithNext } from '@/lib/post-login';
+import { isPublicAuthRequest } from '@/lib/public-auth-paths';
 import { isOrgSettling, settlingRetryDelay } from '@/lib/org-settling';
 
 const API_GATEWAY = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'http://localhost:8000';
@@ -123,7 +124,7 @@ apiClient.interceptors.response.use(
       }
     }
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && !originalRequest._retry && !isPublicAuthRequest(originalRequest?.url)) {
       originalRequest._retry = true;
 
       try {

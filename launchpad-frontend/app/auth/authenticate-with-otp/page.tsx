@@ -82,7 +82,7 @@ function AuthenticateWithOtpInner() {
             <Input id="new-password" type="password" value={password} minLength={10} maxLength={72}
               autoComplete="new-password"
               onChange={(e) => setPassword(e.target.value)} />
-            <p className="text-xs text-muted-foreground">6 to 72 characters.</p>
+            <p className="text-xs text-muted-foreground">10 to 72 characters.</p>
           </div>
           <Button type="submit" size="lg" className="w-full">Continue</Button>
         </form>

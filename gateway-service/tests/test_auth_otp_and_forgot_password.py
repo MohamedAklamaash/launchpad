@@ -88,6 +88,12 @@ def test_authenticate_with_otp_get_variant_still_works_for_the_email_magic_link(
     assert captured["url"].endswith("/api/v1/auth/authenticate-with-otp")
 
 
+def test_verify_reset_otp_response_documents_the_reset_token():
+    from app.schemas.auth import VerifyResetOTPResponse
+
+    assert set(VerifyResetOTPResponse.model_fields) == {"success", "token"}
+
+
 def test_update_password_body_no_longer_accepts_email():
     from app.api.endpoints.auth import UpdatePasswordBody
 

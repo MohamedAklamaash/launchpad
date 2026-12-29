@@ -26,7 +26,7 @@ process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
 const { InvitedUserFacade } = await import('@/service/invited-user.facade.service');
-const { ForgotPassword } = await import('@/controllers/invited-user.controller');
+const { ForgotPassword, VerifyResetOTP } = await import('@/controllers/invited-user.controller');
 
 const fakeRequest = (body: Record<string, unknown>) => ({ body }) as unknown as Request;
 
@@ -122,5 +122,21 @@ test('the response does not wait for the background password-reset work to finis
     } finally {
         resolveFacadeCall?.();
         forgotSpy.mock.restore();
+    }
+});
+
+test('a correct reset code answers with the reset token under `token`, which the dashboard sends to reset-password', async () => {
+    const verifySpy = mock.method(
+        InvitedUserFacade.prototype,
+        'verifyResetOTP',
+        async () => 'reset.jwt.value',
+    );
+    try {
+        const { res, getStatus, getBody } = fakeResponse();
+        await VerifyResetOTP(fakeRequest({ email: 'known@example.com', otp: '123456' }), res);
+        assert.equal(getStatus(), 200);
+        assert.deepEqual(getBody(), { success: true, token: 'reset.jwt.value' });
+    } finally {
+        verifySpy.mock.restore();
     }
 });
