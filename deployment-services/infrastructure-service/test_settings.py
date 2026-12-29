@@ -8,6 +8,9 @@ import os
 # Stub the env vars validate_config() requires. These are NOT real secrets.
 os.environ.setdefault("DJANGO_SECRET", "x" * 60)
 os.environ.setdefault("JWT_SECRET", "x" * 40)
+# AppConfig.ready() would otherwise start consumer threads that retry forever through the
+# global time.sleep, so any test patching it sees them as thousands of calls.
+os.environ["AMQP_CONSUMERS_ENABLED"] = "false"
 os.environ.setdefault("DJANGO_PORT", "8002")
 os.environ.setdefault("INTERNAL_API_TOKEN", "x" * 40)
 # Deliberately unroutable (port 1 is never a broker) — ApplicationConfig.from_env()

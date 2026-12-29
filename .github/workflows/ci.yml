@@ -330,7 +330,7 @@ jobs:
           cache-dependency-path: deployment-services/requirements.txt
 
       - name: Install dependencies
-        run: pip install -r deployment-services/requirements.txt pytest==9.1.1 pytest-django==4.12.0
+        run: pip install -r deployment-services/requirements.txt pytest==9.1.1 pytest-django==4.12.0 pytest-timeout==2.4.0
 
       # Pinned versions; kind v0.25.0 pins its own node image by digest.
       - name: Install kind and kubectl

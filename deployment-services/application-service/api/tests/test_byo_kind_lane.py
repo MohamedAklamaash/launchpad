@@ -269,6 +269,7 @@ def test_infrastructure_nuke_removes_a_deployed_app_from_the_cluster(byo_app, br
             with pytest.raises(ApiException) as caught:
                 read()
             assert caught.value.status == 404
+@pytest.mark.timeout(1200)
 @pytest.mark.skipif(not (HOST_IP and SAMPLE_APP), reason="needs the lane's host address and sample app")
 def test_in_cluster_build_pushes_to_the_registry_and_the_image_deploys(byo_app, lane, settings, monkeypatch):
     """A rootless BuildKit Job in the app namespace builds the sample app from a context it fetched
