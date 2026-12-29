@@ -198,6 +198,6 @@ Basic is about $0.17/day. Log Analytics costs cents. Key Vault, the VNet and the
    2 hours). Repeat with `aks`. Confirm the `MC_` group goes with the cluster. If it
    does not, the dashboard must show it as a manual billable leftover, and the script must delete it.
 
-Write the observed timings, the fields and every surprise into this page and `plan/README.md`, and
+Write the observed timings, the fields and every surprise into this page, and
 fix the scripts or ports in the same PR. Only after both rehearsals pass may GCP or Azure teardown
 be called verified.

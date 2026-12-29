@@ -55,8 +55,7 @@ different permissions.
 The link opens the AWS console pre-filled with:
 - the CloudFormation template, hosted at a pinned, versioned URL shaped like
   `<platform-template-bucket>/<published-ref>/launchpad-deployment-role.<ecs-fargate|eks>.template.json`
-  (one template per compute type — see [Template generation](../plan/F8-cloudformation-onboarding.md)
-  for why there are two rather than one parameterized template)
+  (one template per compute type)
 - the stack's region, fixed to `us-east-1` — the role and policy this template creates are
   global IAM resources, so this has no bearing on where your applications actually run
 - `ExternalIds`, `LaunchpadPlatformAccountId`, and `LaunchpadPlatformUser`, the same values

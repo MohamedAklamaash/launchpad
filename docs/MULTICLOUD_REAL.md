@@ -81,7 +81,7 @@ need a real run to confirm.
 - BYO policy v4 (batch/jobs create, metrics.k8s.io reads) needs the `NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF` bump in
   the same release, like every policy bump.
 - Agent mode ran end to end on a real cluster on 2026-12-28; direct mode (Launchpad dials a public API server) is proven
-  on kind in CI only; see `plan/F11-byo-onprem-kubernetes.md`.
+  on kind in CI only.
 
 ## Image builds
 
@@ -113,5 +113,5 @@ Do this with a throwaway project or subscription, and with the owner watching th
 5. Deploy the sample app (`docs/REAL_RUN.md`) and open its URL.
 6. Destroy the infrastructure, then run the Disconnect command (GCP: `--undo`; Azure:
    `az ad app delete`).
-7. Record what worked and what did not in `plan/README.md`. Only then may any doc call a path
+7. Record what worked and what did not in this page. Only then may any doc call a path
    "verified".

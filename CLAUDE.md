@@ -40,9 +40,9 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
 - `infra/platform-dns/` — **legacy**, off unless `LEGACY_PLATFORM_DNS_ENABLED` (RUNBOOK §4f): the old
   platform-owned Route53 zone for app hostnames. App URLs, DNS and TLS now live in the customer account.
 - `infra/platform-builder/` — **legacy**, used only with `LEGACY_PLATFORM_BUILDER_ENABLED`: F7's image
-  builder (Fargate cluster, Kaniko task, source bucket); see `plan/F7-platform-builder.md`.
+  builder (Fargate cluster, Kaniko task, source bucket).
 - `infra/platform-templates/` — F8's hosted CloudFormation templates (public-read S3 bucket
-  for the onboarding quick-create link); see `plan/F8-cloudformation-onboarding.md`.
+  for the onboarding quick-create link).
 
 ## Providers and compute
 
@@ -91,17 +91,16 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
   `internal/infrastructures/session-credentials/` (`X-INTERNAL-TOKEN` + `SESSION_BROKER_TOKEN`). Then production
   needs no `LAUNCHPAD_PLATFORM_PRINCIPAL_ARN` or platform keys in infrastructure-service. `docs/KEYLESS_TRUST.md`.
 - **Onboarding token:** single-use, SHA-256-hashed token on `Infrastructure` (`issue_onboarding_token()`), burned by the onboarding callback.
-- **Organizations (F9):** `ORGS_ENABLED` defaults on in auth-service, the three Django services and the frontend (`NEXT_PUBLIC_ORGS_ENABLED`, on unless `false`); roles come from org Membership, not `invited_users`. Rollout order and rollback caveats: `plan/F9-teams-and-orgs.md` *Cutover checklist*.
+- **Organizations (F9):** `ORGS_ENABLED` defaults on in auth-service, the three Django services and the frontend (`NEXT_PUBLIC_ORGS_ENABLED`, on unless `false`); roles come from org Membership, not `invited_users`. Rollout order and rollback caveats: `docs/ORGS_CUTOVER.md`.
 - **Token lifetimes:** 15-minute access JWT, 30-day refresh token (`JWT_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN`); refresh tokens rotate on use.
 - **GitHub OAuth token:** sealed at rest with AES-256-GCM (`enc:v1:` prefix) under `GITHUB_TOKEN_ENCRYPTION_KEYS`, the same key list in auth-service and application-service; the only reader is `application-service/aws/github_source.py`. Rotation and backfill: `deploy/ec2/RUNBOOK.md` §7.
 - **GitHub webhooks:** per-app secret, validated with `hmac.compare_digest` on `X-Hub-Signature-256`.
 
 ## Roadmap
 
-`plan/README.md` is the status index for platform work — what is done, what is blocked, and
-on what. Per-feature files there carry claims re-verified against `main`; `plan/ROADMAP.md`
-is the original planning document and its claims are stale by design (it was written
-against a branch that had not merged). Verify against the code before acting on either.
+The old `plan/` folder (per-feature design notes F0-F11, hardening, ROADMAP) was removed; it is in git
+history before this change and its claims were stale by design. Verify against the code. The one
+operational piece kept is `docs/ORGS_CUTOVER.md`.
 
 ## IAM policy source of truth
 
