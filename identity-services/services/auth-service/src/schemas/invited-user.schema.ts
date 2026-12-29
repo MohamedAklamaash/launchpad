@@ -49,14 +49,14 @@ export const verifyResetSchema = z.object({
 export const resetPasswordSchema = z.object({
     body: z.object({
         token: z.string(),
-        newPassword: z.string().min(6),
+        newPassword: z.string().min(6).max(72),
     }),
 });
 
 export const updatePasswordSchema = z.object({
     body: z.object({
         oldPassword: z.string().min(6),
-        newPassword: z.string().min(6),
+        newPassword: z.string().min(6).max(72),
     }),
 });
 
