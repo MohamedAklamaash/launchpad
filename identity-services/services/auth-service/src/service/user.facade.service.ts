@@ -26,6 +26,8 @@ import {
     type PersonalOrgOwner,
 } from '@/service/organizations/personal-org.service';
 
+const NOREPLY_SUFFIX = '@users.noreply.github.com';
+
 const storedGithubId = (user: User): string | null => {
     const github = (user.metadata as { github?: { id?: unknown } } | null)?.github;
     return github?.id === undefined || github.id === null ? null : String(github.id);
@@ -68,6 +70,29 @@ export class UserFacadeService extends BaseService {
         };
     }
 
+    private async resolveVerifiedEmail(
+        token: string,
+        publicEmail: string | null,
+    ): Promise<string | null> {
+        try {
+            const emailsRes = await githubHttpClient.get('https://api.github.com/user/emails', {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: 'application/vnd.github+json',
+                    'X-GitHub-Api-Version': '2026-03-10',
+                },
+            });
+            const primary = (emailsRes.data as GithubEmail[]).find((e) => e.primary && e.verified);
+            if (primary) return primary.email;
+        } catch (error) {
+            logger.warn(
+                { error },
+                'Could not read GitHub verified emails; using the profile email',
+            );
+        }
+        return publicEmail;
+    }
+
     public async handleCallback(input: GithubCallbackInput) {
         const { code } = input;
         const tokenRes = await githubHttpClient.post(
@@ -100,18 +125,7 @@ export class UserFacadeService extends BaseService {
         } = userRes.data as GithubUserResponse;
         const githubIdStr = String(github_id);
 
-        let resolvedEmail = email;
-        if (!resolvedEmail) {
-            const emailsRes = await githubHttpClient.get('https://api.github.com/user/emails', {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    Accept: 'application/vnd.github+json',
-                    'X-GitHub-Api-Version': '2026-03-10',
-                },
-            });
-            const primary = (emailsRes.data as GithubEmail[]).find((e) => e.primary && e.verified);
-            resolvedEmail = primary?.email ?? null;
-        }
+        const resolvedEmail = await this.resolveVerifiedEmail(token, email);
 
         return { token, username, github_id: githubIdStr, avatar_url, email: resolvedEmail };
     }
@@ -154,6 +168,11 @@ export class UserFacadeService extends BaseService {
         }
     }
 
+    private canReplacePlaceholderEmail(user: User): boolean {
+        if (user.email.endsWith('@github.com')) return true;
+        return user.email.endsWith(NOREPLY_SUFFIX) && user.account_id === null;
+    }
+
     public async upsertUser(githubData: GithubUserUpsertInput) {
         const { response, owner } = await sequelize.transaction(async (transaction) => {
             let user = await User.findOne({
@@ -182,7 +201,7 @@ export class UserFacadeService extends BaseService {
                     github: githubMetadata,
                 };
                 user.profile_url = githubData.avatar_url;
-                if (githubData.email && user.email.endsWith('@github.com')) {
+                if (githubData.email && this.canReplacePlaceholderEmail(user)) {
                     user.email = githubData.email;
                 }
                 await user.save({ transaction });
@@ -191,8 +210,7 @@ export class UserFacadeService extends BaseService {
                     {
                         user_name: githubData.username,
                         profile_url: githubData.avatar_url,
-                        email:
-                            githubData.email ?? `${githubData.github_id}@users.noreply.github.com`,
+                        email: githubData.email ?? `${githubData.github_id}${NOREPLY_SUFFIX}`,
                         role: USER_ROLE.SUPER_ADMIN,
                         infra_id: [],
                         metadata: {

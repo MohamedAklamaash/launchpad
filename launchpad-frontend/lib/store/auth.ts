@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { User } from '@/types/auth';
 import { authApi } from '@/lib/api/auth';
 import { useOrgStore } from '@/lib/store/org';
+import { clearInviteToken } from '@/lib/invite-token';
 
 const resetOrgs = () => useOrgStore.setState({ orgs: [], status: 'idle' });
 
@@ -83,6 +84,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       console.error('Logout error:', error);
     } finally {
       resetOrgs();
+      clearInviteToken(sessionStorage);
       set({ user: null, isAuthenticated: false });
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');

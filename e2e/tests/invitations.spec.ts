@@ -13,7 +13,8 @@ test.describe('invitation link', () => {
 
     const entries = await page.evaluate(() => ({ href: location.href }));
     expect(entries.href).not.toContain(token);
-    expect(await page.evaluate(() => sessionStorage.getItem('launchpad.pending_invite_token'))).toBe(token);
+    const stash = await page.evaluate(() => sessionStorage.getItem('launchpad.pending_invite_token'));
+    expect(JSON.parse(stash as string).token).toBe(token);
   });
 
   test('a link without a token says so', async ({ anonPage: page }) => {
@@ -36,5 +37,18 @@ test.describe('invitation link', () => {
     await expect(page.getByText(/different email address/i)).toBeVisible();
     expect(page.url()).not.toContain(token);
     expect(await page.evaluate(() => sessionStorage.getItem('launchpad.pending_invite_token'))).toBeNull();
+  });
+
+  test('an unusable invitation offers to sign out and keeps the token for the next account', async ({ asMember, guard }) => {
+    guard.allowResponse(400, /\/api\/invitations\/accept\/?$/);
+    const page = await asMember('viewer');
+    const token = unknownToken();
+    await page.goto(`/invitations/accept#token=${token}`);
+    await page.getByRole('button', { name: 'Sign out and use another account' }).click();
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to accept your invitation' })).toBeVisible();
+    expect(page.url()).not.toContain(token);
+    const stash = await page.evaluate(() => sessionStorage.getItem('launchpad.pending_invite_token'));
+    expect(JSON.parse(stash as string).token).toBe(token);
   });
 });

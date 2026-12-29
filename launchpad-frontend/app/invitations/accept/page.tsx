@@ -12,11 +12,14 @@ import { apiErrorMessage, goToDashboard, organizationApi, switchToOrg } from '@/
 import {
   ACCEPT_PATH,
   classifyAcceptFailure,
+  emailMismatchFrom,
+  type EmailMismatch,
   clearInviteToken,
   readStashedInviteToken,
   stashInviteToken,
   takeTokenFromUrl,
 } from '@/lib/invite-token';
+import { useAuthStore } from '@/lib/store/auth';
 import { loginUrlWithNext } from '@/lib/post-login';
 import { setFlash } from '@/lib/flash';
 import { ROLE_LABEL } from '@/lib/org-matrix';
@@ -26,6 +29,7 @@ type View =
   | { kind: 'working'; label: string }
   | { kind: 'missing' }
   | { kind: 'invalid' }
+  | ({ kind: 'email-mismatch' } & EmailMismatch)
   | { kind: 'already-member'; message: string }
   | { kind: 'unlinked'; message: string }
   | { kind: 'joined-no-switch' }
@@ -42,12 +46,23 @@ async function flashJoined(organizationId: string, role: string): Promise<void> 
   setFlash(name ? `You joined ${name} as ${roleLabel}.` : `You joined the organization as ${roleLabel}.`);
 }
 
+function mismatchBody(view: EmailMismatch): string {
+  const sentTo = `This invitation was sent to ${view.invitedEmailHint}.`;
+  if (view.signedInEmailHidden) {
+    return `${sentTo} Your GitHub account has no verified email address Launchpad can see. Verify that address in your GitHub email settings, then sign out and sign in again. If it still does not match, contact support.`;
+  }
+  return `${sentTo} The account you are signed in with has a different verified email. Sign out and sign in with the account that owns that address, or ask the organization to invite the address you use.`;
+}
+
 function AcceptInvitation() {
   const router = useRouter();
   const started = useRef(false);
+  const heldToken = useRef<string | null>(null);
+  const logout = useAuthStore((state) => state.logout);
   const [view, setView] = useState<View>({ kind: 'working', label: 'Checking your invitation…' });
 
   const accept = async (token: string) => {
+    heldToken.current = token;
     setView({ kind: 'working', label: 'Joining the organization…' });
     try {
       const joined = await organizationApi.acceptInvitation(token);
@@ -63,8 +78,11 @@ function AcceptInvitation() {
     } catch (err) {
       const response = (err as { response?: { status?: number; data?: { message?: unknown; error?: unknown } } }).response;
       const message = apiErrorMessage(err, '');
-      const failure = classifyAcceptFailure(response?.status, message);
-      if (failure === 'invalid') {
+      const failure = classifyAcceptFailure(response?.status, message, response?.data);
+      if (failure === 'email-mismatch') {
+        clearInviteToken(sessionStorage);
+        setView({ kind: 'email-mismatch', ...emailMismatchFrom(response?.data)! });
+      } else if (failure === 'invalid') {
         clearInviteToken(sessionStorage);
         setView({ kind: 'invalid' });
       } else if (failure === 'already-member') {
@@ -101,6 +119,13 @@ function AcceptInvitation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const switchAccount = async () => {
+    const token = heldToken.current;
+    await logout();
+    if (token) stashInviteToken(sessionStorage, token);
+    router.replace(loginUrlWithNext(ACCEPT_PATH));
+  };
+
   const retry = () => {
     const token = readStashedInviteToken(sessionStorage);
     if (token) void accept(token);
@@ -127,6 +152,14 @@ function AcceptInvitation() {
             title="This invitation can't be used"
             body="The link is invalid or has expired, or it was sent to a different email address than the one you are signed in with. Ask the organization for a new invitation."
           >
+            <Button variant="outline" onClick={switchAccount}>Sign out and use another account</Button>
+            <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>Go to dashboard</Link>
+          </Notice>
+        )}
+
+        {view.kind === 'email-mismatch' && (
+          <Notice title="This invitation was sent to a different email" body={mismatchBody(view)}>
+            <Button variant="outline" onClick={switchAccount}>Sign out and use another account</Button>
             <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>Go to dashboard</Link>
           </Notice>
         )}
@@ -139,6 +172,7 @@ function AcceptInvitation() {
 
         {view.kind === 'unlinked' && (
           <Notice title="Your account could not be linked" body={view.message}>
+            <Button variant="outline" onClick={switchAccount}>Sign out and use another account</Button>
             <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>Go to dashboard</Link>
           </Notice>
         )}
