@@ -76,6 +76,9 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
     policy_module_path = "api.cloud_providers.byo.policy_data"
     # GA, but Launchpad reaches a cluster it did not create: real clusters stay an operator decision.
     requires_operator_opt_in = True
+    # Reconnect in place: Show setup command works after onboarding; the callback re-seals the
+    # token and replaces the identity, pinned to the same cluster (see check_binding).
+    reconnectable = True
 
     def enabled(self) -> bool:
         """Real (non-demo) clusters are opt-in: `byo` in REAL_PROVISIONING_PROVIDERS on both Django services."""
@@ -186,6 +189,18 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
             secret["registry_password"] = cluster.validate_registry_secret(
                 credentials.get("registry_password"), "registry_password")
         return public, json.dumps(secret, sort_keys=True)
+
+    def check_binding(self, infra, public) -> None:
+        """A reconnect must come from the cluster this infrastructure already points at: the
+        kube-system namespace UID is the cluster's identity. A rebuilt cluster is a new infrastructure
+        (its apps and policies are gone with the old one)."""
+        current = (infra.provider_identity or {}).get("cluster_uid")
+        if infra.is_cloud_authenticated and current and current != public.get("cluster_uid"):
+            raise OnboardingRejected(409, {
+                "error": "This infrastructure is connected to a different cluster (the kube-system "
+                         "namespace UID differs). Run the connect command on that cluster, or create a new "
+                         "infrastructure for this one.",
+            })
 
     def apply_policy_refresh(self, infra, data) -> None:
         """A refresh run reports whether the cluster-wide discovery ClusterRole is in place now."""

@@ -66,12 +66,13 @@ class ClusterAttachProvisioner(LayoutProvisioner):
         )
 
     def _fail(self, env, error, logs) -> None:
+        """A failed connection check is ERROR even after the cluster was once reachable: unlike a
+        failed Terraform update, nothing keeps working when Launchpad cannot reach the cluster, and
+        ACTIVE in the list would hide it. Reprovision (or Reconnect) retries from ERROR."""
         from api.services.terraform_worker import _capped_error, _capped_logs
 
         if env.first_activated_at is not None:
-            Environment.objects.filter(id=env.id).update(
-                status="ACTIVE", logs=_capped_logs(env.logs, "\n[FAILED UPDATE]\n", logs),
-                error_message=_capped_error(f"Update failed: {error}"),
-            )
+            logs = _capped_logs(env.logs, "\n[FAILED CHECK]\n", logs)
         else:
-            Environment.objects.filter(id=env.id).update(status="ERROR", logs=_capped_logs(logs), error_message=error)
+            logs = _capped_logs(logs)
+        Environment.objects.filter(id=env.id).update(status="ERROR", logs=logs, error_message=_capped_error(error))

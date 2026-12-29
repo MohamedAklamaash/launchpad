@@ -17,7 +17,7 @@ _STRUCTURAL = re.compile(r"^[╷│╵\s]*$")
 
 _MARKER = re.compile(
     r"^(?:"
-    r"\[INIT\]|\[COMMAND\]|\[ERROR\]|\[FAILED UPDATE\]|\[DESTROY\]"
+    r"\[INIT\]|\[COMMAND\]|\[ERROR\]|\[FAILED UPDATE\]|\[FAILED CHECK\]|\[DESTROY\]"
     r"|\[OUTPUT\] parsed keys: .*|\[OUTPUT FETCH FAILED\]|\[MOCK.*"
     r"|(?:\[[0-9T:+.Z-]+\] )?\[phase:[a-z0-9-]+\]"
     r"|\[k8s\]|\[alb-wait\]|\[bootstrap-error\]|\[BOOTSTRAP\]"

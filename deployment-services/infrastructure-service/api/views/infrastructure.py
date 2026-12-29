@@ -236,11 +236,13 @@ def infrastructure_reprovision(request: HttpRequest, infra_id):
 
 
 @extend_schema(
-    summary="Re-issue the onboarding token for a not-yet-onboarded infrastructure",
+    summary="Re-issue the onboarding token (retry onboarding, or reconnect a cluster you brought)",
     description=(
         "Mints a fresh single-use onboarding token (and returns it once) so a customer whose "
         "token expired or was already consumed can retry onboarding without recreating the infra. "
-        "Rejected once the infra is onboarded."
+        "Once the infra is onboarded, rejected (409) unless the provider supports reconnecting in "
+        "place (a Kubernetes cluster you bring): then re-running the connect script replaces the "
+        "stored token, registry and ingress namespace and the connection is checked again."
     ),
     parameters=[OpenApiParameter("infra_id", OpenApiTypes.STR, OpenApiParameter.PATH)],
     request=None,

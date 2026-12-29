@@ -59,7 +59,7 @@
       "code": "byo_token_rejected",
       "match": "rejected the Launchpad ServiceAccount token \\(HTTP 401\\)",
       "reason": "Authentication failed: the cluster no longer accepts the launchpad-deployer token. The ServiceAccount or its token Secret was deleted, or the cluster was rebuilt.",
-      "next_step": "Run the connect command from the dashboard again (Show setup command); it issues a new token and sends it to Launchpad."
+      "next_step": "On the infrastructure page, choose Reconnect > Show setup command and run the command on the same cluster; it issues a new token and sends it to Launchpad. A rebuilt cluster is a new infrastructure."
     },
     {
       "code": "byo_forbidden",
@@ -89,13 +89,13 @@
       "code": "byo_unreadable_credential",
       "match": "could not be opened with the configured encryption keys",
       "reason": "The sealed token exists but Launchpad's current encryption keys cannot open it (a key rotation dropped the old key).",
-      "next_step": "Ask the Launchpad operator to restore the previous PROVIDER_CREDENTIAL_ENCRYPTION_KEYS entry, or run the connect command again to issue a new token."
+      "next_step": "Ask the Launchpad operator to restore the previous PROVIDER_CREDENTIAL_ENCRYPTION_KEYS entry, or reconnect: on the infrastructure page choose Reconnect > Show setup command and run it again to issue a new token."
     },
     {
       "code": "byo_no_registry",
       "match": "This cluster has no container registry",
       "reason": "Images cannot be built or pulled: the cluster was connected without a registry.",
-      "next_step": "Run the connect command again with LAUNCHPAD_REGISTRY, LAUNCHPAD_REGISTRY_USERNAME and the password, or add --in-cluster-registry for a registry inside the cluster."
+      "next_step": "On the infrastructure page choose Reconnect > Show setup command and run it again with LAUNCHPAD_REGISTRY, LAUNCHPAD_REGISTRY_USERNAME and the password, or add --in-cluster-registry for a registry inside the cluster."
     },
     {
       "code": "byo_build_apparmor",

@@ -704,3 +704,109 @@ def test_bad_exposure_choices_are_rejected_without_burning_the_token(identity, e
     assert response.status_code == 400 and error in response.data["error"], response.data
     infra.refresh_from_db()
     assert infra.onboarding_token_used_at is None
+
+
+# ── reconnect: Show setup command after onboarding ─────────────────────────────
+
+def _reissue(infra):
+    from api.services.infrastructure import InfrastructureService
+
+    return InfrastructureService().reissue_onboarding_token(user_id=infra.user_id, infra_id=infra.id)
+
+
+def test_reissue_after_onboarding_reconnects_the_same_cluster_in_place(_env):
+    infra = _onboarded()
+    first_credential, first_hash = infra.provider_credential, infra.onboarding_token_hash
+
+    reissued = _reissue(infra)
+    token = reissued["onboarding_token"]
+    infra.refresh_from_db()
+    assert token and infra.onboarding_token_hash != first_hash and infra.onboarding_token_used_at is None
+    assert infra.is_cloud_authenticated, "a reissue does not disconnect the cluster"
+
+    response = _post(
+        infra, token,
+        identity=_identity(ingress_namespace="kube-system", registry="123456789012.dkr.ecr.us-east-2.amazonaws.com/lp"),
+        credentials=_credentials(token=TOKEN[::-1], registry_username="AWS", registry_password="x" * 4300),
+    )
+    assert response.status_code == 202, response.data
+    infra.refresh_from_db()
+    assert infra.is_cloud_authenticated and infra.onboarding_token_used_at is not None
+    assert infra.provider_identity["ingress_namespace"] == "kube-system"
+    assert infra.provider_identity["registry"] == "123456789012.dkr.ecr.us-east-2.amazonaws.com/lp"
+    assert infra.provider_identity["cluster_uid"] == CLUSTER_UID
+    assert infra.provider_credential.startswith("enc:v1:") and infra.provider_credential != first_credential
+    assert _env.enqueue_provision.call_count == 2, "the connection check runs again"
+
+    assert _post(infra, token).status_code == 403, "the reissued token is single-use"
+    infra.refresh_from_db()
+    assert infra.provider_identity["ingress_namespace"] == "kube-system", "a replayed token changes nothing"
+
+
+def test_reconnect_from_a_different_cluster_is_refused_without_burning_the_token(_env):
+    infra = _onboarded()
+    before = dict(infra.provider_identity)
+    token = _reissue(infra)["onboarding_token"]
+
+    response = _post(infra, token, identity=_identity(cluster_uid=str(uuid.uuid4())))
+    assert response.status_code == 409, response.data
+    assert "different cluster" in response.data["error"]
+    infra.refresh_from_db()
+    assert infra.provider_identity == before and infra.is_cloud_authenticated
+    assert infra.onboarding_token_used_at is None, "the token survives a refused attempt"
+    assert _env.enqueue_provision.call_count == 1
+
+    assert _post(infra, token).status_code == 202, "the same cluster is then accepted with that token"
+
+
+def test_reissue_invalidates_the_previous_unused_token():
+    infra, first = _infra()
+    second = _reissue(infra)["onboarding_token"]
+    assert _post(infra, first).status_code == 403
+    assert _post(infra, second).status_code == 202
+
+
+def test_reissue_stays_refused_after_onboarding_for_providers_that_cannot_reconnect():
+    from api.cloud_providers.adapters.base import CloudProviderAdapter
+    from api.cloud_providers.registry import adapter_for
+
+    assert CloudProviderAdapter.reconnectable is False
+    assert adapter_for("byo").reconnectable is True
+    for provider in ("aws", "gcp", "azure"):
+        assert adapter_for(provider).reconnectable is False, provider
+
+
+def test_failed_recheck_of_a_once_active_cluster_is_error_not_active(monkeypatch):
+    from api.cloud_providers.adapters.base import ProvisioningUnavailable
+    from api.models.environment import Environment
+    from api.services.terraform_worker import TerraformWorker
+
+    infra = _onboarded()
+    monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
+    with patch("api.cloud_providers.byo.cluster.probe", return_value=("v1.31.2", [])):
+        TerraformWorker.provision(str(infra.id))
+    env = Environment.objects.get(infrastructure=infra)
+    assert env.status == "ACTIVE" and env.first_activated_at is not None
+
+    from api.services import provisioning_messages as msg
+
+    rejected = msg.BYO_TOKEN_REJECTED
+    with patch("api.cloud_providers.byo.cluster.probe", side_effect=ProvisioningUnavailable(rejected)):
+        TerraformWorker.provision(str(infra.id))
+    env.refresh_from_db()
+    assert env.status == "ERROR", "an unreachable cluster must not look ACTIVE in the list"
+    assert env.error_message == rejected
+    assert "Connected to Kubernetes v1.31.2" in env.logs and "[FAILED CHECK]" in env.logs
+
+
+def test_reconnect_replaces_the_identity_wholesale_so_an_omitted_registry_is_dropped(_env):
+    """The dashboard's reconnect command therefore carries every recorded setting (frontend unit test
+    lib/byo-reconnect-command.test.ts); the server keeps exactly what the script reports."""
+    infra = _onboarded()
+    assert infra.provider_identity["registry"] == "ghcr.io/acme/launchpad"
+    token = _reissue(infra)["onboarding_token"]
+    identity = _identity(registry=None)
+    credentials = {"token": TOKEN}
+    assert _post(infra, token, identity=identity, credentials=credentials).status_code == 202
+    infra.refresh_from_db()
+    assert "registry" not in infra.provider_identity
