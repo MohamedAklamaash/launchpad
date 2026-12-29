@@ -22,6 +22,7 @@ class AwsAdapter(CloudProviderAdapter):
     app_cdn_computes = (ComputeType.ECS_FARGATE,)
     app_cdn_min_policy_version = 14
     cdn_certificate_region = "us-east-1"
+    database_computes = (ComputeType.ECS_FARGATE, ComputeType.EC2)
 
     def provisions_for_real(self, compute_type) -> bool:
         return True
@@ -105,10 +106,10 @@ class AwsAdapter(CloudProviderAdapter):
         )
 
     def database_refusal(self, infra, engine):
-        if infra.compute_type != ComputeType.ECS_FARGATE:
+        if infra.compute_type not in self.database_computes:
             return (
-                "Managed databases are only available on ecs_fargate infrastructures. "
-                f"This infrastructure uses {infra.compute_type}."
+                f"Managed databases are only available on {' and '.join(self.database_computes)} "
+                f"infrastructures. This infrastructure uses {infra.compute_type}."
             )
         return None
 

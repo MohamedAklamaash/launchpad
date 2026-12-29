@@ -52,6 +52,26 @@ def test_catalog_describes_arns_like_the_customer_script(arn, kind, command):
     assert catalog.manual_command(entry, arn) == command
 
 
+def test_the_resources_a_database_adds_to_an_ec2_infrastructure_are_known_and_swept_in_dependency_order():
+    """RDS instance, its subnet group, the two security groups and the data subnets that
+    docs/EC2_DATABASES.md lists must be inventoried (not 'unknown') and deleted dependents first."""
+    from api.cloud_providers.aws.teardown import catalog
+
+    arns = [
+        f"arn:aws:rds:us-east-2:{ACCOUNT}:db:infra-1-orders",
+        f"arn:aws:rds:us-east-2:{ACCOUNT}:subgrp:infra-1-orders-subnet-group",
+        f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:rds!db-1234-AbCdEf",
+        f"arn:aws:ec2:us-east-2:{ACCOUNT}:security-group/sg-0abc",
+        f"arn:aws:ec2:us-east-2:{ACCOUNT}:subnet/subnet-0abc",
+    ]
+    entries = [catalog.describe(arn) for arn in arns]
+    assert [e.kind for e in entries] == [
+        "rds:db", "rds:subgrp", "secretsmanager:secret", "ec2:security-group", "ec2:subnet",
+    ]
+    db, subgroup, _secret, security_group, subnet = entries
+    assert db.sweep_order < subgroup.sweep_order < security_group.sweep_order < subnet.sweep_order
+
+
 def test_unknown_kind_counts_as_billable():
     from api.cloud_providers.aws.teardown import catalog
 

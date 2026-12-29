@@ -361,6 +361,20 @@ def test_create_rejects_eks_infrastructure(factory, make_infra_env):
     assert "ecs_fargate" in resp.data["error"]
 
 
+def test_create_is_queued_on_an_ec2_infrastructure(factory, make_infra_env):
+    from api.models.database import Database
+    from api.views.database import database_list_create
+
+    owner, infra, env = make_infra_env()
+    infra.compute_type = "ec2"
+    infra.save(update_fields=["compute_type"])
+
+    resp = _create(factory, database_list_create, owner, str(infra.id), **VALID_CREATE)
+
+    assert resp.status_code == 202
+    assert Database.objects.get(environment=env, name="primary-db").status == "PENDING"
+
+
 # ── malformed UUID (F0) ──────────────────────────────────────────────────────────
 # A malformed id reaching Django's UUIDField raises ValidationError, not ValueError,
 # and would otherwise escape the view's error mapping as a 500.

@@ -102,6 +102,99 @@ def test_generate_config_with_no_databases_omits_db_secret_arns(make_infra_env):
     assert "db_secret_arns  = []" in config
 
 
+# ── EC2 (Docker host): the same modules in the infra's one VPC ────────────────
+
+def _ec2_config(infra, **extra):
+    return TerraformWorker._generate_config(
+        {"aws_region": "us-east-1", "vpc_cidr": "10.0.0.0/16", **extra},
+        str(infra.id), "bucket", "table", "us-east-1", ComputeType.EC2, "123456789012",
+    )
+
+
+def test_ec2_config_puts_each_database_in_the_infra_vpc_open_only_to_the_app_clients_group(make_infra_env, make_db_row):
+    infra, env = make_infra_env()
+    pg = make_db_row(env, name="pg-db", engine="postgres")
+    my = make_db_row(env, name="my-db", engine="mysql")
+
+    config = _ec2_config(infra)
+
+    assert config.count('source                    = "./modules/rds"') == 2
+    assert config.count("vpc_id                      = module.network.network_id") == 2
+    assert config.count("private_subnet_ids          = module.network.data_subnet_ids") == 2
+    assert config.count("app_security_group_id       = module.network.app_security_group_id") == 2
+    assert config.count("depends_on = [module.network]") == 2
+    assert 'module "vpc"' not in config and "module.vpc" not in config
+    assert f"output \"{pg.module_name()}_secret_arn\"" in config and f"output \"{my.module_name()}_port\"" in config
+
+
+def test_ec2_config_lets_the_instance_profile_read_exactly_the_live_database_secrets(make_infra_env, make_db_row):
+    infra, env = make_infra_env()
+    live = make_db_row(env, name="live-db", status="ACTIVE")
+    make_db_row(env, name="going-db", status="DELETING")
+
+    config = _ec2_config(infra)
+
+    assert f"db_secret_arns = [module.{live.module_name()}.secret_arn]" in config
+
+
+def test_ec2_config_without_databases_grants_no_secret_access(make_infra_env):
+    infra, _env = make_infra_env()
+    config = _ec2_config(infra)
+    assert "db_secret_arns = []" in config
+    assert "./modules/rds" not in config
+
+
+def test_ec2_config_keeps_the_final_snapshot_unless_the_run_is_a_nuke(make_infra_env, make_db_row):
+    infra, env = make_infra_env()
+    row = make_db_row(env, name="keep-db")
+
+    kept = _ec2_config(infra)
+    nuked = _ec2_config(infra, skip_final_snapshot=True)
+
+    assert "skip_final_snapshot         = false" in kept
+    assert f'final_snapshot_identifier   = "{row.final_snapshot_id}"' in kept
+    assert "skip_final_snapshot         = true" in nuked
+
+
+def test_ec2_example_root_is_the_generator_output(db, make_infra_env):
+    """infra/aws/examples/ec2 is what CI's check-terraform validates, so every module call the
+    EC2 renderer makes (a database included) is type-checked there. Regenerate it from this
+    test's output, then terraform fmt."""
+    from pathlib import Path
+
+    from api.cloud_providers.terraform_examples import EXAMPLE_INFRA_ID
+    from api.models.database import Database
+    from api.models.environment import Environment
+    from api.models.infrastructure import Infrastructure
+
+    infra, _env = make_infra_env()
+    example = Infrastructure.objects.create(
+        id=EXAMPLE_INFRA_ID, user=infra.user, name="example", cloud_provider="aws", code="123456789012",
+        metadata={}, compute_type=ComputeType.EC2,
+    )
+    env = Environment.objects.create(infrastructure=example, status="ACTIVE", vpc_id="vpc-1")
+    Database.objects.create(
+        id="0193a6f2-7c4e-7d11-9a3b-000000000001", environment=env, name="orders", engine="postgres",
+        engine_version="16", instance_class="db.t3.micro", allocated_storage=20, status="ACTIVE",
+    )
+    config = TerraformWorker._generate_config(
+        {"aws_region": "us-east-1", "vpc_cidr": "10.0.0.0/16", "in_account_build": True},
+        EXAMPLE_INFRA_ID, "launchpad-tf-state-123456789012-us-east-1", "launchpad-tf-locks-123456789012-us-east-1",
+        "us-east-1", ComputeType.EC2, "123456789012",
+    )
+    committed = Path(__file__).resolve().parents[2] / "infra" / "aws" / "examples" / "ec2" / "main.tf"
+
+    def normalized(hcl):
+        return [" ".join(line.split()) for line in hcl.splitlines() if line.strip()]
+
+    assert normalized(committed.read_text()) == normalized(config.replace('"./modules/', '"../../modules/'))
+
+
+def test_ec2_config_pins_the_providers_every_database_module_needs(make_infra_env):
+    infra, _env = make_infra_env()
+    assert 'source  = "hashicorp/random"' in _ec2_config(infra)
+
+
 # ── output reconciliation ────────────────────────────────────────────────────
 
 def test_reconcile_databases_marks_active_from_outputs(make_infra_env, make_db_row):
