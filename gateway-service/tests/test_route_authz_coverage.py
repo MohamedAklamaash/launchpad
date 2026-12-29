@@ -152,6 +152,14 @@ DJANGO = {
             f"{APP_TESTS}/test_github_repos.py::test_repositories_view_without_a_github_token_is_409"),
         "api/v1/applications/github/repo-info/": r(
             "self", f"{APP_TESTS}/test_github_repos.py::test_repository_info_view_validates_url_and_returns_inspection"),
+        "api/v1/applications/sources/connections/": r(
+            "self", f"{APP_TESTS}/test_source_providers.py::test_connections_list_has_no_token_material"),
+        "api/v1/applications/sources/<str:provider>/repos/": r(
+            "self", f"{APP_TESTS}/test_source_providers.py::test_gitlab_repositories_listing"),
+        "api/v1/applications/sources/<str:provider>/repo-info/": r(
+            "self", f"{APP_TESTS}/test_source_providers.py::test_gitlab_repository_info_detects_the_dockerfile"),
+        "api/v1/applications/sources/<str:provider>/connection/": r(
+            "self", f"{APP_TESTS}/test_source_providers.py::test_connect_validates_live_and_seals_the_token"),
         "api/v1/applications/<uuid:pk>/update/": r(
             "authz", app("test_update_config_matrix"), app("test_update_env_vars_matrix"), app("test_attach_database_matrix")),
         "api/v1/applications/<uuid:pk>/deploy/": r("authz", app("test_deploy_and_retry_matrix")),
@@ -174,6 +182,9 @@ DJANGO = {
         "api/v1/webhooks/github/<uuid:app_id>/": r(
             "hmac", f"{APP_TESTS}/test_github_webhook.py::test_forged_signature_is_rejected",
             app("test_webhook_needs_a_valid_signature_not_an_org_role")),
+        "api/v1/webhooks/<str:provider>/<uuid:app_id>/": r(
+            "hmac", f"{APP_TESTS}/test_source_providers.py::test_gitlab_webhook_rejects_a_wrong_token",
+            f"{APP_TESTS}/test_source_providers.py::test_bitbucket_webhook_rejects_a_bad_signature"),
         "api/v1/infrastructures/<uuid:infra_id>/validation/": r(
             "internal", app("test_infrastructure_validation_is_a_view_level_read")),
         "api/v1/infrastructures/<uuid:infra_id>/export-inventory/": r("internal", app("test_export_inventory_matrix")),

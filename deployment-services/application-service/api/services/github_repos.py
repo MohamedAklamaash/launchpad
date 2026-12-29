@@ -15,6 +15,7 @@ from aws import github_source
 from shared.mode import is_dev_mode
 
 from api.common.envs.application import app_config
+from api.sources.port import SourceLookupError
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +25,8 @@ _EXPOSE_RE = re.compile(r"^\s*EXPOSE\s+(\d{2,5})", re.IGNORECASE | re.MULTILINE)
 _DOCKERFILE_NAME_RE = re.compile(r"^(Dockerfile(\.[\w.-]+)?|[\w.-]+\.Dockerfile)$")
 
 
-class GithubLookupError(Exception):
+class GithubLookupError(SourceLookupError):
     """A GitHub call failed in a way the caller should show, with a stable code."""
-
-    def __init__(self, code: str, message: str, status: int = 502):
-        super().__init__(message)
-        self.code = code
-        self.status = status
 
 
 def _timeout() -> float:

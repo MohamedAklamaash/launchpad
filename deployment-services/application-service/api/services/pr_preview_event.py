@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 
-from aws.github_source import SourceFetchError, parse_owner_repo
+from aws.github_source import SourceFetchError
 
 BUILD_ACTIONS = frozenset({"opened", "reopened", "synchronize"})
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -18,9 +18,9 @@ class PullRequestEvent:
     head_sha: str
     base_ref: str
     head_repo: str | None
-    head_repo_id: int | None
+    head_repo_id: int | str | None
     base_repo: str | None
-    base_repo_id: int | None
+    base_repo_id: int | str | None
     merged: bool
 
     @property
@@ -71,12 +71,14 @@ def has_buildable_head(event: PullRequestEvent) -> bool:
     return bool(_SHA_RE.match(event.head_sha) and _BRANCH_RE.match(ref) and plain_ref)
 
 
-def targets_connected_repo(event: PullRequestEvent, remote_url: str) -> bool:
+def targets_connected_repo(event: PullRequestEvent, app) -> bool:
+    from api.sources.registry import provider_for_application
+
     try:
-        owner, repo = parse_owner_repo(remote_url)
+        repo = provider_for_application(app).parse_repo(app.project_remote_url)
     except SourceFetchError:
         return False
-    return (event.base_repo or "").lower() == f"{owner}/{repo}".lower()
+    return (event.base_repo or "").lower() == repo.path.lower()
 
 
 def _section(pr: dict, key: str) -> dict:

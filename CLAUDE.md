@@ -78,6 +78,16 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
   `REAL_PROVISIONING_PROVIDERS`, never by the label (`adapter.available()` treats everything but ungated `ga` alike).
 - Never describe a Beta or Preview target as verified on a real cloud account.
 
+## Source providers
+
+Dark: `SOURCE_PROVIDERS_ENABLED` (off, same value in infrastructure- and application-service, reported in
+`/capabilities` as `source_providers`). GitHub stays the default; GitLab (gitlab.com and self-managed) and
+Bitbucket Cloud connect with a user-pasted access token, validated live and sealed under
+`GITHUB_TOKEN_ENCRYPTION_KEYS` (`SourceCredential`, per user). One `SourceProvider` port and registry in
+application-service `api/sources/`; `api/tests/test_source_provider_ports.py` fails on provider branches outside it.
+Self-managed base URLs go through `api/sources/safe_http.py` (https, public addresses only, checked at connect time).
+Mock-verified only, never run against real gitlab.com or bitbucket.org. `docs/SOURCE_PROVIDERS.md`.
+
 ## Pull request previews
 
 Dark: `PREVIEW_DEPLOYMENTS_ENABLED` (off, same value in infrastructure- and application-service, reported in

@@ -11,7 +11,10 @@ import { PageHeader } from '@/components/layout/page-header';
 import { ArrowLeft, ArrowRight, Server } from 'lucide-react';
 import { applicationApi } from '@/lib/api/applications';
 import { infrastructureApi } from '@/lib/api/infrastructures';
-import { githubApi, type GithubRepository } from '@/lib/api/github';
+import type { GithubRepository } from '@/lib/api/github';
+import { sourcesApi } from '@/lib/api/sources';
+import { DEFAULT_SOURCE_PROVIDER, isRepoUrl } from '@/lib/source-providers';
+import { useSourceProviders } from '@/lib/use-source-providers';
 import { Infrastructure } from '@/types/infrastructure';
 import { computeMachineSizes, computeSizing } from '@/lib/cloud-providers';
 import type { BuildStrategy } from '@/lib/build-strategy';
@@ -24,7 +27,7 @@ import { useCronPreview } from './_lib/use-cron-preview';
 import { RepositoryStep, type Inspection } from './_components/repository-step';
 import { Stepper } from './_components/stepper';
 import { WizardSummary } from './_components/wizard-summary';
-import { GITHUB_REPO_URL, STEPS } from './_lib/constants';
+import { STEPS } from './_lib/constants';
 import { readableCreateError } from './_lib/create-error';
 
 // The second step; loaded when the wizard reaches it.
@@ -45,6 +48,8 @@ function NewApplicationPageInner() {
   const [nameTouched, setNameTouched] = useState(false);
   const [job, setJob] = useState<JobFormFields>(DEFAULT_JOB_FIELDS);
   const { providers } = useProviders();
+  const sourceProviders = useSourceProviders();
+  const [sourceProvider, setSourceProvider] = useState(DEFAULT_SOURCE_PROVIDER);
   const backgroundJobs = usePlatformStore((s) => s.backgroundJobs);
   const [form, setForm] = useState({
     infrastructure_id: infraId || '',
@@ -81,7 +86,7 @@ function NewApplicationPageInner() {
   const checks = {
     infra: form.infrastructure_id.trim().length > 0,
     name: /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(form.name),
-    url: GITHUB_REPO_URL.test(form.project_remote_url.trim()),
+    url: isRepoUrl(sourceProvider, form.project_remote_url),
     port: !isWeb || (form.port >= 1024 && form.port <= 65535),
     job: jobFieldsValid(activeJob, preview.state === 'valid'),
   };
@@ -112,10 +117,10 @@ function NewApplicationPageInner() {
 
   // Reads the repository once a URL is known: default branch, Dockerfile, port and a name.
   const inspect = useCallback((url: string, branch?: string) => {
-    if (!GITHUB_REPO_URL.test(url.trim())) return;
+    if (!isRepoUrl(sourceProvider, url)) return;
     setInspection({ state: 'loading' });
-    githubApi
-      .repositoryInfo(url.trim(), branch)
+    sourcesApi
+      .repositoryInfo(sourceProvider, url.trim(), branch)
       .then((info) => {
         setInspection({ state: 'done', info });
         setForm((p) => ({
@@ -130,7 +135,7 @@ function NewApplicationPageInner() {
         const error = err as { response?: { data?: { error?: string } } };
         setInspection({ state: 'failed', message: error.response?.data?.error || 'Could not read the repository; check the branch, Dockerfile and port by hand.' });
       });
-  }, [nameTouched]);
+  }, [nameTouched, sourceProvider]);
 
   const pickRepo = (repo: GithubRepository) => {
     setForm((p) => ({ ...p, project_remote_url: repo.html_url, project_branch: repo.default_branch }));
@@ -140,7 +145,13 @@ function NewApplicationPageInner() {
   const urlChange = (url: string) => {
     setForm((p) => ({ ...p, project_remote_url: url }));
     setInspection({ state: 'idle' });
-    if (GITHUB_REPO_URL.test(url.trim())) inspect(url);
+    if (isRepoUrl(sourceProvider, url)) inspect(url);
+  };
+
+  const changeSourceProvider = (id: string) => {
+    setSourceProvider(id);
+    setForm((p) => ({ ...p, project_remote_url: '' }));
+    setInspection({ state: 'idle' });
   };
 
   const branchBlur = () => {
@@ -159,6 +170,7 @@ function NewApplicationPageInner() {
       const envs = envVars.reduce((acc, { key, value }) => { if (key) acc[key] = value; return acc; }, {} as Record<string, string>);
       const app = await applicationApi.create({
         ...form,
+        ...(sourceProvider === DEFAULT_SOURCE_PROVIDER ? {} : { source_provider: sourceProvider }),
         ...(isWeb ? {} : { port: undefined }),
         machine_size: machineSize || undefined,
         envs,
@@ -188,7 +200,7 @@ function NewApplicationPageInner() {
           <ArrowLeft className="size-3.5" /> Back
         </button>
 
-        <PageHeader title="Deploy an application" description="From a GitHub repository with a Dockerfile, built and run in your own cloud account." />
+        <PageHeader title="Deploy an application" description={`From a ${sourceProviders.length > 1 ? "Git" : "GitHub"} repository with a Dockerfile, built and run in your own cloud account.`} />
 
         {noInfra ? (
           <EmptyState
@@ -227,7 +239,7 @@ function NewApplicationPageInner() {
                     portInvalid={!checks.port}
                     showPort={isWeb}
                     inspection={inspection}
-                    onPickRepo={pickRepo}
+                    sourceProviders={sourceProviders} sourceProvider={sourceProvider} onSourceProviderChange={changeSourceProvider} onPickRepo={pickRepo}
                     onUrlChange={urlChange}
                     onBranchBlur={branchBlur}
                   />

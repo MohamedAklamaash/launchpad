@@ -22,6 +22,7 @@ from api.builds.port import (
     tarball_top_dir,
 )
 from api.common.envs.application import app_config, require_platform_builder_configured
+from api.sources.fetch import fetch_source_tarball
 from botocore.config import Config
 from botocore.exceptions import ClientError
 from shared.mode import PlatformAwsNotConfigured
@@ -29,7 +30,6 @@ from shared.mode import PlatformAwsNotConfigured
 from aws.ecr import ECRClient
 from aws.github_source import (
     docker_config_object_key,
-    fetch_source_tarball,
     source_bucket,
     source_object_key,
     upload_source_for_build,

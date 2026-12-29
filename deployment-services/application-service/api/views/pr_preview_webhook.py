@@ -9,7 +9,6 @@ from shared.ratelimit.quota import QuotaExceeded
 
 from api.services.deploy_quota import quota_exceeded_response
 from api.services.deployment_queue import DeploymentQueue
-from api.services.pr_preview_event import parse_pull_request_event
 from api.services.pr_preview_service import handle_pull_request
 
 logger = logging.getLogger(__name__)
@@ -17,8 +16,7 @@ logger = logging.getLogger(__name__)
 DEDUP_SECONDS = 3600
 
 
-def handle_pull_request_delivery(payload, raw_body: bytes, app) -> Response:
-    event = parse_pull_request_event(payload)
+def handle_pull_request_delivery(event, raw_body: bytes, app) -> Response:
     if event is None:
         return Response({"error": "Invalid payload"}, status=status.HTTP_400_BAD_REQUEST)
 

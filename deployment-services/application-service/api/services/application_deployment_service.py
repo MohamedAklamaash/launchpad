@@ -6,7 +6,6 @@ from aws.alb import ALBClient
 from aws.container_config import HOST_MODE_HEALTH_CHECK_PATH
 from aws.ecr import ECRClient
 from aws.ecs import ECSClient
-from aws.github_source import resolve_commit_sha
 from aws.tags import app_tags
 from aws.tags import target_group_tags as _target_group_tags
 from botocore.exceptions import ClientError
@@ -48,6 +47,7 @@ from api.services.deployment_preflight import (
     DeploymentPreflightMixin,
 )
 from api.services.deployment_records import DeploymentRecordsMixin
+from api.sources.fetch import resolve_commit_sha
 
 __all__ = ["ApplicationDeploymentService", "BuildLimitExceeded"]
 

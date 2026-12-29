@@ -280,6 +280,9 @@ BACKGROUND_JOBS_ENABLED = os.environ.get('BACKGROUND_JOBS_ENABLED', 'False').low
 # /capabilities). Must equal application-service's value. Off by default.
 PREVIEW_DEPLOYMENTS_ENABLED = os.environ.get('PREVIEW_DEPLOYMENTS_ENABLED', 'False').lower() == 'true'
 
+# GitLab and Bitbucket repositories next to GitHub (docs/SOURCE_PROVIDERS.md). Same value in both Django services.
+SOURCE_PROVIDERS_ENABLED = os.environ.get('SOURCE_PROVIDERS_ENABLED', 'False').lower() == 'true'
+
 # GCP/Azure (Beta) Terraform provisioning has never run against a real account.
 # Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.
 # The image the in-account CodeBuild project builds with (infra/aws/modules/build var.build_image).

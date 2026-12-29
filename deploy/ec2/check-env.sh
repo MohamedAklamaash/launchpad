@@ -154,6 +154,13 @@ app_previews="$(val "$dir/application.env" PREVIEW_DEPLOYMENTS_ENABLED | tr '[:u
 if [ "$infra_previews" = true ]; then
     echo "WARN: PREVIEW_DEPLOYMENTS_ENABLED=true lets applications that opt in deploy a billed copy of themselves per pull request in the customer's account (capped, expiring); unproven on a real account" >&2
 fi
+infra_sources="$(val "$dir/infrastructure.env" SOURCE_PROVIDERS_ENABLED | tr '[:upper:]' '[:lower:]')"
+app_sources="$(val "$dir/application.env" SOURCE_PROVIDERS_ENABLED | tr '[:upper:]' '[:lower:]')"
+[ "${infra_sources:-false}" = "${app_sources:-false}" ] \
+    || bad "SOURCE_PROVIDERS_ENABLED must be the same in infrastructure.env and application.env"
+if [ "$app_sources" = true ]; then
+    echo "WARN: SOURCE_PROVIDERS_ENABLED=true lets users deploy from GitLab and Bitbucket with pasted access tokens; mock-verified only, never run against real gitlab.com or bitbucket.org" >&2
+fi
 # Background workers and cron jobs (docs/BACKGROUND_JOBS.md): one value in both services.
 jobs_infra="$(val "$dir/infrastructure.env" BACKGROUND_JOBS_ENABLED | tr '[:upper:]' '[:lower:]')"
 jobs_app="$(val "$dir/application.env" BACKGROUND_JOBS_ENABLED | tr '[:upper:]' '[:lower:]')"

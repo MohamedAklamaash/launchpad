@@ -173,4 +173,6 @@ class RollbackQueuedSerializer(serializers.Serializer):
 class WebhookSecretResponseSerializer(serializers.Serializer):
     webhook_url = serializers.CharField()
     secret = serializers.CharField(help_text="Shown only at issue/rotate time; not retrievable later")
+    provider = serializers.CharField()
+    registered = serializers.BooleanField(help_text="True when Launchpad registered the webhook with the provider itself")
     instructions = serializers.CharField()

@@ -4,6 +4,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from shared.buildpacks import capability as buildpacks_capability
 from shared.enums.orchestrator import ComputeType
+from shared.source_catalog import source_capability
 
 
 @api_view(['GET'])
@@ -26,4 +27,5 @@ def list_capabilities(request):
         "demo_mode": bool(getattr(settings, "DEMO_MODE", False)),
         "preview_deployments": bool(getattr(settings, "PREVIEW_DEPLOYMENTS_ENABLED", False)),
         "buildpacks": buildpacks_capability(),
+        "source_providers": source_capability(bool(getattr(settings, "SOURCE_PROVIDERS_ENABLED", False))),
     })

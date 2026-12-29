@@ -12,8 +12,11 @@ export type PickerState = 'loading' | 'ready' | 'unavailable';
 interface Props {
   selected: string | null;
   onSelect: (repo: GithubRepository) => void;
-  /** Called once with the reason when the list cannot be loaded (no GitHub token, GitHub down). */
-  onUnavailable: (reason: string) => void;
+  /** Called once with the reason when the list cannot be loaded (no token, provider down). */
+  onUnavailable: (reason: string, code?: string) => void;
+  /** Defaults to the GitHub list; other providers pass their own. */
+  fetchRepos?: (q: string) => Promise<GithubRepository[]>;
+  providerLabel?: string;
 }
 
 const DEBOUNCE_MS = 250;
@@ -29,7 +32,7 @@ function relative(iso: string | null): string {
 }
 
 /** Search over the repositories the signed-in GitHub account can push to; one click picks one. */
-export function RepoPicker({ selected, onSelect, onUnavailable }: Props) {
+export function RepoPicker({ selected, onSelect, onUnavailable, fetchRepos = githubApi.listRepositories, providerLabel = 'GitHub' }: Props) {
   const [query, setQuery] = useState('');
   const [repos, setRepos] = useState<GithubRepository[] | null>(null);
   const [state, setState] = useState<PickerState>('loading');
@@ -38,8 +41,7 @@ export function RepoPicker({ selected, onSelect, onUnavailable }: Props) {
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
-      githubApi
-        .listRepositories(query)
+      fetchRepos(query)
         .then((list) => {
           if (!live) return;
           setRepos(list);
@@ -49,7 +51,7 @@ export function RepoPicker({ selected, onSelect, onUnavailable }: Props) {
           if (!live) return;
           const error = err as { response?: { data?: { error?: string; code?: string } } };
           setState('unavailable');
-          onUnavailable(error.response?.data?.error || 'Could not list your GitHub repositories.');
+          onUnavailable(error.response?.data?.error || `Could not list your ${providerLabel} repositories.`, error.response?.data?.code);
         });
     }, repos === null ? 0 : DEBOUNCE_MS);
     return () => {
@@ -57,7 +59,7 @@ export function RepoPicker({ selected, onSelect, onUnavailable }: Props) {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `repos === null` only decides the first fetch's delay; onUnavailable is a state setter
-  }, [query]);
+  }, [query, fetchRepos]);
 
   if (state === 'unavailable') return null;
 
@@ -85,7 +87,7 @@ export function RepoPicker({ selected, onSelect, onUnavailable }: Props) {
         </div>
       ) : repos.length === 0 ? (
         <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-          {query ? `No repository matches “${query}”.` : 'No repositories found on this GitHub account.'} You can paste a URL below instead.
+          {query ? `No repository matches “${query}”.` : `No repositories found on this ${providerLabel} account.`} You can paste a URL below instead.
         </p>
       ) : (
         <ul id={listId} role="listbox" aria-label="Your repositories" className="max-h-64 divide-y divide-border overflow-y-auto rounded-md border border-border bg-card">

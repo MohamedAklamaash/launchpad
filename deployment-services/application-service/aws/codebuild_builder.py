@@ -20,12 +20,12 @@ from api.builds.port import (
     summarize_build_failure,
     tarball_top_dir,
 )
+from api.sources.fetch import fetch_source_tarball
 from botocore.exceptions import ClientError
 from shared.buildpacks import STRATEGY_BUILDPACKS
 
 from aws.codebuild_buildpacks import build_environment, render_buildspec
 from aws.ecr import ECRClient
-from aws.github_source import fetch_source_tarball
 from aws.session import create_boto3_session, get_boto3_config
 
 logger = logging.getLogger(__name__)
