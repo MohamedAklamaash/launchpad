@@ -182,7 +182,7 @@ LEAKY_MESSAGES = [
 ]
 
 
-@pytest.mark.parametrize("message", LEAKY_MESSAGES)
+@pytest.mark.parametrize("message", LEAKY_MESSAGES, ids=[f"leaky-{i}" for i in range(len(LEAKY_MESSAGES))])
 def test_secrets_in_messages_never_reach_the_log_line(message):
     line = json.dumps(_record(message))
     for secret in SECRETS.values():

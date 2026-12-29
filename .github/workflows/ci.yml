@@ -7,16 +7,57 @@ on:
   pull_request:
     branches:
       - "**"
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
 
+# A new push cancels the older run of the same PR. Main, manual and nightly runs each get their
+# own group, so none of them is ever cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every job only reads the repository; none needs a writable GITHUB_TOKEN.
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      kind: ${{ steps.paths.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The kind lanes take ~10 minutes. They always run on main, nightly and by hand; on a PR
+      # only when the diff touches something they exercise. A skipped lane counts as passing.
+      - name: Could this change affect the kind lanes?
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "kind=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          kind=false
+          while IFS= read -r f; do
+            case "$f" in
+              deploy/k8s-kind/*|k8s-agent/*|.github/workflows/ci.yml|.github/ci/*) kind=true ;;
+              deployment-services/application-service/api/k8s/*|deployment-services/application-service/api/builds/*) kind=true ;;
+              deployment-services/infrastructure-service/api/cloud_providers/byo/*|deployment-services/shared/k8s/*) kind=true ;;
+              deployment-services/requirements.txt|*Dockerfile*) kind=true ;;
+              deployment-services/*/api/tests/*kind*|app_scripts/*k8s_service_account*|app_scripts/tests/fake_kubectl*) kind=true ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA" HEAD)
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "kind lanes: $kind"
+
   check-iam-policy:
     name: IAM policy drift gate
     runs-on: ubuntu-latest
@@ -50,93 +91,73 @@ jobs:
           python deployment-services/infrastructure-service/api/cloud_providers/cloud_policy_generate.py
           --check
 
+  # One job per script family, in parallel. `tests` run first, then shellcheck over `files`.
+  # Each test runs against a stubbed CLI (app_scripts/tests/fake_*.sh): no cloud credentials.
   test-onboarding-script:
-    name: Onboarding script tests (AWS, GCP, Azure)
+    name: Onboarding scripts (${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # create_aws_role.sh: trust-policy ExternalId merge, compute-type union, the refusal on a
+          # CloudFormation-managed role, and the read-only account preflight.
+          - name: AWS
+            tests: >-
+              app_scripts/tests/test_multi_infra_trust_policy.sh
+              app_scripts/tests/test_aws_preflight.sh
+            files: >-
+              app_scripts/create_aws_role.sh app_scripts/tests/test_aws_preflight.sh
+          # GCP and Azure onboarding: exact grants, idempotent reruns, mock and dry-run, and the
+          # Azure client secret reaching only the callback body.
+          - name: GCP and Azure onboarding
+            tests: app_scripts/tests/test_gcp_azure_scripts.sh
+            files: >-
+              app_scripts/create_gcp_service_account.sh app_scripts/create_azure_service_principal.sh
+              app_scripts/tests/test_gcp_azure_scripts.sh app_scripts/tests/fake_gcloud.sh app_scripts/tests/fake_az.sh
+          # delete_gcp_launchpad.sh and delete_azure_launchpad.sh: only labelled resources, dependency
+          # order, shared access kept, verifier exit codes, cost total and VerifyReport JSON.
+          - name: GCP and Azure teardown
+            tests: >-
+              app_scripts/tests/test_gcp_teardown_script.sh
+              app_scripts/tests/test_azure_teardown_script.sh
+            files: >-
+              app_scripts/delete_gcp_launchpad.sh app_scripts/tests/test_gcp_teardown_script.sh
+              app_scripts/delete_azure_launchpad.sh app_scripts/tests/test_azure_teardown_script.sh
+              app_scripts/tests/fake_az.sh
+          # create_k8s_service_account.sh (Role is exactly byo/policy.json, namespace-scoped, idempotent,
+          # preflight refusals change nothing) and delete_k8s_service_account.sh (LoadBalancers before
+          # the namespace, Retain volumes only on consent, stuck namespace reported with exit 3).
+          - name: Kubernetes
+            tests: >-
+              app_scripts/tests/test_k8s_service_account_script.sh
+              app_scripts/tests/test_k8s_teardown_script.sh
+            files: >-
+              app_scripts/create_k8s_service_account.sh app_scripts/tests/test_k8s_service_account_script.sh
+              app_scripts/tests/fake_kubectl.sh app_scripts/delete_k8s_service_account.sh
+              app_scripts/tests/test_k8s_teardown_script.sh
+          # verify_cleanup.sh: billable leftovers exit 2, deleted ones the tagging API still lists are
+          # skipped, an SCP-denied region is skipped, read-only calls only.
+          - name: Cleanup verifier
+            tests: app_scripts/tests/test_verify_cleanup.sh
+            files: app_scripts/verify_cleanup.sh app_scripts/tests/test_verify_cleanup.sh
     steps:
       - uses: actions/checkout@v4
 
-      # Runs create_aws_role.sh against a stubbed `aws` CLI (app_scripts/tests/fake_aws.sh):
-      # trust-policy ExternalId merge, compute-type union, and the F8 refusal on a
-      # CloudFormation-managed role. No AWS credentials needed.
-      - name: Trust-policy and exclusivity tests
-        run: bash app_scripts/tests/test_multi_infra_trust_policy.sh
+      - name: Script tests
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          for t in $TESTS; do
+            echo "::group::$t"
+            bash "$t"
+            echo "::endgroup::"
+          done
 
-      # The read-only account preflight in create_aws_role.sh against its own stubbed `aws`:
-      # SCP-denied region fails before any IAM call and lists the regions that work, quota
-      # shortfalls fail, unreadable checks skip, refresh runs only warn.
-      - name: AWS account preflight tests
-        run: bash app_scripts/tests/test_aws_preflight.sh
-
-      - name: AWS script and preflight test are shellcheck-clean
-        run: >-
-          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
-          app_scripts/create_aws_role.sh app_scripts/tests/test_aws_preflight.sh
-
-      # create_gcp_service_account.sh and create_azure_service_principal.sh against stubbed
-      # `gcloud` / `az` / `curl` (app_scripts/tests/fake_*.sh): exact grants, idempotent reruns,
-      # mock and dry-run, and the Azure client secret reaching only the callback body.
-      - name: GCP and Azure onboarding script tests
-        run: bash app_scripts/tests/test_gcp_azure_scripts.sh
-
-      - name: GCP and Azure scripts are shellcheck-clean
-        run: >-
-          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
-          app_scripts/create_gcp_service_account.sh app_scripts/create_azure_service_principal.sh
-          app_scripts/tests/test_gcp_azure_scripts.sh app_scripts/tests/fake_gcloud.sh app_scripts/tests/fake_az.sh
-
-      # delete_gcp_launchpad.sh against the stubbed `gcloud`: only labelled or lp-<hash> resources,
-      # dependency order with retries, shared access kept while another infra uses the project,
-      # verifier exit codes, cost total and VerifyReport JSON.
-      - name: GCP teardown script tests
-        run: bash app_scripts/tests/test_gcp_teardown_script.sh
-
-      - name: GCP teardown script is shellcheck-clean
-        run: >-
-          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
-          app_scripts/delete_gcp_launchpad.sh app_scripts/tests/test_gcp_teardown_script.sh
-
-      # create_k8s_service_account.sh against stubbed `kubectl` / `curl`: the Role is exactly
-      # byo/policy.json and namespace-scoped, idempotent reruns, preflight refusals change nothing,
-      # mock and dry-run, and the token and registry password reaching only the callback body.
-      - name: Kubernetes onboarding script tests
-        run: bash app_scripts/tests/test_k8s_service_account_script.sh
-
-      - name: Kubernetes script is shellcheck-clean
-        run: >-
-          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
-          app_scripts/create_k8s_service_account.sh app_scripts/tests/test_k8s_service_account_script.sh
-          app_scripts/tests/fake_kubectl.sh app_scripts/delete_k8s_service_account.sh
-          app_scripts/tests/test_k8s_teardown_script.sh
-
-      # delete_k8s_service_account.sh against a stand-in kubectl with a small cluster model:
-      # --verify/--dry-run change nothing, LoadBalancer Services go before the namespace, Retain
-      # volumes only on consent and through their driver, foreign namespaces refused, a stuck
-      # namespace reported (never force-finalized) with exit 3, the JSON certificate shape.
-      - name: Kubernetes removal script tests
-        run: bash app_scripts/tests/test_k8s_teardown_script.sh
-
-      # verify_cleanup.sh against a stubbed `aws`: billable leftovers exit 2, deleted ones the
-      # tagging API still lists are skipped, an SCP-denied region is skipped, read-only calls only.
-      - name: Cleanup verifier tests
-        run: bash app_scripts/tests/test_verify_cleanup.sh
-
-      - name: Cleanup verifier is shellcheck-clean
-        run: >-
-          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
-          app_scripts/verify_cleanup.sh app_scripts/tests/test_verify_cleanup.sh
-
-      # delete_azure_launchpad.sh against a stubbed `az`: dry run changes nothing, access goes first,
-      # a script-created group is deleted whole and a customer's group only loses tagged resources,
-      # hidden node groups and Key Vaults are cleaned, and --verify exits 0 / 2 / 3 with costs.
-      - name: Azure teardown script tests
-        run: bash app_scripts/tests/test_azure_teardown_script.sh
-
-      - name: Azure teardown script is shellcheck-clean
-        run: >-
-          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning
-          app_scripts/delete_azure_launchpad.sh app_scripts/tests/test_azure_teardown_script.sh
-          app_scripts/tests/fake_az.sh
+      - name: Scripts are shellcheck-clean
+        env:
+          FILES: ${{ matrix.files }}
+        run: docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable -S warning $FILES
 
   check-cfn-template:
     name: CFN template lint
@@ -195,8 +216,12 @@ jobs:
         run: ruff check ${{ matrix.service }}
 
   check-identity:
-    name: Lint & Typecheck (identity-services)
+    name: Identity services (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [static, auth-service tests, other tests]
     defaults:
       run:
         working-directory: identity-services
@@ -221,33 +246,46 @@ jobs:
         run: pnpm --filter @launchpad/common build
 
       - name: Prettier
+        if: matrix.part == 'static'
         run: pnpm format
 
       - name: ESLint
+        if: matrix.part == 'static'
         run: pnpm lint
 
       - name: TypeScript
+        if: matrix.part == 'static'
         run: pnpm -r --workspace-root=false exec tsc --noEmit
 
       - name: Unit tests (auth-service)
+        if: matrix.part == 'auth-service tests'
         run: pnpm --filter auth-service test
 
       - name: Unit tests (notification-service)
+        if: matrix.part == 'other tests'
         run: pnpm --filter notification-service test
 
       - name: Unit tests (user-service)
+        if: matrix.part == 'other tests'
         run: pnpm --filter user-service test
 
+  # Sharded by a stable hash of the test id (.github/ci/pytest_shard.py), each shard parallel
+  # across the runner's cores with pytest-xdist. Django test DBs are in-memory SQLite, so every
+  # xdist worker owns its own. Parametrize ids must be deterministic or workers disagree on the
+  # collected set and xdist aborts.
   test-python:
-    name: Tests (${{ matrix.service }})
+    name: Tests (${{ matrix.name }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        service:
-          - deployment-services/application-service
-          - deployment-services/infrastructure-service
-          - payment-service
+        include:
+          - { name: "application-service 1/3", service: deployment-services/application-service, shard: "1/3" }
+          - { name: "application-service 2/3", service: deployment-services/application-service, shard: "2/3" }
+          - { name: "application-service 3/3", service: deployment-services/application-service, shard: "3/3" }
+          - { name: "infrastructure-service 1/2", service: deployment-services/infrastructure-service, shard: "1/2" }
+          - { name: "infrastructure-service 2/2", service: deployment-services/infrastructure-service, shard: "2/2" }
+          - { name: "payment-service", service: payment-service, shard: "1/1" }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -264,12 +302,25 @@ jobs:
       - name: Install dependencies
         run: >-
           pip install -r deployment-services/requirements.txt -r payment-service/requirements.txt
-          pytest==9.1.1 pytest-django==4.12.0
+          pytest==9.1.1 pytest-django==4.12.0 pytest-xdist==3.8.0
 
       # The fakecloud-marked tests have their own job (test-fakecloud) with terraform.
       - name: Tests
-        run: python -m pytest -q -m "not fakecloud"
+        run: python -m pytest -q -m "not fakecloud" -n auto -p pytest_shard --shard ${{ matrix.shard }}
         working-directory: ${{ matrix.service }}
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.github/ci
+
+  tests-all-shards:
+    name: Tests (all shards)
+    needs: test-python
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.test-python.result }}
+        run: test "$RESULT" = "success"
 
   test-fakecloud:
     name: Fake clouds (GCP, Azure over HTTP)
@@ -313,6 +364,8 @@ jobs:
 
   test-k8s-kind:
     name: Kubernetes lane (kind, ${{ matrix.lane }})
+    needs: changes
+    if: needs.changes.outputs.kind == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -354,15 +407,21 @@ jobs:
         env:
           LANE: ${{ matrix.lane }}
 
+  # Three parallel parts of the same check, selected per step by matrix.part.
   check-deploy-config:
-    name: Deploy config (deploy/ec2)
+    name: Deploy config (deploy/ec2, ${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [compose, guards, scripts]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       - name: Compose renders in both edge modes with generated env files
+        if: matrix.part == 'compose'
         working-directory: deploy/ec2
         run: |
           python3 gen-env.py --dummy
@@ -370,6 +429,7 @@ jobs:
           docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml config -q
 
       - name: Only caddy publishes ports (direct), nothing does (tunnel); logs rotate everywhere
+        if: matrix.part == 'compose'
         working-directory: deploy/ec2
         run: |
           python3 gen-env.py --dummy --force
@@ -387,6 +447,7 @@ jobs:
           done
 
       - name: Caddyfiles validate
+        if: matrix.part == 'compose'
         run: |
           docker run --rm -e SITE_ADDRESS=example.test -e ACME_EMAIL=ops@example.test \
             -v "$PWD/deploy/ec2/Caddyfile:/etc/caddy/Caddyfile:ro" \
@@ -396,6 +457,7 @@ jobs:
             caddy:2.8 caddy validate --config /etc/caddy/Caddyfile
 
       - name: Generated env files pass the env checker
+        if: matrix.part == 'compose'
         run: |
           d="$(mktemp -d)"
           python3 deploy/ec2/gen-env.py --dummy --out "$d/env"
@@ -406,36 +468,45 @@ jobs:
           ! LAUNCHPAD_TEST_HOST=1 EDGE_MODE=tunnel deploy/ec2/check-env.sh "$d/env"
 
       - name: check-env.sh rules for Beta providers in production (REAL_PROVISIONING_PROVIDERS)
+        if: matrix.part == 'guards'
         run: bash deploy/ec2/tests/test_real_providers_env.sh
 
       - name: Production stack refuses mock AWS; set-real-mode.sh flips a demo host safely
+        if: matrix.part == 'guards'
         run: bash deploy/ec2/tests/test_production_guard.sh
 
       - name: set-demo-mode.sh flips to the demo profile and back; check-env.sh demo rules
+        if: matrix.part == 'guards'
         run: bash deploy/ec2/tests/test_demo_mode.sh
 
       - name: Demo seed drives the API correctly (fake gateway; multi-cloud, single-cloud, purge, non-demo refusal)
+        if: matrix.part == 'scripts'
         run: |
           node --check deploy/ec2/demo/seed-user.mjs
           python3 deploy/ec2/tests/test_seed_demo.py
 
       - name: Platform IAM policy template renders to valid JSON
+        if: matrix.part == 'compose'
         run: |
           deploy/ec2/aws/render-platform-policy.sh 123456789012 203.0.113.7 | python3 -m json.tool > /dev/null
           ! deploy/ec2/aws/render-platform-policy.sh 12345 203.0.113.7 2>/dev/null
 
       - name: RabbitMQ init grants the infrastructure user its exited-events queue
+        if: matrix.part == 'scripts'
         run: bash deploy/ec2/tests/rabbitmq-permissions.sh
 
       - name: deploy.sh pulls before pinning and rolls a failed release back
+        if: matrix.part == 'scripts'
         run: bash deploy/ec2/tests/deploy-rollback.sh
 
       # promote.sh against stub child scripts: backup before purge before flip before deploy, the
       # demo-row gate, whole-promotion rollback (env + previous tag), doctor never rolls back.
       - name: promote.sh ordering, demo-data gate and rollback
+        if: matrix.part == 'scripts'
         run: bash deploy/ec2/tests/promote.sh
 
       - name: doctor.sh and restore.sh fail cleanly without a stack
+        if: matrix.part == 'compose'
         working-directory: deploy/ec2
         run: |
           set +e
@@ -452,6 +523,7 @@ jobs:
           test "$rc" = 2
 
       - name: Scripts are valid and executable
+        if: matrix.part == 'scripts'
         run: |
           cd deploy/ec2
           for f in *.sh init/*.sh aws/*.sh tests/*.sh demo/*.sh; do
@@ -530,6 +602,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/cache@v4
+        with:
+          path: launchpad-frontend/.next/cache
+          key: nextjs-${{ hashFiles('launchpad-frontend/pnpm-lock.yaml') }}-${{ hashFiles('launchpad-frontend/**/*.ts', 'launchpad-frontend/**/*.tsx') }}
+          restore-keys: nextjs-${{ hashFiles('launchpad-frontend/pnpm-lock.yaml') }}-
+
       - name: ESLint
         run: pnpm lint
 
@@ -582,9 +660,15 @@ jobs:
       - name: Specs load
         run: pnpm list-tests
 
+  # One job per tree. Providers come from a cached plugin dir, so `init` does not re-download
+  # them for each of the ~45 roots.
   check-terraform:
-    name: Format & Validate (terraform)
+    name: Format & Validate (terraform, ${{ matrix.tree }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [aws, gcp, azure, platform]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -600,49 +684,40 @@ jobs:
           echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
           echo "TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=true" >> "$GITHUB_ENV"
 
-      - name: Terraform fmt
-        run: |
-          terraform fmt -check -recursive deployment-services/infrastructure-service/infra/aws
-          terraform fmt -check -recursive deployment-services/infrastructure-service/infra/gcp
-          terraform fmt -check -recursive deployment-services/infrastructure-service/infra/azure
-          terraform fmt -check -recursive infra/platform-dns
-          terraform fmt -check -recursive infra/platform-builder
-          terraform fmt -check -recursive infra/platform-templates
+      - uses: actions/cache@v4
+        with:
+          path: ~/.terraform.d/plugin-cache
+          key: terraform-providers-${{ matrix.tree }}-${{ hashFiles('deployment-services/infrastructure-service/infra/**/*.tf', 'infra/**/*.tf') }}
+          restore-keys: terraform-providers-${{ matrix.tree }}-
 
-      - name: Terraform validate (modules)
+      # GCP and Azure (Beta) are never applied from CI: there is no cloud account. validate is the
+      # only gate they have; see infra/gcp/README.md and infra/azure/README.md. The examples are
+      # the renderer's golden roots (test_terraform_layout pins them), so this also validates every
+      # module call the GCP/Azure root generator makes.
+      - name: Terraform fmt
+        if: matrix.tree != 'platform'
+        run: terraform fmt -check -recursive deployment-services/infrastructure-service/infra/${{ matrix.tree }}
+
+      - name: Terraform validate (modules and golden roots)
+        if: matrix.tree != 'platform'
         run: |
-          # GCP and Azure (Beta) are never applied from CI: there is no cloud
-          # account. validate is the only gate they have; see infra/gcp/README.md and infra/azure/README.md.
-          # The examples are the renderer's golden roots (test_terraform_layout pins them), so this
-          # also validates every module call the GCP/Azure root generator makes.
-          for module in deployment-services/infrastructure-service/infra/{aws,gcp,azure}/modules/*/ \
-              deployment-services/infrastructure-service/infra/{aws,gcp,azure}/examples/*/; do
+          for module in deployment-services/infrastructure-service/infra/${{ matrix.tree }}/modules/*/ \
+              deployment-services/infrastructure-service/infra/${{ matrix.tree }}/examples/*/; do
             echo "::group::${module}"
             terraform -chdir="${module}" init -backend=false -input=false
             terraform -chdir="${module}" validate
             echo "::endgroup::"
           done
 
-      # Platform-owned, unlike every module above. It writes DNS for all tenants, so a
-      # typo in its IAM condition is not something to discover at apply time.
-      - name: Terraform validate (platform-dns)
+      # Platform-owned, unlike every module above. platform-dns writes DNS for all tenants,
+      # platform-builder is where every customer build runs, platform-templates is a deliberately
+      # public-readable bucket: a typo in their IAM or access wiring is not something to discover
+      # at apply time.
+      - name: Terraform fmt and validate (platform-owned trees)
+        if: matrix.tree == 'platform'
         run: |
-          terraform -chdir=infra/platform-dns init -backend=false -input=false
-          terraform -chdir=infra/platform-dns validate
-
-      # Platform-owned, same reasoning as platform-dns above: this is where every customer
-      # build runs, so a credential-scoping typo here is not something to discover at
-      # apply time either.
-      - name: Terraform validate (platform-builder)
-        run: |
-          terraform -chdir=infra/platform-builder init -backend=false -input=false
-          terraform -chdir=infra/platform-builder validate
-
-      # Platform-owned, same reasoning as platform-dns/platform-builder above: this
-      # bucket is deliberately public-readable under its prefix, so a typo in the
-      # public-access-block or bucket-policy wiring is not something to discover at
-      # apply time either.
-      - name: Terraform validate (platform-templates)
-        run: |
-          terraform -chdir=infra/platform-templates init -backend=false -input=false
-          terraform -chdir=infra/platform-templates validate
+          for tree in platform-dns platform-builder platform-templates; do
+            terraform fmt -check -recursive "infra/${tree}"
+            terraform -chdir="infra/${tree}" init -backend=false -input=false
+            terraform -chdir="infra/${tree}" validate
+          done
