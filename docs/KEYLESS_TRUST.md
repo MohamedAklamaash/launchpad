@@ -107,6 +107,16 @@ customer's OIDC provider is named after it).
   role teardown or `delete_aws_role.sh`), the IAM OIDC provider for Launchpad's issuer is deleted
   too, but only when `create_aws_role.sh` created it (tag `launchpad:managed-by=create_aws_role.sh`)
   and no remaining role's trust policy names it; a customer's own provider is never touched.
+- Two Launchpad installs (two issuers) can share one account and its `LaunchpadDeploymentRole`.
+  `create_aws_role.sh` carries over, unchanged, every trust statement whose federated principal is another
+  issuer and whose subjects are all `infra:<id>`; it only adds or refreshes this infrastructure's own
+  statements, and still warns about (and replaces) statements that are not Launchpad's. Delete everything asks
+  the account whether it is the last user, not only Launchpad's database: the shared role, policy, state bucket and
+  lock table stay while the live trust policy names another `infra:<id>` subject or ExternalId (or a statement
+  bound to no single infrastructure), while the state bucket or lock table holds another infrastructure's state,
+  or while another infrastructure row exists for the account. Anything it cannot read counts as shared. Its own
+  trust subject and state are always removed. The verify step ignores instances that are shutting down or
+  terminated, and volumes that go with them, which the tag index keeps listing for a while.
 - Not done: a mint-volume metric and alert (`provider_auth_mint_total` in F10's risk list).
 
 ## What was verified, and how

@@ -835,14 +835,14 @@ def test_deployment_role_cfn_last_infra_returns_customer_delete_required(make_nu
 
     ctx = _NukeContext(infra=infra, run=run)
     with patch.object(_NukeContext, "cfn_client") as fake_cfn_client, \
-         patch.object(_NukeContext, "boto_client") as fake_boto_client:
+         patch.object(_NukeContext, "boto_client", return_value=_no_role()) as fake_boto_client:
         result = _manage_deployment_role(ctx)
 
     assert result["action"] == "customer_delete_required"
     assert "my-renamed-stack" in result["console_url"]
-    # The platform never calls DeleteStack (or anything else) on its own last stack.
+    # The platform never calls DeleteStack (or anything else) on its own last stack; it only reads the role.
     fake_cfn_client.assert_not_called()
-    fake_boto_client.assert_not_called()
+    assert not [c for c in fake_boto_client.return_value.method_calls if c[0].startswith(("delete", "update", "detach"))]
 
 
 def test_cfn_console_url_encodes_a_tag_supplied_stack_name(make_nuke_run):
@@ -865,7 +865,8 @@ def test_deployment_role_cfn_last_infra_falls_back_to_iam_console_without_stack_
     infra.save()
 
     ctx = _NukeContext(infra=infra, run=run)
-    result = _manage_deployment_role(ctx)
+    with patch.object(_NukeContext, "boto_client", return_value=_no_role()):
+        result = _manage_deployment_role(ctx)
 
     assert result["action"] == "customer_delete_required"
     assert "iamv2/home#/roles/details/LaunchpadDeploymentRole" in result["console_url"]
@@ -965,8 +966,10 @@ def test_state_backend_deleted_when_last_infra_in_account_and_region(make_nuke_r
 
     fake_s3 = MagicMock()
     fake_s3.get_paginator.return_value.paginate.return_value = [{"Versions": [], "DeleteMarkers": []}]
+    fake_s3.list_objects_v2.return_value = {"CommonPrefixes": [{"Prefix": f"infra/{infra.id}/"}]}
     fake_dynamodb = MagicMock()
-    clients = {"s3": fake_s3, "dynamodb": fake_dynamodb}
+    fake_dynamodb.get_paginator.return_value.paginate.return_value = [{"Items": []}]
+    clients = {"s3": fake_s3, "dynamodb": fake_dynamodb, "iam": _no_role()}
 
     with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _manage_state_backend(ctx)
@@ -979,13 +982,21 @@ def test_state_backend_deleted_when_last_infra_in_account_and_region(make_nuke_r
 
 # ── verify ───────────────────────────────────────────────────────────────────────
 
+def _no_role():
+    iam = MagicMock()
+    iam.get_role.side_effect = ClientError({"Error": {"Code": "NoSuchEntity", "Message": "x"}}, "GetRole")
+    return iam
+
+
 def _empty_state_clients():
     s3 = MagicMock()
+    s3.list_objects_v2.return_value = {"CommonPrefixes": []}
     s3.list_object_versions.return_value = {}
     s3.get_paginator.return_value.paginate.return_value = [{"Versions": [], "DeleteMarkers": []}]
     dynamodb = MagicMock()
     dynamodb.get_item.return_value = {}
-    return {"s3": s3, "dynamodb": dynamodb}
+    dynamodb.get_paginator.return_value.paginate.return_value = [{"Items": []}]
+    return {"s3": s3, "dynamodb": dynamodb, "iam": _no_role()}
 
 
 def _no_log_groups():
@@ -1408,3 +1419,170 @@ def test_legacy_certificate_marks_mock_runs_simulated(make_nuke_run):
     _owner, infra, _env, run = make_nuke_run(name="cert-infra", is_mock=True)
     certificate = _legacy_certificate(infra, run)
     assert certificate["simulated"] is True and certificate["infrastructure_id"] == str(infra.id)
+
+
+# ── the account itself decides "last Launchpad infrastructure" (not only Launchpad's database) ─────────
+
+def _trust_role(*statements):
+    iam = MagicMock()
+    iam.get_role.return_value = {"Role": {"AssumeRolePolicyDocument": {"Statement": list(statements)}}}
+    iam.list_attached_role_policies.return_value = {"AttachedPolicies": []}
+    iam.list_role_policies.return_value = {"PolicyNames": []}
+    return iam
+
+
+def _keyless(host, *subjects):
+    return {"Effect": "Allow", "Principal": {"Federated": f"arn:aws:iam::123456789012:oidc-provider/{host}"},
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": {"StringEquals": {f"{host}:aud": "sts.amazonaws.com", f"{host}:sub": list(subjects)}}}
+
+
+def test_another_installs_subject_in_the_live_trust_policy_keeps_the_role_and_only_removes_ours(make_nuke_run):
+    from api.services.nuke_worker import _manage_deployment_role, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    iam = _trust_role(_keyless("mine.example", f"infra:{infra.id}"), _keyless("other.example", "infra:someone-else"))
+    ctx = _NukeContext(infra=infra, run=run)
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(
+            {**_empty_state_clients(), "iam": iam}, service, region)):
+        result = _manage_deployment_role(ctx)
+
+    assert result["action"] == "kept"
+    assert "names 1 other infrastructure" in result["reason"]
+    iam.delete_role.assert_not_called()
+    written = iam.update_assume_role_policy.call_args.kwargs["PolicyDocument"]
+    assert str(infra.id) not in written and "infra:someone-else" in written
+
+
+def test_a_trust_statement_not_bound_to_one_infrastructure_keeps_the_role(make_nuke_run):
+    from api.services.nuke_worker import _manage_deployment_role, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    iam = _trust_role({"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::999999999999:root"}, "Action": "sts:AssumeRole"})
+    ctx = _NukeContext(infra=infra, run=run)
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(
+            {**_empty_state_clients(), "iam": iam}, service, region)):
+        result = _manage_deployment_role(ctx)
+
+    assert result["action"] == "kept"
+    iam.delete_role.assert_not_called()
+
+
+def test_only_our_own_subject_in_the_trust_policy_is_the_last_infrastructure(make_nuke_run):
+    from api.services.nuke_worker import _manage_deployment_role, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    iam = _trust_role(_keyless("mine.example", f"infra:{infra.id}"))
+    ctx = _NukeContext(infra=infra, run=run)
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(
+            {**_empty_state_clients(), "iam": iam}, service, region)):
+        result = _manage_deployment_role(ctx)
+
+    assert result["action"] == "deleted"
+    iam.delete_role.assert_called_once_with(RoleName="LaunchpadDeploymentRole")
+
+
+def test_an_unreadable_trust_policy_never_deletes_the_role(make_nuke_run):
+    from api.services.nuke_worker import _manage_deployment_role, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    iam = MagicMock()
+    iam.get_role.side_effect = ClientError({"Error": {"Code": "Throttling", "Message": "slow down"}}, "GetRole")
+    ctx = _NukeContext(infra=infra, run=run)
+    clients = {**_empty_state_clients(), "iam": iam}
+    # The step fails and is retried; nothing was deleted.
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)), \
+            pytest.raises(ClientError):
+        _manage_deployment_role(ctx)
+
+    iam.delete_role.assert_not_called()
+
+
+def test_state_for_another_infrastructure_in_the_bucket_keeps_the_backend(make_nuke_run):
+    from api.services.nuke_worker import _manage_state_backend, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    clients = _empty_state_clients()
+    clients["s3"].list_objects_v2.return_value = {"CommonPrefixes": [
+        {"Prefix": f"infra/{infra.id}/"}, {"Prefix": "infra/01a2c030-250c-7ce7-b597-df79e344abf4/"}]}
+    ctx = _NukeContext(infra=infra, run=run)
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
+        result = _manage_state_backend(ctx)
+
+    clients["s3"].delete_bucket.assert_not_called()
+    clients["dynamodb"].delete_table.assert_not_called()
+    assert result["action"] == "kept" and "state for 1 other" in result["reason"]
+
+
+def test_a_lock_row_of_another_infrastructure_keeps_the_backend(make_nuke_run):
+    from api.services.nuke_worker import _manage_state_backend, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    clients = _empty_state_clients()
+    clients["dynamodb"].get_paginator.return_value.paginate.return_value = [{"Items": [
+        {"LockID": {"S": "launchpad-tf-state-123456789012-us-east-1/infra/other/terraform.tfstate-md5"}}]}]
+    ctx = _NukeContext(infra=infra, run=run)
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
+        result = _manage_state_backend(ctx)
+
+    clients["dynamodb"].delete_table.assert_not_called()
+    assert result["action"] == "kept" and "lock table" in result["reason"]
+
+
+def test_an_unreadable_state_bucket_keeps_the_backend(make_nuke_run):
+    from api.services.nuke_worker import _manage_state_backend, _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    clients = _empty_state_clients()
+    clients["s3"].list_objects_v2.side_effect = ClientError({"Error": {"Code": "InternalError", "Message": "x"}}, "ListObjectsV2")
+    ctx = _NukeContext(infra=infra, run=run)
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
+        result = _manage_state_backend(ctx)
+
+    clients["s3"].delete_bucket.assert_not_called()
+    assert result["action"] == "kept"
+
+
+# ── verify: a resource that is going away is not a leftover ────────────────────────────────────────────
+
+def _tombstone(ctx, arn, **clients):
+    from api.cloud_providers.aws.teardown.nuke import _is_deleted_tombstone
+    from api.services.nuke_worker import _NukeContext
+
+    with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: clients[service]):
+        return _is_deleted_tombstone(ctx, arn)
+
+
+def test_instances_shutting_down_or_terminated_are_not_leftovers(make_nuke_run):
+    from api.services.nuke_worker import _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    ctx = _NukeContext(infra=infra, run=run)
+    arn = "arn:aws:ec2:us-east-2:123456789012:instance/i-0abc"
+    for state, expected in (("shutting-down", True), ("terminated", True), ("running", False), ("stopped", False)):
+        ec2 = MagicMock()
+        ec2.describe_instances.return_value = {"Reservations": [{"Instances": [{"State": {"Name": state}}]}]}
+        assert _tombstone(ctx, arn, ec2=ec2) is expected, state
+
+
+def test_a_volume_of_a_terminating_instance_is_not_a_leftover_but_a_free_volume_is(make_nuke_run):
+    from api.services.nuke_worker import _NukeContext
+
+    _owner, infra, _env, run = make_nuke_run(name="prod-infra")
+    ctx = _NukeContext(infra=infra, run=run)
+    arn = "arn:aws:ec2:us-east-2:123456789012:volume/vol-0abc"
+
+    def volume(state, attachments):
+        ec2 = MagicMock()
+        ec2.describe_volumes.return_value = {"Volumes": [{"State": state, "Attachments": attachments}]}
+        ec2.describe_instances.return_value = {"Reservations": [{"Instances": [{"State": {"Name": "shutting-down"}}]}]}
+        return ec2
+
+    assert _tombstone(ctx, arn, ec2=volume("deleting", [])) is True
+    assert _tombstone(ctx, arn, ec2=volume("in-use", [{"InstanceId": "i-1", "DeleteOnTermination": True}])) is True
+    assert _tombstone(ctx, arn, ec2=volume("in-use", [{"InstanceId": "i-1", "DeleteOnTermination": False}])) is False
+    assert _tombstone(ctx, arn, ec2=volume("available", [])) is False
+
+    gone = MagicMock()
+    gone.describe_volumes.side_effect = ClientError({"Error": {"Code": "InvalidVolume.NotFound", "Message": "x"}}, "DescribeVolumes")
+    assert _tombstone(ctx, arn, ec2=gone) is True

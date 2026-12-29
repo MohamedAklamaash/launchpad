@@ -63,13 +63,14 @@ _file_arg_path() {
 
 # IAM rejects a trust policy whose Federated principal does not exist (MalformedPolicyDocument).
 _require_federated_provider() {
-  python3 - "$1" "$STATE/oidc-provider.json" <<'PYEOF' || exit 254
+  python3 - "$1" "$STATE/oidc-provider.json" "$STATE/other-oidc-providers.txt" <<'PYEOF' || exit 254
 import json, os, sys
 doc = json.load(open(sys.argv[1]))
 known = json.load(open(sys.argv[2]))["Arn"] if os.path.exists(sys.argv[2]) else None
+others = open(sys.argv[3]).read().split() if os.path.exists(sys.argv[3]) else []
 for s in doc.get("Statement", []):
     federated = (s.get("Principal") or {}).get("Federated")
-    if federated and federated != known:
+    if federated and federated != known and federated not in others:
         print(f"An error occurred (MalformedPolicyDocument): Invalid principal in policy: {federated}", file=sys.stderr)
         sys.exit(1)
 PYEOF
@@ -157,6 +158,20 @@ for s in statements:
 # --output text on an empty result prints nothing; on a found value it prints the
 # tokens separated by whitespace, matching what create_aws_role.sh word-splits on.
 print(" ".join(tokens))
+PYEOF
+        ;;
+      *Principal.Federated==*"| [0]")
+        # One whole trust statement for an issuer: Statement[?Principal.Federated=='<arn>' && ...] | [0]
+        python3 - "$ROLE_FILE" "$QUERY" <<'PYEOF'
+import json, re, sys
+
+role = json.load(open(sys.argv[1]))
+arn = re.search(r"Principal\.Federated=='([^']+)'", sys.argv[2]).group(1)
+statements = role["Role"]["AssumeRolePolicyDocument"].get("Statement", [])
+if isinstance(statements, dict):
+    statements = [statements]
+found = [s for s in statements if s.get("Effect") == "Allow" and (s.get("Principal") or {}).get("Federated") == arn]
+print(json.dumps(found[0], indent=4) if found else "null")
 PYEOF
         ;;
       *"AssumeRoleWithWebIdentity'].Principal.Federated")

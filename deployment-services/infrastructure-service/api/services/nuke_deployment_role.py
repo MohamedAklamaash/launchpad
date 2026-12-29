@@ -8,6 +8,7 @@ from urllib.parse import quote
 from api.models.infrastructure import Infrastructure
 from api.services.cfn_onboarding import CFN_STACK_REGION
 from api.services.nuke_errors import _raise_if_access_denied
+from api.services.nuke_shared_account import shared_account_reasons
 from api.services.nuke_state_backend import _other_infras_same_account
 from botocore.exceptions import ClientError
 from shared.enums.orchestrator import OnboardingMethod
@@ -29,15 +30,18 @@ def _manage_deployment_role(ctx: _NukeContext) -> dict:
         return {"mock": True}
 
     others = _other_infras_same_account(ctx.infra)
+    reasons = shared_account_reasons(ctx)
     if ctx.infra.onboarding_method == OnboardingMethod.CLOUDFORMATION:
         if others:
             result = {"action": "kept", "reason": f"shared with {len(others)} other infrastructure(s)"}
             result.update(_update_cfn_stack_external_ids(ctx))
             return result
+        if reasons:
+            return {"action": "kept", "reason": "; ".join(reasons), "stack_updated": False}
         return _cfn_last_infra_detail(ctx.infra)
 
-    if others:
-        result = {"action": "kept", "reason": f"shared with {len(others)} other infrastructure(s)"}
+    if reasons:
+        result = {"action": "kept", "reason": "; ".join(reasons)}
         result.update(_remove_external_id_from_trust(ctx, ctx.infra, str(ctx.infra.id)))
         return result
     return _delete_deployment_role_and_policy(ctx)
