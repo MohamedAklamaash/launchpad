@@ -1,46 +1,41 @@
 # Launchpad
 
-## Demo
+Live: https://launchpad1.aklamaash.me · Demo: https://www.loom.com/share/881f6c048cf342b6901eef9c8e7aa68a
 
-https://www.loom.com/share/881f6c048cf342b6901eef9c8e7aa68a
-
-**Deploy to your own cloud account. Keep it if you leave.**
+**Deploy from GitHub into your own cloud account.**
 
 Launchpad builds and ships GitHub apps into infrastructure in **your** cloud account. You run one
-script that creates a role for Launchpad there. Through that role Launchpad sets up the network,
-compute, registry, an image builder and an HTTPS URL, all in your account, and every push builds
-and rolls out there. Launchpad itself is only the dashboard and API: it hosts no apps, builds no
-images and holds no DNS zone, certificate or long-lived key for your account.
+script that creates a role (or a namespace-scoped ServiceAccount) for Launchpad there. Through it
+Launchpad sets up the network, compute, registry, image builder and an HTTPS URL in your account,
+and every push builds and rolls out there. Launchpad itself is the dashboard, API and workers:
+it hosts no apps, builds no images and holds no DNS zone, certificate or long-lived key for your account.
 
 | Where it deploys | Compute | Status |
 |---|---|---|
-| **AWS** | ECS Fargate; EKS (when enabled on the deployment) | **GA** |
-| AWS | Docker host on EC2 | Preview |
-| **Google Cloud** | Cloud Run, GKE Autopilot | Beta |
-| Google Cloud | Docker host on Compute Engine | Preview |
-| **Azure** | Container Apps, AKS | Beta |
-| Azure | Docker host on an Azure VM | Preview |
-| **Your Kubernetes cluster** | Your cluster, reached directly or through an outbound agent | GA (agent mode run on a real cluster; direct mode proven on kind) |
+| **AWS** | ECS Fargate; EKS (when the operator enables it) | **GA** |
+| **Your Kubernetes cluster** | Your cluster, reached directly or through an outbound agent | **GA** |
+| Google Cloud | Cloud Run, GKE Autopilot | Beta |
+| Azure | Container Apps, AKS | Beta |
+| EC2, Compute Engine, Azure VM | Docker host | Preview |
 
-**Beta** means live and real-capable, not yet verified on a real account. **Preview** (the Docker host
-VMs) means simulated on demo deployments only: there is no real VM runtime yet, so deploys are refused.
+## What has actually been verified
 
-**Status:** early access. AWS is built and tested end to end on simulated AWS, and the earlier
-platform-builder design was validated on one real AWS account in us-east-1. The in-account pieces
-(CodeBuild builds, the CloudFront URL, custom domains in your Route53 zone, keyless trust) are
-tested with mocks and a local AWS emulator and have not yet run on real AWS. Every Beta and Preview target is tested against stubbed cloud tools and runs
-end to end on demo deployments, where provisioning and deploys are simulated. None of them has run
-against a real cloud account yet. An operator can switch Google Cloud, Azure and bring-your-own
-Kubernetes to real provisioning and deploys (keyless for GCP and Azure; `docs/MULTICLOUD_REAL.md`),
-but the GCP and Azure paths are mock-verified only. Bring-your-own Kubernetes is GA: agent mode has run end to end on a
-real cluster (connect, in-cluster build, deploy, URL, logs, redeploy, rollback, delete, Delete everything, verifier
-certificate), direct mode is proven on a kind cluster in CI, and real clusters are an operator opt-in. It is also proven on kind in CI,
-not yet on a managed cluster.
-No customers yet. Not SOC 2 or ISO certified.
+- **AWS** ran end to end on a real account (2026-12-28): keyless connect, provisioning, a CodeBuild
+  build in the account, a CloudFront URL, logs, redeploy, signed webhook, rollback, a small database,
+  and Delete everything. That run found bugs, since fixed; the fixes have not been re-run on a real account.
+  EKS has not been run on a real account.
+- **Your Kubernetes cluster:** agent mode ran on a real kind cluster and direct mode on a real k3s
+  cluster with a public API server (connect, in-cluster build, deploy, logs, rollback, delete,
+  teardown). Not yet run on a managed cluster (EKS, GKE, AKS). In-cluster builds need a node
+  without a restrictive AppArmor profile; the connect script says so up front.
+- **Google Cloud and Azure (Beta)** have never run against a real account. They are tested
+  against stubbed tools and local emulators of the cloud APIs, which prove our code, not the clouds'
+  behavior. An operator can switch them to real provisioning (`docs/MULTICLOUD_REAL.md`).
+- **Preview** targets (VM Docker hosts) are simulated on demo deployments only. There is no real VM
+  runtime, so real deploys are refused.
 
-**Cost:** Launchpad is free during this period (no tiers, no payment details). You pay your
-cloud provider directly for what runs in your account. We will give notice before any charge is
-introduced.
+Early access. No customers yet. Not SOC 2 or ISO certified. Launchpad is free for now; you pay
+your cloud provider directly for what runs in your account.
 
 ## How it works (AWS)
 
@@ -137,7 +132,7 @@ in demo mode with seeded data, see [docs/DEMO.md](docs/DEMO.md) and `deploy/ec2/
 
 For users:
 - [User Onboarding Guide](docs/USER_ONBOARDING_GUIDE.md) - connect an AWS account
-- [Connect Google Cloud](docs/ONBOARDING_GCP.md), [Connect Azure](docs/ONBOARDING_AZURE.md),
+- [Connect Google Cloud](docs/ONBOARDING_GCP.md) (Beta), [Connect Azure](docs/ONBOARDING_AZURE.md) (Beta),
   [Connect your Kubernetes cluster](docs/ONBOARDING_KUBERNETES.md) - GA (operator opt-in)
 - [IAM Policies](docs/IAM_POLICIES.md) - AWS permissions
 - [Keyless trust](docs/KEYLESS_TRUST.md) - how the role trusts Launchpad without keys
@@ -181,8 +176,6 @@ For issues, questions, or feature requests, open a GitHub issue.
 MIT — see [LICENSE](LICENSE) for details.
 
 ---
-
-**Built for developers who want Heroku simplicity with control of their own cloud.**
 
 ---
 
