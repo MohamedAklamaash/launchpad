@@ -212,6 +212,16 @@ Images are built by a Job in your namespace, so your cluster needs:
   *baseline* forbids `Unconfined`), which works on clusters with the default kubelet settings. If your kubelet enables `seccompDefault`, or a cluster policy forces the `RuntimeDefault`
   profile, the build fails at `unshare`; allow the Launchpad namespace to run without a forced
   profile.
+- **nodes without AppArmor, for now.** On AppArmor hosts (Ubuntu nodes: AKS's default pools, GKE
+  Ubuntu images, k3s on Ubuntu) containerd applies its default profile to every container, and that
+  profile denies the mount-propagation change rootless BuildKit makes first. The build Job fails in
+  its first second with `rootlesskit: failed to share mount point: /: permission denied`, and the
+  dashboard says so. The only profile that works is `Unconfined`, which the Pod Security *baseline*
+  level Launchpad sets on its namespace forbids, so in-cluster builds are not yet available on
+  AppArmor nodes: schedule the Launchpad namespace on a pool without AppArmor (Amazon Linux,
+  Flatcar, Bottlerocket), or build elsewhere and point your Dockerfile's `FROM` at your registry.
+  Deploys, logs, roll-backs and teardown are unaffected. Verified on k3s on Ubuntu 24.04 (the run
+  report on branch `lp-byo-direct`).
 
 Air-gapped clusters: builds need the context download and base-image pulls, so they cannot run
 fully offline. Mirror the build images and your base images into a registry the cluster reaches,

@@ -96,6 +96,15 @@
       "match": "This cluster has no container registry",
       "reason": "Images cannot be built or pulled: the cluster was connected without a registry.",
       "next_step": "Run the connect command again with LAUNCHPAD_REGISTRY, LAUNCHPAD_REGISTRY_USERNAME and the password, or add --in-cluster-registry for a registry inside the cluster."
+    },
+    {
+      "code": "byo_build_apparmor",
+      "match": "rootlesskit.*failed to share mount point|failed to share mount point: /: permission denied",
+      "stages": [
+        "build"
+      ],
+      "reason": "The in-cluster image build could not start: the node's default AppArmor profile (containerd's cri-containerd.apparmor.d, applied on Ubuntu nodes such as AKS, GKE Ubuntu images and k3s on Ubuntu) denies the mount-propagation change rootless BuildKit makes first. Launchpad's namespace enforces Pod Security baseline, which does not allow an unconfined profile, so in-cluster builds are not yet available on AppArmor nodes.",
+      "next_step": "Use a node pool without AppArmor (for example Amazon Linux, Flatcar or Bottlerocket nodes) for the Launchpad namespace, or build the image elsewhere and point the Dockerfile's FROM at your registry. Support for AppArmor nodes is tracked in docs/ONBOARDING_KUBERNETES.md (Builds)."
     }
   ]
 }

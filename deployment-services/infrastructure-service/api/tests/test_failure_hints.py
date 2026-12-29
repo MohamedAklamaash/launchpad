@@ -140,3 +140,17 @@ def test_refused_addresses_are_told_apart(text, code):
 
     assert explain_failure(msg.byo_unsafe_server(text), "byo", "provision")["code"] == code
     assert explain_failure(msg.byo_missing_grants("lp", ["list secrets"]), "byo", "provision")["code"] == "byo_missing_grants"
+
+
+def test_byo_build_apparmor_hint_names_the_node_profile_and_the_baseline_limit():
+    from shared.errors.failure_hints import explain_failure
+
+    error = ("Image build failed: could not connect to unix:///run/user/1000/buildkit/buildkitd.sock after 10 trials\n"
+             "========== log ==========\n[rootlesskit:child ] error: failed to share mount point: /: permission denied\n"
+             "[rootlesskit:parent] error: child exited: exit status 1")
+    hint = explain_failure(error, "byo")
+    assert hint["code"] == "byo_build_apparmor"
+    assert "AppArmor" in hint["reason"] and "baseline" in hint["reason"]
+    assert "node pool" in hint["next_step"]
+    assert explain_failure("Image build failed: COPY failed: file not found", "byo") is None \
+        or explain_failure("Image build failed: COPY failed: file not found", "byo")["code"] != "byo_build_apparmor"
