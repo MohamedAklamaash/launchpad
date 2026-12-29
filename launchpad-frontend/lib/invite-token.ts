@@ -35,3 +35,11 @@ export function clearInviteToken(storage: Pick<Storage, 'removeItem'>): void {
 export function hasPendingInviteToken(storage: Pick<Storage, 'getItem'>): boolean {
   return readStashedInviteToken(storage) !== null;
 }
+
+export type AcceptFailure = 'invalid' | 'already-member' | 'unlinked' | 'retry';
+
+export function classifyAcceptFailure(status: number | undefined, message: string | undefined): AcceptFailure {
+  if (status === 400) return 'invalid';
+  if (status === 409) return message && /already a member/i.test(message) ? 'already-member' : 'unlinked';
+  return 'retry';
+}

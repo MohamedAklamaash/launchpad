@@ -11,6 +11,7 @@ import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { apiErrorMessage, goToDashboard, organizationApi, switchToOrg } from '@/lib/api/organizations';
 import {
   ACCEPT_PATH,
+  classifyAcceptFailure,
   clearInviteToken,
   readStashedInviteToken,
   stashInviteToken,
@@ -26,6 +27,7 @@ type View =
   | { kind: 'missing' }
   | { kind: 'invalid' }
   | { kind: 'already-member'; message: string }
+  | { kind: 'unlinked'; message: string }
   | { kind: 'joined-no-switch' }
   | { kind: 'retry'; message: string };
 
@@ -59,13 +61,18 @@ function AcceptInvitation() {
       await flashJoined(joined.organization_id, joined.role);
       goToDashboard();
     } catch (err) {
-      const status = (err as { response?: { status?: number } }).response?.status;
-      if (status === 400) {
+      const response = (err as { response?: { status?: number; data?: { message?: unknown; error?: unknown } } }).response;
+      const message = apiErrorMessage(err, '');
+      const failure = classifyAcceptFailure(response?.status, message);
+      if (failure === 'invalid') {
         clearInviteToken(sessionStorage);
         setView({ kind: 'invalid' });
-      } else if (status === 409) {
+      } else if (failure === 'already-member') {
         clearInviteToken(sessionStorage);
-        setView({ kind: 'already-member', message: apiErrorMessage(err, 'You are already a member of this organization.') });
+        setView({ kind: 'already-member', message: message || 'You are already a member of this organization.' });
+      } else if (failure === 'unlinked') {
+        clearInviteToken(sessionStorage);
+        setView({ kind: 'unlinked', message: message || 'Your account could not be linked. Contact support.' });
       } else {
         setView({ kind: 'retry', message: apiErrorMessage(err, 'Could not reach the server. Try again.') });
       }
@@ -127,6 +134,12 @@ function AcceptInvitation() {
         {view.kind === 'already-member' && (
           <Notice tone="success" title="Already a member" body={view.message}>
             <Link href="/dashboard" className={buttonVariants()}>Go to dashboard</Link>
+          </Notice>
+        )}
+
+        {view.kind === 'unlinked' && (
+          <Notice title="Your account could not be linked" body={view.message}>
+            <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>Go to dashboard</Link>
           </Notice>
         )}
 
