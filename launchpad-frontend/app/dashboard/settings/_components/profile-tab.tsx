@@ -17,6 +17,10 @@ const ChangePassword = dynamic(
   () => import("./change-password").then((m) => m.ChangePassword),
   { ssr: false },
 );
+const ApiTokens = dynamic(
+  () => import("./api-tokens").then((m) => m.ApiTokens),
+  { ssr: false },
+);
 
 export function ProfileTab({
   user,
@@ -34,6 +38,7 @@ export function ProfileTab({
   memberCount: number;
 }) {
   const [changing, setChanging] = useState(false);
+  const [managingTokens, setManagingTokens] = useState(false);
   return (
     <div className="space-y-8">
     <section className="space-y-3">
@@ -132,6 +137,17 @@ export function ProfileTab({
         <div className="panel flex items-center justify-between gap-4 rounded-lg p-5">
           <p className="text-sm text-muted-foreground">Change the password you use to sign in with email.</p>
           <Button type="button" variant="outline" onClick={() => setChanging(true)}>Change password</Button>
+        </div>
+      </section>
+    )}
+    {managingTokens ? (
+      <ApiTokens />
+    ) : (
+      <section className="space-y-3" aria-labelledby="api-tokens-heading">
+        <h2 id="api-tokens-heading" className="font-display text-lg font-semibold text-foreground">API tokens</h2>
+        <div className="panel flex items-center justify-between gap-4 rounded-lg p-5">
+          <p className="text-sm text-muted-foreground">Create tokens for the launchpad CLI and the MCP server.</p>
+          <Button type="button" variant="outline" onClick={() => setManagingTokens(true)}>Manage API tokens</Button>
         </div>
       </section>
     )}
