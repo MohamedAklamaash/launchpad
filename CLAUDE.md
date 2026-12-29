@@ -207,7 +207,7 @@ Quotas (application-service, per hour, `0` disables): `PLATFORM_BUILD_MAX_PER_US
   operations, in-account builds, discovery, teardown, failure hints) plus `terraform validate` of the rendered roots;
   reached through `CLOUD_API_ENDPOINT_URL_<PROVIDER>` (`api/cloud_providers/endpoints.py`, forbidden in production).
   `docs/FAKE_CLOUDS.md`.
-- test-k8s-kind: `deploy/k8s-kind/run-kind-lane.sh` — real kind cluster: deploy, rollout, rollback, logs, BYO onboarding through `create_k8s_service_account.sh` (incl. an authenticated registry), an in-cluster BuildKit build, the base-domain host route, teardown, and BYO agent mode (the agent image built and loaded, the Launchpad side forbidden to dial the API server, deploy/logs/sleep/wake/delete, discovery and teardown through the agent).
+- test-k8s-kind: `deploy/k8s-kind/run-kind-lane.sh`, a matrix of two parallel jobs on separate real kind clusters (`Kubernetes lane (kind, direct)` and `Kubernetes lane (kind, agent)`, selected by `LANE=direct|agent|all`, default `all`). `direct`: deploy, rollout, rollback, logs, BYO onboarding through `create_k8s_service_account.sh` (incl. an authenticated registry), an in-cluster BuildKit build, the base-domain host route, teardown. `agent`: BYO agent mode (the agent image built and loaded, the Launchpad side forbidden to dial the API server, deploy/logs/sleep/wake/delete, discovery and teardown through the agent).
 - test-k8s-agent: `pytest k8s-agent/tests` — the agent's own guarantees (signature, expiry, replay, allowlist, revocation).
 - check-terraform: `terraform fmt -check -recursive` over `infra/{aws,gcp,azure}` in infrastructure-service and the three platform trees, then `init -backend=false && validate` per module and per golden example root (no plan/apply — CI has no cloud credentials).
 - check-identity: `pnpm install --frozen-lockfile`, `pnpm --filter @launchpad/common build`, `pnpm format` (prettier --check), `pnpm lint`, `pnpm -r --workspace-root=false exec tsc --noEmit`, service tests.
@@ -226,7 +226,7 @@ Run the matching commands locally before pushing; prettier failures are the most
 - application-service: `pytest` from `deployment-services/application-service/`.
 - gateway-service: `pytest tests` from `gateway-service/` (also a CI job; tests must not depend on a developer's local `.env`, e.g. `DEBUG`).
 - Onboarding scripts: `bash app_scripts/tests/<test>.sh` (no cloud CLI needed).
-- kind lane: `deploy/k8s-kind/run-kind-lane.sh` (needs Docker, kind, kubectl).
+- kind lane: `deploy/k8s-kind/run-kind-lane.sh` (needs Docker, kind, kubectl; `LANE=direct` or `LANE=agent` runs one half).
 - Browser suite: `e2e/stack/run-remote.sh` (brings up a demo stack on a test host; `e2e/README.md`).
 
 ## Conventions

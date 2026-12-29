@@ -12,6 +12,7 @@ import { buttonVariants } from '@/components/ui/button-variants';
 import { CommandBlock } from '@/components/ui/command-block';
 import { COST_LINES, DOORS, FIT, GA_ACCOUNT_NOUNS, GA_LABELS, LINKS, ONBOARDING_COMMAND, BETA_LABELS, BETA_VERB, STEPS } from '@/lib/landing-content';
 import { adapterFor, DEFAULT_PROVIDER } from '@/lib/providers';
+import { productImages } from '@/lib/product-images';
 import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
@@ -48,7 +49,7 @@ function Hero() {
         </div>
         <ProductFrame
           className="reveal reveal-3 mx-auto mt-14 max-w-5xl sm:mt-20"
-          src="/product/overview-light.webp"
+          src={productImages.overviewLight}
           alt="The Launchpad overview: six infrastructures across AWS, Google Cloud, Azure and a Kubernetes cluster, a needs-attention list, recent deployments and quick actions"
           width={1280}
           height={800}
@@ -137,14 +138,14 @@ function AfterPush() {
         </div>
         <div className="sd mt-10 grid gap-6 sm:mt-14 lg:grid-cols-2">
           <ProductFrame
-            src="/product/build-light.webp"
+            src={productImages.buildLight}
             alt="An application page during a build: queued, build, push image, roll out, live, with the build log streaming below"
             width={1280}
             height={800}
             caption="A build in progress: progress steps with the elapsed time, and the log streaming line by line."
           />
           <ProductFrame
-            src="/product/app-light.webp"
+            src={productImages.appLight}
             alt="A live application page: HTTPS URL, repository and branch, environment variables, deployment history with rollback, metrics and live logs"
             width={1280}
             height={800}
