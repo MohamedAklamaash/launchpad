@@ -138,6 +138,13 @@ class ApplicationSleepService:
                 raise ValueError("Infrastructure not found")
             require_accepts_changes(infra)
 
+            from api.runtimes.registry import real_runtime_for
+            runtime = real_runtime_for(infra)
+            if runtime is not None:
+                runtime.complete_wake(application)
+                logger.info(f"Application {application.name} woke up and is now ACTIVE")
+                return
+
             environment = self._get_environment(infra)
             session = deploy_service._create_aws_session(infra)
 

@@ -27,12 +27,11 @@ def test_golden_roots_match_the_renderer():
     )
 
 
-def test_aws_keeps_its_own_generator_for_ecs_and_eks():
+def test_aws_keeps_its_own_generator_for_every_compute():
     aws = ADAPTERS["aws"]
-    assert aws.layout_for("ecs_fargate") is None and aws.layout_for("eks") is None
-    assert aws.layout_for("ec2") is not None
+    assert all(aws.layout_for(c) is None for c in ("ecs_fargate", "eks", "ec2"))
     assert aws.uses_platform_edge_for("ecs_fargate") and not aws.uses_platform_edge_for("ec2")
-    assert {a.provider_id for a in LAYOUT_ADAPTERS} == {"aws", "gcp", "azure"}
+    assert {a.provider_id for a in LAYOUT_ADAPTERS} == {"gcp", "azure"}
 
 
 @pytest.mark.parametrize("adapter", LAYOUT_ADAPTERS, ids=lambda a: a.provider_id)
@@ -53,12 +52,11 @@ def test_docker_hosts_share_one_cloud_init():
     copies = {
         path: path.read_text()
         for path in (
-            INFRA_ROOT / "aws/modules/ec2_docker/cloud-init.yaml.tftpl",
             INFRA_ROOT / "gcp/modules/gce_docker/cloud-init.yaml.tftpl",
             INFRA_ROOT / "azure/modules/vm_docker/cloud-init.yaml.tftpl",
         )
     }
-    assert len(set(copies.values())) == 1, "the three Docker-host cloud-init templates drifted apart"
+    assert len(set(copies.values())) == 1, "the Docker-host cloud-init templates drifted apart"
     text = next(iter(copies.values()))
     assert "22" not in text.replace("2.8", "") and "ssh" not in text.lower().replace("no ssh", "")
 

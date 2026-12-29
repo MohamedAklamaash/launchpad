@@ -54,13 +54,16 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
 
 | Provider | Compute ids (kind) | Status and gate |
 |---|---|---|
-| `aws` | `ecs_fargate` (containers, default), `eks` (kubernetes), `ec2` (vm) | GA; `eks` needs `EKS_ENABLED` (+ `EKS_PUBLIC_ACCESS_CIDRS` outside dev); `ec2` is Preview |
+| `aws` | `ecs_fargate` (containers, default), `eks` (kubernetes), `ec2` (vm) | GA; `eks` needs `EKS_ENABLED` (+ `EKS_PUBLIC_ACCESS_CIDRS` outside dev); `ec2` is Beta (needs `VM_ENABLED`; run once on a real account 2026-12-29, not GA) |
 | `gcp` | `gke_autopilot`, `cloud_run`, `gce` | Beta (`gce` Preview): demo, or real when `gcp` is in `REAL_PROVISIONING_PROVIDERS` and `LAUNCHPAD_OIDC_*` is set (keyless only: Workload Identity Federation, one provider per infra, `api/cloud_providers/gcp/federation.py`) |
 | `azure` | `aks`, `container_apps`, `azure_vm` | Beta (`azure_vm` Preview): demo, or real when `azure` is in `REAL_PROVISIONING_PROVIDERS`; trust `web_identity` (federated credential, default with the issuer), `consent` or `client_secret` (`AZURE_DEFAULT_TRUST_MODE`) |
 | `byo` | `byo_k8s` | GA with an operator opt-in (`requires_operator_opt_in`): demo, or real when `byo` is in `REAL_PROVISIONING_PROVIDERS`. Two reachability modes picked by `provider_identity.connect_mode` and served by one `ClusterTransport` port (`byo/transport.py`): **direct** stores a namespace-scoped ServiceAccount token sealed with AES-256-GCM under `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` (`Infrastructure.provider_credential`); **agent** stores no cluster token, only the agent token's hash and a sealed Ed25519 signing key (`byo/agent.py`, `k8s-agent/`). Agent mode proven on a real cluster (2026-12-28); direct mode on kind in CI only |
 
 - VM targets (`ec2`/`gce`/`azure_vm`, "Docker host") need demo mode, or `VM_ENABLED` plus the provider in
-  `REAL_PROVISIONING_PROVIDERS`; even then there is no real VM runtime, so deploys are refused. Modules are validate-only.
+  `REAL_PROVISIONING_PROVIDERS`. Only AWS `ec2` has a real runtime (`AS/api/runtimes/ec2.py`: one instance per app,
+  SSM Run Command, CloudWatch logs, public DNS over HTTP; its entry sets `needs_provider_opt_in = False`, so `VM_ENABLED`
+  alone enables it and the native Terraform root `_generate_config_ec2` builds the shared network/profile/registry/builder);
+  `gce` and `azure_vm` still refuse deploys, and their modules are validate-only.
 - `REAL_PROVISIONING_PROVIDERS` (comma list, the same value in infrastructure- and application-service, needs
   `PROVIDER_CREDENTIAL_ENCRYPTION_KEYS` outside dev) gates every non-AWS real path: availability in
   `/capabilities` (`adapter.available()` = GA, demo, or listed + `real_path_configured()`), `LayoutProvisioner`

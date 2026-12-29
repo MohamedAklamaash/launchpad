@@ -246,6 +246,13 @@ class Command(BaseCommand):
                 infra = Infrastructure.objects.get(id=job['infrastructure_id'])
                 session = cleanup_session(infra)
                 cleanup = ApplicationCleanupService()
+                from api.runtimes.registry import runtime_by_ref
+                owner_runtime = runtime_by_ref(job.get('runtime'))
+                if owner_runtime is not None:
+                    owner_runtime.cleanup(session, job.get('refs') or {})
+                    logger.info(f"Cleaned up {owner_runtime.label} resources for deleted app {app_id}")
+                    DeploymentQueue.ack_job(job)
+                    return
                 from api.k8s.deployer import K8S_RUNTIME_REFS
                 if job.get('runtime') in K8S_RUNTIME_REFS:
                     from api.k8s.deployer import delete_runtime_resources

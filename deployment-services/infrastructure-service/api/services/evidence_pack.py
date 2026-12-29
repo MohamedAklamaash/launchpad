@@ -70,7 +70,10 @@ def _compute_type_modules(compute_type: str) -> set[str]:
     layout = adapter_for("aws").layout_for(compute_type)
     if layout is not None:
         return _layout_modules(layout, compute_type)
-    generator = TerraformWorker._generate_config_eks if compute_type == ComputeType.EKS else TerraformWorker._generate_config_ecs
+    generator = {
+        ComputeType.EKS: TerraformWorker._generate_config_eks,
+        ComputeType.EC2: TerraformWorker._generate_config_ec2,
+    }.get(compute_type, TerraformWorker._generate_config_ecs)
     return _modules_in(generator) | _modules_in(TerraformWorker._build_module_block)
 
 
@@ -85,6 +88,7 @@ def instantiated_terraform_modules() -> set[str]:
     layout_modules = set().union(*(_layout_modules(layout, c) for c in layout.compute)) if layout else set()
     return (
         _compute_type_modules(ComputeType.ECS_FARGATE) | _compute_type_modules(ComputeType.EKS)
+        | _compute_type_modules(ComputeType.EC2)
         | _managed_database_modules() | layout_modules
     )
 

@@ -54,7 +54,8 @@ def test_vm_is_enabled_in_demo_or_with_the_flag_and_a_real_provisioner(settings,
     settings.DEMO_MODE, settings.VM_ENABLED = demo, flag
     settings.REAL_PROVISIONING_PROVIDERS = frozenset(VM_IDS) if real else frozenset()
     for provider, compute in VM_IDS.items():
-        assert ADAPTERS[provider].compute_enabled(compute) is enabled
+        aws_needs_only_the_flag = provider == "aws" and flag and not demo
+        assert ADAPTERS[provider].compute_enabled(compute) is (enabled or aws_needs_only_the_flag)
     assert ADAPTERS["aws"].compute_enabled("ecs_fargate") is True
 
 
@@ -78,14 +79,16 @@ def test_vm_is_never_provisioned_for_real_without_the_provider_flag(settings):
     aws = adapter_for("aws")
     assert aws.provisions_for_real("ecs_fargate") is True
     assert aws.provisions_for_real("eks") is True
+    assert aws.provisions_for_real("ec2") is True
     for provider, compute in VM_IDS.items():
-        assert adapter_for(provider).provisions_for_real(compute) is False
+        if provider != "aws":
+            assert adapter_for(provider).provisions_for_real(compute) is False
 
 
 def test_worker_refuses_a_real_vm_infrastructure(monkeypatch, caplog):
     from api.services.terraform_worker import TerraformWorker
 
-    infra = _infra("aws", "ec2", "210987654321", "us-east-1")
+    infra = _infra("gcp", "gce", "acme-shop-prod", "us-central1")
     infra.is_mock = False
     monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
     monkeypatch.setattr("api.services.terraform_worker.Infrastructure.objects.get", lambda **kw: infra)
@@ -137,14 +140,15 @@ def test_preview_demo_outputs_describe_a_docker_host(provider, code, region, clu
     assert lines[-1] == "[MOCK] environment ACTIVE"
 
 
-def test_vm_entries_are_preview_even_on_a_ga_provider(settings):
+def test_only_ec2_has_left_preview_among_the_vm_entries(settings):
     from api.views.capabilities import list_capabilities
     from rest_framework.test import APIRequestFactory
 
     settings.DEMO_MODE = True
     data = list_capabilities(APIRequestFactory().get("/x/")).data
     statuses = {c["id"]: c["status"] for p in data["providers"] for c in p["compute"]}
-    assert {statuses[c] for c in VM_IDS.values()} == {"preview"}
+    assert statuses["ec2"] == "beta"
+    assert {statuses[c] for c in ("gce", "azure_vm")} == {"preview"}
     assert statuses["ecs_fargate"] == "ga"
     aws = next(p for p in data["providers"] if p["id"] == "aws")
     assert aws["status"] == "ga"
@@ -179,6 +183,7 @@ def test_a_beta_providers_vm_target_stays_preview():
     from shared.cloud_catalog import BETA, GA, PREVIEW, status_of
 
     assert status_of("gke_autopilot") == status_of("cloud_run") == status_of("aks") == BETA
-    assert {status_of(c) for c in VM_IDS.values()} == {PREVIEW}
+    assert status_of("ec2") == BETA
+    assert {status_of(c) for c in ("gce", "azure_vm")} == {PREVIEW}
     assert status_of("ecs_fargate") == status_of("eks") == status_of("byo_k8s") == GA
     assert status_of("nope") is None

@@ -95,7 +95,7 @@ def test_flag_gates_real_provisioning(settings):
     settings.REAL_PROVISIONING_PROVIDERS = frozenset()
     assert ADAPTERS["aws"].provisions_for_real("ecs_fargate") is True
     assert ADAPTERS["aws"].provisions_for_real("eks") is True
-    assert ADAPTERS["aws"].provisions_for_real("ec2") is False
+    assert ADAPTERS["aws"].provisions_for_real("ec2") is True
     assert ADAPTERS["gcp"].provisions_for_real("cloud_run") is False
     assert ADAPTERS["azure"].provisions_for_real("aks") is False
     settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure", "aws"})

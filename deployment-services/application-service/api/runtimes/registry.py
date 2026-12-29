@@ -13,6 +13,7 @@ from shared.mode import is_dev_mode
 
 from api.runtimes.azure import AzureDemoRuntime
 from api.runtimes.byo import ByoKubernetesDemoRuntime
+from api.runtimes.ec2 import Ec2DockerRuntime
 from api.runtimes.gcp import GcpDemoRuntime
 from api.runtimes.kubernetes import BrokeredKubernetesRuntime
 from api.runtimes.serverless import ServerlessRuntime
@@ -28,8 +29,10 @@ KIND_RUNTIMES = {VM: VmDemoRuntime()}
 
 # Real (non-demo) Beta runtimes, by (compute kind, provider). Selected only for a real
 # infrastructure whose provider is listed in REAL_PROVISIONING_PROVIDERS; everything else that
-# has a demo runtime is refused with PreviewRuntimeUnavailable. AWS ECS/EKS never get here.
+# has a demo runtime is refused with PreviewRuntimeUnavailable. AWS ECS/EKS never get here; AWS is GA, so
+# its entry sets needs_provider_opt_in = False (the VM_ENABLED gate on creating the infrastructure applies).
 REAL_RUNTIMES = {
+    (VM, "aws"): Ec2DockerRuntime(),
     (CONTAINERS, "gcp"): ServerlessRuntime("Google Cloud"),
     (CONTAINERS, "azure"): ServerlessRuntime("Azure"),
     (KUBERNETES, "byo"): BrokeredKubernetesRuntime(),
@@ -40,9 +43,20 @@ REAL_RUNTIMES = {
 
 def real_runtime_for(infra):
     provider = str(infra.cloud_provider or "").lower()
-    if getattr(infra, "is_mock", False) or provider not in settings.REAL_PROVISIONING_PROVIDERS:
+    if getattr(infra, "is_mock", False):
         return None
-    return REAL_RUNTIMES.get((compute_kind(infra.compute_type), provider))
+    runtime = REAL_RUNTIMES.get((compute_kind(infra.compute_type), provider))
+    if runtime is not None and provider not in settings.REAL_PROVISIONING_PROVIDERS \
+            and getattr(runtime, "needs_provider_opt_in", True):
+        return None
+    return runtime
+
+
+def runtime_by_ref(runtime_ref):
+    """The real runtime that records `runtime_ref` in an application's runtime_refs, if any."""
+    if not runtime_ref:
+        return None
+    return next((r for r in REAL_RUNTIMES.values() if getattr(r, "runtime_ref", None) == runtime_ref), None)
 
 
 def runtime_for(infra):

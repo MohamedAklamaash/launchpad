@@ -151,7 +151,9 @@ lines). Register it in `PROVIDER_RUNTIMES` in `AS/api/runtimes/registry.py`. A r
 `REAL_RUNTIMES` keyed by `(compute kind, provider)`; it is used only for a non-mock
 infrastructure whose provider is in `REAL_PROVISIONING_PROVIDERS`. For anything else,
 `select_runtime` raises `PreviewRuntimeUnavailable` and the app shows *Failed* with the reason.
-VM targets use `KIND_RUNTIMES`, which apply to every provider.
+VM targets use `KIND_RUNTIMES` (demo), which apply to every provider. A real runtime whose provider needs no
+listing (AWS `ec2`) sets `needs_provider_opt_in = False`; a runtime that records `runtime_ref` in `runtime_refs`
+owns its cleanup through `cleanup(session, refs)`, which the worker and app deletion find with `runtime_by_ref`.
 
 ## 6. Onboarding script
 

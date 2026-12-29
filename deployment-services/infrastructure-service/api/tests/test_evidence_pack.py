@@ -446,6 +446,6 @@ def test_ec2_compute_reports_the_vm_layout_modules():
         instantiated_terraform_modules,
     )
 
-    assert _compute_type_modules("ec2") == {"vm_network", "vm_identity", "vm_registry", "ec2_docker"}
-    assert {"vm_network", "vm_identity", "vm_registry", "ec2_docker"} <= instantiated_terraform_modules()
-    assert "ec2_docker" not in _compute_type_modules("ecs_fargate")
+    assert _compute_type_modules("ec2") == {"vm_network", "vm_identity", "ecr", "build"}
+    assert {"vm_network", "vm_identity"} <= instantiated_terraform_modules()
+    assert "vm_network" not in _compute_type_modules("ecs_fargate")
