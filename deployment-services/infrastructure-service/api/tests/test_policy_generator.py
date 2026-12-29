@@ -386,9 +386,11 @@ def test_required_version_for_matches_committed_data():
     v15 (read-only discovery) adds the EKS list/describe reads to the base statements and drops
     eks:DescribeCluster from the EKS Deny, so every type requires v15. v16 (the rest of discovery)
     adds autoscaling:DescribeAutoScalingGroups and cloudwatch:DescribeAlarms to the base statements, so
-    every type requires v16."""
-    assert policy_data.required_version_for("ecs_fargate") == 16
-    assert policy_data.required_version_for("eks") == 16
+    every type requires v16. v17 (the EC2 runtime) adds the tag-scoped ssm:SendCommand and
+    the read-only ssm lookups to the base statements, so every type requires v17."""
+    assert policy_data.required_version_for("ecs_fargate") == 17
+    assert policy_data.required_version_for("eks") == 17
+    assert policy_data.required_version_for("ec2") == 17
 
 
 def test_check_fails_when_a_compute_type_is_missing_from_document_hashes(sandbox):

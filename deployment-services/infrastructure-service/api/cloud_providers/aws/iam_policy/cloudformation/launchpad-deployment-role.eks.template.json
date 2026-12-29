@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Launchpad deployment role + policy (eks, policy v16). Generated from policy.json, do not hand-edit.",
+  "Description": "Launchpad deployment role + policy (eks, policy v17). Generated from policy.json, do not hand-edit.",
   "Parameters": {
     "ExternalIds": {
       "Type": "CommaDelimitedList",
@@ -61,7 +61,7 @@
           },
           {
             "Key": "launchpad:policy-version",
-            "Value": "16"
+            "Value": "17"
           },
           {
             "Key": "launchpad:compute-types",
@@ -284,6 +284,47 @@
             {
               "Effect": "Allow",
               "Action": [
+                "ssm:SendCommand"
+              ],
+              "Resource": [
+                "arn:aws:ssm:*:*:document/AWS-RunShellScript"
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "ssm:SendCommand"
+              ],
+              "Resource": [
+                "arn:aws:ec2:*:*:instance/*"
+              ],
+              "Condition": {
+                "StringLike": {
+                  "ssm:resourceTag/launchpad:infra": "*"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "ssm:GetCommandInvocation",
+                "ssm:ListCommandInvocations",
+                "ssm:DescribeInstanceInformation"
+              ],
+              "Resource": "*"
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "ssm:GetParameter"
+              ],
+              "Resource": [
+                "arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/*"
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
                 "eks:CreateCluster",
                 "eks:List*",
                 "eks:Describe*"
@@ -333,7 +374,7 @@
   },
   "Outputs": {
     "PolicyVersion": {
-      "Value": "16",
+      "Value": "17",
       "Description": "Convenience echo of launchpad:policy-version for a human reading the console."
     }
   }

@@ -9,7 +9,7 @@ export type PolicyGroup = {
 };
 
 export const IAM_POLICY_SUMMARY = {
-  policyVersion: 16,
+  policyVersion: 17,
   policyName: 'LaunchpadDeploymentPolicy',
   roleName: 'LaunchpadDeploymentRole',
   groups: [
@@ -65,6 +65,14 @@ export const IAM_POLICY_SUMMARY = {
       ],
       resource: '*',
       note: 'List and describe only, so the Your cloud page can show the EKS clusters, Auto Scaling groups and CloudWatch alarms already in your account next to the networks, instances, databases, load balancers, buckets and registries it can already read. No cluster access entry, no kubeconfig, no secret is read.',
+    },
+    {
+      id: 'ssm',
+      title: 'Run the container on EC2 instances, limited by tag',
+      actions: ['ssm:SendCommand', 'ssm:GetCommandInvocation', 'ssm:ListCommandInvocations', 'ssm:DescribeInstanceInformation', 'ssm:GetParameter'],
+      resource: 'AWS-RunShellScript, instances tagged launchpad:infra, AWS public Amazon Linux image parameters',
+      condition: 'SendCommand only on instances that carry a launchpad:infra tag; GetParameter only under /aws/service/ami-amazon-linux-latest/',
+      note: 'Used by the EC2 (Docker host) compute target to start and replace your container on the instance Launchpad launched. It cannot run a command on any other instance in your account.',
     },
     {
       id: 'acm',
