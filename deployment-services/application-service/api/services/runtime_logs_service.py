@@ -40,6 +40,7 @@ MAX_TOTAL_BYTES = 256 * 1024
 MAX_ECS_TASKS = 10
 MAX_EKS_PODS = 5
 CALL_DEADLINE_SECONDS = 6.0
+MAX_EMPTY_PAGES = 8
 TRUNCATION_MARKER = "...[truncated]"
 CONTAINERS = ("app", "proxy")
 
@@ -193,14 +194,21 @@ class RuntimeLogsService:
         }
         if aws_token:
             kwargs["nextToken"] = aws_token
-        try:
-            response = logs_client.filter_log_events(**kwargs)
-        except logs_client.exceptions.ResourceNotFoundException:
-            response = {"events": []}
-        except (ConnectTimeoutError, ReadTimeoutError) as e:
-            raise UpstreamError("Timed out contacting the customer's account", code="Timeout") from e
-        except ClientError as e:
-            raise UpstreamError("Upstream call failed", code=_aws_error_code(e)) from e
+        response = {"events": []}
+        for _ in range(MAX_EMPTY_PAGES):
+            try:
+                response = logs_client.filter_log_events(**kwargs)
+            except logs_client.exceptions.ResourceNotFoundException:
+                response = {"events": []}
+                break
+            except (ConnectTimeoutError, ReadTimeoutError) as e:
+                raise UpstreamError("Timed out contacting the customer's account", code="Timeout") from e
+            except ClientError as e:
+                raise UpstreamError("Upstream call failed", code=_aws_error_code(e)) from e
+            token = response.get("nextToken")
+            if response.get("events") or not token or time.monotonic() >= deadline:
+                break
+            kwargs["nextToken"] = token
 
         events, total_bytes, truncated = _cap_events(response.get("events", []))
         next_cursor = None
