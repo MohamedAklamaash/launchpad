@@ -47,7 +47,21 @@ def test_lists_the_mirror_fields_of_one_infrastructure(owner):
     assert response.data == {"count": 1, "applications": [{
         "id": str(app.id), "infrastructure_id": str(infra.id), "name": "web", "user_id": str(owner.id),
         "alloted_cpu": 256.0, "alloted_memory": 512.0, "last_deployed_at": None,
+        "machine_size": "", "status": "CREATED", "is_sleeping": False,
     }]}
+
+
+@pytest.mark.django_db
+def test_lists_several_infrastructures_at_once(owner):
+    first, second, third = _infra(owner), _infra(owner), _infra(owner)
+    _app(owner, first, "a")
+    _app(owner, second, "b")
+    _app(owner, third, "c")
+
+    response = _get(f"?infrastructure_ids={first.id},{second.id}")
+
+    assert sorted(a["name"] for a in response.data["applications"]) == ["a", "b"]
+    assert _get(f"?infrastructure_ids={first.id},nope").status_code == 400
 
 
 @pytest.mark.django_db

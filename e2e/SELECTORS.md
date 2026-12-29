@@ -47,9 +47,14 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 ## Cost and trial mode (infrastructure page)
 | Thing | Role / name |
 |---|---|
-| Estimate | `region` named **Estimated cost**; absent when the backend sends no estimate |
+| Estimate | `region` named **Estimated cost**; absent when the backend sends no estimate. A `list` named **Estimated cost per application** gives one row per application with its month estimate (**sleeping** or **not deployed yet** when it is not running) |
 | Idle banner | a `status` titled **This infrastructure looks unused** with `button` **Delete everything** (owner only; opens the **Delete everything** dialog) |
 | Trial timer | `region` named **Automatic deletion**: when on, text **Deletes itself in …** and `button`s **Extend by 1 day**, **Extend by 7 days**, **Turn off**; when off (owner only), textbox **Hours (1 to 720)** and `button` **Turn on** |
+
+## Application page
+| Thing | Role / name |
+|---|---|
+| Estimate | a section headed **Estimated cost** with text starting **About $** and ending **in your account**, then **Estimate, not a bill.** and the price region; absent when the backend sends no estimate for the app |
 
 ## Overview
 | Thing | Role / name |

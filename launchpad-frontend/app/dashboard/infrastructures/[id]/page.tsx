@@ -20,7 +20,7 @@ import { getPolicyState } from './_lib/policy-state';
 import { useInfrastructureData } from './_lib/use-infrastructure-data';
 import { useProvisioningError } from './_lib/use-provisioning-error';
 import { useSetupCommand } from './_lib/use-setup-command';
-import { useCostHints } from './_lib/use-cost-hints';
+import { useCostHints } from '@/lib/use-cost-hints';
 import { useConsentOutcome } from './_lib/use-consent-outcome';
 import { useInfraExports } from './_lib/use-infra-exports';
 import { useCompleteExit } from './_lib/use-complete-exit';

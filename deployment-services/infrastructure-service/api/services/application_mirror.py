@@ -30,11 +30,14 @@ class ReconcileResult:
     removed: int
 
 
-def fetch_upstream_applications(infrastructure_id=None) -> list[dict]:
+def fetch_upstream_applications(infrastructure_id=None, infrastructure_ids=None) -> list[dict]:
     client = ResilientHttpClient(
         name="ApplicationServiceMirrorClient", base_url=settings.APPLICATION_SERVICE_URL, timeout=10,
     )
-    params = {"infrastructure_id": str(infrastructure_id)} if infrastructure_id else None
+    params = {"infrastructure_id": str(infrastructure_id)} if infrastructure_id else {}
+    if infrastructure_ids:
+        params["infrastructure_ids"] = ",".join(str(i) for i in infrastructure_ids)
+    params = params or None
     try:
         response = client.get(MIRROR_PATH, params=params, headers={"X-INTERNAL-TOKEN": settings.INTERNAL_AUTH_TOKEN})
     except Exception as exc:

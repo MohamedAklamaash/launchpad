@@ -281,15 +281,17 @@ def test_org_ttl_default_matrix(factory, org, role):
 def test_cost_hints_matrix(factory, org, role, monkeypatch):
     from api.views.cost_hints import infrastructure_cost_hints
 
-    monkeypatch.setattr("api.services.cost_hints._last_deploys", lambda infra: [])
+    monkeypatch.setattr("api.services.cost_hints._upstream_rows", lambda **filters: [])
     infra = make_infra(organization=org)
     resp = call(factory, infrastructure_cost_hints, _as(org, role), infra_id=infra.id)
     assert resp.status_code == (200 if _allowed(role, Capability.VIEW) else 404)
 
 
 @pytest.mark.parametrize("role", ROLES)
-def test_running_costs_lists_only_visible_infrastructures(factory, org, role):
+def test_running_costs_lists_only_visible_infrastructures(factory, org, role, monkeypatch):
     from api.views.cost_hints import infrastructure_running_costs
+
+    monkeypatch.setattr("api.services.cost_hints._upstream_rows", lambda **filters: [])
 
     mine = make_infra(organization=org, name="mine")
     other_org = make_org()

@@ -32,6 +32,8 @@ import { DeleteDialog } from './_components/delete-dialog';
 import { EnvVarsPanel } from './_components/env-vars-panel';
 import { RepoResourcesPanels } from './_components/repo-resources-panels';
 import { WebhookSection } from './_components/webhook-section';
+import { AppCostPanel } from './_components/app-cost';
+import { useCostHints } from '@/lib/use-cost-hints';
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, POLLING_STATUSES } from './_lib/constants';
 import { PendingAction, WebhookCredentials } from './_lib/types';
 
@@ -67,6 +69,7 @@ export default function ApplicationDetailPage() {
   const canManageDomains = orgRole.allow('custom_domains', legacyIsOwner);
 
   const deletedRef = useRef(false);
+  const costHints = useCostHints(app?.infrastructure_id ?? '', infra?.status === 'ACTIVE', `${app?.status}|${app?.is_sleeping}`);
 
   const loadApp = useCallback(async () => {
     if (deletedRef.current) return;
@@ -233,6 +236,8 @@ export default function ApplicationDetailPage() {
       />
 
       <RepoResourcesPanels app={app} computeType={infra?.compute_type} />
+
+      <AppCostPanel cost={costHints?.estimate?.apps?.find((a) => a.id === id)} simulated={!!infra?.is_mock} />
 
       <WebhookSection
         app={app}
