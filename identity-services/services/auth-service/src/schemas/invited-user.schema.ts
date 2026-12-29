@@ -4,7 +4,7 @@ import { USER_ROLE } from '@/types/auth.invited_user.types';
 export const registerSchema = z.object({
     body: z.object({
         email: z.email(),
-        password: z.string().min(6),
+        password: z.string().min(10).max(72),
         user_name: z.string().max(200).transform(sanitizeDisplayName).pipe(z.string().min(3)),
         infra_id: z.uuid(),
         role: z.enum(USER_ROLE),
@@ -29,7 +29,7 @@ export const otpBodySchema = z.object({
     body: z.object({
         email: z.email(),
         otp: z.string().length(6),
-        new_password: z.string().min(6).max(72).optional(),
+        new_password: z.string().min(10).max(72).optional(),
     }),
 });
 
@@ -49,14 +49,14 @@ export const verifyResetSchema = z.object({
 export const resetPasswordSchema = z.object({
     body: z.object({
         token: z.string(),
-        newPassword: z.string().min(6).max(72),
+        newPassword: z.string().min(10).max(72),
     }),
 });
 
 export const updatePasswordSchema = z.object({
     body: z.object({
         oldPassword: z.string().min(6),
-        newPassword: z.string().min(6).max(72),
+        newPassword: z.string().min(10).max(72),
     }),
 });
 

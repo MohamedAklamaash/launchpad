@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
+import { describeApiError } from '@/lib/api-error';
 
 function AuthenticateWithOtpInner() {
   const router = useRouter();
@@ -33,8 +34,18 @@ function AuthenticateWithOtpInner() {
         router.replace(ORGS_ENABLED ? postLoginPath() : '/dashboard');
       })
       .catch((err) => {
-        const msg = err.response?.data?.error || 'This link is invalid or has expired.';
-        toast.error(msg);
+        const info = describeApiError(err, 'This link is invalid or has expired.');
+        const passwordProblem = (info.status === 400 && !/invalid or expired/i.test(info.message)) || info.status === 422;
+        if (passwordProblem) {
+          toast.error(info.message);
+          setSubmitting(false);
+          return;
+        }
+        toast.error(
+          /invalid or expired/i.test(info.message)
+            ? 'This sign-in link is invalid or has expired. Sign in with your email to get a new code.'
+            : info.message,
+        );
         router.replace(`/login?email=${encodeURIComponent(email)}`);
       });
   };
@@ -68,7 +79,7 @@ function AuthenticateWithOtpInner() {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="new-password">Password (optional)</Label>
-            <Input id="new-password" type="password" value={password} minLength={6} maxLength={72}
+            <Input id="new-password" type="password" value={password} minLength={10} maxLength={72}
               autoComplete="new-password"
               onChange={(e) => setPassword(e.target.value)} />
             <p className="text-xs text-muted-foreground">6 to 72 characters.</p>

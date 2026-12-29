@@ -155,13 +155,13 @@ export function InviteDialog({
               <Input
                 id="inv-pass"
                 type="password"
-                placeholder="At least 6 characters"
+                placeholder="At least 10 characters"
                 value={inviteForm.password}
                 onChange={(e) =>
                   setInviteForm({ ...inviteForm, password: e.target.value })
                 }
                 required
-                minLength={6}
+                minLength={10} maxLength={72}
               />
             </div>
             <div className="space-y-1.5">

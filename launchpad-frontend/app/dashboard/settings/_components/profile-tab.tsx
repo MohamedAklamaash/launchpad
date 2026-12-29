@@ -9,6 +9,7 @@ import { User } from "@/types/auth";
 import { CHIP, ROLE_STYLES, roleLabel } from "../_lib/constants";
 import { Row } from "./row";
 import { Stat } from "./stat";
+import { ChangePassword } from "./change-password";
 
 export function ProfileTab({
   user,
@@ -26,6 +27,7 @@ export function ProfileTab({
   memberCount: number;
 }) {
   return (
+    <div className="space-y-8">
     <section className="space-y-3">
       <h2 className="font-display text-lg font-semibold text-foreground">Profile</h2>
       <div className="panel rounded-lg p-5">
@@ -109,5 +111,7 @@ export function ProfileTab({
         </div>
       </div>
     </section>
+    <ChangePassword user={user} />
+    </div>
   );
 }

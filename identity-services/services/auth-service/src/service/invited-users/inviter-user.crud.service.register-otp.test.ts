@@ -54,7 +54,7 @@ const withRedisCounter = () => {
 
 const inviteInput = (email: string) => ({
     email,
-    password: 'secret123',
+    password: 'a-long-test-secret-9',
     user_name: 'a',
     infra_id: 'infra-1',
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -93,7 +93,7 @@ test('register: createOTP dedupes any prior register-purpose OTP before minting 
         const { otp } = await service.register(
             {
                 email: 'a@example.com',
-                password: 'secret123',
+                password: 'a-long-test-secret-9',
                 user_name: 'a',
                 infra_id: 'infra-1',
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -167,7 +167,7 @@ test("register: inviting an already-invited-but-unverified user to a second infr
         await service.register(
             {
                 email: 'a@example.com',
-                password: 'secret123',
+                password: 'a-long-test-secret-9',
                 user_name: 'a',
                 infra_id: 'infra-2',
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -3,6 +3,7 @@ import { InvitedUser, Membership, UserOTP, RefreshToken } from '@/db';
 import { sequelize } from '@/db/sequalize';
 import { randomBytes } from 'node:crypto';
 import { comparePassword, hashPassword } from '@/utils/handle-password';
+import { assertPasswordAllowed } from '@/utils/password-policy';
 import { verifyRefreshToken } from '@/utils/handle-token';
 import { personalOrgId } from '@/utils/org-id';
 import { env } from '@/config/env';
@@ -136,6 +137,9 @@ export class InvitedUserAuthService extends BaseService {
             });
             if (!claim || !otpRecord) {
                 throw new HttpError(400, 'Invalid or expired OTP');
+            }
+            if (newPassword !== undefined) {
+                assertPasswordAllowed(newPassword, { email: claim.email, name: claim.user_name });
             }
 
             const [{ email_verified_at: emailVerifiedAt }] = await sequelize.query<{

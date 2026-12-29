@@ -12,10 +12,15 @@ import { postLoginPath, rememberNext, safeNextPath } from '@/lib/post-login';
 import { credentialsErrorMessage, loginErrorMessage } from '@/lib/login-error';
 import { ACCEPT_PATH } from '@/lib/invite-token';
 import { toast } from 'sonner';
+import { describeApiError } from '@/lib/api-error';
+import { PasswordHint } from '@/components/auth/password-hint';
+import { checkPassword } from '@/lib/password-policy';
 import { BackToLogin } from './_components/back-to-login';
 import { Field } from './_components/field';
 import { AuthShell } from './_components/auth-shell';
 import { StepShell } from './_components/step-shell';
+
+const RESEND_SECONDS = 60;
 
 type CredsStep = 'login' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
 
@@ -46,7 +51,14 @@ export default function LoginPage() {
   const [newPassword, setNewPassword] = useState('');
   const [otpPassword, setOtpPassword] = useState('');
   const [resetRequired, setResetRequired] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
 
   useEffect(() => {
     if (!searchParams) return;
@@ -67,15 +79,17 @@ export default function LoginPage() {
       setAuth(res.user, res.access_token, res.refresh_token);
       router.push(afterLogin());
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: string; message?: string } } };
-      const msg: string = error.response?.data?.error || error.response?.data?.message || '';
+      const info = describeApiError(err, 'Sign-in failed. Check your connection and try again.');
+      const msg = info.message;
       if (msg.toLowerCase().includes('otp pending')) {
         toast.info('Enter the code we emailed you to finish signing in.');
         setStep('otp');
       } else if (msg.toLowerCase().includes('password reset required')) {
         setResetRequired(true);
+      } else if (info.status === 401 || info.status === 400) {
+        toast.error(`${credentialsErrorMessage(msg)} Check both fields, or use Forgot your password below.`);
       } else {
-        toast.error(credentialsErrorMessage(msg));
+        toast.error(msg);
       }
     } finally {
       setLoading(false);
@@ -90,8 +104,33 @@ export default function LoginPage() {
       setAuth(res.user, res.access_token, res.refresh_token);
       router.push(afterLogin());
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: string } } };
-      toast.error(error.response?.data?.error || 'That code is wrong or has expired.');
+      const info = describeApiError(err, 'That code is wrong or has expired.');
+      toast.error(
+        info.status === 429
+          ? 'Too many wrong codes. Sign in again to get a new code.'
+          : /invalid or expired/i.test(info.message)
+            ? 'That code is wrong or has expired. Check the latest email, or sign in again for a new code.'
+            : info.message,
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const requestCode = async (): Promise<boolean> => {
+    setLoading(true);
+    try {
+      await authApi.forgotPassword(email);
+      setResendIn(RESEND_SECONDS);
+      return true;
+    } catch (err: unknown) {
+      const info = describeApiError(err, 'Could not send the code. Try again.');
+      toast.error(
+        info.status === 422
+          ? 'Enter a valid email address, like you@company.com.'
+          : info.message,
+      );
+      return false;
     } finally {
       setLoading(false);
     }
@@ -99,17 +138,15 @@ export default function LoginPage() {
 
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    try {
-      await authApi.forgotPassword(email);
-      toast.success('Code sent. Check your email.');
+    if (await requestCode()) {
+      setOtp('');
       setStep('verify-reset');
-    } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: string } } };
-      toast.error(error.response?.data?.error || 'Could not send the code. Try again.');
-    } finally {
-      setLoading(false);
     }
+  };
+
+  const handleResend = async () => {
+    if (resendIn > 0 || loading) return;
+    if (await requestCode()) toast.info('Requested another code. It can take a minute to arrive.');
   };
 
   const handleVerifyResetOtp = async (e: React.FormEvent) => {
@@ -121,8 +158,15 @@ export default function LoginPage() {
       setOtp('');
       setStep('reset-done');
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: string } } };
-      toast.error(error.response?.data?.error || 'That code is wrong or has expired.');
+      const info = describeApiError(err, 'That code is wrong or has expired.');
+      if (info.status === 429 && /request a new code/i.test(info.message)) {
+        setOtp('');
+        toast.error('Too many wrong codes. Request a new code.');
+      } else if (info.status === 400) {
+        toast.error('That code is wrong or has expired. Check the latest email, or request a new code below.');
+      } else {
+        toast.error(info.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -136,9 +180,17 @@ export default function LoginPage() {
       toast.success('Password updated. Sign in with the new one.');
       setStep('login');
       setNewPassword('');
+      setResetToken('');
+      setPassword('');
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: string } } };
-      toast.error(error.response?.data?.error || 'Could not update the password. Try again.');
+      const info = describeApiError(err, 'Could not update the password. Try again.');
+      if (info.status === 401) {
+        toast.error('This reset session expired or was already used. Request a new code.');
+        setResetToken('');
+        setStep('forgot');
+      } else {
+        toast.error(info.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -154,13 +206,16 @@ export default function LoginPage() {
               className="h-10 text-center font-mono text-lg tracking-[0.4em]" />
           </Field>
           {ORGS_ENABLED && (
-            <Field id="otp-password" label="Password (optional)" hint="6 to 72 characters. Set one now to sign in with email next time.">
+            <Field id="otp-password" label="Password (optional)" hint="10 to 72 characters. Set one now to sign in with email next time.">
               <Input id="otp-password" type="password" value={otpPassword}
-                onChange={(e) => setOtpPassword(e.target.value)} minLength={6} maxLength={72}
+                onChange={(e) => setOtpPassword(e.target.value)} maxLength={72}
                 autoComplete="new-password" />
             </Field>
           )}
-          <Button type="submit" size="lg" disabled={loading} className="w-full">
+          {ORGS_ENABLED && otpPassword && (
+            <PasswordHint password={otpPassword} email={email} />
+          )}
+          <Button type="submit" size="lg" disabled={loading || (!!otpPassword && !checkPassword(otpPassword, { email }).every((c) => c.ok))} className="w-full">
             {loading ? 'Verifying…' : 'Verify and sign in'}
           </Button>
           <BackToLogin onClick={() => { setStep('login'); setOtp(''); }} />
@@ -184,7 +239,7 @@ export default function LoginPage() {
     );
 
     if (step === 'verify-reset') return (
-      <StepShell title="Enter the code" description={<>We sent a 6-digit code to <span className="font-mono text-foreground">{email}</span>.</>}>
+      <StepShell title="Enter the code" description={<>If an account exists for <span className="font-mono text-foreground">{email}</span>, a code is on its way. It can take a minute. You can ask for another code in 60 seconds.</>}>
         <form onSubmit={handleVerifyResetOtp} className="space-y-4">
           <Field id="reset-otp" label="Code">
             <Input id="reset-otp" value={otp} onChange={(e) => setOtp(e.target.value)} required maxLength={6}
@@ -194,6 +249,10 @@ export default function LoginPage() {
           <Button type="submit" size="lg" disabled={loading} className="w-full">
             {loading ? 'Verifying…' : 'Continue'}
           </Button>
+          <button type="button" onClick={handleResend} disabled={resendIn > 0 || loading}
+            className="w-full rounded-md py-1 text-xs text-muted-foreground transition-colors enabled:hover:text-foreground disabled:opacity-70">
+            {resendIn > 0 ? `Send another code in ${resendIn}s` : 'Send another code'}
+          </button>
           <BackToLogin onClick={() => { setStep('login'); setOtp(''); }} />
         </form>
       </StepShell>
@@ -202,12 +261,13 @@ export default function LoginPage() {
     if (step === 'reset-done') return (
       <StepShell title="Choose a new password">
         <form onSubmit={handleResetPassword} className="space-y-4">
-          <Field id="new-password" label="New password" hint="At least 6 characters.">
+          <Field id="new-password" label="New password">
             <Input id="new-password" type="password" value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)} required minLength={6}
+              onChange={(e) => setNewPassword(e.target.value)} required
               autoComplete="new-password" />
           </Field>
-          <Button type="submit" size="lg" disabled={loading} className="w-full">
+          <PasswordHint password={newPassword} email={email} />
+          <Button type="submit" size="lg" disabled={loading || !checkPassword(newPassword, { email }).every((c) => c.ok)} className="w-full">
             {loading ? 'Saving…' : 'Update password'}
           </Button>
         </form>

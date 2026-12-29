@@ -100,3 +100,49 @@ test('reset: revokes every refresh token, clears login lockout, and the token wo
     assert.equal(destroySpy.mock.calls.length, 1);
     mock.restoreAll();
 });
+
+test('change password: rejects a policy violation, then revokes old sessions and returns a fresh pair', async () => {
+    stubTransaction();
+    const user = {
+        ...(await makeUser()),
+        user_name: 'Jane Doe',
+        role: 'user',
+        infra_id: [],
+    };
+    mock.method(InvitedUser, 'findByPk', async () => user);
+    mock.method(
+        (await import('@/db')).PasswordSettings,
+        'upsert',
+        async () => [undefined, true] as never,
+    );
+    const destroySpy = mock.method(RefreshToken, 'destroy', async () => 3);
+    mock.method(RefreshToken, 'create', async () => ({ token_id: 'fresh-token' }) as never);
+
+    await assert.rejects(
+        service.updatePassword({
+            user_id: user.id,
+            old_password: 'old-password',
+            new_password: 'password123',
+        }),
+        /commonly used/,
+    );
+    assert.equal(destroySpy.mock.calls.length, 0);
+
+    const session = await service.updatePassword({
+        user_id: user.id,
+        old_password: 'old-password',
+        new_password: 'a-much-better-pass-42',
+    });
+    assert.equal(destroySpy.mock.calls.length, 1);
+    assert.ok(session.access_token && session.refresh_token);
+
+    await assert.rejects(
+        service.updatePassword({
+            user_id: user.id,
+            old_password: 'wrong-old-password',
+            new_password: 'another-good-pass-43',
+        }),
+        /Invalid current password/,
+    );
+    mock.restoreAll();
+});

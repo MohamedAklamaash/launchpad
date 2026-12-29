@@ -3,6 +3,7 @@ import { InvitedUser, UserOTP, RefreshToken, Membership } from '@/db';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '@/db/sequalize';
 import { hashPassword } from '@/utils/handle-password';
+import { assertPasswordAllowed } from '@/utils/password-policy';
 import { HttpError } from '@launchpad/common';
 import { InvitedUserRegisterInput } from '@/types/auth.invited_user.types';
 import { authorizeMemberRemoval, clampInvitedRole, primaryRole } from '@/utils/role';
@@ -130,6 +131,7 @@ export class InvitedUserService extends BaseService {
                 requiresVerification = isNewInfra || !existingUser.is_authenticated;
                 user = await existingUser.save({ transaction });
             } else {
+                assertPasswordAllowed(password, { email, name: user_name });
                 const passwordHash = await hashPassword(password);
                 user = await InvitedUser.create(
                     {
