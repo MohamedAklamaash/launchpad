@@ -7,6 +7,7 @@
 # FAKE_KUBECTL_INGRESS_CONTROLLER  .spec.controller of a named IngressClass (default k8s.io/ingress-nginx)
 # FAKE_KUBECTL_INGRESS_POD_NAMESPACE  namespace of the pods a `get pods -A -l <label>` finds (default: none)
 # FAKE_KUBECTL_SERVER           kubeconfig server (default https://k8s.acme.example:6443)
+# FAKE_KUBECTL_NODE_OS          .status.nodeInfo.osImage lines for `get nodes` (default: Amazon Linux)
 # FAKE_KUBECTL_UNREACHABLE=1    every cluster call fails
 # FAKE_KUBECTL_NO_TOKEN=1       the token Secret never gets a token
 # FAKE_KUBECTL_FOREIGN_NAMESPACE  a namespace that exists without the launchpad managed-by label
@@ -56,7 +57,11 @@ case "$1" in
         fi
         ;;
       nodes)
-        case "$*" in *ExternalIP*) printf '' ;; *) printf '172.18.0.2\n172.18.0.3\n' ;; esac
+        case "$*" in
+          *osImage*) printf '%s\n' "${FAKE_KUBECTL_NODE_OS-Amazon Linux 2023.6.20241212}" ;;
+          *ExternalIP*) printf '' ;;
+          *) printf '172.18.0.2\n172.18.0.3\n' ;;
+        esac
         ;;
       pods)
         [ -z "${FAKE_KUBECTL_INGRESS_POD_NAMESPACE:-}" ] || printf '%s\n' "$FAKE_KUBECTL_INGRESS_POD_NAMESPACE"

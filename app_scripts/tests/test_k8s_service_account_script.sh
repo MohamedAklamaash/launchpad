@@ -207,6 +207,22 @@ setup
 run_onboard FAKE_KUBECTL_INGRESS_POD_NAMESPACE="Bad Namespace"
 assert_exit_zero "a pod namespace that is not a DNS label is ignored"
 assert_eq "$(payload | json 'd["identity"]["ingress_namespace"]')" "ingress-nginx" "falls back past an unusable pod namespace"
+echo "# in-cluster builds: AppArmor node images are named at connect time, not at the first build"
+setup
+run_onboard FAKE_KUBECTL_NODE_OS=$'Ubuntu 24.04.1 LTS\nUbuntu 24.04.1 LTS'
+assert_exit_zero "AppArmor nodes do not block connecting"
+assert_contains "$LAST_LOG" "In-cluster builds: NOT AVAILABLE on 2 of 2 nodes: AppArmor node image (Ubuntu 24.04.1 LTS)" "names the AppArmor node image and the count"
+assert_contains "$LAST_LOG" "Deploys work; images must be built elsewhere" "says what still works and what to do"
+teardown
+setup
+run_onboard
+assert_exit_zero "non-AppArmor nodes"
+assert_contains "$LAST_LOG" "In-cluster builds: no AppArmor node image seen" "no warning on Amazon Linux nodes"
+teardown
+setup
+run_onboard FAKE_KUBECTL_NODE_OS=
+assert_exit_zero "unreadable node OS"
+assert_contains "$LAST_LOG" "In-cluster builds: node OS not readable" "unreadable node OS is said, not guessed"
 teardown
 
 setup
