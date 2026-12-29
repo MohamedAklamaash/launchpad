@@ -3,11 +3,13 @@
 import { create } from 'zustand';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { normalizeCapabilities, type ProviderCapability } from '@/lib/cloud-providers';
+import { NO_BUILDPACKS, normalizeBuildpacks, type BuildpacksCapability } from '@/lib/build-strategy';
 
 interface PlatformState {
   demoMode: boolean;
   previewDeployments: boolean;
   providers: ProviderCapability[];
+  buildpacks: BuildpacksCapability;
   status: 'idle' | 'loading' | 'ready' | 'error';
   load: () => Promise<void>;
 }
@@ -16,6 +18,7 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
   demoMode: false,
   previewDeployments: false,
   providers: normalizeCapabilities(null),
+  buildpacks: NO_BUILDPACKS,
   status: 'idle',
 
   load: async () => {
@@ -27,6 +30,7 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
         demoMode: capabilities.demo_mode === true,
         previewDeployments: capabilities.preview_deployments === true,
         providers: normalizeCapabilities(capabilities),
+        buildpacks: normalizeBuildpacks(capabilities.buildpacks),
         status: 'ready',
       });
     } catch {

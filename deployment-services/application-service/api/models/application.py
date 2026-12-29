@@ -52,6 +52,11 @@ class Application(models.Model):
     version = models.IntegerField(default=1)
 
     dockerfile_path = models.CharField(max_length=255, default="Dockerfile", blank=True)
+    build_strategy = models.CharField(
+        max_length=16, default="auto",
+        choices=[("auto", "Dockerfile if present, otherwise buildpacks"), ("dockerfile", "Dockerfile"),
+                 ("buildpacks", "Buildpacks")],
+    )
     build_context = models.CharField(max_length=255, default="", blank=True, null=True)
     port = models.IntegerField(default=8080)
     build_command = models.CharField(max_length=255, blank=True, null=True)

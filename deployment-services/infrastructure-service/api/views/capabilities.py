@@ -2,6 +2,7 @@ from api.cloud_providers.registry import provider_capabilities
 from django.conf import settings
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
+from shared.buildpacks import capability as buildpacks_capability
 from shared.enums.orchestrator import ComputeType
 
 
@@ -23,4 +24,5 @@ def list_capabilities(request):
         ],
         "demo_mode": bool(getattr(settings, "DEMO_MODE", False)),
         "preview_deployments": bool(getattr(settings, "PREVIEW_DEPLOYMENTS_ENABLED", False)),
+        "buildpacks": buildpacks_capability(),
     })

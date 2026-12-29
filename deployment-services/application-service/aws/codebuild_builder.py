@@ -8,6 +8,7 @@ import os
 import tempfile
 import time
 
+from api.builds.buildpacks import plan_build
 from api.builds.port import (
     BuildBackend,
     BuildError,
@@ -20,7 +21,9 @@ from api.builds.port import (
     tarball_top_dir,
 )
 from botocore.exceptions import ClientError
+from shared.buildpacks import STRATEGY_BUILDPACKS
 
+from aws.codebuild_buildpacks import build_environment, render_buildspec
 from aws.ecr import ECRClient
 from aws.github_source import fetch_source_tarball
 from aws.session import create_boto3_session, get_boto3_config
@@ -60,9 +63,21 @@ def _error_code(e: ClientError) -> str:
     return e.response.get("Error", {}).get("Code", "")
 
 
+def _build_inputs(plan, build, source_uri: str, context_dir: str, dockerfile: str) -> tuple[dict, str | None]:
+    """The per-build env overrides and, for a build without a Dockerfile, the buildspec to run
+    instead of the project's own."""
+    if plan.method == STRATEGY_BUILDPACKS:
+        env = build_environment(source_uri, context_dir, build.destination, build.port, plan.detected)
+        return env, render_buildspec()
+    env = {"LP_SOURCE_URI": source_uri, "LP_CONTEXT_DIR": context_dir,
+           "LP_DOCKERFILE": dockerfile, "LP_IMAGE": build.destination}
+    return env, None
+
+
 class CodeBuildBuilder(BuildBackend):
     id = "codebuild"
     task_prefix = TASK_PREFIX
+    supports_buildpacks = True
 
     def _session(self, infrastructure, config=None):
         return create_boto3_session(infrastructure, config=config)
@@ -79,21 +94,15 @@ class CodeBuildBuilder(BuildBackend):
             context_dir, dockerfile = context_and_dockerfile(
                 tarball_top_dir(tarball_path), build.build_context, build.dockerfile_path,
             )
+            plan = plan_build(build.build_strategy, tarball_path, context_dir, dockerfile)
             s3.upload_file(
                 tarball_path, bucket, source_key,
                 ExtraArgs={"ExpectedBucketOwner": str(infrastructure.code), "ServerSideEncryption": "AES256"},
             )
 
+        env, buildspec = _build_inputs(plan, build, f"s3://{bucket}/{source_key}", context_dir, dockerfile)
         try:
-            build_id = self._start_project_build(
-                session, environment.build_project, build.build_id,
-                {
-                    "LP_SOURCE_URI": f"s3://{bucket}/{source_key}",
-                    "LP_CONTEXT_DIR": context_dir,
-                    "LP_DOCKERFILE": dockerfile,
-                    "LP_IMAGE": build.destination,
-                },
-            )
+            build_id = self._start_project_build(session, environment.build_project, build.build_id, env, buildspec)
         except Exception:
             self._delete_source(s3, bucket, source_key, infrastructure)
             raise
@@ -112,11 +121,14 @@ class CodeBuildBuilder(BuildBackend):
             sha=build.sha,
             destination=build.destination,
             is_mock=False,
-            state={"codebuild_id": build_id, "bucket": bucket, "source_key": source_key},
+            state={"codebuild_id": build_id, "bucket": bucket, "source_key": source_key,
+                   "method": plan.method},
         )
 
-    def _start_project_build(self, session, project: str, idempotency_token: str, env: dict) -> str:
+    def _start_project_build(self, session, project: str, idempotency_token: str, env: dict,
+                             buildspec: str | None = None) -> str:
         codebuild = session.client("codebuild", config=get_boto3_config())
+        overrides = {"buildspecOverride": buildspec} if buildspec else {}
         try:
             response = codebuild.start_build(
                 projectName=project,
@@ -125,6 +137,7 @@ class CodeBuildBuilder(BuildBackend):
                 environmentVariablesOverride=[
                     {"name": name, "value": value, "type": "PLAINTEXT"} for name, value in env.items()
                 ],
+                **overrides,
             )
         except ClientError as e:
             code = _error_code(e)
@@ -146,7 +159,7 @@ class CodeBuildBuilder(BuildBackend):
                     image_tag=handle.image_tag, resolved_sha=handle.sha,
                     image_digest=self._pushed_digest(session, handle),
                 )
-            raise BuildError(self._failure_detail(session, build))
+            raise BuildError(self._failure_detail(session, build, handle.state.get("method")))
         finally:
             self._delete_source(s3, handle.state.get("bucket"), handle.state.get("source_key"), handle.infrastructure)
 
@@ -191,9 +204,9 @@ class CodeBuildBuilder(BuildBackend):
             logger.warning(f"Could not resolve pushed image digest for build {handle.build_id}: {e}")
             return None
 
-    def _failure_detail(self, session, build: dict) -> str:
+    def _failure_detail(self, session, build: dict, method: str | None = None) -> str:
         tail = self._log_tail(session, build)
-        summary = summarize_build_failure(tail)
+        summary = summarize_build_failure(tail, buildpacks=method == STRATEGY_BUILDPACKS)
         if summary:
             return summary
         failed = next(

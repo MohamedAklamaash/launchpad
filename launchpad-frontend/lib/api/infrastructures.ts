@@ -27,6 +27,7 @@ export interface PlatformCapabilities {
   providers?: unknown[];
   demo_mode?: boolean;
   preview_deployments?: boolean;
+  buildpacks?: unknown;
 }
 
 export const infrastructureApi = {

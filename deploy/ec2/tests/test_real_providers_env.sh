@@ -57,5 +57,9 @@ set_key infrastructure.env PREVIEW_DEPLOYMENTS_ENABLED true
 refused "preview flag must match across services" "PREVIEW_DEPLOYMENTS_ENABLED must be the same"
 set_key application.env PREVIEW_DEPLOYMENTS_ENABLED true
 check; grep -q "WARN: PREVIEW_DEPLOYMENTS_ENABLED=true" "$work/out" && ok "preview flag warns" || no "preview flag does not warn"
+set_key infrastructure.env BUILDPACKS_ENABLED true
+refused "BUILDPACKS_ENABLED must match" "BUILDPACKS_ENABLED must be the same"
+set_key application.env BUILDPACKS_ENABLED TRUE
+check && ok "BUILDPACKS_ENABLED passes when both services agree (case does not matter)" || { no "buildpacks agree"; cat "$work/out"; }
 
 [ "$fails" = 0 ] && echo "All real-provider env checks passed." || { echo "$fails failed."; exit 1; }

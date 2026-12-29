@@ -6,6 +6,14 @@ import { Field, fieldErrorId, fieldHintId } from '@/components/ui/field';
 import { Notice } from '@/components/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { GithubRepository, GithubRepositoryInfo } from '@/lib/api/github';
+import {
+  languageList,
+  missingDockerfileFallsBack,
+  strategyHint,
+  strategyOptions,
+  usesDockerfilePath,
+  type BuildpacksCapability,
+} from '@/lib/build-strategy';
 import { NewApplicationForm, SetFormField } from '../_lib/types';
 import { RepoPicker } from './repo-picker';
 
@@ -21,16 +29,26 @@ interface Props {
   urlInvalid: boolean;
   portInvalid: boolean;
   inspection: Inspection;
+  buildpacks: BuildpacksCapability;
   onPickRepo: (repo: GithubRepository) => void;
   onUrlChange: (url: string) => void;
   onBranchBlur: () => void;
 }
 
-function DetectedLine({ inspection, dockerfilePath, port }: { inspection: Inspection; dockerfilePath: string; port: number }) {
+function DetectedLine({ inspection, dockerfilePath, port, buildpacks, strategy }: {
+  inspection: Inspection; dockerfilePath: string; port: number; buildpacks: BuildpacksCapability; strategy: NewApplicationForm['build_strategy'];
+}) {
   if (inspection.state === 'loading') return <p className="text-xs text-muted-foreground">Reading the repository…</p>;
   if (inspection.state === 'failed') return <p className="text-xs text-warning">{inspection.message}</p>;
   if (inspection.state !== 'done') return null;
   const { info } = inspection;
+  if (info.dockerfiles.length === 0 && missingDockerfileFallsBack(buildpacks, strategy)) {
+    return (
+      <Notice tone="info" title="No Dockerfile found: Launchpad will build with buildpacks">
+        Buildpacks detect {languageList(buildpacks)} projects from files such as package.json, requirements.txt or go.mod at the build context root. Set the port below to the one your app listens on.
+      </Notice>
+    );
+  }
   if (info.dockerfiles.length === 0) {
     return (
       <Notice tone="warning" title="No Dockerfile found at the root or one level down">
@@ -51,11 +69,12 @@ function DetectedLine({ inspection, dockerfilePath, port }: { inspection: Inspec
   );
 }
 
-export function RepositoryStep({ form, set, urlInvalid, portInvalid, inspection, onPickRepo, onUrlChange, onBranchBlur }: Props) {
+export function RepositoryStep({ form, set, urlInvalid, portInvalid, inspection, buildpacks, onPickRepo, onUrlChange, onBranchBlur }: Props) {
   const [pickerReason, setPickerReason] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const showUrl = manual || pickerReason !== null;
   const dockerfiles = inspection.state === 'done' ? inspection.info.dockerfiles : [];
+  const strategies = strategyOptions(buildpacks);
 
   return (
     <div className="space-y-5">
@@ -88,7 +107,7 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, inspection,
 
       {form.project_remote_url && (
         <div className="space-y-4">
-          <DetectedLine inspection={inspection} dockerfilePath={form.dockerfile_path} port={form.port} />
+          <DetectedLine inspection={inspection} dockerfilePath={form.dockerfile_path} port={form.port} buildpacks={buildpacks} strategy={form.build_strategy} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="app-branch" label="Branch" hint="Deploys build this branch">
               <Input id="app-branch" value={form.project_branch} onChange={(e) => set('project_branch', e.target.value)} onBlur={onBranchBlur} className="font-mono" aria-describedby={fieldHintId('app-branch')} />
@@ -100,7 +119,20 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, inspection,
                 aria-invalid={portInvalid || undefined} aria-describedby={portInvalid ? fieldErrorId('app-port') : fieldHintId('app-port')} />
             </Field>
           </div>
+          {strategies.length > 0 && (
+            <Field id="app-build-strategy" label="Build with" hint={strategyHint(buildpacks, form.build_strategy)}>
+              <Select value={form.build_strategy} onValueChange={(v) => v && set('build_strategy', v)}>
+                <SelectTrigger id="app-build-strategy" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {strategies.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
+            {usesDockerfilePath(buildpacks, form.build_strategy) && (
             <Field id="app-dockerfile" label="Dockerfile" hint="Path from the repository root">
               {dockerfiles.length > 1 ? (
                 <Select value={form.dockerfile_path} onValueChange={(v) => v && set('dockerfile_path', v)}>
@@ -115,6 +147,7 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, inspection,
                 <Input id="app-dockerfile" value={form.dockerfile_path} onChange={(e) => set('dockerfile_path', e.target.value)} className="font-mono" aria-describedby={fieldHintId('app-dockerfile')} />
               )}
             </Field>
+            )}
             <Field id="app-build-context" label="Build context" optional hint="Blank uses the repository root">
               <Input id="app-build-context" value={form.build_context} onChange={(e) => set('build_context', e.target.value)}
                 placeholder="services/api/" className="font-mono" aria-describedby={fieldHintId('app-build-context')} />

@@ -5,6 +5,12 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.core.validators import RegexValidator, URLValidator
 from rest_framework import serializers
+from shared.buildpacks import (
+    STRATEGIES,
+    STRATEGY_AUTO,
+    STRATEGY_BUILDPACKS,
+    buildpacks_enabled,
+)
 from shared.cloud_catalog import (
     MACHINE,
     MANAGED_DEFAULT_CPU,
@@ -95,6 +101,7 @@ class ApplicationCreateSerializer(serializers.Serializer):
     project_commit_hash = serializers.CharField(max_length=40, required=False, allow_blank=True)
     
     dockerfile_path = serializers.CharField(max_length=255, default='Dockerfile')
+    build_strategy = serializers.ChoiceField(choices=STRATEGIES, default=STRATEGY_AUTO)
     build_context = serializers.CharField(max_length=255, required=False, allow_blank=True, default='',
         help_text='Build context path relative to repo root. Defaults to Dockerfile directory. Use for monorepos.')
     port = serializers.IntegerField(min_value=1024, max_value=65535, default=8080)
@@ -124,6 +131,11 @@ class ApplicationCreateSerializer(serializers.Serializer):
     
     def validate_envs(self, value):
         return validate_envs_mapping(value)
+
+    def validate_build_strategy(self, value):
+        if value == STRATEGY_BUILDPACKS and not buildpacks_enabled():
+            raise serializers.ValidationError("Buildpacks are not enabled on this Launchpad")
+        return value
 
     def validate(self, data):
         compute_type = self.context.get('compute_type')

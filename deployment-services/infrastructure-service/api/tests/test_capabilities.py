@@ -69,3 +69,19 @@ def test_preview_deployments_flag_is_reported(settings, user, flag):
     force_authenticate(request, user=user)
     assert list_capabilities(request).data["preview_deployments"] is flag
 
+def _buildpacks(user):
+    request = APIRequestFactory().get("/api/v1/capabilities/")
+    force_authenticate(request, user=user)
+    return list_capabilities(request).data["buildpacks"]
+
+
+def test_buildpacks_are_off_by_default_and_list_the_verified_languages(monkeypatch, user):
+    monkeypatch.delenv("BUILDPACKS_ENABLED", raising=False)
+    capability = _buildpacks(user)
+    assert capability["enabled"] is False
+    assert [lang["label"] for lang in capability["languages"]] == ["Node.js", "Python", "Go", "Java (Maven)", "Ruby"]
+
+
+def test_buildpacks_follow_the_platform_flag(monkeypatch, user):
+    monkeypatch.setenv("BUILDPACKS_ENABLED", "true")
+    assert _buildpacks(user)["enabled"] is True

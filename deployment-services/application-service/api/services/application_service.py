@@ -6,6 +6,7 @@ from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Exists, OuterRef
+from shared.buildpacks import STRATEGIES, STRATEGY_BUILDPACKS, buildpacks_enabled
 from shared.cloud_catalog import (
     MACHINE,
     compute_sizing,
@@ -78,9 +79,16 @@ class ApplicationService:
             base_url="https://api.github.com"
         )
     
+    @staticmethod
+    def _validate_build_strategy(value):
+        if value not in STRATEGIES:
+            raise ValueError(f"build_strategy must be one of: {', '.join(STRATEGIES)}")
+        if value == STRATEGY_BUILDPACKS and not buildpacks_enabled():
+            raise ValueError("Buildpacks are not enabled on this Launchpad")
+
     _CLIENT_CREATE_FIELDS = frozenset({
         "name", "description", "infrastructure_id", "project_remote_url", "project_branch",
-        "project_commit_hash", "dockerfile_path", "build_context", "port",
+        "project_commit_hash", "dockerfile_path", "build_context", "build_strategy", "port",
         "alloted_cpu", "alloted_memory", "machine_size", "envs",
     })
 
@@ -505,6 +513,10 @@ class ApplicationService:
             return self._validated_database_ids(app.infrastructure_id, ids)
 
         update_fields.extend(apply_preview_settings(app, update_data, preview_databases))
+        if 'build_strategy' in update_data:
+            self._validate_build_strategy(update_data['build_strategy'])
+            app.build_strategy = update_data['build_strategy']
+            update_fields.append('build_strategy')
 
         if update_fields:
             app.save(update_fields=update_fields)

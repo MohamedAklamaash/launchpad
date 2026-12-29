@@ -14,6 +14,8 @@ import { infrastructureApi } from '@/lib/api/infrastructures';
 import { githubApi, type GithubRepository } from '@/lib/api/github';
 import { Infrastructure } from '@/types/infrastructure';
 import { computeMachineSizes, computeSizing } from '@/lib/cloud-providers';
+import type { BuildStrategy } from '@/lib/build-strategy';
+import { useBuildpacks } from '@/lib/use-buildpacks';
 import { toast } from 'sonner';
 import { RepositoryStep, type Inspection } from './_components/repository-step';
 import { Stepper } from './_components/stepper';
@@ -34,6 +36,7 @@ function NewApplicationPageInner() {
   const [infraTotal, setInfraTotal] = useState<number | null>(null);
   const [envVars, setEnvVars] = useState<Array<{ key: string; value: string }>>([]);
   const [step, setStep] = useState(0);
+  const buildpacks = useBuildpacks();
   const [inspection, setInspection] = useState<Inspection>({ state: 'idle' });
   const [nameTouched, setNameTouched] = useState(false);
   const [form, setForm] = useState({
@@ -43,6 +46,7 @@ function NewApplicationPageInner() {
     project_remote_url: '',
     project_branch: 'main',
     dockerfile_path: 'Dockerfile',
+    build_strategy: 'auto' as BuildStrategy,
     build_context: '',
     port: 8080,
     machine_size: '',
@@ -194,6 +198,7 @@ function NewApplicationPageInner() {
 
                 {current === 0 && (
                   <RepositoryStep
+                    buildpacks={buildpacks}
                     form={form}
                     set={set}
                     urlInvalid={form.project_remote_url.trim() !== '' && !checks.url}
