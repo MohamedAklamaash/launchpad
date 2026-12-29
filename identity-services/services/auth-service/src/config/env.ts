@@ -66,6 +66,8 @@ const envSchema = z.object({
     GOOGLE_DISCOVERY_URL: z.preprocess(blankAsUnset, z.url().optional()),
     GOOGLE_SIGNIN_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
     EMAIL_SIGNUP_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
+    SIGNUP_MAX_PER_EMAIL_PER_HOUR: z.coerce.number().int().min(1).default(3),
+    SIGNUP_MAX_PER_IP_PER_HOUR: z.coerce.number().int().min(1).default(20),
     DEPLOY_ENV: z.string().default('production'),
 
     REDIS_HOST: z.string(),

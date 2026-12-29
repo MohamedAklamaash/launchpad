@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import { QueryTypes, type Transaction } from 'sequelize';
+import { env } from '@/config/env';
 import { redisConfig } from '@/client/redis';
 import { sequelize } from '@/db/sequalize';
 import { normalizeEmail } from '@/utils/account-id';
@@ -25,8 +26,6 @@ export const MAX_GLOBAL_EMAIL_INVITES_PER_WINDOW = 10;
 export const MAX_ORG_CREATES_PER_WINDOW = 5;
 export const MAX_ORG_ACTIONS_PER_WINDOW = 60;
 export const MAX_AUDIT_READS_PER_WINDOW = 60;
-export const MAX_SIGNUPS_PER_EMAIL_PER_WINDOW = 3;
-export const MAX_SIGNUPS_PER_IP_PER_WINDOW = 20;
 export const MAX_LOGIN_FAILURES_PER_WINDOW = 10;
 export const LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60;
 const AUDIT_READ_WINDOW_SECONDS = 60;
@@ -123,7 +122,7 @@ export const otpAttempts = {
             incrementWithWindow(`signup-throttle:ip:${ip}`, INVITE_WINDOW_SECONDS),
         ]);
         return (
-            perEmail <= MAX_SIGNUPS_PER_EMAIL_PER_WINDOW && perIp <= MAX_SIGNUPS_PER_IP_PER_WINDOW
+            perEmail <= env.SIGNUP_MAX_PER_EMAIL_PER_HOUR && perIp <= env.SIGNUP_MAX_PER_IP_PER_HOUR
         );
     },
 

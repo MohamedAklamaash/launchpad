@@ -173,6 +173,19 @@ const isVerifiedClaim = (value: unknown): boolean => value === true || value ===
 const optionalString = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() !== '' ? value : null;
 
+const googlePicture = (value: unknown): string | null => {
+    const candidate = optionalString(value);
+    if (!candidate) return null;
+    try {
+        const url = new URL(candidate);
+        return url.protocol === 'https:' && url.hostname.endsWith('.googleusercontent.com')
+            ? candidate
+            : null;
+    } catch {
+        return null;
+    }
+};
+
 export const verifyGoogleIdToken = async (
     idToken: string,
     expectedNonce: string,
@@ -210,7 +223,7 @@ export const verifyGoogleIdToken = async (
         sub: claims.sub,
         email,
         name: optionalString(claims.name),
-        picture: optionalString(claims.picture),
+        picture: googlePicture(claims.picture),
     };
 };
 

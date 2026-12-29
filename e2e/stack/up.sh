@@ -32,6 +32,7 @@ set_kv env/notification.env MAIL_HOST mailsink
 set_kv env/infrastructure.env RATE_BUDGET_DATABASES_WRITE_LIMIT 1000
 set_kv .env DEPLOY_ENV demo
 set_kv env/auth.env EMAIL_SIGNUP_ENABLED true
+set_kv env/auth.env SIGNUP_MAX_PER_IP_PER_HOUR 1000
 set_kv env/auth.env GOOGLE_SIGNIN_ENABLED true
 set_kv env/auth.env GOOGLE_CLIENT_ID e2e-google-client
 set_kv env/auth.env GOOGLE_DISCOVERY_URL http://fake-google:9099/.well-known/openid-configuration

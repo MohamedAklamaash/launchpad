@@ -54,9 +54,7 @@ export class UserFacadeService extends BaseService {
         const payload = verifySessionToken(token);
         const user = await User.findByPk(payload.sub);
 
-        if (!user) {
-            throw new Error('User not found');
-        }
+        if (!user) return this.getPasswordAccountFromId(payload.sub);
         await resealUserGithubTokenQuietly(user);
 
         return {
@@ -69,6 +67,24 @@ export class UserFacadeService extends BaseService {
             metadata: toPublicMetadata(user.metadata),
             created_at: user.created_at,
             updated_at: user.updated_at,
+        };
+    }
+
+    private async getPasswordAccountFromId(id: string) {
+        const account = await InvitedUser.findByPk(id);
+        if (!account || !account.email_verified_at) {
+            throw new Error('User not found');
+        }
+        return {
+            id: account.id,
+            email: account.email,
+            user_name: account.user_name,
+            role: account.role,
+            profile_url: undefined,
+            infra_id: account.infra_id || [],
+            metadata: {},
+            created_at: account.created_at,
+            updated_at: account.updated_at,
         };
     }
 

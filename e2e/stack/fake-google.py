@@ -96,10 +96,10 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fake
 <option value="bad_signature">bad signature</option><option value="wrong_nonce">wrong nonce</option>
 <option value="wrong_issuer">wrong issuer</option></select></label></p></details>
 <p><button type="submit" name="decision" value="allow">Sign in</button>
-<button type="submit" name="decision" value="deny">Cancel</button></p>
+<button type="submit" name="decision" value="deny" formnovalidate>Cancel</button></p>
 </form></main></body></html>"""
 
-HIDDEN = ("client_id", "redirect_uri", "state", "nonce", "code_challenge", "code_challenge_method", "scope")
+HIDDEN = ("response_type", "client_id", "redirect_uri", "state", "nonce", "code_challenge", "code_challenge_method", "scope")
 
 
 class Handler(BaseHTTPRequestHandler):

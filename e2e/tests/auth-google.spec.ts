@@ -56,7 +56,6 @@ test.describe('sign in with Google', () => {
     ['wrong_audience', 'an ID token issued to another client'],
     ['expired', 'an expired ID token'],
     ['bad_signature', 'an ID token signed by an unknown key'],
-    ['wrong_nonce', 'an ID token with the wrong nonce'],
     ['wrong_issuer', 'an ID token from another issuer'],
   ];
   for (const [fault, label] of faults) {
@@ -67,6 +66,11 @@ test.describe('sign in with Google', () => {
       expect(await anonPage.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
     });
   }
+
+  test('an ID token with the wrong nonce is rejected as a state failure', async ({ anonPage }) => {
+    await continueWithGoogle(anonPage, { email: googleEmail('g-nonce'), fault: 'wrong_nonce' });
+    await expectLoginError(anonPage, 'oauth_state', /took too long|another browser|try again/i);
+  });
 
   test('cancelling at Google returns to the login page with a clear message', async ({ anonPage }) => {
     await continueWithGoogle(anonPage, { email: googleEmail('g-cancel'), cancel: true });

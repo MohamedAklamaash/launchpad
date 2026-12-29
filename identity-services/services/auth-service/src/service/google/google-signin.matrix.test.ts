@@ -76,6 +76,26 @@ test('a new verified Google address creates one account, one personal org and on
     assert.equal(h.state.identities.length, 1);
 });
 
+test('only a Google-hosted picture is kept as the avatar', async () => {
+    await h.googleSignIn(
+        identity('hosted@example.com', { picture: 'https://lh3.googleusercontent.com/a/x' }),
+    );
+    await h.googleSignIn(
+        identity('elsewhere@example.com', { picture: 'https://tracker.example.com/p.png' }),
+    );
+    await h.googleSignIn(
+        identity('insecure@example.com', { picture: 'http://lh3.googleusercontent.com/a/x' }),
+    );
+
+    const byEmail = (email: string) => h.state.users.find((u) => u.email === email)!;
+    assert.equal(
+        byEmail('hosted@example.com').profile_url,
+        'https://lh3.googleusercontent.com/a/x',
+    );
+    assert.equal(byEmail('elsewhere@example.com').profile_url, undefined);
+    assert.equal(byEmail('insecure@example.com').profile_url, undefined);
+});
+
 test('signing in again with the same Google subject reuses the row even if Google now reports another address', async () => {
     const first = await h.googleSignIn(identity('first@example.com', { sub: 'stable-sub' }));
     const second = await h.googleSignIn(identity('renamed@example.com', { sub: 'stable-sub' }));
