@@ -16,6 +16,9 @@ from app.schemas.auth import (
     RegisterBody,
     ResetPasswordBody,
     RevokeBody,
+    SignInMethods,
+    SignupBody,
+    SignupResponse,
     SuccessResponse,
     SwitchOrgBody,
     UpdatePasswordBody,
@@ -42,6 +45,21 @@ async def auth_list_invited_users(request: Request):
 @router.delete("/invited-users/{user_id}", summary="Remove a member from the org (deletes account only if last org)")
 async def auth_remove_member(user_id: UUID, request: Request):
     return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/auth/invited-users/{user_id}", request)
+
+
+@router.get("/methods", summary="Which sign-in methods this deployment offers",
+            response_model=SignInMethods)
+async def auth_methods(request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/auth/methods", request)
+
+
+@router.post("/signup", summary="Start an email sign-up", response_model=SignupResponse,
+             status_code=202,
+             description="Always 202 with the same body, whether or not the address already "
+                         "has an account. The password is chosen when the emailed code is "
+                         "verified through `POST /auth/authenticate-with-otp`.")
+async def auth_signup(body: SignupBody, request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/auth/signup", request)
 
 
 @router.post("/login", summary="Login with email and password", response_model=AuthTokens)
@@ -131,6 +149,26 @@ async def user_github_callback(request: Request, code: str | None = None, error:
             status_code=302,
         )
     return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/callback", request)
+
+
+@user_router.get("/google/login", summary="Initiate Google sign-in",
+                 description="Redirects to Google's authorization page (OpenID Connect, PKCE).",
+                 status_code=302)
+async def user_google_login(request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/google/login", request)
+
+
+@user_router.get("/google/callback", summary="Google sign-in callback",
+                 description="Google redirects here with `code` and `state`. Redirects to the "
+                             "frontend with tokens in the URL fragment, or to `/login?error=`.",
+                 status_code=302)
+async def user_google_callback(request: Request, code: str | None = None, error: str | None = None):
+    if error or not code:
+        return RedirectResponse(
+            f"{settings.FRONTEND_URL.rstrip('/')}/login?error={quote(error or 'access_denied')}",
+            status_code=302,
+        )
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/google/callback", request)
 
 
 @user_router.get("/me", summary="Get current authenticated user", response_model=GitHubUser)

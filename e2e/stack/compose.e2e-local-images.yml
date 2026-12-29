@@ -1,0 +1,12 @@
+# Layered over the stack by env.sh unless E2E_LOCAL_BACKEND=0: backend services built from this
+# checkout by up.sh, for changes that are not in the published :latest images yet.
+services:
+  auth-service:
+    image: ${E2E_PROJECT:?}/auth-service:local
+    pull_policy: never
+  notification-service:
+    image: ${E2E_PROJECT:?}/notification-service:local
+    pull_policy: never
+  gateway:
+    image: ${E2E_PROJECT:?}/gateway-service:local
+    pull_policy: never

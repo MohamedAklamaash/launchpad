@@ -1,12 +1,19 @@
 const KNOWN_ERRORS: Record<string, string> = {
-  access_denied: 'GitHub sign-in was cancelled.',
+  access_denied: 'Sign-in was cancelled.',
   'Missing tokens': 'Sign-in did not finish. Try again.',
   'Authentication failed': 'Sign-in did not finish. Try again.',
   'Invalid token': 'GitHub sign-in failed. Try again.',
   oauth_state: 'Sign-in took too long or was opened in another browser. Try again.',
   oauth_missing_code: 'Sign-in did not finish. Try again.',
-  oauth_failed: 'GitHub sign-in failed. Try again.',
-  account_conflict: 'This email is already linked to a different GitHub account. Contact support.',
+  oauth_failed: 'Sign-in failed. Try again.',
+  google_email_unverified:
+    'Google reports this email address as not verified. Verify it with Google, or sign in another way.',
+  google_unavailable:
+    'Google sign-in is not set up on this Launchpad. Ask your administrator, or sign in another way.',
+  account_conflict:
+    'This email is already linked to a different sign-in account, such as another GitHub or Google account. Contact support.',
+  account_exists:
+    'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google.',
 };
 
 const ACCOUNT_CONFLICT = /already linked to a different GitHub account/i;
@@ -17,7 +24,7 @@ export function loginErrorMessage(raw: string | null): string | null {
   if (!raw) return null;
   if (Object.hasOwn(KNOWN_ERRORS, raw)) return KNOWN_ERRORS[raw];
   if (ACCOUNT_CONFLICT.test(raw)) {
-    return 'This email is already linked to a different GitHub account. Contact support.';
+    return KNOWN_ERRORS.account_conflict;
   }
   return GENERIC_LOGIN_ERROR;
 }

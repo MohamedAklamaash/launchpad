@@ -22,6 +22,7 @@ export interface InvitedUserAttributes {
     account_id: string | null;
     email_verified_at: Date | null;
     password_reset_required_at: Date | null;
+    signup_method: string | null;
 }
 
 export type InvitedUserCreationAttributes = Optional<
@@ -38,6 +39,7 @@ export type InvitedUserCreationAttributes = Optional<
     | 'account_id'
     | 'email_verified_at'
     | 'password_reset_required_at'
+    | 'signup_method'
 >;
 
 export class InvitedUser extends Model<InvitedUserAttributes, InvitedUserCreationAttributes> {
@@ -59,6 +61,7 @@ export class InvitedUser extends Model<InvitedUserAttributes, InvitedUserCreatio
     declare account_id: string | null;
     declare email_verified_at: Date | null;
     declare password_reset_required_at: Date | null;
+    declare signup_method: string | null;
 }
 
 InvitedUser.init(
@@ -141,6 +144,10 @@ InvitedUser.init(
         },
         password_reset_required_at: {
             type: DataTypes.DATE,
+            allowNull: true,
+        },
+        signup_method: {
+            type: DataTypes.STRING,
             allowNull: true,
         },
     },

@@ -23,7 +23,7 @@ process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
 const { sequelize } = await import('@/db/sequalize');
-const { InvitedUser, User, UserOTP } = await import('@/db');
+const { AuthIdentity, InvitedUser, User, UserOTP } = await import('@/db');
 const { PasswordService } =
     await import('@/service/invited-users/invited-user.password.crud.service');
 const { userAuthenticationQueue } = await import('@/messaging/producer/user-created.message');
@@ -207,9 +207,12 @@ test('requestPasswordReset tells a GitHub-only account by email that it has no p
     const txSpy = withTransactionMock();
     const findUserSpy = mock.method(InvitedUser, 'findOne', async () => null);
     const githubSpy = mock.method(User, 'findOne', async () => ({
+        id: 'gh-1',
         email: 'octo@example.com',
         user_name: 'octo',
+        metadata: { github: { id: '1' } },
     }));
+    const identitySpy = mock.method(AuthIdentity, 'findOne', async () => null);
     const queued: Record<string, unknown>[] = [];
     const queueSpy = mock.method(
         userAuthenticationQueue,
@@ -225,8 +228,10 @@ test('requestPasswordReset tells a GitHub-only account by email that it has no p
         assert.equal(queued.length, 1);
         assert.equal(queued[0]?.github_only, true);
         assert.equal(queued[0]?.email, 'octo@example.com');
+        assert.deepEqual(queued[0]?.providers, ['GitHub']);
         assert.equal('otp' in queued[0]!, false);
     } finally {
+        identitySpy.mock.restore();
         throttleSpy.mock.restore();
         txSpy.mock.restore();
         findUserSpy.mock.restore();

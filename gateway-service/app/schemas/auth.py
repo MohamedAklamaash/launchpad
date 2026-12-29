@@ -16,6 +16,24 @@ class LoginBody(BaseModel):
     password: str = Field(min_length=6, example="secret123")
 
 
+class SignupBody(BaseModel):
+    email: str = Field(example="user@example.com")
+    user_name: str = Field(min_length=2, example="Jane Doe")
+
+
+class SignupResponse(BaseModel):
+    message: str = Field(
+        example="If this address can be used, a 6-digit code has been sent to it.",
+        description="Identical for a new or an already registered address.",
+    )
+
+
+class SignInMethods(BaseModel):
+    github: bool
+    google: bool
+    email_signup: bool
+
+
 class AuthTokens(BaseModel):
     accessToken: str
     refreshToken: str

@@ -1,0 +1,3 @@
+export const SELF_SIGNUP_METHOD = 'email';
+
+export const NO_INFRA_ID = '00000000-0000-0000-0000-000000000000';

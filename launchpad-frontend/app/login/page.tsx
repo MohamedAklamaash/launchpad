@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Github } from 'lucide-react';
 import { useAuthStore } from '@/lib/store/auth';
-import { authApi } from '@/lib/api/auth';
+import { authApi, type SignInMethods } from '@/lib/api/auth';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { postLoginPath, rememberNext, safeNextPath } from '@/lib/post-login';
 import { credentialsErrorMessage, loginErrorMessage } from '@/lib/login-error';
@@ -22,7 +22,9 @@ import { StepShell } from './_components/step-shell';
 
 const RESEND_SECONDS = 60;
 
-type CredsStep = 'login' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
+const SignupSteps = lazy(() => import('./_components/signup-steps'));
+
+type CredsStep = 'login' | 'signup' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
 
 // Not useSearchParams: that hook makes the statically rendered page bail out to client rendering,
 // so the sign-in form would only appear once the JS bundle has run. null while prerendering.
@@ -53,6 +55,11 @@ export default function LoginPage() {
   const [resetRequired, setResetRequired] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [methods, setMethods] = useState<SignInMethods | null>(null);
+
+  useEffect(() => {
+    authApi.methods().then(setMethods).catch(() => setMethods(null));
+  }, []);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -197,6 +204,12 @@ export default function LoginPage() {
   };
 
   const renderStep = () => {
+    if (step === 'signup') return (
+      <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>
+        <SignupSteps initialEmail={email} afterLogin={afterLogin} onNavigate={router.push} onBack={() => setStep('login')} />
+      </Suspense>
+    );
+
     if (step === 'otp') return (
       <StepShell title="Check your email" description={<>We sent a 6-digit code to <span className="font-mono text-foreground">{email}</span>.</>}>
         <form onSubmit={handleVerifyOtp} className="space-y-4">
@@ -294,6 +307,17 @@ export default function LoginPage() {
             <Github className="size-4" />
             Continue with GitHub
           </Button>
+          {methods?.google && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full"
+              onClick={() => { if (ORGS_ENABLED) rememberNext(nextParam); authApi.googleLogin(); }}
+            >
+              Continue with Google
+            </Button>
+          )}
 
           <div className="flex items-center gap-3 text-xs text-muted-foreground" role="separator" aria-label="or">
             <span className="h-px flex-1 bg-border" />
@@ -326,6 +350,11 @@ export default function LoginPage() {
               className="w-full rounded-md py-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
               Forgot your password?
             </button>
+            {methods?.email_signup && (
+              <Button type="button" variant="ghost" size="lg" className="w-full" onClick={() => setStep('signup')}>
+                Create an account
+              </Button>
+            )}
           </form>
         </div>
       </StepShell>

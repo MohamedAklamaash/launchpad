@@ -97,6 +97,7 @@ services:
     <<: *restart
     image: ${DOCKER_USERNAME}/launchpad-auth-service:${TAG}
     env_file: ./env/auth.env
+    environment: *deploy-env
     networks: [internal]
     depends_on:
       postgres: { condition: service_healthy }

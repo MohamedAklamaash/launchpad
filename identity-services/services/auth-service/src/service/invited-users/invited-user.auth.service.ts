@@ -13,6 +13,7 @@ import {
     MAX_OTP_ATTEMPTS,
     NIL_INVITED_USER_ID,
     otpAttempts,
+    type OTPAttemptClaim,
 } from '@/utils/otp-attempts';
 import { Op, QueryTypes, type Transaction } from 'sequelize';
 import { HttpError } from '@launchpad/common';
@@ -20,6 +21,10 @@ import { InvitedUserLoginInput, AuthenticateUserInput } from '@/types/auth.invit
 import { OTP_PURPOSE } from '@/types/otp-purpose';
 import { linkAccountForVerifiedIdentity } from '@/service/account-link.service';
 import { findCredentialRow } from '@/service/organizations/switch-org.service';
+import { ensurePersonalOrganization } from '@/service/organizations/personal-org.service';
+import { PublishUserRegistered } from '@/messaging/producer/user-created.message';
+import { SELF_SIGNUP_METHOD } from '@/types/self-signup';
+import { logger } from '@/utils/logger';
 
 const INVALID_CREDENTIALS = 'Wrong email or password';
 
@@ -66,6 +71,23 @@ const credentialForRefresh = async (userId: string, transaction: Transaction) =>
     return findCredentialRow(userId, transaction);
 };
 
+const ensureSelfSignupOrg = async (user: {
+    id: string;
+    user_name: string;
+    account_id: string | null;
+}): Promise<void> => {
+    if (!env.ORGS_ENABLED) return;
+    try {
+        await ensurePersonalOrganization({
+            id: user.id,
+            account_id: user.account_id,
+            user_name: user.user_name,
+        });
+    } catch (error) {
+        logger.error({ error, userId: user.id }, 'Failed to ensure personal org at sign-in');
+    }
+};
+
 export class InvitedUserAuthService extends BaseService {
     public async login(input: Omit<InvitedUserLoginInput, 'infra_id'>) {
         const { email, password } = input;
@@ -75,7 +97,8 @@ export class InvitedUserAuthService extends BaseService {
                 retry_after_seconds: blockedFor,
             });
         }
-        return sequelize.transaction(async (transaction) => {
+        let selfSignup: InvitedUser | null = null;
+        const session = await sequelize.transaction(async (transaction) => {
             const user = await InvitedUser.findOne({ where: emailEquals(email), transaction });
             if (!user) {
                 await comparePassword(password, await unknownUserHash());
@@ -105,11 +128,14 @@ export class InvitedUserAuthService extends BaseService {
             }
 
             const refreshToken = await this.createRefreshToken(user.id, transaction);
+            if (user.signup_method === SELF_SIGNUP_METHOD) selfSignup = user;
             return this.buildAuthResponse(user, refreshToken.token_id, undefined, {
                 accountId: user.account_id,
                 orgId: refreshToken.active_org_id,
             });
         });
+        if (selfSignup) await ensureSelfSignupOrg(selfSignup);
+        return session;
     }
 
     public async authenticateWithOTP(input: AuthenticateUserInput) {
@@ -126,7 +152,7 @@ export class InvitedUserAuthService extends BaseService {
         const lookupUserId = claim?.userId ?? NIL_INVITED_USER_ID;
         const passwordHash = await passwordHashForFirstVerification(newPassword);
 
-        return sequelize.transaction(async (transaction) => {
+        const session = await sequelize.transaction(async (transaction) => {
             const otpRecord = await UserOTP.findOne({
                 where: {
                     invited_user_id: lookupUserId,
@@ -138,6 +164,10 @@ export class InvitedUserAuthService extends BaseService {
             });
             if (!claim || !otpRecord) {
                 throw new HttpError(400, 'Invalid or expired OTP');
+            }
+            const selfSignup = claim.signupMethod === SELF_SIGNUP_METHOD;
+            if (selfSignup && newPassword === undefined) {
+                throw new HttpError(400, 'Choose a password to finish creating your account');
             }
             if (newPassword !== undefined) {
                 assertPasswordAllowed(newPassword, { email: claim.email, name: claim.user_name });
@@ -199,6 +229,30 @@ export class InvitedUserAuthService extends BaseService {
                 { accountId, orgId: refreshToken.active_org_id },
             );
         });
+        if (claim?.signupMethod === SELF_SIGNUP_METHOD) await this.finishSelfSignup(claim);
+        return session;
+    }
+
+    private async finishSelfSignup(claim: OTPAttemptClaim): Promise<void> {
+        const row = await InvitedUser.findByPk(claim.userId);
+        if (!row) return;
+        try {
+            PublishUserRegistered({
+                id: row.id,
+                email: row.email,
+                user_name: row.user_name,
+                created_at: row.created_at,
+                infra_id: [],
+                role: row.role,
+                roles: {},
+                updated_at: row.updated_at,
+                metadata: {},
+                invited_by: row.id,
+            });
+        } catch (error) {
+            logger.error({ error, userId: row.id }, 'Failed to publish user registered event');
+        }
+        await ensureSelfSignupOrg(row);
     }
 
     public async refresh(token: string) {

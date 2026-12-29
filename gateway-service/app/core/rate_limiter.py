@@ -4,6 +4,7 @@ import redis.asyncio as redis
 from constants import is_rate_limit_exempt
 from fastapi import HTTPException, Request
 
+from app.core.client_ip import client_ip as _client_ip
 from app.core.config import settings
 
 logger = logging.getLogger("api.rate_limiter")
@@ -14,15 +15,6 @@ _pool = redis.ConnectionPool.from_url(
     decode_responses=True,
     max_connections=20,
 )
-
-
-def _client_ip(request: Request) -> str:
-    hops = settings.RATE_LIMIT_TRUSTED_PROXY_HOPS
-    if hops > 0:
-        parts = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
-        if len(parts) >= hops:
-            return parts[-hops]
-    return request.client.host if request.client else "unknown"
 
 
 class RateLimiter:

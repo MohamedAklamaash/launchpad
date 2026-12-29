@@ -40,7 +40,7 @@ const findOwnerMembership = (organizationId: string, accountId: string) =>
 const isHeldByAnotherCredential = async (accountId: string, userId: string) => {
     const [otherUser, invitedUser] = await Promise.all([
         User.findOne({ where: { account_id: accountId, id: { [Op.ne]: userId } } }),
-        InvitedUser.findOne({ where: { account_id: accountId } }),
+        InvitedUser.findOne({ where: { account_id: accountId, id: { [Op.ne]: userId } } }),
     ]);
     return (otherUser !== null && otherUser.id !== userId) || invitedUser !== null;
 };

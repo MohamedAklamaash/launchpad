@@ -97,9 +97,41 @@ in with GitHub" is `/auth/callback#access_token=…` with those tokens.
 - `auth-forgot-password.spec.ts`: forgot password in any letter case, wrong code, single-use code and reset session, throttle, lockout cleared, other sessions revoked, an unknown address, a GitHub-only account.
 - `auth-change-password.spec.ts`: Settings > Profile > Change password: wrong current password, policy errors, success and session revocation, a GitHub-only account.
 
-To run these against backend code that is not merged yet, build the image yourself and layer a
+- `auth-email-signup.spec.ts`: sign up with email and password: the code mail, choosing a password at verification, weak password and wrong code, an unverified account that cannot sign in, a repeat sign-up that looks identical and mails the owner instead, lockout, forgot, reset, change and sign-out for a self-signed-up account.
+- `auth-google.spec.ts`: sign in with Google against the fake IdP: new person, same person again, unverified email refused, bad audience, expired, wrongly signed, wrong nonce and wrong issuer tokens refused, cancel, forged state; then one human by several ways in (email then Google share the account and the organization scope, a GitHub account reached through Google, an unverified Google email never links, an unverified sign-up for a victim's address is dead once the victim signs in with Google).
+- `auth-invite-new-account.spec.ts`: an invitee with no account signs up with email and password from the invitation page and joins; signing up with another address is refused.
+
+These three skip themselves when `/api/auth/methods` does not report `email_signup` / `google`, so the suite still passes against a backend without the feature.
+
+### Local backend images and the fake Google
+
+`up.sh` builds `auth-service`, `notification-service` and `gateway-service` from this checkout
+(`compose.e2e-local-images.yml`, tags `$E2E_PROJECT/<service>:local`) so the stack runs the code under
+test, not the published `:latest`. `run-remote.sh` syncs `identity-services/` and `gateway-service/` for that.
+`E2E_LOCAL_BACKEND=0` pulls all three at `E2E_TAG` instead (then the sign-up and Google specs skip unless that tag has the feature).
+`down.sh` removes those images by exact name.
+
+`up.sh` also writes into `deploy/ec2/env/auth.env`: `EMAIL_SIGNUP_ENABLED=true`, `GOOGLE_SIGNIN_ENABLED=true`,
+`GOOGLE_CLIENT_ID=e2e-google-client`, a random `GOOGLE_CLIENT_SECRET` (kept in `.state/google/client-secret`, never printed)
+and `GOOGLE_DISCOVERY_URL=http://fake-google:9099/.well-known/openid-configuration`. The discovery override is
+refused when `DEPLOY_ENV=production`; `up.sh` sets `DEPLOY_ENV=demo` on the test host.
+
+`stack/fake-google.py` is the stand-in for Google (service `fake-google`, run from the application-service image,
+reachable as `http://fake-google:9099` from both the auth service and the browser). It serves discovery and JWKS, an
+`/authorize` page where the spec picks the identity (email, name, subject, "Email verified", plus a "Misbehave" fault: wrong audience,
+expired, bad signature, wrong nonce, wrong issuer) and a `/token` endpoint that checks the client secret, the single-use code, the
+redirect URI and the PKCE S256 verifier. `python e2e/stack/fake-google.py --self-test` checks the token and PKCE code.
+The runner gets `E2E_GOOGLE_IDP_URL`; specs drive it through `support/google-idp.ts`.
+
+Run only these specs on the test host:
+
+```bash
+E2E_PROJECT=lp-signin E2E_NET=77 e2e/stack/run-remote.sh tests/auth-email-signup.spec.ts tests/auth-google.spec.ts tests/auth-invite-new-account.spec.ts
+```
+
+To run other backend code that is not merged yet, build the image yourself and layer a
 compose file over the stack with `E2E_COMPOSE_EXTRA=/path/to/extra.yml` (for example
-`services: {auth-service: {image: …, pull_policy: never}}`).
+`services: {user-service: {image: …, pull_policy: never}}`).
 
 ## Webhook suite
 

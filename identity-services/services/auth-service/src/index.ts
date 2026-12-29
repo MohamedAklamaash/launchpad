@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { closeDatabase, connectToDatabase } from '@/db/sequalize';
 import { initModels } from '@/db';
 import { githubTokenKeys } from '@/utils/github-token-crypto';
+import { warnIfGoogleMisconfigured } from '@/service/google/google-oidc.service';
 import { closePublisher, InitPublisher } from '@/messaging/producer/user-created.message';
 import { startInfraConsumer, stopInfraConsumer } from '@/messaging/consumer/infra-created.consumer';
 import {
@@ -22,6 +23,7 @@ import {
 
 const main = async () => {
     githubTokenKeys();
+    warnIfGoogleMisconfigured();
     await connectToDatabase();
     await initModels();
     await InitPublisher();

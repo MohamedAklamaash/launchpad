@@ -55,11 +55,24 @@ test('handleCallback uses the verified primary email even when the profile shows
     assert.equal(result.email, 'primary@example.com');
 });
 
-test('handleCallback ignores an unverified primary and falls back to the profile email', async () => {
+test('handleCallback does not trust a profile email GitHub does not list as verified', async () => {
     const result = await callbackWith('public@example.com', [
         { email: 'primary@example.com', primary: true, verified: false, visibility: null },
     ]);
+    assert.equal(result.email, null);
+});
+
+test('handleCallback trusts the profile email when GitHub lists it as verified', async () => {
+    const result = await callbackWith('public@example.com', [
+        { email: 'public@example.com', primary: false, verified: true, visibility: 'public' },
+        { email: 'primary@example.com', primary: true, verified: false, visibility: null },
+    ]);
     assert.equal(result.email, 'public@example.com');
+});
+
+test('handleCallback does not trust the profile email when the verified-emails call fails', async () => {
+    const result = await callbackWith('public@example.com', new Error('403'));
+    assert.equal(result.email, null);
 });
 
 test('handleCallback survives the emails endpoint failing', async () => {

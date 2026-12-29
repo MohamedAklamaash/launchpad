@@ -30,6 +30,15 @@ set_kv env/application.env DEPLOY_QUOTA_PER_USER_PER_HOUR 1000
 set_kv env/application.env DEPLOY_QUOTA_PER_ORG_PER_HOUR 1000
 set_kv env/notification.env MAIL_HOST mailsink
 set_kv env/infrastructure.env RATE_BUDGET_DATABASES_WRITE_LIMIT 1000
+set_kv .env DEPLOY_ENV demo
+set_kv env/auth.env EMAIL_SIGNUP_ENABLED true
+set_kv env/auth.env GOOGLE_SIGNIN_ENABLED true
+set_kv env/auth.env GOOGLE_CLIENT_ID e2e-google-client
+set_kv env/auth.env GOOGLE_DISCOVERY_URL http://fake-google:9099/.well-known/openid-configuration
+mkdir -p "$state/google" && chmod 700 "$state" "$state/google"
+[ -s "$state/google/client-secret" ] || openssl rand -hex 24 > "$state/google/client-secret"
+chmod 644 "$state/google/client-secret"
+set_kv env/auth.env GOOGLE_CLIENT_SECRET "$(cat "$state/google/client-secret")"
 ./check-env.sh ./env >/dev/null
 
 echo "== mail sink certificate"
@@ -45,10 +54,23 @@ docker build -q --label "$project.owner=$project" -t "$project/frontend:local" \
     --build-arg NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF="${E2E_SCRIPT_REF:-main}" \
     "$repo/launchpad-frontend" >/dev/null
 
+if [ "${E2E_LOCAL_BACKEND:-1}" != 0 ]; then
+    echo "== auth-service, notification-service and gateway from this checkout"
+    for svc in auth-service notification-service; do
+        docker build -q --label "$project.owner=$project" -t "$project/$svc:local" \
+            --build-arg BASE_REGISTRY=docker.io/library \
+            -f "$repo/identity-services/services/$svc/Dockerfile" "$repo/identity-services" >/dev/null
+    done
+    docker build -q --label "$project.owner=$project" -t "$project/gateway-service:local" \
+        --build-arg BASE_REGISTRY=docker.io/library "$repo/gateway-service" >/dev/null
+fi
+
 docker build -q --label "$project.owner=$project" -t "$project/runner:local" -f "$repo/e2e/stack/runner.Dockerfile" "$repo/e2e/stack" >/dev/null
 
 echo "== pull backend images at :${E2E_TAG:-latest} (publish.yml tags every main push with its short sha and latest)"
-mapfile -t pullable < <($C config --services | grep -vxE 'frontend|runner')
+skip='frontend|runner'
+[ "${E2E_LOCAL_BACKEND:-1}" = 0 ] || skip="$skip|auth-service|notification-service|gateway"
+mapfile -t pullable < <($C config --services | grep -vxE "$skip")
 $C pull --quiet "${pullable[@]}"
 
 echo "== datastores and credentials"

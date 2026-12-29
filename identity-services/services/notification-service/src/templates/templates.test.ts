@@ -5,6 +5,7 @@ import { getInfraEmailSubject, ALL_INFRA_EVENTS } from './infra-events';
 import { summarizeInfraError } from './infra-error-summary';
 import { getAuthEmailTemplate } from './auth-email.template';
 import { getForgotPasswordTemplate, getGithubOnlyPasswordEmail } from './forgot-password.template';
+import { getSignupExistingAccountEmail, getSignupVerificationEmail } from './signup.template';
 
 // A realistic raw terraform/boto3 failure — every token here is sensitive and must never reach an inbox.
 const RAW_LEAKY_ERROR = `Error: error configuring Terraform AWS Provider: operation error STS: GetCallerIdentity,
@@ -406,4 +407,37 @@ test('an unhealthy or recovered alert carries no error guidance block', () => {
         'web',
     );
     assert.match(recovered.html, /serving traffic again/);
+});
+
+test('provider-only password notice names every provider the account signs in with', () => {
+    const mail = getGithubOnlyPasswordEmail('Octo', 'https://app.example.com/login', [
+        'GitHub',
+        'Google',
+    ]);
+    assert.match(mail.text, /signs in with GitHub or Google/);
+    assert.doesNotMatch(mail.text, /\b\d{6}\b/);
+});
+
+test('sign-up verification email carries the code and says no account exists until it is used', () => {
+    const mail = getSignupVerificationEmail('482915', 'Mohamed');
+    assert.match(mail.html, /482915/);
+    assert.match(mail.text, /Hi Mohamed,/);
+    assert.match(mail.text, /No account is created until the code is used/);
+});
+
+test('sign-up on an existing address says to sign in instead and carries no code', () => {
+    const mail = getSignupExistingAccountEmail(
+        'Octo',
+        ['GitHub', 'Google'],
+        'https://app.example.com/login',
+    );
+    assert.match(mail.text, /Someone tried to sign up/);
+    assert.match(mail.text, /Sign in with GitHub or Google instead/);
+    assert.match(mail.text, /https:\/\/app\.example\.com\/login/);
+    assert.doesNotMatch(mail.text, /\b\d{6}\b/);
+});
+
+test('sign-up on a pending invitation points back to the invitation email', () => {
+    const mail = getSignupExistingAccountEmail('Octo', [], 'https://app.example.com/login');
+    assert.match(mail.text, /invitation email/);
 });

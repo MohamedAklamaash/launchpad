@@ -5,6 +5,8 @@ export const AUTH_USER_REGISTERED_ROUTING_KEY = 'auth.user.registered';
 export const NOTIFICATION_EVENT_QUEUE = 'notification-event';
 export const AUTHENTICATE_INVITED_USER_EVENT = 'authenticate-invited-user';
 export const FORGOT_PASSWORD_EVENT = 'forgot-password-event';
+export const SIGNUP_VERIFICATION_EVENT = 'signup-verification-event';
+export const SIGNUP_EXISTING_ACCOUNT_EVENT = 'signup-existing-account-event';
 export const INFRA_NOTIFICATION_EVENT = 'infra-notification-event';
 export const ORG_INVITATION_EMAIL_EVENT = 'org-invitation-email-event';
 

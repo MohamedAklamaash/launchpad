@@ -25,6 +25,8 @@ export const MAX_GLOBAL_EMAIL_INVITES_PER_WINDOW = 10;
 export const MAX_ORG_CREATES_PER_WINDOW = 5;
 export const MAX_ORG_ACTIONS_PER_WINDOW = 60;
 export const MAX_AUDIT_READS_PER_WINDOW = 60;
+export const MAX_SIGNUPS_PER_EMAIL_PER_WINDOW = 3;
+export const MAX_SIGNUPS_PER_IP_PER_WINDOW = 20;
 export const MAX_LOGIN_FAILURES_PER_WINDOW = 10;
 export const LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60;
 const AUDIT_READ_WINDOW_SECONDS = 60;
@@ -43,6 +45,7 @@ interface ClaimRow {
     created_at: Date;
     failed_otp_attempts: number;
     account_id: string | null;
+    signup_method: string | null;
 }
 
 export interface OTPAttemptClaim {
@@ -55,6 +58,7 @@ export interface OTPAttemptClaim {
     created_at: Date;
     attempts: number;
     accountId: string | null;
+    signupMethod: string | null;
 }
 
 export const otpAttempts = {
@@ -75,7 +79,7 @@ export const otpAttempts = {
                 END
              WHERE lower(email) = :email
              RETURNING id, email, user_name, role, roles, infra_id, created_at,
-                       failed_otp_attempts, account_id`,
+                       failed_otp_attempts, account_id, signup_method`,
             { replacements: { email: normalizeEmail(email) }, type: QueryTypes.SELECT },
         );
         const row = rows[0];
@@ -90,6 +94,7 @@ export const otpAttempts = {
             created_at: row.created_at,
             attempts: row.failed_otp_attempts,
             accountId: row.account_id,
+            signupMethod: row.signup_method,
         };
     },
 
@@ -107,6 +112,19 @@ export const otpAttempts = {
             incrementWithWindow(`forgot-password-throttle:1h:${normalized}`, 60 * 60),
         ]);
         return perMinute > 1 || perHour > 5;
+    },
+
+    async consumeSignupSlot(email: string, ip: string): Promise<boolean> {
+        const [perEmail, perIp] = await Promise.all([
+            incrementWithWindow(
+                `signup-throttle:email:${normalizeEmail(email)}`,
+                INVITE_WINDOW_SECONDS,
+            ),
+            incrementWithWindow(`signup-throttle:ip:${ip}`, INVITE_WINDOW_SECONDS),
+        ]);
+        return (
+            perEmail <= MAX_SIGNUPS_PER_EMAIL_PER_WINDOW && perIp <= MAX_SIGNUPS_PER_IP_PER_WINDOW
+        );
     },
 
     async consumeInviteSlot(email: string): Promise<boolean> {
