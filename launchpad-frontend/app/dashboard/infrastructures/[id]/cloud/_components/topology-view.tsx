@@ -139,12 +139,12 @@ export function TopologyView({
             </span>
           </button>
 
-          <div className="grid gap-px bg-border sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {topology.subnets.length === 0 && <p className="bg-card p-4 text-xs text-muted-foreground">No subnet in this network.</p>}
+          <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="topology-subnets">
+            {topology.subnets.length === 0 && <p className="text-xs text-muted-foreground">No subnet in this network.</p>}
             {topology.subnets.map(({ subnet, items }) => {
               const isPublic = subnet.attributes.exposure === 'public' || subnet.flags.includes('public_subnet');
               return (
-                <div key={subnet.id} className="flex min-w-0 flex-col gap-2 bg-card p-3">
+                <div key={subnet.id} className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-3">
                   <button type="button" onClick={() => onSelect(subnet)} className="flex items-baseline gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
                     <span className="truncate text-xs font-medium text-foreground">{subnet.name}</span>
                     <span className={cn('rounded-sm border px-1 font-mono text-[0.625rem] leading-4', isPublic ? 'border-warning/40 text-warning' : 'border-border text-muted-foreground')}>

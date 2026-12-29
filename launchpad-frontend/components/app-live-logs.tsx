@@ -152,6 +152,15 @@ export function AppLiveLogs({ appId, infraId, computeType, cloudProvider }: Prop
 
   const usingSSE = sseActive && !previous;
 
+  const autoLoadedRef = useRef(false);
+  useEffect(() => {
+    if (live || hasLoaded || loading || error || autoLoadedRef.current) return;
+    autoLoadedRef.current = true;
+    fetchLogs().finally(() => {
+      autoLoadedRef.current = false;
+    });
+  }, [live, hasLoaded, loading, error, fetchLogs]);
+
   useEffect(() => {
     if (!live || usingSSE) return;
     let cancelled = false;
@@ -345,12 +354,15 @@ export function AppLiveLogs({ appId, infraId, computeType, cloudProvider }: Prop
 
             {!hasLoaded && !error && events.length === 0 && (
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">
-                {loading ? 'Fetching…' : 'Nothing loaded yet.'}
+                {loading ? 'Fetching logs…' : 'Preparing logs…'}
               </p>
             )}
 
             {hasLoaded && !error && events.length === 0 && (
-              <p className="px-3 py-8 text-center text-xs text-muted-foreground">No log events in this window.</p>
+              <p className="px-3 py-8 text-center text-xs text-muted-foreground">{live
+                  ? 'Waiting for new log lines. Container logs can take up to a minute to appear.'
+                  : `No log lines in the last ${minutes} minutes. Container logs can take up to a minute to appear.`}
+              </p>
             )}
 
             {events.length > 0 && (

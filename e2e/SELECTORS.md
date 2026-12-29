@@ -94,7 +94,7 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 |---|---|
 | Deploy | `button` **Redeploy**; a toast containing **queued** |
 | History | a `region` named **Deployment history** (a section labelled by its heading), one `listitem` per deploy, newest first, each with `button`s **Build logs** and **Roll back** |
-| Logs | `log` named **Build logs** (in the build-log dialog) and `log` named **Runtime logs**; each line is a direct child element. Buttons **Load logs** and **Live** (exact) |
+| Logs | `log` named **Build logs** (in the build-log dialog) and `log` named **Runtime logs**; each line is a direct child element. Runtime logs load on open; buttons **Refresh** and **Live** (exact) |
 | Rollback | the preview `dialog` with `button` **Confirm rollback**; afterwards `button` **Resume auto-deploy on push** |
 | Delete app | `button` **Delete** (exact) |
 

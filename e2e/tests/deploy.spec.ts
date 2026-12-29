@@ -82,7 +82,6 @@ for (const provider of providers().filter((p) => p.available)) {
       test.skip(!app, `no Active app on ${provider.label}`);
       await page.goto(`/dashboard/applications/${app!.id}`);
 
-      await page.getByRole('button', { name: 'Load logs' }).click();
       const logs = page.getByRole('log', { name: 'Runtime logs' });
       const lines = logs.locator(':scope > div');
       await expect.poll(() => lines.count(), { timeout: 30_000 }).toBeGreaterThan(0);
