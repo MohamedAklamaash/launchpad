@@ -26,6 +26,13 @@ class ApplicationCleanupService:
             infrastructure = application.infrastructure
             session = create_boto3_session(infrastructure) if needs_platform_session(infrastructure) else None
 
+            from api.runtimes.registry import runtime_by_ref
+
+            owner_runtime = runtime_by_ref((application.runtime_refs or {}).get("runtime"))
+            if owner_runtime is not None:
+                owner_runtime.cleanup(session, application.runtime_refs)
+                logger.info(f"Cleaned up {owner_runtime.label} resources for {application.name}")
+                return
             if application.runtime_refs:
                 delete_runtime_resources(
                     session, application.infrastructure, environment, application.runtime_refs

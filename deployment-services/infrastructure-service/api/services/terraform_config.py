@@ -138,6 +138,8 @@ output "build_log_group" {{ value = module.build.log_group_name }}
                          compute_type: str, account_id: str) -> str:
         if compute_type == ComputeType.EKS:
             return TerraformConfigMixin._generate_config_eks(vars, infra_id, bucket, table, region, account_id)
+        if compute_type == ComputeType.EC2:
+            return TerraformConfigMixin._generate_config_ec2(vars, infra_id, bucket, table, region, account_id)
         return TerraformConfigMixin._generate_config_ecs(vars, infra_id, bucket, table, region, account_id)
 
     @staticmethod
@@ -355,5 +357,73 @@ output "vpc_id" {{ value = module.vpc.vpc_id }}
 output "cluster_arn" {{ value = module.eks.cluster_arn }}
 output "cluster_name" {{ value = module.eks.cluster_name }}
 output "cluster_endpoint" {{ value = module.eks.cluster_endpoint }}
+output "ecr_repository_url" {{ value = module.ecr.repository_url }}
+{build_block}"""
+
+    @staticmethod
+    def _generate_config_ec2(vars: dict, infra_id: str, bucket: str, table: str, region: str,
+                             account_id: str) -> str:
+        """The network, instance profile, registry and image builder every EC2 app shares. The
+        instances themselves are launched per application by application-service."""
+        env_name = naming.environment_name(infra_id)
+        if not re.fullmatch(r"\d{12}", str(account_id)):
+            raise ValueError(f"account_id must be a 12-digit AWS account id, got {account_id!r}")
+        build_block = TerraformConfigMixin._build_module_block(vars, env_name, account_id)
+
+        return f"""
+terraform {{
+  backend "s3" {{
+    bucket         = "{bucket}"
+    key            = "infra/{infra_id}/terraform.tfstate"
+    region         = "{region}"
+    dynamodb_table = "{table}"
+    encrypt        = true
+  }}
+  required_providers {{
+    aws = {{
+      source  = "hashicorp/aws"
+      version = ">=5.13,<6.0"
+    }}
+  }}
+}}
+
+provider "aws" {{
+  region = {json.dumps(str(vars.get('aws_region', 'us-west-2')))}
+
+  default_tags {{
+    tags = {{
+      Environment        = "{env_name}"
+      InfraID            = "{infra_id}"
+      "{TAG_INFRA_KEY}"  = "{infra_id}"
+      "{TAG_MANAGED_KEY}" = "true"
+      ManagedBy          = "launchpad"
+      Owner              = "{vars.get('owner', 'unknown')}"
+    }}
+  }}
+}}
+
+module "network" {{
+  source = "./modules/vm_network"
+  name   = "{env_name}"
+  region = {json.dumps(str(vars.get('aws_region', 'us-west-2')))}
+  scope  = "{account_id}"
+  cidr   = {json.dumps(str(vars.get('vpc_cidr', '10.0.0.0/16')))}
+}}
+
+module "ecr" {{
+  source      = "./modules/ecr"
+  environment = "{env_name}"
+}}
+
+module "identity" {{
+  source         = "./modules/vm_identity"
+  name           = "{env_name}"
+  region         = {json.dumps(str(vars.get('aws_region', 'us-west-2')))}
+  scope          = "{account_id}"
+  repository_arn = module.ecr.repository_arn
+}}
+
+output "vpc_id" {{ value = module.network.network_id }}
+output "cluster_arn" {{ value = "arn:aws:ec2:{region}:{account_id}:vpc/${{module.network.network_id}}" }}
 output "ecr_repository_url" {{ value = module.ecr.repository_url }}
 {build_block}"""

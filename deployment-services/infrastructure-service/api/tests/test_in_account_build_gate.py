@@ -35,8 +35,8 @@ def test_an_older_role_keeps_its_current_root(policy_version):
     assert not adapter_for("aws").builds_in_account(_infra(policy_version=policy_version))
 
 
-def test_aws_vm_layout_has_no_builder_module():
-    assert not adapter_for("aws").builds_in_account(_infra(compute_type="ec2", policy_version=FLOOR))
+def test_aws_vm_root_has_the_builder_module():
+    assert adapter_for("aws").builds_in_account(_infra(compute_type="ec2", policy_version=FLOOR))
 
 
 def test_providers_without_a_builder_module_never_render_one():

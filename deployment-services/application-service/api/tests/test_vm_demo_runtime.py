@@ -87,7 +87,7 @@ def test_mock_build_log_includes_the_vm_deploy_lines():
 
 def test_a_real_vm_infrastructure_is_refused_readably(monkeypatch):
     monkeypatch.setattr(registry, "is_dev_mode", lambda *_a, **_k: False)
-    app = _stack("aws", "ec2", "us-east-1", "x", is_mock=False, code="123456789012")
+    app = _stack("gcp", "gce", "us-central1", "x", is_mock=False, code="acme-shop-prod")
     with pytest.raises(registry.PreviewRuntimeUnavailable, match=r"VM \(Docker host\) compute is in Preview"):
         _deploy(app)
     app.refresh_from_db()

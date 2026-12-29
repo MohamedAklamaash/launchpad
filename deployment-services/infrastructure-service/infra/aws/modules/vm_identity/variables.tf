@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Launchpad resource name for this infrastructure (lp-<hash of the full infra id>)."
+  description = "Launchpad resource name for this infrastructure (the environment name)."
   type        = string
 }
 
@@ -15,4 +15,9 @@ variable "scope" {
 variable "labels" {
   type    = map(string)
   default = {}
+}
+
+variable "repository_arn" {
+  description = "The infrastructure's ECR repository; the only one the instances may pull from."
+  type        = string
 }

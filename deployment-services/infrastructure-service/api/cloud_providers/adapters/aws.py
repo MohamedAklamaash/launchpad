@@ -23,16 +23,11 @@ class AwsAdapter(CloudProviderAdapter):
     app_cdn_min_policy_version = 14
     cdn_certificate_region = "us-east-1"
 
-    @property
-    def terraform_layout(self):
-        from api.cloud_providers.aws.terraform import LAYOUT
-
-        return LAYOUT
-
     def provisions_for_real(self, compute_type) -> bool:
-        if self.layout_for(compute_type) is None:
-            return True
-        return super().provisions_for_real(compute_type)
+        return True
+
+    def uses_platform_edge_for(self, compute_type) -> bool:
+        return compute_type != ComputeType.EC2 and super().uses_platform_edge_for(compute_type)
 
     def terraform_scope(self, infra) -> str:
         return self.normalize_code(infra.code)

@@ -298,7 +298,7 @@ def _infra(provider, compute, is_mock=False):
     ("aws", "eks", None),
     ("gcp", "gke_autopilot", "kubernetes"),
     ("azure", "aks", "kubernetes"),
-    ("aws", "ec2", "preview"),
+    ("aws", "ec2", "ec2"),
     ("gcp", "gce", "preview"),
 ])
 def test_runtime_selection_matrix(real_mode, provider, compute, expected):
@@ -308,6 +308,9 @@ def test_runtime_selection_matrix(real_mode, provider, compute, expected):
     if expected == "preview":
         with pytest.raises(registry.PreviewRuntimeUnavailable):
             registry.select_runtime(app)
+    elif expected == "ec2":
+        from api.runtimes.ec2 import Ec2DockerRuntime
+        assert isinstance(registry.select_runtime(app), Ec2DockerRuntime)
     elif expected == "real":
         assert isinstance(registry.select_runtime(app), ServerlessRuntime)
     elif expected == "kubernetes":

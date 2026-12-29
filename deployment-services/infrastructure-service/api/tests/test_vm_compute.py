@@ -54,7 +54,8 @@ def test_vm_is_enabled_in_demo_or_with_the_flag_and_a_real_provisioner(settings,
     settings.DEMO_MODE, settings.VM_ENABLED = demo, flag
     settings.REAL_PROVISIONING_PROVIDERS = frozenset(VM_IDS) if real else frozenset()
     for provider, compute in VM_IDS.items():
-        assert ADAPTERS[provider].compute_enabled(compute) is enabled
+        aws_needs_only_the_flag = provider == "aws" and flag and not demo
+        assert ADAPTERS[provider].compute_enabled(compute) is (enabled or aws_needs_only_the_flag)
     assert ADAPTERS["aws"].compute_enabled("ecs_fargate") is True
 
 
@@ -78,14 +79,16 @@ def test_vm_is_never_provisioned_for_real_without_the_provider_flag(settings):
     aws = adapter_for("aws")
     assert aws.provisions_for_real("ecs_fargate") is True
     assert aws.provisions_for_real("eks") is True
+    assert aws.provisions_for_real("ec2") is True
     for provider, compute in VM_IDS.items():
-        assert adapter_for(provider).provisions_for_real(compute) is False
+        if provider != "aws":
+            assert adapter_for(provider).provisions_for_real(compute) is False
 
 
 def test_worker_refuses_a_real_vm_infrastructure(monkeypatch, caplog):
     from api.services.terraform_worker import TerraformWorker
 
-    infra = _infra("aws", "ec2", "210987654321", "us-east-1")
+    infra = _infra("gcp", "gce", "acme-shop-prod", "us-central1")
     infra.is_mock = False
     monkeypatch.setattr("api.services.terraform_worker.is_dev_mode", lambda mode: False)
     monkeypatch.setattr("api.services.terraform_worker.Infrastructure.objects.get", lambda **kw: infra)
