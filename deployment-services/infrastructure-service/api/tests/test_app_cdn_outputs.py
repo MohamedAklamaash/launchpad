@@ -30,7 +30,7 @@ def _infra(policy_version, compute="ecs_fargate"):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
         user=user, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider="aws", compute_type=compute,
-        max_cpu=4, max_memory=8, code="222222222222", region="us-east-1",
+        code="222222222222", region="us-east-1",
         organization_id=uuid.uuid4(), is_cloud_authenticated=True, policy_version=policy_version,
     )
     Infrastructure.objects.filter(id=infra.id).update(is_mock=True)

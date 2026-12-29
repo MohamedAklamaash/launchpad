@@ -566,7 +566,7 @@ def test_infra_mirror_upsert_stores_organization_id_write_once(org):
 
     owner = make_db_user()
     infra_id = uuid.uuid4()
-    payload = {"id": infra_id, "user_id": owner.id, "name": "m", "max_cpu": 1, "max_memory": 1,
+    payload = {"id": infra_id, "user_id": owner.id, "name": "m",
                "organization_id": str(org.id)}
     repo = InfrastructureRepository()
     repo.upsert_infrastructure(payload)
@@ -587,7 +587,7 @@ def test_infra_mirror_garbage_organization_id_falls_back_to_the_personal_org(org
     from api.repositories.infrastructure import InfrastructureRepository
 
     owner = User.objects.create(id=uuid.uuid4(), email=f"m-{uuid.uuid4()}@e.io", user_name="m")
-    base = {"id": uuid.uuid4(), "user_id": owner.id, "name": "mirror", "max_cpu": 64, "max_memory": 128}
+    base = {"id": uuid.uuid4(), "user_id": owner.id, "name": "mirror"}
     repo = InfrastructureRepository()
     for bad in ("not-a-uuid", None):
         row = {**base, "id": uuid.uuid4(), "name": f"mirror-{bad}", "organization_id": bad}

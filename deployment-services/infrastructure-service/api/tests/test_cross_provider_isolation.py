@@ -142,7 +142,7 @@ def _create(tenant, provider, name=None):
     plan = PLAN[provider]
     status, body = tenant.call("POST", "/infrastructures/", {
         "name": name or f"xp-{provider}", "cloud_provider": provider, "compute_type": plan["compute"],
-        "region": plan["region"], "max_cpu": 8, "max_memory": 16, "code": plan["code"]})
+        "region": plan["region"], "code": plan["code"]})
     return status, body
 
 
@@ -282,7 +282,7 @@ def test_cross_provider_combinations_are_refused(tenants, provider, body):
     plan = PLAN[provider]
     status, response = a.call("POST", "/infrastructures/", {
         "name": "xp-bad", "cloud_provider": provider, "compute_type": plan["compute"], "region": plan["region"],
-        "max_cpu": 8, "max_memory": 16, "code": plan["code"], **body})
+        "code": plan["code"], **body})
     assert status == 400, response
 
 

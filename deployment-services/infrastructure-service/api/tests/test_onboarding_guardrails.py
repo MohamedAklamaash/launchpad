@@ -43,7 +43,7 @@ def make_infra(db, make_user):
     def _make(*, is_cloud_authenticated=False, code="123456789012"):
         infra = Infrastructure.objects.create(
             user=make_user(), name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code=code,
+            code=code,
             is_cloud_authenticated=is_cloud_authenticated,
         )
         Environment.objects.create(infrastructure=infra, status="PENDING")
@@ -86,7 +86,7 @@ def test_create_rejects_malformed_account_id(make_user, bad):
     with pytest.raises(ValueError):
         InfrastructureService().create_infrastructure(
             user_id=user.id,
-            infra_data={"name": "n", "cloud_provider": "AWS", "max_cpu": 1, "max_memory": 1, "code": bad},
+            infra_data={"name": "n", "cloud_provider": "AWS", "code": bad},
         )
 
 
@@ -96,7 +96,7 @@ def test_create_accepts_and_normalizes_12_digit(make_user):
     user = make_user()
     result = InfrastructureService().create_infrastructure(
         user_id=user.id,
-        infra_data={"name": "n", "cloud_provider": "AWS", "max_cpu": 1, "max_memory": 1, "code": " 123456789012 "},
+        infra_data={"name": "n", "cloud_provider": "AWS", "code": " 123456789012 "},
     )
     assert result["code"] == "123456789012"
 
@@ -173,7 +173,7 @@ def _create(user, metadata):
     return InfrastructureService().create_infrastructure(
         user_id=user.id,
         infra_data={
-            "name": f"n-{uuid.uuid4()}", "cloud_provider": "AWS", "max_cpu": 1, "max_memory": 1,
+            "name": f"n-{uuid.uuid4()}", "cloud_provider": "AWS",
             "code": "123456789012", "metadata": metadata,
         },
     )

@@ -34,7 +34,7 @@ def repo():
 def _base_payload(user_id, infra_id, **overrides):
     payload = {
         "id": str(infra_id), "user_id": str(user_id), "name": "infra-x",
-        "cloud_provider": "aws", "max_cpu": 1.0, "max_memory": 2.0,
+        "cloud_provider": "aws",
     }
     payload.update(overrides)
     return payload
@@ -112,7 +112,7 @@ def make_infra(schema_db):
         )
         defaults = {
             "id": uuid.uuid4(), "user": user, "name": f"infra-{uuid.uuid4()}",
-            "cloud_provider": "aws", "max_cpu": 1024, "max_memory": 512,
+            "cloud_provider": "aws",
         }
         defaults.update(overrides)
         return Infrastructure.objects.create(**defaults)

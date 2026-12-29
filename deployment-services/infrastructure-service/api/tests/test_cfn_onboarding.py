@@ -71,8 +71,6 @@ def make_infra(db, make_user):
             name=f"infra-{uuid.uuid4()}",
             cloud_provider="aws",
             compute_type=compute_type,
-            max_cpu=1024,
-            max_memory=512,
             code=code,
             metadata={},
             onboarding_method=onboarding_method,

@@ -13,8 +13,8 @@ def test_infrastructure_response_has_no_ceiling_fields():
     assert "max_cpu" not in data and "max_memory" not in data
 
 
-def test_ceiling_columns_default_to_zero_so_inserts_need_no_value():
+def test_ceiling_columns_are_dropped_from_the_model():
     from api.models.infrastructure import Infrastructure
 
-    assert Infrastructure._meta.get_field("max_cpu").default == 0
-    assert Infrastructure._meta.get_field("max_memory").default == 0
+    names = {f.name for f in Infrastructure._meta.get_fields()}
+    assert "max_cpu" not in names and "max_memory" not in names

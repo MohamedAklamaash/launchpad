@@ -153,7 +153,7 @@ def test_application_summary_returns_narrow_fields_only():
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="t")
     infra = Infrastructure.objects.create(
-        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=4, max_memory=8,
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
     )
     app = Application.objects.create(
         user=user, infrastructure=infra, name="my-app",
@@ -186,7 +186,7 @@ def test_application_summary_returns_404_for_a_stranger():
     owner = User.objects.create(id=uuid.uuid4(), email=f"o-{uuid.uuid4()}@e.io", user_name="owner")
     stranger = User.objects.create(id=uuid.uuid4(), email=f"s-{uuid.uuid4()}@e.io", user_name="stranger")
     infra = Infrastructure.objects.create(
-        user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=4, max_memory=8,
+        user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
     )
     app = Application.objects.create(
         user=owner, infrastructure=infra, name="my-app",

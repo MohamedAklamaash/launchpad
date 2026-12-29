@@ -62,7 +62,7 @@ def make_infra(db, make_user):
     def _make(user=None, compute_type="ecs_fargate"):
         return Infrastructure.objects.create(
             user=user or make_user(), name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code="123456789012", is_mock=True,
+            code="123456789012", is_mock=True,
             compute_type=compute_type,
         )
 

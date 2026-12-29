@@ -16,7 +16,7 @@ def test_infrastructure_gauges_count_rows_and_report_unreachable_brokers(monkeyp
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     for _ in range(2):
         infra = Infrastructure.objects.create(
-            user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1.0, max_memory=2.0,
+            user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
         )
         Environment.objects.create(infrastructure=infra, status="ACTIVE")
     redis = MagicMock()

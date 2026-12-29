@@ -65,7 +65,7 @@ def agent_app(schema_db, settings, monkeypatch, ready):
     user = User.objects.create(id=uuid.uuid4(), email=f"kind-{uuid.uuid4()}@x.io", user_name="kind")
     infra = Infrastructure.objects.create(
         id=uuid.UUID(ready["infra_id"]), user=user, name="kind-byo-agent", cloud_provider="byo",
-        compute_type="byo_k8s", max_cpu=4.0, max_memory=8.0, is_mock=False, code="kind-agent",
+        compute_type="byo_k8s", is_mock=False, code="kind-agent",
         is_cloud_authenticated=True, provider_identity=ready["identity"],
     )
     environment = Environment.objects.create(

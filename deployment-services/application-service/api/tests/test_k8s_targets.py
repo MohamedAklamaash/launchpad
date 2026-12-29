@@ -197,7 +197,7 @@ def kubeconfig_app(schema_db, settings, monkeypatch, tmp_path):
     monkeypatch.setenv("LAUNCHPAD_K8S_KUBECONFIG", str(kubeconfig))
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.io", user_name="k")
     infra = Infrastructure.objects.create(
-        user=user, name="kind", cloud_provider="aws", compute_type="eks", max_cpu=4.0, max_memory=8.0,
+        user=user, name="kind", cloud_provider="aws", compute_type="eks",
         is_mock=False, code="210987654321", is_cloud_authenticated=True,
     )
     environment = Environment.objects.create(infrastructure=infra, status="ACTIVE")

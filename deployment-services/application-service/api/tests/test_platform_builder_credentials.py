@@ -70,7 +70,7 @@ def make_infra_env(schema_db):
         user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
         infra = Infrastructure.objects.create(
             id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=2048, is_mock=is_mock, code=ACCOUNT_ID,
+            is_mock=is_mock, code=ACCOUNT_ID,
             is_cloud_authenticated=True, metadata={"aws_region": REGION},
             exited_at=datetime.now(timezone.utc) if exited else None,
         )

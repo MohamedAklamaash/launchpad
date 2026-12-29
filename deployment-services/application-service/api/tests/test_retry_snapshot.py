@@ -22,7 +22,7 @@ def application(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
     infra = Infrastructure.objects.create(
         user=user, name="infra-x", cloud_provider="aws", compute_type="eks",
-        max_cpu=4.0, max_memory=8.0, code="000000000000",
+        code="000000000000",
     )
     return Application.objects.create(
         user=user, infrastructure=infra, name="myapp",

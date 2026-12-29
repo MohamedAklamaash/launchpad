@@ -65,7 +65,7 @@ def make_infra(db, make_user):
         owner = owner or make_user()
         infra = Infrastructure.objects.create(
             user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code="123456789012", metadata={},
+            code="123456789012", metadata={},
         )
         return owner, infra
     return _make

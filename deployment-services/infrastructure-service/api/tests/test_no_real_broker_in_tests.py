@@ -91,7 +91,7 @@ def test_onboarding_callback_does_not_touch_the_real_broker(monkeypatch, no_real
             id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="tester",
         )
         infra = Infrastructure.objects.create(
-            user=user, name="infra", cloud_provider="aws", max_cpu=1024, max_memory=512,
+            user=user, name="infra", cloud_provider="aws",
             code="123456789012",
         )
         token = infra.issue_onboarding_token()

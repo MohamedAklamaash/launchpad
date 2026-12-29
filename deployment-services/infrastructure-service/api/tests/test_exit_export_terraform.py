@@ -46,7 +46,7 @@ def make_infra(db, make_user):
         owner = make_user()
         return Infrastructure.objects.create(
             user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", compute_type=compute_type,
-            max_cpu=1024, max_memory=512, code="123456789012", metadata={"aws_region": "us-east-1"},
+            code="123456789012", metadata={"aws_region": "us-east-1"},
             dns_label=uuid.uuid4().hex[:16],
         )
     return _make

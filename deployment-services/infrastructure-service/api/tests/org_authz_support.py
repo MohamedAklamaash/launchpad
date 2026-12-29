@@ -44,7 +44,7 @@ def make_infra(*, owner=None, organization=None, name=None, status="ACTIVE", **e
     owner = owner or make_db_user()
     fields = {
         "user": owner, "name": name or f"infra-{uuid.uuid4()}", "cloud_provider": "aws",
-        "max_cpu": 1024, "max_memory": 512, "code": "123456789012", "metadata": {"aws_region": "us-east-1"},
+        "code": "123456789012", "metadata": {"aws_region": "us-east-1"},
         "is_cloud_authenticated": True, "organization_id": organization.id if organization else None,
         "dns_label": uuid.uuid4().hex[:16], **extra,
     }

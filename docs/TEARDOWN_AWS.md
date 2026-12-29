@@ -44,6 +44,10 @@ shows up in verify with its removal command, and re-running Delete everything re
 - `app_scripts/delete_aws_role.sh`: removes the role and policy; `LAUNCHPAD_REMOVE_ALL=1` also
   deletes the state buckets and lock tables, refusing while `ManagedBy=launchpad` resources remain.
   The OIDC provider is asked about (`LAUNCHPAD_REMOVE_OIDC_PROVIDER=1/0`).
+  When another install or infrastructure still trusts the role (another `infra:<id>` subject or
+  issuer, a foreign ExternalId, a statement bound to no infrastructure) or the trust policy cannot be
+  read, the role, policy, OIDC provider and state stay and only this infrastructure's trust statement
+  (`LAUNCHPAD_INFRA_ID`, set by the dashboard) is removed. Needs `python3`; without it the role stays.
 
 ## What the emulator and stubs prove, and what only real AWS can
 

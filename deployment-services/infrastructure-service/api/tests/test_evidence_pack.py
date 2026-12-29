@@ -186,7 +186,7 @@ def make_infra(db, make_user):
         owner = owner or make_user()
         infra = Infrastructure.objects.create(
             user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", compute_type=compute_type,
-            max_cpu=1024, max_memory=512, code="123456789012", metadata={}, policy_version=policy_version,
+            code="123456789012", metadata={}, policy_version=policy_version,
         )
         if is_mock:
             # is_mock is editable=False; set directly and persist (matches

@@ -144,7 +144,7 @@ def test_pre_f9_token_with_no_org_claims_still_works(factory, world):
     assert call(factory, infrastructure_detail, legacy_token(owner), infra_id=infra.id).status_code == 200
 
 
-CREATE_BODY = {"name": "new-infra", "cloud_provider": "aws", "code": "210987654321", "max_cpu": 4, "max_memory": 8}
+CREATE_BODY = {"name": "new-infra", "cloud_provider": "aws", "code": "210987654321"}
 
 
 def test_create_still_requires_the_global_super_admin_role(factory, orgs_off):

@@ -142,7 +142,7 @@ const INFRAS = [
   infra({
     id: IDS.infra.prod, envId: IDS.env.prod, name: 'production', provider: 'aws', region: 'us-east-1', compute: 'ecs_fargate',
     code: '482910376512', identity: { account_id: '482910376512' }, status: 'ACTIVE', authenticated: true, policyVersion: 9,
-    maxCpu: 16, maxMemory: 32768, invited: INFRA_INVITED, onboarding: 'cloudformation', cfnStack: 'LaunchpadOnboarding-0193a4c3',
+    invited: INFRA_INVITED, onboarding: 'cloudformation', cfnStack: 'LaunchpadOnboarding-0193a4c3',
     createdAt: ago(190 * DAY), updatedAt: ago(4 * HOUR),
     environment: {
       vpc_id: 'vpc-0a7f3c91d2e4b5861',
@@ -158,23 +158,23 @@ const INFRAS = [
   infra({
     id: IDS.infra.eks, envId: IDS.env.eks, name: 'robotics-eu', provider: 'aws', region: 'eu-west-1', compute: 'eks',
     code: '731205948263', identity: { account_id: '731205948263' }, status: 'PROVISIONING', authenticated: true, policyVersion: 8,
-    maxCpu: 32, maxMemory: 65536, createdAt: ago(38 * MIN), updatedAt: ago(2 * MIN),
+    createdAt: ago(38 * MIN), updatedAt: ago(2 * MIN),
   }),
   infra({
     id: IDS.infra.gcp, envId: IDS.env.gcp, name: 'ml-research', provider: 'gcp', region: 'us-central1', compute: 'cloud_run',
     code: 'acme-robotics-ml', identity: { project_id: 'acme-robotics-ml', service_account_email: 'launchpad-deployer@acme-robotics-ml.iam.gserviceaccount.com' },
-    status: 'ACTIVE', authenticated: true, maxCpu: 8, maxMemory: 16384, createdAt: ago(64 * DAY), updatedAt: ago(26 * HOUR),
+    status: 'ACTIVE', authenticated: true, createdAt: ago(64 * DAY), updatedAt: ago(26 * HOUR),
     environment: { alb_dns: 'launchpad-ml-research-uc.a.run.app' },
   }),
   infra({
     id: IDS.infra.azure, envId: IDS.env.azure, name: 'eu-staging', provider: 'azure', region: 'westeurope', compute: 'container_apps',
     code: '5f2c8a91-3e47-4b6d-9a12-7c0e4d8b3f65',
     identity: { tenant_id: 'b7e1c4a2-9d36-4f58-8a20-1e6f3c9d7b04', subscription_id: '5f2c8a91-3e47-4b6d-9a12-7c0e4d8b3f65', client_id: 'e3a9d7c1-5b24-4c86-a1f0-8d2b6e4c9a17' },
-    status: 'ERROR', authenticated: true, maxCpu: 4, maxMemory: 8192, createdAt: ago(3 * DAY), updatedAt: ago(3 * DAY - 22 * MIN),
+    status: 'ERROR', authenticated: true, createdAt: ago(3 * DAY), updatedAt: ago(3 * DAY - 22 * MIN),
   }),
   infra({
     id: IDS.infra.pending, envId: IDS.env.pending, name: 'warehouse-edge', provider: 'aws', region: 'us-west-2', compute: 'ecs_fargate',
-    code: '903817264550', identity: null, status: 'PENDING', authenticated: false, maxCpu: 4, maxMemory: 8192,
+    code: '903817264550', identity: null, status: 'PENDING', authenticated: false,
     createdAt: ago(12 * MIN), updatedAt: ago(12 * MIN),
   }),
   infra({
@@ -185,7 +185,7 @@ const INFRAS = [
       ingress_class: 'traefik', ingress_namespace: 'traefik', cluster_uid: '5b0c6e1a-6d4e-4b8f-9a0e-1f2e3d4c5b6a',
       registry: 'ghcr.io/acme-robotics/launchpad',
     },
-    status: 'ACTIVE', authenticated: true, maxCpu: 8, maxMemory: 16384, createdAt: ago(9 * DAY), updatedAt: ago(2 * HOUR),
+    status: 'ACTIVE', authenticated: true, createdAt: ago(9 * DAY), updatedAt: ago(2 * HOUR),
     environment: { cluster_arn: 'https://k8s.factory.acme-robotics.example:6443', ecr_repository_url: 'ghcr.io/acme-robotics/launchpad' },
   }),
 ];

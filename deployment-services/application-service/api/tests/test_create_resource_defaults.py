@@ -32,7 +32,7 @@ def _infra(owner, compute_type):
     from api.models.infrastructure import Infrastructure
     return Infrastructure.objects.create(
         user=owner, name=f"i-{uuid.uuid4()}", cloud_provider="aws", code="123456789012",
-        max_cpu=4.0, max_memory=8.0, compute_type=compute_type,
+        compute_type=compute_type,
     )
 
 
@@ -77,8 +77,6 @@ def test_managed_compute_drops_a_stray_machine_size(quiet, owner):
 
 def test_vm_compute_takes_its_size_from_the_machine_type(quiet, owner):
     infra = _infra(owner, ComputeType.EC2)
-    infra.max_cpu, infra.max_memory = 16.0, 64.0
-    infra.save()
     app = ApplicationService().create_application(owner, {
         "infrastructure_id": str(infra.id), "name": "web", "project_remote_url": "https://github.com/o/r",
         "machine_size": "t3.large", "alloted_cpu": 0.25, "alloted_memory": 0.5,

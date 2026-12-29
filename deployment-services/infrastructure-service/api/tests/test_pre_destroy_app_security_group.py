@@ -24,7 +24,7 @@ def make_infra(db):
     def _make(vpc_id=VPC):
         user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u", role="super_admin")
         infra = Infrastructure.objects.create(
-            user=user, name=f"i-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1.0, max_memory=2.0,
+            user=user, name=f"i-{uuid.uuid4()}", cloud_provider="aws",
             code="123456789012", compute_type=ComputeType.ECS_FARGATE, metadata={"aws_region": "us-east-1"},
         )
         Environment.objects.create(infrastructure=infra, status="ACTIVE", vpc_id=vpc_id)

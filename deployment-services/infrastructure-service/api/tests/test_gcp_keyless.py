@@ -66,7 +66,7 @@ def _infra(*, compute="gke_autopilot", keyless=False):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
         user=user, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider="gcp", compute_type=compute,
-        max_cpu=4, max_memory=8, code=PROJECT, region="us-central1", organization_id=uuid.uuid4(),
+        code=PROJECT, region="us-central1", organization_id=uuid.uuid4(),
     )
     if keyless:
         Infrastructure.objects.filter(id=infra.id).update(is_cloud_authenticated=True, provider_identity=_identity(infra))

@@ -294,7 +294,7 @@ def backfill_fixtures(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512, code="123456789012", is_mock=False,
+        code="123456789012", is_mock=False,
     )
     Environment.objects.create(id=uuid.uuid4(), infrastructure=infra, cluster_arn="arn:aws:ecs:x:cluster/c")
     app = Application.objects.create(
@@ -369,7 +369,7 @@ def test_backfill_skips_mock_infrastructures(schema_db, monkeypatch):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512, code="000000000000", is_mock=True,
+        code="000000000000", is_mock=True,
     )
     Application.objects.create(
         id=uuid.uuid4(), user=user, infrastructure=infra, name="my-app",
@@ -400,7 +400,7 @@ def test_backfill_skips_exited_infrastructures(schema_db, monkeypatch):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512, code="123456789012", is_mock=False,
+        code="123456789012", is_mock=False,
         exited_at=timezone.now(),
     )
     Application.objects.create(
@@ -434,7 +434,6 @@ def deploy_fixtures(schema_db):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
     infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512,
     )
     env = Environment.objects.create(
         id=uuid.uuid4(), infrastructure=infra,

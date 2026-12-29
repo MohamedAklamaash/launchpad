@@ -19,7 +19,7 @@ def make_infra(db):
         )
         return Infrastructure.objects.create(
             user=user, name=f"i-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code="123456789012",
+            code="123456789012",
             is_cloud_authenticated=is_cloud_authenticated,
         )
 

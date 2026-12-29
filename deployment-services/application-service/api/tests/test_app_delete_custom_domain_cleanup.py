@@ -47,7 +47,7 @@ def infra(owner):
 
     return Infrastructure.objects.create(
         user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=4, max_memory=8, code="123456789012",
+        code="123456789012",
     )
 
 

@@ -100,7 +100,7 @@ def _application(target_id):
     user = User.objects.create(id=uuid.UUID(int=11), email="golden-target@example.com", user_name="golden")
     infra = Infrastructure.objects.create(
         id=uuid.UUID(int=12), user=user, name="golden-infra", cloud_provider=spec["provider"],
-        compute_type=target_id, max_cpu=4.0, max_memory=8.0, is_mock=False, code=spec["code"],
+        compute_type=target_id, is_mock=False, code=spec["code"],
         is_cloud_authenticated=True,
     )
     Environment.objects.create(infrastructure=infra, status="ACTIVE", cluster_arn=spec["cluster"],

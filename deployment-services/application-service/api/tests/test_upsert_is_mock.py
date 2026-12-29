@@ -35,8 +35,6 @@ def _base_payload(user_id, infra_id, **overrides):
         "user_id": str(user_id),
         "name": "infra-x",
         "cloud_provider": "aws",
-        "max_cpu": 1.0,
-        "max_memory": 2.0,
     }
     payload.update(overrides)
     return payload
@@ -135,7 +133,7 @@ def test_competing_insert_is_retried_as_an_update_not_dropped(repo, make_user, m
         calls.append(payload)
         if len(calls) == 1:
             Infrastructure.objects.create(
-                id=infra_id, user=user, name="winner", cloud_provider="aws", max_cpu=1.0, max_memory=2.0,
+                id=infra_id, user=user, name="winner", cloud_provider="aws",
                 organization_id=uuid.uuid4(),
             )
             raise IntegrityError("duplicate key value violates unique constraint api_infrastructure_pkey")

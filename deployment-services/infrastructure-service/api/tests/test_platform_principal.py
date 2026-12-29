@@ -46,7 +46,7 @@ def make_infra(db, owner):
     def _make(**kwargs):
         return Infrastructure.objects.create(
             user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code="123456789012", metadata={},
+            code="123456789012", metadata={},
             **kwargs,
         )
 
@@ -65,7 +65,6 @@ def test_serializer_exposes_the_platform_principal(make_infra):
 def test_create_response_includes_the_platform_principal(owner):
     body = {
         "name": "prod-infra", "cloud_provider": "AWS", "code": "123456789012",
-        "max_cpu": 4, "max_memory": 8,
     }
     request = APIRequestFactory().post("/api/v1/infrastructures/", body, format="json")
     force_authenticate(request, user=owner)

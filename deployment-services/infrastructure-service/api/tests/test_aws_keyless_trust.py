@@ -181,7 +181,7 @@ def make_infra(db):
     def _make(*, trust_mode=None, authenticated=False, is_mock=False, compute_type="ecs_fargate", user=None):
         user = user or User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
         return Infrastructure.objects.create(
-            user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=512,
+            user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
             code=ACCOUNT, metadata={"aws_region": "us-east-1"}, compute_type=compute_type,
             provider_identity={"trust_mode": trust_mode} if trust_mode else None,
             is_cloud_authenticated=authenticated, is_mock=is_mock,

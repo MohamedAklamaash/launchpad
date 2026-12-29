@@ -33,7 +33,7 @@ def byo(schema_db, settings, monkeypatch):
     monkeypatch.setattr("api.k8s.deployer.is_dev_mode", lambda mode: False)
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.io", user_name="k")
     infra = Infrastructure.objects.create(
-        user=user, name="byo", cloud_provider="byo", compute_type="byo_k8s", max_cpu=4.0, max_memory=8.0,
+        user=user, name="byo", cloud_provider="byo", compute_type="byo_k8s",
         is_mock=False, code="prod-eu", is_cloud_authenticated=True,
         provider_identity={**IDENTITY, "registry": "registry.acme.example/launchpad", "registry_insecure": True},
     )

@@ -29,7 +29,6 @@ def make_infra(schema_db):
         )
         defaults = {
             "id": uuid.uuid4(), "user": user, "name": f"infra-{uuid.uuid4()}", "cloud_provider": "aws",
-            "max_cpu": 1024, "max_memory": 512,
         }
         defaults.update(overrides)
         return Infrastructure.objects.create(**defaults)

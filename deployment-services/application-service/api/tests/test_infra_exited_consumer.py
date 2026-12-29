@@ -30,7 +30,6 @@ def make_infra(schema_db):
         )
         defaults = {
             "id": uuid.uuid4(), "user": user, "name": f"infra-{uuid.uuid4()}", "cloud_provider": "aws",
-            "max_cpu": 1024, "max_memory": 512,
         }
         defaults.update(overrides)
         return Infrastructure.objects.create(**defaults)
@@ -224,7 +223,7 @@ def test_a_subsequent_infra_created_upsert_does_not_clear_exited_at(consumer, ma
 
     InfrastructureRepository().upsert_infrastructure({
         "id": str(infra.id), "user_id": str(infra.user_id), "name": infra.name,
-        "cloud_provider": "aws", "max_cpu": 1024, "max_memory": 512,
+        "cloud_provider": "aws",
     })
 
     infra.refresh_from_db()

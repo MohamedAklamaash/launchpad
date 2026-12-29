@@ -25,7 +25,7 @@ def make_infra(db):
         )
         infra = Infrastructure.objects.create(
             user=user, name=f"i-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1.0, max_memory=2.0, code="123456789012",
+            code="123456789012",
             metadata={"aws_region": region},
         )
         infra.mint_dns_label()
@@ -48,7 +48,7 @@ def test_empty_when_dns_label_never_minted(db):
     from api.models.user import User
     user = User.objects.create(id=uuid.uuid4(), email="u@e.io", user_name="u", role="super_admin")
     infra = Infrastructure.objects.create(
-        user=user, name="i", cloud_provider="aws", max_cpu=1.0, max_memory=2.0,
+        user=user, name="i", cloud_provider="aws",
     )
     assert compute_desired_state(str(infra.id)) == []
 

@@ -44,7 +44,7 @@ def make_infra_env(db, make_user):
         owner = owner or make_user()
         infra = Infrastructure.objects.create(
             user=owner, name=name or f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, code="123456789012",
+            code="123456789012",
             metadata={"aws_region": "us-east-1"}, is_mock=is_mock, is_cloud_authenticated=True,
         )
         env = Environment.objects.create(infrastructure=infra, status=env_status, vpc_id="vpc-abc123")
@@ -570,7 +570,7 @@ def test_deployment_role_keeps_role_and_edits_trust_when_other_infra_shares_the_
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
     from api.models.infrastructure import Infrastructure
     Infrastructure.objects.create(
-        user=owner, name="other-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="other-infra", cloud_provider="aws",
         code=infra.code, metadata={"aws_region": "us-east-1"},
     )
 
@@ -680,7 +680,7 @@ def test_deployment_role_cfn_shared_account_shrinks_external_ids(make_nuke_run):
     infra.save()
     from api.models.infrastructure import Infrastructure
     Infrastructure.objects.create(
-        user=owner, name="other-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="other-infra", cloud_provider="aws",
         code=infra.code, metadata={"aws_region": "us-east-1"},
     )
 
@@ -719,7 +719,7 @@ def test_deployment_role_cfn_update_stack_no_updates_is_success(make_nuke_run):
     infra.save()
     from api.models.infrastructure import Infrastructure
     Infrastructure.objects.create(
-        user=owner, name="other-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="other-infra", cloud_provider="aws",
         code=infra.code, metadata={"aws_region": "us-east-1"},
     )
 
@@ -750,7 +750,7 @@ def test_deployment_role_cfn_update_stack_rollback_is_step_failure(make_nuke_run
     infra.save()
     from api.models.infrastructure import Infrastructure
     Infrastructure.objects.create(
-        user=owner, name="other-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="other-infra", cloud_provider="aws",
         code=infra.code, metadata={"aws_region": "us-east-1"},
     )
 
@@ -779,7 +779,7 @@ def test_deployment_role_cfn_update_stack_polls_through_in_progress(make_nuke_ru
     infra.save()
     from api.models.infrastructure import Infrastructure
     Infrastructure.objects.create(
-        user=owner, name="other-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="other-infra", cloud_provider="aws",
         code=infra.code, metadata={"aws_region": "us-east-1"},
     )
 
@@ -812,7 +812,7 @@ def test_deployment_role_cfn_shared_account_refuses_empty_external_ids(make_nuke
     infra.save()
     from api.models.infrastructure import Infrastructure
     Infrastructure.objects.create(
-        user=owner, name="other-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="other-infra", cloud_provider="aws",
         code=infra.code, metadata={"aws_region": "us-east-1"},
     )
 
@@ -910,7 +910,7 @@ def test_state_backend_kept_when_other_infra_shares_the_account_and_region(make_
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
     from api.models.infrastructure import Infrastructure
     Infrastructure.objects.create(
-        user=owner, name="other-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="other-infra", cloud_provider="aws",
         code=infra.code, metadata={"aws_region": "us-east-1"},
     )
 
@@ -936,11 +936,11 @@ def test_state_backend_kept_when_other_infra_in_account_claims_a_different_regio
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
     from api.models.infrastructure import Infrastructure
     Infrastructure.objects.create(
-        user=owner, name="other-region-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="other-region-infra", cloud_provider="aws",
         code=infra.code, metadata={"aws_region": "eu-west-1"},
     )
     Infrastructure.objects.create(
-        user=owner, name="no-region-infra", cloud_provider="aws", max_cpu=1, max_memory=1,
+        user=owner, name="no-region-infra", cloud_provider="aws",
         code=infra.code, metadata={},
     )
 
@@ -1176,8 +1176,7 @@ def test_kept_backend_still_deletes_this_infras_own_state_and_lock_rows(make_nuk
     from api.services.nuke_worker import _manage_state_backend, _NukeContext
 
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
-    Infrastructure.objects.create(user=owner, name="other", cloud_provider="aws", max_cpu=1,
-                                  max_memory=1, code=infra.code, metadata={})
+    Infrastructure.objects.create(user=owner, name="other", cloud_provider="aws", code=infra.code, metadata={})
     ctx = _NukeContext(infra=infra, run=run)
     clients = _empty_state_clients()
     clients["s3"].get_paginator.return_value.paginate.return_value = [{

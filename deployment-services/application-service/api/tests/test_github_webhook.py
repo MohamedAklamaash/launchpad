@@ -17,7 +17,7 @@ def app_row(schema_db):
 
     u = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
-        user=u, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012"
+        user=u, name="i", cloud_provider="aws", code="123456789012"
     )
     secret = "whsec-" + uuid.uuid4().hex
     app = Application.objects.create(

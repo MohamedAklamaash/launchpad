@@ -37,7 +37,7 @@ def infra(db):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="t", role="super_admin")
     infra = Infrastructure.objects.create(
-        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
         code="123456789012", is_mock=True, compute_type="ecs_fargate", region="eu-west-1",
     )
     Environment.objects.create(infrastructure=infra, status="ACTIVE", alb_dns="lp-x.eu-west-1.elb.amazonaws.com",
@@ -192,7 +192,7 @@ def _second_infra_in_the_same_account(infra):
 
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="b", role="super_admin")
     other = Infrastructure.objects.create(
-        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws", max_cpu=1024, max_memory=512,
+        user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
         code=infra.code, is_mock=True, compute_type="ecs_fargate", region="eu-west-1",
     )
     Environment.objects.create(infrastructure=other, status="ACTIVE", alb_dns="lp-y.eu-west-1.elb.amazonaws.com",

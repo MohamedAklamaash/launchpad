@@ -176,7 +176,7 @@ def make_app(schema_db):
         owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@example.com", user_name="t")
         infra = Infrastructure.objects.create(
             user=owner, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1.0, max_memory=2.0, is_mock=False, code=ACCOUNT_ID, is_cloud_authenticated=True,
+            is_mock=False, code=ACCOUNT_ID, is_cloud_authenticated=True,
         )
         app = Application.objects.create(
             user=owner, infrastructure=infra, name="api", project_remote_url="https://github.com/o/r",

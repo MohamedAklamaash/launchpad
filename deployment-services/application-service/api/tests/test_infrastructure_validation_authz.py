@@ -12,7 +12,7 @@ def seed(schema_db):
 
     owner = User.objects.create(id=uuid.uuid4(), email=f"o-{uuid.uuid4()}@e.io", user_name="owner")
     infra = Infrastructure.objects.create(
-        user=owner, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012"
+        user=owner, name="i", cloud_provider="aws", code="123456789012"
     )
     return owner, infra
 

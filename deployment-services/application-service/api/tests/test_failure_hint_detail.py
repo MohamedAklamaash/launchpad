@@ -20,7 +20,7 @@ def make_app(schema_db):
         user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@x.com", user_name="t")
         infra = Infrastructure.objects.create(
             user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=2048, is_mock=True, code="123456789012", is_cloud_authenticated=True,
+            is_mock=True, code="123456789012", is_cloud_authenticated=True,
         )
         app = Application.objects.create(
             user=user, infrastructure=infra, name="hint-app",

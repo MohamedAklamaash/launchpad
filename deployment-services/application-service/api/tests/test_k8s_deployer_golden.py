@@ -127,7 +127,7 @@ def application(schema_db, settings):
     user = User.objects.create(id=uuid.UUID(int=1), email="golden@example.com", user_name="golden")
     infra = Infrastructure.objects.create(
         id=uuid.UUID(int=2), user=user, name="golden-infra", cloud_provider="aws", compute_type="eks",
-        max_cpu=4.0, max_memory=8.0, is_mock=False, code=ACCOUNT_ID, is_cloud_authenticated=True,
+        is_mock=False, code=ACCOUNT_ID, is_cloud_authenticated=True,
         metadata={"aws_region": "us-west-2"}, dns_label="0123456789abcdef", tls_status="ISSUED",
         dns_synced=True, https_ready=True,
     )

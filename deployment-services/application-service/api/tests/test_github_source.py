@@ -60,7 +60,7 @@ def app_row(schema_db):
         metadata={"github": {"token": SECRET_TOKEN}},
     )
     infra = Infrastructure.objects.create(
-        user=u, name="i", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012"
+        user=u, name="i", cloud_provider="aws", code="123456789012"
     )
     app = Application.objects.create(
         name="a",
@@ -82,7 +82,7 @@ def public_app_row(schema_db):
 
     u = User.objects.create(id=uuid.uuid4(), email=f"u2-{uuid.uuid4()}@e.io", user_name="u2")
     infra = Infrastructure.objects.create(
-        user=u, name="i2", cloud_provider="aws", max_cpu=1, max_memory=1, code="123456789012"
+        user=u, name="i2", cloud_provider="aws", code="123456789012"
     )
     app = Application.objects.create(
         name="a2",

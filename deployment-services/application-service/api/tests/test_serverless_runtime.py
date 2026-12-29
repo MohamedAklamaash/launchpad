@@ -57,7 +57,7 @@ def _app(provider):
     owner = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
         user=owner, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider=provider, compute_type=spec["compute"],
-        max_cpu=4, max_memory=8, code=spec["code"], region=spec["region"], is_cloud_authenticated=True,
+        code=spec["code"], region=spec["region"], is_cloud_authenticated=True,
         organization_id=uuid.uuid4(),
     )
     Environment.objects.create(infrastructure=infra, status="ACTIVE", alb_dns=spec["endpoint"], vpc_id="net",

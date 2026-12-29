@@ -97,7 +97,6 @@ def deploy_fixtures(schema_db):
     )
     infra = Infrastructure.objects.create(
         id=uuid.uuid4(), user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-        max_cpu=1024, max_memory=512,
     )
     env = Environment.objects.create(
         id=uuid.uuid4(), infrastructure=infra,

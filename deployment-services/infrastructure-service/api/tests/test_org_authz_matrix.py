@@ -149,7 +149,7 @@ def test_list_is_empty_for_a_caller_with_no_membership(factory, org):
 
 # ── CREATE ───────────────────────────────────────────────────────────────────────────
 
-CREATE_BODY = {"name": "new-infra", "cloud_provider": "aws", "code": "210987654321", "max_cpu": 4, "max_memory": 8}
+CREATE_BODY = {"name": "new-infra", "cloud_provider": "aws", "code": "210987654321"}
 
 
 @pytest.mark.parametrize("role", ROLES)

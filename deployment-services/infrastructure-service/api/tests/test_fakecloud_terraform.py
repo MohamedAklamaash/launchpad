@@ -45,7 +45,7 @@ def _infra(provider, compute):
             "tenant_id": TENANT, "subscription_id": SUBSCRIPTION, "client_id": str(uuid.uuid4()),
             "resource_group": "launchpad-acme", "trust_mode": "web_identity"}
     infra = Infrastructure.objects.create(
-        user=user, name="tf", cloud_provider=provider, compute_type=compute, max_cpu=4, max_memory=8, code=code,
+        user=user, name="tf", cloud_provider=provider, compute_type=compute, code=code,
         region=region, organization_id=uuid.uuid4(), is_cloud_authenticated=True, provider_identity=identity,
         policy_version=ADAPTERS[provider].current_policy_version(),
     )

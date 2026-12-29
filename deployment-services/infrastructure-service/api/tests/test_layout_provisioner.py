@@ -43,7 +43,7 @@ def _infra(provider, compute, code, region, identity, credential=None):
     user = User.objects.create(id=uuid.uuid4(), email=f"u-{uuid.uuid4()}@e.io", user_name="u")
     infra = Infrastructure.objects.create(
         user=user, name=f"i-{uuid.uuid4().hex[:6]}", cloud_provider=provider, compute_type=compute,
-        max_cpu=4, max_memory=8, code=code, region=region, provider_identity=identity,
+        code=code, region=region, provider_identity=identity,
         organization_id=uuid.uuid4(), is_cloud_authenticated=True,
     )
     if credential:

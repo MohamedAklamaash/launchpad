@@ -75,7 +75,7 @@ def test_brokered_access_reaches_a_real_api_server(broker, settings, monkeypatch
     user = User.objects.create(id=uuid.uuid4(), email=f"kind-{uuid.uuid4()}@x.io", user_name="kind")
     infra = Infrastructure.objects.create(
         user=user, name="kind-brokered", cloud_provider=provider, compute_type=compute_type,
-        max_cpu=4.0, max_memory=8.0, is_mock=False, code="kind", is_cloud_authenticated=True,
+        is_mock=False, code="kind", is_cloud_authenticated=True,
     )
     environment = Environment.objects.create(infrastructure=infra, status="ACTIVE", cluster_arn="clusters/kind")
 

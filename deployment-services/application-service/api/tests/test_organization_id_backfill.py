@@ -32,7 +32,7 @@ def fixtures(schema_db):
         user = user or _make_user()
         return Infrastructure.objects.create(
             user=user, name=f"infra-{uuid.uuid4()}", cloud_provider="aws",
-            max_cpu=1024, max_memory=512, **overrides,
+            **overrides,
         )
 
     def _make_app(*, infra, user=None, **overrides):
