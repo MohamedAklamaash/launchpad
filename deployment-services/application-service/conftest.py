@@ -121,12 +121,13 @@ def django_db_setup(django_db_blocker):
 
 
 @pytest.fixture
-def schema_db(django_db_setup):
+def schema_db(django_db_setup, db):
     """DB is built from model state (migrations disabled in django_db_setup).
 
-    All api tables exist via syncdb, so this is just a marker fixture the DB-backed
-    tests depend on. Combined with @pytest.mark.django_db, each test runs inside a
-    transaction that is rolled back, keeping tests isolated.
+    All api tables exist via syncdb. Depending on `db` runs each test inside a
+    transaction that is rolled back, so rows never leak between tests: without it, a
+    test's result depends on which tests ran before it in the same process, which breaks
+    under pytest-xdist and sharding.
     """
     yield
 
