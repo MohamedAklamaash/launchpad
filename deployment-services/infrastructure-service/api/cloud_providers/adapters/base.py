@@ -381,6 +381,16 @@ class CloudProviderAdapter:
     def discovers(self) -> bool:
         return self.discovery_port() is not None
 
+    # Safe actions on discovered resources (api/cloud_providers/actions.py). None: this provider
+    # has none yet; the dashboard then shows no action buttons for it.
+    def action_port(self):
+        return None
+
+    def action_credentials(self, infra) -> dict:
+        """The provider-neutral credentials dict handed to ActionPort.perform, under a session
+        name of its own so the provider's audit trail tells actions from inventory reads."""
+        raise ProvisioningUnavailable(f"{self.label} has no actions yet.")
+
     def discovery_regions(self, infra) -> tuple:
         """The regions one run scans unless the user picks others: the infrastructure's own."""
         return (infra.region,) if infra.region else ()

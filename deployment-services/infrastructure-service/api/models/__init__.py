@@ -1,4 +1,5 @@
 from .application import Application
+from .cloud_action_event import CloudActionEvent
 from .cluster_agent import ClusterAgent, ClusterAgentCommand
 from .cost_report import CostReport
 from .custom_domain import CustomDomain
@@ -19,7 +20,7 @@ from .script_api_key import ScriptApiKey
 from .user import User
 
 __all__ = [
-    "Application", "ClusterAgent", "ClusterAgentCommand", "CostReport", "CustomDomain", "Database",
+    "Application", "CloudActionEvent", "ClusterAgent", "ClusterAgentCommand", "CostReport", "CustomDomain", "Database",
     "DiscoverySnapshot", "Environment", "ExitExportAccess", "Infrastructure", "InfrastructureCertificate",
     "Membership", "NukeRun", "OrgTeardownPolicy", "Organization",
     "PlatformDnsRecord", "PolicyRefreshEvent", "ReservedDnsLabel", "ScriptApiKey", "User",

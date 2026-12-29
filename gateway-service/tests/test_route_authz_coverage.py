@@ -73,6 +73,8 @@ DJANGO = {
         "api/v1/infrastructures/<str:infra_id>/costs/": r("authz", infra("test_costs_matrix")),
         "api/v1/infrastructures/<str:infra_id>/inventory/": r(
             "authz", f"{INFRA_TESTS}/test_discovery_api.py::test_every_org_role_can_read_the_inventory"),
+        "api/v1/infrastructures/<str:infra_id>/inventory/actions/": r(
+            "authz", f"{INFRA_TESTS}/test_inventory_actions.py::test_only_owner_and_admin_can_act"),
         "api/v1/infrastructures/inventory-summary/": r(
             "authz", f"{INFRA_TESTS}/test_discovery_api.py::test_every_org_role_can_read_the_summary"),
         "api/v1/infrastructures/<str:infra_id>/custom-domains/": r(
