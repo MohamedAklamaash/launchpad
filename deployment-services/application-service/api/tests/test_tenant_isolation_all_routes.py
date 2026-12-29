@@ -70,8 +70,28 @@ def _deployment(app):
     )
 
 
+def _preview_of(app):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from api.models.application import Application
+    from api.models.pr_preview import PullRequestPreview
+
+    child = Application.objects.create(
+        name=f"{app.name}-pr-1", user=app.user, infrastructure=app.infrastructure, organization_id=app.organization_id,
+        project_remote_url=app.project_remote_url, project_branch="feature", project_commit_hash="a" * 40,
+    )
+    PullRequestPreview.objects.create(
+        application=child, parent=app, pr_number=1, head_sha="a" * 40, expires_at=timezone.now() + timedelta(days=1),
+    )
+    return child
+
+
 def _kwargs(pattern, app, infra, deployment):
     values = {"pk": app.id, "app_id": app.id, "infra_id": infra.id, "deployment_id": deployment.id}
+    if "preview_id" in _id_kwargs(pattern):
+        values["preview_id"] = _preview_of(app).id
     return {name: values[name] for name in _id_kwargs(pattern)}
 
 

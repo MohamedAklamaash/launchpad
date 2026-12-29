@@ -40,6 +40,9 @@ export interface Application {
   build_context: string | null;
   envs: Record<string, string>;
   attached_database_ids: string[];
+  preview_deployments: boolean;
+  preview_max_concurrent: number;
+  preview: PrPreview | null;
   deployment_url: string | null;
   host_url: string | null;
   host_url_status: string | null;
@@ -47,6 +50,21 @@ export interface Application {
   build_id: string | null;
   error_message: string | null;
   failure_hint?: FailureHint | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PrPreview {
+  application_id: string;
+  parent_id: string;
+  pr_number: number;
+  pr_title: string;
+  pr_url: string;
+  status: ApplicationStatus;
+  url: string | null;
+  error_message: string | null;
+  expires_at: string;
+  dropped_env_keys: string[];
   created_at: string;
   updated_at: string;
 }
@@ -173,4 +191,6 @@ export interface ApplicationUpdate {
   machine_size?: string;
   envs?: Record<string, string>;
   attached_database_ids?: string[];
+  preview_deployments?: boolean;
+  preview_max_concurrent?: number;
 }

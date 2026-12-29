@@ -116,5 +116,5 @@ def apps_visible_in_infra(user, infra_id):
     except (LookupError, PermissionError):
         return Application.objects.none()
     return Application.objects.filter(
-        infrastructure_id=infra.id, organization_id=infra.organization_id,
+        infrastructure_id=infra.id, organization_id=infra.organization_id, pr_preview__isnull=True,
     ).defer("envs")

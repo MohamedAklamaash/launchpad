@@ -281,6 +281,15 @@ PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR = int(os.environ.get('PLATFORM_BUILD_MAX_PER
 DEPLOY_QUOTA_PER_USER_PER_HOUR = int(os.environ.get('DEPLOY_QUOTA_PER_USER_PER_HOUR', '30'))
 DEPLOY_QUOTA_PER_ORG_PER_HOUR = int(os.environ.get('DEPLOY_QUOTA_PER_ORG_PER_HOUR', '60'))
 
+# Per-pull-request preview deployments: off until the operator turns it on, then opt-in per application.
+# Every preview is a real, billed deployment in the customer's account, so each is bounded: a cap per
+# application, a TTL, and an hourly deploy limit per application on top of the build/deploy quotas.
+PREVIEW_DEPLOYMENTS_ENABLED = os.environ.get('PREVIEW_DEPLOYMENTS_ENABLED', 'False').lower() == 'true'
+PREVIEW_DEPLOYMENTS_MAX_CEILING = int(os.environ.get('PREVIEW_DEPLOYMENTS_MAX_CEILING', '10'))
+PREVIEW_DEPLOYMENTS_TTL_HOURS = int(os.environ.get('PREVIEW_DEPLOYMENTS_TTL_HOURS', '72'))
+PREVIEW_DEPLOYS_PER_APP_PER_HOUR = int(os.environ.get('PREVIEW_DEPLOYS_PER_APP_PER_HOUR', '10'))
+PREVIEW_REAP_INTERVAL_SECONDS = int(os.environ.get('PREVIEW_REAP_INTERVAL_SECONDS', '300'))
+
 # Second secret for the internal session-credentials broker (keyless AWS trust): held only by
 # application-service and infrastructure-service, unlike INTERNAL_API_TOKEN. Unset: the broker
 # refuses, so keyless infrastructures cannot be reached from application-service.

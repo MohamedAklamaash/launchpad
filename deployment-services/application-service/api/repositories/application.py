@@ -14,10 +14,10 @@ class ApplicationRepository:
         return qs.first()
 
     def get_all_for_user(self, user_id: str, infra_id: str) -> models.QuerySet:
-        owns_any = Application.objects.filter(user_id=user_id, infrastructure_id=infra_id).exists()
-        if owns_any:
-            return Application.objects.filter(user_id=user_id, infrastructure_id=infra_id).defer('envs')
-        return Application.objects.filter(infrastructure_id=infra_id).defer('envs')
+        apps = Application.objects.filter(infrastructure_id=infra_id, pr_preview__isnull=True)
+        if apps.filter(user_id=user_id).exists():
+            return apps.filter(user_id=user_id).defer('envs')
+        return apps.defer('envs')
 
     def update(self, application_id: str, data: dict) -> Application:
         Application.objects.filter(id=application_id).update(**data)

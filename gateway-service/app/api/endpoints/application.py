@@ -126,6 +126,18 @@ async def application_rotate_webhook_secret(app_id: uuid.UUID, request: Request)
     )
 
 
+@router.get("/{app_id}/previews", summary="List an application's pull request previews")
+async def application_previews(app_id: uuid.UUID, request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/previews/", request)
+
+
+@router.delete("/{app_id}/previews/{preview_id}", summary="Delete a pull request preview", status_code=204)
+async def application_preview_delete(app_id: uuid.UUID, preview_id: uuid.UUID, request: Request):
+    return await proxy_request(
+        f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/previews/{preview_id}/", request,
+    )
+
+
 @router.get("/{app_id}/logs", summary="Tail an application's runtime logs",
             response_model=RuntimeLogsResponse)
 async def application_logs(app_id: uuid.UUID, request: Request):

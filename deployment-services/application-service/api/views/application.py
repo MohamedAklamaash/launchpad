@@ -38,6 +38,7 @@ from api.services.org_authz import (
     has_app_capability,
     orgs_enabled,
 )
+from api.services.pr_preview_view import preview_detail, preview_settings
 from api.views.application_rollback import (
     ApplicationDeploymentsView,
     ApplicationResumeAutoDeployView,
@@ -57,6 +58,7 @@ from api.views.application_serializers import (
     WakeResponseSerializer,
     WebhookSecretResponseSerializer,
 )
+from api.views.pr_preview_webhook import handle_pull_request_delivery
 
 __all__ = [
     "ApplicationDeployView",
@@ -183,6 +185,7 @@ class ApplicationDetailDeleteView(APIView):
             "port": app.port, "url": app.project_remote_url, "branch": app.project_branch,
             "dockerfile_path": app.dockerfile_path, "build_context": app.build_context or "", "envs": _visible_envs(request, app),
             "attached_database_ids": app.attached_database_ids or [],
+            **preview_detail(app),
             "deployment_url": app.deployment_url,
             "host_url": host_url, "host_url_status": host_url_status,
             "infrastructure_exited": app.infrastructure.exited_at is not None,
@@ -236,6 +239,7 @@ class ApplicationUpdateView(APIView):
                 "alloted_memory": updated.alloted_memory, "machine_size": updated.machine_size, "port": updated.port,
                 "attached_database_ids": updated.attached_database_ids or [],
                 "alerts_enabled": updated.alerts_enabled,
+                **preview_settings(updated),
                 "updated_at": updated.updated_at.isoformat(),
             })
         except InfrastructureBlockedError as e:
@@ -519,11 +523,15 @@ def _invalid_webhook_signature():
 
 
 _WEBHOOK_RESULTS = {"accepted": "deployed", "pong": "ping", "ignored": "ignored", "duplicate": "duplicate"}
+_PREVIEW_RESULTS = {"accepted": "preview", "removed": "preview_removed"}
 _NULL_SHA = '0' * 40
 
 
 def _record_webhook_delivery(app_id, response):
-    result = _WEBHOOK_RESULTS.get((response.data or {}).get("status"), "error")
+    data = response.data or {}
+    result = _WEBHOOK_RESULTS.get(data.get("status"), "error")
+    if data.get("preview"):
+        result = _PREVIEW_RESULTS.get(data.get("status"), result)
     Application.objects.filter(id=app_id).update(
         last_webhook_at=timezone.now(), last_webhook_result=result,
     )
@@ -536,7 +544,7 @@ def _is_branch_deletion(payload: dict) -> bool:
 def _handle_verified_delivery(request, app, app_id: str, event_type: str):
     if event_type == 'ping':
         return Response({"status": "pong"}, status=status.HTTP_200_OK)
-    if event_type != 'push':
+    if event_type not in ('push', 'pull_request'):
         return Response({"status": "ignored", "event": event_type}, status=status.HTTP_200_OK)
 
     payload = request.data if isinstance(request.data, dict) else {}
@@ -548,6 +556,9 @@ def _handle_verified_delivery(request, app, app_id: str, event_type: str):
         if not isinstance(payload, dict):
             logger.warning(f"GitHub webhook for app {app_id}: unparseable form payload")
             return Response({"error": "Invalid payload"}, status=status.HTTP_400_BAD_REQUEST)
+
+    if event_type == 'pull_request':
+        return handle_pull_request_delivery(payload, request.body, app)
 
     if not app.project_branch:
         logger.info(f"GitHub webhook for app {app_id}: no tracked branch configured; ignoring push")
@@ -667,8 +678,18 @@ def application_rotate_webhook_secret(request, app_id: str):
     return Response({
         "webhook_url": webhook_url,
         "secret": secret,
-        "instructions": (
-            "In GitHub: Settings > Webhooks > Add webhook. Paste the URL and secret, "
-            "set Content type to application/json, and select the 'Just the push event' trigger."
-        ),
+        "instructions": _webhook_instructions(),
     }, status=status.HTTP_200_OK)
+
+
+def _webhook_instructions() -> str:
+    text = (
+        "In GitHub: Settings > Webhooks > Add webhook. Paste the URL and secret, "
+        "set Content type to application/json, and select the 'Just the push event' trigger."
+    )
+    if settings.PREVIEW_DEPLOYMENTS_ENABLED:
+        text = text.replace(
+            "select the 'Just the push event' trigger.",
+            "and select 'Let me select individual events': Pushes, plus Pull requests if you turn on previews.",
+        )
+    return text

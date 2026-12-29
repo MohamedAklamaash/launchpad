@@ -6,6 +6,7 @@ import { normalizeCapabilities, type ProviderCapability } from '@/lib/cloud-prov
 
 interface PlatformState {
   demoMode: boolean;
+  previewDeployments: boolean;
   providers: ProviderCapability[];
   status: 'idle' | 'loading' | 'ready' | 'error';
   load: () => Promise<void>;
@@ -13,6 +14,7 @@ interface PlatformState {
 
 export const usePlatformStore = create<PlatformState>((set, get) => ({
   demoMode: false,
+  previewDeployments: false,
   providers: normalizeCapabilities(null),
   status: 'idle',
 
@@ -23,11 +25,12 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
       const capabilities = await infrastructureApi.listCapabilities();
       set({
         demoMode: capabilities.demo_mode === true,
+        previewDeployments: capabilities.preview_deployments === true,
         providers: normalizeCapabilities(capabilities),
         status: 'ready',
       });
     } catch {
-      set({ demoMode: false, status: 'error' });
+      set({ demoMode: false, previewDeployments: false, status: 'error' });
     }
   },
 }));

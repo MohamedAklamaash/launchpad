@@ -1,7 +1,13 @@
-import { AlertTriangle, Moon, RefreshCw } from 'lucide-react';
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { AlertTriangle, GitPullRequest, Moon, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ErrorState } from '@/components/ui/notice';
-import { Application } from '@/types/application';
+import { Application, PrPreview } from '@/types/application';
+import { previewExpiryText, pullRequestLabel } from '@/lib/pr-previews';
+import { remainingLabel } from '@/lib/ttl';
 import { cn } from '@/lib/utils';
 
 export function ExitedBanner() {
@@ -24,6 +30,30 @@ export function SleepingBanner() {
     <div className="flex items-center gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
       <Moon className="size-3.5 shrink-0 text-muted-foreground" />
       <p className="text-sm text-foreground">Scaled to zero. Use Wake up to bring it back.</p>
+    </div>
+  );
+}
+
+export function PreviewBanner({ preview }: { preview: PrPreview }) {
+  const [now] = useState(() => Date.now());
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
+      <GitPullRequest className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0 text-sm text-foreground">
+        <p>
+          Preview of pull request{' '}
+          <a href={preview.pr_url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
+            {pullRequestLabel(preview.pr_number, preview.pr_title)}
+          </a>
+          . It is rebuilt on every push to that branch.
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {previewExpiryText(remainingLabel(preview.expires_at, now))}.{' '}
+          <Link href={`/dashboard/applications/${preview.parent_id}`} className="text-brand hover:underline">
+            Back to the application
+          </Link>
+        </p>
+      </div>
     </div>
   );
 }

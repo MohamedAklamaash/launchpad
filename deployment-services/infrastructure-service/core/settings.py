@@ -273,6 +273,10 @@ VM_ENABLED = os.environ.get('VM_ENABLED', 'False').lower() == 'true'
 # until a real-account run passes. Gates creating one; databases that already exist keep rendering.
 EC2_DATABASES_ENABLED = os.environ.get('EC2_DATABASES_ENABLED', 'False').lower() == 'true'
 
+# Per-pull-request preview deployments (application-service enforces; this service only reports it in
+# /capabilities). Must equal application-service's value. Off by default.
+PREVIEW_DEPLOYMENTS_ENABLED = os.environ.get('PREVIEW_DEPLOYMENTS_ENABLED', 'False').lower() == 'true'
+
 # GCP/Azure (Beta) Terraform provisioning has never run against a real account.
 # Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.
 # The image the in-account CodeBuild project builds with (infra/aws/modules/build var.build_image).

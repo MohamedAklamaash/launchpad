@@ -422,7 +422,7 @@ def test_signed_other_branch_tag_or_deletion_neither_deploys_nor_advances(mock_e
 
 @pytest.mark.django_db
 @patch("api.views.application.DeploymentQueue.enqueue_deployment")
-@pytest.mark.parametrize("event", ["ping", "delete", "create", "pull_request"])
+@pytest.mark.parametrize("event", ["ping", "delete", "create"])
 def test_signed_non_push_events_never_deploy(mock_enqueue, app_row, fake_redis, event):
     app, secret = app_row
     response = _raw_post(app.id, PUSH, _sign(secret, PUSH), event=event)

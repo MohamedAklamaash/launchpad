@@ -311,6 +311,55 @@ def test_database_injection_ignores_an_id_from_another_infra(org):
     assert plain_env["PRIMARY_DB_HOST"] == "db.example.com"
 
 
+# ── pull request previews: listed under VIEW, deleted under DEPLOY ───────────────────
+
+def _pr_preview(parent):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from api.models.application import Application
+    from api.models.pr_preview import PullRequestPreview
+
+    child = Application.objects.create(
+        name=f"{parent.name}-pr-1", user=parent.user, infrastructure=parent.infrastructure,
+        organization_id=parent.organization_id, project_remote_url=parent.project_remote_url,
+        project_branch="feature", project_commit_hash="a" * 40,
+    )
+    PullRequestPreview.objects.create(
+        application=child, parent=parent, pr_number=1, head_sha="a" * 40, expires_at=timezone.now() + timedelta(days=1),
+    )
+    return child
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_pr_preview_list_matrix(factory, org, role):
+    from api.views.pr_previews import pr_preview_list
+
+    _, app = make_stack(organization=org)
+    child = _pr_preview(app)
+    resp = call(factory, pr_preview_list, _as(org, role), method="get", app_id=app.id)
+    assert resp.status_code == (200 if _allowed(role, Capability.VIEW) else 403)
+    if resp.status_code == 200:
+        assert [p["application_id"] for p in resp.data] == [str(child.id)]
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_pr_preview_delete_matrix(factory, org, role):
+    from api.models.application import Application
+    from api.views.pr_previews import pr_preview_delete
+
+    _, app = make_stack(organization=org)
+    child = _pr_preview(app)
+    resp = call(factory, pr_preview_delete, _as(org, role), method="delete", app_id=app.id, preview_id=child.id)
+    if _allowed(role, Capability.DEPLOY):
+        assert resp.status_code == 204
+        assert not Application.objects.filter(id=child.id).exists()
+    else:
+        assert resp.status_code == 403
+        assert Application.objects.filter(id=child.id).exists()
+
+
 # ── DELETE_APPLICATION (carry-forward owner+admin) ───────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)

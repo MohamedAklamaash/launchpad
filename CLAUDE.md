@@ -77,6 +77,14 @@ customer tree and not reachable by the provisioning worker's credentials (see ea
   `REAL_PROVISIONING_PROVIDERS`, never by the label (`adapter.available()` treats everything but ungated `ga` alike).
 - Never describe a Beta or Preview target as verified on a real cloud account.
 
+## Pull request previews
+
+Dark: `PREVIEW_DEPLOYMENTS_ENABLED` (off, same value in infrastructure- and application-service, reported in
+`/capabilities`) plus a per-application opt-in. A preview is a child `Application` row (`PullRequestPreview`)
+in the parent's infrastructure, built and torn down through the normal deploy and cleanup paths; capped,
+smallest size, TTL-reaped, no database by default, forks ignored. Never run on a real account.
+`docs/PREVIEW_DEPLOYMENTS.md`.
+
 ## Auth model
 
 - **User auth:** JWT issued by auth-service; Django services verify it in `shared/middleware/authentication.py`.

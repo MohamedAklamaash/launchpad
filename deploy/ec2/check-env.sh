@@ -141,6 +141,13 @@ ec2_db_app="$(val "$dir/application.env" EC2_DATABASES_ENABLED | tr '[:upper:]' 
 if [ "$ec2_db_infra" = true ]; then
     echo "WARN: EC2_DATABASES_ENABLED=true offers managed databases on EC2 (Docker host), which has never run on a real account" >&2
 fi
+infra_previews="$(val "$dir/infrastructure.env" PREVIEW_DEPLOYMENTS_ENABLED | tr '[:upper:]' '[:lower:]')"
+app_previews="$(val "$dir/application.env" PREVIEW_DEPLOYMENTS_ENABLED | tr '[:upper:]' '[:lower:]')"
+[ "${infra_previews:-false}" = "${app_previews:-false}" ] \
+    || bad "PREVIEW_DEPLOYMENTS_ENABLED must be the same in infrastructure.env and application.env"
+if [ "$infra_previews" = true ]; then
+    echo "WARN: PREVIEW_DEPLOYMENTS_ENABLED=true lets applications that opt in deploy a billed copy of themselves per pull request in the customer's account (capped, expiring); unproven on a real account" >&2
+fi
 # Azure consent onboarding (optional): both values or neither; the certificate is a sealed value or a
 # file reference, never an inline PEM. Checked without printing either.
 azure_app="$(val "$dir/infrastructure.env" AZURE_PLATFORM_CLIENT_ID)"

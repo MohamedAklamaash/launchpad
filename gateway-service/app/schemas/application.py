@@ -79,6 +79,10 @@ class AppUpdateBody(BaseModel):
         description="Full replacement list of managed database ids to inject into this app. "
         "Does not trigger a redeploy — redeploy to apply.",
     )
+    preview_deployments: bool | None = Field(
+        default=None, description="Deploy a small copy per open pull request (needs the platform flag)",
+    )
+    preview_max_concurrent: int | None = Field(default=None, description="Most previews at once, 1 to 10")
 
 
 class AppUpdateResponse(BaseModel):

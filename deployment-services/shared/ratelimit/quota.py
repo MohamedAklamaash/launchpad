@@ -10,6 +10,7 @@ WINDOW_SECONDS = 3600
 SCOPE_PHRASES = {
     "user": "for your account",
     "org": "for this organization",
+    "app": "for this application",
 }
 
 

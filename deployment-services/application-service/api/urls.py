@@ -35,6 +35,7 @@ from api.views.health import health_check, liveness_check, readiness_check
 from api.views.infrastructure_validation import infrastructure_validation
 from api.views.metrics import metrics_view
 from api.views.nuke_internal import nuke_applications, teardown_inventory
+from api.views.pr_previews import pr_preview_delete, pr_preview_list
 from api.views.runtime_logs import runtime_logs, runtime_logs_stream
 
 urlpatterns = [
@@ -51,6 +52,8 @@ urlpatterns = [
     path('applications/<uuid:pk>/deployments/<uuid:deployment_id>/preview/', ApplicationRollbackPreviewView.as_view(), name='application-rollback-preview'),
     path('applications/<uuid:pk>/deployments/<uuid:deployment_id>/rollback/', ApplicationRollbackView.as_view(), name='application-rollback'),
     path('applications/<uuid:pk>/resume-auto-deploy/', ApplicationResumeAutoDeployView.as_view(), name='application-resume-auto-deploy'),
+    path('applications/<uuid:app_id>/previews/', pr_preview_list, name='pr-preview-list'),
+    path('applications/<uuid:app_id>/previews/<uuid:preview_id>/', pr_preview_delete, name='pr-preview-delete'),
     path('applications/<uuid:app_id>/webhook-secret/', application_rotate_webhook_secret, name='application-webhook-secret'),
     path('webhooks/github/<uuid:app_id>/', application_github_webhook, name='application-github-webhook'),
     path('builds/context/<str:token>/', build_context_download, name='build-context-download'),
