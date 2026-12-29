@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("api", "0059_discovery_snapshot"),
+        ("api", "0060_retire_resource_ceilings"),
     ]
 
     operations = [
