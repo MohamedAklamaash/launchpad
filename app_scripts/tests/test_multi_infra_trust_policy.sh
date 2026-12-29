@@ -1164,6 +1164,99 @@ test_delete_keeps_a_provider_another_role_trusts
 test_delete_never_touches_a_provider_the_script_did_not_create
 test_delete_finds_the_provider_from_the_issuer_when_the_role_is_gone
 
+# ── Another Launchpad install on the same role ──────────────────────────────────────
+
+OTHER_ARN="arn:aws:iam::111111111111:oidc-provider/other.launchpad.example"
+
+seed_role_with_other_install() {
+  echo "$OTHER_ARN" > "$STATE_DIR/other-oidc-providers.txt"
+  cat > "$STATE_DIR/role.json" <<JSON
+{
+  "Role": {
+    "AssumeRolePolicyDocument": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {"Effect": "Allow", "Principal": {"Federated": "$OTHER_ARN"},
+         "Action": "sts:AssumeRoleWithWebIdentity",
+         "Condition": {"StringEquals": {"other.launchpad.example:aud": "sts.amazonaws.com",
+                                         "other.launchpad.example:sub": "infra:other-infra-1"}}}
+      ]
+    },
+    "MaxSessionDuration": 3600,
+    "Tags": []
+  }
+}
+JSON
+}
+
+test_another_launchpad_installs_trust_statement_is_kept() {
+  setup
+  seed_role_with_other_install
+  run_keyless FAKE_CURL_CODE=202
+  assert_exit_zero "keyless run on a role another Launchpad install already trusts completes"
+  assert_not_contains "$LAST_LOG" "WARNING: the existing trust policy" "the other install's statement is not called foreign"
+  assert_contains "$LAST_LOG" "Keeping 1 trust statement(s) of other Launchpad installs" "the run says it kept them"
+  trust_check "$OTHER_ARN" "$OIDC_ARN" <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+by_arn = {s["Principal"]["Federated"]: s for s in statements if "Federated" in s["Principal"]}
+other = by_arn[sys.argv[2]]["Condition"]["StringEquals"]
+assert other["other.launchpad.example:sub"] == "infra:other-infra-1", other
+ours = by_arn[sys.argv[3]]["Condition"]["StringEquals"]
+assert ours["launchpad.example.test:sub"] == ["infra:infra-aaaa"], ours
+print("ok - the other install's statement is carried over unchanged next to this infrastructure's own")
+PYEOF
+  run_keyless FAKE_CURL_CODE=202
+  trust_check "$OTHER_ARN" <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+assert len([s for s in statements if s["Principal"].get("Federated") == sys.argv[2]]) == 1, statements
+print("ok - a re-run does not duplicate the other install's statement")
+PYEOF
+  teardown
+}
+
+test_a_non_launchpad_federated_statement_is_still_warned_about_and_replaced() {
+  setup
+  echo "$OTHER_ARN" > "$STATE_DIR/other-oidc-providers.txt"
+  cat > "$STATE_DIR/role.json" <<JSON
+{
+  "Role": {
+    "AssumeRolePolicyDocument": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {"Effect": "Allow", "Principal": {"Federated": "$OTHER_ARN"},
+         "Action": "sts:AssumeRoleWithWebIdentity",
+         "Condition": {"StringEquals": {"other.launchpad.example:sub": "repo:acme/app:ref:refs/heads/main"}}}
+      ]
+    },
+    "MaxSessionDuration": 3600,
+    "Tags": []
+  }
+}
+JSON
+  run_keyless FAKE_CURL_CODE=202
+  assert_contains "$LAST_LOG" "has 1 statement(s) that do not name the Launchpad platform" "a customer's own federated statement is still warned about"
+  trust_check "$OTHER_ARN" <<'PYEOF'
+import json, sys
+statements = json.load(open(sys.argv[1]))["Statement"]
+assert all(s["Principal"].get("Federated") != sys.argv[2] for s in statements), statements
+print("ok - a non-Launchpad federated statement is replaced as before")
+PYEOF
+  teardown
+}
+
+test_the_infra_prefix_matches_the_policy_data() {
+  local prefix
+  prefix=$(python3 -c "import json;print(json.load(open('$REPO_ROOT/deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json'))['web_identity_trust']['subject_prefix'])")
+  [ "$prefix" = "infra:" ] && pass "the script's kept-statement prefix equals web_identity_trust.subject_prefix" \
+    || fail "subject_prefix is $prefix; update create_aws_role.sh's infra:?* match"
+}
+
+test_another_launchpad_installs_trust_statement_is_kept
+test_a_non_launchpad_federated_statement_is_still_warned_about_and_replaced
+test_the_infra_prefix_matches_the_policy_data
+
 if [ "$FAILURES" -gt 0 ]; then
   echo "$FAILURES assertion(s) failed."
   exit 1

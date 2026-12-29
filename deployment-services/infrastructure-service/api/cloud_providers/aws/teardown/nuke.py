@@ -388,6 +388,21 @@ _EC2_DESCRIBE_BY_ID = {
 
 
 _ECS_GONE_CODES = ("ClusterNotFoundException", "ServiceNotFoundException")
+# An instance that is shutting down is already gone for the purposes of "is anything left": the tag index
+# and its volumes lag the termination by minutes.
+_INSTANCE_GONE_STATES = ("terminated", "shutting-down")
+
+
+def _volume_is_going(ec2, volume: dict) -> bool:
+    """Deleting or deleted, or attached only to instances that are going away with DeleteOnTermination."""
+    if volume.get("State") in ("deleting", "deleted"):
+        return True
+    attachments = volume.get("Attachments") or []
+    if not attachments or not all(a.get("DeleteOnTermination") for a in attachments):
+        return False
+    ids = [a["InstanceId"] for a in attachments]
+    states = [i["State"]["Name"] for r in ec2.describe_instances(InstanceIds=ids)["Reservations"] for i in r["Instances"]]
+    return bool(states) and all(state in _INSTANCE_GONE_STATES for state in states)
 
 
 def _is_deleted_tombstone(ctx: _NukeContext, arn: str) -> bool:
@@ -418,7 +433,11 @@ def _is_deleted_tombstone(ctx: _NukeContext, arn: str) -> bool:
             ec2 = ctx.boto_client("ec2")
             reservations = ec2.describe_instances(InstanceIds=[resource_id])["Reservations"]
             states = [i["State"]["Name"] for r in reservations for i in r["Instances"]]
-            return not states or all(state == "terminated" for state in states)
+            return not states or all(state in _INSTANCE_GONE_STATES for state in states)
+        if kind == "volume":
+            ec2 = ctx.boto_client("ec2")
+            volumes = ec2.describe_volumes(VolumeIds=[resource_id])["Volumes"]
+            return all(_volume_is_going(ec2, volume) for volume in volumes)
         if arn.split(":")[2] == "ec2" and kind in _EC2_DESCRIBE_BY_ID:
             method, id_param, result_key = _EC2_DESCRIBE_BY_ID[kind]
             ec2 = ctx.boto_client("ec2")

@@ -681,6 +681,7 @@ EXISTING_COMPUTE_TYPES=""
 LEGACY_EKS_DETECTED=""
 
 FOREIGN_TRUST_STATEMENTS=0
+KEPT_TRUST_STATEMENTS=""
 
 if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-name "${ROLE_NAME}"; then
   ROLE_EXISTS=1
@@ -753,6 +754,48 @@ if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-
   case "$FOREIGN_TRUST_STATEMENTS" in
     ''|*[!0-9]*) FOREIGN_TRUST_STATEMENTS=0 ;;
   esac
+
+  # Keyless statements of OTHER Launchpad installs on this role (another issuer, subjects all
+  # "infra:<id>", the audience Launchpad mints) are not ours to rewrite: they are carried over
+  # unchanged into the new trust policy. Only statements that are neither this run's nor one of
+  # these stay "foreign" and are replaced (with the warning below). "infra:" is
+  # web_identity_trust.subject_prefix in policy.json (a test pins the equality).
+  KEPT_TRUST_STATEMENTS=""
+  KEPT_TRUST_COUNT=0
+  _other_issuers=$(aws iam get-role --role-name "${ROLE_NAME}" \
+    --query "Role.AssumeRolePolicyDocument.Statement[?Effect=='Allow' && Action=='sts:AssumeRoleWithWebIdentity'].Principal.Federated" \
+    --output text 2>/dev/null) || _other_issuers=""
+  [ "$_other_issuers" = "None" ] && _other_issuers=""
+  _seen=" "
+  # shellcheck disable=SC2086
+  for _arn in $_other_issuers; do
+    [ "$_arn" = "$OIDC_PROVIDER_ARN" ] && continue
+    case "$_seen" in *" $_arn "*) continue ;; esac
+    _seen="$_seen$_arn "
+    _host="${_arn#*oidc-provider/}"
+    _subs=$(aws iam get-role --role-name "${ROLE_NAME}" \
+      --query "Role.AssumeRolePolicyDocument.Statement[?Principal.Federated=='${_arn}' && Effect=='Allow'].Condition.StringEquals.\"${_host}:sub\"" \
+      --output text 2>/dev/null) || _subs=""
+    [ "$_subs" = "None" ] && _subs=""
+    [ -z "$_subs" ] && continue
+    _launchpad_only=1
+    for _sub in $_subs; do
+      case "$_sub" in infra:?*) ;; *) _launchpad_only=0 ;; esac
+    done
+    [ "$_launchpad_only" = "1" ] || continue
+    _statement=$(aws iam get-role --role-name "${ROLE_NAME}" \
+      --query "Role.AssumeRolePolicyDocument.Statement[?Principal.Federated=='${_arn}' && Effect=='Allow'] | [0]" \
+      --output json 2>/dev/null) || continue
+    KEPT_TRUST_STATEMENTS="${KEPT_TRUST_STATEMENTS:+$KEPT_TRUST_STATEMENTS,
+    }${_statement}"
+    KEPT_TRUST_COUNT=$((KEPT_TRUST_COUNT + 1))
+  done
+  unset _seen _other_issuers _arn _host _subs _sub _launchpad_only _statement
+  FOREIGN_TRUST_STATEMENTS=$((FOREIGN_TRUST_STATEMENTS - KEPT_TRUST_COUNT))
+  [ "$FOREIGN_TRUST_STATEMENTS" -lt 0 ] && FOREIGN_TRUST_STATEMENTS=0
+  if [ "$KEPT_TRUST_COUNT" -gt 0 ]; then
+    echo "Keeping ${KEPT_TRUST_COUNT} trust statement(s) of other Launchpad installs on ${ROLE_NAME} unchanged."
+  fi
 
   # A "+" separator, not "," — IAM tag values only allow letters, digits, spaces, and
   # `_ . : / = + - @` (see the tag-write below); a comma-joined value is rejected by
@@ -912,6 +955,10 @@ _write_trust_policy() {
   if [ -z "$statements" ]; then
     echo "ERROR: the trust policy would trust nobody; nothing was changed." >&2
     exit 1
+  fi
+  if [ -n "$KEPT_TRUST_STATEMENTS" ]; then
+    statements="${statements},
+    ${KEPT_TRUST_STATEMENTS}"
   fi
   printf '{\n  "Version": "2012-10-17",\n  "Statement": [\n    %s\n  ]\n}\n' "$statements" > "$WORK_DIR/trust-policy.json"
 }

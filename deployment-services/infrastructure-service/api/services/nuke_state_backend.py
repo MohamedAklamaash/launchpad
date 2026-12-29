@@ -18,13 +18,11 @@ def _manage_state_backend(ctx: _NukeContext) -> dict:
     if ctx.mock:
         return {"mock": True}
 
-    others = _other_infras_same_account(ctx.infra)
-    if others:
-        return {
-            "action": "kept",
-            "reason": f"shared with {len(others)} other infrastructure(s) in this AWS account",
-            "own_state": _delete_own_state(ctx),
-        }
+    from api.services.nuke_shared_account import shared_account_reasons
+
+    reasons = shared_account_reasons(ctx)
+    if reasons:
+        return {"action": "kept", "reason": "; ".join(reasons), "own_state": _delete_own_state(ctx)}
     return _delete_state_backend(ctx)
 
 
