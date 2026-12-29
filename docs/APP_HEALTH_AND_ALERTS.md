@@ -42,8 +42,8 @@ already says Sleeping, Deploying and Failed.
 ## Probe and alerts
 
 The deployment worker runs one probe loop (`APP_HEALTH_POLL_SECONDS`, default 300, `0` disables;
-a Redis lock keeps two workers from probing at once). It probes ACTIVE, awake apps with alerts on
-on real (non-demo) infrastructures. Each probe is one `GetMetricData` call in the customer's account,
+a Redis lock keeps two workers from probing at once). It probes ACTIVE, awake apps on real (non-demo)
+infrastructures, whether or not their alerts are on (the toggle only controls email). Each probe is one `GetMetricData` call in the customer's account,
 about 8 metrics per app per probe (roughly $0.7 per app per month in CloudWatch API charges).
 
 Emails go through the existing notification queue and `infra-notification-event` template with three new

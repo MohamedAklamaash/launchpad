@@ -31,6 +31,17 @@ def test_derive_health_table(status, sleeping, probe, expected):
     assert derive_health(status=status, is_sleeping=sleeping, probe_state=probe).state == expected
 
 
+def test_an_unprobed_running_app_does_not_claim_a_clean_check():
+    health = derive_health(status="ACTIVE", is_sleeping=False)
+    assert health.state == "healthy"
+    assert health.reason == app_health.UNPROBED_REASON
+    assert derive_health(status="ACTIVE", is_sleeping=False, probe_state="healthy").reason == app_health.REASONS["healthy"]
+
+
+def test_account_ids_match_the_auth_service_derivation():
+    assert str(app_alerts.account_id_for_email("  Foo@Example.com ")) == "b14dee24-392c-5967-a9ac-681229c9ca5f"
+
+
 def test_failed_deploy_reason_says_so():
     assert derive_health(status="FAILED", is_sleeping=False).reason == "The last deploy failed"
 
@@ -279,18 +290,18 @@ def test_no_signal_leaves_state_and_alert_untouched(make_app, alerts, settings):
 
 
 @pytest.mark.django_db
-def test_monitor_skips_sleeping_mock_exited_and_opted_out_apps(make_app, schema_db):
+def test_monitor_skips_sleeping_failed_mock_and_exited_apps_but_keeps_probing_muted_ones(make_app, schema_db):
     from api.models.infrastructure import Infrastructure
 
     watched = make_app(name="watched")
     make_app(name="asleep", is_sleeping=True)
     make_app(name="failed", status="FAILED")
-    make_app(name="muted", alerts_enabled=False)
+    muted = make_app(name="muted", alerts_enabled=False)
     mock_app = make_app(name="mock")
     Infrastructure.objects.filter(id=mock_app.infrastructure_id).update(is_mock=True)
     gone = make_app(name="gone")
     Infrastructure.objects.filter(id=gone.infrastructure_id).update(exited_at=NOW)
-    assert [a.id for a in app_health_monitor.monitored_apps()] == [watched.id]
+    assert {a.id for a in app_health_monitor.monitored_apps()} == {watched.id, muted.id}
 
 
 @pytest.mark.django_db

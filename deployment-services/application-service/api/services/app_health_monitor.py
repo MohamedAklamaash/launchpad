@@ -44,7 +44,7 @@ def apply_probe(app: Application, probe: str | None, now: datetime) -> None:
 
 def monitored_apps():
     return Application.objects.filter(
-        status="ACTIVE", is_sleeping=False, alerts_enabled=True,
+        status="ACTIVE", is_sleeping=False,
         infrastructure__exited_at__isnull=True, infrastructure__is_mock=False,
     ).select_related("infrastructure", "user")
 

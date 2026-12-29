@@ -15,6 +15,8 @@ SIGNAL_WINDOW = timedelta(minutes=10)
 ERROR_RATE_DEGRADED = 0.5
 ERROR_RATE_MIN_REQUESTS = 20
 
+UNPROBED_REASON = "Running; this target reports no health checks yet"
+
 REASONS = {
     HEALTHY: "Running with no problems detected",
     DEGRADED: "Running, but some capacity or requests are failing",
@@ -41,8 +43,9 @@ def derive_health(*, status: str, is_sleeping: bool, probe_state: str = "") -> H
         return Health(UNHEALTHY, FAILED_REASON)
     if status != "ACTIVE":
         return Health(NOT_DEPLOYED, REASONS[NOT_DEPLOYED])
-    state = probe_state if probe_state in PROBE_STATES else HEALTHY
-    return Health(state, REASONS[state])
+    if probe_state not in PROBE_STATES:
+        return Health(HEALTHY, UNPROBED_REASON)
+    return Health(probe_state, REASONS[probe_state])
 
 
 def classify_probe(*, healthy_targets: float | None, desired_count: int,

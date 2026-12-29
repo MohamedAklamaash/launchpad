@@ -98,6 +98,9 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 | Logs | `log` named **Build logs** (in the build-log dialog) and `log` named **Runtime logs**; each line is a direct child element. Runtime logs load on open; buttons **Refresh** and **Live** (exact) |
 | Rollback | the preview `dialog` with `button` **Confirm rollback**; afterwards `button` **Resume auto-deploy on push** |
 | Delete app | `button` **Delete** (exact) |
+| Health | on a running app, beside the status text, one of **Healthy**, **Degraded**, **Unhealthy** (its `title` is the reason); demo infrastructures add "Simulated" to that title. Sleeping, Deploying and Failed show only the status text |
+| Email alerts | in the **Observability** section a `switch` named **Email alerts** (on by default; disabled for roles that cannot edit the app); toggling it toasts **Email alerts on** or **Email alerts off** |
+| Metrics | the **Metrics** heading with a **Simulated** chip on demo infrastructures (was **Sample data**); an unavailable series shows its reason in place of a number |
 
 ## Organization
 | Thing | Role / name |

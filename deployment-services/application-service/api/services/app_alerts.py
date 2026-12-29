@@ -65,7 +65,10 @@ def alert_recipients(app: Application) -> list[User]:
     if not allowed:
         return []
     users = User.objects.filter(is_active=True).only("id", "email", "user_name")
-    return [u for u in users.iterator() if account_id_for_email(u.email) in allowed]
+    recipients = [u for u in users.iterator() if account_id_for_email(u.email) in allowed]
+    if not recipients:
+        logger.warning("No user matches the owner or admin memberships of organization %s", app.organization_id)
+    return recipients
 
 
 def _cooldown_acquired(app: Application, event: str) -> bool:
