@@ -1,6 +1,8 @@
 import { apiClient } from './client';
 import type {
   Inventory,
+  InventoryActionBody,
+  InventoryActionResult,
   InventoryFindings,
   InventoryFindingsQuery,
   InventoryQuery,
@@ -111,6 +113,11 @@ export const infrastructureApi = {
     const response = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params });
     // cached=1 with nothing fresh is a 204: the caller decides whether to trigger a read.
     return response.status === 204 ? null : response.data;
+  },
+
+  runInventoryAction: async (id: string, body: InventoryActionBody): Promise<InventoryActionResult> => {
+    const { data } = await apiClient.post(`/api/infrastructures/${id}/inventory/actions`, body);
+    return data;
   },
 
   getInventoryFindings: async (id: string, query: InventoryFindingsQuery = {}): Promise<InventoryFindings> => {

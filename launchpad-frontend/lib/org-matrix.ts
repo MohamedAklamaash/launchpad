@@ -16,7 +16,8 @@ export type Capability =
   | 'members_change_role'
   | 'billing'
   | 'delete_application'
-  | 'manage_infrastructure';
+  | 'manage_infrastructure'
+  | 'cloud_actions';
 
 const OWNER: OrgRole[] = ['owner'];
 const OWNER_ADMIN: OrgRole[] = ['owner', 'admin'];
@@ -39,6 +40,7 @@ const MATRIX: Record<Capability, OrgRole[]> = {
   billing: OWNER,
   delete_application: OWNER_ADMIN,
   manage_infrastructure: OWNER,
+  cloud_actions: OWNER_ADMIN,
 };
 
 export function roleCan(role: OrgRole, capability: Capability): boolean {

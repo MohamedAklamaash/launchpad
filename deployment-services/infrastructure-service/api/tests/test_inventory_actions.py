@@ -349,8 +349,9 @@ def _row(data, kind, **want):
     return next(i for i in data["items"] if i["kind"] == kind and all(i.get(k) == v for k, v in want.items()))
 
 
-@pytest.mark.parametrize("role,allowed", [("owner", True), ("admin", True), ("developer", False), ("viewer", False)])
-def test_only_owner_and_admin_can_act(factory, demo, role, allowed):
+@pytest.mark.parametrize("role", ["owner", "admin", "developer", "viewer"])
+def test_only_owner_and_admin_can_act(factory, demo, role):
+    allowed = role in ("owner", "admin")
     org, infra = demo
     data = _inventory(factory, org, infra)
     row = _row(data, "ec2:instance", launchpad_managed=False, status="running")
@@ -361,7 +362,7 @@ def test_only_owner_and_admin_can_act(factory, demo, role, allowed):
 
 
 def test_outsider_gets_a_404(factory, demo):
-    org, infra = demo
+    _, infra = demo
     resp = _act(factory, _member(make_org(), "owner"), infra, action="reboot", kind="ec2:instance", resource_id="i-0abc1234def567890")
     assert resp.status_code == 404
 
@@ -459,7 +460,7 @@ def test_real_path_invalidates_the_snapshot_and_reports_denials(factory, orgs_on
 
     monkeypatch.setattr(AwsActionPort, "perform", perform)
     owner = _member(org, "owner")
-    body = dict(action="stop", kind=row.kind, resource_id=row.id, region=row.region)
+    body = {"action": "stop", "kind": row.kind, "resource_id": row.id, "region": row.region}
     ok = _act(factory, owner, infra, **body)
     assert ok.status_code == 200 and ok.data["simulated"] is False
     snapshot = DiscoverySnapshot.objects.get(infrastructure=infra)

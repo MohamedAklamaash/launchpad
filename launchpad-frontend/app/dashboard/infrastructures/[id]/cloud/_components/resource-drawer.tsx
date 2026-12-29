@@ -9,8 +9,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { TONE_DOT } from '@/components/ui/status-badge';
 import { attributeLabel, countLabel, detailLabel, flagLabel, formatDailyShort, formatMonthlyShort, isNetworkKind, kindLabel, RELATION_LABELS, SEVERITY_LABEL, SEVERITY_TONE } from '@/lib/inventory';
 import { cn } from '@/lib/utils';
-import type { InventoryItem } from '@/types/inventory';
+import type { ActionSpec, InventoryActionResult, InventoryItem } from '@/types/inventory';
 import { ItemStatus, ManagedChip } from './inventory-table';
+import { ResourceActions } from './resource-actions';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -68,6 +69,10 @@ export function ResourceDrawer({
   infraId,
   consoleLabel,
   canTeardown,
+  actionCatalog,
+  canAct,
+  onRefreshPolicy,
+  onActionDone,
   onOpenChange,
   onShowRelated,
   onShowTopology,
@@ -77,6 +82,11 @@ export function ResourceDrawer({
   consoleLabel: string;
   /** Owners and admins only: the teardown flow deletes the whole infrastructure. */
   canTeardown: boolean;
+  /** What the provider lets a user do to a row, from the inventory response; nothing here names a provider. */
+  actionCatalog: ActionSpec[];
+  canAct: boolean;
+  onRefreshPolicy?: () => void;
+  onActionDone: (result: InventoryActionResult, item: InventoryItem) => void;
   onOpenChange: (open: boolean) => void;
   onShowRelated: (id: string) => void;
   onShowTopology: (networkId: string) => void;
@@ -131,6 +141,8 @@ export function ResourceDrawer({
                   </Link>
                 )}
               </div>
+
+              <ResourceActions item={item} infraId={infraId} catalog={actionCatalog} canAct={canAct} onRefreshPolicy={onRefreshPolicy} onDone={onActionDone} />
 
               {item.flags.length > 0 && (
                 <section aria-label="Signals" className="space-y-1.5">
