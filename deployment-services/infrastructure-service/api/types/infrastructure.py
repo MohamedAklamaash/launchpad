@@ -8,8 +8,6 @@ from uuid import UUID
 class InfrastructureCreateInput:
     name: str
     cloud_provider: str
-    max_cpu: float
-    max_memory: float
     metadata: dict[str, Any] | None = None
     compute_type: str = "ecs_fargate"
 
@@ -17,8 +15,6 @@ class InfrastructureCreateInput:
 class InfrastructureUpdateInput:
     name: str | None = None
     cloud_provider: str | None = None
-    max_cpu: float | None = None
-    max_memory: float | None = None
     is_cloud_authenticated: bool | None = None
     code: str | None = None
     metadata: dict[str, Any] | None = None
@@ -43,8 +39,6 @@ class InfrastructureResponse:
     name: str
     user_id: UUID
     cloud_provider: str
-    max_cpu: float
-    max_memory: float
     is_cloud_authenticated: bool
     metadata: dict[str, Any] | None
     created_at: datetime
@@ -80,8 +74,6 @@ class InfrastructureResponse:
         data['expires_at'] = self.expires_at.isoformat() if self.expires_at else None
         data['invited_users'] = self.invited_users
         data['metadata'] = _redact_metadata(self.metadata)
-        data['max_cpu'] = self.max_cpu
-        data['max_memory'] = self.max_memory
         data['is_cloud_authenticated'] = self.is_cloud_authenticated
         data['status'] = self.status
         data['is_mock'] = self.is_mock

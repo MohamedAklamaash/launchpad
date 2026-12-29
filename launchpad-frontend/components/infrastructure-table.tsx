@@ -102,9 +102,6 @@ export function InfrastructureTable({ items }: { items: Infrastructure[] }) {
                     <td className={`${CELL} hidden sm:table-cell`}>
                       <StatusBadge status={infra.status} />
                     </td>
-                    <td className={`${CELL} hidden whitespace-nowrap font-mono text-xs text-muted-foreground lg:table-cell`}>
-                      {infra.max_cpu} vCPU · {infra.max_memory} GB
-                    </td>
                     <td className={`${CELL} hidden whitespace-nowrap text-xs text-muted-foreground sm:table-cell`}>
                       <RelativeTime value={infra.created_at} />
                     </td>

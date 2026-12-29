@@ -10,8 +10,6 @@ export function InfraSummary({ infra }: { infra: Infrastructure }) {
   const compute = COMPUTE_REGISTRY[infra.compute_type];
   const details: { label: string; value: React.ReactNode; mono?: boolean }[] = [
     { label: 'Runtime', value: compute ? COMPUTE_KINDS[compute.kind].noun : infra.compute_type },
-    { label: 'Max CPU', value: `${infra.max_cpu} vCPU`, mono: true },
-    { label: 'Max memory', value: `${infra.max_memory} GB`, mono: true },
     { label: 'Created', value: <RelativeTime value={infra.created_at} /> },
   ];
 

@@ -13,8 +13,6 @@ def _response(metadata):
         name="infra",
         user_id=uuid.uuid4(),
         cloud_provider="aws",
-        max_cpu=1024,
-        max_memory=512,
         is_cloud_authenticated=True,
         metadata=metadata,
         created_at=datetime.now(timezone.utc),

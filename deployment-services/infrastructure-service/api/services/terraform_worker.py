@@ -696,8 +696,6 @@ class TerraformWorker(
                     name=infra.name,
                     cloud_provider=infra.cloud_provider,
                     compute_type=infra.compute_type,
-                    max_cpu=infra.max_cpu,
-                    max_memory=infra.max_memory,
                     code=infra.code,
                     is_cloud_authenticated=infra.is_cloud_authenticated,
                     is_mock=infra.is_mock,

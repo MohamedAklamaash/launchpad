@@ -72,8 +72,6 @@ class InfrastructureRepository:
             "user": user,
             "name": infra_data.get("name") or "",
             "cloud_provider": infra_data.get("cloud_provider") or "",
-            "max_cpu": float(infra_data.get("max_cpu") or 0),
-            "max_memory": float(infra_data.get("max_memory") or 0),
         }
         if infra_data.get("compute_type") in ComputeType.values:
             defaults["compute_type"] = infra_data["compute_type"]

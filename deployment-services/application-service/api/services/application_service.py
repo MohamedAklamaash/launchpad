@@ -194,18 +194,6 @@ class ApplicationService:
         data["alloted_cpu"], data["alloted_memory"] = requested_cpu, requested_mem
         data["machine_size"] = validated.get("machine_size", "")
 
-        if requested_cpu > infra.max_cpu or requested_mem > infra.max_memory:
-            raise ValueError("Requested resources exceed infrastructure absolute limits")
-
-        totals = self.app_repo.get_total_resources_for_infra(infra_id)
-        current_cpu = totals.get("total_cpu") or 0
-        current_mem = totals.get("total_memory") or 0
-
-        if (current_cpu + requested_cpu) > infra.max_cpu:
-            raise ValueError(f"CPU quota exceeded. Available: {infra.max_cpu - current_cpu}")
-        if (current_mem + requested_mem) > infra.max_memory:
-            raise ValueError(f"Memory quota exceeded. Available: {infra.max_memory - current_mem}")
-
         project_remote_url = data.get("project_remote_url", "")
         if not project_remote_url:
             raise ValueError("Project remote url is required")
@@ -475,15 +463,6 @@ class ApplicationService:
             
             self._validate_compute_shape(infra, new_cpu, new_mem)
 
-            totals = self.app_repo.get_total_resources_for_infra(app.infrastructure_id)
-            current_cpu = (totals.get("total_cpu") or 0) - app.alloted_cpu
-            current_mem = (totals.get("total_memory") or 0) - app.alloted_memory
-            
-            if (current_cpu + new_cpu) > infra.max_cpu:
-                raise ValueError(f"CPU quota exceeded. Available: {infra.max_cpu - current_cpu}")
-            if (current_mem + new_mem) > infra.max_memory:
-                raise ValueError(f"Memory quota exceeded. Available: {infra.max_memory - current_mem}")
-            
             app.alloted_cpu = new_cpu
             app.alloted_memory = new_mem
             update_fields.extend(['alloted_cpu', 'alloted_memory'])

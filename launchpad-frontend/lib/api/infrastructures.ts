@@ -50,7 +50,7 @@ export const infrastructureApi = {
     await apiClient.delete(`/api/infrastructures/${infraId}/users/${userId}`);
   },
 
-  updateConfig: async (id: string, payload: { name?: string; max_cpu?: number; max_memory?: number }): Promise<Infrastructure> => {
+  updateConfig: async (id: string, payload: { name?: string }): Promise<Infrastructure> => {
     const { data } = await apiClient.patch(`/api/infrastructures/${id}/update`, payload);
     return data;
   },

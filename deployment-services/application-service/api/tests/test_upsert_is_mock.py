@@ -143,12 +143,12 @@ def test_competing_insert_is_retried_as_an_update_not_dropped(repo, make_user, m
 
     monkeypatch.setattr(repo, "_upsert_once", lose_the_race)
 
-    _, created = repo.upsert_infrastructure(_base_payload(user.id, infra_id, name="loser-newer", max_cpu=4.0))
+    _, created = repo.upsert_infrastructure(_base_payload(user.id, infra_id, name="loser-newer"))
 
     assert created is False
     assert len(calls) == 2
     stored = Infrastructure.objects.get(id=infra_id)
-    assert (stored.name, stored.max_cpu) == ("loser-newer", 4.0)
+    assert stored.name == "loser-newer"
 
 
 @pytest.mark.django_db

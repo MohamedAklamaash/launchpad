@@ -55,8 +55,6 @@ An *infrastructure* is one AWS environment (one VPC/cluster/ALB) that your apps 
      creation and cannot be changed later. Kubernetes provisions an EKS Auto Mode
      cluster; see [Choosing a compute target](#choosing-a-compute-target) for the
      trade-offs and cost.
-   - **Max CPU / Max Memory** — the total vCPU/GB ceiling shared across all apps in this
-     infrastructure (a guardrail so a runaway app can't exhaust the account).
 3. Click **Create**.
 
 ### Choosing a compute target
@@ -311,13 +309,10 @@ Kubernetes are not sized by you: Launchpad runs each at 0.25 vCPU and 0.5 GB (th
 optional `alloted_cpu`/`alloted_memory` on create and update for older clients; apps that already
 have values keep them. VM targets (EC2, Compute Engine, Azure VM) take a `machine_size` from the
 compute's `machine_sizes` in `GET /api/infrastructures/capabilities`; the vCPU and memory come
-from that catalog entry. The infrastructure's `max_cpu`/`max_memory` quota applies on top.
+from that catalog entry.
 
-### Infrastructure quota
-
-`max_cpu` / `max_memory` cap the total across all apps in an infrastructure. Example:
-with `max_cpu = 4` you can run four 1-vCPU apps, eight 0.5-vCPU apps, or any combination
-totalling ≤ 4 vCPU. Raise the limits in infrastructure settings, or delete unused apps.
+There is no per-infrastructure CPU or memory ceiling: compute is serverless, so each app
+is sized as described above (and bounded by your cloud account's service quotas).
 
 ---
 

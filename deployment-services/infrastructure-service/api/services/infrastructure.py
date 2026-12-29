@@ -20,7 +20,6 @@ from api.services.org_authz import (
     orgs_enabled,
     require_token_org_capability,
 )
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from shared import kill_switch
@@ -48,19 +47,6 @@ def validate_vpc_cidr(value) -> None:
         ipaddress.ip_network(str(value), strict=True)
     except ValueError:
         raise ValueError("Invalid vpc_cidr")
-
-
-def validate_infra_resource_ceiling(value, *, field_name: str) -> float:
-    cap = settings.INFRA_MAX_CPU_VCPU if field_name == "max_cpu" else settings.INFRA_MAX_MEMORY_GB
-    if value is None:
-        raise ValueError(f"{field_name} is required.")
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"{field_name} must be a number.")
-    if not (0 < numeric <= cap):
-        raise ValueError(f"{field_name} must be greater than 0 and at most {cap}.")
-    return numeric
 
 
 def validate_aws_region(value) -> None:
@@ -141,12 +127,10 @@ class InfrastructureService:
         correlation_id = str(uuid.uuid4())
 
         ALLOWED_CREATE_FIELDS = {
-            "name", "cloud_provider", "compute_type", "max_cpu", "max_memory", "code", "metadata", "region",
+            "name", "cloud_provider", "compute_type", "code", "metadata", "region",
         }
         ttl_hours = ttl.parse_create_hours(infra_data.get("ttl_hours"))
         infra_data = {k: v for k, v in infra_data.items() if k in ALLOWED_CREATE_FIELDS}
-        infra_data["max_cpu"] = validate_infra_resource_ceiling(infra_data.get("max_cpu"), field_name="max_cpu")
-        infra_data["max_memory"] = validate_infra_resource_ceiling(infra_data.get("max_memory"), field_name="max_memory")
         adapter = adapter_for(infra_data.get("cloud_provider"))
         compute_type = infra_data.pop("compute_type", None)
         if compute_type is not None:
@@ -394,20 +378,6 @@ class InfrastructureService:
             infra.name = update_data['name']
             update_fields.append('name')
         
-        if 'max_cpu' in update_data or 'max_memory' in update_data:
-            new_cpu = (
-                validate_infra_resource_ceiling(update_data['max_cpu'], field_name="max_cpu")
-                if 'max_cpu' in update_data else infra.max_cpu
-            )
-            new_mem = (
-                validate_infra_resource_ceiling(update_data['max_memory'], field_name="max_memory")
-                if 'max_memory' in update_data else infra.max_memory
-            )
-
-            infra.max_cpu = new_cpu
-            infra.max_memory = new_mem
-            update_fields.extend(['max_cpu', 'max_memory'])
-
         if 'code' in update_data:
             if infra.is_cloud_authenticated:
                 raise ValueError("Account ID cannot be changed after onboarding.")
@@ -426,8 +396,6 @@ class InfrastructureService:
                     user_id=infra.user_id,
                     infra_id=infra.id,
                     name=infra.name,
-                    max_cpu=infra.max_cpu,
-                    max_memory=infra.max_memory,
                     correlation_id=correlation_id
                 )
             

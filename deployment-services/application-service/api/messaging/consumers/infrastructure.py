@@ -85,8 +85,6 @@ class InfraEventConsumer:
                         "name": payload.get("name") or "",
                         "cloud_provider": payload.get("cloud_provider") or "",
                         "compute_type": payload.get("compute_type"),
-                        "max_cpu": payload.get("max_cpu", 0),
-                        "max_memory": payload.get("max_memory", 0),
                         "code": payload.get("code"),
                         "is_cloud_authenticated": payload.get("is_cloud_authenticated", False),
                         "is_mock": payload.get("is_mock", False),
@@ -221,12 +219,6 @@ class InfraUpdatedEventConsumer:
                 if "name" in payload:
                     infra.name = payload["name"]
                     update_fields.append("name")
-                if "max_cpu" in payload:
-                    infra.max_cpu = payload["max_cpu"]
-                    update_fields.append("max_cpu")
-                if "max_memory" in payload:
-                    infra.max_memory = payload["max_memory"]
-                    update_fields.append("max_memory")
                 if update_fields:
                     infra.save(update_fields=update_fields)
                     log.info(f"Infrastructure {infra_id} updated")

@@ -114,8 +114,6 @@ function infra(o) {
     region: o.region,
     provider_identity: o.identity,
     provider_status: aws ? 'ga' : 'beta',
-    max_cpu: o.maxCpu,
-    max_memory: o.maxMemory / 1024,
     code: o.code,
     compute_type: o.compute,
     owner_id: USER.id,
@@ -896,8 +894,6 @@ route('POST', '/api/infrastructures', ({ res, req, body }) => {
     code: body.code ?? base.code,
     region: body.region ?? base.region,
     metadata: { ...(base.metadata ?? {}), ...(body.metadata ?? {}) },
-    max_cpu: body.max_cpu ?? base.max_cpu,
-    max_memory: body.max_memory ?? base.max_memory,
     created_at: iso(Date.now()),
     updated_at: iso(Date.now()),
   };

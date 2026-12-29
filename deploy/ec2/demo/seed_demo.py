@@ -251,7 +251,7 @@ def ensure_infra(c, plan, org_id, compute):
         raise RuntimeError(f"{plan['name']} exists but never connected; purge and re-seed")
     code, identity = identity_for(plan["provider"], org_id)
     body = {"name": plan["name"], "cloud_provider": plan["provider"], "compute_type": compute,
-            "region": plan["region"], "max_cpu": 8, "max_memory": 16, "code": code}
+            "region": plan["region"], "code": code}
     deadline = time.time() + PROPAGATION_TIMEOUT
     while True:
         try:

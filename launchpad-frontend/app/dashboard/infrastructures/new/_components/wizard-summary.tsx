@@ -54,8 +54,6 @@ export function WizardSummary({
   computeType,
   regionLabel,
   hasRegion,
-  maxCpu,
-  maxMemory,
 }: {
   provider: CloudProvider;
   status: ProviderStatus;
@@ -64,8 +62,6 @@ export function WizardSummary({
   computeType: ComputeType;
   regionLabel: string;
   hasRegion: boolean;
-  maxCpu: number;
-  maxMemory: number;
 }) {
   const adapter = adapterFor(provider);
   const compute = COMPUTE_REGISTRY[computeType];
@@ -95,11 +91,6 @@ export function WizardSummary({
             ) : (
               <Unset />
             )}
-          </Row>
-          <Row label="Ceilings">
-            <span className="data">
-              {maxCpu > 0 ? maxCpu : '–'} vCPU · {maxMemory > 0 ? maxMemory : '–'} GB
-            </span>
           </Row>
           {compute?.costHint && (
             <Row label="Cost">

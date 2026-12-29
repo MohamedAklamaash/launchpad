@@ -26,8 +26,9 @@ class Infrastructure(models.Model):
         choices=ComputeType.choices,
         default=ComputeType.ECS_FARGATE,
     )
-    max_cpu = models.FloatField()
-    max_memory = models.FloatField()
+    # Retired ceilings (no longer read or written); drop in a later release.
+    max_cpu = models.FloatField(default=0, editable=False)
+    max_memory = models.FloatField(default=0, editable=False)
     region = models.CharField(max_length=32, null=True, blank=True)
     provider_identity = models.JSONField(null=True, blank=True)
     is_cloud_authenticated = models.BooleanField(default=False)
