@@ -220,12 +220,12 @@ Quotas (application-service, per hour, `0` disables): `PLATFORM_BUILD_MAX_PER_US
 Target: a PR's wall-clock is its slowest job, kept under ~3 minutes by fanning work out, not by dropping checks.
 - **Parallel jobs.** Test and check jobs are matrices (onboarding scripts per script family, terraform per tree,
   identity static/auth/other, deploy-config compose/guards/scripts); add a new script test to a matrix entry, not to a long serial job.
-- **Sharded pytest.** `test-python` runs application-service in 3 shards and infrastructure-service in 2, each with
-  `pytest -n auto` (pytest-xdist; Django test DBs are in-memory SQLite, one per worker) and
+- **Sharded pytest.** `test-python` runs application-service in 4 shards and infrastructure-service in 2, each with
+  `pytest -n auto --dist worksteal` (pytest-xdist; Django test DBs are in-memory SQLite, one per worker) and
   `-p pytest_shard --shard i/n` (`.github/ci/pytest_shard.py`: stable crc32 of the node id, no durations file).
   The job `Tests (all shards)` is the single check that goes green only when every shard did. Parametrize ids
   must be deterministic (no `uuid4()`/random keys in the id), or xdist aborts with "Different tests were collected".
-  Locally: `PYTHONPATH=.github/ci pytest -n auto -p pytest_shard --shard 1/3` from the service directory.
+  Locally: `PYTHONPATH=.github/ci pytest -n auto -p pytest_shard --shard 1/4` from the service directory.
 - **Kind lanes are path-gated.** `test-k8s-kind` (direct and agent, ~10 min) always runs on pushes to main, nightly
   (03:17 UTC) and `workflow_dispatch`. On a PR the `changes` job runs them only when the diff touches `deploy/k8s-kind/`,
   `k8s-agent/`, application-service `api/k8s/` or `api/builds/`, infrastructure-service `api/cloud_providers/byo/`,
@@ -239,7 +239,7 @@ Target: a PR's wall-clock is its slowest job, kept under ~3 minutes by fanning w
 - test-onboarding-script: one parallel job per script family (AWS, GCP/Azure onboarding, GCP/Azure teardown, Kubernetes, cleanup verifier): the `app_scripts/tests/test_*.sh` files, each against a stubbed CLI, plus shellcheck.
 - check-cfn-template: cfn-lint over the generated CloudFormation templates.
 - check-python (gateway, payment, deployment-services, k8s-agent): `python -m compileall <dir> -q` and `ruff check <dir>` (config: root `ruff.toml`).
-- test-python: `pytest` in application-service (3 shards), infrastructure-service (2 shards) and payment-service, then `Tests (all shards)`.
+- test-python: `pytest` in application-service (4 shards), infrastructure-service (2 shards) and payment-service, then `Tests (all shards)`.
 - test-fakecloud: `pytest -m fakecloud` in infrastructure-service: the real GCP and Azure adapters over HTTP against
   `deployment-services/fakecloud/` (fake STS/Entra verifying Launchpad's signed tokens, Cloud Run / Container Apps runtime
   operations, in-account builds, discovery, teardown, failure hints) plus `terraform validate` of the rendered roots;
