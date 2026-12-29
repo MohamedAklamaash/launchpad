@@ -2,7 +2,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("api", "0059_application_health_alerts")]
+    dependencies = [("api", "0061_application_build_strategy")]
 
     operations = [
         migrations.AddField(
