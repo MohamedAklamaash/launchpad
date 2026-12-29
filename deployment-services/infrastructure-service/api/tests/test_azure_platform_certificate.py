@@ -138,7 +138,7 @@ def test_file_reference_must_be_private(platform_app, monkeypatch, tmp_path):
 @pytest.mark.parametrize("pem, error", [
     ("not a pem", "not a PEM"),
     (_pem(cert_key=rsa.generate_private_key(public_exponent=65537, key_size=2048))[0], "does not match"),
-])
+], ids=["not-a-pem", "key-mismatch"])
 def test_bad_pems_are_refused(pem, error):
     with pytest.raises(platform_identity.PlatformIdentityError, match=error):
         platform_identity.parse_pem(pem)

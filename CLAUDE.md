@@ -217,17 +217,35 @@ Quotas (application-service, per hour, `0` disables): `PLATFORM_BUILD_MAX_PER_US
 
 ## CI (.github/workflows/ci.yml)
 
+Target: a PR's wall-clock is its slowest job, kept under ~3 minutes by fanning work out, not by dropping checks.
+- **Parallel jobs.** Test and check jobs are matrices (onboarding scripts per script family, terraform per tree,
+  identity static/auth/other, deploy-config compose/guards/scripts); add a new script test to a matrix entry, not to a long serial job.
+- **Sharded pytest.** `test-python` runs application-service in 4 shards and infrastructure-service in 2, each with
+  `pytest -n auto --dist worksteal` (pytest-xdist; Django test DBs are in-memory SQLite, one per worker) and
+  `-p pytest_shard --shard i/n` (`.github/ci/pytest_shard.py`: stable crc32 of the node id, no durations file).
+  The job `Tests (all shards)` is the single check that goes green only when every shard did. Parametrize ids
+  must be deterministic (no `uuid4()`/random keys in the id), or xdist aborts with "Different tests were collected".
+  Locally: `PYTHONPATH=.github/ci pytest -n auto -p pytest_shard --shard 1/4` from the service directory.
+- **Kind lanes are path-gated.** `test-k8s-kind` (direct and agent, ~10 min) always runs on pushes to main, nightly
+  (03:17 UTC) and `workflow_dispatch`. On a PR the `changes` job runs them only when the diff touches `deploy/k8s-kind/`,
+  `k8s-agent/`, application-service `api/k8s/` or `api/builds/`, infrastructure-service `api/cloud_providers/byo/`,
+  `deployment-services/shared/k8s/`, `deployment-services/requirements.txt`, any `Dockerfile*`, `*kind*` tests,
+  the k8s onboarding scripts, `.github/ci/` or `ci.yml` itself. A skipped lane counts as passing, so a PR that
+  does not touch those paths is mergeable without them. Add a path to the `case` in the `changes` job when a lane starts depending on it.
+- **Concurrency.** A new push cancels the older run of the same PR; main, nightly and manual runs are never cancelled.
+- **Caches.** pip (setup-python), pnpm store (setup-node), Next `.next/cache`, terraform provider plugins.
+
 - check-iam-policy: `iam_policy/generate.py --check` (AWS) and `cloud_policy_generate.py --check` (GCP/Azure/BYO): fail on drift from `policy.json`.
-- test-onboarding-script: `app_scripts/tests/test_multi_infra_trust_policy.sh`, `test_gcp_azure_scripts.sh`, `test_k8s_service_account_script.sh`, each against a stubbed CLI, plus shellcheck.
+- test-onboarding-script: one parallel job per script family (AWS, GCP/Azure onboarding, GCP/Azure teardown, Kubernetes, cleanup verifier): the `app_scripts/tests/test_*.sh` files, each against a stubbed CLI, plus shellcheck.
 - check-cfn-template: cfn-lint over the generated CloudFormation templates.
 - check-python (gateway, payment, deployment-services, k8s-agent): `python -m compileall <dir> -q` and `ruff check <dir>` (config: root `ruff.toml`).
-- test-python: `pytest` in application-service, infrastructure-service and payment-service.
+- test-python: `pytest` in application-service (4 shards), infrastructure-service (2 shards) and payment-service, then `Tests (all shards)`.
 - test-fakecloud: `pytest -m fakecloud` in infrastructure-service: the real GCP and Azure adapters over HTTP against
   `deployment-services/fakecloud/` (fake STS/Entra verifying Launchpad's signed tokens, Cloud Run / Container Apps runtime
   operations, in-account builds, discovery, teardown, failure hints) plus `terraform validate` of the rendered roots;
   reached through `CLOUD_API_ENDPOINT_URL_<PROVIDER>` (`api/cloud_providers/endpoints.py`, forbidden in production).
   `docs/FAKE_CLOUDS.md`.
-- test-k8s-kind: `deploy/k8s-kind/run-kind-lane.sh`, a matrix of two parallel jobs on separate real kind clusters (`Kubernetes lane (kind, direct)` and `Kubernetes lane (kind, agent)`, selected by `LANE=direct|agent|all`, default `all`). `direct`: deploy, rollout, rollback, logs, BYO onboarding through `create_k8s_service_account.sh` (incl. an authenticated registry), an in-cluster BuildKit build, the base-domain host route, teardown. `agent`: BYO agent mode (the agent image built and loaded, the Launchpad side forbidden to dial the API server, deploy/logs/sleep/wake/delete, discovery and teardown through the agent).
+- test-k8s-kind (path-gated on PRs, see above): `deploy/k8s-kind/run-kind-lane.sh`, a matrix of two parallel jobs on separate real kind clusters (`Kubernetes lane (kind, direct)` and `Kubernetes lane (kind, agent)`, selected by `LANE=direct|agent|all`, default `all`). `direct`: deploy, rollout, rollback, logs, BYO onboarding through `create_k8s_service_account.sh` (incl. an authenticated registry), an in-cluster BuildKit build, the base-domain host route, teardown. `agent`: BYO agent mode (the agent image built and loaded, the Launchpad side forbidden to dial the API server, deploy/logs/sleep/wake/delete, discovery and teardown through the agent).
 - test-k8s-agent: `pytest k8s-agent/tests` — the agent's own guarantees (signature, expiry, replay, allowlist, revocation).
 - check-terraform: `terraform fmt -check -recursive` over `infra/{aws,gcp,azure}` in infrastructure-service and the three platform trees, then `init -backend=false && validate` per module and per golden example root (no plan/apply — CI has no cloud credentials).
 - check-identity: `pnpm install --frozen-lockfile`, `pnpm --filter @launchpad/common build`, `pnpm format` (prettier --check), `pnpm lint`, `pnpm -r --workspace-root=false exec tsc --noEmit`, service tests.

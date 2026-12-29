@@ -173,7 +173,7 @@ def test_consent_state_is_single_use_and_bound_to_its_infrastructure():
     assert "tenant_id" not in _fresh(other).provider_consent
 
 
-@pytest.mark.parametrize("state", ["", "garbage", f"{uuid.uuid4()}.nonce"])
+@pytest.mark.parametrize("state", ["", "garbage", f"{uuid.uuid4()}.nonce"], ids=["empty", "garbage", "unknown-nonce"])
 def test_malformed_or_unknown_state_gets_a_fixed_answer(state):
     response = _redirect(state=state, admin_consent="True", tenant=TENANT)
     assert response.status_code == 400 and "invalid or was already used" in response.data["error"]
