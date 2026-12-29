@@ -107,7 +107,7 @@ if [ "${ORGS_ENABLED:-true}" != "false" ]; then
   echo "  pnpm --filter auth-service backfill:accounts"
   echo "  ORGS_ENABLED=true pnpm --filter auth-service backfill:personal-orgs"
   echo "Freshly reset databases need neither: personal orgs are created at GitHub login."
-  echo "Details: plan/F9-teams-and-orgs.md, Cutover checklist."
+  echo "Details: docs/ORGS_CUTOVER.md."
 fi
 echo "Press Ctrl+C to stop them."
 echo ""

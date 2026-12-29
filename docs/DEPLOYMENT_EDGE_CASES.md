@@ -301,4 +301,3 @@ If you encounter an issue not covered here:
 
 1. Check application logs in CloudWatch
 2. Verify AWS resources are created correctly
-3. Check [context.md](../context.md) for technical details

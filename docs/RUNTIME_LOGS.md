@@ -59,5 +59,4 @@ polling faster than you asked it to.
 On ECS infrastructures, every read shows up in your own CloudTrail as `FilterLogEvents`
 issued by `LaunchpadDeploymentRole`. On EKS infrastructures, a pod-log read is issued by the
 cluster's `{cluster}-deploy` role and is visible if you have Kubernetes/EKS audit logging
-enabled on your cluster (verify this against a real cluster — see
-[`plan/REAL-AWS-VALIDATION.md`](../plan/REAL-AWS-VALIDATION.md)).
+enabled on your cluster (verify this against a real cluster).

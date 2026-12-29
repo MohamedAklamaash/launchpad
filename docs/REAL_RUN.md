@@ -8,7 +8,7 @@ deploy, a public HTTPS CloudFront URL, real logs, a rollback, and a full destroy
 **Status: this is the plan, not a record.** At the time of writing, nothing below has run against
 a real AWS account. Every stage was rehearsed against the Floci emulator (`docs/LOCAL_AWS_EMULATOR.md`),
 which cannot prove the items in *What only the real run can confirm*. Record the outcome in
-`plan/README.md` once it has run.
+this page once it has run.
 
 ## 0. Before the day (owner, once)
 

@@ -155,7 +155,6 @@ For operators and contributors:
 - [Local AWS emulator](docs/LOCAL_AWS_EMULATOR.md) - Floci lane
 - [App URLs, DNS and TLS](docs/APP_URLS_AND_DOMAINS.md)
 - [Platform DNS isolation](docs/PLATFORM_DNS_ISOLATION.md) (legacy platform zone)
-- [Roadmap status](plan/README.md)
 
 ## Required Production Frontend Environment Variables
 
