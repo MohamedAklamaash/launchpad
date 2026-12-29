@@ -73,10 +73,10 @@ export const otpAttempts = {
                     THEN NOW()
                     ELSE otp_attempts_window_start
                 END
-             WHERE email = :email
+             WHERE lower(email) = :email
              RETURNING id, email, user_name, role, roles, infra_id, created_at,
                        failed_otp_attempts, account_id`,
-            { replacements: { email }, type: QueryTypes.SELECT },
+            { replacements: { email: normalizeEmail(email) }, type: QueryTypes.SELECT },
         );
         const row = rows[0];
         if (!row) return null;

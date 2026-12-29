@@ -172,3 +172,24 @@ test('requestPasswordReset is a silent no-op once the per-email throttle trips â
         queueSpy.mock.restore();
     }
 });
+
+test('requestPasswordReset looks the user up by lower-cased email, so a differently cased address still matches', async () => {
+    const throttleSpy = withThrottleAllowed();
+    const txSpy = withTransactionMock();
+    let seenWhere: unknown;
+    const findUserSpy = mock.method(InvitedUser, 'findOne', async (opts: { where: unknown }) => {
+        seenWhere = opts.where;
+        return null;
+    });
+
+    try {
+        await passwordService.requestPasswordReset({ email: ' Ghost@Example.COM ' });
+        const { Where } = await import('sequelize/lib/utils');
+        assert.ok(seenWhere instanceof Where);
+        assert.equal((seenWhere as { logic: unknown }).logic, 'ghost@example.com');
+    } finally {
+        throttleSpy.mock.restore();
+        txSpy.mock.restore();
+        findUserSpy.mock.restore();
+    }
+});

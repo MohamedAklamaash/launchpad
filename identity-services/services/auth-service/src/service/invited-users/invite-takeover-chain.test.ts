@@ -86,7 +86,7 @@ mock.method(messageModule.userAuthenticationQueue, 'add', async () => undefined 
 mock.method(sequelize, 'query', async (sql: string, opts: { replacements?: Row }) => {
     const email = opts.replacements?.email;
     if (sql.includes('failed_otp_attempts = CASE')) {
-        const row = state.invited.find((r) => r.email === email);
+        const row = state.invited.find((r) => String(r.email).toLowerCase() === email);
         return row ? [{ ...row, failed_otp_attempts: 1 }] : [];
     }
     if (sql.includes('SET is_authenticated = true')) {
@@ -120,7 +120,12 @@ mock.method(User, 'update', async (values: Row, o: { where: Row }) => {
 
 mock.method(InvitedUser, 'findAll', async () => state.invited.map(asModelRow));
 mock.method(InvitedUser, 'findOne', async (o: { where: Row }) => {
-    const row = state.invited.find((r) => matches(r, o.where));
+    const lowered = (o.where as { logic?: unknown }).logic;
+    const row = state.invited.find((r) =>
+        typeof lowered === 'string'
+            ? String(r.email).toLowerCase() === lowered
+            : matches(r, o.where),
+    );
     return row ?? null;
 });
 mock.method(InvitedUser, 'create', async (attrs: Row) => {

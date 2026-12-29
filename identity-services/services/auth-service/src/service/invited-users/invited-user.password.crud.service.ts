@@ -1,4 +1,5 @@
 import { BaseService } from '@/service/invited-users/invited-user.base.service';
+import { emailEquals } from '@/utils/invited-user-email';
 import { createHash } from 'node:crypto';
 import { InvitedUser, UserOTP, PasswordSettings, RefreshToken } from '@/db';
 import { sequelize } from '@/db/sequalize';
@@ -36,7 +37,7 @@ export class PasswordService extends BaseService {
         }
 
         await sequelize.transaction(async (transaction) => {
-            const user = await InvitedUser.findOne({ where: { email }, transaction });
+            const user = await InvitedUser.findOne({ where: emailEquals(email), transaction });
             if (!user) return;
 
             const targetInfraId = infra_id || user.infra_id[0];

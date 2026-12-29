@@ -82,7 +82,8 @@ mock.method(RefreshToken, 'destroy', async (o: { where: { user_id: { [Op.in]: st
 mock.method(
     InvitedUser,
     'findOne',
-    async (o: { where: { email: string } }) => rows.find((r) => r.email === o.where.email) ?? null,
+    async (o: { where: { email?: string; logic?: string } }) =>
+        rows.find((r) => r.email.toLowerCase() === (o.where.logic ?? o.where.email)) ?? null,
 );
 
 const inviterHash = await hashPassword('inviter-chosen');

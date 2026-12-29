@@ -1,4 +1,5 @@
 import { BaseService } from '@/service/invited-users/invited-user.base.service';
+import { emailEquals } from '@/utils/invited-user-email';
 import { InvitedUser, Membership, UserOTP, RefreshToken } from '@/db';
 import { sequelize } from '@/db/sequalize';
 import { randomBytes } from 'node:crypto';
@@ -75,7 +76,7 @@ export class InvitedUserAuthService extends BaseService {
             });
         }
         return sequelize.transaction(async (transaction) => {
-            const user = await InvitedUser.findOne({ where: { email }, transaction });
+            const user = await InvitedUser.findOne({ where: emailEquals(email), transaction });
             if (!user) {
                 await comparePassword(password, await unknownUserHash());
                 await recordLoginFailure(email);

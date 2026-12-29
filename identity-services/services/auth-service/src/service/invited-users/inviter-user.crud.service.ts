@@ -1,4 +1,5 @@
 import { BaseService } from '@/service/invited-users/invited-user.base.service';
+import { emailEquals } from '@/utils/invited-user-email';
 import { InvitedUser, UserOTP, RefreshToken, Membership } from '@/db';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '@/db/sequalize';
@@ -93,7 +94,10 @@ export class InvitedUserService extends BaseService {
         const invitedRole = clampInvitedRole(role);
         await this.enforceInviteLimit(email);
         const committed = await sequelize.transaction(async (transaction) => {
-            const existingUser = await InvitedUser.findOne({ where: { email }, transaction });
+            const existingUser = await InvitedUser.findOne({
+                where: emailEquals(email),
+                transaction,
+            });
             const existingUserName = await InvitedUser.findOne({
                 where: { user_name },
                 transaction,
