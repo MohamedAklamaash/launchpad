@@ -57,6 +57,8 @@ export interface InventoryItem {
   relations: Partial<Record<RelationKey, string[]>>;
   details: Record<string, DetailRow[]>;
   flags: string[];
+  /** What the signed-in user's catalog offers on this row, each enabled or disabled with a reason. */
+  available_actions?: ActionAvailability[];
 }
 
 export interface InventoryAccess {
@@ -139,6 +141,9 @@ export interface Inventory {
   sections: InventorySection[];
   read_actions: string[];
   denied_actions: string[];
+  /** True for owners and admins of an infrastructure whose provider has actions. */
+  can_act?: boolean;
+  action_catalog?: ActionSpec[];
   filters: InventoryFiltersEcho;
   page: { number: number; size: number; total: number };
   items: InventoryItem[];
@@ -208,4 +213,43 @@ export interface InventorySummary {
   existing: number;
   simulated: boolean;
   findings: { total: number; high: number; medium: number; cost_leak_monthly_usd: number };
+}
+
+/** Safe actions on discovered resources (docs/INVENTORY_ACTIONS.md): the catalog comes from the API, per provider. */
+export interface ActionSpec {
+  id: string;
+  label: string;
+  title: string;
+  /** Plain words; `{name}` stands for the resource's name. */
+  consequence: string;
+  destructive: boolean;
+  typed_confirmation: boolean;
+  kinds: string[];
+  needs: string[];
+}
+
+export interface ActionAvailability {
+  id: string;
+  enabled: boolean;
+  reason: string | null;
+}
+
+export interface InventoryActionBody {
+  action: string;
+  kind: string;
+  resource_id: string;
+  region?: string | null;
+  confirm_name?: string;
+  tags?: Record<string, string>;
+  remove_tags?: string[];
+}
+
+export interface InventoryActionResult {
+  outcome: 'done' | 'already';
+  message: string;
+  name: string;
+  status: string | null;
+  action: string;
+  resource_id: string;
+  simulated: boolean;
 }

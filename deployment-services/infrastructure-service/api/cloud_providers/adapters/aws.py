@@ -158,6 +158,22 @@ class AwsAdapter(CloudProviderAdapter):
             "AWS_SESSION_TOKEN": creds["SessionToken"],
         }
 
+    def action_port(self):
+        from api.cloud_providers.aws.inventory_actions import AwsActionPort
+
+        return AwsActionPort()
+
+    def action_credentials(self, infra) -> dict:
+        from api.cloud_providers.aws import trust
+
+        response = trust.assume(infra, self.DISCOVERY_SESSION_SECONDS, session_name=f"launchpad-actions-{infra.id}")
+        creds = response["Credentials"]
+        return {
+            "AWS_ACCESS_KEY_ID": creds["AccessKeyId"],
+            "AWS_SECRET_ACCESS_KEY": creds["SecretAccessKey"],
+            "AWS_SESSION_TOKEN": creds["SessionToken"],
+        }
+
     def demo_authenticate(self, infra) -> None:
         from api.cloud_providers.aws.authenticate import authenticate_infrastructure
 

@@ -111,6 +111,7 @@ def test_remove_invited_user_in_another_orgs_infra_is_404(factory, org):
 def test_carry_forward_capabilities_keep_pre_f9_role_sets():
     assert MATRIX[Capability.DELETE_APPLICATION] == {"owner", "admin"}
     assert MATRIX[Capability.MANAGE_INFRASTRUCTURE] == {"owner"}
+    assert MATRIX[Capability.CLOUD_ACTIONS] == {"owner", "admin"}
 
 
 # ── VIEW ─────────────────────────────────────────────────────────────────────────────

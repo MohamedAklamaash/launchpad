@@ -213,6 +213,11 @@ principal; whether `LaunchpadDeploymentPolicy` grants it is the policy test abov
   with a port, which the Playwright spec (`e2e/tests/inventory.spec.ts`) iterates; the roles and names
   it relies on are in `e2e/SELECTORS.md`.
 
+## Changing what you find
+
+A small set of safe actions (start/stop/reboot, tags, deleting unattached leftovers) on the rows listed here:
+[INVENTORY_ACTIONS.md](INVENTORY_ACTIONS.md).
+
 ## Not yet
 
 - An "all enabled regions" scan: a run is synchronous inside the request budget, so it stays at

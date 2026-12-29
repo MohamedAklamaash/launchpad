@@ -151,6 +151,12 @@ async def infrastructure_inventory(infra_id: UUID, request: Request):
     return await proxy_request(f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/inventory/", request)
 
 
+@router.post("/{infra_id}/inventory/actions", summary="Change one resource of the connected account (safe actions; owner and admin)")
+async def infrastructure_inventory_action(infra_id: UUID, request: Request):
+    return await proxy_request(
+        f"{settings.INFRASTRUCTURE_SERVICE_URL}/api/v1/infrastructures/{infra_id}/inventory/actions/", request)
+
+
 @router.get("/{infra_id}/costs", summary="Per-app cost attribution for an infrastructure",
             response_model=InfraCostsResponse)
 async def infrastructure_costs(infra_id: UUID, request: Request):

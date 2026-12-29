@@ -24,7 +24,7 @@ import { formatMonthly, inventorySentence } from '@/lib/inventory';
 import { useAuthStore } from '@/lib/store/auth';
 import { useOrgRole } from '@/lib/use-org-role';
 import { INVENTORY_CATEGORIES } from '@/types/inventory';
-import type { Finding, InventoryCategory, InventoryItem } from '@/types/inventory';
+import type { Finding, InventoryActionResult, InventoryCategory, InventoryItem } from '@/types/inventory';
 import { useInfrastructureData } from '../_lib/use-infrastructure-data';
 import { isCfnManaged } from '../_components/settings-permissions-group';
 import { useInventory, PAGE_SIZE } from './_lib/use-inventory';
@@ -72,6 +72,7 @@ function YourCloud() {
   const { data, findings, loading, refreshing, error, refreshError, filters, setFilters, refresh, retry } = useInventory(id, initialFilters(searchParams));
   const [refreshPolicyOpen, setRefreshPolicyOpen] = useState(false);
   const [selected, setSelected] = useState<InventoryItem | null>(null);
+  const [optimistic, setOptimistic] = useState<{ id: string; status: string } | null>(null);
   const [exporting, setExporting] = useState(false);
 
   // The URL mirrors the view, category and flag so Cmd-K and the Overview can deep-link here.
@@ -89,6 +90,19 @@ function YourCloud() {
   // The same gate the infrastructure page uses for Delete everything: owners and admins.
   const canManage = orgRole.allow('manage_infrastructure', isSuperAdmin && infra?.user_id === user?.id);
   const canRefreshPolicy = canManage;
+
+  // The drawer shows the new state at once; the reload that follows replaces it with what the account says.
+  const actionDone = useCallback(
+    (result: InventoryActionResult, item: InventoryItem) => {
+      if (result.action === 'delete') {
+        setSelected(null);
+      } else if (result.status) {
+        setOptimistic({ id: item.id, status: result.status });
+      }
+      void retry().finally(() => setOptimistic(null));
+    },
+    [retry],
+  );
 
   const showRelated = useCallback(
     (relatedId: string) => {
@@ -175,6 +189,8 @@ function YourCloud() {
   const provider = providerOf(infra);
   const adapter = adapterFor(provider);
   const consoleLabel = `${adapter.shortLabel} console`;
+  const fresh = selected ? (data?.items.find((i) => i.id === selected.id && i.kind === selected.kind) ?? selected) : null;
+  const shown = fresh && optimistic?.id === fresh.id ? { ...fresh, status: optimistic.status } : fresh;
   const section = data?.sections.find((s) => s.category === filters.category) ?? null;
   const filtered = filters.q.trim() !== '' || filters.managed !== 'all' || filters.region !== null || filters.kind !== null || filters.flag !== null || filters.relatedTo !== null;
   const items = data?.items ?? [];
@@ -344,10 +360,14 @@ function YourCloud() {
       )}
 
       <ResourceDrawer
-        item={selected}
+        item={shown}
         infraId={infra.id}
         consoleLabel={consoleLabel}
         canTeardown={canManage}
+        actionCatalog={data?.action_catalog ?? []}
+        canAct={data?.can_act ?? false}
+        onRefreshPolicy={canRefreshPolicy && adapter.features.policyRefresh ? () => setRefreshPolicyOpen(true) : undefined}
+        onActionDone={actionDone}
         onOpenChange={(open) => !open && setSelected(null)}
         onShowRelated={showRelated}
         onShowTopology={(network) => {

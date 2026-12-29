@@ -28,6 +28,7 @@ def fake_role_cache(monkeypatch):
 def no_budget(monkeypatch):
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     monkeypatch.setattr("api.views.exit_export.customer_call_budget", lambda *a, **k: None)
+    monkeypatch.setattr("api.views.discovery.customer_call_budget", lambda *a, **k: None)
 
 
 @pytest.fixture

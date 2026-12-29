@@ -21,6 +21,7 @@ class Capability(str, Enum):
     BILLING = "billing"
     DELETE_APPLICATION = "delete_application"
     MANAGE_INFRASTRUCTURE = "manage_infrastructure"
+    CLOUD_ACTIONS = "cloud_actions"
 
 
 _OWNER = frozenset({OrgRole.OWNER.value})
@@ -46,6 +47,7 @@ MATRIX: dict[Capability, frozenset[str]] = {
     Capability.BILLING: _OWNER,
     Capability.DELETE_APPLICATION: _OWNER_ADMIN,
     Capability.MANAGE_INFRASTRUCTURE: _OWNER,
+    Capability.CLOUD_ACTIONS: _OWNER_ADMIN,
 }
 
 PLAN_ROWS = tuple(Capability)[:15]
