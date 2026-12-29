@@ -797,3 +797,16 @@ def test_failed_recheck_of_a_once_active_cluster_is_error_not_active(monkeypatch
     assert env.status == "ERROR", "an unreachable cluster must not look ACTIVE in the list"
     assert env.error_message == rejected
     assert "Connected to Kubernetes v1.31.2" in env.logs and "[FAILED CHECK]" in env.logs
+
+
+def test_reconnect_replaces_the_identity_wholesale_so_an_omitted_registry_is_dropped(_env):
+    """The dashboard's reconnect command therefore carries every recorded setting (frontend unit test
+    lib/byo-reconnect-command.test.ts); the server keeps exactly what the script reports."""
+    infra = _onboarded()
+    assert infra.provider_identity["registry"] == "ghcr.io/acme/launchpad"
+    token = _reissue(infra)["onboarding_token"]
+    identity = _identity(registry=None)
+    credentials = {"token": TOKEN}
+    assert _post(infra, token, identity=identity, credentials=credentials).status_code == 202
+    infra.refresh_from_db()
+    assert "registry" not in infra.provider_identity

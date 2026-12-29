@@ -34,6 +34,7 @@ export type ProviderIdentity = {
   node_address?: string;
   cluster_uid?: string;
   registry?: string;
+  discovery_scope?: 'namespace' | 'cluster';
 };
 
 export interface InvitedUserSummary {

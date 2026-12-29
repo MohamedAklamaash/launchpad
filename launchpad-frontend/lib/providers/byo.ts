@@ -1,5 +1,6 @@
 import { MARKS } from './marks';
 import type { ConnectModes, ProviderAdapter, ScriptEnvSource } from './types';
+import { recordedSettings } from './byo-reconnect-env';
 
 const GUIDE = 'https://github.com/MohamedAklamaash/launchpad/blob/main/docs/ONBOARDING_KUBERNETES.md';
 
@@ -27,14 +28,20 @@ function scriptEnv(
     `export LAUNCHPAD_COMPUTE_TYPE=${infra.compute_type}`,
     `export LAUNCHPAD_CONNECT_MODE=${connectMode}`,
   ];
+  const recorded = recordedSettings(infra, connectMode);
+  if (recorded.length > 0) {
+    lines.push('# Recorded when this cluster was connected; change what you need to', ...recorded);
+  }
   if (infra.is_mock) {
     lines.push('export LAUNCHPAD_MOCK=1');
-  } else if (withRegistry) {
+  } else if (withRegistry && !infra.provider_identity?.registry) {
     lines.push(
       '# Your registry (images are pushed here and pulled by the cluster); the script asks for its password',
       'export LAUNCHPAD_REGISTRY=ghcr.io/YOUR_ORG/launchpad',
       'export LAUNCHPAD_REGISTRY_USERNAME=YOUR_REGISTRY_USER',
     );
+  } else if (withRegistry) {
+    lines.push('# Same registry; the script asks for its password again', 'export LAUNCHPAD_REGISTRY_USERNAME=YOUR_REGISTRY_USER');
   }
   return lines;
 }
