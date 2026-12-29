@@ -1,9 +1,15 @@
 import { BaseService } from '@/service/invited-users/invited-user.base.service';
-import { InvitedUser, UserOTP, PasswordSettings } from '@/db';
+import { createHash } from 'node:crypto';
+import { InvitedUser, UserOTP, PasswordSettings, RefreshToken } from '@/db';
 import { sequelize } from '@/db/sequalize';
 import { hashPassword, comparePassword } from '@/utils/handle-password';
 import { signAccessToken, verifyAccessToken } from '@/utils/handle-token';
-import { MAX_OTP_ATTEMPTS, NIL_INVITED_USER_ID, otpAttempts } from '@/utils/otp-attempts';
+import {
+    MAX_OTP_ATTEMPTS,
+    NIL_INVITED_USER_ID,
+    loginFailures,
+    otpAttempts,
+} from '@/utils/otp-attempts';
 import { Op } from 'sequelize';
 import { HttpError, FORGOT_PASSWORD_EVENT } from '@launchpad/common';
 import {
@@ -14,6 +20,9 @@ import {
 } from '@/types/auth.invited_user.types';
 import { userAuthenticationQueue } from '@/messaging/producer/user-created.message';
 import { OTP_PURPOSE } from '@/types/otp-purpose';
+
+const passwordFingerprint = (passwordHash: string): string =>
+    createHash('sha256').update(passwordHash).digest('hex').slice(0, 32);
 
 export class PasswordService extends BaseService {
     public async requestPasswordReset(input: InvitedUserForgotPasswordInput): Promise<void> {
@@ -81,6 +90,9 @@ export class PasswordService extends BaseService {
                 throw new HttpError(400, 'Invalid or expired OTP');
             }
 
+            const credential = await InvitedUser.findByPk(claim.userId, { transaction });
+            if (!credential) throw new HttpError(400, 'Invalid or expired OTP');
+
             await otpRecord.destroy({ transaction });
             await otpAttempts.resetAttempts(claim.userId);
 
@@ -91,6 +103,7 @@ export class PasswordService extends BaseService {
                     scope: 'password_reset',
                     user_name: claim.user_name,
                     role: claim.role,
+                    pwf: passwordFingerprint(credential.password_hash),
                 },
                 '5m',
             );
@@ -107,6 +120,9 @@ export class PasswordService extends BaseService {
         return sequelize.transaction(async (transaction) => {
             const user = await InvitedUser.findByPk(payload.sub, { transaction });
             if (!user) throw new HttpError(404, 'User not found');
+            if (payload.pwf !== passwordFingerprint(user.password_hash)) {
+                throw new HttpError(401, 'This reset link was already used. Request a new code.');
+            }
 
             user.password_hash = await hashPassword(newPassword);
             user.forgot_password = false;
@@ -119,9 +135,19 @@ export class PasswordService extends BaseService {
                 { invited_user_id: user.id, expires_at: expiresAt },
                 { transaction },
             );
+            await RefreshToken.destroy({ where: { user_id: user.id }, transaction });
+            await this.clearLoginFailures(user.email);
 
             return true;
         });
+    }
+
+    private async clearLoginFailures(email: string) {
+        try {
+            await loginFailures.clear(email);
+        } catch (error) {
+            console.error('loginFailures.clear failed after password change', error);
+        }
     }
 
     public async updatePassword(input: InvitedUserUpdatePasswordInput) {
@@ -142,6 +168,7 @@ export class PasswordService extends BaseService {
                 { invited_user_id: user.id, expires_at: expiresAt },
                 { transaction },
             );
+            await RefreshToken.destroy({ where: { user_id: user.id }, transaction });
 
             return true;
         });

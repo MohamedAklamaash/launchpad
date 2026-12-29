@@ -31,7 +31,7 @@ process.env.ORGS_ENABLED = 'false';
 // The concurrency test near the bottom mocks sequelize.query directly instead of
 // otpAttempts, to exercise the real atomic-claim logic under Promise.all.
 const { sequelize } = await import('@/db/sequalize');
-const { UserOTP, RefreshToken } = await import('@/db');
+const { UserOTP, RefreshToken, InvitedUser } = await import('@/db');
 const { otpAttempts, MAX_OTP_ATTEMPTS, NIL_INVITED_USER_ID } = await import('@/utils/otp-attempts');
 const { InvitedUserAuthService } =
     await import('@/service/invited-users/invited-user.auth.service');
@@ -395,6 +395,9 @@ test('verifyResetOTP: a correct guess clears the attempt counter and mints a pas
     const resetSpy = mock.method(otpAttempts, 'resetAttempts', async () => undefined);
     const otpRecord = { async destroy() {} };
     const findOtpSpy = mock.method(UserOTP, 'findOne', async () => otpRecord);
+    const findUserSpy = mock.method(InvitedUser, 'findByPk', async () => ({
+        password_hash: 'stored-hash',
+    }));
 
     try {
         const { verifyAccessToken } = await import('@/utils/handle-token');
@@ -406,6 +409,7 @@ test('verifyResetOTP: a correct guess clears the attempt counter and mints a pas
         assert.equal(resetSpy.mock.callCount(), 1);
         assert.equal(resetSpy.mock.calls[0].arguments[0], 'user-1');
     } finally {
+        findUserSpy.mock.restore();
         txSpy.mock.restore();
         claimSpy.mock.restore();
         resetSpy.mock.restore();

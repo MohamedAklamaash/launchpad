@@ -24,6 +24,7 @@ export interface AccessTokenPayload {
     role: string;
     roles?: Record<string, string>;
     scope?: string;
+    pwf?: string;
     auth_time?: number;
     org_id?: string;
     account_id?: string;
