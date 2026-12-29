@@ -1,0 +1,38 @@
+{
+    "name": "launchpad-ts-mcp",
+    "version": "0.1.0",
+    "description": "MCP server for Launchpad: lets an AI assistant read and deploy your applications with a personal API token.",
+    "type": "module",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/MohamedAklamaash/launchpad.git",
+        "directory": "cli/packages/launchpad-ts-mcp"
+    },
+    "bin": {
+        "launchpad-ts-mcp": "dist/bin.js"
+    },
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "engines": {
+        "node": ">=20"
+    },
+    "keywords": [
+        "launchpad",
+        "mcp",
+        "model-context-protocol"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "1.32.3",
+        "zod": "4.6.7"
+    },
+    "scripts": {
+        "build": "tsup",
+        "test": "node --import tsx --test test/*.test.ts"
+    }
+}

@@ -13,7 +13,7 @@ from api.common.envs.database import DatabaseConfig
 from api.validators import validate_eks_public_access_cidrs
 from core.allowed_hosts_config import get_allowed_hosts
 from shared.crypto.github_token import load_keys as load_credential_keys
-from shared.flags import flag_default_on
+from shared.flags import flag_default_off, flag_default_on
 from shared.k8s.endpoint import allow_private_endpoints as allow_private_k8s_endpoints
 from shared.mode import enforce_production_guards, is_dev_mode
 from shared.observability.log_format import build_logging
@@ -345,6 +345,8 @@ RATE_BUDGET_CFN_ONBOARDING_LIMIT = int(os.environ.get('RATE_BUDGET_CFN_ONBOARDIN
 RATE_BUDGET_CFN_ONBOARDING_WINDOW_SECONDS = int(os.environ.get('RATE_BUDGET_CFN_ONBOARDING_WINDOW_SECONDS', '300'))
 
 ORGS_ENABLED = flag_default_on(os.environ.get('ORGS_ENABLED'))
+API_TOKENS_ENABLED = flag_default_off(os.environ.get('API_TOKENS_ENABLED'))
+AUTH_SERVICE_URL = os.environ.get('AUTH_SERVICE_URL', 'http://auth-service:5001')
 SERVICE_NAME = 'infrastructure-service'
 
 

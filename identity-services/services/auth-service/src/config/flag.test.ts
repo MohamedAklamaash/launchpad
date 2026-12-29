@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFlagDefaultOn } from './flag';
+import { parseFlagDefaultOff, parseFlagDefaultOn } from './flag';
+
+test('default-off flag is on only for an explicit on value', () => {
+    for (const v of ['true', 'True', ' 1 ', 'yes', 'ON', true]) {
+        assert.equal(parseFlagDefaultOff(v), true, String(v));
+    }
+    for (const v of [undefined, null, '', 'false', '0', 'no', 'off', 'maybe']) {
+        assert.equal(parseFlagDefaultOff(v), false, String(v));
+    }
+});
 
 test('on when unset, empty, or anything but an explicit off value', () => {
     for (const v of [undefined, null, '', '  ', 'true', 'True', 'TRUE', '1', 'yes', true]) {

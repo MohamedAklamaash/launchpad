@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { createEnv, z } from '@launchpad/common';
-import { parseFlagDefaultOn } from './flag';
+import { parseFlagDefaultOff, parseFlagDefaultOn } from './flag';
 
 const requiresFrontendUrl = ['production', 'staging'].includes(process.env.NODE_ENV ?? '');
 
@@ -79,6 +79,9 @@ const envSchema = z.object({
 
     ORG_EVENT_OUTBOX_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
     ORG_RECONCILE_INTERVAL_HOURS: z.coerce.number().min(0).default(6),
+
+    API_TOKENS_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
+    API_TOKEN_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(120),
 
     EXIT_EXPORT_REAUTH_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(600),
 });

@@ -1,0 +1,30 @@
+{
+    "name": "launchpad-cli-workspace",
+    "private": true,
+    "type": "module",
+    "packageManager": "pnpm@10.14.0",
+    "engines": {
+        "node": ">=20"
+    },
+    "scripts": {
+        "build": "pnpm -r --workspace-root=false run build",
+        "test": "pnpm -r --workspace-root=false run test",
+        "lint": "eslint .",
+        "format": "prettier --check .",
+        "format:write": "prettier --write .",
+        "typecheck": "pnpm -r --workspace-root=false exec tsc --noEmit",
+        "smoke": "bash scripts/smoke-pack.sh"
+    },
+    "devDependencies": {
+        "@eslint/js": "10.0.1",
+        "@types/node": "26.6.12",
+        "@typescript-eslint/eslint-plugin": "8.79.0",
+        "@typescript-eslint/parser": "8.79.0",
+        "eslint": "10.17.0",
+        "globals": "17.15.1",
+        "prettier": "3.10.3",
+        "tsup": "9.0.0",
+        "tsx": "4.23.18",
+        "typescript": "6.0.3"
+    }
+}

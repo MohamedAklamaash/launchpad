@@ -66,6 +66,7 @@ export default function DocsHome() {
           <li><A href={LINKS.iamDoc}>IAM policy guide</A>: manual setup, CloudFormation and revoking access.</li>
           <li><A href={LINKS.runtimeLogsDoc}>Runtime logs</A>: how app logs are read from CloudWatch.</li>
           <li><A href={LINKS.keylessDoc}>Keyless trust</A>: how the role trusts Launchpad’s signing key, and the threat model.</li>
+          <li><A href={LINKS.cliDoc}>Command line</A> and <A href={LINKS.mcpDoc}>MCP server</A>: manage deploys with a personal API token (Settings, API tokens).</li>
           <li><A href={LINKS.appUrlsDoc}>App URLs and domains</A>: the CloudFront URL and custom domains in your account.</li>
           <li><A href={LINKS.repo}>Source on GitHub</A>, including the onboarding script you run.</li>
         </Bullets>

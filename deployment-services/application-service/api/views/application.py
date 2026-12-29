@@ -89,6 +89,8 @@ def _org_authorized_app(request, app_id, capability):
 
 
 def _visible_envs(request, app):
+    if getattr(request, "api_token", None):
+        return {key: "[hidden]" for key in (app.envs or {})}
     if orgs_enabled() and not has_app_capability(request.user, app, Capability.ENV_VARS):
         return {}
     return app.envs

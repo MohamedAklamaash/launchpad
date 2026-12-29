@@ -5,8 +5,9 @@ import jwt
 from django.conf import settings
 from django.http import JsonResponse
 
+from shared.auth import api_token as api_tokens
 from shared.errors.exception import HttpError
-from shared.utils.jwt import decode_jwt
+from shared.utils.jwt import JWTUser, decode_jwt
 from shared.utils.org_id import personal_org_id
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,33 @@ EXEMPT_EXACT_PATHS = [
 ]
 
 class JWTAuthMiddleware:
+    @staticmethod
+    def _authenticate_api_token(request, token):
+        if not getattr(settings, "API_TOKENS_ENABLED", False):
+            raise api_tokens.ApiTokenError(401, "token_invalid", "Invalid API token")
+        scope = api_tokens.required_scope(request.method, request.path)
+        if scope is None:
+            raise api_tokens.ApiTokenError(
+                403, "scope_insufficient", "API tokens cannot use this endpoint",
+            )
+        claims = api_tokens.introspect(
+            token, scope, request.method, request.path, api_tokens.client_ip(request),
+        )
+        held = claims["api_token"]["scope"]
+        if not api_tokens.scope_allows(held, scope):
+            raise api_tokens.ApiTokenError(403, "scope_insufficient", "API token scope is too low")
+        request.api_token = claims["api_token"]
+        return JWTUser(**claims)
+
+    @staticmethod
+    def _token_error_response(error):
+        response = JsonResponse(
+            {"message": error.message, "details": None, "code": error.code}, status=error.status_code,
+        )
+        if error.retry_after:
+            response["Retry-After"] = str(error.retry_after)
+        return response
+
     def __init__(self, get_response):
         self.get_response = get_response
 
@@ -57,7 +85,10 @@ class JWTAuthMiddleware:
                 raise HttpError("Invalid authorization header", status_code=401)
 
             token = auth_header.split(" ", 1)[1]
-            request.user = decode_jwt(token, settings.JWT_SECRET)
+            if api_tokens.is_api_token(token):
+                request.user = self._authenticate_api_token(request, token)
+            else:
+                request.user = decode_jwt(token, settings.JWT_SECRET)
 
             if settings.ORGS_ENABLED:
                 org_id = getattr(request.user, "org_id", None)
@@ -75,6 +106,8 @@ class JWTAuthMiddleware:
                 request.user.org_id = resolved_org_id
                 request.user.payload["org_id"] = resolved_org_id
 
+        except api_tokens.ApiTokenError as e:
+            return self._token_error_response(e)
         except HttpError as e:
             return JsonResponse(
                 {"message": e.message, "details": e.details},

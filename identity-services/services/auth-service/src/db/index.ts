@@ -11,6 +11,8 @@ import { Membership } from './models/membership.model';
 import { Invitation } from './models/invitation.model';
 import { MembershipAuditEvent } from './models/membership-audit-event.model';
 import { OrgEventOutbox } from './models/org-event-outbox.model';
+import { ApiToken } from './models/api-token.model';
+import { ApiTokenEvent } from './models/api-token-event.model';
 
 export const MEMBERSHIPS_ONE_OWNER_PER_ORG_LEGACY_INDEX_NAME = 'memberships_one_owner_per_org';
 export const MEMBERSHIPS_ONE_OWNER_PER_ORG_INDEX_SQL =
@@ -68,4 +70,6 @@ export {
     Invitation,
     MembershipAuditEvent,
     OrgEventOutbox,
+    ApiToken,
+    ApiTokenEvent,
 };
