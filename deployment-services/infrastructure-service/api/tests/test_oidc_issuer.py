@@ -265,7 +265,7 @@ def test_file_keys_must_be_owner_only(tmp_path, monkeypatch):
     assert len(oidc_issuer.signing_keys()) == 1
 
 
-@pytest.mark.parametrize("entry", [PEM_A.replace("\n", "\\n"), "plain-text", "enc:v1:abc:garbage"])
+@pytest.mark.parametrize("entry", [PEM_A.replace("\n", "\\n"), "plain-text", "enc:v1:abc:garbage"], ids=["inline-pem", "plain-text", "unsealable"])
 def test_inline_or_unsealable_keys_are_refused(monkeypatch, entry):
     monkeypatch.setenv("LAUNCHPAD_OIDC_ISSUER", ISSUER)
     monkeypatch.setenv("LAUNCHPAD_OIDC_SIGNING_KEYS", entry)
