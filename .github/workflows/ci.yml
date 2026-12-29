@@ -312,8 +312,12 @@ jobs:
           python -c "import sys; sys.path.insert(0, 'deployment-services'); import fakecloud; print('fakecloud import ok')"
 
   test-k8s-kind:
-    name: Kubernetes lane (kind)
+    name: Kubernetes lane (kind, ${{ matrix.lane }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [direct, agent]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -342,10 +346,13 @@ jobs:
 
       # The real K8sDeployer through the generic kubeconfig target: deploy v1, roll out v2,
       # roll back to v1 (each checked over HTTP through ingress-nginx), runtime logs, delete.
-      # A green run takes ~14 min (agent mode and the in-cluster build); 15 timed out under load.
-      - name: Deploy, roll out, roll back, logs and delete on kind
+      # Two parallel jobs on separate clusters: LANE=direct (deploy, rollout, rollback, logs, BYO
+      # onboarding, in-cluster build, host route, teardown) and LANE=agent (BYO agent mode).
+      - name: Run the ${{ matrix.lane }} lane on kind
         timeout-minutes: 25
         run: deploy/k8s-kind/run-kind-lane.sh
+        env:
+          LANE: ${{ matrix.lane }}
 
   check-deploy-config:
     name: Deploy config (deploy/ec2)

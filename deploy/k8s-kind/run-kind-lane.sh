@@ -9,9 +9,14 @@
 # that dials out to a live infrastructure-service on the host.
 #   usage: deploy/k8s-kind/run-kind-lane.sh            (from the repo root; needs docker, kind, kubectl)
 #   KEEP=1 keeps the cluster for debugging. PYTHON picks the interpreter (default python3).
+#   LANE=direct runs only the direct-mode half (everything above the agent), LANE=agent only agent mode;
+#   both share the cluster, ingress, sample images and authenticated registry setup. Default LANE=all.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
+LANE="${LANE:-all}"
+case "$LANE" in all|direct|agent) ;; *) echo "LANE must be all, direct or agent (got: $LANE)" >&2; exit 2 ;; esac
+lane_on() { [ "$LANE" = all ] || [ "$LANE" = "$1" ]; }
 CLUSTER="${KIND_CLUSTER:-lp-mc-k8s}"
 HOST_PORT="${HOST_PORT:-18480}"
 IMAGE="launchpad-kind-sample"
@@ -110,6 +115,7 @@ for version in v1 v2; do
     docker tag "$IMAGE:$version" "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-$version"
     docker push -q "127.0.0.1:$REGISTRY_PORT/$BYO_REPO:byo-$version" >/dev/null
 done
+if lane_on direct; then
 echo "==> builder images mirrored into the lane registry (as an on-prem mirror would)"
 for pair in "$UPSTREAM_BUILDKIT_IMAGE=lane/buildkit:rootless" "$UPSTREAM_FETCH_IMAGE=lane/fetch:busybox"; do
     upstream="${pair%%=*}"; mirrored="127.0.0.1:$REGISTRY_PORT/${pair#*=}"
@@ -117,8 +123,10 @@ for pair in "$UPSTREAM_BUILDKIT_IMAGE=lane/buildkit:rootless" "$UPSTREAM_FETCH_I
     docker tag "$upstream" "$mirrored"
     docker push -q "$mirrored" >/dev/null
 done
+fi
 docker logout "127.0.0.1:$REGISTRY_PORT" >/dev/null
 
+if lane_on direct; then
 echo "==> brokered-access identity (what infrastructure-service would mint for GKE/AKS)"
 kubectl create serviceaccount launchpad-broker-lane -n default >/dev/null
 kubectl create clusterrolebinding launchpad-broker-lane --clusterrole=cluster-admin \
@@ -364,6 +372,9 @@ kubectl get clusterrole launchpad-discovery >/dev/null 2>&1 && fail "discovery C
 kubectl delete storageclass lane-retain >/dev/null
 echo "    nothing left: namespace, volumes, load balancer address, access and cluster-wide discovery all gone"
 
+fi
+
+if lane_on agent; then
 echo "==> agent image $AGENT_IMAGE (k8s-agent/)"
 docker build -q -f "$repo/k8s-agent/Dockerfile" -t "$AGENT_IMAGE" "$repo" >/dev/null
 kind load docker-image --name "$CLUSTER" "$AGENT_IMAGE" >/dev/null
@@ -419,3 +430,4 @@ assert report["ok"] is True and report["leftovers"] == [] and report["unchecked_
 PY
 kubectl get clusterrolebinding launchpad-discovery >/dev/null 2>&1 && { echo "FAIL: agent-mode discovery binding survived" >&2; exit 1; }
 echo "    agent-mode cluster: nothing left (namespace, agent, access, discovery binding)"
+fi

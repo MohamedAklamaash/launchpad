@@ -122,7 +122,9 @@ Landing and docs frames are rendered from the real UI, not drawn.
    (1280×800 for the dashboard, 390×844 for a phone frame), after `networkidle`, with animations
    finished (`prefers-reduced-motion: reduce` in the context).
 3. Export WebP (`cwebp -q 82 -m 6`; PNG only if WebP artefacts show), keep each under 180 KB, place in
-   `launchpad-frontend/public/product/` with the page and theme in the name, and reference through
+   `launchpad-frontend/assets/product/` with the page and theme in the name, import it in
+   `lib/product-images.ts` (a static import, so the served URL carries a content hash and a replaced
+   image never stays stale behind the cache), and reference through
    `next/image` with explicit `width`/`height` so nothing shifts. `scripts/ui-review/product-shots.mjs`
    does the capture; `ProductFrame` (`components/landing/product-frame.tsx`) does the framing and cropping.
 4. Re-capture whenever the surface in the frame changes; a stale frame is a bug.

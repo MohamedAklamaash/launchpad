@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import Image, { type StaticImageData } from 'next/image';
 import { cn } from '@/lib/utils';
 
 /**
@@ -16,7 +16,7 @@ export function ProductFrame({
   crop,
   className,
 }: {
-  src: string;
+  src: StaticImageData;
   alt: string;
   width: number;
   height: number;
