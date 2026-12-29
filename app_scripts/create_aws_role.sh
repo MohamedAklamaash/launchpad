@@ -79,12 +79,31 @@ _print_required_permissions() {
   return 0
 }
 
+_is_expired_credentials() {
+  case "$1" in
+    *ExpiredToken*|*"token included in the request is expired"*|*"Token has expired"*|*"SSO session"*"expired"*|*"Error when retrieving token from sso"*) return 0 ;;
+  esac
+  return 1
+}
+
+_print_expired_credentials_help() {
+  echo "" >&2
+  echo "Your AWS login has expired. Nothing was changed in your account." >&2
+  echo "Sign in again, then re-run the same command:" >&2
+  echo "  aws sso login${AWS_PROFILE:+ --profile $AWS_PROFILE}     (SSO), or refresh your access keys / session token" >&2
+  echo "  aws sts get-caller-identity${AWS_PROFILE:+ --profile $AWS_PROFILE}     (should print your account)" >&2
+}
+
 # An organization SCP, a permissions boundary, or an MFA-required session can each
 # deny these calls even when the identity's own policy allows them.
 _abort_aws() {
   echo "" >&2
   echo "ERROR: AWS rejected the step '$1':" >&2
   printf '%s\n' "$2" | sed 's/^/  /' >&2
+  if _is_expired_credentials "$2"; then
+    _print_expired_credentials_help
+    exit 1
+  fi
   case "$2" in
     *AccessDenied*|*UnauthorizedOperation*|*"not authorized"*|*"explicit deny"*)
       echo "" >&2
@@ -180,6 +199,9 @@ _pf_aws() {
     return 0
   fi
   PF_ERR=$(head -c 400 "$WORK_DIR/pf.err")
+  if _is_expired_credentials "$PF_ERR"; then
+    _abort_aws "the account preflight" "$PF_ERR"
+  fi
   return 1
 }
 

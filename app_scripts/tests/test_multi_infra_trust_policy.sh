@@ -628,6 +628,18 @@ test_get_role_access_denied_is_not_treated_as_missing() {
   teardown
 }
 
+test_expired_login_says_so_and_how_to_fix_it() {
+  setup
+  run_dashboard_command FAKE_AWS_EXPIRED=iam.get-role
+  assert_exit_nonzero "an expired token exits non-zero"
+  assert_contains "$LAST_LOG" "ExpiredToken" "shows the AWS error"
+  assert_contains "$LAST_LOG" "Your AWS login has expired" "names the cause"
+  assert_contains "$LAST_LOG" "aws sso login" "says how to sign in again"
+  assert_not_contains "$LAST_LOG" "missing a permission" "does not blame permissions"
+  assert_no_call "iam.create-role"
+  teardown
+}
+
 test_get_policy_access_denied_is_not_treated_as_missing() {
   setup
   run_dashboard_command FAKE_AWS_DENY=iam.get-policy
@@ -846,6 +858,7 @@ test_wrong_account_aborts_before_any_iam_call
 test_matching_expected_account_proceeds_and_banner_shows_it
 test_callback_success_prints_banner_and_next_steps
 test_callback_token_expired_guidance_and_exit
+test_expired_login_says_so_and_how_to_fix_it
 test_callback_assume_role_failed_says_how_long_to_wait
 test_callback_account_mismatch_names_account
 test_callback_server_error_shows_body
