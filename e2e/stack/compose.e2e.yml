@@ -25,6 +25,22 @@ services:
     networks: [internal, edge]
     mem_limit: 128m
 
+  fake-google:
+    image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
+    user: root
+    command: ["python", "/idp/fake-google.py", "--port", "9099", "--issuer", "http://fake-google:9099", "--client-secret-file", "/idp/client-secret"]
+    volumes:
+      - ${E2E_REPO:?}/e2e/stack/fake-google.py:/idp/fake-google.py:ro
+      - ${E2E_REPO:?}/e2e/.state/google/client-secret:/idp/client-secret:ro
+    networks:
+      internal:
+      edge:
+        aliases: [fake-google]
+    mem_limit: 128m
+
+  auth-service:
+    depends_on: [fake-google]
+
   notification-service:
     depends_on: [mailsink]
     environment:
@@ -59,6 +75,7 @@ services:
       E2E_RAW_MEMBERS_FILE: /repo/e2e/.state/raw-members.json
       E2E_WORKERS: ${E2E_WORKERS:-2}
       E2E_MAIL_URL: http://mailsink:8025
+      E2E_GOOGLE_IDP_URL: http://fake-google:9099
       E2E_GATEWAY_LIMIT: ${E2E_GATEWAY_LIMIT:-}
     networks: [edge]
     entrypoint: ["sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /repo/e2e/.state/caddy-root.crt > /tmp/ca.pem && export CURL_CA_BUNDLE=/tmp/ca.pem && corepack pnpm install --frozen-lockfile >/dev/null && exec corepack pnpm test \"$$@\"", "--"]

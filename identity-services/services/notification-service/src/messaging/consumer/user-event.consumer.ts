@@ -3,6 +3,8 @@ import {
     AUTHENTICATE_INVITED_USER_EVENT,
     NOTIFICATION_EVENT_QUEUE,
     FORGOT_PASSWORD_EVENT,
+    SIGNUP_EXISTING_ACCOUNT_EVENT,
+    SIGNUP_VERIFICATION_EVENT,
     INFRA_NOTIFICATION_EVENT,
     ORG_INVITATION_EMAIL_EVENT,
 } from '@launchpad/common';
@@ -11,6 +13,8 @@ import {
     handleForgotPassword,
     handleInfraNotification,
     handleOrgInvitation,
+    handleSignupExistingAccount,
+    handleSignupVerification,
 } from '@/messaging/consumer/user-event.handlers';
 import { redisConfig } from '@/client/redis';
 import { logger } from '@/utils/logger';
@@ -28,6 +32,10 @@ export const userEventsWorker = new Worker(
                 return handleAuthenticateInvitedUser(job);
             case FORGOT_PASSWORD_EVENT:
                 return handleForgotPassword(job);
+            case SIGNUP_VERIFICATION_EVENT:
+                return handleSignupVerification(job);
+            case SIGNUP_EXISTING_ACCOUNT_EVENT:
+                return handleSignupExistingAccount(job);
             case INFRA_NOTIFICATION_EVENT:
                 return handleInfraNotification(job);
             case ORG_INVITATION_EMAIL_EVENT:

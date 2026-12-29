@@ -95,7 +95,8 @@ const DOMAINS: Issue[] = [
 
 const SIGN_IN: Issue[] = [
   { message: 'Too many failed sign-ins for this email. Try again in N minute(s).', fix: 'Ten wrong passwords in 15 minutes lock the email briefly. Wait, or use Forgot password.' },
-  { message: 'This email is already linked to a different GitHub account.', fix: 'Sign in with the GitHub account you used before.' },
+  { message: 'This email is already linked to a different sign-in account, such as another GitHub or Google account.', fix: 'Sign in with the GitHub or Google account you used before.' },
+  { message: 'This email already has a Launchpad account that signs in with email and password.', fix: 'Sign in with your email and password, or with Google using the same address.' },
   { message: 'Sign-in took too long or was opened in another browser. Try again.', fix: 'Start GitHub sign-in again in the same browser.' },
   { message: 'Too Many Requests', fix: 'You hit Launchpad’s request rate limit. Wait for the time shown and try again.' },
 ];

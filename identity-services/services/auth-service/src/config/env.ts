@@ -4,6 +4,8 @@ import { parseFlagDefaultOff, parseFlagDefaultOn } from './flag';
 
 const requiresFrontendUrl = ['production', 'staging'].includes(process.env.NODE_ENV ?? '');
 
+const blankAsUnset = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+
 const envSchema = z.object({
     NODE_ENV: z.enum(['development', 'test', 'staging', 'production']),
     AUTH_SERVICE_PORT: z.coerce.number().default(3000),
@@ -58,6 +60,16 @@ const envSchema = z.object({
     GITHUB_TOKEN_ENCRYPTION_KEYS: z.string().optional(),
     GITHUB_REDIRECT_URI: z.string().optional(),
 
+    GOOGLE_CLIENT_ID: z.preprocess(blankAsUnset, z.string().optional()),
+    GOOGLE_CLIENT_SECRET: z.preprocess(blankAsUnset, z.string().optional()),
+    GOOGLE_REDIRECT_URI: z.preprocess(blankAsUnset, z.string().optional()),
+    GOOGLE_DISCOVERY_URL: z.preprocess(blankAsUnset, z.url().optional()),
+    GOOGLE_SIGNIN_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
+    EMAIL_SIGNUP_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
+    SIGNUP_MAX_PER_EMAIL_PER_HOUR: z.coerce.number().int().min(1).default(3),
+    SIGNUP_MAX_PER_IP_PER_HOUR: z.coerce.number().int().min(1).default(20),
+    DEPLOY_ENV: z.string().default('production'),
+
     REDIS_HOST: z.string(),
     REDIS_PORT: z.coerce.number().default(6379),
     REDIS_PASSWORD: z.string(),
@@ -91,11 +103,18 @@ const parsedEnv = createEnv(envSchema, {
     source: process.env,
 });
 
+if (parsedEnv.GOOGLE_DISCOVERY_URL && parsedEnv.DEPLOY_ENV === 'production') {
+    throw new Error(
+        'GOOGLE_DISCOVERY_URL overrides Google sign-in and is refused when DEPLOY_ENV=production',
+    );
+}
+
 const gatewayUrl = parsedEnv.GATEWAY_URL.replace(/\/+$/, '');
 
 export const env = {
     ...parsedEnv,
     GITHUB_REDIRECT_URI: parsedEnv.GITHUB_REDIRECT_URI ?? `${gatewayUrl}/api/user/callback`,
+    GOOGLE_REDIRECT_URI: parsedEnv.GOOGLE_REDIRECT_URI ?? `${gatewayUrl}/api/user/google/callback`,
 } as const;
 
 export type Env = typeof env;

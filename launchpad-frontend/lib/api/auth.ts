@@ -1,11 +1,30 @@
 import { apiClient, revokeCurrentUserSessions } from './client';
 import { AuthResponse, InvitedUser, User } from '@/types/auth';
 
+export interface SignInMethods {
+  github: boolean;
+  google: boolean;
+  email_signup: boolean;
+}
+
 const API_GATEWAY = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'http://localhost:8000';
 
 export const authApi = {
   githubLogin: () => {
     window.location.href = `${API_GATEWAY}/api/user/login`;
+  },
+
+  googleLogin: () => {
+    window.location.href = `${API_GATEWAY}/api/user/google/login`;
+  },
+
+  methods: async (): Promise<SignInMethods> => {
+    const { data } = await apiClient.get('/api/auth/methods');
+    return { github: true, google: data?.google === true, email_signup: data?.email_signup === true };
+  },
+
+  signup: async (email: string, userName: string): Promise<void> => {
+    await apiClient.post('/api/auth/signup', { email, user_name: userName });
   },
 
   getCurrentUser: async (): Promise<User> => {

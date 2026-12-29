@@ -25,6 +25,9 @@ process.env.ORGS_ENABLED = 'false';
 process.env.GITHUB_TOKEN_ENCRYPTION_KEYS = Buffer.alloc(32, 7).toString('base64');
 
 const { sequelize } = await import('@/db/sequalize');
+const { InvitedUser: __InvitedUser } = await import('@/db');
+mock.method(sequelize, 'query', async () => []);
+mock.method(__InvitedUser, 'findOne', async () => null);
 const { InvitedUser, RefreshToken, User } = await import('@/db');
 const { UserFacadeService } = await import('@/service/user.facade.service');
 const { userCreatedPublisher } = await import('@/messaging/producer/user-created.message');

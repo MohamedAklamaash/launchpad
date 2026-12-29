@@ -19,7 +19,7 @@ rsync -az --delete \
     --exclude node_modules --exclude .next --exclude .env.local \
     --exclude 'e2e/.state' --exclude 'e2e/test-results' --exclude 'e2e/playwright-report' \
     --exclude 'deploy/ec2/env/*.env' --exclude 'deploy/ec2/.env' \
-    --include 'deploy/***' --include 'e2e/***' --include 'launchpad-frontend/***' --exclude '*' \
+    --exclude dist --include 'deploy/***' --include 'e2e/***' --include 'launchpad-frontend/***' --include 'identity-services/***' --include 'gateway-service/***' --exclude '*' \
     "$here/" "$host:$remote/"
 
 teardown() { [ "${E2E_KEEP:-0}" = 1 ] || ssh "$host" "$fwd $remote/e2e/stack/down.sh; rm -rf ~/$project"; }

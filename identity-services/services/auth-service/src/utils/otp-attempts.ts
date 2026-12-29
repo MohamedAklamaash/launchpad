@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import { QueryTypes, type Transaction } from 'sequelize';
+import { env } from '@/config/env';
 import { redisConfig } from '@/client/redis';
 import { sequelize } from '@/db/sequalize';
 import { normalizeEmail } from '@/utils/account-id';
@@ -43,6 +44,7 @@ interface ClaimRow {
     created_at: Date;
     failed_otp_attempts: number;
     account_id: string | null;
+    signup_method: string | null;
 }
 
 export interface OTPAttemptClaim {
@@ -55,6 +57,7 @@ export interface OTPAttemptClaim {
     created_at: Date;
     attempts: number;
     accountId: string | null;
+    signupMethod: string | null;
 }
 
 export const otpAttempts = {
@@ -75,7 +78,7 @@ export const otpAttempts = {
                 END
              WHERE lower(email) = :email
              RETURNING id, email, user_name, role, roles, infra_id, created_at,
-                       failed_otp_attempts, account_id`,
+                       failed_otp_attempts, account_id, signup_method`,
             { replacements: { email: normalizeEmail(email) }, type: QueryTypes.SELECT },
         );
         const row = rows[0];
@@ -90,6 +93,7 @@ export const otpAttempts = {
             created_at: row.created_at,
             attempts: row.failed_otp_attempts,
             accountId: row.account_id,
+            signupMethod: row.signup_method,
         };
     },
 
@@ -107,6 +111,19 @@ export const otpAttempts = {
             incrementWithWindow(`forgot-password-throttle:1h:${normalized}`, 60 * 60),
         ]);
         return perMinute > 1 || perHour > 5;
+    },
+
+    async consumeSignupSlot(email: string, ip: string): Promise<boolean> {
+        const [perEmail, perIp] = await Promise.all([
+            incrementWithWindow(
+                `signup-throttle:email:${normalizeEmail(email)}`,
+                INVITE_WINDOW_SECONDS,
+            ),
+            incrementWithWindow(`signup-throttle:ip:${ip}`, INVITE_WINDOW_SECONDS),
+        ]);
+        return (
+            perEmail <= env.SIGNUP_MAX_PER_EMAIL_PER_HOUR && perIp <= env.SIGNUP_MAX_PER_IP_PER_HOUR
+        );
     },
 
     async consumeInviteSlot(email: string): Promise<boolean> {

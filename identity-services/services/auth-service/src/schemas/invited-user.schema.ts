@@ -11,6 +11,13 @@ export const registerSchema = z.object({
     }),
 });
 
+export const signupSchema = z.object({
+    body: z.object({
+        email: z.email(),
+        user_name: z.string().max(200).transform(sanitizeDisplayName).pipe(z.string().min(2)),
+    }),
+});
+
 export const loginSchema = z.object({
     body: z.object({
         email: z.email(),

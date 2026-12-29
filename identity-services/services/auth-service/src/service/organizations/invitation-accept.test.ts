@@ -372,3 +372,46 @@ test('accept: a GitHub account on a noreply address is told its email is hidden'
         await h.close();
     }
 });
+
+test('accept: accounts created by Google sign-in and by email sign-up both join, after matching the invited address', async () => {
+    for (const table of ['users', 'invitedUsers'] as const) {
+        const { h, orgId, token } = await seed({ invitedEmail: 'newcomer@example.com' });
+        try {
+            const caller = h.addCredential(table, {
+                email: 'newcomer@example.com',
+                user_name: table === 'users' ? 'google-newcomer' : 'email-newcomer',
+            });
+
+            const res = await accept(h, token, h.tokenFor(caller));
+
+            assert.equal(res.status, 200, table);
+            assert.deepEqual(res.body, { organization_id: orgId, role: 'developer' });
+        } finally {
+            await h.close();
+        }
+    }
+});
+
+test('accept: an unverified email sign-up for the invited address cannot take the invitation', async () => {
+    const { h, token } = await seed({ invitedEmail: 'newcomer@example.com' });
+    try {
+        const pending = h.addCredential('invitedUsers', {
+            email: 'newcomer@example.com',
+            email_verified_at: null,
+        });
+
+        const res = await accept(h, token, h.tokenFor(pending));
+
+        assert.equal(res.status, 400);
+        assert.equal(
+            (res.body as { details: { code: string } }).details.code,
+            'invitation_email_mismatch',
+        );
+        assert.equal(
+            h.state.memberships.some((m) => m.account_id === pending.account_id),
+            false,
+        );
+    } finally {
+        await h.close();
+    }
+});

@@ -55,3 +55,34 @@ def test_gateway_strips_client_supplied_internal_token():
     assert headers.get("X-INTERNAL-TOKEN") == settings.INTERNAL_API_TOKEN
     assert headers.get("x-internal-token") is None
     assert "attacker-supplied" not in headers.values()
+
+
+def _forwarded_for(headers, hops):
+    captured = {}
+
+    class _FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def request(self, **kwargs):
+            captured["headers"] = kwargs["headers"]
+            return _FakeResponse()
+
+    req = _make_request(headers)
+    with (
+        patch.object(settings, "RATE_LIMIT_TRUSTED_PROXY_HOPS", hops),
+        patch.object(proxy.httpx, "AsyncClient", lambda: _FakeClient()),
+    ):
+        asyncio.run(proxy.proxy_request("http://svc/api/x", req))
+    return captured["headers"]["x-forwarded-for"]
+
+
+def test_upstream_sees_the_peer_when_no_proxy_is_trusted():
+    assert _forwarded_for({"x-forwarded-for": "203.0.113.9"}, hops=0) == "1.2.3.4"
+
+
+def test_upstream_sees_the_real_client_behind_a_trusted_proxy():
+    assert _forwarded_for({"x-forwarded-for": "203.0.113.9"}, hops=1) == "203.0.113.9"

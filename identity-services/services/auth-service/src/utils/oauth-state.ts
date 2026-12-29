@@ -4,6 +4,7 @@ import { env } from '@/config/env';
 
 export const OAUTH_STATE_COOKIE = 'gh_oauth_state';
 export const HOST_OAUTH_STATE_COOKIE = `__Host-${OAUTH_STATE_COOKIE}`;
+export const GOOGLE_STATE_COOKIE = 'google_oauth_state';
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 function sign(payload: string): string {
@@ -54,9 +55,14 @@ function isHttps(req: Request): boolean {
     return req.secure || req.headers['x-forwarded-proto'] === 'https';
 }
 
-export function setOAuthStateCookie(req: Request, res: Response, state: string): void {
+export function setOAuthStateCookie(
+    req: Request,
+    res: Response,
+    state: string,
+    cookieName: string = OAUTH_STATE_COOKIE,
+): void {
     const secure = isHttps(req);
-    res.cookie(secure ? HOST_OAUTH_STATE_COOKIE : OAUTH_STATE_COOKIE, state, {
+    res.cookie(secure ? `__Host-${cookieName}` : cookieName, state, {
         httpOnly: true,
         secure,
         sameSite: 'lax',
@@ -65,11 +71,15 @@ export function setOAuthStateCookie(req: Request, res: Response, state: string):
     });
 }
 
-export function clearOAuthStateCookie(req: Request, res: Response): void {
+export function clearOAuthStateCookie(
+    req: Request,
+    res: Response,
+    cookieName: string = OAUTH_STATE_COOKIE,
+): void {
     if (isHttps(req)) {
-        res.clearCookie(HOST_OAUTH_STATE_COOKIE, { path: '/', secure: true });
+        res.clearCookie(`__Host-${cookieName}`, { path: '/', secure: true });
     } else {
-        res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
+        res.clearCookie(cookieName, { path: '/' });
     }
 }
 
@@ -87,8 +97,18 @@ function readCookie(header: string, name: string): string | undefined {
     return undefined;
 }
 
-export function readOAuthStateCookie(req: Request): string | undefined {
+export function readOAuthStateCookie(
+    req: Request,
+    cookieName: string = OAUTH_STATE_COOKIE,
+): string | undefined {
     const header = req.headers.cookie;
     if (!header) return undefined;
-    return readCookie(header, HOST_OAUTH_STATE_COOKIE) ?? readCookie(header, OAUTH_STATE_COOKIE);
+    return readCookie(header, `__Host-${cookieName}`) ?? readCookie(header, cookieName);
+}
+
+export function deriveFromState(state: string, purpose: 'pkce-verifier' | 'nonce'): string {
+    return crypto
+        .createHmac('sha256', env.JWT_SECRET)
+        .update(`${purpose}:${state}`)
+        .digest('base64url');
 }

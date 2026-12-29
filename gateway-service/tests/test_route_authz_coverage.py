@@ -239,6 +239,8 @@ IDENTITY = {
         "token", ts("service/invited-users/legacy-invite-routes.test.ts", "flag on: list and remove of legacy invited users")),
     "DELETE /api/auth/invited-users/{user_id}": r(
         "token", ts("service/invited-users/legacy-invite-routes.test.ts", "flag on: list and remove of legacy invited users")),
+    "GET /api/auth/methods": r("public", why="which sign-in methods are offered; no account data"),
+    "POST /api/auth/signup": r("public", why="always 202, never reveals whether the address has an account"),
     "POST /api/auth/login": r("public", why="credential sign-in"),
     "GET /api/auth/authenticate-with-otp": r("public", why="OTP verification (magic-link form)"),
     "POST /api/auth/authenticate-with-otp": r("public", why="OTP verification"),
@@ -259,6 +261,9 @@ IDENTITY = {
     "GET /api/user/login": r("public", why="GitHub OAuth start"),
     "GET /api/user/callback": r(
         "public", why="GitHub OAuth callback, state bound to a cookie (user.controller.oauth-state.test.ts)"),
+    "GET /api/user/google/login": r("public", why="Google OIDC start"),
+    "GET /api/user/google/callback": r(
+        "public", why="Google OIDC callback, state bound to a cookie, ID token verified (user.controller.google.test.ts)"),
     "GET /api/user/me": r("self", ts("controllers/user.controller.me.test.ts", "GET /me response never contains")),
     "GET /api/organizations": r(
         "self", ts(f"{ORG}/organization-routes.test.ts", "GET /organizations lists only the caller ACTIVE memberships")),

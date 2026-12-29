@@ -6,6 +6,7 @@ import { RefreshToken } from './models/refresh-token.model';
 import { InvitedUser } from './models/invited-user.model';
 import { User } from './models/user.model';
 import { Account } from './models/account.model';
+import { AuthIdentity } from './models/auth-identity.model';
 import { Organization } from './models/organization.model';
 import { Membership } from './models/membership.model';
 import { Invitation } from './models/invitation.model';
@@ -48,6 +49,9 @@ const applyPendingSchemaPatches = async () => {
         'ALTER TABLE invited_users ADD COLUMN IF NOT EXISTS password_reset_required_at TIMESTAMPTZ',
     );
     await sequelize.query(
+        'ALTER TABLE invited_users ADD COLUMN IF NOT EXISTS signup_method VARCHAR(255)',
+    );
+    await sequelize.query(
         'UPDATE invited_users SET email_verified_at = NOW() WHERE is_authenticated = true AND email_verified_at IS NULL',
     );
     await sequelize.query(ORG_EVENT_OUTBOX_PENDING_INDEX_SQL);
@@ -65,6 +69,7 @@ export {
     InvitedUser,
     User,
     Account,
+    AuthIdentity,
     Organization,
     Membership,
     Invitation,

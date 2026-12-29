@@ -22,6 +22,8 @@ import {
 } from '@/types/auth.invited_user.types';
 import { userAuthenticationQueue } from '@/messaging/producer/user-created.message';
 import { OTP_PURPOSE } from '@/types/otp-purpose';
+import { NO_INFRA_ID, SELF_SIGNUP_METHOD } from '@/types/self-signup';
+import { AuthIdentity } from '@/db';
 
 const passwordFingerprint = (passwordHash: string): string =>
     createHash('sha256').update(passwordHash).digest('hex').slice(0, 32);
@@ -43,7 +45,10 @@ export class PasswordService extends BaseService {
                 return;
             }
 
-            const targetInfraId = infra_id || user.infra_id[0];
+            if (user.signup_method === SELF_SIGNUP_METHOD && !user.email_verified_at) return;
+
+            const selfSignup = user.signup_method === SELF_SIGNUP_METHOD;
+            const targetInfraId = infra_id || user.infra_id[0] || (selfSignup ? NO_INFRA_ID : null);
             if (!targetInfraId) return;
 
             const otp = await this.createOTP(
@@ -69,18 +74,30 @@ export class PasswordService extends BaseService {
     }
 
     private async noticeGithubOnlyAccount(email: string, transaction: Transaction): Promise<void> {
-        const githubUser = await User.findOne({ where: emailEquals(email), transaction });
-        if (!githubUser) return;
+        const providerUser = await User.findOne({ where: emailEquals(email), transaction });
+        if (!providerUser) return;
         await userAuthenticationQueue.add(
             FORGOT_PASSWORD_EVENT,
             {
-                email: githubUser.email,
-                user_name: githubUser.user_name,
+                email: providerUser.email,
+                user_name: providerUser.user_name,
                 source: 'forgot-password-github',
                 github_only: true,
+                providers: await this.providersOf(providerUser, transaction),
             },
             { removeOnComplete: true, removeOnFail: { age: 3600 } },
         );
+    }
+
+    private async providersOf(user: User, transaction: Transaction): Promise<string[]> {
+        const providers: string[] = [];
+        if ((user.metadata as { github?: unknown } | null)?.github) providers.push('GitHub');
+        const google = await AuthIdentity.findOne({
+            where: { provider: 'google', credential_id: user.id },
+            transaction,
+        });
+        if (google) providers.push('Google');
+        return providers.length > 0 ? providers : ['GitHub'];
     }
 
     public async verifyResetOTP(input: InvitedUserVerifyResetOtpInput) {

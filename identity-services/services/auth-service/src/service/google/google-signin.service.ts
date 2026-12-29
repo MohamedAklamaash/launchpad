@@ -1,0 +1,258 @@
+import { randomBytes } from 'node:crypto';
+import type { Transaction } from 'sequelize';
+import { HttpError } from '@launchpad/common';
+import { AuthIdentity, InvitedUser, User } from '@/db';
+import { sequelize } from '@/db/sequalize';
+import { env } from '@/config/env';
+import { BaseService } from '@/service/invited-users/invited-user.base.service';
+import { linkAccountForVerifiedIdentity } from '@/service/account-link.service';
+import { retireUnverifiedSelfSignups } from '@/service/credentials/retire-unverified-signups';
+import { ensurePersonalOrganization } from '@/service/organizations/personal-org.service';
+import { PublishUserRegistered } from '@/messaging/producer/user-created.message';
+import { USER_ROLE } from '@/types/auth.invited_user.types';
+import { accountIdForEmail, normalizeEmail } from '@/utils/account-id';
+import { emailEquals } from '@/utils/invited-user-email';
+import { logger } from '@/utils/logger';
+import type { GoogleIdentity } from './google-oidc.service';
+
+const PROVIDER = 'google';
+const USER_NAME_MAX = 40;
+const USER_NAME_ATTEMPTS = 5;
+
+type CredentialTable = 'users' | 'invited_users';
+
+interface ResolvedCredential {
+    table: CredentialTable;
+    user: User | InvitedUser;
+}
+
+const conflict = (message: string) => new HttpError(409, message);
+
+const lockAccount = (email: string, transaction: Transaction) =>
+    sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
+        replacements: { key: `account-link:${accountIdForEmail(email)}` },
+        transaction,
+    });
+
+const slug = (value: string): string =>
+    value
+        .toLowerCase()
+        .replace(/[^a-z0-9_.-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, USER_NAME_MAX);
+
+const userNameCandidates = (identity: GoogleIdentity): string[] => {
+    const base = slug(identity.name ?? '') || slug(identity.email.split('@')[0] ?? '') || 'user';
+    const suffixed = Array.from(
+        { length: USER_NAME_ATTEMPTS },
+        () => `${base}-${randomBytes(3).toString('hex')}`,
+    );
+    return [base, ...suffixed];
+};
+
+const freeUserName = async (identity: GoogleIdentity, transaction: Transaction) => {
+    for (const candidate of userNameCandidates(identity)) {
+        if (!(await User.findOne({ where: { user_name: candidate }, transaction }))) {
+            return candidate;
+        }
+    }
+    throw conflict('Could not pick a user name for this Google account. Contact support.');
+};
+
+export class GoogleSignInService extends BaseService {
+    public async signIn(identity: GoogleIdentity) {
+        const email = normalizeEmail(identity.email);
+        const { credential, response, accountId } = await sequelize.transaction(
+            async (transaction) => {
+                await lockAccount(email, transaction);
+                const resolved = await this.resolveCredential(identity, email, transaction);
+                const row = resolved.user;
+                const accountId = await this.ensureAccountLink(resolved, email, transaction);
+                const refresh = await this.createRefreshToken(row.id, transaction);
+                return {
+                    credential: resolved,
+                    accountId,
+                    response: this.buildAuthResponse(
+                        { ...row.get(), id: row.id, email: row.email, infra_id: row.infra_id },
+                        refresh.token_id,
+                        undefined,
+                        { accountId, orgId: refresh.active_org_id },
+                    ),
+                };
+            },
+        );
+        await this.ensureOrgQuietly(credential.user, accountId);
+        return response;
+    }
+
+    private async resolveCredential(
+        identity: GoogleIdentity,
+        email: string,
+        transaction: Transaction,
+    ): Promise<ResolvedCredential> {
+        const known = await this.findByIdentity(identity.sub, transaction);
+        if (known) return known;
+
+        const existingUser = await User.findOne({ where: emailEquals(email), transaction });
+        if (existingUser) return this.attachToUser(existingUser, identity, email, transaction);
+
+        const existingInvited = await InvitedUser.findOne({
+            where: emailEquals(email),
+            transaction,
+        });
+        if (existingInvited?.email_verified_at) {
+            return this.attachToVerifiedPasswordRow(existingInvited, identity, email, transaction);
+        }
+
+        await retireUnverifiedSelfSignups(email, transaction);
+        return this.createUser(identity, email, transaction);
+    }
+
+    private async findByIdentity(
+        sub: string,
+        transaction: Transaction,
+    ): Promise<ResolvedCredential | null> {
+        const link = await AuthIdentity.findOne({
+            where: { provider: PROVIDER, subject: sub },
+            transaction,
+        });
+        if (!link) return null;
+        const user =
+            link.credential_table === 'users'
+                ? await User.findByPk(link.credential_id, { transaction })
+                : await InvitedUser.findByPk(link.credential_id, { transaction });
+        if (!user) {
+            await link.destroy({ transaction });
+            return null;
+        }
+        if (link.credential_table === 'invited_users' && !(user as InvitedUser).email_verified_at) {
+            throw conflict('This Google account is linked to an email that is not verified yet.');
+        }
+        return { table: link.credential_table, user };
+    }
+
+    private async assertNoOtherGoogleIdentity(credentialId: string, transaction: Transaction) {
+        const other = await AuthIdentity.findOne({
+            where: { provider: PROVIDER, credential_id: credentialId },
+            transaction,
+        });
+        if (other) {
+            logger.warn(
+                { credentialId },
+                'Refused Google sign-in: the account is already linked to a different Google account',
+            );
+            throw conflict('This email is already linked to a different Google account.');
+        }
+    }
+
+    private async attachToUser(
+        user: User,
+        identity: GoogleIdentity,
+        email: string,
+        transaction: Transaction,
+    ): Promise<ResolvedCredential> {
+        if (user.account_id !== accountIdForEmail(email)) {
+            throw conflict(
+                'This email belongs to an account that needs manual review. Contact support.',
+            );
+        }
+        await this.assertNoOtherGoogleIdentity(user.id, transaction);
+        await this.recordIdentity(identity, 'users', user.id, email, transaction);
+        return { table: 'users', user };
+    }
+
+    private async attachToVerifiedPasswordRow(
+        row: InvitedUser,
+        identity: GoogleIdentity,
+        email: string,
+        transaction: Transaction,
+    ): Promise<ResolvedCredential> {
+        if (row.account_id !== accountIdForEmail(email)) {
+            throw conflict(
+                'This email belongs to an account that needs manual review. Contact support.',
+            );
+        }
+        await this.assertNoOtherGoogleIdentity(row.id, transaction);
+        await this.recordIdentity(identity, 'invited_users', row.id, email, transaction);
+        return { table: 'invited_users', user: row };
+    }
+
+    private async createUser(
+        identity: GoogleIdentity,
+        email: string,
+        transaction: Transaction,
+    ): Promise<ResolvedCredential> {
+        const user = await User.create(
+            {
+                user_name: await freeUserName(identity, transaction),
+                profile_url: identity.picture ?? undefined,
+                email,
+                role: USER_ROLE.SUPER_ADMIN,
+                infra_id: [],
+                metadata: {},
+            },
+            { transaction },
+        );
+        await this.recordIdentity(identity, 'users', user.id, email, transaction);
+        PublishUserRegistered({
+            id: user.id,
+            email: user.email,
+            user_name: user.user_name,
+            created_at: user.created_at,
+            infra_id: [],
+            role: user.role,
+            updated_at: user.updated_at,
+            metadata: {},
+            invited_by: user.id,
+        });
+        return { table: 'users', user };
+    }
+
+    private recordIdentity(
+        identity: GoogleIdentity,
+        table: CredentialTable,
+        credentialId: string,
+        email: string,
+        transaction: Transaction,
+    ) {
+        return AuthIdentity.create(
+            {
+                provider: PROVIDER,
+                subject: identity.sub,
+                credential_table: table,
+                credential_id: credentialId,
+                email,
+            },
+            { transaction },
+        );
+    }
+
+    private async ensureAccountLink(
+        resolved: ResolvedCredential,
+        email: string,
+        transaction: Transaction,
+    ): Promise<string | null> {
+        const row = resolved.user;
+        if (row.account_id) return row.account_id;
+        return linkAccountForVerifiedIdentity({
+            email,
+            displayName: row.user_name,
+            table: resolved.table,
+            rowId: row.id,
+            transaction,
+        });
+    }
+
+    private async ensureOrgQuietly(row: User | InvitedUser, accountId: string | null) {
+        if (!env.ORGS_ENABLED) return;
+        try {
+            await ensurePersonalOrganization({
+                id: row.id,
+                account_id: accountId,
+                user_name: row.user_name,
+            });
+        } catch (error) {
+            logger.error({ error, userId: row.id }, 'Failed to ensure personal org at login');
+        }
+    }
+}

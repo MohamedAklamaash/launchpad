@@ -24,6 +24,9 @@ process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 process.env.ORGS_ENABLED = 'false';
 
 const { sequelize } = await import('@/db/sequalize');
+const { InvitedUser: __InvitedUser } = await import('@/db');
+mock.method(sequelize, 'query', async () => []);
+mock.method(__InvitedUser, 'findOne', async () => null);
 const { Organization, Membership, RefreshToken, User } = await import('@/db');
 const { UserFacadeService } = await import('@/service/user.facade.service');
 const { orgEventsPublisher } = await import('@/messaging/producer/org-events.message');

@@ -14,6 +14,8 @@ import {
     RefreshTokenForUser,
     RevokeRefreshToken,
     SwitchOrg,
+    SignUpWithEmail,
+    GetSignInMethods,
 } from '@/controllers/invited-user.controller';
 import {
     registerSchema,
@@ -27,6 +29,7 @@ import {
     refreshSchema,
     revokeSchema,
     switchOrgSchema,
+    signupSchema,
 } from '@/schemas/invited-user.schema';
 import { requireOrgsDisabled } from '@/middleware/orgs-enabled.middleware';
 
@@ -449,3 +452,55 @@ authRouter.post('/revoke', validateRequest({ body: revokeSchema.shape.body }), R
  *       404: { description: Organization not found, or the caller is not an active member }
  */
 authRouter.post('/switch-org', validateRequest({ body: switchOrgSchema.shape.body }), SwitchOrg);
+
+/**
+ * @swagger
+ * /api/v1/auth/methods:
+ *   get:
+ *     summary: Which sign-in methods this deployment offers
+ *     description: >
+ *       Public. `google` is true only when the flag is on and the Google client id and secret
+ *       are set. `email_signup` is true only when the flag is on and organizations are enabled.
+ *       Sign-in with an existing email and password is always available.
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: Offered methods
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 github: { type: boolean }
+ *                 google: { type: boolean }
+ *                 email_signup: { type: boolean }
+ */
+authRouter.get('/methods', GetSignInMethods);
+
+/**
+ * @swagger
+ * /api/v1/auth/signup:
+ *   post:
+ *     summary: Start an email sign-up
+ *     description: >
+ *       Always answers 202 with the same body, whether or not the address already has an
+ *       account. A new address gets a 6-digit code; an address that already has an account gets
+ *       a "sign in instead" email. No password is accepted here: the password is chosen when
+ *       the code is verified through `POST /auth/authenticate-with-otp` (`new_password` is
+ *       required for these accounts), so an unverified sign-up never holds a usable password.
+ *     tags: [Auth]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email, user_name]
+ *             properties:
+ *               email: { type: string, format: email }
+ *               user_name: { type: string, minLength: 2 }
+ *     responses:
+ *       202: { description: Generic acknowledgement }
+ *       404: { description: Email sign-up is not turned on }
+ */
+authRouter.post('/signup', validateRequest({ body: signupSchema.shape.body }), SignUpWithEmail);

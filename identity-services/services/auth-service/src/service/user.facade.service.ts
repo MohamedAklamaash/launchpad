@@ -1,6 +1,6 @@
 import { Transaction } from 'sequelize';
 import { githubHttpClient } from '@/utils/http-client';
-import { User } from '@/db';
+import { InvitedUser, User } from '@/db';
 import { sequelize } from '@/db/sequalize';
 import { env } from '@/config/env';
 import {
@@ -17,7 +17,9 @@ import { USER_ROLE } from '@/types/auth.invited_user.types';
 import { verifySessionToken } from '@/utils/handle-token';
 import { HttpError } from '@launchpad/common';
 import { logger } from '@/utils/logger';
-import { normalizeEmail } from '@/utils/account-id';
+import { accountIdForEmail, normalizeEmail } from '@/utils/account-id';
+import { emailEquals } from '@/utils/invited-user-email';
+import { retireUnverifiedSelfSignups } from '@/service/credentials/retire-unverified-signups';
 import { toPublicMetadata } from '@/utils/public-metadata';
 import { githubTokenKeys, sealGithubToken } from '@/utils/github-token-crypto';
 import { resealUserGithubTokenQuietly } from '@/service/github-token-backfill.service';
@@ -52,9 +54,7 @@ export class UserFacadeService extends BaseService {
         const payload = verifySessionToken(token);
         const user = await User.findByPk(payload.sub);
 
-        if (!user) {
-            throw new Error('User not found');
-        }
+        if (!user) return this.getPasswordAccountFromId(payload.sub);
         await resealUserGithubTokenQuietly(user);
 
         return {
@@ -70,6 +70,24 @@ export class UserFacadeService extends BaseService {
         };
     }
 
+    private async getPasswordAccountFromId(id: string) {
+        const account = await InvitedUser.findByPk(id);
+        if (!account || !account.email_verified_at) {
+            throw new Error('User not found');
+        }
+        return {
+            id: account.id,
+            email: account.email,
+            user_name: account.user_name,
+            role: account.role,
+            profile_url: undefined,
+            infra_id: account.infra_id || [],
+            metadata: {},
+            created_at: account.created_at,
+            updated_at: account.updated_at,
+        };
+    }
+
     private async resolveVerifiedEmail(
         token: string,
         publicEmail: string | null,
@@ -82,15 +100,20 @@ export class UserFacadeService extends BaseService {
                     'X-GitHub-Api-Version': '2026-03-10',
                 },
             });
-            const primary = (emailsRes.data as GithubEmail[]).find((e) => e.primary && e.verified);
+            const verified = (emailsRes.data as GithubEmail[]).filter((e) => e.verified);
+            const primary = verified.find((e) => e.primary);
             if (primary) return primary.email;
+            const publicMatch = publicEmail
+                ? verified.find((e) => normalizeEmail(e.email) === normalizeEmail(publicEmail))
+                : undefined;
+            return publicMatch?.email ?? null;
         } catch (error) {
             logger.warn(
                 { error },
-                'Could not read GitHub verified emails; using the profile email',
+                'Could not read GitHub verified emails; treating the account as having no verified email',
             );
+            return null;
         }
-        return publicEmail;
     }
 
     public async handleCallback(input: GithubCallbackInput) {
@@ -159,6 +182,27 @@ export class UserFacadeService extends BaseService {
         );
     }
 
+    private async prepareVerifiedEmail(email: string, transaction: Transaction): Promise<void> {
+        await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
+            replacements: { key: `account-link:${accountIdForEmail(email)}` },
+            transaction,
+        });
+        await retireUnverifiedSelfSignups(email, transaction);
+    }
+
+    private async assertNoPasswordAccountHolds(
+        email: string,
+        transaction: Transaction,
+    ): Promise<void> {
+        const invited = await InvitedUser.findOne({ where: emailEquals(email), transaction });
+        if (!invited?.email_verified_at) return;
+        throw new HttpError(
+            409,
+            'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google. GitHub cannot be added to an email and password account yet.',
+            { code: 'account_exists' },
+        );
+    }
+
     private async ensureOrgForLogin(owner: PersonalOrgOwner): Promise<void> {
         if (!env.ORGS_ENABLED) return;
         try {
@@ -175,6 +219,8 @@ export class UserFacadeService extends BaseService {
 
     public async upsertUser(githubData: GithubUserUpsertInput) {
         const { response, owner } = await sequelize.transaction(async (transaction) => {
+            if (githubData.email) await this.prepareVerifiedEmail(githubData.email, transaction);
+
             let user = await User.findOne({
                 where: sequelize.where(
                     sequelize.cast(sequelize.json('metadata.github.id'), 'text'),
@@ -202,10 +248,14 @@ export class UserFacadeService extends BaseService {
                 };
                 user.profile_url = githubData.avatar_url;
                 if (githubData.email && this.canReplacePlaceholderEmail(user)) {
+                    await this.assertNoPasswordAccountHolds(githubData.email, transaction);
                     user.email = githubData.email;
                 }
                 await user.save({ transaction });
             } else {
+                if (githubData.email) {
+                    await this.assertNoPasswordAccountHolds(githubData.email, transaction);
+                }
                 user = await User.create(
                     {
                         user_name: githubData.username,

@@ -5,6 +5,10 @@ import {
     getForgotPasswordEmail,
     getGithubOnlyPasswordEmail,
 } from '@/templates/forgot-password.template';
+import {
+    getSignupExistingAccountEmail,
+    getSignupVerificationEmail,
+} from '@/templates/signup.template';
 import { publicOrigin } from '@/templates/email-origin';
 import { getInfraEmail } from '@/templates/infra-email.template';
 import { getInfraEmailSubject } from '@/templates/infra-events';
@@ -45,18 +49,46 @@ export const handleAuthenticateInvitedUser = async (job: Job): Promise<void> => 
 };
 
 const handleGithubOnlyPassword = async (job: Job): Promise<void> => {
-    const { email, user_name } = job.data;
+    const { email, user_name, providers } = job.data;
+    const via: string[] = Array.isArray(providers) && providers.length > 0 ? providers : ['GitHub'];
     const message = getGithubOnlyPasswordEmail(
         user_name,
         new URL('/login', publicOrigin(env.DASHBOARD_URL)).toString(),
+        via,
     );
-    logger.info({ job_id: job.id, email }, 'Sending GitHub-only password reset notice');
+    logger.info({ job_id: job.id, email }, 'Sending provider-only password reset notice');
     await sendMail(
         email,
-        'Your Launchpad account signs in with GitHub',
+        `Your Launchpad account signs in with ${via.join(' or ')}`,
         message.html,
         message.text,
     );
+};
+
+export const handleSignupVerification = async (job: Job): Promise<void> => {
+    const { email, otp, user_name } = job.data;
+    if (!email || !otp) {
+        throw new UnrecoverableError(
+            `Job ${job.id} (${job.name}): missing required fields email or otp`,
+        );
+    }
+    const message = getSignupVerificationEmail(otp, user_name);
+    logger.info({ job_id: job.id }, 'Sending sign-up verification email');
+    await sendMail(email, 'Your Launchpad verification code', message.html, message.text);
+};
+
+export const handleSignupExistingAccount = async (job: Job): Promise<void> => {
+    const { email, user_name, methods } = job.data;
+    if (!email) {
+        throw new UnrecoverableError(`Job ${job.id} (${job.name}): missing required field email`);
+    }
+    const message = getSignupExistingAccountEmail(
+        user_name,
+        Array.isArray(methods) ? methods : [],
+        new URL('/login', publicOrigin(env.DASHBOARD_URL)).toString(),
+    );
+    logger.info({ job_id: job.id }, 'Sending sign-up on existing account notice');
+    await sendMail(email, 'Someone tried to sign up with your email', message.html, message.text);
 };
 
 export const handleForgotPassword = async (job: Job): Promise<void> => {

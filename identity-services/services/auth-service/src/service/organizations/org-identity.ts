@@ -29,12 +29,18 @@ export const personalOrgIdsAmong = async (
     transaction?: Transaction,
 ): Promise<Set<string>> => {
     if (orgs.length === 0) return new Set();
-    const users = await User.findAll({
+    const query = {
         where: { account_id: { [Op.in]: [...new Set(orgs.map((org) => org.owner_account_id))] } },
         attributes: ['id', 'account_id'],
         transaction,
-    });
-    const derived = new Set(users.map((user) => `${user.account_id}:${personalOrgId(user.id)}`));
+    };
+    const [users, invitedUsers] = await Promise.all([
+        User.findAll(query),
+        InvitedUser.findAll(query),
+    ]);
+    const derived = new Set(
+        [...users, ...invitedUsers].map((user) => `${user.account_id}:${personalOrgId(user.id)}`),
+    );
     return new Set(
         orgs.filter((org) => derived.has(`${org.owner_account_id}:${org.id}`)).map((org) => org.id),
     );
