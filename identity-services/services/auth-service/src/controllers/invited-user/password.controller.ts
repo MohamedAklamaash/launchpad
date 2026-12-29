@@ -16,11 +16,11 @@ export const ForgotPassword = async (req: Request, res: Response) => {
 export const VerifyResetOTP = async (req: Request, res: Response) => {
     try {
         const { email, otp } = req.body;
-        const success = await invitedUserFacade.verifyResetOTP({
+        const token = await invitedUserFacade.verifyResetOTP({
             email,
             otp,
         });
-        return res.status(200).json({ success });
+        return res.status(200).json({ success: true, token });
     } catch (error: unknown) {
         return rethrowAsHttpError(error);
     }

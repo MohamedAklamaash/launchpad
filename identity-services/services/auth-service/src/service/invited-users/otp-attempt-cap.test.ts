@@ -225,6 +225,10 @@ test('authenticateWithOTP: a correct guess clears the attempt counter, sets emai
         assert.ok(result.accessToken);
         assert.equal(resetSpy.mock.callCount(), 1);
         assert.equal(resetSpy.mock.calls[0].arguments[0], 'user-1');
+        assert.ok(
+            resetSpy.mock.calls[0].arguments[1],
+            'the counter reset must run inside the activation transaction: a separate connection waits on the row lock the UPDATE holds and deadlocks',
+        );
         assert.match(
             querySpy.mock.calls[0]!.arguments[0] as string,
             /SET\s+is_authenticated = true/,

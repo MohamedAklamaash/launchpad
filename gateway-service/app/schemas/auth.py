@@ -48,6 +48,11 @@ class VerifyResetOTPBody(BaseModel):
     otp: str = Field(min_length=6, max_length=6, example="482910")
 
 
+class VerifyResetOTPResponse(BaseModel):
+    success: bool
+    token: str = Field(description="Short-lived token to send to /auth/reset-password.")
+
+
 class ResetPasswordBody(BaseModel):
     token: str = Field(example="eyJhbGciOiJIUzI1NiJ9...")
     newPassword: str = Field(min_length=6, example="newSecret123")

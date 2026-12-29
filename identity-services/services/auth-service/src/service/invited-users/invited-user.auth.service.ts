@@ -170,7 +170,7 @@ export class InvitedUserAuthService extends BaseService {
                 },
             );
             await otpRecord.destroy({ transaction });
-            await otpAttempts.resetAttempts(claim.userId);
+            await otpAttempts.resetAttempts(claim.userId, transaction);
 
             const accountId =
                 claim.accountId ??

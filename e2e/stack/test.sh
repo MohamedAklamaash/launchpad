@@ -30,5 +30,8 @@ docker cp "$repo/e2e/stack/seed-member.mjs" "$cid:/app/services/auth-service/e2e
     echo ']'
 } > "$state/raw-members.json"
 chmod 600 "$state/raw-members.json"
-$C exec -T -u root auth-service rm -f e2e-seed-user.mjs e2e-seed-member.mjs
+docker cp "$repo/e2e/stack/seed-auth-users.mjs" "$cid:/app/services/auth-service/e2e-seed-auth-users.mjs" >/dev/null
+$C exec -T -e E2E_RUN_ID="$(date +%s)" auth-service node e2e-seed-auth-users.mjs 2>/dev/null | sed -n 's/^E2E_AUTH_USERS //p' > "$state/raw-auth-users.json"
+chmod 600 "$state/raw-auth-users.json"
+$C exec -T -u root auth-service rm -f e2e-seed-user.mjs e2e-seed-member.mjs e2e-seed-auth-users.mjs
 $C run --rm runner "$@"

@@ -20,6 +20,7 @@ from app.schemas.auth import (
     SwitchOrgBody,
     UpdatePasswordBody,
     VerifyResetOTPBody,
+    VerifyResetOTPResponse,
 )
 from app.services.proxy import proxy_request
 
@@ -70,7 +71,7 @@ async def auth_forgot_password(body: ForgotPasswordBody, request: Request):
 
 
 @router.post("/verify-reset-otp", summary="Verify password reset OTP",
-             response_model=SuccessResponse)
+             response_model=VerifyResetOTPResponse)
 async def auth_verify_reset_otp(body: VerifyResetOTPBody, request: Request):
     return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/auth/verify-reset-otp", request)
 

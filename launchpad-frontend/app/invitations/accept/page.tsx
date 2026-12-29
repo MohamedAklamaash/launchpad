@@ -150,7 +150,7 @@ function AcceptInvitation() {
         {view.kind === 'invalid' && (
           <Notice
             title="This invitation can't be used"
-            body="The link is invalid or has expired, or it was sent to a different email address than the one you are signed in with. Ask the organization for a new invitation."
+            body="The link has expired, was revoked or already used, or it was sent to a different email address than the one you are signed in with. Ask the organization for a new invitation."
           >
             <Button variant="outline" onClick={switchAccount}>Sign out and use another account</Button>
             <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>Go to dashboard</Link>

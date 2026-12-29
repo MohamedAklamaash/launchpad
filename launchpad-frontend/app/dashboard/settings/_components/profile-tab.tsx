@@ -10,6 +10,7 @@ import { ROLE_LABEL } from "@/lib/org-matrix";
 import { useOrgRole } from "@/lib/use-org-role";
 import { User } from "@/types/auth";
 import { CHIP, ROLE_STYLES, roleLabel } from "../_lib/constants";
+import { NO_PASSWORD_MESSAGE } from "../_lib/password-copy";
 import { Row } from "./row";
 import { Stat } from "./stat";
 const ChangePassword = dynamic(
@@ -118,7 +119,12 @@ export function ProfileTab({
         </div>
       </div>
     </section>
-    {changing ? (
+    {user.metadata?.github ? (
+      <section className="space-y-3" aria-labelledby="password-heading">
+        <h2 id="password-heading" className="font-display text-lg font-semibold text-foreground">Password</h2>
+        <p className="panel rounded-lg p-5 text-sm text-muted-foreground">{NO_PASSWORD_MESSAGE}</p>
+      </section>
+    ) : changing ? (
       <ChangePassword user={user} />
     ) : (
       <section className="space-y-3" aria-labelledby="password-heading">

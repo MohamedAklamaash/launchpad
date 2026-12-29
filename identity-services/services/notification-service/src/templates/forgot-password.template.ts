@@ -15,5 +15,21 @@ export const getForgotPasswordEmail = (otp: string, userName: string): RenderedE
         reason: 'You received this email because a password reset was requested for your Launchpad account.',
     });
 
+export const getGithubOnlyPasswordEmail = (userName: string, signInUrl: string): RenderedEmail =>
+    renderEmail({
+        preheader: 'This Launchpad account signs in with GitHub.',
+        heading: 'This account has no password',
+        tone: 'neutral',
+        greeting: `Hi ${userName || 'there'},`,
+        intro: [
+            'Someone asked to reset the password for this email address. This Launchpad account signs in with GitHub, so there is no password to reset.',
+        ],
+        cta: { label: 'Sign in with GitHub', url: signInUrl },
+        notes: [
+            "If you didn't ask for this, you can ignore this email. Nothing about your account changed.",
+        ],
+        reason: 'You received this email because a password reset was requested for your Launchpad account.',
+    });
+
 export const getForgotPasswordTemplate = (otp: string, userName: string): string =>
     getForgotPasswordEmail(otp, userName).html;

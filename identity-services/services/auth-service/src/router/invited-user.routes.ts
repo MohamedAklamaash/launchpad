@@ -281,10 +281,14 @@ authRouter.post(
  *               otp: { type: string, minLength: 6, maxLength: 6, example: "482910" }
  *     responses:
  *       200:
- *         description: OTP verified
+ *         description: OTP verified. `token` is the short-lived reset token for reset-password.
  *         content:
  *           application/json:
- *             schema: { $ref: '#/components/schemas/SuccessBoolean' }
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 token: { type: string }
  *       400: { description: Invalid or expired OTP }
  *       429: { description: Too many failed attempts — request a new code }
  */

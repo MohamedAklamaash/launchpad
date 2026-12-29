@@ -1,5 +1,5 @@
 import Redis from 'ioredis';
-import { QueryTypes } from 'sequelize';
+import { QueryTypes, type Transaction } from 'sequelize';
 import { redisConfig } from '@/client/redis';
 import { sequelize } from '@/db/sequalize';
 import { normalizeEmail } from '@/utils/account-id';
@@ -93,10 +93,10 @@ export const otpAttempts = {
         };
     },
 
-    async resetAttempts(userId: string): Promise<void> {
+    async resetAttempts(userId: string, transaction?: Transaction): Promise<void> {
         await sequelize.query(
             'UPDATE invited_users SET failed_otp_attempts = 0, otp_attempts_window_start = NULL WHERE id = :userId',
-            { replacements: { userId }, type: QueryTypes.UPDATE },
+            { replacements: { userId }, type: QueryTypes.UPDATE, transaction },
         );
     },
 

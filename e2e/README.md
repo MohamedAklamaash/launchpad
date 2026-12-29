@@ -80,6 +80,27 @@ pnpm test --workers=1
   `E2E_BASE_URL`.
 - The onboarding step runs the command with `bash` and `curl` on the machine running the tests.
 
+## Mail and the sign-in, password and invitation suites
+
+The stack runs a mail sink (`e2e/stack/mailsink.py`, service `mailsink`): the notification service
+is pointed at it instead of Resend, over implicit TLS with a throw-away certificate the service
+trusts through `NODE_EXTRA_CA_CERTS`. Nothing is relayed. The suite reads the captured mail from
+`E2E_MAIL_URL` (`GET /messages?to=<address>`); specs that need it skip themselves without it.
+
+`test.sh` also signs in a set of fresh test users the way the GitHub callback does
+(`e2e/stack/seed-auth-users.mjs`, written to `.state/raw-auth-users.json`) and issues one of them an
+invitation that is already past its expiry. Real GitHub OAuth cannot run on a demo stack, so "signs
+in with GitHub" is `/auth/callback#access_token=…` with those tokens.
+
+- `auth-org-invite.spec.ts`: invite by email, signed-out and signed-in invitees, wrong account and the switch-account button, revoked, expired, already a member, network failure and retry.
+- `auth-legacy-invite.spec.ts`: the email-and-password invitation: the activation email, setting a password, a wrong or reused link, inviting again.
+- `auth-forgot-password.spec.ts`: forgot password in any letter case, wrong code, single-use code and reset session, throttle, lockout cleared, other sessions revoked, an unknown address, a GitHub-only account.
+- `auth-change-password.spec.ts`: Settings > Profile > Change password: wrong current password, policy errors, success and session revocation, a GitHub-only account.
+
+To run these against backend code that is not merged yet, build the image yourself and layer a
+compose file over the stack with `E2E_COMPOSE_EXTRA=/path/to/extra.yml` (for example
+`services: {auth-service: {image: …, pull_policy: never}}`).
+
 ## Webhook suite
 
 `tests/webhooks.spec.ts` sends signed GitHub deliveries through Caddy and the gateway to a

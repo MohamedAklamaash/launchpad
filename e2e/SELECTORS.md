@@ -111,5 +111,16 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 | Menu | `button` **Open navigation** opens the same **Main** `navigation` |
 | Layout | no page-level horizontal scroll at 375 px |
 
+## Sign-in, passwords and invitations
+| Thing | Role / name |
+|---|---|
+| Sign-in form (`/login`) | textboxes labelled **Email** and **Password** (exact), `button` **Sign in** (exact), `button` **Forgot your password?** |
+| Forgot password | `button` **Send code**, then `heading` **Enter the code** with the textbox **Code**, `button` **Continue**, and a `button` **Send another code** that reads **Send another code in \<n\>s** and is disabled during the 60 second wait; then `heading` **Choose a new password** with the textbox **New password** and `button` **Update password** (disabled until the policy is met); success text **Password updated. Sign in with the new one.** |
+| Wrong credentials | a toast starting **Wrong email or password.** (the page must not reload) |
+| Activation link (`/auth/authenticate-with-otp?email=…&otp=…`) | `heading` level 1 **Confirm your email**, textbox **Password (optional)** with the hint **10 to 72 characters.**, `button` **Continue** |
+| Change password (Settings > Profile) | `button` **Change password**, textboxes **Current password**, **New password** (exact), **Confirm new password**, submit `button` **Change password**; errors in a `role=alert`, success in a `status` starting **Password changed**; a GitHub-only account sees the `heading` **Password** with text containing **signs in with GitHub** and no form |
+| Invite by email (`/dashboard/organizations/<id>/members`) | textbox **Email** (exact), `button` **Invite** (exact), toast **Invitation sent to \<email\>**, per pending invitation a `button` **Revoke invitation for \<email\>** |
+| Accept page (`/invitations/accept#token=…`) | level 1 headings **Sign in to accept your invitation** (on `/login`), **This invitation was sent to a different email**, **This invitation can't be used**, **Something went wrong** (with `button` **Try again**), **Already a member**; `button` **Sign out and use another account**; success toast **You joined \<org\> as \<role\>.** |
+
 ## Role gates
 `e2e/tests/roles.spec.ts` checks the controls above against `launchpad-frontend/lib/org-matrix.ts`. Change the matrix and the expectations follow. Rename a control and update the gate list there.

@@ -4,7 +4,7 @@ import { getInfraEmailTemplate, safeConsoleUrl } from './infra-email.template';
 import { getInfraEmailSubject, ALL_INFRA_EVENTS } from './infra-events';
 import { summarizeInfraError } from './infra-error-summary';
 import { getAuthEmailTemplate } from './auth-email.template';
-import { getForgotPasswordTemplate } from './forgot-password.template';
+import { getForgotPasswordTemplate, getGithubOnlyPasswordEmail } from './forgot-password.template';
 
 // A realistic raw terraform/boto3 failure — every token here is sensitive and must never reach an inbox.
 const RAW_LEAKY_ERROR = `Error: error configuring Terraform AWS Provider: operation error STS: GetCallerIdentity,
@@ -263,6 +263,13 @@ test('forgot-password email shows the reset code', () => {
     const html = getForgotPasswordTemplate('482915', 'Mohamed');
     assert.match(html, /482915/);
     assert.match(html, /Reset your password/);
+});
+
+test('GitHub-only password notice says there is no password and carries no code', () => {
+    const mail = getGithubOnlyPasswordEmail('Octo', 'https://app.example.com/login');
+    assert.match(mail.text, /signs in with GitHub/);
+    assert.match(mail.text, /https:\/\/app\.example\.com\/login/);
+    assert.doesNotMatch(mail.text, /\b\d{6}\b/);
 });
 
 test('last-infra CloudFormation nuke: destroy email links the stack and drops the "all removed" claim', () => {

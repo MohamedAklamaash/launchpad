@@ -23,7 +23,7 @@ process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
 const { sequelize } = await import('@/db/sequalize');
-const { InvitedUser, UserOTP } = await import('@/db');
+const { InvitedUser, User, UserOTP } = await import('@/db');
 const { PasswordService } =
     await import('@/service/invited-users/invited-user.password.crud.service');
 const { userAuthenticationQueue } = await import('@/messaging/producer/user-created.message');
@@ -39,11 +39,14 @@ const withTransactionMock = () =>
 const withThrottleAllowed = () =>
     mock.method(otpAttempts, 'shouldThrottleForgotPassword', async () => false);
 
+const withoutGithubAccount = () => mock.method(User, 'findOne', async () => null);
+
 const passwordService = new PasswordService();
 
 test('requestPasswordReset resolves (never throws) for an unknown email, and queues nothing', async () => {
     const throttleSpy = withThrottleAllowed();
     const txSpy = withTransactionMock();
+    const githubSpy = withoutGithubAccount();
     const findUserSpy = mock.method(InvitedUser, 'findOne', async () => null);
     const queueSpy = mock.method(userAuthenticationQueue, 'add', async () => undefined as never);
 
@@ -55,6 +58,7 @@ test('requestPasswordReset resolves (never throws) for an unknown email, and que
         throttleSpy.mock.restore();
         txSpy.mock.restore();
         findUserSpy.mock.restore();
+        githubSpy.mock.restore();
         queueSpy.mock.restore();
     }
 });
@@ -137,6 +141,7 @@ test('requestPasswordReset fails open (proceeds) if the throttle check itself er
         throw new Error('redis unreachable');
     });
     const txSpy = withTransactionMock();
+    const githubSpy = withoutGithubAccount();
     const findUserSpy = mock.method(InvitedUser, 'findOne', async () => null);
     const originalConsoleError = console.error;
     console.error = () => {};
@@ -150,6 +155,7 @@ test('requestPasswordReset fails open (proceeds) if the throttle check itself er
         throttleSpy.mock.restore();
         txSpy.mock.restore();
         findUserSpy.mock.restore();
+        githubSpy.mock.restore();
     }
 });
 
@@ -177,6 +183,7 @@ test('requestPasswordReset looks the user up by lower-cased email, so a differen
     const throttleSpy = withThrottleAllowed();
     const txSpy = withTransactionMock();
     let seenWhere: unknown;
+    const githubSpy = withoutGithubAccount();
     const findUserSpy = mock.method(InvitedUser, 'findOne', async (opts: { where: unknown }) => {
         seenWhere = opts.where;
         return null;
@@ -191,5 +198,39 @@ test('requestPasswordReset looks the user up by lower-cased email, so a differen
         throttleSpy.mock.restore();
         txSpy.mock.restore();
         findUserSpy.mock.restore();
+        githubSpy.mock.restore();
+    }
+});
+
+test('requestPasswordReset tells a GitHub-only account by email that it has no password, with no code', async () => {
+    const throttleSpy = withThrottleAllowed();
+    const txSpy = withTransactionMock();
+    const findUserSpy = mock.method(InvitedUser, 'findOne', async () => null);
+    const githubSpy = mock.method(User, 'findOne', async () => ({
+        email: 'octo@example.com',
+        user_name: 'octo',
+    }));
+    const queued: Record<string, unknown>[] = [];
+    const queueSpy = mock.method(
+        userAuthenticationQueue,
+        'add',
+        async (_name: string, data: Record<string, unknown>) => {
+            queued.push(data);
+            return undefined as never;
+        },
+    );
+
+    try {
+        await passwordService.requestPasswordReset({ email: 'Octo@Example.com' });
+        assert.equal(queued.length, 1);
+        assert.equal(queued[0]?.github_only, true);
+        assert.equal(queued[0]?.email, 'octo@example.com');
+        assert.equal('otp' in queued[0]!, false);
+    } finally {
+        throttleSpy.mock.restore();
+        txSpy.mock.restore();
+        findUserSpy.mock.restore();
+        githubSpy.mock.restore();
+        queueSpy.mock.restore();
     }
 });

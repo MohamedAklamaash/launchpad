@@ -28,8 +28,15 @@ set_kv env/application.env PLATFORM_BUILD_MAX_PER_USER_PER_HOUR 1000
 set_kv env/application.env PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR 1000
 set_kv env/application.env DEPLOY_QUOTA_PER_USER_PER_HOUR 1000
 set_kv env/application.env DEPLOY_QUOTA_PER_ORG_PER_HOUR 1000
+set_kv env/notification.env MAIL_HOST mailsink
 set_kv env/infrastructure.env RATE_BUDGET_DATABASES_WRITE_LIMIT 1000
 ./check-env.sh ./env >/dev/null
+
+echo "== mail sink certificate"
+mkdir -p "$state/mail" && chmod 700 "$state" "$state/mail"
+[ -s "$state/mail/tls.crt" ] || openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj /CN=mailsink \
+    -addext subjectAltName=DNS:mailsink -keyout "$state/mail/tls.key" -out "$state/mail/tls.crt" 2>/dev/null
+chmod 644 "$state/mail/tls.crt" "$state/mail/tls.key"
 
 echo "== frontend image from this checkout"
 docker build -q --label "$project.owner=$project" -t "$project/frontend:local" \

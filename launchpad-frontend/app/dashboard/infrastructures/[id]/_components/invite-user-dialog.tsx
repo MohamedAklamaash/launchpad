@@ -88,14 +88,14 @@ export function InviteUserDialog({ open, onOpenChange, infraId: id, onInvited }:
             {[
               { label: 'Email', type: 'email', placeholder: 'user@example.com', key: 'email' },
               { label: 'Username', type: 'text', placeholder: 'johndoe', key: 'user_name' },
-              { label: 'Temporary password', type: 'password', placeholder: 'At least 6 characters', key: 'password' },
+              { label: 'Temporary password', type: 'password', placeholder: '10 to 72 characters', key: 'password' },
             ].map(({ label, type, placeholder, key }) => (
               <div key={key} className="space-y-1.5">
                 <Label htmlFor={`invite-${key}`}>{label}</Label>
                 <Input id={`invite-${key}`} type={type} placeholder={placeholder}
                   value={inviteForm[key as keyof typeof inviteForm]}
                   onChange={(e) => setInviteForm({ ...inviteForm, [key]: e.target.value })}
-                  required minLength={key === 'password' ? 6 : undefined}
+                  required minLength={key === 'password' ? 10 : undefined} maxLength={key === 'password' ? 72 : undefined}
                   />
               </div>
             ))}

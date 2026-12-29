@@ -1,7 +1,7 @@
 import { BaseService } from '@/service/invited-users/invited-user.base.service';
 import { emailEquals } from '@/utils/invited-user-email';
 import { createHash } from 'node:crypto';
-import { InvitedUser, UserOTP, PasswordSettings, RefreshToken } from '@/db';
+import { InvitedUser, User, UserOTP, PasswordSettings, RefreshToken } from '@/db';
 import { sequelize } from '@/db/sequalize';
 import { hashPassword, comparePassword } from '@/utils/handle-password';
 import { assertPasswordAllowed } from '@/utils/password-policy';
@@ -12,7 +12,7 @@ import {
     loginFailures,
     otpAttempts,
 } from '@/utils/otp-attempts';
-import { Op } from 'sequelize';
+import { Op, type Transaction } from 'sequelize';
 import { HttpError, FORGOT_PASSWORD_EVENT } from '@launchpad/common';
 import {
     InvitedUserForgotPasswordInput,
@@ -38,7 +38,10 @@ export class PasswordService extends BaseService {
 
         await sequelize.transaction(async (transaction) => {
             const user = await InvitedUser.findOne({ where: emailEquals(email), transaction });
-            if (!user) return;
+            if (!user) {
+                await this.noticeGithubOnlyAccount(email, transaction);
+                return;
+            }
 
             const targetInfraId = infra_id || user.infra_id[0];
             if (!targetInfraId) return;
@@ -63,6 +66,21 @@ export class PasswordService extends BaseService {
                 { removeOnComplete: true, removeOnFail: { age: 3600 } },
             );
         });
+    }
+
+    private async noticeGithubOnlyAccount(email: string, transaction: Transaction): Promise<void> {
+        const githubUser = await User.findOne({ where: emailEquals(email), transaction });
+        if (!githubUser) return;
+        await userAuthenticationQueue.add(
+            FORGOT_PASSWORD_EVENT,
+            {
+                email: githubUser.email,
+                user_name: githubUser.user_name,
+                source: 'forgot-password-github',
+                github_only: true,
+            },
+            { removeOnComplete: true, removeOnFail: { age: 3600 } },
+        );
     }
 
     public async verifyResetOTP(input: InvitedUserVerifyResetOtpInput) {
@@ -96,7 +114,7 @@ export class PasswordService extends BaseService {
             if (!credential) throw new HttpError(400, 'Invalid or expired OTP');
 
             await otpRecord.destroy({ transaction });
-            await otpAttempts.resetAttempts(claim.userId);
+            await otpAttempts.resetAttempts(claim.userId, transaction);
 
             return signAccessToken(
                 {

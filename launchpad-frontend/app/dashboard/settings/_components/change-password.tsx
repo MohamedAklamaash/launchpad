@@ -9,9 +9,8 @@ import { authApi } from "@/lib/api/auth";
 import { describeApiError } from "@/lib/api-error";
 import { checkPassword } from "@/lib/password-policy";
 import { User } from "@/types/auth";
+import { NO_PASSWORD_MESSAGE } from "../_lib/password-copy";
 
-const NO_PASSWORD =
-  "This account signs in with GitHub, so it has no password to change. To use an email and password, ask an organization owner to invite you by email.";
 
 export function ChangePassword({ user }: { user: User }) {
   const [current, setCurrent] = useState("");
@@ -44,7 +43,7 @@ export function ChangePassword({ user }: { user: User }) {
       if (info.status === 401 && /current password/i.test(info.message)) {
         setError("The current password is wrong. Re-enter it, or sign out and use Forgot your password on the sign-in page.");
       } else if (info.status === 404) {
-        setError(NO_PASSWORD);
+        setError(NO_PASSWORD_MESSAGE);
       } else {
         setError(info.message);
       }
