@@ -14,6 +14,8 @@ export const LINKS = {
   runtimeLogsDoc: `${BLOB}/docs/RUNTIME_LOGS.md`,
   keylessDoc: `${BLOB}/docs/KEYLESS_TRUST.md`,
   appUrlsDoc: `${BLOB}/docs/APP_URLS_AND_DOMAINS.md`,
+  cliDoc: `${BLOB}/docs/CLI.md`,
+  mcpDoc: `${BLOB}/docs/MCP.md`,
   securityPolicy: `${BLOB}/SECURITY.md`,
   newIssue: `${REPO_URL}/issues/new`,
 } as const;

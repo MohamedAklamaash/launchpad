@@ -4,25 +4,27 @@ import re
 import uuid
 
 import pytest
+from api.tests.org_authz_support import add_member, make_db_user, make_infra, make_org
 from django.test import Client
 from django.urls import get_resolver
 from shared.auth import api_token
 
-from api.tests.org_authz_support import add_member, make_db_user, make_infra, make_org
-
 pytestmark = pytest.mark.django_db
 
+
 @pytest.fixture(autouse=True)
-def _production_request_chain(settings):
+def _production_request_chain(settings, monkeypatch):
     settings.ROOT_URLCONF = "api.tests.lane_urls"
     settings.MIDDLEWARE = [
         "shared.middleware.internal_auth.InternalAuthMiddleware",
         "shared.middleware.authentication.JWTAuthMiddleware",
     ]
-    settings.REST_FRAMEWORK = {
-        "DEFAULT_AUTHENTICATION_CLASSES": ("shared.auth.jwt_auth.MiddlewareJWTAuthentication",),
-        "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
-    }
+    from rest_framework.permissions import IsAuthenticated
+    from rest_framework.views import APIView
+    from shared.auth.jwt_auth import MiddlewareJWTAuthentication
+
+    monkeypatch.setattr(APIView, "get_authenticators", lambda self: [MiddlewareJWTAuthentication()])
+    monkeypatch.setattr(APIView, "get_permissions", lambda self: [IsAuthenticated()])
 
 
 SECRET = "lpt_" + "B" * 43
@@ -65,8 +67,8 @@ def test_read_token_lists_and_gets_infrastructure(settings, world):
     listing = send(settings, "get", "/api/v1/infrastructures/")
     detail = send(settings, "get", f"/api/v1/infrastructures/{world['infra'].id}/")
 
-    assert listing.status_code == 200
-    assert detail.status_code == 200
+    assert listing.status_code == 200, listing.content
+    assert detail.status_code == 200, detail.content
     assert SECRET not in listing.content.decode() + detail.content.decode()
 
 

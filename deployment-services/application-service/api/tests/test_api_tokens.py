@@ -13,18 +13,21 @@ from api.tests.org_authz_support import add_member, make_db_user, make_org, make
 
 pytestmark = pytest.mark.django_db
 
+
 @pytest.fixture(autouse=True)
-def _production_request_chain(settings):
+def _production_request_chain(settings, monkeypatch):
     settings.ROOT_URLCONF = "api.tests.lane_urls"
     settings.MIDDLEWARE = [
         "shared.middleware.internal_auth.InternalAuthMiddleware",
         "shared.middleware.authentication.JWTAuthMiddleware",
         "api.middleware.user_verification.UserVerificationMiddleware",
     ]
-    settings.REST_FRAMEWORK = {
-        "DEFAULT_AUTHENTICATION_CLASSES": ("shared.auth.jwt_auth.MiddlewareJWTAuthentication",),
-        "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
-    }
+    from rest_framework.permissions import IsAuthenticated
+    from rest_framework.views import APIView
+    from shared.auth.jwt_auth import MiddlewareJWTAuthentication
+
+    monkeypatch.setattr(APIView, "get_authenticators", lambda self: [MiddlewareJWTAuthentication()])
+    monkeypatch.setattr(APIView, "get_permissions", lambda self: [IsAuthenticated()])
 
 
 SECRET = "lpt_" + "A" * 43
@@ -127,8 +130,9 @@ def test_token_never_exceeds_the_role_of_its_user(settings, world, no_side_effec
 
 
 def test_token_of_a_removed_member_gets_no_access_even_if_auth_still_vouches(settings, world, no_side_effects):
-    from api.models.membership import Membership
     from django.utils import timezone
+
+    from api.models.membership import Membership
 
     secret, account = member_token(world, "owner", "deploy")
     Membership.objects.filter(account_id=account).update(removed_at=timezone.now())
