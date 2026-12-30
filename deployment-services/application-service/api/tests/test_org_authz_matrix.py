@@ -662,7 +662,10 @@ def test_infra_mirror_garbage_organization_id_falls_back_to_the_personal_org(org
 
 @pytest.mark.parametrize("role", ROLES)
 def test_fix_proposals_matrix(factory, org, role, settings):
-    from api.views.fix_proposals import application_fix_proposals, application_fix_pull_request
+    from api.views.fix_proposals import (
+        application_fix_proposals,
+        application_fix_pull_request,
+    )
 
     settings.FIX_PULL_REQUESTS_ENABLED = True
     _, app = make_stack(organization=org)
