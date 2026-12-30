@@ -88,6 +88,10 @@ class SourceProvider(ABC):
             for c in credentials.for_provider(user, self.id)
         ]
 
+    def listing_hosts(self, user) -> list[str | None]:
+        """Hosts to list repositories from for the merged picker: one per connection."""
+        return [c["base_url"] for c in self.connections(user)]
+
     @abstractmethod
     def validate_connection(self, secret: str, base_url: str) -> str:
         """Live check of a pasted token. Returns the account label; raises SourceLookupError."""

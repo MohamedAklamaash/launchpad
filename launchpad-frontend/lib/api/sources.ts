@@ -14,6 +14,19 @@ export interface ConnectRequest {
   username?: string;
 }
 
+export interface SourceListingError {
+  source: string;
+  source_label: string;
+  base_url: string | null;
+  code: string;
+  error: string;
+}
+
+export interface RepoListing {
+  repositories: GithubRepository[];
+  errors: SourceListingError[];
+}
+
 const DEFAULT_PROVIDER = 'github';
 
 export const sourcesApi = {
@@ -29,6 +42,14 @@ export const sourcesApi = {
     return apiClient
       .get(`/api/applications/sources/${provider}/repo-info/`, { params: branch ? { url, branch } : { url } })
       .then((r) => r.data);
+  },
+
+  listAllRepositories: async (q: string): Promise<RepoListing> => {
+    const { data } = await apiClient.get('/api/applications/sources/repos', { params: q ? { q } : {} });
+    if (data.sources === 0 && !q) {
+      throw { response: { data: { code: 'source_not_connected', error: 'No source is connected yet. Connect GitHub, GitLab or Bitbucket in Settings.' } } };
+    }
+    return { repositories: data.repositories ?? [], errors: data.errors ?? [] };
   },
 
   connections: async (): Promise<SourceConnection[]> => {

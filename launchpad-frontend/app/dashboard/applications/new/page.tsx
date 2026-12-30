@@ -116,11 +116,11 @@ function NewApplicationPageInner() {
   }, []);
 
   // Reads the repository once a URL is known: default branch, Dockerfile, port and a name.
-  const inspect = useCallback((url: string, branch?: string) => {
-    if (!isRepoUrl(sourceProvider, url)) return;
+  const inspect = useCallback((url: string, branch?: string, provider: string = sourceProvider) => {
+    if (!isRepoUrl(provider, url)) return;
     setInspection({ state: 'loading' });
     sourcesApi
-      .repositoryInfo(sourceProvider, url.trim(), branch)
+      .repositoryInfo(provider, url.trim(), branch)
       .then((info) => {
         setInspection({ state: 'done', info });
         setForm((p) => ({
@@ -138,8 +138,10 @@ function NewApplicationPageInner() {
   }, [nameTouched, sourceProvider]);
 
   const pickRepo = (repo: GithubRepository) => {
+    const provider = repo.source ?? sourceProvider;
+    setSourceProvider(provider);
     setForm((p) => ({ ...p, project_remote_url: repo.html_url, project_branch: repo.default_branch }));
-    inspect(repo.html_url, repo.default_branch);
+    inspect(repo.html_url, repo.default_branch, provider);
   };
 
   const urlChange = (url: string) => {

@@ -17,7 +17,7 @@ from api.sources.registry import PROVIDERS, enabled_ids, enabled_provider
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["source_connection", "source_connections", "source_repositories", "source_repository_info"]
+__all__ = ["all_source_repositories", "source_connection", "source_connections", "source_repositories", "source_repository_info"]
 
 MAX_TOKEN_LENGTH = 4096
 _TOKEN_CHARS = re.compile(r"^[\x21-\x7e]+$")
@@ -65,6 +65,44 @@ def source_repositories(request, provider: str):
     except SourceLookupError as e:
         return _lookup_error(e)
     return Response({"repositories": repos})
+
+
+def _tagged(impl, repos: list[dict]) -> list[dict]:
+    return [{**r, "source": impl.id, "source_label": impl.label} for r in repos]
+
+
+def _source_error(impl, base_url, code: str, message: str) -> dict:
+    return {"source": impl.id, "source_label": impl.label, "base_url": base_url, "code": code, "error": message}
+
+
+def _list_one(impl, user, query: str, base_url):
+    try:
+        return _tagged(impl, impl.list_repositories(user, query, base_url)), None
+    except SourceLookupError as e:
+        return [], _source_error(impl, base_url, e.code, str(e))
+    except Exception:
+        logger.exception("Listing repositories on %s failed", impl.id)
+        return [], _source_error(impl, base_url, "source_error", f"Could not list your {impl.label} repositories.")
+
+
+@extend_schema(
+    summary="Repositories from every connected source in one list; a failing source becomes an error row",
+    parameters=[OpenApiParameter(name="q", type=OpenApiTypes.STR, location=OpenApiParameter.QUERY, required=False)],
+)
+@api_view(["GET"])
+def all_source_repositories(request):
+    user = _user_row(request)
+    query = request.query_params.get("q", "")
+    repositories, errors, hosts = [], [], 0
+    for provider_id in enabled_ids() if user else ():
+        impl = PROVIDERS[provider_id]
+        for base_url in impl.listing_hosts(user):
+            hosts += 1
+            found, error = _list_one(impl, user, query, base_url)
+            repositories += found
+            errors += [error] if error else []
+    repositories.sort(key=lambda r: r.get("pushed_at") or "", reverse=True)
+    return Response({"repositories": repositories, "errors": errors, "sources": hosts})
 
 
 @extend_schema(

@@ -33,7 +33,7 @@ If a name has to change, update the matching spec in `e2e/tests/` too, and CI ca
 ## New application wizard (`/dashboard/applications/new`)
 | Thing | Role / name |
 |---|---|
-| Repository picker | a `combobox` named **Search your repositories** filtering a `listbox` of `option`s whose names contain `owner/repo`. On a demo stack the list is fixed and includes **hello-launchpad** |
+| Repository picker | a `combobox` named **Search your repositories** filtering a `listbox` of `option`s whose names contain `owner/repo`. The list merges every connected source; with two or more, each option carries the source label and a `group` named **Source** offers `button`s **All** and one per source (`aria-pressed`); a source that fails shows a row in the `list` named **Sources that could not be listed** while the others still list. On a demo stack the list is fixed and includes **hello-launchpad** |
 | Detection | visible text starting with **Detected** once a repository is chosen; the textbox labelled **Port** carries the detected port |
 | Fallback | a `button` **Paste a URL instead** reveals the textbox labelled **GitHub URL** |
 | Steps | `button` **Next**; on the last step the textbox labelled **App name** and the submit `button` **Deploy application** |

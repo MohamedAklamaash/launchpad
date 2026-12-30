@@ -7,6 +7,8 @@ export interface GithubRepository {
   private: boolean;
   description: string;
   pushed_at: string | null;
+  source?: string;
+  source_label?: string;
 }
 
 export interface GithubRepositoryInfo {

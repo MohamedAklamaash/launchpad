@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import dynamic from 'next/dynamic';
 import { Input } from '@/components/ui/input';
 import { Field, fieldErrorId, fieldHintId } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
@@ -18,12 +17,10 @@ import {
   type BuildpacksCapability,
 } from '@/lib/build-strategy';
 import { NewApplicationForm, SetFormField } from '../_lib/types';
-import { DEFAULT_SOURCE_PROVIDER, RECONNECT_CODES, repoUrlPlaceholder, shortRepoName, sourceIcon, type SourceProviderCap } from '@/lib/source-providers';
+import { RECONNECT_CODES, repoUrlPlaceholder, shortRepoName, sourceIcon, type SourceProviderCap } from '@/lib/source-providers';
 import { cn } from '@/lib/utils';
 import { RepoPicker } from './repo-picker';
 
-// Only loaded once someone picks a non-default source.
-const SourceRepoPicker = dynamic(() => import('./source-repo-picker').then((m) => m.SourceRepoPicker));
 
 export type Inspection =
   | { state: 'idle' }
@@ -89,7 +86,6 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
   const dockerfiles = inspection.state === 'done' ? inspection.info.dockerfiles : [];
   const strategies = strategyOptions(buildpacks);
   const active = sourceProviders.find((p) => p.id === sourceProvider) ?? sourceProviders[0];
-  const isDefault = active.id === DEFAULT_SOURCE_PROVIDER;
   const reportUnavailable = (reason: string, code?: string) => {
     setPickerReason(reason);
     setPickerCode(code ?? null);
@@ -103,7 +99,7 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
 
   return (
     <div className="space-y-5">
-      {sourceProviders.length > 1 && (
+      {showUrl && sourceProviders.length > 1 && (
         <div role="radiogroup" aria-label="Where the code lives" className="flex flex-wrap gap-2">
           {sourceProviders.map((p) => {
             const Icon = sourceIcon(p.id);
@@ -121,18 +117,16 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
           })}
         </div>
       )}
-      {pickerReason === null && isDefault && (
-        <RepoPicker selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={reportUnavailable} />
-      )}
-      {pickerReason === null && !isDefault && (
-        <SourceRepoPicker key={active.id} provider={active} selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={setPickerReason} />
+      {pickerReason === null && (
+        <RepoPicker selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={reportUnavailable}
+          fetchRepos={sourcesApi.listAllRepositories} providerLabel="connected" />
       )}
       {pickerReason !== null && (
-        <Notice tone="info" title={`Your ${active.label} repositories could not be listed`}
+        <Notice tone="info" title="Your repositories could not be listed"
           action={active.oauth && pickerCode && RECONNECT_CODES.has(pickerCode) ? (
             <Button type="button" size="sm" onClick={() => void sourcesApi.startOAuth(active.oauth!.path)}>Connect {active.label}</Button>
           ) : undefined}>
-          {pickerReason} You can still paste the repository URL.
+          {pickerReason} You can also connect a source under Settings, or paste the repository URL.
         </Notice>
       )}
 

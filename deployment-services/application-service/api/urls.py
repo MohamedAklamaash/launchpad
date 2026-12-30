@@ -40,6 +40,7 @@ from api.views.nuke_internal import nuke_applications, teardown_inventory
 from api.views.pr_previews import pr_preview_delete, pr_preview_list
 from api.views.runtime_logs import runtime_logs, runtime_logs_stream
 from api.views.source_providers import (
+    all_source_repositories,
     source_connection,
     source_connections,
     source_repositories,
@@ -53,6 +54,7 @@ urlpatterns = [
     path('applications/github/repos/', github_repositories, name='github-repositories'),
     path('applications/github/repo-info/', github_repository_info, name='github-repository-info'),
     path('applications/sources/connections/', source_connections, name='source-connections'),
+    path('applications/sources/repos/', all_source_repositories, name='source-repositories-all'),
     path('applications/sources/<str:provider>/repos/', source_repositories, name='source-repositories'),
     path('applications/sources/<str:provider>/repo-info/', source_repository_info, name='source-repository-info'),
     path('applications/sources/<str:provider>/connection/', source_connection, name='source-connection'),

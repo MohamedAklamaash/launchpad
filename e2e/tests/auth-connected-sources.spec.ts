@@ -146,6 +146,34 @@ test.describe('connected sources', () => {
     await expect(gitlab).toContainText('Not connected');
   });
 
+  test('the repository picker merges every connected source, labels rows and filters by source', async ({ page }) => {
+    await openSettings(page);
+    const gitlab = sourceRow(page, 'GitLab');
+    test.skip((await gitlab.count()) === 0, 'SOURCE_PROVIDERS_ENABLED is off on this stack');
+    if (await gitlab.getByRole('button', { name: 'Disconnect GitLab' }).count()) {
+      await gitlab.getByRole('button', { name: 'Disconnect GitLab' }).click();
+    }
+    await gitlab.getByRole('button', { name: 'Connect GitLab' }).click();
+    await page.getByRole('dialog').getByLabel('Access token').fill('glpat-e2e-demo-token-0000');
+    await page.getByRole('dialog').getByRole('button', { name: 'Connect GitLab' }).click();
+    await expect(gitlab).toContainText('Connected as', { timeout: 20_000 });
+
+    await page.goto('/dashboard/applications/new');
+    const sourceFilter = page.getByRole('group', { name: 'Source' });
+    await expect(sourceFilter).toBeVisible({ timeout: 20_000 });
+    await expect(sourceFilter.getByRole('button', { name: 'GitHub' })).toBeVisible();
+    await expect(sourceFilter.getByRole('button', { name: 'GitLab' })).toBeVisible();
+    await expect(page.getByRole('option', { name: /hello-launchpad/ }).first()).toBeVisible();
+
+    await sourceFilter.getByRole('button', { name: 'GitLab' }).click();
+    await expect(sourceFilter.getByRole('button', { name: 'GitLab' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('option').filter({ hasText: 'GitHub' })).toHaveCount(0);
+
+    await openSettings(page);
+    await sourceRow(page, 'GitLab').getByRole('button', { name: 'Disconnect GitLab' }).click();
+    await expect(sourceRow(page, 'GitLab')).toContainText('Not connected');
+  });
+
   test('a legacy GitHub account with no account id signs in with Google as its own row', async ({ anonPage }) => {
     const legacy = authUsers()!.users.legacy;
     test.skip(!legacy, 'this stack was seeded without the legacy account');
