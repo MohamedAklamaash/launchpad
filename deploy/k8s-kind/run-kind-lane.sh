@@ -134,15 +134,27 @@ body = re.search(r"NGINX_IMAGE = \((.*?)\)", open(sys.argv[1]).read(), re.S).gro
 print("".join(re.findall(r'"([^"]+)"', body)))
 PY
 )"
-retry docker pull -q --platform linux/amd64 "$nginx_image" >/dev/null
-# `kind load` imports every platform of the manifest list and fails on the ones that were not pulled.
-docker save "$nginx_image" -o "$work/nginx.tar"
-docker cp "$work/nginx.tar" "$CLUSTER-control-plane:/nginx.tar"
-docker exec --privileged "$CLUSTER-control-plane" ctr --namespace=k8s.io images import --digests \
-    --base-name "${nginx_image%@*}" --snapshotter=overlayfs /nginx.tar >/dev/null
-docker exec "$CLUSTER-control-plane" rm -f /nginx.tar
-docker exec "$CLUSTER-control-plane" ctr --namespace=k8s.io images ls -q | grep -qxF "$nginx_image" \
-    || { echo "FAIL: the nginx sidecar image did not import under its digest name" >&2; exit 1; }
+node="$CLUSTER-control-plane"
+import_into_node() { # image-ref base-name
+    docker save "$1" -o "$work/nginx.tar"
+    docker cp "$work/nginx.tar" "$node:/nginx.tar"
+    # `kind load` imports every platform of the manifest list and fails on the ones that were not pulled.
+    docker exec --privileged "$node" ctr --namespace=k8s.io images import --digests \
+        --base-name "$2" --snapshotter=overlayfs /nginx.tar >/dev/null
+    docker exec "$node" rm -f /nginx.tar
+}
+if retry docker pull -q --platform linux/amd64 "$nginx_image" >/dev/null; then
+    import_into_node "$nginx_image" "${nginx_image%@*}"
+else
+    # public.ecr.aws caps anonymous bandwidth per runner IP. The lane exercises the deployer, not the
+    # sidecar's bytes, so stand in an official nginx under the pinned name when ECR refuses.
+    echo "    WARNING: $nginx_image could not be pulled; using docker.io/library/nginx:stable-alpine under that name" >&2
+    printf 'FROM docker.io/library/nginx:stable-alpine\n' | retry docker build -q -t lane-nginx-stand-in:1 - >/dev/null
+    kind load docker-image --name "$CLUSTER" lane-nginx-stand-in:1 >/dev/null
+    docker exec "$node" ctr --namespace=k8s.io images tag --force docker.io/library/lane-nginx-stand-in:1 "$nginx_image" >/dev/null
+fi
+docker exec "$node" ctr --namespace=k8s.io images ls -q | grep -qxF "$nginx_image" \
+    || { echo "FAIL: the nginx sidecar image is not in the node under its digest name" >&2; exit 1; }
 
 echo "==> sample images"
 for version in v1 v2; do
