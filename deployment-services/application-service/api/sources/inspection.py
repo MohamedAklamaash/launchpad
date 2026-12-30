@@ -4,6 +4,7 @@ Dockerfile locations and the chosen one's EXPOSE port. The Dockerfile rules are 
 import re
 from collections.abc import Callable
 
+from api.builds.preflight import preflight_summary
 from api.services.github_repos import (
     MAX_REPOS,
     _dockerfile_candidates,
@@ -36,6 +37,7 @@ def summarize(full_name: str, default_branch: str, ref: str, paths: list[str],
         "dockerfile_path": chosen,
         "port": port,
         "suggested_name": suggested_name(full_name.rsplit("/", 1)[-1]),
+        "preflight": preflight_summary(paths, dockerfiles, read_file),
     }
 
 

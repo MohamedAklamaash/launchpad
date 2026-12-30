@@ -17,7 +17,7 @@ import { DEFAULT_SOURCE_PROVIDER, isRepoUrl } from '@/lib/source-providers';
 import { useSourceProviders } from '@/lib/use-source-providers';
 import { Infrastructure } from '@/types/infrastructure';
 import { computeMachineSizes, computeSizing } from '@/lib/cloud-providers';
-import type { BuildStrategy } from '@/lib/build-strategy';
+import { missingDockerfileFallsBack, type BuildStrategy } from '@/lib/build-strategy';
 import { DEFAULT_APP_PORT, isValidAppPort, portAfterInspection } from '@/lib/app-port';
 import { useBuildpacks } from '@/lib/use-buildpacks';
 import { toast } from 'sonner';
@@ -93,7 +93,11 @@ function NewApplicationPageInner() {
     port: !isWeb || (isValidAppPort(form.port)),
     job: jobFieldsValid(activeJob, preview.state === 'valid'),
   };
-  const stepValid = [checks.url && checks.port, checks.infra && checks.name && checks.job];
+  const sourceBuildable = !(
+    inspection.state === 'done' && inspection.info.dockerfiles.length === 0
+    && missingDockerfileFallsBack(buildpacks, form.build_strategy) && inspection.info.preflight?.deployable === false
+  );
+  const stepValid = [checks.url && checks.port && sourceBuildable, checks.infra && checks.name && checks.job];
   const firstInvalid = stepValid.findIndex((v) => !v);
   const gate = firstInvalid === -1 ? STEPS.length - 1 : firstInvalid;
 

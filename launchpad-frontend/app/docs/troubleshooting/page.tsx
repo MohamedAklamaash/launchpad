@@ -71,6 +71,8 @@ const BUILD: Issue[] = [
   { message: 'Build <id> timed out after N seconds', fix: 'Builds can run for 30 minutes by default. Make the build faster, for example by ordering Dockerfile steps so dependency installs come before copying source.' },
   { message: 'Build quota reached: 20 builds per hour for your account (or 40 for this organization)', fix: 'Wait for the time shown, then redeploy. The organization quota is shared by every member and by pushes.' },
   { message: 'Too many concurrent builds for this infrastructure (max 2)', fix: 'Wait for a running build to finish.' },
+  { message: 'This Node.js project has no start script and no server file', fix: 'Builds without a Dockerfile need something to run. Add a "start" script to package.json that starts your server, or add a Dockerfile. A front-end with a build script (Vite, Create React App, Vue, Astro, Gatsby, Next static export) needs neither: Launchpad builds it and serves the output folder with nginx.' },
+  { message: 'No Dockerfile was found at <path>', fix: 'Add the Dockerfile to the repository, or fix the Dockerfile path in the application settings.' },
   { message: 'Other build failures', fix: 'The error shows the last lines of the build log, and the full log is on the app page (and in the /launchpad/build log group in your CloudWatch for 30 days). A missing Dockerfile or a failing RUN step shows up there.' },
 ];
 

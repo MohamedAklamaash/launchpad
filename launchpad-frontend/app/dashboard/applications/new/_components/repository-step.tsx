@@ -53,6 +53,14 @@ function DetectedLine({ inspection, dockerfilePath, port, buildpacks, strategy }
   if (inspection.state === 'failed') return <p className="text-xs text-warning">{inspection.message}</p>;
   if (inspection.state !== 'done') return null;
   const { info } = inspection;
+  if (info.dockerfiles.length === 0 && missingDockerfileFallsBack(buildpacks, strategy) && info.preflight) {
+    const { preflight } = info;
+    return (
+      <Notice tone={preflight.deployable ? 'info' : 'warning'} title={preflight.deployable ? `No Dockerfile found: ${preflight.label}` : preflight.label}>
+        {preflight.summary} {preflight.fix}
+      </Notice>
+    );
+  }
   if (info.dockerfiles.length === 0 && missingDockerfileFallsBack(buildpacks, strategy)) {
     return (
       <Notice tone="info" title="No Dockerfile found: Launchpad will build with buildpacks">

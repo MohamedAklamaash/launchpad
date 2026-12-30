@@ -52,7 +52,7 @@ def session(monkeypatch):
     def _fetch(application, sha, dest):
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode="w:gz") as tar:
-            for name in ("acme-widgets-abc/services/api/Dockerfile", "acme-widgets-abc/README.md"):
+            for name in ("acme-widgets-abc/Dockerfile", "acme-widgets-abc/services/api/Dockerfile", "acme-widgets-abc/README.md"):
                 info = tarfile.TarInfo(name)
                 info.size = 0
                 tar.addfile(info, io.BytesIO(b""))

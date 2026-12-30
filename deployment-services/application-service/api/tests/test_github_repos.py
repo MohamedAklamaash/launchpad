@@ -153,6 +153,52 @@ def test_inspect_without_dockerfile_reports_none(monkeypatch):
     assert info["dockerfiles"] == [] and info["dockerfile_path"] is None and info["port"] is None
 
 
+def _vite_repo(monkeypatch, package):
+    return _use(monkeypatch, _Client([
+        ("/repos/acme/site/git/trees/main", _Resp(200, {"tree": [
+            {"path": "package.json", "type": "blob"}, {"path": "index.html", "type": "blob"},
+        ]})),
+        ("/repos/acme/site/contents/package.json", _Resp(200, {"content": base64.b64encode(package.encode()).decode()})),
+        ("/repos/acme/site", _Resp(200, {"default_branch": "main"})),
+    ]))
+
+
+def test_inspect_says_what_a_static_front_end_will_do_when_buildpacks_are_on(monkeypatch):
+    monkeypatch.setenv("BUILDPACKS_ENABLED", "true")
+    _vite_repo(monkeypatch, '{"scripts": {"build": "vite build"}, "devDependencies": {"vite": "5"}}')
+    preflight = inspect_repository(TOKEN, "https://github.com/acme/site")["preflight"]
+    assert preflight["kind"] == "node_static" and preflight["deployable"] is True
+    assert "nginx" in preflight["summary"] and "dist/" in preflight["summary"]
+
+
+def test_inspect_gives_the_fix_for_a_node_project_that_cannot_run(monkeypatch):
+    monkeypatch.setenv("BUILDPACKS_ENABLED", "true")
+    _vite_repo(monkeypatch, '{"dependencies": {"express": "4"}}')
+    preflight = inspect_repository(TOKEN, "https://github.com/acme/site")["preflight"]
+    assert preflight["deployable"] is False and '"start" script' in preflight["fix"]
+
+
+def test_inspect_points_at_the_subfolder_that_holds_the_project(monkeypatch):
+    monkeypatch.setenv("BUILDPACKS_ENABLED", "true")
+    package = '{"scripts": {"build": "vite build"}, "devDependencies": {"vite": "5"}}'
+    _use(monkeypatch, _Client([
+        ("/repos/acme/site/git/trees/main", _Resp(200, {"tree": [
+            {"path": "README.md", "type": "blob"}, {"path": "web/package.json", "type": "blob"},
+        ]})),
+        ("/repos/acme/site/contents/web/package.json", _Resp(200, {"content": base64.b64encode(package.encode()).decode()})),
+        ("/repos/acme/site", _Resp(200, {"default_branch": "main"})),
+    ]))
+    preflight = inspect_repository(TOKEN, "https://github.com/acme/site")["preflight"]
+    assert preflight["deployable"] is False and "Set the build context to web" in preflight["fix"]
+    assert preflight["label"] == "Static site (Vite) in web/"
+
+
+def test_inspect_reports_no_preflight_with_buildpacks_off(monkeypatch):
+    monkeypatch.delenv("BUILDPACKS_ENABLED", raising=False)
+    _vite_repo(monkeypatch, "{}")
+    assert inspect_repository(TOKEN, "https://github.com/acme/site")["preflight"] is None
+
+
 def test_inspect_unknown_repo_and_branch(monkeypatch):
     _use(monkeypatch, _Client([("/repos/acme/missing", _Resp(404, {}))]))
     with pytest.raises(GithubLookupError) as e:

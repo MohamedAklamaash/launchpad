@@ -5,6 +5,8 @@
 # and the pack binary from shared/buildpacks.py's PACK_URL (pass its path as PACK_BIN).
 # Removes only the lp-bp-* images and containers it created.
 #   PACK_BIN=/path/to/pack examples/buildpacks/prove.sh [fixture ...]
+# The static-* fixtures also check that a client-side route falls back to index.html (single-page
+# apps) or answers 404 (plain HTML), and take their buildpack settings from the source preflight.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -22,14 +24,33 @@ spec = importlib.util.spec_from_file_location(
     "bp", f"{repo}/deployment-services/application-service/aws/codebuild_buildpacks.py")
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-commands = {"pull": mod.pre_build_commands()[-1], "pack": mod.build_commands()[3]}
+commands = {"pull": mod.pre_build_commands()[-1],
+            "pack": mod.PACK_ENV_ARGS_COMMAND + "; " + mod.PACK_BUILD_COMMAND}
 print(commands[which].replace(mod.PACK_BIN, "$PACK_BIN"))
+PY
+}
+
+pack_env_for() {
+    python3 -I - "$repo" "$1" <<'PY'
+import sys
+repo, fixture = sys.argv[1:3]
+sys.path.insert(0, f"{repo}/deployment-services/application-service")
+sys.path.insert(0, f"{repo}/deployment-services")
+import os
+from api.builds.preflight import classify
+files = [n for n in os.listdir(fixture) if os.path.isfile(os.path.join(fixture, n))]
+def read(name):
+    with open(os.path.join(fixture, name)) as f:
+        return f.read()
+result = classify(files, read)
+print(" ".join(f"{k}={v}" for k, v in result.pack_env))
+print(" ".join(result.buildpack_order))
 PY
 }
 
 pull_cmd="$(spec_command pull)"
 pack_cmd="$(spec_command pack)"
-export PACK_BIN LP_PORT=9191 LP_DETECTED=proof
+export PACK_BIN LP_PORT=9191 LP_DETECTED=proof LP_BP_ENV="" LP_BP_ORDER=""
 status=0
 
 eval "$pull_cmd"
@@ -37,6 +58,9 @@ for name in "${fixtures[@]}"; do
     image="lp-bp-$name" container="lp-bp-run-$name"
     echo "=== $name"
     export LP_IMAGE="$image"
+    { IFS= read -r LP_BP_ENV; IFS= read -r LP_BP_ORDER; } < <(pack_env_for "$here/$name")
+    export LP_BP_ENV LP_BP_ORDER
+    echo "  LP_BP_ENV=$LP_BP_ENV LP_BP_ORDER=$LP_BP_ORDER"
     (cd "$here/$name" && eval "$pack_cmd") 2>&1 | grep -E "participating|^paketo-buildpacks/|Successfully built|ERROR" || true
     for case in "default:9191:" "explicit:7000:-e PORT=7000"; do
         label="${case%%:*}" rest="${case#*:}" port="${rest%%:*}" extra="${rest#*:}"
@@ -45,10 +69,17 @@ for name in "${fixtures[@]}"; do
         host_port="$(docker port "$container" "$port/tcp" | head -1 | sed 's/.*://')"
         sleep 3
         if body="$(curl -fsS -m 5 "http://127.0.0.1:$host_port/")"; then
-            echo "  $label port $port: $body"
+            echo "  $label port $port: ${body:0:120}"
         else
             echo "  $label port $port: FAILED"; status=1
         fi
+        case "$name" in
+        static-*)
+            route="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$host_port/deep/client/route" || true)"
+            want=200; [ "$name" = static-html ] && want=404
+            echo "  $label port $port: /deep/client/route -> $route (want $want)"
+            [ "$route" = "$want" ] || status=1 ;;
+        esac
         docker rm -f "$container" >/dev/null
     done
     docker rmi "$image" >/dev/null

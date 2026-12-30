@@ -11,6 +11,15 @@ export interface GithubRepository {
   source_label?: string;
 }
 
+/** What a deploy of the repository root would do when it has no Dockerfile (buildpacks on). */
+export interface SourcePreflight {
+  kind: string;
+  label: string;
+  summary: string;
+  deployable: boolean;
+  fix: string;
+}
+
 export interface GithubRepositoryInfo {
   full_name: string;
   default_branch: string;
@@ -21,6 +30,7 @@ export interface GithubRepositoryInfo {
   /** The port the chosen Dockerfile EXPOSEs, when it says. */
   port: number | null;
   suggested_name: string | null;
+  preflight?: SourcePreflight | null;
 }
 
 export const githubApi = {
