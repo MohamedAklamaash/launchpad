@@ -50,6 +50,21 @@ def no_real_broker(monkeypatch):
 
 
 @pytest.fixture(autouse=True, scope="session")
+def _drop_the_import_time_memory_connection():
+    """Something touches the database while apps load, which opens a connection to ":memory:".
+    Django's test setup then renames the database to LAUNCHPAD_TEST_DB_FILE but cannot close an
+    in-memory connection, so the main thread would keep the old one and every other thread would
+    see the empty file. Closing it here, before the test database is built, makes the file real."""
+    if os.environ.get("LAUNCHPAD_TEST_DB_FILE"):
+        from django.db import connection
+
+        if connection.connection is not None:
+            connection.connection.close()
+            connection.connection = None
+    yield
+
+
+@pytest.fixture(autouse=True, scope="session")
 def _default_organization_id():
     """organization_id is NOT NULL and every production create path stamps it. Tests that
     build rows directly would each have to repeat that; this stamps the same defaults at

@@ -53,6 +53,13 @@ DATABASES = {
         "NAME": ":memory:",
     }
 }
+# A live server in the test process (the kind lane's agent half) serves requests on several threads.
+# pytest-django hands every one of them the single in-memory connection, so two overlapping
+# transaction.atomic() blocks interleave their savepoints ("no such savepoint"). A file test database
+# gives each thread its own connection; the lane sets this, nothing else does.
+if os.environ.get("LAUNCHPAD_TEST_DB_FILE"):
+    DATABASES["default"]["TEST"] = {"NAME": os.environ["LAUNCHPAD_TEST_DB_FILE"]}
+    DATABASES["default"]["OPTIONS"] = {"timeout": 30}
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (),

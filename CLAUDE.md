@@ -205,7 +205,11 @@ scripts and `RUNBOOK.md` (human steps, approval gates, known gaps). Only Caddy p
 and API share one origin (`launchpad1.aklamaash.me`). Customer app hostnames live in customer accounts;
 the old platform zone `launchpad.aklamaash.me` is legacy (RUNBOOK §4f). Releases are cut with `workflow_dispatch` (`services=all`) so every image shares
 one SHA; the frontend bakes `NEXT_PUBLIC_*` in at build time, so the repo variable `PUBLIC_GATEWAY_URL` must
-exist. Real env files live only on the host (`deploy/ec2/env/*.env` is git-ignored); `check-env.sh` validates them.
+exist. Besides SSH, RUNBOOK §3b lists second doors (Tailscale SSH, Cloudflare tunnel SSH, a supervised sshd) and §6d an
+opt-in, off-by-default pull updater (`pull-updater.sh` + `launchpad-updater.{service,timer}`): it promotes only a
+release pointer signed with an offline SSH key pinned on the host (`sign-release.sh`), never anything CI can publish.
+`deploy.sh` and `promote.sh` share `releases/deploy.lock` (exit 75 = busy).
+Real env files live only on the host (`deploy/ec2/env/*.env` is git-ignored); `check-env.sh` validates them.
 The prod compose sets `DEPLOY_ENV=production` in every process that reads `MODE`: `MODE=dev` and
 `AWS_ENDPOINT_URL` are then startup errors, and mock script runs / demo (`is_mock`) infras are refused
 (RUNBOOK §4c, `shared/mode.py`).

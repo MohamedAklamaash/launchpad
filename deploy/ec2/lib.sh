@@ -16,3 +16,14 @@ COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-launchpad}"
 export EDGE_MODE COMPOSE_FILE COMPOSE_PROJECT_NAME
 # shellcheck disable=SC2034  # used by the scripts that source this file
 C="docker compose"
+
+# One deploy or promote at a time on a host (the pull updater, a manual deploy.sh, a cron promote).
+# promote.sh holds the lock and exports LAUNCHPAD_DEPLOY_LOCK_HELD for the deploy.sh it runs.
+# Exit 75 means "busy, try again", which pull-updater.sh treats as a retry, not a failure.
+take_deploy_lock() {
+    [ "${LAUNCHPAD_DEPLOY_LOCK_HELD:-0}" != 1 ] || return 0
+    mkdir -p releases
+    exec 9>releases/deploy.lock
+    flock -n 9 || { echo "another deploy or promote is running (releases/deploy.lock)" >&2; exit 75; }
+    export LAUNCHPAD_DEPLOY_LOCK_HELD=1
+}
