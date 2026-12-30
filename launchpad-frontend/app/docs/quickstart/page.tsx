@@ -112,7 +112,7 @@ export default function Quickstart() {
             GitHub and hands it to the build. See <A href="/docs/concepts#builds">the builder in your account</A>.
           </li>
           <li>
-            A server listening on the port you enter, between 1024 and 65535 (8080 by default). Launchpad sets <C>PORT</C> to that value and{' '}
+            A server listening on the port you enter, between 1 and 65535 (8080 by default; low ports such as 80 work on every target). Launchpad sets <C>PORT</C> to that value and{' '}
             <C>HOST</C> to <C>0.0.0.0</C>, unless you set <C>HOST</C> yourself.
           </li>
           <li>

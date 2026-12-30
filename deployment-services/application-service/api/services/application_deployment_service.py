@@ -3,7 +3,7 @@ import shlex
 import time
 
 from aws.alb import ALBClient
-from aws.container_config import HOST_MODE_HEALTH_CHECK_PATH
+from aws.container_config import HOST_MODE_HEALTH_CHECK_PATH, sidecar_port
 from aws.ecr import ECRClient
 from aws.ecs import ECSClient
 from aws.tags import app_tags
@@ -403,7 +403,7 @@ class ApplicationDeploymentService(
     def _get_or_create_app_security_group(self, ec2, application: Application, environment: Environment, alb_sg_id: str) -> str:
         sg_id = _shared_get_or_create_app_sg(ec2, application.infrastructure_id, environment.vpc_id)
 
-        for port in {80, application.port}:
+        for port in {sidecar_port(application.port), application.port}:
             try:
                 ec2.authorize_security_group_ingress(
                     GroupId=sg_id,

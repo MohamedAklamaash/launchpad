@@ -105,7 +105,7 @@ class ApplicationCreateSerializer(serializers.Serializer):
     build_strategy = serializers.ChoiceField(choices=STRATEGIES, default=STRATEGY_AUTO)
     build_context = serializers.CharField(max_length=255, required=False, allow_blank=True, default='',
         help_text='Build context path relative to repo root. Defaults to Dockerfile directory. Use for monorepos.')
-    port = serializers.IntegerField(min_value=1024, max_value=65535, default=8080)
+    port = serializers.IntegerField(min_value=1, max_value=65535, default=8080)
     
     # Managed compute is sized by the platform: both are optional and default to the catalog size.
     # Callers that still send them keep them (validated below). A VM target picks `machine_size`.

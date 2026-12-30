@@ -490,8 +490,8 @@ class ApplicationService:
 
         if 'port' in update_data:
             port = int(update_data['port'])
-            if not (1024 <= port <= 65535):
-                raise ValueError("Port must be between 1024 and 65535")
+            if not (1 <= port <= 65535):
+                raise ValueError("Port must be between 1 and 65535")
             app.port = port
             update_fields.append('port')
         

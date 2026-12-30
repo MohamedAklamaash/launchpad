@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -18,6 +18,7 @@ import { useSourceProviders } from '@/lib/use-source-providers';
 import { Infrastructure } from '@/types/infrastructure';
 import { computeMachineSizes, computeSizing } from '@/lib/cloud-providers';
 import type { BuildStrategy } from '@/lib/build-strategy';
+import { DEFAULT_APP_PORT, isValidAppPort, portAfterInspection } from '@/lib/app-port';
 import { useBuildpacks } from '@/lib/use-buildpacks';
 import { toast } from 'sonner';
 import { useProviders } from '@/lib/use-providers';
@@ -46,6 +47,7 @@ function NewApplicationPageInner() {
   const buildpacks = useBuildpacks();
   const [inspection, setInspection] = useState<Inspection>({ state: 'idle' });
   const [nameTouched, setNameTouched] = useState(false);
+  const portTouched = useRef(false);
   const [job, setJob] = useState<JobFormFields>(DEFAULT_JOB_FIELDS);
   const { providers } = useProviders();
   const sourceProviders = useSourceProviders();
@@ -60,12 +62,13 @@ function NewApplicationPageInner() {
     dockerfile_path: 'Dockerfile',
     build_strategy: 'auto' as BuildStrategy,
     build_context: '',
-    port: 8080,
+    port: DEFAULT_APP_PORT,
     machine_size: '',
   });
 
   const set = (k: string, v: string | number) => {
     if (k === 'name') setNameTouched(true);
+    if (k === 'port') portTouched.current = true;
     setForm((p) => ({ ...p, [k]: v }));
   };
 
@@ -87,7 +90,7 @@ function NewApplicationPageInner() {
     infra: form.infrastructure_id.trim().length > 0,
     name: /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(form.name),
     url: isRepoUrl(sourceProvider, form.project_remote_url),
-    port: !isWeb || (form.port >= 1024 && form.port <= 65535),
+    port: !isWeb || (isValidAppPort(form.port)),
     job: jobFieldsValid(activeJob, preview.state === 'valid'),
   };
   const stepValid = [checks.url && checks.port, checks.infra && checks.name && checks.job];
@@ -127,7 +130,7 @@ function NewApplicationPageInner() {
           ...p,
           project_branch: branch || info.default_branch || p.project_branch,
           dockerfile_path: info.dockerfile_path ?? p.dockerfile_path,
-          port: info.port ?? p.port,
+          port: portAfterInspection(info.port, portTouched.current, p.port),
           name: !nameTouched && !p.name && info.suggested_name ? info.suggested_name : p.name,
         }));
       })
@@ -140,19 +143,22 @@ function NewApplicationPageInner() {
   const pickRepo = (repo: GithubRepository) => {
     const provider = repo.source ?? sourceProvider;
     setSourceProvider(provider);
-    setForm((p) => ({ ...p, project_remote_url: repo.html_url, project_branch: repo.default_branch }));
+    portTouched.current = false;
+    setForm((p) => ({ ...p, project_remote_url: repo.html_url, project_branch: repo.default_branch, port: DEFAULT_APP_PORT }));
     inspect(repo.html_url, repo.default_branch, provider);
   };
 
   const urlChange = (url: string) => {
-    setForm((p) => ({ ...p, project_remote_url: url }));
+    portTouched.current = false;
+    setForm((p) => ({ ...p, project_remote_url: url, port: DEFAULT_APP_PORT }));
     setInspection({ state: 'idle' });
     if (isRepoUrl(sourceProvider, url)) inspect(url);
   };
 
   const changeSourceProvider = (id: string) => {
     setSourceProvider(id);
-    setForm((p) => ({ ...p, project_remote_url: '' }));
+    portTouched.current = false;
+    setForm((p) => ({ ...p, project_remote_url: '', port: DEFAULT_APP_PORT }));
     setInspection({ state: 'idle' });
   };
 

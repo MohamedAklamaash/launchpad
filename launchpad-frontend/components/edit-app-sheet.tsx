@@ -16,6 +16,7 @@ import { EnvEditor } from '@/components/env-editor';
 import { computeMachineSizes } from '@/lib/cloud-providers';
 import { strategyHint, strategyOptions, usesDockerfilePath, type BuildStrategy } from '@/lib/build-strategy';
 import { useBuildpacks } from '@/lib/use-buildpacks';
+import { MAX_APP_PORT, MIN_APP_PORT } from '@/lib/app-port';
 
 interface Props {
   app: Application;
@@ -131,7 +132,7 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
           <Section label="Resources">
             <Field id="edit-port" label="Port">
               <Input id="edit-port" type="number" value={form.port} onChange={(e) => set('port', e.target.value)}
-                min={1024} max={65535} className="font-mono" />
+                min={MIN_APP_PORT} max={MAX_APP_PORT} className="font-mono" />
             </Field>
             {machineSizes.length > 0 && (
               <Field id="edit-machine-size" label="Machine size">

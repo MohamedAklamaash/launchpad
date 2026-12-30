@@ -6,6 +6,7 @@ import { Field, fieldErrorId, fieldHintId } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { sourcesApi } from '@/lib/api/sources';
+import { APP_PORT_ERROR, MAX_APP_PORT, MIN_APP_PORT } from '@/lib/app-port';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { GithubRepository, GithubRepositoryInfo } from '@/lib/api/github';
 import {
@@ -157,10 +158,10 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
                 list={defaultBranch ? 'app-branch-options' : undefined} autoComplete="off" aria-describedby={fieldHintId('app-branch')} />
               {defaultBranch && <datalist id="app-branch-options"><option value={defaultBranch} /></datalist>}
             </Field>
-            {showPort && <Field id="app-port" label="Port" hint="What the container listens on" error={portInvalid ? 'Use a port from 1024 to 65535.' : undefined}>
+            {showPort && <Field id="app-port" label="Port" hint="What the container listens on" error={portInvalid ? APP_PORT_ERROR : undefined}>
               <Input id="app-port" type="number" value={Number.isNaN(form.port) ? '' : form.port}
                 onChange={(e) => set('port', e.target.value === '' ? NaN : parseInt(e.target.value, 10))}
-                min={1024} max={65535} className="font-mono"
+                min={MIN_APP_PORT} max={MAX_APP_PORT} className="font-mono"
                 aria-invalid={portInvalid || undefined} aria-describedby={portInvalid ? fieldErrorId('app-port') : fieldHintId('app-port')} />
             </Field>}
           </div>

@@ -36,6 +36,7 @@ NGINX_IMAGE = (
     "8f755514b13901f9dc92627c363552ecfedc2e7e13fa36471e5bf0d4188cf21c"
 )
 NGINX_PORT = 18080
+PRIVILEGED_PORT_LIMIT = 1024
 NGINX_UID = 101
 NGINX_CACHE_DIR = "/var/cache/nginx"
 NGINX_CONFIG_HASH_ANNOTATION = "launchpad.dev/nginx-config-sha256"
@@ -459,10 +460,12 @@ class K8sDeployer:
         env_vars = inject_routing_envs([{"name": k, "value": str(v)} for k, v in envs.items()], self.slug)
         return [k8s.V1EnvVar(name=e["name"], value=e["value"]) for e in env_vars]
 
-    def _security_context(self, run_as_user: int | None = None) -> k8s.V1SecurityContext:
+    def _security_context(self, run_as_user: int | None = None, bind_low_port: bool = False) -> k8s.V1SecurityContext:
         return k8s.V1SecurityContext(
             allow_privilege_escalation=False,
-            capabilities=k8s.V1Capabilities(drop=["ALL"]),
+            capabilities=k8s.V1Capabilities(
+                drop=["ALL"], add=["NET_BIND_SERVICE"] if bind_low_port else None,
+            ),
             run_as_user=run_as_user,
             run_as_group=run_as_user,
             run_as_non_root=True if run_as_user else None,
@@ -477,7 +480,7 @@ class K8sDeployer:
             resources=k8s.V1ResourceRequirements(
                 requests=self._app_resources(), limits=self._app_resources()
             ),
-            security_context=self._security_context(),
+            security_context=self._security_context(bind_low_port=self.application.port < PRIVILEGED_PORT_LIMIT),
             **self._app_probes(),
         )
         nginx_container = k8s.V1Container(

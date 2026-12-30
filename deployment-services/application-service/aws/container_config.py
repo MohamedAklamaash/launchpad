@@ -7,6 +7,15 @@ _HOSTNAME_RE = re.compile(
 )
 
 
+SIDECAR_PORT = 80
+SIDECAR_PORT_WHEN_APP_ON_80 = 18080
+
+
+def sidecar_port(app_port) -> int:
+    """The port the ECS nginx sidecar listens on. The task shares one network namespace, so an app on 80 moves it aside."""
+    return SIDECAR_PORT_WHEN_APP_ON_80 if int(app_port) == SIDECAR_PORT else SIDECAR_PORT
+
+
 def _validate_app_hostname(app_hostname: str) -> None:
     if not app_hostname or not _HOSTNAME_RE.fullmatch(app_hostname):
         raise ValueError(f"invalid app_hostname for host mode: {app_hostname!r}")

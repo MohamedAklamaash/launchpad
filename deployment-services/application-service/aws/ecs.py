@@ -2,7 +2,11 @@ import base64
 import logging
 import os
 
-from aws.container_config import generate_nginx_config, inject_routing_envs
+from aws.container_config import (
+    generate_nginx_config,
+    inject_routing_envs,
+    sidecar_port,
+)
 from aws.tags import as_lower_tags
 
 logger = logging.getLogger(__name__)
@@ -46,8 +50,9 @@ class ECSClient:
         
         memory_str = str(int(memory * 1024))
         
+        nginx_port = sidecar_port(container_port)
         nginx_config = (
-            self._generate_nginx_config(app_name, container_port, host_mode=host_mode, app_hostname=app_hostname)
+            self._generate_nginx_config(app_name, container_port, nginx_port, host_mode=host_mode, app_hostname=app_hostname)
             if app_name and serves_http else None
         )
 
@@ -82,7 +87,7 @@ class ECSClient:
                 'image': NGINX_SIDECAR_IMAGE,
                 'essential': True,
                 'portMappings': [{
-                    'containerPort': 80,
+                    'containerPort': nginx_port,
                     'protocol': 'tcp'
                 }],
                 'environment': [
@@ -158,10 +163,12 @@ class ECSClient:
             },
         }
 
-    def _generate_nginx_config(self, app_name, backend_port, host_mode=False, app_hostname=None):
-        return generate_nginx_config(app_name, backend_port, host_mode=host_mode, app_hostname=app_hostname)
+    def _generate_nginx_config(self, app_name, backend_port, listen_port=80, host_mode=False, app_hostname=None):
+        return generate_nginx_config(app_name, backend_port, listen_port=listen_port, host_mode=host_mode, app_hostname=app_hostname)
     
     def create_service(self, cluster_arn, service_name, task_definition_arn, target_group_arn, subnet_ids, security_group_ids, container_name, container_port=8000, use_nginx=False, tags=None):
+        lb_container_name = f"{container_name}-nginx" if use_nginx else container_name
+        lb_container_port = sidecar_port(container_port) if use_nginx else container_port
         try:
             try:
                 response = self.client.describe_services(
@@ -183,6 +190,7 @@ class ECSClient:
                         taskDefinition=task_definition_arn,
                         desiredCount=1,
                         forceNewDeployment=True,
+                        **self._changed_load_balancer(existing_service, target_group_arn, lb_container_name, lb_container_port),
                         networkConfiguration={
                             'awsvpcConfiguration': {
                                 'subnets': subnet_ids,
@@ -201,9 +209,6 @@ class ECSClient:
                     return existing_service['serviceArn']
             except Exception as e:
                 logger.debug(f"Service doesn't exist, creating new: {e}")
-
-            lb_container_name = f"{container_name}-nginx" if use_nginx else container_name
-            lb_container_port = 80 if use_nginx else container_port
 
             response = self.client.create_service(
                 cluster=cluster_arn,
@@ -240,6 +245,16 @@ class ECSClient:
                     return response['services'][0]['serviceArn']
             raise
     
+    def _changed_load_balancer(self, existing_service, target_group_arn, container_name, container_port):
+        wanted = self._load_balancer_settings(target_group_arn, container_name, container_port)
+        if not wanted or 'loadBalancers' not in existing_service:
+            return {}
+        current = [
+            {'targetGroupArn': lb.get('targetGroupArn'), 'containerName': lb.get('containerName'), 'containerPort': lb.get('containerPort')}
+            for lb in existing_service['loadBalancers']
+        ]
+        return {} if current == wanted['loadBalancers'] else wanted
+
     def _load_balancer_settings(self, target_group_arn, container_name, container_port):
         if not target_group_arn:
             return {}
