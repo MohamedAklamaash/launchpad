@@ -35,6 +35,7 @@ const sourceRow = (page: Page, label: string): Locator =>
 async function openSettings(page: Page) {
   await page.goto('/dashboard/settings');
   await expect(page.getByRole('heading', { name: 'Connected sources' })).toBeVisible();
+  await expect(sources(page)).toBeVisible();
 }
 
 const githubLogin = (label: string) => `octo-${label}-${uniqueSuffix(runId())}`.toLowerCase().slice(0, 36);
