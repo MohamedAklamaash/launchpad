@@ -32,6 +32,22 @@ interface Deployment {
 
 test.describe.configure({ mode: 'serial' });
 
+// The app is ACTIVE until the worker picks a queued deploy up, so ACTIVE alone can be the state from before the click.
+async function settleAfterNewDeployment(page: Page, appId: string, countBefore: number) {
+  await expect
+    .poll(
+      async () => {
+        const [deployments, app] = await Promise.all([
+          pageApi<Deployment[]>(page, `/applications/${appId}/deployments`),
+          pageApi<App>(page, `/applications/${appId}/`),
+        ]);
+        return deployments.length > countBefore && deployments[0].status === 'SUCCEEDED' && app.status === 'ACTIVE';
+      },
+      { timeout: 180_000, intervals: [2_000] },
+    )
+    .toBe(true);
+}
+
 test('0:00-1:30 landing and security, signed out', async ({ anonPage }, info) => {
   await anonPage.goto('/');
   await expect(anonPage.getByRole('heading', { level: 1 })).toBeVisible();
@@ -131,10 +147,9 @@ test('6:00-8:00 storefront: redeploy, build logs, live logs, URL and metrics, ro
   const appId = page.url().split('/').pop()!;
   await shot(page, info, '09-storefront');
 
+  const redeploysBefore = (await pageApi<Deployment[]>(page, `/applications/${appId}/deployments`)).length;
   await page.getByRole('button', { name: 'Redeploy' }).click();
-  await expect
-    .poll(async () => (await pageApi<App>(page, `/applications/${appId}/`)).status, { timeout: 180_000, intervals: [2_000] })
-    .toBe('ACTIVE');
+  await settleAfterNewDeployment(page, appId, redeploysBefore);
   await page.reload();
   const history = page.getByRole('region', { name: /deployment history/i });
   await history.getByRole('listitem').first().getByRole('button', { name: /build logs/i }).click();
@@ -161,9 +176,7 @@ test('6:00-8:00 storefront: redeploy, build logs, live logs, URL and metrics, ro
   await history.getByRole('listitem').nth(target).getByRole('button', { name: /roll back/i }).click();
   await shot(page, info, '13-rollback-preview');
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm rollback' }).click();
-  await expect
-    .poll(async () => (await pageApi<App>(page, `/applications/${appId}/`)).status, { timeout: 180_000, intervals: [2_000] })
-    .toBe('ACTIVE');
+  await settleAfterNewDeployment(page, appId, deployments.length);
   await page.reload();
   const resume = page.getByRole('button', { name: /resume auto-deploy/i });
   await expect(resume).toBeVisible();
