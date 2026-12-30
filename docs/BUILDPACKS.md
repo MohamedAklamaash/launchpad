@@ -134,6 +134,11 @@ the build cannot honour is refused with the reason before anything is built, nev
 | Build command | Not applicable (refused) | Node.js only: `npm run <script>`, `yarn <script>` or `pnpm run <script>`, where the script exists in `package.json`; it becomes `BP_NODE_RUN_SCRIPTS` (replacing the framework default `build`). Anything else is refused with how to turn it into a script |
 | Install command | Not applicable (refused) | Node.js only, and only the command the Node buildpack already runs: `npm ci` with a `package-lock.json`, `yarn install` with a `yarn.lock`, `npm install` with neither. A different one is refused with the command that runs |
 
+A Node.js project with neither a start script nor a server file (`server.js`, `app.js`, `main.js`, `index.js`) is not run by the
+Node buildpack at all (it only runs what it can start), so with a Start command Launchpad writes a one-line placeholder
+server file into the build input, named so that the command does not mention it; the Procfile starts the app. Proved with
+pack: `examples/buildpacks/node-start-override`.
+
 Other stacks (Python, Go, Java, Ruby, plain HTML) install and build on their own, so an install or build command is
 refused for them: there is no Paketo setting that takes an arbitrary command.
 
@@ -148,16 +153,19 @@ Start command rules on buildpacks:
 - A plain HTML site has no process, so a Start command is refused.
 - A command that runs a script file (`./start.sh`, `sh start.sh`) needs the file in the build context, or the build is refused with the
   path. `./start.sh` without the executable bit builds with a warning in the build log and the wizard
-  (`git update-index --chmod=+x start.sh`), because the container would fail with "permission denied". The build reads the mode from
-  the source tarball; the wizard sees only the file list, so it checks that the file exists but not its mode.
+  (`git update-index --chmod=+x start.sh`), because the container would fail with "permission denied". The build reads the file
+  and its mode from the source tarball. The wizard's preflight runs before anyone types a command and sees only the file list, so
+  these two checks happen when the build starts, not in the wizard.
 
 Install and build commands need a builder that runs buildpacks (CodeBuild). On the Kubernetes and brokered builders they are
 refused (`Install and Build commands need builds without a Dockerfile`), and the API refuses them for `build_strategy: dockerfile`
 or while `BUILDPACKS_ENABLED` is off.
 
 How the runtime knows which column of the table applies: a finished build records `build_method` in `Application.metadata`
-(`buildpacks` or `dockerfile`), and `api/build_commands.py` `runtime_command` returns nothing for a buildpacks image. A rollback
-to an older Dockerfile image runs it with the application's current Start command.
+(`buildpacks` or `dockerfile`), and `api/build_commands.py` `runtime_command` returns nothing for a buildpacks image. The runtime
+follows the most recent build, so a rollback to an older image of the other method runs with the current build's behaviour:
+a Dockerfile image rolled back after a buildpacks build gets no Start command override, and a buildpacks image rolled back after
+a Dockerfile build gets the current Start command appended to its launcher.
 
 The wizard's preflight reports `commands` (what runs by default), `overridable` (which of the three the detected stack
 honours), `fixable_by` (`start_command` when a refusal goes away with a Start command) and `warnings`.
@@ -261,6 +269,18 @@ and on an explicit `PORT`; `static-vite-outdir` (Vite `outDir: 'site'`, served f
 Reading only, not run: Poetry, Pipenv, PHP (refused by design), Django (the generated command is unit-tested, not built),
 Python `create_app()` factories (unit-tested), `.nvmrc`/`engines` handling by the buildpack itself (Launchpad's own check
 is unit-tested against the builder's version list).
+
+Install, build and start commands (2026-12-30, pack 0.41.0, same pins; `examples/buildpacks/<name>/lp-commands.json` holds each
+fixture's commands and `prove.sh` turns them into pack settings and a Procfile through the same preflight a deploy uses):
+`python-gunicorn-override` (Flask in `web.py`, which the preflight cannot detect; Start command `gunicorn web:application --bind
+0.0.0.0:$PORT`, shared test host), `node-start-override` (a `package.json` with no start script and no server file; Start command
+`node src/web.js`, placeholder `server.js`), `node-start-wins` (a `start` script that serves the wrong text plus a Start command: the
+Start command ran) and `node-build-command` (Install `npm install`, Build `npm run compile` as `BP_NODE_RUN_SCRIPTS=compile`, Start
+`node dist/index.js`), the three Node fixtures on a laptop because the Node engine build failed on the test host's network. All
+answered 200 on the baked-in port and on an explicit `PORT`. Without the placeholder the Node group does not detect
+(`node-start` and `npm-start` fail) and the image has no `node`: that is why the placeholder exists. Not run: the Start command
+on Go, Java and Ruby, a script file start (`./start.sh`), `yarn` and the install-command equivalence for `yarn.lock`, which are
+unit-tested only.
 
 Not claimed, because no fixture was built: .NET, PHP (not in `builder-jammy-base`), Poetry and
 Pipenv Python projects, and anything Paketo's builder might detect by other files. A repository with one

@@ -37,7 +37,7 @@ INSTALLERS = {
 }
 DEFAULT_INSTALL = {"package-lock.json": "npm ci", "yarn.lock": "yarn install", "": "npm install"}
 PLAIN_LABELS = {KIND_PYTHON: "Python"}
-PLACEHOLDER_ENTRY = "server.js"
+PLACEHOLDER_CANDIDATES = ("server.js", "app.js", "main.js", "index.js")
 
 
 def _lockfile(names: set[str]) -> str:
@@ -155,6 +155,11 @@ def _script_notes(start: str, tree: set[str], mode_of: Callable[[str], int | Non
     return None, ()
 
 
+def _placeholder_name(start: str) -> str:
+    """A server file name the start command does not mention, so a command that names a missing file still fails."""
+    return next((n for n in PLACEHOLDER_CANDIDATES if n not in start), PLACEHOLDER_CANDIDATES[0])
+
+
 def _starts_by_itself(names: set[str], scripts: dict) -> bool:
     """Whether the Node.js buildpack finds something to start without help: a start script or a server file."""
     start = scripts.get("start")
@@ -176,7 +181,7 @@ def _node_result(result: Preflight, commands: BuildCommands, names: set[str], pa
             result, kind=KIND_NODE_SERVER, label="Node.js", deployable=True, fix="", fixable_by="", port=None,
             summary="Launchpad will build it with the Node.js buildpack and run your Start command.",
             pack_env=tuple(env.items()), buildpack_order=(), procfile=commands.start,
-            placeholder_entry="" if _starts_by_itself(names, scripts) else PLACEHOLDER_ENTRY,
+            placeholder_entry="" if _starts_by_itself(names, scripts) else _placeholder_name(commands.start),
         )
     return dataclasses.replace(result, pack_env=tuple(env.items()))
 

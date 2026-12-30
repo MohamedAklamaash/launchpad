@@ -428,3 +428,45 @@ def test_the_no_start_entry_hint_links_to_the_start_command_field():
         assert hint["code"] == "buildpacks_no_start_entry"
         assert hint["action"] == {"label": "Set a Start command in Advanced settings", "field": "start_command"}
         assert any("Start command" in step for step in hint["steps"])
+
+
+# -- the placeholder server file for a Node.js project that cannot start by itself ---------------
+
+def test_a_node_project_with_nothing_to_start_gets_a_placeholder_so_the_buildpack_runs_it(monkeypatch):
+    files = {"package.json": NODE_NO_START, "src/web.js": ""}
+    assert _env(_build(files, monkeypatch, start="node src/web.js"))["LP_PLACEHOLDER_ENTRY"] == "server.js"
+
+
+def test_the_placeholder_never_takes_the_name_of_a_file_the_command_runs(monkeypatch):
+    files = {"package.json": NODE_NO_START}
+    assert _env(_build(files, monkeypatch, start="node server.js"))["LP_PLACEHOLDER_ENTRY"] == "app.js"
+    assert _env(_build(files, monkeypatch, start="sh -c 'node server.js || node app.js'"))["LP_PLACEHOLDER_ENTRY"] == "main.js"
+
+
+@pytest.mark.parametrize("files", [
+    {"package.json": '{"scripts":{"start":"node x.js"}}'},
+    {"package.json": NODE_NO_START, "index.mjs": ""},
+    {"package.json": NODE_NO_START, "main.js": ""},
+])
+def test_no_placeholder_when_the_buildpack_already_finds_something_to_start(monkeypatch, files):
+    assert "LP_PLACEHOLDER_ENTRY" not in _env(_build(files, monkeypatch, start="node other.js"))
+
+
+def test_no_placeholder_for_python_or_without_a_start_command(monkeypatch):
+    assert "LP_PLACEHOLDER_ENTRY" not in _env(_build(PY_PLAIN, monkeypatch, start="gunicorn app:app"))
+    assert "LP_PLACEHOLDER_ENTRY" not in _env(_build({"package.json": '{"scripts":{"start":"node x.js"}}'}, monkeypatch))
+
+
+def test_the_placeholder_is_written_only_when_the_file_is_missing(tmp_path):
+    from aws.codebuild_buildpacks import WRITE_PLACEHOLDER_COMMAND
+
+    env = {"LP_PLACEHOLDER_ENTRY": "server.js", "PATH": "/usr/bin:/bin"}
+    subprocess.run(["bash", "-c", WRITE_PLACEHOLDER_COMMAND], cwd=tmp_path, env=env, check=True)
+    assert (tmp_path / "server.js").read_text().startswith("// Launchpad placeholder")
+    (tmp_path / "server.js").write_text("real();\n")
+    subprocess.run(["bash", "-c", WRITE_PLACEHOLDER_COMMAND], cwd=tmp_path, env=env, check=True)
+    assert (tmp_path / "server.js").read_text() == "real();\n"
+    other = tmp_path / "empty"
+    other.mkdir()
+    subprocess.run(["bash", "-c", WRITE_PLACEHOLDER_COMMAND], cwd=other, env={"PATH": "/usr/bin:/bin"}, check=True)
+    assert list(other.iterdir()) == []

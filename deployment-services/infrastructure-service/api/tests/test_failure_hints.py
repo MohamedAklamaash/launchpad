@@ -113,7 +113,7 @@ def test_rule_files_are_well_formed():
     codes = set()
     for path in sorted(HINTS_DIR.glob("*.json")):
         for rule in json.loads(path.read_text())["rules"]:
-            assert set(rule) <= {"code", "match", "stages", "reason", "next_step", "steps", "snippet"}, path
+            assert set(rule) <= {"code", "match", "stages", "reason", "next_step", "steps", "snippet", "action"}, path
             assert set(rule.get("stages", DEFAULT_STAGES)) <= set(STAGES), rule["code"]
             assert rule["reason"].endswith(".") and rule["next_step"].endswith("."), rule["code"]
             assert rule["steps"] and all(step.strip().endswith(".") for step in rule["steps"]), (
@@ -122,6 +122,11 @@ def test_rule_files_are_well_formed():
             assert all(len(step) <= 400 for step in rule["steps"]), rule["code"]
             snippet = rule.get("snippet")
             assert snippet is None or set(snippet) == {"title", "language", "code"}, rule["code"]
+            action = rule.get("action")
+            assert action is None or (
+                set(action) == {"label", "field"}
+                and action["field"] in {"install_command", "build_command", "start_command"}
+            ), rule["code"]
             assert rule["code"] not in codes, f"duplicate code {rule['code']}"
             codes.add(rule["code"])
     assert len(_rules("aws")) > len(_rules("gcp"))
