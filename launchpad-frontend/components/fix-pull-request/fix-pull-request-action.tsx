@@ -1,12 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { GitPullRequest } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { createButtonLabel, relevantFixes, requestNoun } from '@/lib/fix-proposals';
 import type { FixSource } from '@/types/fix-proposals';
-import { FixPullRequestDialog } from './fix-dialog';
 import { useFixProposals } from './use-fix-proposals';
+
+const FixPullRequestDialog = dynamic(() => import('./fix-dialog').then((m) => m.FixPullRequestDialog), { ssr: false });
 
 interface Props {
   source: FixSource;
