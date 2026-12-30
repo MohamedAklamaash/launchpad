@@ -1,8 +1,9 @@
 # Source providers: GitLab and Bitbucket next to GitHub
 
-Status: **Beta, mock-verified.** Behind `SOURCE_PROVIDERS_ENABLED` (off by default). Never run against
-real gitlab.com or bitbucket.org; every test talks to a fake server speaking the providers' documented
-REST shapes (`application-service/api/tests/source_fakes.py`).
+Status: **Beta.** Behind `SOURCE_PROVIDERS_ENABLED` (off by default). Every test talks to a fake server
+speaking the providers' documented REST shapes (`application-service/api/tests/source_fakes.py`).
+Bitbucket Cloud was never run against bitbucket.org. GitLab's read paths were run once against real
+gitlab.com (2026-12-30, see *Verified against gitlab.com*); its write paths were not.
 
 ## Turning it on
 
@@ -65,6 +66,27 @@ branch appears outside `api/sources/` or a builder imports GitHub's fetch direct
 
 Routes (gateway `/api/...`): `applications/sources/connections`, `applications/sources/<provider>/{repos,repo-info,connection}`,
 `webhooks/<provider>/<app id>`. GitHub keeps `applications/github/*` and `webhooks/github/<app id>`.
+
+## Verified against gitlab.com
+
+Run on 2026-12-30 with `GitLabSource` itself (our code and SSRF-safe client, read-only) and a classic
+personal access token (`granular: false`, scopes `read_api`, `read_repository`, `read_user`, registry scopes,
+with an expiry):
+
+- Token check: `/api/v4/user` then `/api/v4/personal_access_tokens/self` pass; the scope set check reads the
+  `scopes` array. `PRIVATE-TOKEN` and `Authorization: Bearer` both work. A bad token gets 401
+  `{"message":"401 Unauthorized"}` on every endpoint, mapped to `invalid_token` on connect.
+- Project listing (`membership`, `simple`, `search`, `per_page=100`), tree listing, commit lookup by branch
+  name and by SHA, and the `repository/archive.tar.gz?sha=` download (200, `application/octet-stream`, one
+  top-level directory ending in the SHA) work through the SSRF-safe fetch. A missing project is 404
+  `{"message":"404 Project Not Found"}`; a missing ref or an empty project is 404 `404 Tree Not Found`
+  (the same body, so the message names both causes).
+- Rate limits: `RateLimit-Limit/Remaining/Reset/Name` headers are present (100 per minute burst on a free plan);
+  a real 429 was not provoked.
+
+Still mock-only: webhook registration and deletion, merge request notes, `X-Gitlab-Token` deliveries, a
+self-managed host, 403 for a short-scope token, 429, and project/group access tokens. The listing is a single
+page of up to 100 projects (GitLab's page cap).
 
 ## SSRF rules for self-managed GitLab
 
