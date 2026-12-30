@@ -4,7 +4,22 @@ import { test, expect, expectAccessible } from '../support/fixtures.ts';
 const accounts = (page: Page) => page.getByRole('list', { name: 'Connected accounts' });
 const row = (page: Page, label: string) => accounts(page).getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
 
+// The stack turns GitLab and Bitbucket OAuth on, where Connect leaves for the provider. These cases are about the
+// token path (offered as "Use an access token instead", and the only way when OAuth is off), so serve capabilities
+// without the OAuth entry and the Connect buttons open the token form directly.
+async function tokenOnly(page: Page) {
+  await page.route('**/api/infrastructures/capabilities', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (Array.isArray(body.source_providers)) {
+      body.source_providers = body.source_providers.map((p: Record<string, unknown>) => (p.connect ? { ...p, oauth: null } : p));
+    }
+    await route.fulfill({ response, json: body });
+  });
+}
+
 async function openToken(page: Page, label: string) {
+  await tokenOnly(page);
   await page.route('**/api/applications/sources/connections', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ connections: [] }) }));
   await page.goto('/dashboard/settings');
@@ -84,6 +99,7 @@ test.describe('creating an access token, step by step', () => {
   });
 
   test('the same how-to opens from the picker when no source is connected', async ({ page }) => {
+    await tokenOnly(page);
     await page.route('**/api/applications/sources/repos**', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ repositories: [], errors: [], sources: 0 }) }));
     await page.goto('/dashboard/applications/new');
@@ -95,6 +111,7 @@ test.describe('creating an access token, step by step', () => {
   });
 
   test('and from the first-run Connect your code step', async ({ page }) => {
+    await tokenOnly(page);
     await page.route('**/api/applications/?infrastructure_id=**', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
     await page.route('**/api/applications/sources/connections', (route) =>
