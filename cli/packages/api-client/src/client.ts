@@ -5,6 +5,7 @@ import type {
     AppDetail,
     AppSummary,
     Deployment,
+    FixProposalList,
     Infrastructure,
     LogsPage,
     LogsParams,
@@ -164,6 +165,23 @@ export class LaunchpadClient {
 
     getApplication(id: string): Promise<AppDetail> {
         return this.request('GET', `/api/applications/${id}`);
+    }
+
+    /** The fixes Launchpad could propose as a pull request. Read only: the diff lines are dropped, and a token cannot open the request. */
+    async fixProposals(id: string): Promise<FixProposalList> {
+        const body = await this.request<FixProposalList>(
+            'GET',
+            `/api/applications/${id}/fix-proposals`,
+        );
+        const proposals = (body.proposals ?? []).map((p) => ({
+            id: p.id,
+            title: p.title,
+            explanation: p.explanation,
+            addresses: p.addresses ?? [],
+            resolves_refusal: p.resolves_refusal === true,
+            files: (p.files ?? []).map(({ path, status, mode }) => ({ path, status, mode })),
+        }));
+        return { ...body, proposals };
     }
 
     async listDeployments(id: string): Promise<Deployment[]> {

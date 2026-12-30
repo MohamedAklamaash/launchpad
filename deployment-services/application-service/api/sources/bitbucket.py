@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 
 from api.services.pr_preview_event import PullRequestEvent
 from api.sources import credentials, inspection, lookup, safe_http
+from api.sources.changes.bitbucket import BitbucketChanges
 from api.sources.port import (
     PushRef,
     RepoRef,
@@ -78,7 +79,7 @@ def _summary(r: dict) -> dict:
     }
 
 
-class BitbucketSource(SourceProvider):
+class BitbucketSource(BitbucketChanges, SourceProvider):
     id = "bitbucket"
     label = "Bitbucket"
     comments_on_pull_requests = True

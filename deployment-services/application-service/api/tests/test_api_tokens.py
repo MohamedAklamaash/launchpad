@@ -233,7 +233,7 @@ EXPECTED_ROUTE_NAMES = {
     "GET": {
         "application-list-create", "application-detail-delete", "application-deployments",
         "application-rollback-preview", "application-runtime-logs", "application-metrics",
-        "application-build-logs", "application-build-logs-current",
+        "application-build-logs", "application-build-logs-current", "application-fix-proposals",
     },
     "POST": {
         "application-deploy", "application-retry-deploy", "application-sleep", "application-wake",

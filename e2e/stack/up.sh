@@ -69,6 +69,8 @@ set_kv env/infrastructure.env GITLAB_SIGNIN_ENABLED true
 set_kv env/infrastructure.env BITBUCKET_SIGNIN_ENABLED true
 set_kv env/application.env SOURCE_PROVIDERS_ENABLED true
 set_kv env/infrastructure.env SOURCE_PROVIDERS_ENABLED true
+set_kv env/application.env FIX_PULL_REQUESTS_ENABLED true
+set_kv env/infrastructure.env FIX_PULL_REQUESTS_ENABLED true
 ./check-env.sh ./env >/dev/null
 
 echo "== mail sink certificate"

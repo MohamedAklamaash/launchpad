@@ -23,6 +23,7 @@ export function ConnectSourceButton({
   variant = 'default',
   size = 'sm',
   showMark = false,
+  label,
   onConnected,
 }: {
   provider: SourceProviderCap;
@@ -30,6 +31,8 @@ export function ConnectSourceButton({
   variant?: 'default' | 'outline';
   size?: 'sm' | 'default';
   showMark?: boolean;
+  /** Replaces the default "Connect GitHub" / "Reconnect GitHub" text. */
+  label?: string;
   onConnected?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -53,7 +56,7 @@ export function ConnectSourceButton({
     <>
       <Button type="button" variant={variant} size={size} disabled={busy} onClick={start}>
         {showMark && <SourceMark id={provider.id} size={16} />}
-        {busy ? `Opening ${provider.label}…` : `${reconnect ? 'Reconnect' : 'Connect'} ${provider.label}`}
+        {busy ? `Opening ${provider.label}…` : (label ?? `${reconnect ? 'Reconnect' : 'Connect'} ${provider.label}`)}
       </Button>
       {provider.connect && open && (
         <ConnectSourceDialog

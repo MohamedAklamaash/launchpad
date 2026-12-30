@@ -275,6 +275,95 @@
       ]
     },
     {
+      "code": "fix_write_scope_missing",
+      "match": "fix_write_scope_missing",
+      "stages": [
+        "source"
+      ],
+      "reason": "The sign-in Launchpad has stored can read this repository but is not allowed to push to it, so it cannot open the pull request.",
+      "next_step": "Click Reconnect with write access in the dialog. GitHub asks again for repository access; for GitLab or Bitbucket, paste a new token that can write.",
+      "steps": [
+        "Click Reconnect with write access in the dialog. GitHub asks again for repository access; for GitLab or Bitbucket, paste a new token that can write.",
+        "GitLab tokens need the api scope. Bitbucket tokens need repository:write and pullrequest:write.",
+        "Open the pull request dialog again, or make the change yourself with the snippet in the fix card."
+      ],
+      "snippet": null
+    },
+    {
+      "code": "fix_no_push_access",
+      "match": "fix_no_push_access",
+      "stages": [
+        "source"
+      ],
+      "reason": "Your account on the git provider cannot push a branch to this repository, so Launchpad cannot open the pull request as you.",
+      "next_step": "Ask the repository owner for write access (Developer role or higher on GitLab, Write on GitHub or Bitbucket), or fork the repository and deploy the fork.",
+      "steps": [
+        "Ask the repository owner for write access (Developer role or higher on GitLab, Write on GitHub or Bitbucket), or fork the repository and deploy the fork.",
+        "If you are the owner, check that the stored sign-in is the right account: open Settings, Connected accounts and connect again.",
+        "Or make the change yourself with the snippet in the fix card."
+      ],
+      "snippet": null
+    },
+    {
+      "code": "fix_repo_archived",
+      "match": "fix_repo_archived",
+      "stages": [
+        "source"
+      ],
+      "reason": "The repository is archived, so nothing can be pushed to it, including a pull request branch.",
+      "next_step": "Unarchive the repository in its settings on the git provider, or deploy a fork.",
+      "steps": [
+        "Unarchive the repository in its settings on the git provider, or deploy a fork.",
+        "Open the pull request dialog again.",
+        "Or make the change yourself with the snippet in the fix card."
+      ],
+      "snippet": null
+    },
+    {
+      "code": "fix_push_refused",
+      "match": "fix_push_refused",
+      "stages": [
+        "source"
+      ],
+      "reason": "The git provider refused the push. A branch protection or push rule on the repository usually forbids creating new branches or unsigned commits.",
+      "next_step": "Open the repository's branch rules on the git provider and allow creating branches named launchpad/*, or relax the rule that refused the push.",
+      "steps": [
+        "Open the repository's branch rules on the git provider and allow creating branches named launchpad/*, or relax the rule that refused the push.",
+        "If commits must be signed, make the change yourself with the snippet in the fix card.",
+        "Open the pull request dialog again."
+      ],
+      "snippet": null
+    },
+    {
+      "code": "fix_branch_exists",
+      "match": "fix_branch_exists",
+      "stages": [
+        "source"
+      ],
+      "reason": "A branch for this fix already exists in the repository but has no open pull request, so Launchpad will not overwrite it.",
+      "next_step": "Delete the branch named launchpad/fix-... in the repository (a merged or closed earlier attempt left it behind).",
+      "steps": [
+        "Delete the branch named launchpad/fix-... in the repository (a merged or closed earlier attempt left it behind).",
+        "Open the pull request dialog again.",
+        "Or open a pull request from that branch yourself."
+      ],
+      "snippet": null
+    },
+    {
+      "code": "fix_not_applicable",
+      "match": "fix_not_applicable",
+      "stages": [
+        "source"
+      ],
+      "reason": "The repository changed since the fix was shown, so the fix no longer applies as it was.",
+      "next_step": "Reload the list of fixes. If the problem is gone, retry the deploy.",
+      "steps": [
+        "Reload the list of fixes. If the problem is gone, retry the deploy.",
+        "If a different fix is offered, open it and review the new diff."
+      ],
+      "snippet": null
+    },
+    {
       "code": "source_token_rejected",
       "match": "source_token_invalid|invalid_token|no longer accepts the stored token|did not accept this token",
       "stages": [

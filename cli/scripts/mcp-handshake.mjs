@@ -28,7 +28,7 @@ const client = new Client({ name: 'smoke', version: '0' });
 try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 11, `expected 11 tools, got ${tools.length}`);
+    assert.equal(tools.length, 12, `expected 12 tools, got ${tools.length}`);
     assert.ok(tools.some((t) => t.name === 'deploy_application'));
     const res = await client.callTool({ name: 'list_infrastructures', arguments: {} });
     assert.match(res.content[0].text, /smoke-infra/);

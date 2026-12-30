@@ -9,6 +9,7 @@ import { NO_BUILDPACKS, normalizeBuildpacks, type BuildpacksCapability } from '@
 interface PlatformState {
   demoMode: boolean;
   previewDeployments: boolean;
+  fixPullRequests: boolean;
   backgroundJobs: boolean;
   providers: ProviderCapability[];
   buildpacks: BuildpacksCapability;
@@ -20,6 +21,7 @@ interface PlatformState {
 export const usePlatformStore = create<PlatformState>((set, get) => ({
   demoMode: false,
   previewDeployments: false,
+  fixPullRequests: false,
   backgroundJobs: false,
   providers: normalizeCapabilities(null),
   buildpacks: NO_BUILDPACKS,
@@ -34,6 +36,7 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
       set({
         demoMode: capabilities.demo_mode === true,
         previewDeployments: capabilities.preview_deployments === true,
+        fixPullRequests: capabilities.fix_pull_requests === true,
         backgroundJobs: capabilities.background_jobs?.enabled === true,
         providers: normalizeCapabilities(capabilities),
         buildpacks: normalizeBuildpacks(capabilities.buildpacks),

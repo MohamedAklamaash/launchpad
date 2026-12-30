@@ -88,6 +88,16 @@ application-service `api/sources/`; `api/tests/test_source_provider_ports.py` fa
 Self-managed base URLs go through `api/sources/safe_http.py` (https, public addresses only, checked at connect time).
 Mock-verified only, never run against real gitlab.com or bitbucket.org. `docs/SOURCE_PROVIDERS.md`.
 
+## Fix pull requests
+
+Dark: `FIX_PULL_REQUESTS_ENABLED` (off, same value in infrastructure- and application-service, reported in
+`/capabilities` as `fix_pull_requests`). Failure cards and the new-application plan notice can raise a structured fix
+(`api/fixes/registry.py`, one generator function each) as a pull (merge) request in the user's own repository through
+the `SourceProvider` change methods (`api/sources/changes/`): new branch `launchpad/fix-<id>`, never a force or a write to the
+target branch, one open request per repo and fix, committed as the connected account, preview dialog first, session JWT only
+(API tokens, CLI and MCP list only), per-user hourly limit, `audit.fix_pull_requests` log. Never widens default scopes.
+Verified only against fake provider servers. `docs/SOURCE_PROVIDERS.md`.
+
 ## Pull request previews
 
 Dark: `PREVIEW_DEPLOYMENTS_ENABLED` (off, same value in infrastructure- and application-service, reported in

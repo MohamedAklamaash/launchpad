@@ -129,6 +129,17 @@ describe('read commands', () => {
         }
     });
 
+    it('lists the fixes read only: titles and files, no repository text, and no way to open one', async () => {
+        const r = await run(['apps', 'fixes', 'api'], { env: authed() });
+        assert.equal(r.code, 0);
+        assert.match(r.stdout, /node-start-script: Add a start script to package\.json/);
+        assert.match(r.stdout, /modified package\.json \(100644\)/);
+        assert.match(r.stdout, /needs a signed-in session, not an API token/);
+        assert.ok(!r.stdout.includes('SECRET-LINE-FROM-REPO'));
+        const asJson = await run(['apps', 'fixes', 'api', '--json'], { env: authed() });
+        assert.ok(!asJson.stdout.includes('SECRET-LINE-FROM-REPO'));
+    });
+
     it('errors on an ambiguous name with candidates, and 404 on an unknown one', async () => {
         const amb = await run(['apps', 'status', 'web'], { env: authed() });
         assert.equal(amb.code, 2);

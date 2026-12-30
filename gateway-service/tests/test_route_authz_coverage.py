@@ -178,6 +178,14 @@ DJANGO = {
             "authz", app("test_pr_preview_list_matrix")),
         "api/v1/applications/<uuid:app_id>/previews/<uuid:preview_id>/": r(
             "authz", app("test_pr_preview_delete_matrix")),
+        "api/v1/applications/sources/<str:provider>/fix-proposals/": r(
+            "self", f"{APP_TESTS}/test_fix_pull_requests.py::test_a_repository_that_is_not_an_application_yet_gets_the_same_two_calls"),
+        "api/v1/applications/sources/<str:provider>/fix-proposals/<str:fix_id>/pull-request/": r(
+            "self", f"{APP_TESTS}/test_fix_pull_requests.py::test_a_repository_that_is_not_an_application_yet_gets_the_same_two_calls"),
+        "api/v1/applications/<uuid:app_id>/fix-proposals/": r(
+            "authz", f"{APP_TESTS}/test_org_authz_matrix.py::test_fix_proposals_matrix"),
+        "api/v1/applications/<uuid:app_id>/fix-proposals/<str:fix_id>/pull-request/": r(
+            "authz", f"{APP_TESTS}/test_org_authz_matrix.py::test_fix_proposals_matrix"),
         "api/v1/applications/<uuid:app_id>/webhook-secret/": r("authz", app("test_rotate_webhook_secret_matrix")),
         "api/v1/builds/context/<str:token>/": r(
             "token", f"{APP_TESTS}/test_k8s_buildkit.py::test_context_download_is_single_use_and_token_bound"),

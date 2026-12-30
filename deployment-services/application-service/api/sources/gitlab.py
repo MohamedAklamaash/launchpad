@@ -7,6 +7,7 @@ from urllib.parse import quote, urlsplit
 
 from api.services.pr_preview_event import PullRequestEvent
 from api.sources import credentials, inspection, lookup, safe_http
+from api.sources.changes.gitlab import GitLabChanges
 from api.sources.port import (
     PushRef,
     RepoRef,
@@ -67,10 +68,11 @@ def _summary(project: dict) -> dict:
     }
 
 
-class GitLabSource(SourceProvider):
+class GitLabSource(GitLabChanges, SourceProvider):
     id = "gitlab"
     label = "GitLab"
     comments_on_pull_requests = True
+    change_request_noun = "merge request"
     url_hint = "Use the project's https URL, like https://gitlab.com/<group>/<project>"
 
     def owns_url(self, url: str) -> bool:

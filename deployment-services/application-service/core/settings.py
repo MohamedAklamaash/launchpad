@@ -293,6 +293,10 @@ PREVIEW_DEPLOYMENTS_ENABLED = os.environ.get('PREVIEW_DEPLOYMENTS_ENABLED', 'Fal
 
 # GitLab and Bitbucket repositories next to GitHub (docs/SOURCE_PROVIDERS.md). Same value in both Django services.
 SOURCE_PROVIDERS_ENABLED = os.environ.get('SOURCE_PROVIDERS_ENABLED', 'False').lower() == 'true'
+# Pull requests Launchpad raises in the user's own repository to fix a build problem (docs/SOURCE_PROVIDERS.md).
+# Same value in both Django services; off until an operator turns it on.
+FIX_PULL_REQUESTS_ENABLED = os.environ.get('FIX_PULL_REQUESTS_ENABLED', 'False').lower() == 'true'
+FIX_PULL_REQUESTS_PER_USER_PER_HOUR = int(os.environ.get('FIX_PULL_REQUESTS_PER_USER_PER_HOUR', '10'))
 PREVIEW_DEPLOYMENTS_MAX_CEILING = int(os.environ.get('PREVIEW_DEPLOYMENTS_MAX_CEILING', '10'))
 PREVIEW_DEPLOYMENTS_TTL_HOURS = int(os.environ.get('PREVIEW_DEPLOYMENTS_TTL_HOURS', '72'))
 PREVIEW_DEPLOYS_PER_APP_PER_HOUR = int(os.environ.get('PREVIEW_DEPLOYS_PER_APP_PER_HOUR', '10'))

@@ -121,6 +121,13 @@ for such a repository is refused with `Set the build context to web`.
 Limits: Preflight runs when the build starts, before the source is uploaded and before CodeBuild is called, not when the
 deploy is queued. Gradle projects need nothing extra; wrapper-less builds use the builder's Gradle 8.10.
 
+### Fix pull requests
+
+Most refusals above end in "add this file" or "change this value". With `FIX_PULL_REQUESTS_ENABLED` the failure card and the
+New application plan notice can open that change as a pull request in the user's own repository, after showing the exact
+diff. The generators reuse these rules (`classify`, the supported version lists), so a fix is only offered when it makes the
+preflight pass. Details, the generator list and the permission rules: `docs/SOURCE_PROVIDERS.md` (Fix pull requests).
+
 ### Port and start command
 
 The image's default `PORT` is the application's configured port (`BPE_DEFAULT_PORT`, Paketo's

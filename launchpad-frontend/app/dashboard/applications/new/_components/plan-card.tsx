@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field, fieldErrorId, fieldHintId } from '@/components/ui/field';
 import { Notice } from '@/components/ui/notice';
+import { FixPullRequestAction } from '@/components/fix-pull-request/fix-pull-request-action';
 import { SourceMark } from '@/components/source-mark';
 import { shortRepoName } from '@/lib/source-providers';
 import { computeSizing } from '@/lib/cloud-providers';
@@ -67,6 +68,21 @@ function PortLine({ port, inspection }: { port: number; inspection: Inspection }
   );
 }
 
+function PlanFixAction({ form, sourceProvider, inspection }: Pick<Props, 'form' | 'sourceProvider' | 'inspection'>) {
+  if (inspection.state !== 'done') return null;
+  const { info } = inspection;
+  const refused = info.preflight?.deployable === false;
+  const noDockerfile = info.dockerfiles.length === 0;
+  if (!refused && !noDockerfile) return null;
+  return (
+    <FixPullRequestAction
+      source={{ kind: 'repository', provider: sourceProvider, url: form.project_remote_url, branch: form.project_branch, buildContext: form.build_context }}
+      refused={refused}
+      code={noDockerfile ? 'dockerfile_missing' : undefined}
+    />
+  );
+}
+
 export function PlanCard({ form, sourceProvider, inspection, plan, kind, infra, machineSize, nameInvalid, onName, autoDeploy, onAutoDeploy, runsOn, missingEnv, onOpenEnv, blocker, loading, cardRef }: Props) {
   const [lowercased, setLowercased] = useState(false);
   const reading = inspection.state === 'loading';
@@ -120,7 +136,11 @@ export function PlanCard({ form, sourceProvider, inspection, plan, kind, infra, 
         <div className="px-4 pb-3"><Notice tone="warning" title="Could not read the repository">{inspection.message}</Notice></div>
       )}
       {plan && plan.tone === 'warning' && !reading && (
-        <div className="px-4 pb-3"><Notice tone="warning" title={plan.label}>{plan.detail}</Notice></div>
+        <div className="px-4 pb-3">
+          <Notice tone="warning" title={plan.label} action={<PlanFixAction form={form} sourceProvider={sourceProvider} inspection={inspection} />}>
+            {plan.detail}
+          </Notice>
+        </div>
       )}
 
       <div className="space-y-4 border-t border-border px-4 py-4">

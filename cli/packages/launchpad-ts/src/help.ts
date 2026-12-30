@@ -11,6 +11,7 @@ Commands:
   apps list [--infra <id>]      List applications (all infrastructures by default)
   apps status <app>             Show status, health, URL and the last error
   apps logs <app>               Print recent logs [--lines N] [--minutes M] [--container C] [--follow]
+  apps fixes <app>              List the pull request fixes Launchpad could propose (read only; open them in the dashboard)
   apps deploy <app>             Queue a deployment (needs the deploy scope)
   apps redeploy <app>           Retry a FAILED deployment, otherwise deploy again (deploy scope)
   apps rollback <app>           Roll back to the previous successful deployment, or --to <deployment-id>.
