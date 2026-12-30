@@ -135,7 +135,14 @@ print("".join(re.findall(r'"([^"]+)"', body)))
 PY
 )"
 retry docker pull -q --platform linux/amd64 "$nginx_image" >/dev/null
-kind load docker-image --name "$CLUSTER" "$nginx_image" >/dev/null
+# `kind load` imports every platform of the manifest list and fails on the ones that were not pulled.
+docker save "$nginx_image" -o "$work/nginx.tar"
+docker cp "$work/nginx.tar" "$CLUSTER-control-plane:/nginx.tar"
+docker exec --privileged "$CLUSTER-control-plane" ctr --namespace=k8s.io images import --digests \
+    --base-name "${nginx_image%@*}" --snapshotter=overlayfs /nginx.tar >/dev/null
+docker exec "$CLUSTER-control-plane" rm -f /nginx.tar
+docker exec "$CLUSTER-control-plane" ctr --namespace=k8s.io images ls -q | grep -qxF "$nginx_image" \
+    || { echo "FAIL: the nginx sidecar image did not import under its digest name" >&2; exit 1; }
 
 echo "==> sample images"
 for version in v1 v2; do
