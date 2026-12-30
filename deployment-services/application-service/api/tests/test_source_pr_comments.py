@@ -43,7 +43,7 @@ def test_a_gitlab_merge_request_gets_one_note_with_the_owners_token(user, gitlab
     post_preview_comment(child)
 
     [call] = gitlab.calls("POST", "/api/v4/projects/acme/shop/merge_requests/5/notes")
-    assert call["headers"]["private-token"] == GITLAB_TOKEN
+    assert call["headers"]["authorization"] == f"Bearer {GITLAB_TOKEN}"
     assert b"https://shop-pr.example.test" in call["body"]
     preview.refresh_from_db()
     assert preview.comment_id == 301

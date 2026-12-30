@@ -77,7 +77,7 @@ export default function LoginPage() {
     if (ORGS_ENABLED) rememberNext(nextParam);
     rememberLastUsed(id);
     setPendingProvider(id);
-    authApi.signIn(id);
+    authApi.signIn(id, methods?.methods.find((m) => m.id === id)?.loginPath);
   };
 
   const notice: ExistingAccountNotice | null = useMemo(

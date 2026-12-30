@@ -1,7 +1,8 @@
+from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request
 from fastapi.responses import RedirectResponse
 
 from app.core.config import settings
@@ -26,6 +27,8 @@ from app.schemas.auth import (
     VerifyResetOTPResponse,
 )
 from app.services.proxy import proxy_request
+
+OAuthProviderId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_]{1,31}$", description="Sign-in provider id from GET /auth/methods")]
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 user_router = APIRouter(prefix="/user", tags=["GitHub OAuth"])
@@ -201,6 +204,39 @@ async def user_github_link_callback(request: Request, code: str | None = None, e
             status_code=302,
         )
     return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/callback/link", request)
+
+
+@user_router.get("/oauth/{provider}/login", summary="Initiate sign-in with GitLab or Bitbucket",
+                 description="Redirects to the provider's authorization page. `provider` is an id from `GET /auth/methods`.",
+                 status_code=302)
+async def user_oauth_login(provider: OAuthProviderId, request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/oauth/{quote(provider, safe='')}/login", request)
+
+
+@user_router.get("/oauth/{provider}/callback", summary="GitLab or Bitbucket callback",
+                 description="One redirect URI for sign-in and for connecting a signed-in account. Redirects to the "
+                             "frontend with tokens in the URL fragment, to `/login?error=`, or to the settings page.",
+                 status_code=302)
+async def user_oauth_callback(provider: OAuthProviderId, request: Request, code: str | None = None, error: str | None = None):
+    if error or not code:
+        return RedirectResponse(
+            f"{settings.FRONTEND_URL.rstrip('/')}/login?error={quote(error or 'access_denied')}",
+            status_code=302,
+        )
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/oauth/{quote(provider, safe='')}/callback", request)
+
+
+@user_router.post("/oauth/{provider}/link", summary="Start connecting GitLab or Bitbucket to the signed-in account",
+                  description="Session JWT only. Returns `{url}`: open it in the browser to continue to the provider.")
+async def user_oauth_link_start(provider: OAuthProviderId, request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/oauth/{quote(provider, safe='')}/link", request)
+
+
+@user_router.get("/oauth/{provider}/link/start", summary="Browser hop that sets the link state cookie",
+                 description="Reached through the `url` that the link start returns; redirects to the provider.",
+                 status_code=302)
+async def user_oauth_link_redirect(provider: OAuthProviderId, request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/oauth/{quote(provider, safe='')}/link/start", request)
 
 
 @user_router.get("/me", summary="Get current authenticated user", response_model=GitHubUser)

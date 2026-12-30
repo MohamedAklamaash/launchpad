@@ -49,7 +49,7 @@ def _api(repo_base: str, path: str) -> str:
 
 
 def _headers(secret: str | None) -> dict:
-    return {"PRIVATE-TOKEN": secret} if secret else {}
+    return {"Authorization": f"Bearer {secret}"} if secret else {}
 
 
 def _project_id(repo: RepoRef) -> str:
@@ -136,14 +136,15 @@ class GitLabSource(SourceProvider):
             repos = inspection.mock_repositories(base, "you")
             q = (query or "").strip().lower()
             return [r for r in repos if q in r["full_name"].lower() or q in r["description"].lower()] if q else repos
-        if credential is None:
+        secret = credentials.open_secret(credential)
+        if secret is None:
             raise SourceLookupError("source_not_connected", "Connect GitLab with an access token to list your projects.", 409)
         params = {"membership": "true", "order_by": "last_activity_at", "sort": "desc",
                   "per_page": inspection.MAX_REPOS, "simple": "true"}
         if (query or "").strip():
             params["search"] = query.strip()
         response = lookup.call(self.label, "GET", _api(credential.base_url, "/projects"),
-                               headers=_headers(credentials.open_secret(credential)), params=params)
+                               headers=_headers(secret), params=params)
         if response.status_code != 200:
             status = response.status_code
             response.close()

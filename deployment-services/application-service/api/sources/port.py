@@ -84,7 +84,7 @@ class SourceProvider(ABC):
 
         return [
             {"provider": self.id, "base_url": c.base_url, "account_label": c.account_label,
-             "created_at": c.created_at.isoformat()}
+             "created_at": c.created_at.isoformat(), "status": c.status, "auth": c.token_kind}
             for c in credentials.for_provider(user, self.id)
         ]
 

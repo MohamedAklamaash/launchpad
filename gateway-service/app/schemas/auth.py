@@ -28,10 +28,17 @@ class SignupResponse(BaseModel):
     )
 
 
+class SignInMethod(BaseModel):
+    id: str
+    label: str
+    login_path: str
+
+
 class SignInMethods(BaseModel):
     github: bool
     google: bool
     email_signup: bool
+    methods: list[SignInMethod] = []
 
 
 class AuthTokens(BaseModel):

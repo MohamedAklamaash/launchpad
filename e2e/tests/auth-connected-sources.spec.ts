@@ -45,7 +45,9 @@ async function disconnect(page: Page, label: string) {
 
 async function connectWithToken(page: Page, label: string, token: string) {
   const row = sourceRow(page, label);
-  await row.getByRole('button', { name: `Connect ${label}` }).click();
+  const instead = row.getByRole('button', { name: 'Use an access token instead' });
+  if (await instead.count()) await instead.click();
+  else await row.getByRole('button', { name: `Connect ${label}` }).click();
   const form = row.getByRole('form', { name: `Connect ${label} with an access token` });
   await form.getByLabel('Access token').fill(token);
   await form.getByRole('button', { name: `Connect ${label}` }).click();

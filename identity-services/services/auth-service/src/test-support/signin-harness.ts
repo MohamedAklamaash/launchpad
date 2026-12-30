@@ -344,6 +344,14 @@ export const createSigninHarness = async () => {
         };
     };
 
+    const callAnonymous = (method: string, path: string, body: unknown) =>
+        fetch(`${base}${path}`, {
+            method,
+            headers: { 'content-type': 'application/json' },
+            redirect: 'manual',
+            body: JSON.stringify(body),
+        });
+
     const waitForJobs = async (count: number, name?: string) => {
         await settle();
         for (let i = 0; i < 100; i++) {
@@ -481,6 +489,7 @@ export const createSigninHarness = async () => {
         orgStore,
         idp,
         call,
+        callAnonymous,
         waitForJobs,
         claimsOf,
         googleSignIn,

@@ -101,6 +101,7 @@ in with GitHub" is `/auth/callback#access_token=…` with those tokens.
 - `auth-login-card.spec.ts`: the `/login` card: provider buttons, the or divider, the last-used chip, the existing-account message and its focus, the same answer for a known and an unknown address, sign-up as a second state of the card, 390 px width and axe.
 - `auth-connected-sources.spec.ts`: Settings > Connected accounts against the fake GitHub (`e2e/stack/fake-github.py`): an email account and a Google account connect GitHub on their own row, GitHub sign-in afterwards lands on the same account, disconnect, a GitHub used by another account refused, cancel, a forged callback, a token provider connect and the disconnect confirmation, the keyboard-operable repository picker, and a legacy GitHub row with no account id signing in with Google.
 - `auth-google.spec.ts`: sign in with Google against the fake IdP: new person, same person again, unverified email refused, bad audience, expired, wrongly signed, wrong nonce and wrong issuer tokens refused, cancel, forged state; then one human by several ways in (email then Google share the account and the organization scope, a GitHub account reached through Google, an unverified Google email never links, an unverified sign-up for a victim's address is dead once the victim signs in with Google).
+- `auth-gitlab-bitbucket.spec.ts`: sign up and sign in with GitLab and with Bitbucket against `stack/fake-gitlab.py` and `stack/fake-bitbucket.py`, for each: a new person with the source connected in Settings, the same person again, an unconfirmed email refused, an existing GitHub-only and an email-and-password account reached by its confirmed email (same account and org scope), cancel, forged state; then connecting the provider from Settings to a signed-in account, an identity used by another account refused. Skips when `/api/auth/methods` does not list the provider.
 - `auth-invite-new-account.spec.ts`: an invitee with no account signs up with email and password from the invitation page and joins; signing up with another address is refused.
 
 These three skip themselves when `/api/auth/methods` does not report `email_signup` / `google`, so the suite still passes against a backend without the feature.
@@ -130,6 +131,15 @@ The runner gets `E2E_GOOGLE_IDP_URL`; specs drive it through `support/google-idp
 or below the registered callback path. `up.sh` points auth-service at it with `GITHUB_WEB_URL` and `GITHUB_API_URL` (refused
 when `DEPLOY_ENV=production`), a random `GITHUB_CLIENT_SECRET` in `.state/github/client-secret`, and turns on
 `SOURCE_PROVIDERS_ENABLED` in both Django services. The runner gets `E2E_GITHUB_IDP_URL`; specs use `support/github-idp.ts`.
+
+`stack/fake-gitlab.py` (service `fake-gitlab`, `http://fake-gitlab:9097`) serves GitLab's authorize page (email, username, "Email confirmed"),
+`/oauth/token` with the client secret and the PKCE S256 verifier checked and single-use rotating refresh tokens, `/api/v4/user` and
+`/api/v4/user/emails`. `stack/fake-bitbucket.py` (`http://fake-bitbucket:9096`) serves the authorize page, `/site/oauth2/access_token`
+with Basic client authentication, `/2.0/user` and `/2.0/user/emails`; it has no PKCE because Bitbucket documents none. `up.sh` writes
+`GITLAB_SIGNIN_ENABLED`, `GITLAB_CLIENT_ID`, `GITLAB_BASE_URL`, a random secret (`.state/gitlab/client-secret`) and the Bitbucket
+equivalents (`BITBUCKET_WEB_URL`, `BITBUCKET_API_URL`; refused when `DEPLOY_ENV=production`) into `auth.env`, and the two sign-in
+flags into `infrastructure.env`. The runner gets `E2E_GITLAB_IDP_URL` and `E2E_BITBUCKET_IDP_URL`; specs use `support/source-idp.ts`.
+Token refresh and the needs-reconnect state are covered by the application-service tests, not the browser: the fake tokens last two hours.
 
 Run only these specs on the test host:
 

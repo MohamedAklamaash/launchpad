@@ -82,14 +82,14 @@ class FakeServer:
 
 class FakeGitLab(FakeServer):
     def authorized(self, request) -> bool:
-        return request["headers"].get("private-token") == GITLAB_TOKEN
+        return request["headers"].get("authorization") == f"Bearer {GITLAB_TOKEN}"
 
     def respond(self, request):
         path, method = request["raw_path"], request["method"]
         if not path.startswith("/api/v4/"):
             return 404, {"message": "404 Not Found"}, None
         route = path[len("/api/v4"):]
-        if route.endswith("/repository/archive.tar.gz") and request["headers"].get("private-token") not in (None, GITLAB_TOKEN):
+        if route.endswith("/repository/archive.tar.gz") and request["headers"].get("authorization") not in (None, f"Bearer {GITLAB_TOKEN}"):
             return 401, {"message": "401 Unauthorized"}, None
         if not self.authorized(request) and not route.endswith("/archive.tar.gz"):
             return 401, {"message": "401 Unauthorized"}, None

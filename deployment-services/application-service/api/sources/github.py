@@ -55,7 +55,7 @@ class GitHubSource(SourceProvider):
             return []
         github = (user.metadata or {}).get("github") if isinstance(user.metadata, dict) else None
         label = github.get("username") if isinstance(github, dict) else None
-        return [{"provider": self.id, "base_url": _GITHUB_BASE, "account_label": label or "", "created_at": None}]
+        return [{"provider": self.id, "base_url": _GITHUB_BASE, "account_label": label or "", "created_at": None, "status": "active", "auth": "oauth"}]
 
     def listing_hosts(self, user) -> list[str | None]:
         return [None] if self.connections(user) or demo_mode() else []

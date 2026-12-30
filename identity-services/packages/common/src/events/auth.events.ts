@@ -19,6 +19,16 @@ export interface OrgInvitationEmailJob {
     expires_at: string;
 }
 
+export interface AuthSourceConnection {
+    provider: string;
+    base_url: string;
+    account_label: string;
+    sealed_token: string;
+    sealed_refresh_token: string | null;
+    expires_at: string | null;
+    scope: string | null;
+}
+
 export interface AuthUserRegisteredPayload extends EventPayload {
     id: string;
     email: string;
@@ -31,6 +41,7 @@ export interface AuthUserRegisteredPayload extends EventPayload {
     updated_at: Date;
     metadata?: Record<string, unknown>;
     invited_by?: string;
+    source_connections?: AuthSourceConnection[];
 }
 
 export type AuthRegisteredEvent = OutboundEvent<

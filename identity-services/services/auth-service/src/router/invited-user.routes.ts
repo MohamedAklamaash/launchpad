@@ -474,6 +474,15 @@ authRouter.post('/switch-org', validateRequest({ body: switchOrgSchema.shape.bod
  *                 github: { type: boolean }
  *                 google: { type: boolean }
  *                 email_signup: { type: boolean }
+ *                 methods:
+ *                   type: array
+ *                   description: Every enabled OAuth method, in display order. The login page renders one button per entry.
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id: { type: string }
+ *                       label: { type: string }
+ *                       login_path: { type: string }
  */
 authRouter.get('/methods', GetSignInMethods);
 

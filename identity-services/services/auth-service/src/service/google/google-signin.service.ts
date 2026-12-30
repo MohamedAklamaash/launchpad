@@ -15,7 +15,6 @@ import { emailEquals } from '@/utils/invited-user-email';
 import { logger } from '@/utils/logger';
 import type { GoogleIdentity } from './google-oidc.service';
 
-const PROVIDER = 'google';
 const USER_NAME_MAX = 40;
 const USER_NAME_ATTEMPTS = 5;
 
@@ -50,17 +49,35 @@ const userNameCandidates = (identity: GoogleIdentity): string[] => {
     return [base, ...suffixed];
 };
 
-const freeUserName = async (identity: GoogleIdentity, transaction: Transaction) => {
+const freeUserName = async (identity: GoogleIdentity, label: string, transaction: Transaction) => {
     for (const candidate of userNameCandidates(identity)) {
         if (!(await User.findOne({ where: { user_name: candidate }, transaction }))) {
             return candidate;
         }
     }
-    throw conflict('Could not pick a user name for this Google account. Contact support.');
+    throw conflict(`Could not pick a user name for this ${label} account. Contact support.`);
 };
 
+export interface ResolvedSignIn {
+    response: ReturnType<BaseService['buildAuthResponse']>;
+    row: User | InvitedUser;
+    table: CredentialTable;
+    accountId: string | null;
+}
+
 export class GoogleSignInService extends BaseService {
+    constructor(
+        private readonly provider: string = 'google',
+        private readonly label: string = 'Google',
+    ) {
+        super();
+    }
+
     public async signIn(identity: GoogleIdentity) {
+        return (await this.signInResolved(identity)).response;
+    }
+
+    public async signInResolved(identity: GoogleIdentity): Promise<ResolvedSignIn> {
         const email = normalizeEmail(identity.email);
         const { credential, response, accountId } = await sequelize.transaction(
             async (transaction) => {
@@ -82,7 +99,7 @@ export class GoogleSignInService extends BaseService {
             },
         );
         await this.ensureOrgQuietly(credential.user, accountId);
-        return response;
+        return { response, row: credential.user, table: credential.table, accountId };
     }
 
     private async resolveCredential(
@@ -113,7 +130,7 @@ export class GoogleSignInService extends BaseService {
         transaction: Transaction,
     ): Promise<ResolvedCredential | null> {
         const link = await AuthIdentity.findOne({
-            where: { provider: PROVIDER, subject: sub },
+            where: { provider: this.provider, subject: sub },
             transaction,
         });
         if (!link) return null;
@@ -126,22 +143,24 @@ export class GoogleSignInService extends BaseService {
             return null;
         }
         if (link.credential_table === 'invited_users' && !(user as InvitedUser).email_verified_at) {
-            throw conflict('This Google account is linked to an email that is not verified yet.');
+            throw conflict(
+                `This ${this.label} account is linked to an email that is not verified yet.`,
+            );
         }
         return { table: link.credential_table, user };
     }
 
     private async assertNoOtherGoogleIdentity(credentialId: string, transaction: Transaction) {
         const other = await AuthIdentity.findOne({
-            where: { provider: PROVIDER, credential_id: credentialId },
+            where: { provider: this.provider, credential_id: credentialId },
             transaction,
         });
         if (other) {
             logger.warn(
                 { credentialId },
-                'Refused Google sign-in: the account is already linked to a different Google account',
+                `Refused ${this.label} sign-in: the account is already linked to a different ${this.label} account`,
             );
-            throw conflict('This email is already linked to a different Google account.');
+            throw conflict(`This email is already linked to a different ${this.label} account.`);
         }
     }
 
@@ -200,7 +219,7 @@ export class GoogleSignInService extends BaseService {
     ): Promise<ResolvedCredential> {
         const user = await User.create(
             {
-                user_name: await freeUserName(identity, transaction),
+                user_name: await freeUserName(identity, this.label, transaction),
                 profile_url: identity.picture ?? undefined,
                 email,
                 role: USER_ROLE.SUPER_ADMIN,
@@ -233,7 +252,7 @@ export class GoogleSignInService extends BaseService {
     ) {
         return AuthIdentity.create(
             {
-                provider: PROVIDER,
+                provider: this.provider,
                 subject: identity.sub,
                 credential_table: table,
                 credential_id: credentialId,

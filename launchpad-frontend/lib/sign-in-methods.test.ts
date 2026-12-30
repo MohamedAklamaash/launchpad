@@ -46,3 +46,15 @@ test('the sign-up name comes from the address and is always long enough', () => 
   assert.equal(nameFromEmail('a@example.com'), 'Launchpad user');
   assert.equal(nameFromEmail('jo+test@example.com'), 'jo test');
 });
+
+test('a login_path the server sends is kept, and only when it is a plain /api path', () => {
+  const result = normalizeSignInMethods({
+    methods: [
+      { id: 'gitlab', label: 'GitLab', login_path: '/api/user/oauth/gitlab/login' },
+      { id: 'bitbucket', label: 'Bitbucket', login_path: 'https://evil.example/x' },
+    ],
+  });
+  assert.equal(result.methods.find((m) => m.id === 'gitlab')?.loginPath, '/api/user/oauth/gitlab/login');
+  assert.equal(result.methods.find((m) => m.id === 'bitbucket')?.loginPath, undefined);
+  assert.equal(signInPath('gitlab', '/api/user/oauth/gitlab/login'), '/api/user/oauth/gitlab/login');
+});

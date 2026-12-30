@@ -1,6 +1,8 @@
 export interface SignInMethod {
   id: string;
   label: string;
+  /** Where the server says sign-in starts (an /api path); absent on older servers. */
+  loginPath?: string;
 }
 
 export interface SignInMethods {
@@ -20,9 +22,10 @@ function labelFor(id: string, given: unknown): string {
 
 function fromEntry(entry: unknown): SignInMethod | null {
   if (typeof entry === 'string') return ID.test(entry) && !NOT_A_PROVIDER.has(entry) ? { id: entry, label: labelFor(entry, null) } : null;
-  const e = entry as { id?: unknown; label?: unknown; enabled?: unknown } | null;
+  const e = entry as { id?: unknown; label?: unknown; enabled?: unknown; login_path?: unknown } | null;
   if (!e || typeof e.id !== 'string' || !ID.test(e.id) || NOT_A_PROVIDER.has(e.id) || e.enabled === false) return null;
-  return { id: e.id, label: labelFor(e.id, e.label) };
+  const loginPath = typeof e.login_path === 'string' && /^\/api\/[A-Za-z0-9/_-]+$/.test(e.login_path) ? e.login_path : undefined;
+  return { id: e.id, label: labelFor(e.id, e.label), ...(loginPath ? { loginPath } : {}) };
 }
 
 /**
@@ -50,7 +53,8 @@ export function normalizeSignInMethods(raw: unknown): SignInMethods {
 }
 
 /** Where a provider's sign-in starts on the gateway. Google predates the list and has its own path. */
-export function signInPath(id: string): string {
+export function signInPath(id: string, loginPath?: string): string {
+  if (loginPath) return loginPath;
   return id === 'github' ? '/api/user/login' : `/api/user/${id}/login`;
 }
 

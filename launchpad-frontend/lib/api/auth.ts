@@ -5,8 +5,8 @@ import { normalizeSignInMethods, signInPath, type SignInMethods } from '@/lib/si
 const API_GATEWAY = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'http://localhost:8000';
 
 export const authApi = {
-  signIn: (id: string) => {
-    window.location.href = `${API_GATEWAY}${signInPath(id)}`;
+  signIn: (id: string, loginPath?: string) => {
+    window.location.href = `${API_GATEWAY}${signInPath(id, loginPath)}`;
   },
 
   methods: async (): Promise<SignInMethods> => {

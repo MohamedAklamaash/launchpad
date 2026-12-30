@@ -51,8 +51,34 @@ services:
         aliases: [fake-github]
     mem_limit: 128m
 
+  fake-gitlab:
+    image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
+    user: root
+    command: ["python", "/idp/fake-gitlab.py", "--port", "9097", "--client-secret-file", "/idp/client-secret"]
+    volumes:
+      - ${E2E_REPO:?}/e2e/stack/fake-gitlab.py:/idp/fake-gitlab.py:ro
+      - ${E2E_REPO:?}/e2e/.state/gitlab/client-secret:/idp/client-secret:ro
+    networks:
+      internal:
+      edge:
+        aliases: [fake-gitlab]
+    mem_limit: 128m
+
+  fake-bitbucket:
+    image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
+    user: root
+    command: ["python", "/idp/fake-bitbucket.py", "--port", "9096", "--client-secret-file", "/idp/client-secret"]
+    volumes:
+      - ${E2E_REPO:?}/e2e/stack/fake-bitbucket.py:/idp/fake-bitbucket.py:ro
+      - ${E2E_REPO:?}/e2e/.state/bitbucket/client-secret:/idp/client-secret:ro
+    networks:
+      internal:
+      edge:
+        aliases: [fake-bitbucket]
+    mem_limit: 128m
+
   auth-service:
-    depends_on: [fake-google, fake-github]
+    depends_on: [fake-google, fake-github, fake-gitlab, fake-bitbucket]
 
   notification-service:
     depends_on: [mailsink]
@@ -90,6 +116,8 @@ services:
       E2E_MAIL_URL: http://mailsink:8025
       E2E_GOOGLE_IDP_URL: http://fake-google:9099
       E2E_GITHUB_IDP_URL: http://fake-github:9098
+      E2E_GITLAB_IDP_URL: http://fake-gitlab:9097
+      E2E_BITBUCKET_IDP_URL: http://fake-bitbucket:9096
       E2E_GATEWAY_LIMIT: ${E2E_GATEWAY_LIMIT:-}
     networks: [edge]
     entrypoint: ["sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /repo/e2e/.state/caddy-root.crt > /tmp/ca.pem && export CURL_CA_BUNDLE=/tmp/ca.pem && corepack pnpm install --frozen-lockfile >/dev/null && exec corepack pnpm test \"$$@\"", "--"]

@@ -43,17 +43,17 @@ function Chip({ status }: { status: ConnectionStatus }) {
   );
 }
 
-function takeLinkOutcome(): { linked: boolean; error: string | null } {
+function takeLinkOutcome(): { linked: boolean; error: string | null; provider: string } {
   const params = new URLSearchParams(window.location.search);
-  const linked = params.get("github") === "linked";
-  const error = params.get("github_error");
+  const provider = params.get("source_linked") ?? params.get("source_provider") ?? "github";
+  const linked = params.get("github") === "linked" || params.get("source_linked") !== null;
+  const error = params.get("github_error") ?? params.get("source_error");
   if (linked || error) {
-    params.delete("github");
-    params.delete("github_error");
+    for (const key of ["github", "github_error", "source_linked", "source_error", "source_provider"]) params.delete(key);
     const rest = params.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
   }
-  return { linked, error };
+  return { linked, error, provider };
 }
 
 function useLinkReturn(connections: SourceConnection[] | null, reload: () => Promise<void>) {
@@ -63,11 +63,11 @@ function useLinkReturn(connections: SourceConnection[] | null, reload: () => Pro
     latest.current = connections;
   }, [connections]);
   useEffect(() => {
-    const { linked, error } = takeLinkOutcome();
+    const { linked, error, provider } = takeLinkOutcome();
     if (error) toast.error(linkErrorMessage(error), { id: "source-link" });
     if (linked) {
-      clearNeedsReconnect("github");
-      toast.success("GitHub connected.", { id: "source-link" });
+      clearNeedsReconnect(provider);
+      toast.success(provider === "github" ? "GitHub connected." : "Source connected.", { id: "source-link" });
       setWaiting(true);
     }
   }, []);
@@ -108,7 +108,7 @@ function DisconnectDialog({
   const confirm = async () => {
     setBusy(true);
     try {
-      if (provider.oauth) await sourcesApi.disconnectOAuth(provider.oauth.path);
+      if (provider.oauth && !provider.connect) await sourcesApi.disconnectOAuth(provider.oauth.path);
       else await sourcesApi.disconnect(provider.id, connection.base_url);
       onDone();
       toast.success(`${provider.label} disconnected.`);
@@ -142,7 +142,7 @@ function DisconnectDialog({
 function SourceRow({
   provider,
   connection,
-  needsReconnect,
+  needsReconnect: clientNeedsReconnect,
   signsInWithIt,
   onChanged,
   onDisconnected,
@@ -159,6 +159,7 @@ function SourceRow({
   const [confirming, setConfirming] = useState(false);
   const panelId = useId();
   const kind = connectKind(provider);
+  const needsReconnect = clientNeedsReconnect || connection?.status === "needs_reconnect";
   const status = connectionStatus(connection, needsReconnect);
   const verb = connection ? "Reconnect" : "Connect";
   const since = connectedOn(connection?.created_at);

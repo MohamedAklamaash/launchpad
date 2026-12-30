@@ -111,7 +111,7 @@ def test_connect_validates_live_and_seals_the_token(user, gitlab):
     assert GITLAB_TOKEN not in json.dumps(response.data)
     row = SourceCredential.objects.get(user=user)
     assert row.sealed_token.startswith("enc:v1:") and GITLAB_TOKEN not in row.sealed_token
-    assert all(r["headers"].get("private-token") == GITLAB_TOKEN for r in gitlab.requests)
+    assert all(r["headers"].get("authorization") == f"Bearer {GITLAB_TOKEN}" for r in gitlab.requests)
     assert not any(GITLAB_TOKEN in r["raw_path"] or GITLAB_TOKEN in json.dumps(r["query"]) for r in gitlab.requests)
 
 
@@ -139,7 +139,7 @@ def test_connections_list_has_no_token_material(user, gitlab):
 
     assert response.status_code == 200
     [row] = response.data["connections"]
-    assert set(row) == {"provider", "base_url", "account_label", "created_at", "applications"}
+    assert set(row) == {"provider", "base_url", "account_label", "created_at", "applications", "status", "auth"}
     assert GITLAB_TOKEN not in json.dumps(response.data)
 
 
@@ -482,7 +482,7 @@ def test_gitlab_resolves_and_downloads_the_archive_the_builders_use(user, gitlab
         assert "Dockerfile" in {m.name.split("/", 1)[1] for m in tar.getmembers()}
     assert tarball_top_dir(path).startswith("shop-")
     archive = gitlab.calls("GET", "/api/v4/projects/acme/shop/repository/archive")[-1]
-    assert archive["query"]["sha"] == [SHA] and archive["headers"]["private-token"] == GITLAB_TOKEN
+    assert archive["query"]["sha"] == [SHA] and archive["headers"]["authorization"] == f"Bearer {GITLAB_TOKEN}"
 
 
 @pytest.mark.django_db

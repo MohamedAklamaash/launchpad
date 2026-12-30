@@ -3,6 +3,7 @@ import { HttpError } from '@launchpad/common';
 import { env } from '@/config/env';
 import { EmailSignupService } from '@/service/invited-users/email-signup.service';
 import { googleSignInConfigured } from '@/service/google/google-oidc.service';
+import { enabledOAuthProviders, oauthLoginPath } from '@/service/oauth/registry';
 import { logger } from '@/utils/logger';
 import { rethrowAsHttpError } from './shared';
 
@@ -14,11 +15,24 @@ const clientIp = (req: Request): string => {
     return first || req.ip || 'unknown';
 };
 
+const oauthMethods = () => [
+    { id: 'github', label: 'GitHub', login_path: '/api/user/login' },
+    ...(googleSignInConfigured()
+        ? [{ id: 'google', label: 'Google', login_path: '/api/user/google/login' }]
+        : []),
+    ...enabledOAuthProviders().map((p) => ({
+        id: p.id,
+        label: p.label,
+        login_path: oauthLoginPath(p.id),
+    })),
+];
+
 export const GetSignInMethods = (_req: Request, res: Response) =>
     res.status(200).json({
         github: true,
         google: googleSignInConfigured(),
         email_signup: env.EMAIL_SIGNUP_ENABLED && env.ORGS_ENABLED,
+        methods: oauthMethods(),
     });
 
 export const SignUpWithEmail = async (req: Request, res: Response) => {

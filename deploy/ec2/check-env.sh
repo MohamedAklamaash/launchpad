@@ -161,6 +161,19 @@ app_sources="$(val "$dir/application.env" SOURCE_PROVIDERS_ENABLED | tr '[:upper
 if [ "$app_sources" = true ]; then
     echo "WARN: SOURCE_PROVIDERS_ENABLED=true lets users deploy from GitLab and Bitbucket with pasted access tokens; mock-verified only, never run against real gitlab.com or bitbucket.org" >&2
 fi
+# GitLab and Bitbucket sign-in (docs/SIGN_IN_METHODS.md): the flag is in auth.env and infrastructure.env (Settings offers the
+# connection); credentials are only needed, and only checked, when the flag is on.
+for provider in GITLAB BITBUCKET; do
+    auth_flag="$(val "$dir/auth.env" "${provider}_SIGNIN_ENABLED" | tr '[:upper:]' '[:lower:]')"
+    infra_flag="$(val "$dir/infrastructure.env" "${provider}_SIGNIN_ENABLED" | tr '[:upper:]' '[:lower:]')"
+    [ "${auth_flag:-false}" = "${infra_flag:-false}" ] \
+        || bad "${provider}_SIGNIN_ENABLED must be the same in auth.env and infrastructure.env"
+    if [ "$auth_flag" = true ]; then
+        { [ -n "$(val "$dir/auth.env" "${provider}_CLIENT_ID")" ] && [ -n "$(val "$dir/auth.env" "${provider}_CLIENT_SECRET")" ]; } \
+            || bad "auth.env ${provider}_SIGNIN_ENABLED=true needs ${provider}_CLIENT_ID and ${provider}_CLIENT_SECRET"
+        echo "WARN: ${provider}_SIGNIN_ENABLED=true; mock-verified only, never run against the real service" >&2
+    fi
+done
 # Background workers and cron jobs (docs/BACKGROUND_JOBS.md): one value in both services.
 jobs_infra="$(val "$dir/infrastructure.env" BACKGROUND_JOBS_ENABLED | tr '[:upper:]' '[:lower:]')"
 jobs_app="$(val "$dir/application.env" BACKGROUND_JOBS_ENABLED | tr '[:upper:]' '[:lower:]')"

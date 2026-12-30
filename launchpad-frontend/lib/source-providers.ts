@@ -107,6 +107,8 @@ const LINK_ERRORS: Record<string, string> = {
   oauth_failed: 'Connecting failed. Try again.',
   github_in_use: 'That GitHub account is already used by another Launchpad account.',
   github_other_account: 'This account is already connected to a different GitHub account. Disconnect it first.',
+  oauth_in_use: 'That account is already used by another Launchpad account.',
+  oauth_other_account: 'This account is already connected to a different account at that provider. Disconnect it first.',
   link_no_account: 'Sign in again, then connect GitHub.',
 };
 
