@@ -176,7 +176,7 @@ class BrokeredBuilder(BuildBackend):
             lines = BrokeredLogs(infrastructure_id)._lines(build_ref)
         except BrokeredLogs.exceptions.ResourceNotFoundException:
             lines = []
-        summary = summarize_build_failure("\n".join(line["message"] for line in lines[-40:]))
+        summary = summarize_build_failure("\n".join(line["message"] for line in lines[-80:]))
         return f"Image build failed: {summary or status.get('detail') or 'see the build logs'}"
 
     def log_source(self, application, task_ref: str, config) -> LogSource:

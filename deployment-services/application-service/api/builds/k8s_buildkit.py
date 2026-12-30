@@ -315,7 +315,7 @@ class InClusterBuildKitBuilder(BuildBackend):
             lines = logs.lines(BUILD_CONTAINER) or logs.lines(FETCH_CONTAINER)
         except PodLogs.exceptions.ResourceNotFoundException:
             lines = []
-        summary = summarize_build_failure("\n".join(line["message"] for line in lines[-40:]))
+        summary = summarize_build_failure("\n".join(line["message"] for line in lines[-80:]))
         return f"Image build failed: {summary or 'see the build logs'}"
 
     def log_source(self, application, task_ref: str, config) -> LogSource:

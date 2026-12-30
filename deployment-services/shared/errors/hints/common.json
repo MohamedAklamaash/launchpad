@@ -44,6 +44,51 @@
       ],
       "reason": "The build found no Dockerfile at the configured path.",
       "next_step": "Add a Dockerfile at the repository root, or set the Dockerfile path and build context on the application, then deploy again."
+    },
+    {
+      "code": "build_out_of_memory",
+      "match": "JavaScript heap out of memory|Cannot allocate memory|OOMKilled|exit code: 137|exit status 137|\\bKilled\\b",
+      "stages": [
+        "build"
+      ],
+      "reason": "The build ran out of memory.",
+      "next_step": "Reduce what the build does at once (for example a smaller bundle step or fewer parallel jobs), then deploy again."
+    },
+    {
+      "code": "build_npm_install_failed",
+      "match": "npm ERR!|npm error|yarn error|pnpm ERR",
+      "stages": [
+        "build"
+      ],
+      "reason": "A Node.js dependency step failed during the build.",
+      "next_step": "Read the npm lines in the error above, fix the package or lockfile problem (run the install locally first), push, and deploy again."
+    },
+    {
+      "code": "build_pip_install_failed",
+      "match": "pip install|No matching distribution found|Could not find a version that satisfies the requirement|Failed building wheel",
+      "stages": [
+        "build"
+      ],
+      "reason": "A Python dependency step failed during the build.",
+      "next_step": "Read the pip lines in the error above, fix the requirement (pin a version that exists, add missing system packages to the Dockerfile), push, and deploy again."
+    },
+    {
+      "code": "buildpacks_build_failed",
+      "match": "ERROR: failed to (detect|build|export|analyze)|ERROR: No buildpack groups",
+      "stages": [
+        "build"
+      ],
+      "reason": "The buildpacks build failed.",
+      "next_step": "Read the lines above for the failing buildpack step. If it keeps failing, add a Dockerfile so you control the build."
+    },
+    {
+      "code": "docker_build_step_failed",
+      "match": "did not complete successfully|returned a non-zero code|Command did not exit successfully|executor failed running",
+      "stages": [
+        "build"
+      ],
+      "reason": "A step in your Dockerfile failed during the build.",
+      "next_step": "Find the failing command in the error above, run that step locally with docker build, fix it, push, and deploy again."
     }
   ]
 }
