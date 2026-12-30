@@ -26,15 +26,15 @@ test.describe('an invitee without an account signs up with email and password', 
 
     const seen = await mailCount(invitee.email);
     await anonPage.getByRole('button', { name: 'Create an account' }).click();
-    await submitSignUp(anonPage, invitee.email, invitee.userName);
+    await submitSignUp(anonPage, invitee.email, invitee.password);
     const code = sixDigitCode(await waitForMail(invitee.email, seen, CODE_SUBJECT));
-    await finishSignUp(anonPage, code, invitee.password);
+    await finishSignUp(anonPage, code);
 
     await expectSignedInToDashboard(anonPage);
     await expect(anonPage.getByText(`You joined ${ORG_NAME} as developer.`)).toBeVisible();
 
     await page.goto(`/dashboard/organizations/${await orgIdOf(page)}/members`);
-    await expect(page.getByText(invitee.userName).first()).toBeVisible();
+    await expect(page.getByText(invitee.email.split('@')[0].replace(/[._+-]+/g, ' ')).first()).toBeVisible();
   });
 
   test('signing up with a different address is told the invitation was sent elsewhere, and does not join', async ({ page, anonPage, guard }) => {
@@ -48,9 +48,9 @@ test.describe('an invitee without an account signs up with email and password', 
 
     const seen = await mailCount(other.email);
     await anonPage.getByRole('button', { name: 'Create an account' }).click();
-    await submitSignUp(anonPage, other.email, other.userName);
+    await submitSignUp(anonPage, other.email, other.password);
     const code = sixDigitCode(await waitForMail(other.email, seen, CODE_SUBJECT));
-    await finishSignUp(anonPage, code, other.password);
+    await finishSignUp(anonPage, code);
 
     await expect(anonPage.getByRole('heading', { level: 1, name: 'This invitation was sent to a different email' })).toBeVisible();
     await page.goto(`/dashboard/organizations/${await orgIdOf(page)}/members`);

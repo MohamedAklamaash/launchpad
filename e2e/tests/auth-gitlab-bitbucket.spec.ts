@@ -14,13 +14,13 @@ test.skip(
 
 const runId = () => authUsers()!.run_id;
 const tokenOf = async (page: Page) => (await page.evaluate(() => localStorage.getItem('access_token')))!;
-const sources = (page: Page) => page.getByRole('list', { name: 'Connected sources' });
+const sources = (page: Page) => page.getByRole('list', { name: 'Connected accounts' });
 const sourceRow = (page: Page, label: string): Locator =>
   sources(page).getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
 
 async function openSettings(page: Page) {
   await page.goto('/dashboard/settings');
-  await expect(page.getByRole('heading', { name: 'Connected sources' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connected accounts' })).toBeVisible();
   await expect(sources(page)).toBeVisible();
 }
 
@@ -52,8 +52,10 @@ for (const idp of SOURCE_IDPS) {
       expect(claims.account_id).toBeTruthy();
 
       await openSettings(anonPage);
-      await expect(sourceRow(anonPage, idp.label)).toContainText(`Connected as ${username}`, { timeout: 30_000 });
+      await expect(sourceRow(anonPage, idp.label)).toContainText(username, { timeout: 30_000 });
+      await expect(sourceRow(anonPage, idp.label).getByText('Connected', { exact: true })).toBeVisible();
       await sourceRow(anonPage, idp.label).getByRole('button', { name: `Disconnect ${idp.label}` }).click();
+      await anonPage.getByRole('dialog', { name: `Disconnect ${idp.label}?` }).getByRole('button', { name: `Disconnect ${idp.label}` }).click();
       await expect(sourceRow(anonPage, idp.label)).toContainText('Not connected');
       await anonPage.reload();
       await expect(sourceRow(anonPage, idp.label)).toContainText('Not connected', { timeout: 20_000 });
@@ -135,12 +137,12 @@ for (const idp of SOURCE_IDPS) {
       const external = newPerson(runId(), `${idp.id}-ext`).email;
       await openSettings(anonPage);
       await expect(sourceRow(anonPage, idp.label)).toContainText('Not connected');
-      await expect(sourceRow(anonPage, idp.label).getByRole('button', { name: `Use a token for ${idp.label}` })).toBeVisible();
+      await expect(sourceRow(anonPage, idp.label).getByRole('button', { name: 'Use an access token instead' })).toBeVisible();
 
       await sourceRow(anonPage, idp.label).getByRole('button', { name: `Connect ${idp.label}` }).click();
       await authorizeAtSourceIdp(anonPage, idp, { email: external, username });
       await anonPage.waitForURL(/\/dashboard\/settings/);
-      await expect(sourceRow(anonPage, idp.label)).toContainText(`Connected as ${username}`, { timeout: 30_000 });
+      await expect(sourceRow(anonPage, idp.label)).toContainText(username, { timeout: 30_000 });
       expect(new URL(anonPage.url()).search).toBe('');
 
       await anonPage.evaluate(() => localStorage.clear());

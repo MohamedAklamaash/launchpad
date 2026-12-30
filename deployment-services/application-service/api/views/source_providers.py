@@ -134,7 +134,10 @@ def source_repository_info(request, provider: str):
 @api_view(["GET"])
 def source_connections(request):
     user = _user_row(request)
-    rows = [row for provider_id in enabled_ids() for row in PROVIDERS[provider_id].connections(user)] if user else []
+    rows = [
+        {**row, "applications": PROVIDERS[provider_id].dependent_applications(user, row["base_url"])}
+        for provider_id in enabled_ids() for row in PROVIDERS[provider_id].connections(user)
+    ] if user else []
     return Response({"connections": rows})
 
 

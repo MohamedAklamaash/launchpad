@@ -16,8 +16,7 @@ const KNOWN_ERRORS: Record<string, string> = {
     'That provider reports your email address as not confirmed. Confirm it there, or sign in another way.',
   account_conflict:
     'This email is already linked to a different sign-in account, such as another GitHub or Google account. Contact support.',
-  account_exists:
-    'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google, then connect GitHub in Settings.',
+  account_exists: 'This email already has an account. Sign in with your email and password, then connect GitHub in Settings.',
 };
 
 const ACCOUNT_CONFLICT = /already linked to a different GitHub account/i;
@@ -40,4 +39,22 @@ export function credentialsErrorMessage(serverMessage: string): string {
     return 'Wrong email or password.';
   }
   return serverMessage;
+}
+
+export interface ExistingAccountNotice {
+  message: string;
+  /** A provider id, or `email` for the email field: what to focus so the next click is the right one. */
+  focus: string;
+}
+
+/**
+ * Shown only when a provider has just proved the email and the server says an account already exists
+ * (the `account_exists` redirect). `method` names the way in when the server knows it. A password
+ * attempt never reaches this: it answers "wrong email or password" whether or not the address exists.
+ */
+export function existingAccountMessage(error: string | null, method: string | null, providers: { id: string; label: string }[]): ExistingAccountNotice | null {
+  if (error !== 'account_exists') return null;
+  const named = method ? providers.find((p) => p.id === method) : undefined;
+  if (named) return { message: `This email already has an account. Sign in with ${named.label}.`, focus: named.id };
+  return { message: KNOWN_ERRORS.account_exists, focus: 'email' };
 }

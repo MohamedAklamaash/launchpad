@@ -5,11 +5,11 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuthStore } from '@/lib/store/auth';
-import { authApi, type SignInMethods } from '@/lib/api/auth';
-import { normalizeSignInMethods, signInIcon } from '@/lib/sign-in-methods';
+import { authApi } from '@/lib/api/auth';
+import { readCardShape, readLastUsed, rememberCardShape, rememberLastUsed, type SignInMethods } from '@/lib/sign-in-methods';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { postLoginPath, rememberNext, safeNextPath } from '@/lib/post-login';
-import { credentialsErrorMessage, loginErrorMessage } from '@/lib/login-error';
+import { credentialsErrorMessage, existingAccountMessage, loginErrorMessage, type ExistingAccountNotice } from '@/lib/login-error';
 import { ACCEPT_PATH } from '@/lib/invite-token';
 import { toast } from 'sonner';
 import { describeApiError } from '@/lib/api-error';
@@ -19,6 +19,7 @@ import { BackToLogin } from './_components/back-to-login';
 import { Field } from './_components/field';
 import { AuthShell } from './_components/auth-shell';
 import { StepShell } from './_components/step-shell';
+import { SignInCard } from './_components/sign-in-card';
 
 const RESEND_SECONDS = 60;
 
@@ -56,10 +57,33 @@ export default function LoginPage() {
   const [resendIn, setResendIn] = useState(0);
   const [loading, setLoading] = useState(false);
   const [methods, setMethods] = useState<SignInMethods | null>(null);
+  const [shape, setShape] = useState({ providers: 1, emailSignup: false });
+  const [lastUsed, setLastUsed] = useState<string | null>(null);
+  const [pendingProvider, setPendingProvider] = useState<string | null>(null);
 
   useEffect(() => {
-    authApi.methods().then(setMethods).catch(() => setMethods(null));
+    setShape(readCardShape());
+    setLastUsed(readLastUsed());
+    const reset = () => setPendingProvider(null);
+    window.addEventListener('pageshow', reset);
+    authApi.methods().then((m) => {
+      setMethods(m);
+      rememberCardShape(m);
+    }).catch(() => setMethods({ methods: [{ id: 'github', label: 'GitHub' }], emailSignup: false }));
+    return () => window.removeEventListener('pageshow', reset);
   }, []);
+
+  const startProvider = (id: string) => {
+    if (ORGS_ENABLED) rememberNext(nextParam);
+    rememberLastUsed(id);
+    setPendingProvider(id);
+    authApi.signIn(id, methods?.methods.find((m) => m.id === id)?.loginPath);
+  };
+
+  const notice: ExistingAccountNotice | null = useMemo(
+    () => existingAccountMessage(searchParams?.get('error') ?? null, searchParams?.get('method') ?? null, methods?.methods ?? []),
+    [searchParams, methods],
+  );
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -70,7 +94,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (!searchParams) return;
     if (isAuthenticated) router.push(ORGS_ENABLED ? postLoginPath(safeNextPath(searchParams.get('next'))) : '/dashboard');
-    const error = loginErrorMessage(searchParams.get('error'));
+    const error = searchParams.get('error') === 'account_exists' ? null : loginErrorMessage(searchParams.get('error'));
     if (error) toast.error(error, { id: 'login-error' });
     if (ORGS_ENABLED && searchParams.get('reason') === 'reauth') {
       toast.info('Sign in again to confirm this change.', { id: 'reauth-notice' });
@@ -84,6 +108,7 @@ export default function LoginPage() {
       setResetRequired(false);
       const res = await authApi.credentialsLogin(email, password);
       setAuth(res.user, res.access_token, res.refresh_token);
+      rememberLastUsed('email');
       router.push(afterLogin());
     } catch (err: unknown) {
       const info = describeApiError(err, 'Sign-in failed. Check your connection and try again.');
@@ -288,73 +313,31 @@ export default function LoginPage() {
     );
 
     return (
-      <StepShell
+      <SignInCard
         title={invitationWaiting ? 'Sign in to accept your invitation' : 'Sign in to Launchpad'}
         description={
           invitationWaiting
             ? 'You have been invited to an organization. Sign in with the account the invitation was sent to, and you join it straight away.'
-            : 'Use GitHub, or the email and password on your account.'
+            : 'Use a connected account, or the email and password on your account.'
         }
-      >
-        <div className="space-y-5">
-          {(methods?.methods ?? normalizeSignInMethods(null).methods).map((method) => {
-            const Icon = signInIcon(method.id);
-            return (
-              <Button
-                key={method.id}
-                type="button"
-                variant="outline"
-                size="lg"
-                className="w-full gap-2"
-                onClick={() => { if (ORGS_ENABLED) rememberNext(nextParam); authApi.oauthLogin(method.login_path); }}
-              >
-                {Icon && <Icon className="size-4" />}
-                Continue with {method.label}
-              </Button>
-            );
-          })}
-
-          <div className="flex items-center gap-3 text-xs text-muted-foreground" role="separator" aria-label="or">
-            <span className="h-px flex-1 bg-border" />
-            or
-            <span className="h-px flex-1 bg-border" />
-          </div>
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <Field id="email" label="Email">
-              <Input id="email" type="email" value={email} autoComplete="email" placeholder="you@company.com"
-                onChange={(e) => setEmail(e.target.value)} required />
-            </Field>
-            <Field id="password" label="Password">
-              <Input id="password" type="password" value={password} autoComplete="current-password"
-                onChange={(e) => setPassword(e.target.value)} required />
-            </Field>
-            {resetRequired && (
-              <div role="alert" className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2.5 text-xs text-foreground">
-                <p>Your password needs resetting. The old one no longer works.</p>
-                <button type="button" onClick={() => setStep('forgot')}
-                  className="mt-1 font-medium text-brand underline-offset-2 hover:underline">
-                  Reset it with a code by email
-                </button>
-              </div>
-            )}
-            <Button type="submit" size="lg" disabled={loading} className="w-full">
-              {loading ? 'Signing in…' : 'Sign in'}
-            </Button>
-            <button type="button" onClick={() => setStep('forgot')}
-              className="w-full rounded-md py-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
-              Forgot your password?
-            </button>
-            {methods?.email_signup && (
-              <Button type="button" variant="ghost" size="lg" className="w-full" onClick={() => setStep('signup')}>
-                Create an account
-              </Button>
-            )}
-          </form>
-        </div>
-      </StepShell>
+        methods={methods}
+        shape={shape}
+        lastUsed={lastUsed}
+        pending={pendingProvider}
+        notice={notice}
+        email={email}
+        password={password}
+        loading={loading}
+        resetRequired={resetRequired}
+        onEmail={setEmail}
+        onPassword={setPassword}
+        onProvider={startProvider}
+        onSubmit={handleLogin}
+        onForgot={() => setStep('forgot')}
+        onSignup={() => setStep('signup')}
+      />
     );
   };
 
-  return <AuthShell>{renderStep()}</AuthShell>;
+  return <AuthShell panel={false} card>{renderStep()}</AuthShell>;
 }

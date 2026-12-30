@@ -10,9 +10,9 @@ The others are platform flags that default off, so a deployment changes nothing 
 | `GITLAB_SIGNIN_ENABLED` | off | `GITLAB_CLIENT_ID` and `GITLAB_CLIENT_SECRET` (optional `GITLAB_BASE_URL`) |
 | `BITBUCKET_SIGNIN_ENABLED` | off | `BITBUCKET_CLIENT_ID` and `BITBUCKET_CLIENT_SECRET` |
 
-`GET /api/auth/methods` (public) returns `{github, google, email_signup, methods}` and is what the login page reads.
-`methods` lists every enabled OAuth method in display order as `{id, label, login_path}`; the login page renders one
-**Continue with \<label\>** button per entry and names no provider. The three booleans stay for older clients.
+`GET /api/auth/methods` (public) returns `{github, google, email_signup, methods}`; `methods` lists every enabled OAuth method as `{id, label, login_path}` and the login page starts sign-in at `login_path`. The page also reads a list of enabled methods (`[{id, label}]`, bare or under `methods`/`providers`) so a provider added later needs a mark in `lib/source-marks.ts` and nothing else: `lib/sign-in-methods.ts` turns both shapes into one list of buttons, and a provider's sign-in starts at `/api/user/<id>/login` (`/api/user/login` for GitHub).
+
+The login page is one centred card: a `Continue with <provider>` button per enabled method, an `or` divider and the email form. Creating an account is a second state of the same card (email, then a password checked as you type, then the code from the email); the password is held in the page and sent with the code, never with the sign-up request. The method used last in this browser carries a **Last used** chip (`localStorage`, ignored when blocked). A provider redirect that ends in `?error=account_exists` shows "This email already has an account" and focuses the control to use (`&method=<id>` names a provider when the server knows it); a password attempt never says whether an address exists.
 `google` is true only when the flag is on and both Google values are set; with the flag on and a value missing
 the service logs an error at startup and Google stays off. GitLab and Bitbucket follow the same rule. Signing in with an
 existing email and password is always available, because invitees and earlier accounts use it.

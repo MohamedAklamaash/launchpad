@@ -52,23 +52,22 @@ export async function openSignUp(page: Page, path = '/login'): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
 }
 
-export async function submitSignUp(page: Page, email: string, userName: string): Promise<void> {
-  await page.getByLabel('Name').fill(userName);
+export async function submitSignUp(page: Page, email: string, password: string): Promise<void> {
   await page.getByLabel('Email').fill(email);
-  await page.getByRole('button', { name: 'Send verification code' }).click();
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Send code' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 }
 
-export async function finishSignUp(page: Page, code: string, password: string): Promise<void> {
+export async function finishSignUp(page: Page, code: string): Promise<void> {
   await page.getByLabel('Code').fill(code);
-  await page.getByLabel('Choose a password').fill(password);
   await page.getByRole('button', { name: 'Create account' }).click();
 }
 
 export async function signUpUntilCode(page: Page, person: NewPerson, path = '/login'): Promise<string> {
   const seen = await mailCount(person.email);
   await openSignUp(page, path);
-  await submitSignUp(page, person.email, person.userName);
+  await submitSignUp(page, person.email, person.password);
   return sixDigitCode(await waitForMail(person.email, seen, CODE_SUBJECT));
 }
 

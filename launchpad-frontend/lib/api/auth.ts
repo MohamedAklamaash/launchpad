@@ -1,23 +1,12 @@
 import { apiClient, revokeCurrentUserSessions } from './client';
 import { AuthResponse, InvitedUser, User } from '@/types/auth';
-
-import { normalizeSignInMethods, type SignInMethods } from '@/lib/sign-in-methods';
-
-export type { SignInMethods };
+import { normalizeSignInMethods, signInPath, type SignInMethods } from '@/lib/sign-in-methods';
 
 const API_GATEWAY = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'http://localhost:8000';
 
 export const authApi = {
-  githubLogin: () => {
-    window.location.href = `${API_GATEWAY}/api/user/login`;
-  },
-
-  googleLogin: () => {
-    window.location.href = `${API_GATEWAY}/api/user/google/login`;
-  },
-
-  oauthLogin: (loginPath: string) => {
-    window.location.href = `${API_GATEWAY}${loginPath}`;
+  signIn: (id: string, loginPath?: string) => {
+    window.location.href = `${API_GATEWAY}${signInPath(id, loginPath)}`;
   },
 
   methods: async (): Promise<SignInMethods> => {

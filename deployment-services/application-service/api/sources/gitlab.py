@@ -184,7 +184,7 @@ class GitLabSource(SourceProvider):
             )
             if response.status_code == 404:
                 response.close()
-                raise SourceLookupError("branch_not_found", f"Branch {ref} does not exist in this project.", 404)
+                raise SourceLookupError("branch_not_found", f"Branch {ref} does not exist in this project, or the project has no commits yet.", 404)
             if response.status_code != 200:
                 status = response.status_code
                 response.close()

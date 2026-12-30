@@ -88,6 +88,21 @@ class SourceProvider(ABC):
             for c in credentials.for_provider(user, self.id)
         ]
 
+    def dependent_applications(self, user, base_url: str | None) -> list[dict]:
+        """The user's applications that deploy from this provider (on this host, when given):
+        what stops building from pushes when the connection is removed."""
+        from urllib.parse import urlparse
+
+        from api.models.application import Application
+
+        host = urlparse(base_url or "").netloc.lower()
+        apps = Application.objects.filter(user=user, source_provider=self.id).order_by("name")
+        return [
+            {"id": str(a.id), "name": a.name, "auto_deploy": bool(a.github_webhook_secret) and not a.auto_deploy_paused}
+            for a in apps
+            if not host or urlparse(a.project_remote_url).netloc.lower() == host
+        ]
+
     def listing_hosts(self, user) -> list[str | None]:
         """Hosts to list repositories from for the merged picker: one per connection."""
         return [c["base_url"] for c in self.connections(user)]

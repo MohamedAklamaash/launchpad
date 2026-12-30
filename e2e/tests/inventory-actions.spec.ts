@@ -28,7 +28,8 @@ interface Inventory {
 // touching this file. Only a non-destructive, non-tag action runs, on a row Launchpad does not
 // manage, and only against a simulated inventory: the demo stack never reaches a cloud account.
 for (const provider of providers().filter((p) => p.available && p.discovery)) {
-  test(`${provider.label}: Your cloud changes an existing resource and refuses a managed one`, async ({ page }) => {
+  test(`${provider.label}: Your cloud changes an existing resource and refuses a managed one`, async ({ page, guard }) => {
+    guard.allowResponse(409, /\/inventory\/actions/);
     await page.goto('/dashboard/infrastructures');
     const infras = await pageApi<Infra[]>(page, '/infrastructures/');
     const infra = infras.find((i) => i.cloud_provider === provider.id && i.is_cloud_authenticated);
@@ -52,7 +53,7 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
     await page.goto(`/dashboard/infrastructures/${infra!.id}/cloud?category=${target!.category}`);
     await page.getByRole('searchbox', { name: 'Search inventory' }).fill(target!.name);
     await page.getByRole('table').locator('tbody tr').filter({ hasText: target!.name }).first().click();
-    const drawer = page.getByRole('dialog', { name: `${target!.name} details` });
+    const drawer = page.getByRole('dialog', { name: target!.name, exact: true });
     await expect(drawer.getByRole('region', { name: 'Actions' })).toBeVisible();
 
     await drawer.getByRole('button', { name: new RegExp(`^${escapeRe(spec.label)}$`) }).click();
