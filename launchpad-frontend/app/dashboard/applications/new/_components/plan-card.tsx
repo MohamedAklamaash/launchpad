@@ -52,11 +52,16 @@ interface Props {
 
 function PortLine({ port, inspection }: { port: number; inspection: Inspection }) {
   const detected = inspection.state === 'done' && inspection.info.port;
+  const served = inspection.state === 'done' && inspection.info.preflight?.port;
   return (
     <>
       <span className="data">{Number.isNaN(port) ? '–' : port}</span>
       <span className="block text-xs text-muted-foreground">
-        {detected ? 'Read from the Dockerfile.' : 'The default; your app must listen on it. Change it under Advanced settings.'}
+        {detected
+          ? 'Read from the Dockerfile.'
+          : served
+            ? 'nginx will listen on it; any port works. Change it under Advanced settings.'
+            : 'The default; your app must listen on it. Change it under Advanced settings.'}
       </span>
     </>
   );
@@ -87,6 +92,7 @@ export function PlanCard({ form, sourceProvider, inspection, plan, kind, infra, 
             </>
           )}
         </Row>
+        {form.build_context && <Row label="Folder"><span className="data">{form.build_context}/</span><span className="block text-xs text-muted-foreground">Launchpad builds from this folder. Change it under Advanced settings.</span></Row>}
         <Row label="Branch"><span className="data">{form.project_branch || 'main'}</span></Row>
         {kind === 'web' ? (
           <Row label="Port"><PortLine port={form.port} inspection={inspection} /></Row>
