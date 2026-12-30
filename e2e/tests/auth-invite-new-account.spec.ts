@@ -34,7 +34,7 @@ test.describe('an invitee without an account signs up with email and password', 
     await expect(anonPage.getByText(`You joined ${ORG_NAME} as developer.`)).toBeVisible();
 
     await page.goto(`/dashboard/organizations/${await orgIdOf(page)}/members`);
-    await expect(page.getByText(invitee.userName).first()).toBeVisible();
+    await expect(page.getByText(invitee.email.split('@')[0].replace(/[._+-]+/g, ' ')).first()).toBeVisible();
   });
 
   test('signing up with a different address is told the invitation was sent elsewhere, and does not join', async ({ page, anonPage, guard }) => {

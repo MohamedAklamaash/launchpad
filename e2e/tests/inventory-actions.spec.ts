@@ -28,7 +28,8 @@ interface Inventory {
 // touching this file. Only a non-destructive, non-tag action runs, on a row Launchpad does not
 // manage, and only against a simulated inventory: the demo stack never reaches a cloud account.
 for (const provider of providers().filter((p) => p.available && p.discovery)) {
-  test(`${provider.label}: Your cloud changes an existing resource and refuses a managed one`, async ({ page }) => {
+  test(`${provider.label}: Your cloud changes an existing resource and refuses a managed one`, async ({ page, guard }) => {
+    guard.allowResponse(409, /\/inventory\/actions/);
     await page.goto('/dashboard/infrastructures');
     const infras = await pageApi<Infra[]>(page, '/infrastructures/');
     const infra = infras.find((i) => i.cloud_provider === provider.id && i.is_cloud_authenticated);
