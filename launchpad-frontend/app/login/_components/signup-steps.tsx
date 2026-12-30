@@ -8,6 +8,7 @@ import { PasswordHint } from '@/components/auth/password-hint';
 import { authApi } from '@/lib/api/auth';
 import { describeApiError } from '@/lib/api-error';
 import { checkPassword } from '@/lib/password-policy';
+import { nameFromEmail, rememberLastUsed } from '@/lib/sign-in-methods';
 import { useAuthStore } from '@/lib/store/auth';
 import { BackToLogin } from './back-to-login';
 import { Field } from './field';
@@ -34,7 +35,6 @@ function InlineError({ message }: { message: string | null }) {
 export default function SignupSteps({ initialEmail, afterLogin, onNavigate, onBack }: Props) {
   const setAuth = useAuthStore((s) => s.setAuth);
   const [verifying, setVerifying] = useState(false);
-  const [name, setName] = useState('');
   const [email, setEmail] = useState(initialEmail);
   const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
@@ -52,12 +52,12 @@ export default function SignupSteps({ initialEmail, afterLogin, onNavigate, onBa
     setLoading(true);
     setError(null);
     try {
-      await authApi.signup(email.trim(), name.trim());
+      await authApi.signup(email.trim(), nameFromEmail(email));
       setResendIn(RESEND_SECONDS);
       return true;
     } catch (err: unknown) {
       const info = describeApiError(err, 'Could not send the code. Try again.');
-      setError(info.status === 422 ? 'Enter your name and a valid email address, like you@company.com.' : info.message);
+      setError(info.status === 422 ? 'Enter a valid email address, like you@company.com.' : info.message);
       return false;
     } finally {
       setLoading(false);
@@ -84,6 +84,7 @@ export default function SignupSteps({ initialEmail, afterLogin, onNavigate, onBa
     try {
       const res = await authApi.verifyOtp(email.trim(), otp.trim(), password);
       setAuth(res.user, res.access_token, res.refresh_token);
+      rememberLastUsed('email');
       onNavigate(afterLogin());
     } catch (err: unknown) {
       const info = describeApiError(err, 'That code is wrong or has expired.');
@@ -96,8 +97,9 @@ export default function SignupSteps({ initialEmail, afterLogin, onNavigate, onBa
     }
   };
 
+  const policyOk = checkPassword(password, { email }).every((c) => c.ok);
+
   if (verifying) {
-    const policyOk = checkPassword(password, { email, name }).every((c) => c.ok);
     return (
       <StepShell
         title="Check your email"
@@ -109,13 +111,8 @@ export default function SignupSteps({ initialEmail, afterLogin, onNavigate, onBa
               inputMode="numeric" autoComplete="one-time-code" placeholder="000000" autoFocus
               className="h-10 text-center font-mono text-lg tracking-[0.4em]" />
           </Field>
-          <Field id="signup-password" label="Choose a password">
-            <Input id="signup-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-              required maxLength={72} autoComplete="new-password" />
-          </Field>
-          <PasswordHint password={password} email={email} name={name} />
           <InlineError message={error} />
-          <Button type="submit" size="lg" disabled={loading || otp.trim().length !== 6 || !policyOk} className="w-full">
+          <Button type="submit" size="lg" disabled={loading || otp.trim().length !== 6} className="w-full">
             {loading ? 'Creating…' : 'Create account'}
           </Button>
           <button type="button" onClick={handleResend} disabled={resendIn > 0 || loading}
@@ -129,19 +126,20 @@ export default function SignupSteps({ initialEmail, afterLogin, onNavigate, onBa
   }
 
   return (
-    <StepShell title="Create your account" description="We email a 6-digit code to confirm the address before the account exists.">
+    <StepShell title="Create your account" description="We email a 6-digit code to confirm the address. The account exists only after you enter it.">
       <form onSubmit={handleSignup} className="space-y-4">
-        <Field id="signup-name" label="Name">
-          <Input id="signup-name" value={name} onChange={(e) => setName(e.target.value)} required minLength={3}
-            maxLength={200} autoComplete="name" autoFocus />
-        </Field>
         <Field id="signup-email" label="Email">
           <Input id="signup-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required
-            autoComplete="email" placeholder="you@company.com" />
+            autoComplete="email" placeholder="you@company.com" autoFocus />
         </Field>
+        <Field id="signup-password" label="Password">
+          <Input id="signup-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            required maxLength={72} autoComplete="new-password" aria-describedby="signup-password-hint" />
+        </Field>
+        <div id="signup-password-hint"><PasswordHint password={password} email={email} /></div>
         <InlineError message={error} />
-        <Button type="submit" size="lg" disabled={loading} className="w-full">
-          {loading ? 'Sending…' : 'Send verification code'}
+        <Button type="submit" size="lg" disabled={loading || !policyOk} className="h-11 w-full sm:h-10">
+          {loading ? 'Sending…' : 'Send code'}
         </Button>
         <BackToLogin onClick={onBack} />
       </form>

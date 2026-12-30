@@ -1,10 +1,10 @@
 'use client';
 
-import { createElement } from 'react';
 import { Copy, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { DEFAULT_SOURCE_PROVIDER, sourceIcon, sourceLabel } from '@/lib/source-providers';
+import { SourceMark } from '@/components/source-mark';
+import { DEFAULT_SOURCE_PROVIDER, sourceLabel } from '@/lib/source-providers';
 import { useSourceProviders } from '@/lib/use-source-providers';
 import { Application } from '@/types/application';
 import { FOCUS_ICON } from '../_lib/constants';
@@ -27,7 +27,7 @@ export function WebhookSection({ app, canEdit, webhookCreds, webhookLoading, onG
     <section id="auto-deploy" className="scroll-mt-20 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="flex min-w-0 items-start gap-3">
-          {createElement(sourceIcon(providerId), { className: 'mt-0.5 size-4 shrink-0 text-muted-foreground' })}
+          <span className="mt-0.5"><SourceMark id={providerId} size={16} /></span>
           <div className="min-w-0">
             <h2 className="text-sm font-medium text-foreground">Auto-deploy on push</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">

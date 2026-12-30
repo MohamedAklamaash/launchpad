@@ -1,5 +1,3 @@
-import { GitBranch, Github, Gitlab, type LucideIcon } from 'lucide-react';
-
 export interface SourceConnect {
   token_label: string;
   token_url: string;
@@ -27,14 +25,8 @@ const GITHUB_ONLY: SourceProviderCap[] = [
   { id: DEFAULT_SOURCE_PROVIDER, label: 'GitHub', connect: null, oauth: { path: '/api/user/github/link' } },
 ];
 
-const ICONS: Record<string, LucideIcon> = { github: Github, gitlab: Gitlab };
-
 const HOST_URL = /^https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+/i;
 const URL_PATTERNS: Record<string, RegExp> = { github: /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/i };
-
-export function sourceIcon(id: string): LucideIcon {
-  return ICONS[id] ?? GitBranch;
-}
 
 export function isRepoUrl(id: string, url: string): boolean {
   return (URL_PATTERNS[id] ?? HOST_URL).test(url.trim());

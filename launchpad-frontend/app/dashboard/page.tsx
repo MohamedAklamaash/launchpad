@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/layout/page-header';
 import { ProviderMark } from '@/components/provider-mark';
 import { FirstRunChecklist } from '@/components/first-run/first-run-checklist';
+import { ConnectYourCode } from '@/components/first-run/connect-your-code';
 import { firstRunStep } from '@/lib/first-run';
 import { useLocalFlag } from '@/lib/local-flag';
 import { providerOf, provisionMinutes } from '@/lib/cloud-providers';
@@ -151,7 +152,10 @@ export default function DashboardPage() {
       ) : (
         <div className="space-y-6">
           {firstRun ? (
-            <FirstRunChecklist step={firstRun} onDismiss={() => setDismissed(true)} />
+            <>
+              <FirstRunChecklist step={firstRun} onDismiss={() => setDismissed(true)} />
+              {firstRun.key !== 'connect' && firstRun.key !== 'live' && <ConnectYourCode />}
+            </>
           ) : firstRunUndecided ? (
             <div role="status" aria-busy="true" aria-label="Checking what to do next" className="rounded-lg border border-border bg-card p-4">
               <Skeleton className="h-4 w-40" />

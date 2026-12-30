@@ -17,7 +17,8 @@ import {
   type BuildpacksCapability,
 } from '@/lib/build-strategy';
 import { NewApplicationForm, SetFormField } from '../_lib/types';
-import { RECONNECT_CODES, repoUrlPlaceholder, shortRepoName, sourceIcon, type SourceProviderCap } from '@/lib/source-providers';
+import { RECONNECT_CODES, repoUrlPlaceholder, shortRepoName, type SourceProviderCap } from '@/lib/source-providers';
+import { SourceMark } from '@/components/source-mark';
 import { cn } from '@/lib/utils';
 import { RepoPicker } from './repo-picker';
 
@@ -84,6 +85,7 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
   const [manual, setManual] = useState(false);
   const showUrl = manual || pickerReason !== null;
   const dockerfiles = inspection.state === 'done' ? inspection.info.dockerfiles : [];
+  const defaultBranch = inspection.state === 'done' ? inspection.info.default_branch : null;
   const strategies = strategyOptions(buildpacks);
   const active = sourceProviders.find((p) => p.id === sourceProvider) ?? sourceProviders[0];
   const reportUnavailable = (reason: string, code?: string) => {
@@ -102,7 +104,6 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
       {showUrl && sourceProviders.length > 1 && (
         <div role="radiogroup" aria-label="Where the code lives" className="flex flex-wrap gap-2">
           {sourceProviders.map((p) => {
-            const Icon = sourceIcon(p.id);
             const checked = p.id === active.id;
             return (
               <button key={p.id} type="button" role="radio" aria-checked={checked} onClick={() => changeProvider(p.id)}
@@ -110,7 +111,7 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
                   'inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-surface-1 focus-visible:ring-2 focus-visible:ring-ring/60',
                   checked && 'border-brand bg-brand-soft text-foreground',
                 )}>
-                <Icon className="size-4" aria-hidden="true" />
+                <SourceMark id={p.id} size={16} />
                 {p.label}
               </button>
             );
@@ -118,8 +119,7 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
         </div>
       )}
       {pickerReason === null && (
-        <RepoPicker selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={reportUnavailable}
-          fetchRepos={sourcesApi.listAllRepositories} providerLabel="connected" />
+        <RepoPicker selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={reportUnavailable} />
       )}
       {pickerReason !== null && (
         <Notice tone="info" title="Your repositories could not be listed"
@@ -152,8 +152,10 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
         <div className="space-y-4">
           <DetectedLine inspection={inspection} dockerfilePath={form.dockerfile_path} port={form.port} buildpacks={buildpacks} strategy={form.build_strategy} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="app-branch" label="Branch" hint="Deploys build this branch">
-              <Input id="app-branch" value={form.project_branch} onChange={(e) => set('project_branch', e.target.value)} onBlur={onBranchBlur} className="font-mono" aria-describedby={fieldHintId('app-branch')} />
+            <Field id="app-branch" label="Branch" hint={defaultBranch ? `Default: ${defaultBranch}` : 'Deploys build this branch'}>
+              <Input id="app-branch" value={form.project_branch} onChange={(e) => set('project_branch', e.target.value)} onBlur={onBranchBlur} className="font-mono"
+                list={defaultBranch ? 'app-branch-options' : undefined} autoComplete="off" aria-describedby={fieldHintId('app-branch')} />
+              {defaultBranch && <datalist id="app-branch-options"><option value={defaultBranch} /></datalist>}
             </Field>
             {showPort && <Field id="app-port" label="Port" hint="What the container listens on" error={portInvalid ? 'Use a port from 1024 to 65535.' : undefined}>
               <Input id="app-port" type="number" value={Number.isNaN(form.port) ? '' : form.port}

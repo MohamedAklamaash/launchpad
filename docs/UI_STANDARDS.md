@@ -76,7 +76,7 @@ the type scale) is unchanged and documented in `UI_DESIGN.md`.
   in lists and headers, 32px in the wizard and on overview tiles. Marks sit on their own, never
   inside a tinted square. `aria-hidden` when the label is adjacent; `role="img"` with the provider
   label when standalone. Database engines render `adapter.databases[engine].mark` the same way;
-  GitHub, Docker and Kubernetes come from `lib/providers/marks.ts` for the "works with" row.
+  GitHub, Docker and Kubernetes come from `lib/providers/marks.ts` for the "works with" row. Source and sign-in marks (GitHub, GitLab, Bitbucket, Google) live in `lib/source-marks.ts` and render through `SourceMark` by id; an id with no mark gets a neutral branch icon, so a new source is data, not a component.
 - **Status.** `StatusBadge` is the only way to show a lifecycle status: dot, label, pulse when in
   motion. `StatusRail` on the leading edge of a row always pairs with a badge in the same row.
 - **Identity line.** `InfraMeta` is provider / compute / region, in that order, region in mono, with
@@ -170,6 +170,9 @@ imply endorsement. The footer carries that note.
 | Microsoft Azure | The Azure icon from Microsoft's Azure architecture icon set | Microsoft permits use in diagrams, training materials and documentation, unaltered |
 | Kubernetes | `simple-icons` `kubernetes`, `#326CE5` | Kubernetes brand guidelines (Linux Foundation) |
 | GitHub | `simple-icons` `github`, rendered in `currentColor` | GitHub Logos and Usage: the mark alone, not combined with other marks |
+| GitLab | `simple-icons` `gitlab`, `#FC6D26` | GitLab trademark guidelines: the mark alone, referential use |
+| Bitbucket | `simple-icons` `bitbucket`, `#2684FF` | Atlassian brand guidelines: referential use, unaltered |
+| Google (sign-in) | Google's four-colour "G" from its sign-in branding guidelines (`#4285F4`, `#34A853`, `#FBBC05`, `#EA4335`) | Google Identity branding guidelines: unmodified, beside the words "Continue with Google" |
 | Docker | `simple-icons` `docker`, brand blue | Docker Brand Guidelines |
 | PostgreSQL | `simple-icons` `postgresql`, `#4169E1` | PostgreSQL Community Association trademark policy |
 | MySQL | `simple-icons` `mysql`, `#4479A1` | Oracle trademark guidelines |

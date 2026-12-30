@@ -52,7 +52,7 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
     await page.goto(`/dashboard/infrastructures/${infra!.id}/cloud?category=${target!.category}`);
     await page.getByRole('searchbox', { name: 'Search inventory' }).fill(target!.name);
     await page.getByRole('table').locator('tbody tr').filter({ hasText: target!.name }).first().click();
-    const drawer = page.getByRole('dialog', { name: `${target!.name} details` });
+    const drawer = page.getByRole('dialog', { name: target!.name, exact: true });
     await expect(drawer.getByRole('region', { name: 'Actions' })).toBeVisible();
 
     await drawer.getByRole('button', { name: new RegExp(`^${escapeRe(spec.label)}$`) }).click();
