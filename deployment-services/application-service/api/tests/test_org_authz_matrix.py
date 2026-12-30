@@ -656,3 +656,21 @@ def test_infra_mirror_garbage_organization_id_falls_back_to_the_personal_org(org
         row = {**base, "id": uuid.uuid4(), "name": f"mirror-{bad}", "organization_id": bad}
         repo.upsert_infrastructure(row)
         assert Infrastructure.objects.get(id=row["id"]).organization_id == personal_org_id(owner.id)
+
+
+# ── FIX PULL REQUESTS (Capability.DEPLOY) ────────────────────────────────────────────
+
+@pytest.mark.parametrize("role", ROLES)
+def test_fix_proposals_matrix(factory, org, role, settings):
+    from api.views.fix_proposals import application_fix_proposals, application_fix_pull_request
+
+    settings.FIX_PULL_REQUESTS_ENABLED = True
+    _, app = make_stack(organization=org)
+    actor = _as(org, role)
+    listed = call(factory, application_fix_proposals, actor, app_id=app.id)
+    opened = call(factory, application_fix_pull_request, actor, method="post", data={}, app_id=app.id, fix_id="dockerignore")
+    for resp in (listed, opened):
+        if _allowed(role, Capability.DEPLOY):
+            assert resp.status_code not in (403, 404), resp.data
+        else:
+            assert resp.status_code == 403

@@ -30,11 +30,15 @@ _FIX_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MAX_FIX_ID = 48
 
 
+_REFUSED_STATUS = {"source_not_connected": 409, "source_token_invalid": 409, "repo_not_found": 404}
+
+
 class FixRefused(SourceLookupError):
     """The stored credential cannot raise this pull request; `access` says why and how to fix it."""
 
     def __init__(self, access: ChangeAccess):
-        super().__init__(access.reason or "fix_no_push_access", access.message or "Launchpad cannot push to this repository.", 403)
+        reason = access.reason or "fix_no_push_access"
+        super().__init__(reason, access.message or "Launchpad cannot push to this repository.", _REFUSED_STATUS.get(reason, 403))
         self.access = access
 
 

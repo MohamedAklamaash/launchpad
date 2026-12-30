@@ -26,6 +26,7 @@ from app.schemas.application import (
 from app.services.proxy import proxy_request, proxy_stream_request
 
 SourceProviderId = Annotated[str, Path(pattern=r"^(github|gitlab|bitbucket)$", description="Source provider id")]
+FixId = Annotated[str, Path(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=48, description="Fix id")]
 WebhookProviderId = Annotated[str, Path(pattern=r"^(gitlab|bitbucket)$", description="Source provider id")]
 
 router = APIRouter(prefix="/applications", tags=["Applications"])
@@ -71,6 +72,18 @@ async def application_source_repositories(provider: SourceProviderId, request: R
 @router.get("/sources/{provider}/repo-info", summary="Inspect a repository on a source provider before deploying it")
 async def application_source_repository_info(provider: SourceProviderId, url: str, request: Request):
     return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/{provider}/repo-info/", request)
+
+
+@router.get("/sources/{provider}/fix-proposals", summary="Fixes Launchpad can propose for a repository that is not an application yet")
+async def repository_fix_proposals(provider: SourceProviderId, request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/{provider}/fix-proposals/", request)
+
+
+@router.post("/sources/{provider}/fix-proposals/{fix_id}/pull-request", summary="Open a pull request with one fix in a repository", status_code=201)
+async def repository_fix_pull_request(provider: SourceProviderId, fix_id: FixId, request: Request):
+    return await proxy_request(
+        f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/{provider}/fix-proposals/{fix_id}/pull-request/", request,
+    )
 
 
 @router.put("/sources/{provider}/connection", summary="Connect a source provider with a pasted access token")
@@ -158,6 +171,19 @@ async def application_resume_auto_deploy(app_id: uuid.UUID, request: Request):
 async def application_rotate_webhook_secret(app_id: uuid.UUID, request: Request):
     return await proxy_request(
         f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/webhook-secret/", request,
+    )
+
+
+@router.get("/{app_id}/fix-proposals", summary="Fixes Launchpad can propose for an application's repository")
+async def application_fix_proposals(app_id: uuid.UUID, request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/fix-proposals/", request)
+
+
+@router.post("/{app_id}/fix-proposals/{fix_id}/pull-request", summary="Open a pull request in the application's repository with one fix",
+             status_code=201)
+async def application_fix_pull_request(app_id: uuid.UUID, fix_id: FixId, request: Request):
+    return await proxy_request(
+        f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/{app_id}/fix-proposals/{fix_id}/pull-request/", request,
     )
 
 

@@ -69,6 +69,14 @@ def test_preview_deployments_flag_is_reported(settings, user, flag):
     force_authenticate(request, user=user)
     assert list_capabilities(request).data["preview_deployments"] is flag
 
+@pytest.mark.parametrize("flag", [True, False])
+def test_fix_pull_requests_flag_is_reported(settings, user, flag):
+    settings.FIX_PULL_REQUESTS_ENABLED = flag
+    request = APIRequestFactory().get("/api/v1/capabilities/")
+    force_authenticate(request, user=user)
+    assert list_capabilities(request).data["fix_pull_requests"] is flag
+
+
 def _source_providers(user):
     request = APIRequestFactory().get("/api/v1/capabilities/")
     force_authenticate(request, user=user)

@@ -30,6 +30,8 @@ NOT_TENANT_SCOPED = {
     "source-repositories": "the caller's own token on the provider, no tenant resource (test_source_providers.py)",
     "source-repository-info": "the caller's own token against a URL they typed, no tenant resource (test_source_providers.py)",
     "source-connection": "the caller's own connection, no tenant resource (test_source_providers.py)",
+    "repository-fix-proposals": "the caller's own token against a URL they typed, no tenant resource (test_fix_pull_requests.py)",
+    "repository-fix-pull-request": "the caller's own token against a URL they typed, no tenant resource (test_fix_pull_requests.py)",
     "github-repositories": "the caller's own GitHub account, no tenant resource (test_github_repos.py)",
     "application-cron-preview": "pure function of the expression the caller typed, no tenant resource (test_background_jobs_api.py)",
     "github-repository-info": "the caller's own GitHub token against a URL they typed, no tenant resource (test_github_repos.py)",
@@ -96,7 +98,7 @@ def _preview_of(app):
 
 
 def _kwargs(pattern, app, infra, deployment):
-    values = {"pk": app.id, "app_id": app.id, "infra_id": infra.id, "deployment_id": deployment.id}
+    values = {"pk": app.id, "app_id": app.id, "infra_id": infra.id, "deployment_id": deployment.id, "fix_id": "dockerignore"}
     if "preview_id" in _id_kwargs(pattern):
         values["preview_id"] = _preview_of(app).id
     return {name: values[name] for name in _id_kwargs(pattern)}
@@ -109,6 +111,11 @@ def _missing_kwargs(pattern):
 def _hit(factory, pattern, method, user, kwargs):
     data = {} if method in ("post", "put", "patch") else None
     return call(factory, pattern.callback, user, method=method, data=data, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def fix_pull_requests_on(settings):
+    settings.FIX_PULL_REQUESTS_ENABLED = True
 
 
 @pytest.fixture

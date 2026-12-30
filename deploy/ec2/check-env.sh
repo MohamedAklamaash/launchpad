@@ -161,6 +161,13 @@ app_sources="$(val "$dir/application.env" SOURCE_PROVIDERS_ENABLED | tr '[:upper
 if [ "$app_sources" = true ]; then
     echo "WARN: SOURCE_PROVIDERS_ENABLED=true lets users deploy from GitLab and Bitbucket with pasted access tokens; mock-verified only, never run against real gitlab.com or bitbucket.org" >&2
 fi
+infra_fixes="$(val "$dir/infrastructure.env" FIX_PULL_REQUESTS_ENABLED | tr '[:upper:]' '[:lower:]')"
+app_fixes="$(val "$dir/application.env" FIX_PULL_REQUESTS_ENABLED | tr '[:upper:]' '[:lower:]')"
+[ "${infra_fixes:-false}" = "${app_fixes:-false}" ] \
+    || bad "FIX_PULL_REQUESTS_ENABLED must be the same in infrastructure.env and application.env"
+if [ "$app_fixes" = true ]; then
+    echo "WARN: FIX_PULL_REQUESTS_ENABLED=true lets users have Launchpad open pull requests in their own repositories; verified only against fake GitHub, GitLab and Bitbucket servers" >&2
+fi
 # GitLab and Bitbucket sign-in (docs/SIGN_IN_METHODS.md): the flag is in auth.env and infrastructure.env (Settings offers the
 # connection); credentials are only needed, and only checked, when the flag is on.
 for provider in GITLAB BITBUCKET; do
