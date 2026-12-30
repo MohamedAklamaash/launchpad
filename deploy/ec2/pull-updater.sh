@@ -59,9 +59,8 @@ ssh-keygen -Y verify -f "$SIGNERS_FILE" -I "$SIGNER_IDENTITY" -n launchpad-relea
 
 # Parse only after the signature holds, and strictly, so a signed typo cannot reach a command line.
 [ "$(sed -n 1p "$work/pointer")" = "launchpad-release v1" ] || refuse "unknown pointer format"
-if sed 1d "$work/pointer" | grep -vxE 'sha=[0-9a-f]{7}|seq=[0-9]{1,9}|mode=production|issued=[0-9TZ:-]+|expires=[0-9TZ:-]+' | grep -q .; then
-    refuse "pointer has unexpected lines"
-fi
+unexpected="$(sed 1d "$work/pointer" | grep -vxE 'sha=[0-9a-f]{7}|seq=[0-9]{1,9}|mode=production|issued=[0-9TZ:-]+|expires=[0-9TZ:-]+' || true)"
+[ -z "$unexpected" ] || refuse "pointer has unexpected lines"
 field() { sed -n "s/^$1=//p" "$work/pointer"; }
 sha="$(field sha)"; seq="$(field seq)"; expires="$(field expires)"
 [ -n "$sha" ] && [ -n "$seq" ] && [ -n "$expires" ] && [ "$(field mode)" = production ] \

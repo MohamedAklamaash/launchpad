@@ -127,6 +127,16 @@ BUILDKIT_IMAGE="$REGISTRY:5000/lane/buildkit:rootless"
 BUILD_FETCH_IMAGE="$REGISTRY:5000/lane/fetch:busybox"
 export BUILDKIT_IMAGE BUILD_FETCH_IMAGE
 
+echo "==> nginx sidecar image (pulled on the host, so a registry data cap on the cluster's pull cannot stall every deploy)"
+nginx_image="$("${PYTHON:-python3}" - "$repo/deployment-services/application-service/api/k8s/deployer.py" <<'PY'
+import re, sys
+body = re.search(r"NGINX_IMAGE = \((.*?)\)", open(sys.argv[1]).read(), re.S).group(1)
+print("".join(re.findall(r'"([^"]+)"', body)))
+PY
+)"
+retry docker pull -q --platform linux/amd64 "$nginx_image" >/dev/null
+kind load docker-image --name "$CLUSTER" "$nginx_image" >/dev/null
+
 echo "==> sample images"
 for version in v1 v2; do
     retry docker build -q --build-arg "APP_VERSION=$version" -t "$IMAGE:$version" "$here/sample-app" >/dev/null
