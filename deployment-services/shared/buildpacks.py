@@ -25,6 +25,14 @@ RUN_IMAGE = (
     "paketobuildpacks/run-jammy-base@sha256:f3094b1c5ea2d2e3c7e1fac8d4168d11d3a41fe21d2165fafd89e10da526011a"
 )
 
+# Runtime versions the pinned builder can install, read from the buildpack.toml of node-engine 9.1.1 and
+# cpython 1.20.2 inside BUILDER_IMAGE. Re-read them whenever BUILDER_IMAGE changes.
+NODE_VERSIONS = ("20.20.1", "20.20.2", "22.23.5", "22.24.0", "24.23.0", "24.24.0", "26.15.0", "26.15.1")
+PYTHON_VERSIONS = (
+    "3.10.21", "3.10.22", "3.11.17", "3.11.18", "3.12.15", "3.12.16",
+    "3.13.17", "3.13.18", "3.14.10", "3.14.11", "3.15.2", "3.15.3",
+)
+
 STRATEGY_AUTO = "auto"
 STRATEGY_DOCKERFILE = "dockerfile"
 STRATEGY_BUILDPACKS = "buildpacks"
@@ -48,6 +56,7 @@ SUPPORTED_STACKS = (
     Stack("python", "Python", ("requirements.txt",)),
     Stack("go", "Go", ("go.mod",)),
     Stack("java", "Java (Maven)", ("pom.xml",)),
+    Stack("java-gradle", "Java (Gradle)", ("build.gradle", "build.gradle.kts")),
     Stack("ruby", "Ruby", ("Gemfile",)),
 )
 

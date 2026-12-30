@@ -18,6 +18,10 @@ export interface SourcePreflight {
   summary: string;
   deployable: boolean;
   fix: string;
+  /** The port Launchpad suggests, when the build decides it (nginx: 8080). */
+  port: number | null;
+  /** The subfolder to build from, when the project is not at the repository root. */
+  build_context: string;
 }
 
 export interface GithubRepositoryInfo {

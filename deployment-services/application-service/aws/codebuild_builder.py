@@ -83,7 +83,7 @@ def _build_inputs(plan, build, source_uri: str, context_dir: str, dockerfile: st
     """The per-build env overrides and, for a build without a Dockerfile, the buildspec to run
     instead of the project's own."""
     if plan.method == STRATEGY_BUILDPACKS:
-        env = build_environment(source_uri, context_dir, build.destination, build.port, plan.detected, plan.pack_env, plan.buildpack_order)
+        env = build_environment(source_uri, context_dir, build.destination, build.port, plan.detected, plan.pack_env, plan.buildpack_order, plan.procfile)
         return env, render_buildspec()
     env = {"LP_SOURCE_URI": source_uri, "LP_CONTEXT_DIR": context_dir,
            "LP_DOCKERFILE": dockerfile, "LP_IMAGE": build.destination}

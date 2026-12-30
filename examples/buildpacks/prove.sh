@@ -25,6 +25,7 @@ spec = importlib.util.spec_from_file_location(
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 commands = {"pull": mod.pre_build_commands()[-1],
+            "procfile": mod.WRITE_PROCFILE_COMMAND,
             "pack": mod.PACK_ENV_ARGS_COMMAND + "; " + mod.PACK_BUILD_COMMAND}
 print(commands[which].replace(mod.PACK_BIN, "$PACK_BIN"))
 PY
@@ -32,25 +33,29 @@ PY
 
 pack_env_for() {
     python3 -I - "$repo" "$1" <<'PY'
-import sys
+import os, sys
 repo, fixture = sys.argv[1:3]
 sys.path.insert(0, f"{repo}/deployment-services/application-service")
 sys.path.insert(0, f"{repo}/deployment-services")
-import os
-from api.builds.preflight import classify
-files = [n for n in os.listdir(fixture) if os.path.isfile(os.path.join(fixture, n))]
+from api.builds.preflight import classify, monorepo_hint
+tree = sorted(os.path.relpath(os.path.join(d, f), fixture) for d, _, fs in os.walk(fixture) for f in fs)
 def read(name):
     with open(os.path.join(fixture, name)) as f:
         return f.read()
-result = classify(files, read)
+result = classify([p for p in tree if "/" not in p], read, tree)
+if result.kind == "unknown":
+    result = monorepo_hint(tree, read) or result
 print(" ".join(f"{k}={v}" for k, v in result.pack_env))
 print(" ".join(result.buildpack_order))
+print(result.procfile)
+print(result.build_context)
 PY
 }
 
 pull_cmd="$(spec_command pull)"
 pack_cmd="$(spec_command pack)"
-export PACK_BIN LP_PORT=9191 LP_DETECTED=proof LP_BP_ENV="" LP_BP_ORDER=""
+procfile_cmd="$(spec_command procfile)"
+export PACK_BIN LP_PORT=9191 LP_DETECTED=proof LP_BP_ENV="" LP_BP_ORDER="" LP_PROCFILE=""
 status=0
 
 eval "$pull_cmd"
@@ -58,16 +63,18 @@ for name in "${fixtures[@]}"; do
     image="lp-bp-$name" container="lp-bp-run-$name"
     echo "=== $name"
     export LP_IMAGE="$image"
-    { IFS= read -r LP_BP_ENV; IFS= read -r LP_BP_ORDER; } < <(pack_env_for "$here/$name")
-    export LP_BP_ENV LP_BP_ORDER
-    echo "  LP_BP_ENV=$LP_BP_ENV LP_BP_ORDER=$LP_BP_ORDER"
-    (cd "$here/$name" && eval "$pack_cmd") 2>&1 | grep -E "participating|^paketo-buildpacks/|Successfully built|ERROR" || true
+    { IFS= read -r LP_BP_ENV; IFS= read -r LP_BP_ORDER; IFS= read -r LP_PROCFILE; IFS= read -r context; } < <(pack_env_for "$here/$name")
+    export LP_BP_ENV LP_BP_ORDER LP_PROCFILE
+    echo "  LP_BP_ENV=$LP_BP_ENV LP_BP_ORDER=$LP_BP_ORDER LP_PROCFILE=$LP_PROCFILE context=${context:-.}"
+    work="$(mktemp -d)"
+    cp -r "$here/$name/${context:-.}/." "$work"
+    (cd "$work" && eval "$procfile_cmd" && eval "$pack_cmd") 2>&1 | grep -E "participating|^paketo-buildpacks/|Successfully built|ERROR|rror:|Failed" || true
     for case in "default:9191:" "explicit:7000:-e PORT=7000"; do
         label="${case%%:*}" rest="${case#*:}" port="${rest%%:*}" extra="${rest#*:}"
         # shellcheck disable=SC2086
         docker run --rm -d --name "$container" $extra -p "127.0.0.1:0:$port" "$image" >/dev/null
         host_port="$(docker port "$container" "$port/tcp" | head -1 | sed 's/.*://')"
-        sleep 3
+        for _ in $(seq 1 20); do curl -s -m 2 -o /dev/null "http://127.0.0.1:$host_port/" && break; sleep 1; done
         if body="$(curl -fsS -m 5 "http://127.0.0.1:$host_port/")"; then
             echo "  $label port $port: ${body:0:120}"
         else
@@ -82,6 +89,8 @@ for name in "${fixtures[@]}"; do
         esac
         docker rm -f "$container" >/dev/null
     done
+    rm -rf "$work"
+    rm -rf "$work"
     docker rmi "$image" >/dev/null
     docker volume ls --quiet --filter "name=pack-cache-library_${image}_" | xargs -r docker volume rm >/dev/null
 done

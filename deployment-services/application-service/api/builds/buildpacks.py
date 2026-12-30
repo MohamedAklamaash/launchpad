@@ -12,7 +12,8 @@ from shared.buildpacks import (
 )
 
 from api.builds.port import BuildError, tarball_file_names
-from api.builds.preflight import classify, missing_dockerfile
+from api.builds.preflight import classify, missing_dockerfile, monorepo_hint
+from api.builds.preflight_result import KIND_UNKNOWN, Preflight, refuse
 
 UNAVAILABLE_MESSAGE = (
     "Buildpacks are not available on this target yet. Add a Dockerfile to the repository "
@@ -34,6 +35,7 @@ class BuildPlan:
     detected: tuple[str, ...] = ()
     pack_env: tuple[tuple[str, str], ...] = ()
     buildpack_order: tuple[str, ...] = ()
+    procfile: str = ""
 
 
 def effective_strategy(strategy: str | None) -> str:
@@ -76,8 +78,19 @@ def plan_build(strategy: str | None, tarball_path, context_dir: str, dockerfile:
             raise BuildError(missing_dockerfile(dockerfile, MISSING_DOCKERFILE_FIX).refusal())
         return BuildPlan(STRATEGY_DOCKERFILE)
     prefix = f"{context_dir}/"
-    root_files = {n[len(prefix):] for n in names if n.startswith(prefix) and "/" not in n[len(prefix):]}
-    result = classify(root_files, _tarball_reader(tarball_path, prefix))
+    tree = [n[len(prefix):] for n in names if n.startswith(prefix)]
+    root_files = [n for n in tree if "/" not in n]
+    reader = _tarball_reader(tarball_path, prefix)
+    result = classify(root_files, reader, tree)
+    if result.kind == KIND_UNKNOWN and "/" not in context_dir:
+        result = _subfolder_refusal(tree, reader) or result
     if not result.deployable:
         raise BuildError(result.refusal())
-    return BuildPlan(STRATEGY_BUILDPACKS, (result.label,), result.pack_env, result.buildpack_order)
+    return BuildPlan(STRATEGY_BUILDPACKS, (result.label,), result.pack_env, result.buildpack_order, result.procfile)
+
+
+def _subfolder_refusal(tree: list[str], read) -> Preflight | None:
+    found = monorepo_hint(tree, read)
+    if found is None:
+        return None
+    return refuse(found.kind, found.label, found.summary, f"Set the build context to {found.build_context} in the application's settings.")

@@ -159,15 +159,15 @@ def test_no_dockerfile_builds_with_buildpacks_and_names_what_was_detected(monkey
     overrides = {e["name"]: e["value"] for e in kwargs["environmentVariablesOverride"]}
     assert overrides == {
         "LP_SOURCE_URI": overrides["LP_SOURCE_URI"], "LP_CONTEXT_DIR": TOP, "LP_IMAGE": DESTINATION,
-        "LP_PORT": "9000", "LP_DETECTED": "Go", "LP_BP_ENV": "", "LP_BP_ORDER": "",
+        "LP_PORT": "9000", "LP_DETECTED": "Go", "LP_BP_ENV": "", "LP_BP_ORDER": "", "LP_PROCFILE": "",
     }
     assert handle.state["method"] == "buildpacks"
 
 
 def test_no_application_variable_reaches_the_build(monkeypatch, buildpacks_on):
-    kwargs, _ = _start(["requirements.txt"], monkeypatch)
+    kwargs, _ = _start(["requirements.txt", "Procfile"], monkeypatch)
     assert {e["name"] for e in kwargs["environmentVariablesOverride"]} <= {
-        "LP_SOURCE_URI", "LP_CONTEXT_DIR", "LP_IMAGE", "LP_PORT", "LP_DETECTED", "LP_BP_ENV", "LP_BP_ORDER"}
+        "LP_SOURCE_URI", "LP_CONTEXT_DIR", "LP_IMAGE", "LP_PORT", "LP_DETECTED", "LP_BP_ENV", "LP_BP_ORDER", "LP_PROCFILE"}
 
 
 def test_choosing_buildpacks_beats_a_dockerfile(monkeypatch, buildpacks_on):
@@ -188,7 +188,7 @@ def test_the_context_root_is_what_detection_reads(monkeypatch, buildpacks_on):
     assert overrides["LP_DETECTED"] == "Node.js" and overrides["LP_CONTEXT_DIR"] == f"{TOP}/services/api"
 
 
-@pytest.mark.parametrize("files", [["README.md"], ["src/package.json"], ["composer.json", "Cargo.toml"]])
+@pytest.mark.parametrize("files", [["README.md"], ["Cargo.toml", "src/main.rs"]])
 def test_no_supported_language_is_a_plain_failure_before_anything_is_uploaded(monkeypatch, buildpacks_on, files):
     session = _builder(monkeypatch, files)
     request = BuildRequest(

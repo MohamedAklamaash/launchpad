@@ -116,7 +116,7 @@ def test_buildpacks_are_off_by_default_and_list_the_verified_languages(monkeypat
     monkeypatch.delenv("BUILDPACKS_ENABLED", raising=False)
     capability = _buildpacks(user)
     assert capability["enabled"] is False
-    assert [lang["label"] for lang in capability["languages"]] == ["Node.js", "Python", "Go", "Java (Maven)", "Ruby"]
+    assert [lang["label"] for lang in capability["languages"]] == ["Node.js", "Python", "Go", "Java (Maven)", "Java (Gradle)", "Ruby"]
 
 
 def test_buildpacks_follow_the_platform_flag(monkeypatch, user):

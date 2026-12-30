@@ -17,6 +17,7 @@ Values Launchpad sets per build (StartBuild environment overrides):
   LP_BP_ENV       space-separated KEY=VALUE buildpack settings chosen by the source preflight
                   (api/builds/preflight.py: fixed names and folder names, never repository text)
   LP_BP_ORDER     space-separated buildpack ids that replace the builder's detection order
+  LP_PROCFILE     start command written to a Procfile when the repository has none (Flask, FastAPI, Django)
 """
 from shared.buildpacks import (
     BUILDER_IMAGE,
@@ -34,6 +35,7 @@ PACK_ENV_ARGS_COMMAND = (
     'bp_env=(); for kv in ${LP_BP_ENV:-}; do bp_env+=(--env "$kv"); done; '
     'for id in ${LP_BP_ORDER:-}; do bp_env+=(--buildpack "$id"); done'
 )
+WRITE_PROCFILE_COMMAND = '[ -z "${LP_PROCFILE:-}" ] || printf \'web: %s\\n\' "$LP_PROCFILE" > Procfile'
 PACK_BUILD_COMMAND = (
     f'{PACK_BIN} build "$LP_IMAGE" --path . --builder "{BUILDER_IMAGE}" --run-image "{RUN_IMAGE}" '
     '--trust-builder --pull-policy if-not-present --clear-cache --env "BPE_DEFAULT_PORT=$LP_PORT" '
@@ -42,7 +44,7 @@ PACK_BUILD_COMMAND = (
 
 
 def build_environment(source_uri: str, context_dir: str, image: str, port: int, detected: tuple[str, ...],
-                      pack_env: tuple[tuple[str, str], ...] = (), buildpack_order: tuple[str, ...] = ()) -> dict:
+                      pack_env: tuple[tuple[str, str], ...] = (), buildpack_order: tuple[str, ...] = (), procfile: str = "") -> dict:
     return {
         "LP_SOURCE_URI": source_uri,
         "LP_CONTEXT_DIR": context_dir,
@@ -51,6 +53,7 @@ def build_environment(source_uri: str, context_dir: str, image: str, port: int, 
         "LP_DETECTED": ", ".join(detected),
         "LP_BP_ENV": " ".join(f"{key}={value}" for key, value in pack_env),
         "LP_BP_ORDER": " ".join(buildpack_order),
+        "LP_PROCFILE": procfile,
     }
 
 
@@ -86,6 +89,7 @@ def build_commands() -> list[str]:
         'cd "/tmp/lp-src/$LP_CONTEXT_DIR"',
         ('echo "[launchpad] No Dockerfile build: using Paketo buildpacks ('
          f'pack {PACK_VERSION}); detected: $LP_DETECTED; default port: $LP_PORT"'),
+        WRITE_PROCFILE_COMMAND,
         PACK_ENV_ARGS_COMMAND,
         PACK_BUILD_COMMAND,
         'docker push "$LP_IMAGE"',
