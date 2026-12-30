@@ -70,7 +70,10 @@ the repository inspection, shown only when buildpacks are on and the repository 
 | `package.json` with a `build` script and Vite, Create React App, Vue CLI, Astro, Gatsby, SvelteKit static adapter, Parcel, or Next with `output: 'export'`, and no server | Static site: built with `BP_NODE_RUN_SCRIPTS=build`, served by nginx |
 | Angular with no server | Refused: its output folder cannot be known from the repository. Add a Dockerfile or a start script |
 | other `package.json` (no start script, no server file, no known front-end) | Refused: `Add a "start" script to package.json that starts your server, or add a Dockerfile` |
-| Python, Go, Maven, Ruby markers | As before |
+| `requirements.txt` | Python: the `Procfile`, else a generated one (Flask, FastAPI, Django), else refused |
+| `pyproject.toml` / `Pipfile` only, `composer.json` | Refused with the fix |
+| `go.mod`, `pom.xml`, `build.gradle(.kts)`, `Gemfile` | As before |
+| Next.js with `build` and `start` scripts | Built, then `npm start` |
 | only `index.html` at the root | Static site served by nginx |
 | anything else | `No supported language found ...` (hint `buildpacks_no_language`) |
 
@@ -87,18 +90,36 @@ environment-variables buildpack first it listens on the configured port, and an 
 The values travel in `LP_BP_ENV` / `LP_BP_ORDER` (fixed names and folder names chosen by the classifier, never
 repository text) and the buildspec turns them into pack arguments.
 
+Output folder: the framework default (`dist`, `build`, `out`, `public`) unless the project declares one that is
+a plain folder name: Vite/Astro `outDir`, Vue CLI `outputDir`, SvelteKit `pages` in their config, Create React App
+`BUILD_PATH` in `.env`, `.env.production` or the build script. A declared folder that is computed, absolute or
+contains `..` is refused with the fix instead of serving an empty site.
+
+Next.js: with `output: 'export'` it is a static site. Otherwise it needs `build` and `start` scripts; Launchpad then
+runs `BP_NODE_RUN_SCRIPTS=build` with `NODE_ENV=production` (without it `next build` failed in the pinned builder with
+"`<Html>` should not be imported outside of pages/_document") and starts it with `npm start`.
+
+Python without a Procfile: a Flask, FastAPI or Django project gets a Procfile generated in the build input, from the
+app object it finds (`app = Flask(...)`, `app = FastAPI(...)`, a `create_app()` factory, or `manage.py` plus
+`<pkg>/wsgi.py`): `gunicorn module:app --bind 0.0.0.0:$PORT` or `uvicorn module:app --host 0.0.0.0 --port $PORT`.
+The server (gunicorn, uvicorn) must already be in `requirements.txt`; if it is not, or no app object is found, the
+deploy is refused with the line to add. A repository `Procfile` is never replaced. Poetry (`pyproject.toml`) and
+Pipenv (`Pipfile`) without `requirements.txt` are refused with the `requirements.txt` fix (the builder has the
+buildpacks, but that path has not been run). PHP (`composer.json`) is refused: the pinned builder has no PHP.
+
+Versions: `engines.node`, `.nvmrc`, `.node-version`, `.python-version` and `runtime.txt` are checked against the
+versions in the pinned builder (`NODE_VERSIONS`, `PYTHON_VERSIONS` in `shared/buildpacks.py`, read from the
+`buildpack.toml` of node-engine 9.1.1 and cpython 1.20.2: Node 20, 22, 24, 26; Python 3.10 to 3.15). A request none of
+them satisfies is refused and names the available lines. Ranges Launchpad cannot parse are let through. Re-read the two
+lists when `BUILDER_IMAGE` changes.
+
 Monorepos: the wizard looks one folder down. A repository with no marker at the root but a project in one
-subfolder (`web/package.json`) is reported with `Set the build context to web`, and the new-application step
-stays blocked until the build context is set (the build itself reads the context root only).
+subfolder (`web/package.json`) is reported with that folder as `build_context`, the wizard fills the Build context field
+(unless the user typed one), and the build reads that directory (`LP_CONTEXT_DIR`). A deploy with an empty build context
+for such a repository is refused with `Set the build context to web`.
 
-Versions: Node versions come from `engines.node` / `.node-version` / `.nvmrc` as the Paketo buildpacks document reading them (not exercised here), and
-Python versions from their own pin files; Launchpad does not check them against what the pinned builder offers, so a
-version the builder lacks fails in the build with the buildpack's own message (shown as the build error).
-
-Limits: the output folder is the framework's default; a project that moves it (a custom Vite `build.outDir`,
-`BUILD_PATH` in Create React App) serves an empty site. Next without `output: 'export'` still runs
-`npm start` without a build step. Preflight runs when the build starts, before the source is uploaded and before
-CodeBuild is called, not when the deploy is queued.
+Limits: Preflight runs when the build starts, before the source is uploaded and before CodeBuild is called, not when the
+deploy is queued. Gradle projects need nothing extra; wrapper-less builds use the builder's Gradle 8.10.
 
 ### Port and start command
 
@@ -159,12 +180,14 @@ reads these files at the build context root, so a monorepo sets the build contex
 | Node server | `package.json` with `start`, or a `server`, `app`, `main` or `index` file (`.js`, `.cjs`, `.mjs`) | `npm start` or the file | `PORT` (image default is the app port) | `/` |
 | Node static | see above | nginx | nginx listens on the app port (`PORT` overrides) | `/` |
 | Plain HTML | `index.html` only | nginx | as above | `/` |
-| Python | `requirements.txt` (+ `Procfile`) | the `Procfile` `web:` entry | `PORT` | `/` |
+| Python | `requirements.txt` (+ `Procfile`, or Flask/FastAPI/Django) | the `Procfile` `web:` entry, or the generated one | `PORT` | `/` |
 | Go | `go.mod` | the built binary | `PORT` | `/` |
 | Java (Maven) | `pom.xml` | the executable jar | `PORT` | `/` |
+| Java (Gradle) | `build.gradle` / `.kts` | the executable jar | `PORT` | `/` |
+| Next.js server | `next` + `build`/`start` scripts | `npm start` | `PORT` | `/` |
 | Ruby | `Gemfile` | puma | `PORT` | `/` |
 
-Not supported yet: Gradle, Poetry, Pipenv, PHP (not in `builder-jammy-base`), .NET.
+Not supported: Poetry, Pipenv, PHP (not in `builder-jammy-base`), .NET.
 
 ## Proof
 
@@ -182,12 +205,16 @@ from. All five answered on the baked-in default port and on an explicit `PORT`.
 Static sites (2026-12-30, pack 0.41.0, same pins, laptop): `static-html`, `static-vite` (real Vite 5 build) and
 `static-cra` (real react-scripts 5 build) built through the buildspec's own commands with the preflight's
 settings, answered 200 on the baked-in port and on an explicit `PORT`, and a client-side route fell back to
-`index.html` (200) for the two single-page apps and gave 404 for plain HTML. The same run re-proved Node (`node`, and `node-index`: only an `index.js`, no start script),
-Python (Procfile), Go and Java (Maven) on the baked-in and an explicit port. Ruby was not re-run on 2026-12-30
-(proven 2026-12-29). Reading only, not run: `engines.node` / `.node-version` handling, monorepo builds from a subfolder
-context (the wizard hint is unit-tested), Gradle, Poetry, Pipenv, PHP.
+`index.html` (200) for the two single-page apps and gave 404 for plain HTML. Re-run 2026-12-30 with the follow-up: `static-cra`, `static-html`, `node-index`, `python` (Procfile), `java-gradle`
+(Gradle 8.10 from the builder, executable jar), `python-flask` (generated `gunicorn app:app` Procfile),
+`python-fastapi` (generated `uvicorn main:app` Procfile), `next-server` (`next build` then `npm start`, with
+`NODE_ENV=production`), `monorepo` (project in `web/`, built from that context), each answered 200 on the baked-in
+and on an explicit `PORT`; `static-vite-outdir` (Vite `outDir: 'site'`, served from `site/`, SPA route 200) also passed. Earlier the same day: `node`, `go`, `java`, `static-vite`. Ruby was last proven 2026-12-29.
+Reading only, not run: Poetry, Pipenv, PHP (refused by design), Django (the generated command is unit-tested, not built),
+Python `create_app()` factories (unit-tested), `.nvmrc`/`engines` handling by the buildpack itself (Launchpad's own check
+is unit-tested against the builder's version list).
 
-Not claimed, because no fixture was built: .NET, PHP (not in `builder-jammy-base`), Gradle, Poetry and
+Not claimed, because no fixture was built: .NET, PHP (not in `builder-jammy-base`), Poetry and
 Pipenv Python projects, and anything Paketo's builder might detect by other files. A repository with one
 of those but no marker above fails with the no-supported-language message and the Dockerfile suggestion.
 

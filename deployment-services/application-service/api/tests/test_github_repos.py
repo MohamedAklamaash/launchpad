@@ -213,8 +213,8 @@ def test_inspect_points_at_the_subfolder_that_holds_the_project(monkeypatch):
         ("/repos/acme/site", _Resp(200, {"default_branch": "main"})),
     ]))
     preflight = inspect_repository(TOKEN, "https://github.com/acme/site")["preflight"]
-    assert preflight["deployable"] is False and "Set the build context to web" in preflight["fix"]
-    assert preflight["label"] == "Static site (Vite) in web/"
+    assert preflight["deployable"] is True and preflight["build_context"] == "web"
+    assert preflight["label"] == "Static site (Vite) in web/" and preflight["port"] == 8080
 
 
 def test_inspect_reports_no_preflight_with_buildpacks_off(monkeypatch):

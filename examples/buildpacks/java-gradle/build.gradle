@@ -1,0 +1,17 @@
+plugins {
+    id 'java'
+}
+
+group = 'dev.launchpad'
+version = '1.0.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+jar {
+    manifest {
+        attributes 'Main-Class': 'dev.launchpad.App'
+    }
+}

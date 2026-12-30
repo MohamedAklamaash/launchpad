@@ -23,7 +23,7 @@ export interface PlanInfo {
   dockerfiles: string[];
   dockerfile_path: string | null;
   port: number | null;
-  preflight?: { label: string; summary: string; deployable: boolean; fix: string } | null;
+  preflight?: { label: string; summary: string; deployable: boolean; fix: string; port?: number | null; build_context?: string } | null;
 }
 
 export interface BuildPlan {

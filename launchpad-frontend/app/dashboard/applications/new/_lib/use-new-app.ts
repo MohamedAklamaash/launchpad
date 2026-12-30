@@ -46,6 +46,7 @@ export function useNewApp(providers: SourceProviderCap[]) {
   const [extras, setExtras] = useState<Extras>({ autoDeploy: true, previews: false, databaseIds: [] });
   const nameTouched = useRef(false);
   const portTouched = useRef(false);
+  const contextTouched = useRef(false);
   const [form, setForm] = useState<NewApplicationForm>({
     infrastructure_id: '',
     name: '',
@@ -62,6 +63,7 @@ export function useNewApp(providers: SourceProviderCap[]) {
   const set = (k: string, v: string | number) => {
     if (k === 'name') nameTouched.current = true;
     if (k === 'port') portTouched.current = true;
+    if (k === 'build_context') contextTouched.current = true;
     setForm((p) => ({ ...p, [k]: v }));
   };
 
@@ -110,7 +112,8 @@ export function useNewApp(providers: SourceProviderCap[]) {
           ...p,
           project_branch: branch || info.default_branch || p.project_branch,
           dockerfile_path: info.dockerfile_path ?? p.dockerfile_path,
-          port: portAfterInspection(info.port, portTouched.current, p.port),
+          port: portAfterInspection(info.port ?? info.preflight?.port, portTouched.current, p.port),
+          build_context: contextTouched.current ? p.build_context : info.preflight?.build_context ?? '',
           name: nameTouched.current ? p.name : defaultAppName(url, info.suggested_name),
         }));
       })
@@ -123,6 +126,7 @@ export function useNewApp(providers: SourceProviderCap[]) {
   const chooseRepo = (url: string, branch: string, provider: string) => {
     nameTouched.current = false;
     portTouched.current = false;
+    contextTouched.current = false;
     setSourceProvider(provider);
     setEnvRows((rows) => rows.filter(([k, v]) => v !== '' || !needed.includes(k)));
     setNeeded([]);

@@ -94,9 +94,14 @@ def test_an_express_app_with_only_an_index_file_is_a_node_server(monkeypatch):
 
 
 def test_a_front_end_that_also_has_a_server_file_keeps_its_server(monkeypatch):
-    files = {**VITE, "server.js": ""}
+    files = {**VITE, "server.js": "require('express')().listen(8080)"}
     kwargs, _ = _start(files, monkeypatch)
     assert _pack_env(kwargs) == {}
+
+
+def test_a_bundler_entry_file_at_the_root_does_not_make_a_front_end_a_server(monkeypatch):
+    kwargs, _ = _start({**VITE, "main.js": "import './style.css'", "index.js": ""}, monkeypatch)
+    assert _pack_env(kwargs)["BP_WEB_SERVER"] == "nginx"
 
 
 def test_a_plain_html_site_is_served_by_nginx(monkeypatch):
@@ -127,10 +132,10 @@ def test_angular_is_refused_because_its_output_folder_is_not_known(monkeypatch):
     assert "Angular" in message and "Dockerfile" in message
 
 
-def test_next_without_export_and_without_a_server_script_is_refused(monkeypatch):
+def test_next_without_export_and_without_a_start_script_is_refused_with_the_scripts_to_add(monkeypatch):
     files = {"package.json": _package({"build": "next build", "dev": "next dev"}, deps={"next": "14"})}
     message, _ = _refusal(files, monkeypatch)
-    assert 'Add a "start" script' in message
+    assert '"start": "next start"' in message
 
 
 def test_other_languages_build_as_before(monkeypatch):
@@ -164,6 +169,117 @@ def test_with_the_flag_off_a_missing_dockerfile_is_still_refused_early(monkeypat
     with pytest.raises(BuildError, match="No Dockerfile was found"):
         cb_mod.CodeBuildBuilder().start(SimpleNamespace(id=uuid.uuid4(), name="my-app"), infra, env, request)
     session.clients["codebuild"].start_build.assert_not_called()
+
+
+def _procfile(kwargs) -> str:
+    return {e["name"]: e["value"] for e in kwargs["environmentVariablesOverride"]}["LP_PROCFILE"]
+
+
+def test_a_vite_outdir_is_the_folder_nginx_serves(monkeypatch):
+    files = {**VITE, "vite.config.ts": "export default defineConfig({ build: { outDir: './public_html' } })"}
+    kwargs, _ = _start(files, monkeypatch)
+    assert _pack_env(kwargs)["BP_WEB_SERVER_ROOT"] == "public_html"
+
+
+def test_a_vite_outdir_that_is_computed_is_refused_instead_of_serving_an_empty_site(monkeypatch):
+    files = {**VITE, "vite.config.ts": "export default { build: { outDir: path.resolve(__dirname, 'x') } }"}
+    message, _ = _refusal(files, monkeypatch)
+    assert "outDir" in message and "Dockerfile" in message
+
+
+def test_a_cra_build_path_is_the_folder_nginx_serves(monkeypatch):
+    kwargs, _ = _start({**CRA, ".env": "BUILD_PATH=./web-build\n"}, monkeypatch)
+    assert _pack_env(kwargs)["BP_WEB_SERVER_ROOT"] == "web-build"
+
+
+def test_an_absolute_output_folder_is_refused(monkeypatch):
+    message, _ = _refusal({**CRA, ".env": "BUILD_PATH=/var/www"}, monkeypatch)
+    assert "BUILD_PATH" in message
+
+
+def test_next_with_build_and_start_scripts_builds_before_it_starts(monkeypatch):
+    files = {"package.json": _package({"build": "next build", "start": "next start"}, deps={"next": "14"})}
+    kwargs, _ = _start(files, monkeypatch)
+    assert _pack_env(kwargs) == {"BP_NODE_RUN_SCRIPTS": "build", "NODE_ENV": "production"} and _order(kwargs) == []
+
+
+@pytest.mark.parametrize("requirements,source,expected", [
+    ("flask\ngunicorn\n", {"app.py": "from flask import Flask\napp = Flask(__name__)\n"},
+     "gunicorn app:app --bind 0.0.0.0:$PORT"),
+    ("flask\ngunicorn\n", {"wsgi.py": "application = Flask(__name__)\n"},
+     "gunicorn wsgi:application --bind 0.0.0.0:$PORT"),
+    ("flask\ngunicorn\n", {"app.py": "def create_app():\n    return 1\n"},
+     'gunicorn "app:create_app()" --bind 0.0.0.0:$PORT'),
+    ("fastapi[standard]\nuvicorn\n", {"main.py": "app = FastAPI()\n"},
+     "uvicorn main:app --host 0.0.0.0 --port $PORT"),
+    ("fastapi\nuvicorn\n", {"app/main.py": "api = FastAPI(title='x')\n"},
+     "uvicorn app.main:api --host 0.0.0.0 --port $PORT"),
+    ("django\ngunicorn\n", {"manage.py": "", "shop/wsgi.py": ""}, "gunicorn shop.wsgi --bind 0.0.0.0:$PORT"),
+])
+def test_python_without_a_procfile_gets_one_from_the_framework_it_uses(monkeypatch, requirements, source, expected):
+    kwargs, handle = _start({"requirements.txt": requirements, **source}, monkeypatch)
+    assert handle.state["method"] == "buildpacks" and _procfile(kwargs) == expected
+
+
+def test_a_repository_procfile_is_never_replaced(monkeypatch):
+    kwargs, _ = _start({"requirements.txt": "flask\ngunicorn\n", "Procfile": "web: x", "app.py": "app = Flask(1)"},
+                       monkeypatch)
+    assert _procfile(kwargs) == ""
+
+
+def test_flask_without_gunicorn_is_refused_with_the_line_to_add(monkeypatch):
+    message, _ = _refusal({"requirements.txt": "flask\n", "app.py": "app = Flask(1)"}, monkeypatch)
+    assert "Add gunicorn to requirements.txt" in message
+
+
+def test_python_with_no_way_to_start_it_is_refused_with_a_procfile_example(monkeypatch):
+    message, _ = _refusal({"requirements.txt": "requests\n", "script.py": ""}, monkeypatch)
+    assert "web: gunicorn" in message
+
+
+@pytest.mark.parametrize("files", [{"pyproject.toml": "[tool.poetry]"}, {"Pipfile": ""}])
+def test_poetry_and_pipenv_projects_are_refused_with_the_requirements_fix(monkeypatch, files):
+    message, _ = _refusal(files, monkeypatch)
+    assert "requirements.txt" in message and "Dockerfile" in message
+
+
+def test_php_is_refused_because_the_builder_has_no_php(monkeypatch):
+    message, _ = _refusal({"composer.json": "{}", "index.php": ""}, monkeypatch)
+    assert "PHP" in message and "Dockerfile" in message
+
+
+@pytest.mark.parametrize("engines", ["14.x", ">=14 <16", "^16.0.0", "18"])
+def test_a_node_version_the_builder_lacks_is_refused_with_the_versions_it_has(monkeypatch, engines):
+    files = {"package.json": json.dumps({"engines": {"node": engines}, "scripts": {"start": "node a.js"}})}
+    message, _ = _refusal(files, monkeypatch)
+    assert "does not have" in message and "20, 22, 24, 26" in message
+
+
+@pytest.mark.parametrize("engines", [">=18", "20.x", "^22.0.0", "20 || 22", "~24.23", "lts/*"])
+def test_a_node_version_the_builder_has_builds(monkeypatch, engines):
+    files = {"package.json": json.dumps({"engines": {"node": engines}, "scripts": {"start": "node a.js"}})}
+    _, handle = _start(files, monkeypatch)
+    assert handle.state["method"] == "buildpacks"
+
+
+def test_nvmrc_and_python_version_pins_are_checked_too(monkeypatch):
+    message, _ = _refusal({"package.json": _package({"start": "x"}), ".nvmrc": "v12.22.0"}, monkeypatch)
+    assert "Node.js v12.22.0" in message
+    message, _ = _refusal({"requirements.txt": "x", "Procfile": "w", "runtime.txt": "python-3.8.10"}, monkeypatch)
+    assert "Python 3.8.10" in message and "3.10, 3.11" in message
+
+
+def test_a_project_in_a_subfolder_is_refused_at_build_time_with_the_context_to_set(monkeypatch):
+    message, _ = _refusal({"README.md": "", "web/package.json": VITE["package.json"], "web/index.html": ""}, monkeypatch)
+    assert "Set the build context to web" in message
+
+
+def test_the_build_context_is_what_the_build_reads_in_a_monorepo(monkeypatch):
+    files = {"README.md": "", "web/package.json": VITE["package.json"], "web/index.html": ""}
+    kwargs, _ = _start(files, monkeypatch, build_context="web")
+    assert _pack_env(kwargs)["BP_WEB_SERVER_ROOT"] == "dist"
+    overrides = {e["name"]: e["value"] for e in kwargs["environmentVariablesOverride"]}
+    assert overrides["LP_CONTEXT_DIR"].endswith("/web")
 
 
 def test_the_pack_command_passes_only_preflight_settings_through_one_array():
