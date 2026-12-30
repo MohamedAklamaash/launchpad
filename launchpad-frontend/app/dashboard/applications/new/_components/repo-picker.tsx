@@ -1,75 +1,183 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
-import { Check, GitBranch, Lock, Search } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SourceMark } from '@/components/source-mark';
+import { describeApiError } from '@/lib/api-error';
+import type { GithubRepository } from '@/lib/api/github';
+import { sourcesApi, type SourceListingError } from '@/lib/api/sources';
+import { cappedSources, countBySource, readRecentRepos, rememberRecentRepo, SOURCE_LIST_CAP, visibleRepos } from '@/lib/repo-picker';
+import { clearNeedsReconnect, markNeedsReconnect } from '@/lib/source-connections';
+import { RECONNECT_CODES, sourceLabel } from '@/lib/source-providers';
+import { useSourceProviders } from '@/lib/use-source-providers';
 import { cn } from '@/lib/utils';
-import { githubApi, type GithubRepository } from '@/lib/api/github';
-import type { RepoListing, SourceListingError } from '@/lib/api/sources';
-import { filterBySource, sourceChoices } from '@/lib/repo-listing';
+import { ROW_HEIGHT, RepoRow } from './repo-picker-parts';
 
-export type PickerState = 'loading' | 'ready' | 'unavailable';
+const NoSourcesState = dynamic(() => import('./repo-picker-states').then((m) => m.NoSourcesState), { ssr: false });
+const SourceErrorRow = dynamic(() => import('./repo-picker-states').then((m) => m.SourceErrorRow), { ssr: false });
 
 interface Props {
   selected: string | null;
   onSelect: (repo: GithubRepository) => void;
-  /** Called once with the reason when the list cannot be loaded (no token, provider down). */
+  /** Called with the reason when the list cannot be loaded at all (not for one failing source). */
   onUnavailable: (reason: string, code?: string) => void;
-  /** Defaults to the GitHub list; other providers pass their own. */
-  fetchRepos?: (q: string) => Promise<GithubRepository[] | RepoListing>;
-  providerLabel?: string;
 }
 
-const DEBOUNCE_MS = 250;
+const DEBOUNCE_MS = 300;
 
-function relative(iso: string | null): string {
-  if (!iso) return '';
-  const days = Math.round((Date.now() - Date.parse(iso)) / 86_400_000);
-  if (days <= 0) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 30) return `${days} days ago`;
-  const months = Math.round(days / 30);
-  return months < 12 ? `${months} mo ago` : `${Math.round(months / 12)} y ago`;
-}
+const tag = (repos: GithubRepository[], id: string, label: string): GithubRepository[] =>
+  repos.map((r) => ({ ...r, source: r.source ?? id, source_label: r.source_label ?? label }));
 
-/** Search over the repositories the signed-in GitHub account can push to; one click picks one. */
-export function RepoPicker({ selected, onSelect, onUnavailable, fetchRepos = githubApi.listRepositories, providerLabel = 'GitHub' }: Props) {
-  const [query, setQuery] = useState('');
+type SearchState = 'searching' | 'failed';
+
+/**
+ * One combobox over every connected source: the first fetch is searched on the client as you type;
+ * a source that filled the 100-repository cap is also searched on its own side, so the rest of a
+ * large account stays reachable. A source that fails is one row with its own next click.
+ */
+export function RepoPicker({ selected, onSelect, onUnavailable }: Props) {
+  const providers = useSourceProviders();
   const [repos, setRepos] = useState<GithubRepository[] | null>(null);
   const [errors, setErrors] = useState<SourceListingError[]>([]);
+  const [noSources, setNoSources] = useState(false);
+  const [query, setQuery] = useState('');
   const [only, setOnly] = useState<string | null>(null);
-  const [state, setState] = useState<PickerState>('loading');
+  const [active, setActive] = useState(-1);
+  const [recents, setRecents] = useState<string[]>([]);
+  const [retrying, setRetrying] = useState<Set<string>>(new Set());
+  const [searchState, setSearchState] = useState<Record<string, SearchState>>({});
+  const [searched, setSearched] = useState<{ query: string; repos: GithubRepository[] }>({ query: '', repos: [] });
+  const unavailable = useRef(onUnavailable);
+  useEffect(() => {
+    unavailable.current = onUnavailable;
+  });
   const listId = useId();
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const load = useCallback(() => {
+    setRepos(null);
+    setNoSources(false);
+    sourcesApi
+      .listAllRepositories('')
+      .then((listing) => {
+        setRepos(listing.repositories);
+        setErrors(listing.errors);
+      })
+      .catch((err: unknown) => {
+        const data = (err as { response?: { data?: { error?: string; code?: string } } }).response?.data;
+        if (data?.code === 'source_not_connected') {
+          setNoSources(true);
+          setRepos([]);
+          return;
+        }
+        setRepos([]);
+        unavailable.current(describeApiError(err, 'Could not list your repositories.').message, data?.code);
+      });
+  }, []);
 
   useEffect(() => {
+    setRecents(readRecentRepos());
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    for (const e of errors) if (RECONNECT_CODES.has(e.code)) markNeedsReconnect(e.source);
+    for (const id of countBySource(repos ?? []).keys()) clearNeedsReconnect(id);
+  }, [errors, repos]);
+
+  const capped = useMemo(() => cappedSources(repos ?? []), [repos]);
+  const term = query.trim();
+
+  useEffect(() => {
+    const targets = capped.filter((id) => !only || id === only);
+    if (!term || targets.length === 0) {
+      setSearchState({});
+      setSearched({ query: '', repos: [] });
+      return;
+    }
     let live = true;
     const timer = setTimeout(() => {
-      fetchRepos(query)
-        .then((result) => {
-          if (!live) return;
-          const listing = Array.isArray(result) ? { repositories: result, errors: [] } : result;
-          setRepos(listing.repositories);
-          setErrors(listing.errors);
-          setState('ready');
-        })
-        .catch((err: unknown) => {
-          if (!live) return;
-          const error = err as { response?: { data?: { error?: string; code?: string } } };
-          setState('unavailable');
-          onUnavailable(error.response?.data?.error || `Could not list your ${providerLabel} repositories.`, error.response?.data?.code);
-        });
-    }, repos === null ? 0 : DEBOUNCE_MS);
+      setSearchState(Object.fromEntries(targets.map((id) => [id, 'searching' as const])));
+      Promise.all(
+        targets.map((id) =>
+          sourcesApi
+            .listRepositories(id, term)
+            .then((found) => ({ id, found: tag(found, id, sourceLabel(providers, id)) }))
+            .catch(() => ({ id, found: null })),
+        ),
+      ).then((results) => {
+        if (!live) return;
+        setSearched({ query: term, repos: results.flatMap((r) => r.found ?? []) });
+        setSearchState(Object.fromEntries(results.filter((r) => r.found === null).map((r) => [r.id, 'failed' as const])));
+      });
+    }, DEBOUNCE_MS);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `repos === null` only decides the first fetch's delay; onUnavailable is a state setter
-  }, [query, fetchRepos]);
+  }, [term, only, capped, providers]);
 
-  if (state === 'unavailable') return null;
-  const choices = sourceChoices(repos ?? [], errors);
-  const shown = filterBySource(repos ?? [], only);
+  const retry = async (source: string) => {
+    setRetrying((s) => new Set(s).add(source));
+    try {
+      const found = tag(await sourcesApi.listRepositories(source, ''), source, sourceLabel(providers, source));
+      setRepos((list) => [...(list ?? []).filter((r) => r.source !== source), ...found]);
+      setErrors((list) => list.filter((e) => e.source !== source));
+    } catch (err: unknown) {
+      const message = describeApiError(err, `Could not list your ${sourceLabel(providers, source)} repositories.`).message;
+      setErrors((list) => list.map((e) => (e.source === source ? { ...e, error: message } : e)));
+    } finally {
+      setRetrying((s) => {
+        const next = new Set(s);
+        next.delete(source);
+        return next;
+      });
+    }
+  };
+
+  const shown = useMemo(
+    () => visibleRepos({ repos: repos ?? [], query, only, recents, fromSearch: searched.query === term ? searched.repos : [] }),
+    [repos, query, only, recents, searched, term],
+  );
+  const counts = countBySource(repos ?? []);
+  const sourceIds = [...new Set([...counts.keys(), ...errors.map((e) => e.source)])];
+
+  useEffect(() => setActive(-1), [query, only]);
+  useEffect(() => {
+    if (active >= 0) listRef.current?.children[active]?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+
+  const pick = (repo: GithubRepository) => {
+    setRecents(rememberRecentRepo(repo.html_url));
+    onSelect(repo);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown' && shown.length > 0) {
+      e.preventDefault();
+      setActive((i) => (i + 1) % shown.length);
+    } else if (e.key === 'ArrowUp' && shown.length > 0) {
+      e.preventDefault();
+      setActive((i) => (i <= 0 ? shown.length - 1 : i - 1));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (shown[active]) pick(shown[active]);
+    } else if (e.key === 'Escape' && query) {
+      e.preventDefault();
+      setQuery('');
+    }
+  };
+
+  if (noSources) return <NoSourcesState providers={providers} onConnected={load} />;
+
+  const searchingIds = Object.entries(searchState).filter(([, s]) => s === 'searching').map(([id]) => id);
+  const failedSearchIds = Object.entries(searchState).filter(([, s]) => s === 'failed').map(([id]) => id);
+  const cappedShown = capped.filter((id) => !only || id === only);
+  const optionId = (i: number) => `${listId}-opt-${i}`;
+  const listOpen = repos !== null && shown.length > 0;
 
   return (
     <div className="space-y-2">
@@ -78,84 +186,91 @@ export function RepoPicker({ selected, onSelect, onUnavailable, fetchRepos = git
         <Input
           aria-label="Search your repositories"
           role="combobox"
-          aria-expanded="true"
-          aria-controls={listId}
+          aria-expanded={listOpen}
+          aria-controls={listOpen ? listId : undefined}
+          aria-autocomplete="list"
+          aria-activedescendant={active >= 0 ? optionId(active) : undefined}
           autoComplete="off"
+          spellCheck={false}
           placeholder="Search your repositories"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="pl-8"
+          onKeyDown={onKeyDown}
+          className="h-10 pl-8 text-base sm:h-9 sm:text-sm"
         />
       </div>
-      {choices.length > 1 && (
+
+      {sourceIds.length > 1 && (
         <div role="group" aria-label="Source" className="flex flex-wrap gap-1.5">
-          {[{ id: null, label: 'All' }, ...choices].map((c) => (
-            <button key={c.id ?? 'all'} type="button" aria-pressed={only === c.id} onClick={() => setOnly(c.id)}
-              className={cn('rounded-md border border-border px-2 py-1 text-xs outline-none hover:bg-surface-1 focus-visible:ring-2 focus-visible:ring-ring/60', only === c.id && 'border-brand bg-brand-soft')}>
-              {c.label}
-            </button>
-          ))}
+          {[null, ...sourceIds].map((id) => {
+            const total = id === null ? (repos ?? []).length : (counts.get(id) ?? 0);
+            const more = id === null ? capped.length > 0 : capped.includes(id);
+            return (
+              <button key={id ?? 'all'} type="button" aria-pressed={only === id} onClick={() => setOnly(id)}
+                className={cn('inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs outline-none hover:bg-surface-1 focus-visible:ring-2 focus-visible:ring-ring/60',
+                  only === id && 'border-brand bg-brand-soft')}>
+                {id !== null && <SourceMark id={id} size={14} />}
+                {id === null ? 'All' : sourceLabel(providers, id)}
+                <span className="font-mono tabular-nums text-muted-foreground">{total}{more ? '+' : ''}</span>
+              </button>
+            );
+          })}
         </div>
       )}
+
       {errors.length > 0 && (
-        <ul aria-label="Sources that could not be listed" className="space-y-1">
+        <ul aria-label="Sources that could not be listed" className="space-y-1.5">
           {errors.map((e) => (
-            <li key={`${e.source}:${e.base_url ?? ''}`} className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-foreground">
-              <span className="font-medium">{e.source_label}:</span> {e.error}
-            </li>
+            <SourceErrorRow key={`${e.source}:${e.base_url ?? ''}`} error={e} provider={providers.find((p) => p.id === e.source)}
+              retrying={retrying.has(e.source)} onRetry={() => void retry(e.source)} />
           ))}
         </ul>
       )}
-      {state === 'loading' || repos === null ? (
-        <div className="space-y-2 rounded-md border border-border p-3" role="status" aria-busy="true" aria-label="Loading repositories">
-          <Skeleton className="h-4 w-2/3" />
-          <Skeleton className="h-4 w-1/2" />
-          <Skeleton className="h-4 w-3/5" />
+
+      {searchingIds.map((id) => (
+        <p key={id} role="status" className="text-xs text-muted-foreground">Searching {sourceLabel(providers, id)}…</p>
+      ))}
+      {failedSearchIds.map((id) => (
+        <p key={id} role="status" className="text-xs text-warning">
+          Could not search {sourceLabel(providers, id)}. The list shows only what was loaded first.
+        </p>
+      ))}
+
+      {repos === null ? (
+        <div className="divide-y divide-border rounded-md border border-border" role="status" aria-busy="true" aria-label="Loading repositories">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className={cn('flex items-center gap-3 px-3 py-2', ROW_HEIGHT)}>
+              <Skeleton className="size-4 rounded-sm" />
+              <Skeleton className="h-4 w-1/2" />
+            </div>
+          ))}
         </div>
       ) : shown.length === 0 ? (
         <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-          {query ? `No repository matches “${query}”.` : `No repositories found on this ${providerLabel} account.`} You can paste a URL below instead.
+          {term
+            ? `No repository matches “${term}”${searchingIds.length > 0 ? ' yet' : ''}.`
+            : errors.length > 0 && repos.length === 0
+              ? 'Nothing to list until the sources above work again.'
+              : 'No repositories found on your connected accounts.'}{' '}
+          You can paste a URL below instead.
         </p>
       ) : (
-        <ul id={listId} role="listbox" aria-label="Your repositories" className="max-h-64 divide-y divide-border overflow-y-auto rounded-md border border-border bg-card">
-          {shown.map((r) => {
-            const isSelected = selected === r.html_url;
-            return (
-              <li key={r.html_url || `${r.source}:${r.full_name}`} role="presentation">
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  onClick={() => onSelect(r)}
-                  className={cn(
-                    'flex w-full items-center gap-3 px-3 py-2 text-left outline-none transition-colors hover:bg-surface-1 focus-visible:bg-surface-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
-                    isSelected && 'bg-brand-soft',
-                  )}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate font-mono text-sm text-foreground">{r.full_name}</span>
-                      {r.source_label && choices.length > 1 && (
-                        <span className="shrink-0 rounded border border-border px-1 text-[10px] uppercase tracking-wide text-muted-foreground">{r.source_label}</span>
-                      )}
-                      {r.private && <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="private" />}
-                    </span>
-                    {r.description && <span className="block truncate text-xs text-muted-foreground">{r.description}</span>}
-                  </span>
-                  <span className="hidden shrink-0 items-center gap-1 font-mono text-xs text-muted-foreground sm:inline-flex">
-                    <GitBranch className="size-3" aria-hidden="true" />
-                    {r.default_branch}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular">{relative(r.pushed_at)}</span>
-                  {isSelected && <Check className="size-4 shrink-0 text-brand" aria-hidden="true" />}
-                </button>
-              </li>
-            );
-          })}
+        <ul id={listId} ref={listRef} role="listbox" aria-label="Your repositories"
+          className="max-h-72 divide-y divide-border overflow-y-auto rounded-md border border-border bg-card">
+          {shown.map((r, i) => (
+            <RepoRow key={r.html_url || `${r.source}:${r.full_name}`} repo={r} id={optionId(i)} selected={selected === r.html_url}
+              active={i === active} onPick={() => pick(r)} />
+          ))}
         </ul>
       )}
-      {repos && repos.length >= 100 && (
-        <p className="text-xs text-muted-foreground">Showing the 100 most recently pushed. Type to narrow the list.</p>
+
+      <p className="sr-only" role="status" aria-live="polite">
+        {repos === null ? '' : `${shown.length} ${shown.length === 1 ? 'repository' : 'repositories'}`}
+      </p>
+      {!term && cappedShown.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Showing the {SOURCE_LIST_CAP} most recently pushed on {cappedShown.map((id) => sourceLabel(providers, id)).join(' and ')}. Type to search the rest.
+        </p>
       )}
     </div>
   );

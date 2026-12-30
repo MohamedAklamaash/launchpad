@@ -25,9 +25,11 @@ interface Props {
   infraId: string;
   computeType?: ComputeType;
   cloudProvider?: string | null;
+  /** False until the application has been deployed: nothing to read yet, so nothing is requested. */
+  deployed?: boolean;
 }
 
-export function AppLiveLogs({ appId, infraId, computeType, cloudProvider }: Props) {
+export function AppLiveLogs({ appId, infraId, computeType, cloudProvider, deployed = true }: Props) {
   const [container, setContainer] = useState<RuntimeLogContainer>('app');
   const [minutes, setMinutes] = useState(15);
   const [previous, setPrevious] = useState(false);
@@ -154,12 +156,12 @@ export function AppLiveLogs({ appId, infraId, computeType, cloudProvider }: Prop
 
   const autoLoadedRef = useRef(false);
   useEffect(() => {
-    if (live || hasLoaded || loading || error || autoLoadedRef.current) return;
+    if (!deployed || live || hasLoaded || loading || error || autoLoadedRef.current) return;
     autoLoadedRef.current = true;
     fetchLogs().finally(() => {
       autoLoadedRef.current = false;
     });
-  }, [live, hasLoaded, loading, error, fetchLogs]);
+  }, [deployed, live, hasLoaded, loading, error, fetchLogs]);
 
   useEffect(() => {
     if (!live || usingSSE) return;
@@ -354,7 +356,7 @@ export function AppLiveLogs({ appId, infraId, computeType, cloudProvider }: Prop
 
             {!hasLoaded && !error && events.length === 0 && (
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">
-                {loading ? 'Fetching logs…' : 'Preparing logs…'}
+                {loading ? 'Fetching logs…' : deployed ? 'Preparing logs…' : 'Logs appear here once the application is deployed.'}
               </p>
             )}
 

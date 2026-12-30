@@ -139,8 +139,27 @@ def test_connections_list_has_no_token_material(user, gitlab):
 
     assert response.status_code == 200
     [row] = response.data["connections"]
-    assert set(row) == {"provider", "base_url", "account_label", "created_at"}
+    assert set(row) == {"provider", "base_url", "account_label", "created_at", "applications"}
     assert GITLAB_TOKEN not in json.dumps(response.data)
+
+
+@pytest.mark.django_db
+def test_connections_name_the_applications_that_deploy_from_each_host(user, gitlab):
+    from api.views.source_providers import source_connections
+
+    gitlab_connected(user, gitlab)
+    live = make_app(user, "gitlab", f"{gitlab.base}/group/live")
+    paused = make_app(user, "gitlab", f"{gitlab.base}/group/paused", auto_deploy_paused=True)
+    make_app(user, "gitlab", "https://other.example.com/group/elsewhere")
+    make_app(user, "bitbucket", "https://bitbucket.org/ws/repo")
+
+    [row] = call(source_connections, user).data["connections"]
+
+    assert row["applications"] == sorted(
+        [{"id": str(live.id), "name": live.name, "auto_deploy": True},
+         {"id": str(paused.id), "name": paused.name, "auto_deploy": False}],
+        key=lambda a: a["name"],
+    )
 
 
 GITHUB_OAUTH_TOKEN = "gho_" + "t" * 36

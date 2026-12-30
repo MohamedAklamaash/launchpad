@@ -3,6 +3,7 @@ import { api } from '../support/api.ts';
 import { env } from '../support/env.ts';
 import {
   NEXT_PASSWORD,
+  STRONG_PASSWORD,
   expectSignedInToDashboard,
   loginTokens,
   refreshStatus,
@@ -48,7 +49,7 @@ test.describe('sign up with email and password', () => {
     const code = await signUpUntilCode(anonPage, person);
     await expectAccessible(anonPage, 'sign-up: check your email');
 
-    await finishSignUp(anonPage, code, person.password);
+    await finishSignUp(anonPage, code);
     await expectSignedInToDashboard(anonPage);
 
     const token = (await anonPage.evaluate(() => localStorage.getItem('access_token')))!;
@@ -63,23 +64,26 @@ test.describe('sign up with email and password', () => {
     await expectAccessible(anonPage, 'sign-up: create your account');
   });
 
-  test('a weak password is refused and the code stays usable; a wrong code is refused', async ({ anonPage, guard }) => {
+  test('a weak password is refused before a code is sent and by the server; a wrong code is refused', async ({ anonPage, guard }) => {
     guard.allowResponse(400, /\/api\/auth\/authenticate-with-otp/);
     const person = newPerson(runId(), 'weak');
-    const code = await signUpUntilCode(anonPage, person);
+    await openSignUp(anonPage);
+    await anonPage.getByLabel('Email').fill(person.email);
+    await anonPage.getByLabel('Password').fill('short');
+    await expect(anonPage.getByRole('button', { name: 'Send code' })).toBeDisabled();
+    await expect(anonPage.getByText('10 to 72 characters')).toBeVisible();
 
-    await anonPage.getByLabel('Code').fill(code);
-    await anonPage.getByLabel('Choose a password').fill('short');
-    await expect(anonPage.getByRole('button', { name: 'Create account' })).toBeDisabled();
+    const seen = await mailCount(person.email);
+    await submitSignUp(anonPage, person.email, person.password);
+    const code = sixDigitCode(await waitForMail(person.email, seen, CODE_SUBJECT));
 
     await expect(api('/auth/authenticate-with-otp', { body: { email: person.email, otp: code, new_password: 'password123' } })).rejects.toMatchObject({ status: 400 });
 
     await anonPage.getByLabel('Code').fill(wrongCodeFor(code));
-    await anonPage.getByLabel('Choose a password').fill(person.password);
     await anonPage.getByRole('button', { name: 'Create account' }).click();
     await expect(anonPage.getByText(/That code is wrong or has expired/)).toBeVisible();
 
-    await finishSignUp(anonPage, code, person.password);
+    await finishSignUp(anonPage, code);
     await expectSignedInToDashboard(anonPage);
   });
 
@@ -112,7 +116,7 @@ test.describe('sign up with email and password', () => {
 
     const seen = await mailCount(person.email);
     await openSignUp(anonPage);
-    await submitSignUp(anonPage, person.email, 'Someone Else');
+    await submitSignUp(anonPage, person.email, STRONG_PASSWORD);
     const mail = await waitForMail(person.email, seen, EXISTING_SUBJECT);
     expect(mail.text).not.toMatch(/\b\d{6}\b/);
     expect(mail.text).toMatch(/sign in/i);

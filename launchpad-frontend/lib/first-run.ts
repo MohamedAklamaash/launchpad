@@ -147,9 +147,9 @@ export function firstRunStep(input: FirstRunInput): FirstRunStep | null {
     return {
       key: 'deploy',
       title: 'Deploy your first application',
-      body: `${target.name} is ready. Pick a GitHub repository with a Dockerfile; Launchpad builds the image in your account and puts it behind an HTTPS URL.`,
+      body: `${target.name} is ready. Pick a repository with a Dockerfile; Launchpad builds the image in your account and puts it behind an HTTPS URL.`,
       href: `/dashboard/applications/new?infra=${target.id}`,
-      cta: 'Deploy from GitHub',
+      cta: 'Deploy an application',
       etaText: 'A first build usually takes 3 to 6 minutes',
       tone: 'brand',
       stages: stages(3),

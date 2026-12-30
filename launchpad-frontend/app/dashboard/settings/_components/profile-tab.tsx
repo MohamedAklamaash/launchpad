@@ -117,7 +117,7 @@ export function ProfileTab({
         </div>
       </div>
     </section>
-    <ConnectedSources />
+    <ConnectedSources user={user} />
     {(user.has_password ?? !user.metadata?.github) === false ? (
       <section className="space-y-3" aria-labelledby="password-heading">
         <h2 id="password-heading" className="font-display text-lg font-semibold text-foreground">Password</h2>

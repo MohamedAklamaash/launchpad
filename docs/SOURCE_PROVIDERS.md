@@ -15,13 +15,13 @@ deploying if the flag is later turned off; only new connections and new applicat
 
 ## Connected sources
 
-Settings > Profile > **Connected sources** lists every provider the platform offers, GitHub first, each with a status
+Settings > Profile > **Connected accounts** lists every provider the platform offers, GitHub first, each with a status
 (**Not connected** or **Connected as ...**) and a **Connect** or **Disconnect** button. It is independent of how the
 person signed in: an email-and-password or Google account connects GitHub the same way a GitHub account does. The
 catalog (`shared/source_catalog.py`) says how each one connects: `connect` (a pasted token, GitLab and Bitbucket) or
 `oauth` (an OAuth round trip the platform already runs, GitHub: `docs/SIGN_IN_METHODS.md`, "Connecting GitHub to a
 signed-in account"). `/capabilities` reports both, and the dashboard branches on that data, never on a provider id.
-`GET /api/applications/sources/connections` returns one row per connected provider: each provider's
+`GET /api/applications/sources/connections` returns one row per connected provider, each with `applications` (the signed-in user's applications that deploy from it, from `SourceProvider.dependent_applications`) so the disconnect confirmation can name them: each provider's
 `SourceProvider.connections(user)` (GitHub reads the account's stored token, the others their `SourceCredential`
 rows), limited to the providers `SOURCE_PROVIDERS_ENABLED` offers. The same list opens from the New application wizard
 when a provider's repositories cannot be listed.

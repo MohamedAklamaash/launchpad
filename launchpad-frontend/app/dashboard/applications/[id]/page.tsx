@@ -304,7 +304,7 @@ export default function ApplicationDetailPage() {
             onChange={(enabled) => setApp((prev) => (prev ? { ...prev, alerts_enabled: enabled } : prev))}
           />
           <AppMetricsPanel appId={id} infraId={infra.id} computeType={infra.compute_type} isMock={infra.is_mock} cloudProvider={infra.cloud_provider} />
-          <AppLiveLogs appId={id} infraId={infra.id} computeType={infra.compute_type} cloudProvider={infra.cloud_provider} />
+          <AppLiveLogs appId={id} infraId={infra.id} computeType={infra.compute_type} cloudProvider={infra.cloud_provider} deployed={app.status === 'ACTIVE' || app.is_sleeping || Boolean(app.deployment_url)} />
         </div>
       )}
 

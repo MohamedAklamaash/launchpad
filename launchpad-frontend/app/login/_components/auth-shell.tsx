@@ -59,7 +59,7 @@ function ProductPanel() {
   );
 }
 
-export function AuthShell({ children, panel = true, wide = false }: { children: React.ReactNode; panel?: boolean; wide?: boolean }) {
+export function AuthShell({ children, panel = true, wide = false, card = false }: { children: React.ReactNode; panel?: boolean; wide?: boolean; card?: boolean }) {
   return (
     <div className={cn('min-h-dvh bg-background', panel && 'lg:grid lg:grid-cols-2')}>
       <div className="flex min-h-dvh flex-col">
@@ -72,7 +72,7 @@ export function AuthShell({ children, panel = true, wide = false }: { children: 
         </header>
 
         <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-10 sm:items-center sm:pt-0">
-          <div className={cn('reveal w-full', wide ? 'max-w-md' : 'max-w-[22rem]')}>{children}</div>
+          <div className={cn('reveal w-full', wide || card ? 'max-w-md' : 'max-w-[22rem]', card && 'rounded-lg border border-border bg-card p-5 shadow-card sm:p-7')}>{children}</div>
         </main>
 
         <footer className="px-4 pb-6 text-center text-xs text-muted-foreground sm:px-6 lg:px-8 lg:text-left">
