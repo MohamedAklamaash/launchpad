@@ -314,7 +314,7 @@ def test_merged_listing_labels_every_connected_source(user, gitlab, monkeypatch)
     rows = {r["full_name"]: (r["source"], r["source_label"]) for r in response.data["repositories"]}
     assert rows == {"octo/site": ("github", "GitHub"), "acme/shop": ("gitlab", "GitLab"),
                     "acme/tools/cli": ("gitlab", "GitLab")}
-    assert [r["full_name"] for r in response.data["repositories"]][0] == "octo/site"
+    assert response.data["repositories"][0]["full_name"] == "octo/site"
     assert asked == [(GITHUB_OAUTH_TOKEN, "s")]
     assert GITHUB_OAUTH_TOKEN not in json.dumps(response.data)
 
