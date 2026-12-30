@@ -67,6 +67,17 @@ const envSchema = z.object({
     GOOGLE_REDIRECT_URI: z.preprocess(blankAsUnset, z.string().optional()),
     GOOGLE_DISCOVERY_URL: z.preprocess(blankAsUnset, z.url().optional()),
     GOOGLE_SIGNIN_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
+    GITLAB_SIGNIN_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
+    GITLAB_CLIENT_ID: z.preprocess(blankAsUnset, z.string().optional()),
+    GITLAB_CLIENT_SECRET: z.preprocess(blankAsUnset, z.string().optional()),
+    GITLAB_BASE_URL: z.preprocess(blankAsUnset, z.url().default('https://gitlab.com')),
+    GITLAB_REDIRECT_URI: z.preprocess(blankAsUnset, z.string().optional()),
+    BITBUCKET_SIGNIN_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
+    BITBUCKET_CLIENT_ID: z.preprocess(blankAsUnset, z.string().optional()),
+    BITBUCKET_CLIENT_SECRET: z.preprocess(blankAsUnset, z.string().optional()),
+    BITBUCKET_REDIRECT_URI: z.preprocess(blankAsUnset, z.string().optional()),
+    BITBUCKET_WEB_URL: z.preprocess(blankAsUnset, z.url().default('https://bitbucket.org')),
+    BITBUCKET_API_URL: z.preprocess(blankAsUnset, z.url().default('https://api.bitbucket.org/2.0')),
     EMAIL_SIGNUP_ENABLED: z.preprocess(parseFlagDefaultOff, z.boolean()),
     SIGNUP_MAX_PER_EMAIL_PER_HOUR: z.coerce.number().int().min(1).default(3),
     SIGNUP_MAX_PER_IP_PER_HOUR: z.coerce.number().int().min(1).default(20),
@@ -120,6 +131,21 @@ if (githubOverridden && parsedEnv.DEPLOY_ENV === 'production') {
     );
 }
 
+const bitbucketOverridden =
+    parsedEnv.BITBUCKET_WEB_URL !== 'https://bitbucket.org' ||
+    parsedEnv.BITBUCKET_API_URL !== 'https://api.bitbucket.org/2.0';
+if (bitbucketOverridden && parsedEnv.DEPLOY_ENV === 'production') {
+    throw new Error(
+        'BITBUCKET_WEB_URL and BITBUCKET_API_URL point Bitbucket sign-in elsewhere and are refused when DEPLOY_ENV=production',
+    );
+}
+if (
+    parsedEnv.DEPLOY_ENV === 'production' &&
+    new URL(parsedEnv.GITLAB_BASE_URL).protocol !== 'https:'
+) {
+    throw new Error('GITLAB_BASE_URL must be https when DEPLOY_ENV=production');
+}
+
 const gatewayUrl = parsedEnv.GATEWAY_URL.replace(/\/+$/, '');
 
 export const env = {
@@ -128,6 +154,13 @@ export const env = {
     GITHUB_API_URL: parsedEnv.GITHUB_API_URL.replace(/\/+$/, ''),
     GITHUB_REDIRECT_URI: parsedEnv.GITHUB_REDIRECT_URI ?? `${gatewayUrl}/api/user/callback`,
     GOOGLE_REDIRECT_URI: parsedEnv.GOOGLE_REDIRECT_URI ?? `${gatewayUrl}/api/user/google/callback`,
+    GITLAB_BASE_URL: parsedEnv.GITLAB_BASE_URL.replace(/\/+$/, ''),
+    GITLAB_REDIRECT_URI:
+        parsedEnv.GITLAB_REDIRECT_URI ?? `${gatewayUrl}/api/user/oauth/gitlab/callback`,
+    BITBUCKET_WEB_URL: parsedEnv.BITBUCKET_WEB_URL.replace(/\/+$/, ''),
+    BITBUCKET_API_URL: parsedEnv.BITBUCKET_API_URL.replace(/\/+$/, ''),
+    BITBUCKET_REDIRECT_URI:
+        parsedEnv.BITBUCKET_REDIRECT_URI ?? `${gatewayUrl}/api/user/oauth/bitbucket/callback`,
 } as const;
 
 export type Env = typeof env;

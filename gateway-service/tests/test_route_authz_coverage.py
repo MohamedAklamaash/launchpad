@@ -285,6 +285,14 @@ IDENTITY = {
         "token", ts("service/github-link.test.ts", "a start ticket that is not a signed link state is refused")),
     "GET /api/user/callback/link": r(
         "token", ts("service/github-link.test.ts", "a callback without the state cookie, with a login state")),
+    "GET /api/user/oauth/{provider}/login": r("public", why="GitLab and Bitbucket OAuth start"),
+    "GET /api/user/oauth/{provider}/callback": r(
+        "public", why="GitLab and Bitbucket OAuth callback, state bound to a cookie, verified email only "
+                      "(oauth-signin.test.ts)"),
+    "POST /api/user/oauth/{provider}/link": r(
+        "self", ts("service/oauth/oauth-signin.test.ts", "a signed-in account connects the provider")),
+    "GET /api/user/oauth/{provider}/link/start": r(
+        "token", ts("service/oauth/oauth-signin.test.ts", "a link start ticket that is not a signed link state is refused")),
     "GET /api/user/me": r("self", ts("controllers/user.controller.me.test.ts", "GET /me response never contains")),
     "GET /api/organizations": r(
         "self", ts(f"{ORG}/organization-routes.test.ts", "GET /organizations lists only the caller ACTIVE memberships")),

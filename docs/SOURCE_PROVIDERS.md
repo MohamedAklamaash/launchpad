@@ -132,3 +132,13 @@ application delete.
 - Bitbucket `pullrequest:updated` also fires for title edits; each one redeploys that preview.
 - GitLab `update` merge request actions only build when `oldrev` is present (new commits).
 - A GitLab behind a sub-path (`https://host/gitlab`) is rejected, not supported.
+
+## Connecting by signing in
+
+When `GITLAB_SIGNIN_ENABLED` / `BITBUCKET_SIGNIN_ENABLED` are on (auth-service and infrastructure-service), Settings >
+Connected sources offers **Connect GitLab** (and Bitbucket) as an OAuth round trip, with **Use a token for GitLab** beside it
+for the pasted-token path above; signing in with the provider creates the same connection. Both land in `SourceCredential`
+(`token_kind` `pasted` or `oauth`). OAuth tokens expire after about two hours and are refreshed on use through auth-service;
+when the provider refuses the refresh token the connection shows **Reconnect needed**. GitLab requests then send
+`Authorization: Bearer` for both kinds of token (GitLab accepts personal access tokens that way). Details, redirect URIs and
+scopes: `docs/SIGN_IN_METHODS.md`.

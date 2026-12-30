@@ -10,6 +10,13 @@ import {
     GitHubLinkCallback,
     DisconnectGitHub,
 } from '@/controllers/user.controller';
+import {
+    OAuthCallback,
+    OAuthLinkRedirect,
+    OAuthLogin,
+    RefreshOAuthToken,
+    StartOAuthLink,
+} from '@/controllers/oauth.controller';
 
 export const userRouter: Router = Router();
 
@@ -168,3 +175,73 @@ userRouter.get('/github/link/start', GitHubLinkRedirect);
  *       302: { description: Redirect to the dashboard settings page }
  */
 userRouter.get('/callback/link', GitHubLinkCallback);
+
+/**
+ * @swagger
+ * /api/v1/user/oauth/{provider}/login:
+ *   get:
+ *     summary: Initiate sign-in with a registry provider (GitLab, Bitbucket)
+ *     description: >
+ *       Sets a signed, single-use `state` cookie and redirects to the provider. GitLab also gets an
+ *       S256 PKCE challenge. Redirects to `/login?error=oauth_unavailable` when the provider is off
+ *       or unknown.
+ *     tags: [OAuth providers]
+ *     parameters:
+ *       - { in: path, name: provider, required: true, schema: { type: string } }
+ *     responses:
+ *       302: { description: Redirect to the provider, with a state cookie set }
+ */
+userRouter.get('/oauth/:provider/login', OAuthLogin);
+
+/**
+ * @swagger
+ * /api/v1/user/oauth/{provider}/callback:
+ *   get:
+ *     summary: Callback for sign-in and for connecting a provider to a signed-in account
+ *     description: >
+ *       One redirect URI serves both. A plain state is a sign-in; a state signed with the account
+ *       it was issued for (from `link/start`) connects the provider to that account and redirects to
+ *       Settings. Verified email only; links to an existing account only by that verified email.
+ *     tags: [OAuth providers]
+ *     responses:
+ *       302: { description: Redirect to the frontend }
+ */
+userRouter.get('/oauth/:provider/callback', OAuthCallback);
+
+/**
+ * @swagger
+ * /api/v1/user/oauth/{provider}/link:
+ *   post:
+ *     summary: Start connecting a registry provider to the signed-in account
+ *     description: Session JWT only. Returns `{url}`, a short-lived address on the callback host.
+ *     tags: [OAuth providers]
+ *     responses:
+ *       200: { description: "{ url }" }
+ *       401: { description: Not signed in }
+ */
+userRouter.post('/oauth/:provider/link', StartOAuthLink);
+
+/**
+ * @swagger
+ * /api/v1/user/oauth/{provider}/link/start:
+ *   get:
+ *     summary: Browser hop that sets the link state cookie and redirects to the provider
+ *     tags: [OAuth providers]
+ *     parameters:
+ *       - { in: query, name: ticket, required: true, schema: { type: string } }
+ *     responses:
+ *       302: { description: Redirect to the provider }
+ */
+userRouter.get('/oauth/:provider/link/start', OAuthLinkRedirect);
+
+/**
+ * @swagger
+ * /api/v1/user/oauth/{provider}/refresh:
+ *   post:
+ *     summary: Exchange a refresh token for new tokens (internal, X-INTERNAL-TOKEN only)
+ *     description: Not routed by the gateway. 400 refresh_rejected when the provider refuses the token, 503 when it cannot be reached.
+ *     tags: [OAuth providers]
+ *     responses:
+ *       200: { description: New tokens }
+ */
+userRouter.post('/oauth/:provider/refresh', RefreshOAuthToken);

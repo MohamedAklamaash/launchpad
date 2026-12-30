@@ -1,17 +1,26 @@
 # Sign-in methods
 
-Launchpad signs people in three ways: GitHub, Google, and email with a password. GitHub is always on.
-The other two are platform flags that default off, so a deployment changes nothing until the owner turns them on.
+Launchpad signs people in five ways: GitHub, Google, GitLab, Bitbucket, and email with a password. GitHub is always on.
+The others are platform flags that default off, so a deployment changes nothing until the owner turns them on.
 
 | Flag (auth-service) | Default | Needs |
 |---|---|---|
 | `EMAIL_SIGNUP_ENABLED` | off | `ORGS_ENABLED` (on by default) |
 | `GOOGLE_SIGNIN_ENABLED` | off | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
+| `GITLAB_SIGNIN_ENABLED` | off | `GITLAB_CLIENT_ID` and `GITLAB_CLIENT_SECRET` (optional `GITLAB_BASE_URL`) |
+| `BITBUCKET_SIGNIN_ENABLED` | off | `BITBUCKET_CLIENT_ID` and `BITBUCKET_CLIENT_SECRET` |
 
-`GET /api/auth/methods` (public) returns `{github, google, email_signup}` and is what the login page reads.
+`GET /api/auth/methods` (public) returns `{github, google, email_signup, methods}` and is what the login page reads.
+`methods` lists every enabled OAuth method in display order as `{id, label, login_path}`; the login page renders one
+**Continue with \<label\>** button per entry and names no provider. The three booleans stay for older clients.
 `google` is true only when the flag is on and both Google values are set; with the flag on and a value missing
-the service logs an error at startup and Google stays off. Signing in with an existing email and password is
-always available, because invitees and earlier accounts use it.
+the service logs an error at startup and Google stays off. GitLab and Bitbucket follow the same rule. Signing in with an
+existing email and password is always available, because invitees and earlier accounts use it.
+
+GitLab and Bitbucket run through one provider registry in auth-service (`src/service/oauth/`: one descriptor per provider,
+generic routes `/api/user/oauth/<id>/...`, no provider branches outside the registry). Google and GitHub predate it and
+keep their own routes and services; moving them onto the registry is left for later (the sign-in resolution service is
+already shared: `GoogleSignInService` takes the provider id and label as constructor arguments).
 
 ## Google
 
@@ -26,6 +35,54 @@ expiry, nonce, and `email_verified=true`. An unverified Google email is refused 
 `GOOGLE_DISCOVERY_URL` points the service at a different OIDC provider and exists only for the fake IdP in tests.
 The service refuses to start with it set when `DEPLOY_ENV=production` (the default).
 
+## GitLab and Bitbucket
+
+Both are OAuth authorization-code sign-ins that also connect the matching source for deploys (see
+[SOURCE_PROVIDERS.md](SOURCE_PROVIDERS.md)). One redirect URI per provider serves sign-in and the Settings connect flow
+(the state tells them apart), so each OAuth application registers exactly one URL:
+
+| Provider | Redirect URI to register | Scopes | Application type |
+|---|---|---|---|
+| GitLab | `https://<your host>/api/user/oauth/gitlab/callback` (override `GITLAB_REDIRECT_URI`) | `read_user api` | confidential, with the `read_user` and `api` scopes ticked |
+| Bitbucket | `https://<your host>/api/user/oauth/bitbucket/callback` (override `BITBUCKET_REDIRECT_URI`) | set on the consumer, not per request: `account`, `email`, `repository`, `webhook` | OAuth consumer, with a callback URL |
+
+GitLab: the application lives at gitlab.com or, with `GITLAB_BASE_URL=https://gitlab.example.com`, on a self-managed server.
+The base URL must be https and resolve to public addresses only (checked when connecting, so a DNS answer cannot change
+between the check and the call); outside `DEPLOY_ENV=production` plain http and private addresses are allowed for tests.
+The flow sends an S256 PKCE challenge. The identity is read from `GET /api/v4/user` and `GET /api/v4/user/emails` and counts
+only when the primary address has a `confirmed_at`. Access tokens last 2 hours; refresh tokens rotate and are single use.
+
+Bitbucket Cloud: documents no PKCE, so none is sent (state, a signed cookie and a client secret carry the protection).
+The token endpoint takes the client id and secret as HTTP Basic. The identity is `GET /2.0/user` (uuid) and
+`GET /2.0/user/emails`; only the primary address with `is_confirmed` counts. Access tokens last 2 hours.
+`BITBUCKET_WEB_URL` and `BITBUCKET_API_URL` exist only for the fake in `e2e/stack`; the service refuses to start with either
+set when `DEPLOY_ENV=production`.
+
+`api` is requested because deploys register push webhooks and post pull request comments; a narrower read-only
+sign-in would leave the connection unable to do either. Revoke it at the provider's application settings.
+
+Flow and state: `GET /api/user/oauth/<id>/login` sets a signed single-use state cookie (`__Host-` on HTTPS), the callback
+checks it in constant time, the signature and ten minutes of age, and clears it whatever happens. Nothing is exchanged with
+the provider before the state passes. A forged, expired, foreign or replayed state lands on `/login?error=oauth_state`.
+Failure codes on `/login`: `access_denied`, `oauth_state`, `oauth_missing_code`, `oauth_failed`, `oauth_unavailable`,
+`oauth_email_unverified`, `account_conflict`, `account_exists`.
+
+### Source connection made by signing in
+
+After a successful sign-in or Settings connect, auth-service seals the access token and the refresh token with
+`GITHUB_TOKEN_ENCRYPTION_KEYS` (AES-256-GCM, AAD `launchpad:source-token:v1:<provider>`, the one application-service
+uses for pasted tokens) and hands them to application-service on the `auth.user.registered` event in `source_connections`.
+Nothing is kept in auth-service's database and no plaintext token is on the bus. application-service stores one
+`SourceCredential` per user, provider and base URL with `token_kind=oauth`, the expiry and a status. Pasting a token stays
+available and replaces an OAuth connection (and the other way round).
+
+Refresh on use: when an OAuth token is within two minutes of expiry, application-service takes a row lock, re-reads it,
+and asks auth-service (`POST /api/v1/user/oauth/<id>/refresh`, `X-INTERNAL-TOKEN`, not routed by the gateway) to exchange
+the refresh token, so the client secret stays in one service. The lock matters because GitLab refresh tokens are single use.
+A refusal from the provider marks the connection `needs_reconnect`: Settings shows **Reconnect needed** with a **Reconnect**
+button, and listing repositories answers `source_not_connected` until the person signs in with the provider again.
+An unreachable auth-service or provider changes nothing: the token is used while it is still valid and the next call tries again.
+
 ## Linking rule
 
 One verified email is one account: `account_id` is the UUIDv5 of the normalised email, and one account has one
@@ -39,12 +96,16 @@ attaches to the existing row. It never creates a second one.
 | Google | legacy row (`users` or verified `invited_users`) with no `account_id` | linked to the account in place when no other row holds it, then signs in as that row; refused (`account_conflict`) when another row already holds the account |
 | Google | row linked to a different account | refused (`account_conflict`) |
 | Google | a different Google subject is already linked | refused (`account_conflict`) |
+| GitLab or Bitbucket | `users` row (GitHub or Google) linked to the account | same row, same `sub`, same org scope; the identity is recorded in `auth_identities` |
+| GitLab or Bitbucket | verified email-and-password row (`invited_users`) | signs in as that row |
+| GitLab or Bitbucket | legacy row with no `account_id`, row linked to another account, or a different identity of that provider already linked | as Google: linked in place when free, otherwise refused (`account_conflict`) |
 | GitHub | Google-created row | binds the GitHub identity to it |
 | GitHub | verified email-and-password row that has not connected GitHub | refused (`account_exists`): sign in another way, then connect GitHub in Settings |
 | GitHub | email-and-password or Google account that connected this GitHub (below) | signs in as that same row, whatever email GitHub reports |
 | Email sign-up | any account or pending invitation for the address | same `202` as a new address; the owner gets a "sign in instead" email, no row is created |
 
-Unverified email is never a link key. GitHub counts an email only when `/user/emails` lists it as verified; when that
+Unverified email is never a link key. GitLab and Bitbucket count an address only when the provider marks it confirmed; an
+unconfirmed address is refused (`oauth_email_unverified`) before anything is written. GitHub counts an email only when `/user/emails` lists it as verified; when that
 call fails there is no email and the account gets the `@users.noreply.github.com` placeholder. Google needs
 `email_verified=true`. An email-and-password account is unusable until its address is verified.
 
@@ -79,6 +140,18 @@ only the token. It does not revoke the grant at GitHub: do that at github.com/se
 `GITHUB_WEB_URL` and `GITHUB_API_URL` point the service at another host and exist only for the fake GitHub in e2e/stack;
 the service refuses to start with either set when `DEPLOY_ENV=production`.
 
+## Connecting GitLab or Bitbucket to a signed-in account
+
+Same shape as connecting GitHub, through the registry: `POST /api/user/oauth/<id>/link` (session JWT only) returns a
+short-lived `{url}`; opening it sets the state cookie and redirects to the provider with a state signed over the account
+row's id. The callback is the same URI as sign-in; a state with that signature is a link, a plain one is a sign-in, and
+neither can stand in for the other. The account is the row named by the signed state, never an email match, so the
+provider's email may differ from the account's. Refused with a code shown in Settings: `oauth_in_use` (that identity is
+bound to another row, or its confirmed email is another account's address), `oauth_other_account` (this account already
+has a different identity at that provider), `link_no_account`. Settings returns with `?source_linked=<id>` or
+`?source_error=<code>`. Disconnecting removes the stored connection only (the same **Disconnect** as a pasted token); the
+identity stays bound so signing in with the provider still finds the row, and the grant stays at the provider.
+
 ## Pre-account-takeover
 
 - The password is chosen when the emailed code is verified, never at sign-up. An unverified row holds a random hash
@@ -103,6 +176,15 @@ Accepting an organization invitation still needs a verified credential whose ema
 method created it.
 
 ## Known limits
+
+- GitLab and Bitbucket sign-in were never run against real gitlab.com, a self-managed GitLab or bitbucket.org: they are
+  verified against fakes (`e2e/stack/fake-gitlab.py`, `fake-bitbucket.py`, `auth-service/src/test-support/fake-source-idp.ts`).
+  What came from the providers' documentation and what is a guess is listed in the pull request that added them; the guesses
+  are Bitbucket's `/2.0/user` and `/2.0/user/emails` field names (`uuid`, `is_primary`, `is_confirmed`), whether Bitbucket
+  rotates refresh tokens and returns `expires_in`, GitLab's `confirmed_at` on `GET /user` and `/user/emails` for the
+  primary address, and whether the sign-in token works for webhooks and comments on a real account.
+- The sealed tokens travel on the registered event and are not kept in auth-service: if application-service is down and the
+  message is lost, the person signs in (or connects) again. Disconnecting does not revoke the grant at the provider.
 
 - Real GitHub and Google were not exercised by the connect flow or the sign-in changes: they are verified against fakes
   (a fake GitHub and a fake Google IdP in `e2e/stack`, mocked HTTP in the auth-service tests).

@@ -16,3 +16,12 @@ services:
   infrastructure-service:
     image: ${E2E_PROJECT:?}/infrastructure-service:local
     pull_policy: never
+  application-migrate:
+    image: ${E2E_PROJECT:?}/application-service:local
+    pull_policy: never
+  infrastructure-migrate:
+    image: ${E2E_PROJECT:?}/infrastructure-service:local
+    pull_policy: never
+  application-worker:
+    image: ${E2E_PROJECT:?}/application-worker:local
+    pull_policy: never

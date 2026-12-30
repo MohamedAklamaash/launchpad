@@ -47,6 +47,26 @@ mkdir -p "$state/github" && chmod 700 "$state/github"
 [ -s "$state/github/client-secret" ] || openssl rand -hex 24 > "$state/github/client-secret"
 chmod 644 "$state/github/client-secret"
 set_kv env/auth.env GITHUB_CLIENT_SECRET "$(cat "$state/github/client-secret")"
+set_kv env/auth.env GITLAB_SIGNIN_ENABLED true
+set_kv env/auth.env GITLAB_CLIENT_ID e2e-gitlab-client
+set_kv env/auth.env GITLAB_BASE_URL http://fake-gitlab:9097
+mkdir -p "$state/gitlab" && chmod 700 "$state/gitlab"
+[ -s "$state/gitlab/client-secret" ] || openssl rand -hex 24 > "$state/gitlab/client-secret"
+chmod 644 "$state/gitlab/client-secret"
+set_kv env/auth.env GITLAB_CLIENT_SECRET "$(cat "$state/gitlab/client-secret")"
+set_kv env/auth.env BITBUCKET_SIGNIN_ENABLED true
+set_kv env/auth.env BITBUCKET_CLIENT_ID e2e-bitbucket-client
+set_kv env/auth.env BITBUCKET_WEB_URL http://fake-bitbucket:9096
+set_kv env/auth.env BITBUCKET_API_URL http://fake-bitbucket:9096/2.0
+mkdir -p "$state/bitbucket" && chmod 700 "$state/bitbucket"
+[ -s "$state/bitbucket/client-secret" ] || openssl rand -hex 24 > "$state/bitbucket/client-secret"
+chmod 644 "$state/bitbucket/client-secret"
+set_kv env/auth.env BITBUCKET_CLIENT_SECRET "$(cat "$state/bitbucket/client-secret")"
+set_kv env/application.env CLOUD_API_ENDPOINT_URL_SOURCE_TEST_HOSTS 1
+set_kv env/application.env CLOUD_API_ENDPOINT_URL_BITBUCKET_WEB http://fake-bitbucket:9096
+set_kv env/application.env CLOUD_API_ENDPOINT_URL_BITBUCKET_API http://fake-bitbucket:9096/2.0
+set_kv env/infrastructure.env GITLAB_SIGNIN_ENABLED true
+set_kv env/infrastructure.env BITBUCKET_SIGNIN_ENABLED true
 set_kv env/application.env SOURCE_PROVIDERS_ENABLED true
 set_kv env/infrastructure.env SOURCE_PROVIDERS_ENABLED true
 ./check-env.sh ./env >/dev/null
@@ -78,13 +98,16 @@ if [ "${E2E_LOCAL_BACKEND:-0}" != 0 ]; then
             --build-arg BASE_REGISTRY=docker.io/library \
             -f "$repo/deployment-services/$svc/Dockerfile" "$repo" >/dev/null
     done
+    docker build -q --label "$project.owner=$project" -t "$project/application-worker:local" \
+        --build-arg BASE_REGISTRY=docker.io/library \
+        -f "$repo/deployment-services/application-service/Dockerfile.worker" "$repo" >/dev/null
 fi
 
 docker build -q --label "$project.owner=$project" -t "$project/runner:local" -f "$repo/e2e/stack/runner.Dockerfile" "$repo/e2e/stack" >/dev/null
 
 echo "== pull backend images at :${E2E_TAG:-latest} (publish.yml tags every main push with its short sha and latest)"
 skip='frontend|runner'
-[ "${E2E_LOCAL_BACKEND:-0}" = 0 ] || skip="$skip|auth-service|notification-service|gateway|application-service|infrastructure-service"
+[ "${E2E_LOCAL_BACKEND:-0}" = 0 ] || skip="$skip|auth-service|notification-service|gateway|application-service|application-worker|infrastructure-service"
 mapfile -t pullable < <($C config --services | grep -vxE "$skip")
 $C pull --quiet "${pullable[@]}"
 

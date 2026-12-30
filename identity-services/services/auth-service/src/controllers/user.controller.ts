@@ -17,6 +17,7 @@ import {
     completeGoogleCode,
     googleSignInConfigured,
 } from '@/service/google/google-oidc.service';
+import { OAuthProviderError } from '@/service/oauth/provider';
 import {
     GITHUB_LINK_STATE_COOKIE,
     GOOGLE_STATE_COOKIE,
@@ -38,7 +39,7 @@ const userService = new UserFacadeService();
 const googleService = new GoogleSignInService();
 const githubLinkService = new GithubLinkService();
 
-const redirectWithTokens = (
+export const redirectWithTokens = (
     res: Response,
     tokens: { accessToken: string; refreshToken: string },
 ) => {
@@ -64,13 +65,20 @@ export type OAuthErrorCode =
     | 'account_exists'
     | 'oauth_failed'
     | 'google_email_unverified'
-    | 'google_unavailable';
+    | 'google_unavailable'
+    | 'oauth_unavailable'
+    | 'oauth_email_unverified';
 
-const redirectToLogin = (res: Response, code: OAuthErrorCode) =>
+export const redirectToLogin = (res: Response, code: OAuthErrorCode) =>
     res.redirect(`${env.FRONTEND_URL}/login?error=${code}`);
 
-const oauthErrorCodeFor = (err: unknown): OAuthErrorCode => {
+export const oauthErrorCodeFor = (err: unknown): OAuthErrorCode => {
     if (err instanceof GoogleSignInError) return err.code;
+    if (err instanceof OAuthProviderError) {
+        return err.code === 'oauth_unavailable' || err.code === 'oauth_email_unverified'
+            ? err.code
+            : 'oauth_failed';
+    }
     if (!(err instanceof HttpError) || err.statusCode !== 409) return 'oauth_failed';
     return err.details?.code === 'account_exists' ? 'account_exists' : 'account_conflict';
 };
@@ -159,7 +167,7 @@ const settingsRedirect = (res: Response, outcome: GithubLinkOutcome) => {
     return res.redirect(`${env.FRONTEND_URL}/dashboard/settings?${param}`);
 };
 
-const sessionSubject = (req: Request): string | null => {
+export const sessionSubject = (req: Request): string | null => {
     const token = req.headers.authorization?.replace('Bearer ', '');
     if (!token) return null;
     try {
@@ -177,7 +185,7 @@ export const StartGitHubLink = async (req: Request, res: Response) => {
     return res.status(200).json({ url: `${origin}/api/user/github/link/start?ticket=${ticket}` });
 };
 
-const claimLinkTicket = async (ticket: string): Promise<boolean> => {
+export const claimLinkTicket = async (ticket: string): Promise<boolean> => {
     try {
         return await claimOnce(
             `github-link-ticket:${linkStateNonce(ticket)}`,

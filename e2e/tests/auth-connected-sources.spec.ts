@@ -32,6 +32,12 @@ const sources = (page: Page) => page.getByRole('list', { name: 'Connected source
 const sourceRow = (page: Page, label: string): Locator =>
   sources(page).getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
 
+async function openTokenDialog(row: Locator, label: string) {
+  const useToken = row.getByRole('button', { name: `Use a token for ${label}` });
+  const button = (await useToken.count()) > 0 ? useToken : row.getByRole('button', { name: `Connect ${label}` });
+  await button.click();
+}
+
 async function openSettings(page: Page) {
   await page.goto('/dashboard/settings');
   await expect(page.getByRole('heading', { name: 'Connected sources' })).toBeVisible();
@@ -137,7 +143,7 @@ test.describe('connected sources', () => {
     const gitlab = sourceRow(anonPage, 'GitLab');
     test.skip((await gitlab.count()) === 0, 'SOURCE_PROVIDERS_ENABLED is off on this stack');
 
-    await gitlab.getByRole('button', { name: 'Connect GitLab' }).click();
+    await openTokenDialog(gitlab, 'GitLab');
     const dialog = anonPage.getByRole('dialog');
     await dialog.getByLabel('Access token').fill('glpat-e2e-demo-token-0000');
     await dialog.getByRole('button', { name: 'Connect GitLab' }).click();
@@ -154,7 +160,7 @@ test.describe('connected sources', () => {
     if (await gitlab.getByRole('button', { name: 'Disconnect GitLab' }).count()) {
       await gitlab.getByRole('button', { name: 'Disconnect GitLab' }).click();
     }
-    await gitlab.getByRole('button', { name: 'Connect GitLab' }).click();
+    await openTokenDialog(gitlab, 'GitLab');
     await page.getByRole('dialog').getByLabel('Access token').fill('glpat-e2e-demo-token-0000');
     await page.getByRole('dialog').getByRole('button', { name: 'Connect GitLab' }).click();
     await expect(gitlab).toContainText('Connected as', { timeout: 20_000 });

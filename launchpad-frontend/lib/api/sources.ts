@@ -6,6 +6,8 @@ export interface SourceConnection {
   base_url: string;
   account_label: string;
   created_at?: string;
+  status?: string;
+  auth?: string;
 }
 
 export interface ConnectRequest {

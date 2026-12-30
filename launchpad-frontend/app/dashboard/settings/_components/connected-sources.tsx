@@ -8,26 +8,28 @@ import { describeApiError } from "@/lib/api-error";
 import { sourcesApi, type SourceConnection } from "@/lib/api/sources";
 import { useSourceProviders } from "@/lib/use-source-providers";
 import {
+  DEFAULT_SOURCE_PROVIDER,
   connectKind,
   linkErrorMessage,
   sourceIcon,
+  sourceLabel,
   type SourceProviderCap,
 } from "@/lib/source-providers";
 
 const SETTLE_ATTEMPTS = 6;
 const SETTLE_DELAY_MS = 1000;
 
-function takeLinkOutcome(): { linked: boolean; error: string | null } {
+function takeLinkOutcome(): { linked: boolean; error: string | null; connected: string } {
   const params = new URLSearchParams(window.location.search);
-  const linked = params.get("github") === "linked";
-  const error = params.get("github_error");
+  const linked = params.get("github") === "linked" || params.get("source_linked") !== null;
+  const error = params.get("github_error") ?? params.get("source_error");
+  const label = params.get("source_linked") ?? "GitHub";
   if (linked || error) {
-    params.delete("github");
-    params.delete("github_error");
+    for (const key of ["github", "github_error", "source_linked", "source_error", "source_provider"]) params.delete(key);
     const rest = params.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
   }
-  return { linked, error };
+  return { linked, error, connected: label };
 }
 
 function useConnections() {
@@ -49,6 +51,7 @@ function useConnections() {
 function useLinkReturn(
   connections: SourceConnection[] | null,
   reload: () => Promise<void>,
+  providers: SourceProviderCap[],
 ) {
   const [waiting, setWaiting] = useState(false);
   const latest = useRef(connections);
@@ -56,12 +59,13 @@ function useLinkReturn(
     latest.current = connections;
   }, [connections]);
   useEffect(() => {
-    const { linked, error } = takeLinkOutcome();
+    const { linked, error, connected } = takeLinkOutcome();
     if (error) toast.error(linkErrorMessage(error), { id: "source-link" });
     if (linked) {
-      toast.success("GitHub connected.", { id: "source-link" });
+      toast.success(`${sourceLabel(providers, connected === "GitHub" ? DEFAULT_SOURCE_PROVIDER : connected)} connected.`, { id: "source-link" });
       setWaiting(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!waiting) return;
@@ -95,6 +99,7 @@ function SourceRow({
   const [busy, setBusy] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const kind = connectKind(provider);
+  const needsReconnect = connection?.status === "needs_reconnect";
 
   const connect = async () => {
     if (kind === "token") return setDialogOpen(true);
@@ -112,7 +117,7 @@ function SourceRow({
     if (!connection) return;
     setBusy(true);
     try {
-      if (provider.oauth) await sourcesApi.disconnectOAuth(provider.oauth.path);
+      if (provider.oauth && !provider.connect) await sourcesApi.disconnectOAuth(provider.oauth.path);
       else await sourcesApi.disconnect(provider.id, connection.base_url);
       onDisconnected(provider.id);
       toast.success(`${provider.label} disconnected.`);
@@ -131,22 +136,35 @@ function SourceRow({
           <p className="text-sm font-medium text-foreground">{provider.label}</p>
           <p className="data truncate text-xs text-muted-foreground">
             {connection
-              ? `Connected${connection.account_label ? ` as ${connection.account_label}` : ""}`
+              ? needsReconnect
+                ? `Reconnect needed${connection.account_label ? ` for ${connection.account_label}` : ""}`
+                : `Connected${connection.account_label ? ` as ${connection.account_label}` : ""}`
               : "Not connected"}
           </p>
         </div>
       </div>
-      {connection ? (
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={disconnect}>
-          Disconnect {provider.label}
-        </Button>
-      ) : (
-        kind !== "none" && (
-          <Button type="button" size="sm" disabled={busy} onClick={connect}>
-            Connect {provider.label}
+      <div className="flex flex-wrap items-center gap-2">
+        {connection && !needsReconnect && (
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={disconnect}>
+            Disconnect {provider.label}
           </Button>
-        )
-      )}
+        )}
+        {(!connection || needsReconnect) && kind !== "none" && (
+          <Button type="button" size="sm" disabled={busy} onClick={connect}>
+            {needsReconnect ? "Reconnect" : "Connect"} {provider.label}
+          </Button>
+        )}
+        {(!connection || needsReconnect) && provider.oauth && provider.connect && (
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setDialogOpen(true)}>
+            Use a token for {provider.label}
+          </Button>
+        )}
+        {needsReconnect && (
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={disconnect}>
+            Disconnect {provider.label}
+          </Button>
+        )}
+      </div>
       {provider.connect && (
         <ConnectSourceDialog
           open={dialogOpen}
@@ -164,7 +182,7 @@ function SourceRow({
 export function ConnectedSources() {
   const providers = useSourceProviders();
   const { connections, setConnections, reload } = useConnections();
-  useLinkReturn(connections, reload);
+  useLinkReturn(connections, reload, providers);
   const forgetProvider = (id: string) =>
     setConnections((list) => (list ?? []).filter((c) => c.provider !== id));
 

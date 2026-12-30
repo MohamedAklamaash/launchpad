@@ -71,4 +71,15 @@ refused "BACKGROUND_JOBS_ENABLED must match" "BACKGROUND_JOBS_ENABLED must be th
 set_key application.env BACKGROUND_JOBS_ENABLED true
 check; grep -q "WARN: BACKGROUND_JOBS_ENABLED=true" "$work/out" && ok "BACKGROUND_JOBS_ENABLED warns" || no "BACKGROUND_JOBS_ENABLED does not warn"
 
+set_key auth.env GITLAB_SIGNIN_ENABLED true
+refused "GitLab sign-in flag must match across auth and infrastructure" "GITLAB_SIGNIN_ENABLED must be the same"
+set_key infrastructure.env GITLAB_SIGNIN_ENABLED true
+refused "GitLab sign-in needs its client id and secret" "needs GITLAB_CLIENT_ID and GITLAB_CLIENT_SECRET"
+set_key auth.env GITLAB_CLIENT_ID id
+set_key auth.env GITLAB_CLIENT_SECRET secret
+check; grep -q "WARN: GITLAB_SIGNIN_ENABLED=true" "$work/out" && ok "GitLab sign-in warns" || no "GitLab sign-in does not warn"
+set_key auth.env BITBUCKET_SIGNIN_ENABLED true
+set_key infrastructure.env BITBUCKET_SIGNIN_ENABLED true
+refused "Bitbucket sign-in needs its client id and secret" "needs BITBUCKET_CLIENT_ID and BITBUCKET_CLIENT_SECRET"
+
 [ "$fails" = 0 ] && echo "All real-provider env checks passed." || { echo "$fails failed."; exit 1; }

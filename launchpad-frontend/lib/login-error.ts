@@ -10,6 +10,10 @@ const KNOWN_ERRORS: Record<string, string> = {
     'Google reports this email address as not verified. Verify it with Google, or sign in another way.',
   google_unavailable:
     'Google sign-in is not set up on this Launchpad. Ask your administrator, or sign in another way.',
+  oauth_unavailable:
+    'That sign-in method is not set up on this Launchpad. Sign in another way, or ask your administrator.',
+  oauth_email_unverified:
+    'That provider reports your email address as not confirmed. Confirm it there, or sign in another way.',
   account_conflict:
     'This email is already linked to a different sign-in account, such as another GitHub or Google account. Contact support.',
   account_exists:

@@ -1,13 +1,38 @@
 import json
 import logging
 import uuid
+from datetime import datetime
 
 from api.common.envs.application import app_config
 from api.repositories.user import PendingInvitedInfrastructure, UserRepository
+from api.sources import credentials
 from django.db import OperationalError, connection
 from shared.resilience import ResilientPikaConsumer
 
 logger = logging.getLogger(__name__)
+
+
+def store_source_connections(user, connections) -> None:
+    """Sign-in with a source provider hands its sealed token pair over on the registered event."""
+    if not isinstance(connections, list):
+        return
+    for item in connections:
+        if not isinstance(item, dict) or not isinstance(item.get("sealed_token"), str):
+            continue
+        provider, base_url = item.get("provider"), item.get("base_url")
+        if not isinstance(provider, str) or not isinstance(base_url, str):
+            continue
+        expires_at = None
+        if isinstance(item.get("expires_at"), str):
+            try:
+                expires_at = datetime.fromisoformat(item["expires_at"].replace("Z", "+00:00"))
+            except ValueError:
+                expires_at = None
+        credentials.save_oauth(
+            user, provider, base_url, str(item.get("account_label") or ""), item["sealed_token"],
+            item.get("sealed_refresh_token") if isinstance(item.get("sealed_refresh_token"), str) else None,
+            expires_at,
+        )
 
 
 class AuthEventConsumer:
@@ -82,7 +107,7 @@ class AuthEventConsumer:
 
         try:
             connection.close()
-            self.user_repo.upsert_user(
+            user, _ = self.user_repo.upsert_user(
                 {
                     "id": user_id,
                     "email": email,
@@ -95,6 +120,8 @@ class AuthEventConsumer:
                     "infra_id": infra_id if isinstance(infra_id, list) else [infra_id] if infra_id else [],
                 }
             )
+
+            store_source_connections(user, payload.get("source_connections"))
 
             log.info(
                 "user upserted successfully — ACKing",

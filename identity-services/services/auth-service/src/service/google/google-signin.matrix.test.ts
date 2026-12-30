@@ -384,7 +384,12 @@ test('with the client secret unset Google sign-in fails closed and is not offere
 
         assert.match(start.location!, /error=google_unavailable/);
         assert.equal(start.setCookie.length, 0);
-        assert.deepEqual(methods.body, { github: true, google: false, email_signup: true });
+        assert.deepEqual(methods.body, {
+            github: true,
+            google: false,
+            email_signup: true,
+            methods: [{ id: 'github', label: 'GitHub', login_path: '/api/user/login' }],
+        });
     } finally {
         mutable.GOOGLE_CLIENT_SECRET = secret;
     }

@@ -5,6 +5,7 @@ One module so application-service (the registry of implementations), infrastruct
 `SOURCE_PROVIDERS_ENABLED` (off by default, read by both Django services); GitHub is always on.
 Nothing here talks to a provider.
 """
+import os
 from dataclasses import dataclass
 
 GITHUB = "github"
@@ -37,13 +38,15 @@ class SourceProviderInfo:
     label: str
     connect: TokenHelp | None = None
     oauth: OAuthConnect | None = None
+    signin_flag: str | None = None
 
 
 SOURCE_PROVIDERS = {
     GITHUB: SourceProviderInfo(GITHUB, "GitHub", oauth=OAuthConnect("/api/user/github/link")),
     GITLAB: SourceProviderInfo(
         GITLAB, "GitLab",
-        TokenHelp(
+        signin_flag="GITLAB_SIGNIN_ENABLED",
+        connect=TokenHelp(
             token_label="Access token",
             token_url="https://gitlab.com/-/user_settings/personal_access_tokens",
             scopes=("read_api", "read_repository"),
@@ -58,7 +61,8 @@ SOURCE_PROVIDERS = {
     ),
     BITBUCKET: SourceProviderInfo(
         BITBUCKET, "Bitbucket",
-        TokenHelp(
+        signin_flag="BITBUCKET_SIGNIN_ENABLED",
+        connect=TokenHelp(
             token_label="Access token or API token",
             token_url="https://id.atlassian.com/manage-profile/security/api-tokens",
             scopes=("read:repository:bitbucket", "read:webhook:bitbucket", "write:webhook:bitbucket"),
@@ -77,15 +81,26 @@ def enabled_source_provider_ids(flag: bool) -> tuple[str, ...]:
     return tuple(SOURCE_PROVIDERS) if flag else (GITHUB,)
 
 
+def _oauth_connect(info: SourceProviderInfo) -> OAuthConnect | None:
+    """GitLab and Bitbucket gain a sign-in connection when the platform turns their sign-in on
+    (the same `<PROVIDER>_SIGNIN_ENABLED` flag as auth-service); the pasted token stays beside it."""
+    if info.oauth is not None:
+        return info.oauth
+    if info.signin_flag and os.environ.get(info.signin_flag, "").strip().lower() == "true":
+        return OAuthConnect(f"/api/user/oauth/{info.id}/link")
+    return None
+
+
 def source_capability(flag: bool) -> list[dict]:
     out = []
     for pid in enabled_source_provider_ids(flag):
         info = SOURCE_PROVIDERS[pid]
         connect = info.connect
+        oauth = _oauth_connect(info)
         out.append({
             "id": info.id,
             "label": info.label,
-            "oauth": None if info.oauth is None else {"path": info.oauth.path},
+            "oauth": None if oauth is None else {"path": oauth.path},
             "connect": None if connect is None else {
                 "token_label": connect.token_label,
                 "token_url": connect.token_url,

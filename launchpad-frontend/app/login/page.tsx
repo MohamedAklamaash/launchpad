@@ -4,9 +4,9 @@ import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } fr
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Github } from 'lucide-react';
 import { useAuthStore } from '@/lib/store/auth';
 import { authApi, type SignInMethods } from '@/lib/api/auth';
+import { normalizeSignInMethods, signInIcon } from '@/lib/sign-in-methods';
 import { ORGS_ENABLED } from '@/lib/orgs-enabled';
 import { postLoginPath, rememberNext, safeNextPath } from '@/lib/post-login';
 import { credentialsErrorMessage, loginErrorMessage } from '@/lib/login-error';
@@ -297,27 +297,22 @@ export default function LoginPage() {
         }
       >
         <div className="space-y-5">
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            className="w-full gap-2"
-            onClick={() => { if (ORGS_ENABLED) rememberNext(nextParam); authApi.githubLogin(); }}
-          >
-            <Github className="size-4" />
-            Continue with GitHub
-          </Button>
-          {methods?.google && (
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="w-full"
-              onClick={() => { if (ORGS_ENABLED) rememberNext(nextParam); authApi.googleLogin(); }}
-            >
-              Continue with Google
-            </Button>
-          )}
+          {(methods?.methods ?? normalizeSignInMethods(null).methods).map((method) => {
+            const Icon = signInIcon(method.id);
+            return (
+              <Button
+                key={method.id}
+                type="button"
+                variant="outline"
+                size="lg"
+                className="w-full gap-2"
+                onClick={() => { if (ORGS_ENABLED) rememberNext(nextParam); authApi.oauthLogin(method.login_path); }}
+              >
+                {Icon && <Icon className="size-4" />}
+                Continue with {method.label}
+              </Button>
+            );
+          })}
 
           <div className="flex items-center gap-3 text-xs text-muted-foreground" role="separator" aria-label="or">
             <span className="h-px flex-1 bg-border" />

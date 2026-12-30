@@ -68,11 +68,12 @@ export const sealGithubToken = (
     plaintext: string,
     keys: GithubTokenKey[],
     nonce: Buffer = randomBytes(NONCE_BYTES),
+    aad: Buffer = AAD,
 ): string => {
     const primary = keys[0];
     if (!primary) throw new GithubTokenCryptoError('no GitHub token encryption key configured');
     const cipher = createCipheriv('aes-256-gcm', primary.key, nonce);
-    cipher.setAAD(AAD);
+    cipher.setAAD(aad);
     const body = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
     const blob = Buffer.concat([nonce, body, cipher.getAuthTag()]);
     return `${SEALED_PREFIX}${primary.id}:${blob.toString('base64url')}`;
@@ -83,7 +84,11 @@ export interface OpenedGithubToken {
     needsReseal: boolean;
 }
 
-export const openGithubToken = (value: string, keys: GithubTokenKey[]): OpenedGithubToken => {
+export const openGithubToken = (
+    value: string,
+    keys: GithubTokenKey[],
+    aad: Buffer = AAD,
+): OpenedGithubToken => {
     if (!isSealedGithubToken(value)) return { token: value, needsReseal: true };
     if (!value.startsWith(SEALED_PREFIX)) {
         throw new GithubTokenCryptoError('unsupported GitHub token encryption version');
@@ -100,7 +105,7 @@ export const openGithubToken = (value: string, keys: GithubTokenKey[]): OpenedGi
         throw new GithubTokenCryptoError('malformed sealed GitHub token');
     }
     const decipher = createDecipheriv('aes-256-gcm', match.key, blob.subarray(0, NONCE_BYTES));
-    decipher.setAAD(AAD);
+    decipher.setAAD(aad);
     decipher.setAuthTag(blob.subarray(blob.length - TAG_BYTES));
     let token: string;
     try {
@@ -136,3 +141,14 @@ export const sealGithubMetadata = <T extends GithubMetadata>(
     if (!needsReseal) return { github, changed: false };
     return { github: { ...github, token: sealGithubToken(token, keys) }, changed: true };
 };
+
+export const sourceTokenAad = (provider: string): Buffer =>
+    Buffer.from(`launchpad:source-token:v1:${provider}`, 'utf8');
+
+export const sealSourceToken = (provider: string, plaintext: string): string =>
+    sealGithubToken(
+        plaintext,
+        githubTokenKeys(),
+        randomBytes(NONCE_BYTES),
+        sourceTokenAad(provider),
+    );

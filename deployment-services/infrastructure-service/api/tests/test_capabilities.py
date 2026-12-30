@@ -80,8 +80,20 @@ def test_source_providers_are_github_only_while_the_flag_is_off(settings, user):
     assert [p["id"] for p in _source_providers(user)] == ["github"]
 
 
-def test_source_providers_lists_gitlab_and_bitbucket_with_their_token_help_when_on(settings, user):
+def test_gitlab_and_bitbucket_gain_a_sign_in_connection_beside_the_token_when_their_sign_in_is_on(settings, user, monkeypatch):
     settings.SOURCE_PROVIDERS_ENABLED = True
+    monkeypatch.setenv("GITLAB_SIGNIN_ENABLED", "true")
+    providers = {p["id"]: p for p in _source_providers(user)}
+
+    assert providers["gitlab"]["oauth"] == {"path": "/api/user/oauth/gitlab/link"}
+    assert providers["gitlab"]["connect"] is not None
+    assert providers["bitbucket"]["oauth"] is None
+
+
+def test_source_providers_lists_gitlab_and_bitbucket_with_their_token_help_when_on(settings, user, monkeypatch):
+    settings.SOURCE_PROVIDERS_ENABLED = True
+    monkeypatch.delenv("GITLAB_SIGNIN_ENABLED", raising=False)
+    monkeypatch.delenv("BITBUCKET_SIGNIN_ENABLED", raising=False)
     providers = {p["id"]: p for p in _source_providers(user)}
 
     assert list(providers) == ["github", "gitlab", "bitbucket"]

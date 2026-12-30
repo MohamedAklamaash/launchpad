@@ -12,6 +12,7 @@ export interface Methods {
   github: boolean;
   google: boolean;
   email_signup: boolean;
+  methods?: { id: string; label: string; login_path: string }[];
 }
 
 export async function authMethods(): Promise<Methods | null> {
