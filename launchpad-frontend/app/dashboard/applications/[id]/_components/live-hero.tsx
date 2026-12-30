@@ -18,8 +18,8 @@ export function LiveHero({ app, url, placeholder, onDismiss }: Props) {
   return (
     <section aria-labelledby="live-title" className="rounded-lg border border-success/30 bg-success-soft px-5 py-5">
       <div className="flex items-start justify-between gap-3">
-        <p className="inline-flex items-center gap-1.5 font-mono text-xs text-success">
-          <CircleCheck className="size-4" aria-hidden="true" /> Live
+        <p className="inline-flex items-center gap-1.5 font-mono text-xs text-foreground">
+          <CircleCheck className="size-4 text-success" aria-hidden="true" /> Live
         </p>
         <button type="button" onClick={onDismiss}
           className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">

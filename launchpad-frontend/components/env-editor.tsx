@@ -109,7 +109,7 @@ export function EnvEditor({ envs, onChange, hideTitle, needed = [] }: Props) {
     e.target.value = '';
   };
 
-  const showPaste = pasteOpen || envs.length === 0;
+  const showPaste = pasteOpen || envs.every(([, v]) => v === '');
   const waiting = envs.filter(([k, v]) => k && v === '' && needed.includes(k)).length;
 
   return (

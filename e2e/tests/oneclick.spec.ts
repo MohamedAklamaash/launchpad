@@ -13,11 +13,16 @@ async function pickRepo(page: Page, query: string) {
   await expect(page.getByRole('heading', { name: 'Detected plan' })).toBeVisible();
 }
 
+// A deploy in flight refuses deletion (409) until it settles.
 async function removeApp(page: Page, appId: string | undefined) {
-  if (appId) await pageApi(page, `/applications/${appId}/`, { method: 'DELETE' }).catch(() => {});
+  if (!appId) return;
+  await expect
+    .poll(() => pageApi(page, `/applications/${appId}/`, { method: 'DELETE' }).then(() => 'deleted', (e: Error) => e.message.slice(0, 3)), { timeout: 240_000, intervals: [3_000] })
+    .toBe('deleted');
 }
 
-test('a repository and one click deploy it: the plan is detected, nothing else is asked', async ({ page }) => {
+test('a repository and one click deploy it: the plan is detected, nothing else is asked', async ({ page, guard }) => {
+  guard.allowResponse(409, /\/api\/applications\/[0-9a-f-]{36}\/?$/);
   let appId: string | undefined;
   try {
     await pickRepo(page, 'hello');
@@ -49,7 +54,8 @@ test('a repository and one click deploy it: the plan is detected, nothing else i
   }
 });
 
-test('a pasted .env fills the variables, the names the repository asks for are marked Needed, secrets stay masked', async ({ page }) => {
+test('a pasted .env fills the variables, the names the repository asks for are marked Needed, secrets stay masked', async ({ page, guard }) => {
+  guard.allowResponse(409, /\/api\/applications\/[0-9a-f-]{36}\/?$/);
   let appId: string | undefined;
   try {
     await pickRepo(page, 'storefront');
