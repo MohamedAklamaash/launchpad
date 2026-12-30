@@ -23,6 +23,11 @@ async function signInWithEmailAccount(page: Page, label: string) {
   return { person, sub: claimsOf(tokens.access_token).sub };
 }
 
+async function signOutLocally(page: Page) {
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('about:blank');
+}
+
 const sources = (page: Page) => page.getByRole('list', { name: 'Connected sources' });
 const sourceRow = (page: Page, label: string): Locator =>
   sources(page).getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
@@ -58,7 +63,7 @@ test.describe('connected sources', () => {
     await expect(sourceRow(anonPage, 'GitHub')).toContainText(`Connected as ${login}`, { timeout: 20_000 });
     expect(new URL(anonPage.url()).search).toBe('');
 
-    await anonPage.evaluate(() => localStorage.clear());
+    await signOutLocally(anonPage);
     await continueWithGithub(anonPage, { login, email: `${login}@gh.example`, verified: true });
     await expectSignedInToDashboard(anonPage);
     expect(claimsOf(await tokenOf(anonPage)).sub).toBe(sub);
@@ -82,7 +87,7 @@ test.describe('connected sources', () => {
     await connectGithub(anonPage, login);
     await expect(sourceRow(anonPage, 'GitHub')).toContainText(`Connected as ${login}`, { timeout: 20_000 });
 
-    await anonPage.evaluate(() => localStorage.clear());
+    await signOutLocally(anonPage);
     await continueWithGithub(anonPage, { login, email: `${login}@gh.example`, verified: true });
     await expectSignedInToDashboard(anonPage);
     expect(claimsOf(await tokenOf(anonPage)).sub).toBe(sub);
@@ -95,7 +100,7 @@ test.describe('connected sources', () => {
     await connectGithub(anonPage, login);
     await expect(sourceRow(anonPage, 'GitHub')).toContainText(`Connected as ${login}`, { timeout: 20_000 });
 
-    await anonPage.evaluate(() => localStorage.clear());
+    await signOutLocally(anonPage);
     await signInWithEmailAccount(anonPage, 'cs-second');
     await openSettings(anonPage);
     await connectGithub(anonPage, login);
