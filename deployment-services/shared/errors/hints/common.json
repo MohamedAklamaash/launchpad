@@ -46,6 +46,15 @@
       "next_step": "Add a Dockerfile at the repository root, or set the Dockerfile path and build context on the application, then deploy again."
     },
     {
+      "code": "buildpacks_no_start_entry",
+      "match": "could not find app in /workspace|node-start[^\\n]*\\(1\\)",
+      "stages": [
+        "build"
+      ],
+      "reason": "This Node.js project has no server entry file or start script at the repository root (or the chosen directory), so the buildpack cannot start it.",
+      "next_step": "Add a Dockerfile, or add a 'start' script in package.json or a server.js/index.js file. For a front-end site, add a build that ends in static files."
+    },
+    {
       "code": "build_out_of_memory",
       "match": "JavaScript heap out of memory|Cannot allocate memory|OOMKilled|exit code: 137|exit status 137|\\bKilled\\b",
       "stages": [

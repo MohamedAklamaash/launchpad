@@ -13,7 +13,7 @@ DEFAULT_BUILD_TIMEOUT_SECONDS = 1800
 
 _DOCKER_HUB_RATE_LIMIT_RE = re.compile(r"toomanyrequests|429 too many requests", re.IGNORECASE)
 _FAILURE_ANCHOR_RE = re.compile(
-    r"Command did not exit successfully|Phase complete: \w+ State: FAILED|did not complete successfully",
+    r"Command did not exit successfully|Phase complete: \w+ State: FAILED|did not complete successfully|could not find app in|ERROR: failed to (build|detect|export)|^err: ",
     re.IGNORECASE,
 )
 _BUILD_NOISE_RE = re.compile(
@@ -22,7 +22,7 @@ _BUILD_NOISE_RE = re.compile(
     r"Phase complete: UPLOAD_ARTIFACTS)",
 )
 FAILURE_LINES_BEFORE = 25
-FAILURE_LINES_AFTER = 2
+FAILURE_LINES_AFTER = 8
 MAX_FAILURE_EXCERPT_CHARS = 3000
 _UNSAFE_PATH_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 

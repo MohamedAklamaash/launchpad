@@ -269,6 +269,36 @@ def test_common_build_failure_causes_get_a_plain_language_hint(session, log, cod
     assert explain_failure(str(excinfo.value), "aws", "build")["code"] == code
 
 
+def test_failed_pack_build_surfaces_the_buildpack_error_from_the_middle_of_the_log(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.return_value = _build("FAILED", phases=[
+        {"phaseType": "BUILD", "phaseStatus": "FAILED", "contexts": [
+            {"statusCode": "COMMAND_EXECUTION_ERROR", "message": "Error while executing command: /tmp/lp-pack/pack build app. Reason: exit status 51"},
+        ]},
+    ])
+    after = [f"[Container] 2026/12/30 10:01:{i % 60:02d} cleaning up step {i}" for i in range(40)]
+    session.clients["logs"].get_log_events.return_value = _events(
+        "===> DETECTING",
+        "3 of 5 buildpacks participating",
+        "paketo-buildpacks/node-engine 4.1.0",
+        "===> BUILDING",
+        "paketo-buildpacks/node-start@2.8.2: could not find app in /workspace: expected one of server.js | server.cjs | index.js",
+        "err:  paketo-buildpacks/node-start@2.8.2 (1)",
+        "ERROR: failed to build: exit status 1",
+        *after,
+        *TRAILING_NOISE,
+    )
+    with pytest.raises(BuildError) as excinfo:
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    message = str(excinfo.value)
+    assert message.startswith("Build failed in BUILD: COMMAND_EXECUTION_ERROR")
+    assert "could not find app in /workspace" in message
+    assert "err:  paketo-buildpacks/node-start@2.8.2 (1)" in message
+    hint = explain_failure(message, "aws", "build")
+    assert hint["code"] == "buildpacks_no_start_entry"
+    assert "start" in hint["next_step"]
+
+
 def test_a_timed_out_build_names_the_phase_and_says_it_timed_out(session):
     handle, _ = _start(session)
     session.clients["codebuild"].batch_get_builds.return_value = _build("TIMED_OUT", phases=[
