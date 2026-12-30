@@ -48,6 +48,7 @@ launchpad login | logout | whoami | orgs
 launchpad infra list
 launchpad apps list [--infra <id>]
 launchpad apps status <app>
+launchpad apps fixes <app>
 launchpad apps logs <app> [--lines N] [--minutes M] [--container C] [--previous] [--follow]
 launchpad apps deploy <app>
 launchpad apps redeploy <app>
@@ -62,6 +63,9 @@ lists the candidate ids.
 - `apps list` covers every infrastructure unless `--infra` is given.
 - `apps status` shows status, health, URL and the last error with its hint. Environment variables are
   never printed.
+- `apps fixes` lists the pull request fixes Launchpad could propose for the application's repository (titles
+  and files). It is read only: opening the pull request needs a signed-in dashboard session, and an API
+  token is refused there.
 - `apps logs` prints the last `--lines` (default 100, max 1000) from the last `--minutes` (default 15,
   max 60). `--follow` polls every 2 seconds using the server cursor and stops on Ctrl-C.
 - `apps deploy` queues a build and deploy of the latest commit.

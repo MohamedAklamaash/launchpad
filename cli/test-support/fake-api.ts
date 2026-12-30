@@ -179,6 +179,35 @@ function route(state: FakeState, req: Recorded): Forced {
     const rest = match[2] ?? '';
     if (m === 'GET' && rest === '') return { status: 200, body: appDetail(app) };
     if (m === 'GET' && rest === '/deployments') return { status: 200, body: deployments };
+    if (m === 'GET' && rest === '/fix-proposals') {
+        return {
+            status: 200,
+            body: {
+                supported: true,
+                provider_label: 'GitHub',
+                repository: 'acme/shop',
+                branch: 'main',
+                access: { can_write: true, identity: 'alice', reason: '' },
+                proposals: [
+                    {
+                        id: 'node-start-script',
+                        title: 'Add a start script to package.json',
+                        explanation: 'package.json has no start script.',
+                        addresses: ['buildpacks_no_start_entry'],
+                        resolves_refusal: false,
+                        files: [
+                            {
+                                path: 'package.json',
+                                status: 'modified',
+                                mode: '100644',
+                                lines: [{ type: 'add', text: 'SECRET-LINE-FROM-REPO' }],
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+    }
     if (m === 'GET' && rest === '/metrics') {
         return {
             status: 200,

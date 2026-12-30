@@ -56,13 +56,23 @@ class FixTarget:
         return ChangeTarget(self.user, self.repo, self.branch)
 
 
+_CONTEXT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$")
+
+
+def _clean_context(raw: str | None) -> str:
+    value = (raw or "").strip().strip("/")
+    if value and (not _CONTEXT.match(value) or ".." in value.split("/")):
+        raise SourceLookupError("invalid_build_context", "The build context must be a plain folder path inside the repository.", 400)
+    return value
+
+
 def target_for_application(provider: SourceProvider, user, application) -> FixTarget:
     repo = provider.parse_repo(application.project_remote_url)
-    return FixTarget(provider, user, repo, application.project_branch or "", (application.build_context or "").strip("/"), application)
+    return FixTarget(provider, user, repo, application.project_branch or "", _clean_context(application.build_context), application)
 
 
 def target_for_repository(provider: SourceProvider, user, remote_url: str, branch: str, build_context: str) -> FixTarget:
-    return FixTarget(provider, user, provider.parse_repo(remote_url), branch or "", (build_context or "").strip("/"))
+    return FixTarget(provider, user, provider.parse_repo(remote_url), branch or "", _clean_context(build_context))
 
 
 def _access(target: FixTarget) -> ChangeAccess:
@@ -89,7 +99,7 @@ def list_proposals(target: FixTarget) -> dict:
         return {"provider": provider.id, "provider_label": provider.label, "proposals": [], "access": None, "supported": False}
     tree, proposals = _proposals(target)
     return {
-        "supported": True, "provider": provider.id, "provider_label": provider.label, "repository": target.repo.path,
+        "supported": True, "provider": provider.id, "provider_label": provider.label, "request_noun": provider.change_request_noun, "repository": target.repo.path,
         "branch": tree.branch, "build_context": target.build_context, "proposals": [proposal_dict(p) for p in proposals],
         "access": _access_dict(_access(target)), "redeploy": redeploy_note(target.application),
     }

@@ -89,6 +89,8 @@ def _app_target(request, app_id) -> tuple[FixTarget | None, Response | None]:
         return target_for_application(provider_for_application(app), user, app), None
     except SourceFetchError as e:
         return None, _refusal("repo_not_found", str(e), status.HTTP_400_BAD_REQUEST)
+    except SourceLookupError as e:
+        return None, _lookup_error(e)
 
 
 def _repo_target(request, provider_id: str, source: dict) -> tuple[FixTarget | None, Response | None]:
@@ -103,6 +105,8 @@ def _repo_target(request, provider_id: str, source: dict) -> tuple[FixTarget | N
         return target_for_repository(provider, user, values["url"], values["branch"], values["build_context"]), None
     except SourceFetchError as e:
         return None, _refusal("repo_not_found", str(e), status.HTTP_400_BAD_REQUEST)
+    except SourceLookupError as e:
+        return None, _lookup_error(e)
 
 
 def _list(target: FixTarget) -> Response:
@@ -123,7 +127,8 @@ def _create(request, target: FixTarget, fix_id: str) -> Response:
         return _lookup_error(e)
     return Response(
         {"pull_request": {"number": link.number, "url": link.url, "created": link.created}, "fix": proposal_dict(proposal),
-         "branch": f"launchpad/fix-{fix_id}", "label": target.provider.label},
+         "branch": f"launchpad/fix-{fix_id}", "label": target.provider.label,
+         "request_noun": target.provider.change_request_noun},
         status=status.HTTP_201_CREATED if link.created else status.HTTP_200_OK,
     )
 

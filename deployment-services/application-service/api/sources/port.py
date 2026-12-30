@@ -88,6 +88,7 @@ class SourceProvider(ABC):
     comments_on_pull_requests = False
     can_propose_changes = False
     can_set_file_mode = False
+    change_request_noun = "pull request"
 
     @abstractmethod
     def owns_url(self, url: str) -> bool:

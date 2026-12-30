@@ -39,6 +39,24 @@ export interface AppListEntry extends AppSummary {
     infrastructure_name: string;
 }
 
+export interface FixProposalSummary {
+    id: string;
+    title: string;
+    explanation: string;
+    addresses: string[];
+    resolves_refusal: boolean;
+    files: { path: string; status: string; mode: string }[];
+}
+
+export interface FixProposalList {
+    supported: boolean;
+    provider_label: string;
+    repository?: string;
+    branch?: string;
+    proposals: FixProposalSummary[];
+    access: { can_write: boolean; identity: string; reason: string } | null;
+}
+
 export interface AppDetail extends AppSummary {
     infrastructure_id?: string;
     host_url?: string | null;

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AlertTriangle, GitPullRequest, Moon, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ErrorState } from '@/components/ui/notice';
+import { FixPullRequestAction } from '@/components/fix-pull-request/fix-pull-request-action';
 import { fixCard } from '@/lib/failure-fix';
 import { Application, PrPreview } from '@/types/application';
 import { previewExpiryText, pullRequestLabel } from '@/lib/pr-previews';
@@ -96,6 +97,12 @@ export function ErrorBanner({
               </Button>
             )}
             {onEdit && <Button size="sm" variant="outline" onClick={onEdit}>Edit settings</Button>}
+            <FixPullRequestAction
+              source={{ kind: 'application', applicationId: app.id }}
+              code={app.failure_hint?.code}
+              failed
+              allowed={canRetry}
+            />
           </div>
         ) : undefined
       }

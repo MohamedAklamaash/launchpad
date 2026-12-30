@@ -348,6 +348,22 @@ def test_a_repository_that_is_not_an_application_yet_gets_the_same_two_calls(for
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("context", ["../other", "a/../../b", "a//b", "web;rm", "a\\b"])
+def test_a_build_context_that_leaves_the_repository_is_refused_before_any_call(forge_for, context):
+    from api.views.fix_proposals import repository_fix_proposals
+
+    forge = forge_for(NODE_REPO)
+    forge.server.requests.clear()
+    query = APIRequestFactory().get("/x/", {"url": forge.url, "build_context": context})
+    force_authenticate(query, user=forge.user)
+
+    response = repository_fix_proposals(query, provider=forge.provider)
+
+    assert response.status_code == 400 and response.data["code"] == "invalid_build_context"
+    assert not forge.server.requests
+
+
+@pytest.mark.django_db
 def test_a_provider_host_that_resolves_privately_is_never_contacted(forge_for, monkeypatch):
     forge = forge_for(NODE_REPO)
     app = forge.app()

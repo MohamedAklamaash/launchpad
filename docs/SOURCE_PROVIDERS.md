@@ -164,3 +164,70 @@ for the pasted-token path above; signing in with the provider creates the same c
 when the provider refuses the refresh token the connection shows **Reconnect needed**. GitLab requests then send
 `Authorization: Bearer` for both kinds of token (GitLab accepts personal access tokens that way). Details, redirect URIs and
 scopes: `docs/SIGN_IN_METHODS.md`.
+
+## Fix pull requests
+
+When a deploy fails (or the new-application plan says the repository cannot be built as it is) and the cure is a small
+file change, the failure card offers **Create a pull request with this fix** (a merge request on GitLab). It is behind
+`FIX_PULL_REQUESTS_ENABLED` (off; the same value in infrastructure- and application-service, reported in `/capabilities`
+as `fix_pull_requests`; `check-env.sh` fails when they differ). `FIX_PULL_REQUESTS_PER_USER_PER_HOUR` (default 10, `0`
+disables the limit) caps new pull requests per user.
+
+**What is proposed.** Generators in application-service `api/fixes/registry.py`, one function each, deterministic, each
+returning a `FixProposal` (id, title, explanation, files with a mode and the exact content) or nothing:
+
+| id | When | Writes |
+|---|---|---|
+| `node-start-script` | `package.json` parses and round-trips byte for byte, no `start`, a server file or `main` exists (Next: `build` and `start`) | one `scripts` entry, the rest of the file untouched, its own indent |
+| `node-version-pin`, `python-version-pin` | `engines.node`, `.nvmrc`, `.node-version`, `.python-version` or `runtime.txt` names a version the builder lacks | that one value, moved to Node 22 or Python 3.12 |
+| `python-server-requirement` | Flask, FastAPI or Django app whose server (gunicorn, uvicorn) is not in `requirements.txt` | one appended line |
+| `python-procfile` | the same app has its server but no `Procfile` | `web: <the command Launchpad would have generated>` |
+| `static-site-dockerfile` | a Node front-end or HTML site with no Dockerfile | `Dockerfile` (multi-stage for Node, lockfile aware) and `nginx.conf`, port 8080 |
+| `executable-start-script` | a Procfile or Dockerfile runs `./x.sh` that git stores as `100644` | mode `100755` only, no text change |
+| `dockerignore` | a Dockerfile and no `.dockerignore` | `.git`, `.env*`, `node_modules`, Python caches |
+
+A `package.json` that does not round-trip unchanged (compact, tabs mixed with spaces, CRLF) gets no proposal: the card
+keeps the written steps. In a monorepo the paths are written under the application's build context.
+
+**How it is written.** The `SourceProvider` port has `can_propose_changes`, `can_set_file_mode`, `change_access`,
+`read_source_tree`, `find_fix_pull_request`, `branch_exists`, `create_branch`, `commit_files`, `delete_branch` and
+`create_pull_request` (`api/sources/changes/{github,gitlab,bitbucket}.py`, behind `safe_http` and the sealed credentials).
+The proposal is regenerated from the repository's current files on every request; nothing from the client is committed.
+
+- Branch `launchpad/fix-<id>`, created new from the head of the application's branch, moved forward only. No force, no
+  write to the target branch. A leftover branch with no open pull request is refused (`fix_branch_exists`), never reused.
+- One open pull request per repository and fix id: asking again returns the existing link (HTTP 200, `created: false`) and
+  costs no quota. A failure after the branch exists deletes the branch it made.
+- The commit names no author: GitHub, GitLab and Bitbucket use the credential's own account. No bot account exists.
+  The dialog shows that account's login as the provider reported it.
+- GitHub: git-data API (tree with `mode`, commit, ref created then moved with `force: false`). GitLab: commits API with
+  `last_commit_id` and `chmod` actions. Bitbucket: `refs/branches` then `src` with the parent; **Bitbucket cannot set a file
+  mode**, so `executable-start-script` is not offered there.
+
+**Permissions.** Nothing widens a default scope. GitHub sign-in already asks for `repo read:org user:email`, so a normal
+sign-in can push; GitLab sign-in asks for `read_user api`. `change_access` checks, before any write: the token's scopes
+(`X-OAuth-Scopes` on GitHub, `personal_access_tokens/self` for a pasted GitLab token, the scope header on Bitbucket when
+sent), that the repository is not archived, and that the account may push (GitHub `permissions.push`, GitLab role
+Developer or higher). A refusal names the reason (`fix_write_scope_missing`, `fix_no_push_access`, `fix_repo_archived`,
+`source_not_connected`) and the dialog offers **Reconnect with write access** (the existing GitHub link flow, or the token
+dialog for GitLab and Bitbucket) beside the written steps. A refused push (branch rules, signed commits) maps to
+`fix_push_refused`. Each code has a fix card in `shared/errors/hints/common.json`. Bitbucket Cloud does not always send
+scopes, and its repository access tokens cannot read `/user`: there a write is attempted and a 403 is reported.
+
+**Who may.** The list needs the Deploy capability on the application and the caller's own source connection (the commit is
+theirs, not the application owner's). Opening needs a signed-in session: an API token is refused by the middleware (no
+`TOKEN_ROUTES` entry) and again in the view. API tokens, the CLI (`launchpad apps fixes`) and the MCP tool
+`list_fix_proposals` may only list, and the list carries titles and file names, not repository text. Every opened request
+is written to the `audit.fix_pull_requests` logger: user id, provider, repository, fix id, pull request URL, application
+id; never a token. Routes: `GET /api/applications/<id>/fix-proposals`, `POST .../fix-proposals/<fix_id>/pull-request`, and
+the same two under `/api/applications/sources/<provider>/fix-proposals` for a repository that is not an application yet
+(`url`, `branch`, `build_context`).
+
+**After it is opened.** Merging pushes to the application's branch. With auto-deploy on (webhook registered, not paused)
+the existing push path redeploys; otherwise the dialog says to click Redeploy.
+
+**Verified against fakes only.** `api/tests/change_fakes.py` runs an in-memory git behind fake GitHub, GitLab and Bitbucket
+servers over HTTP. No branch was ever pushed to, and no pull request ever opened on, github.com, gitlab.com or
+bitbucket.org. Unconfirmed on the real services: GitHub accepting a mode-only tree entry by blob sha as built here,
+GitLab `chmod` combined with `last_commit_id`, Bitbucket's `src` creating a commit on a branch made through `refs/branches`,
+and each provider's scope headers on every token type.

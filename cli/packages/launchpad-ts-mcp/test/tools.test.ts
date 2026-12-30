@@ -58,6 +58,7 @@ describe('tool catalogue', () => {
             'get_logs',
             'get_metrics',
             'list_applications',
+            'list_fix_proposals',
             'list_infrastructures',
             'redeploy_application',
             'rollback_application',
@@ -71,6 +72,15 @@ describe('tool catalogue', () => {
             assert.ok(!/delete|destroy|remove/i.test(t.name));
             if (mutating) assert.match(t.description ?? '', /confirm: true/);
         }
+    });
+});
+
+describe('fix proposals tool', () => {
+    it('lists titles and files and leaves out the repository text', async () => {
+        const r = await call('list_fix_proposals', { application: 'api' });
+        assert.equal(r.isError, false);
+        assert.match(r.text, /node-start-script/);
+        assert.ok(!r.text.includes('SECRET-LINE-FROM-REPO'));
     });
 });
 

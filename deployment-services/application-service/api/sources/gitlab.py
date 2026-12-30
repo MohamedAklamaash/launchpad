@@ -72,6 +72,7 @@ class GitLabSource(GitLabChanges, SourceProvider):
     id = "gitlab"
     label = "GitLab"
     comments_on_pull_requests = True
+    change_request_noun = "merge request"
     url_hint = "Use the project's https URL, like https://gitlab.com/<group>/<project>"
 
     def owns_url(self, url: str) -> bool:

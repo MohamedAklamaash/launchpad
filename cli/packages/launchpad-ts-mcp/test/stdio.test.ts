@@ -29,7 +29,7 @@ describe('stdio server', () => {
         try {
             await client.connect(transport);
             const { tools } = await client.listTools();
-            assert.equal(tools.length, 11);
+            assert.equal(tools.length, 12);
             const res = (await client.callTool({
                 name: 'list_infrastructures',
                 arguments: {},

@@ -27,6 +27,7 @@ export interface PlatformCapabilities {
   providers?: unknown[];
   demo_mode?: boolean;
   preview_deployments?: boolean;
+  fix_pull_requests?: boolean;
   buildpacks?: unknown;
   source_providers?: unknown;
   background_jobs?: { enabled?: boolean };

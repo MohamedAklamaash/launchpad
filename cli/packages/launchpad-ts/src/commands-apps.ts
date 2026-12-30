@@ -68,6 +68,23 @@ export async function appsStatus(ctx: Ctx, ref: string): Promise<void> {
     ctx.out.data(detail);
 }
 
+export async function appsFixes(ctx: Ctx, ref: string): Promise<void> {
+    const client = await clientFor(ctx);
+    const app = await resolveApp(client, ref);
+    const list = await client.fixProposals(app.id);
+    if (list.proposals.length === 0) ctx.out.line('No fixes to propose for this repository.');
+    for (const fix of list.proposals) {
+        ctx.out.line(`${fix.id}: ${fix.title}`);
+        ctx.out.line(`  ${fix.explanation}`);
+        fix.files.forEach((f) => ctx.out.line(`  ${f.status} ${f.path} (${f.mode})`));
+    }
+    if (list.proposals.length > 0)
+        ctx.out.line(
+            'Open the pull request from the application page in the dashboard; it needs a signed-in session, not an API token.',
+        );
+    ctx.out.data(list);
+}
+
 function printEvents(ctx: Ctx, events: LogEvent[]): void {
     for (const e of events) {
         ctx.out.line(`${e.timestamp} ${e.message}`);

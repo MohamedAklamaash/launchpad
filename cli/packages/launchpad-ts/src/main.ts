@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { EXIT, exitCodeFor, friendlyMessage, redact, UsageError } from 'launchpad-api-client';
 import {
     appsDeploy,
+    appsFixes,
     appsList,
     appsLogs,
     appsRedeploy,
@@ -41,6 +42,7 @@ type Handler = (ctx: Ctx, arg: string) => Promise<void>;
 const APP_COMMANDS: Record<string, Handler> = {
     status: appsStatus,
     logs: appsLogs,
+    fixes: appsFixes,
     deploy: appsDeploy,
     redeploy: appsRedeploy,
     rollback: appsRollback,

@@ -59,6 +59,7 @@ Cursor, in `.cursor/mcp.json` (do not commit it with a real token):
 | `list_infrastructures`  | read   | infrastructures and compute targets                                 |
 | `list_applications`     | read   | applications with status and health; optional `infrastructure_id`   |
 | `get_application`       | read   | status, URL, last error and hint (no env values)                    |
+| `list_fix_proposals`    | read   | fixes Launchpad could raise as a pull request (titles and files; no diff text) |
 | `get_health`            | read   | health state and reason, deploy status, sleeping, last error        |
 | `get_logs`              | read   | recent logs: `lines` (default 200, max 500), `minutes`, `container` |
 | `get_metrics`           | read   | CPU, memory and request series; `range` 1h, 6h, 24h or 7d           |
