@@ -205,12 +205,16 @@ from. All five answered on the baked-in default port and on an explicit `PORT`.
 Static sites (2026-12-30, pack 0.41.0, same pins, laptop): `static-html`, `static-vite` (real Vite 5 build) and
 `static-cra` (real react-scripts 5 build) built through the buildspec's own commands with the preflight's
 settings, answered 200 on the baked-in port and on an explicit `PORT`, and a client-side route fell back to
-`index.html` (200) for the two single-page apps and gave 404 for plain HTML. The same run re-proved Node (`node`, and `node-index`: only an `index.js`, no start script),
-Python (Procfile), Go and Java (Maven) on the baked-in and an explicit port. Ruby was not re-run on 2026-12-30
-(proven 2026-12-29). Reading only, not run: `engines.node` / `.node-version` handling, monorepo builds from a subfolder
-context (the wizard hint is unit-tested), Gradle, Poetry, Pipenv, PHP.
+`index.html` (200) for the two single-page apps and gave 404 for plain HTML. Re-run 2026-12-30 with the follow-up: `static-cra`, `static-html`, `node-index`, `python` (Procfile), `java-gradle`
+(Gradle 8.10 from the builder, executable jar), `python-flask` (generated `gunicorn app:app` Procfile),
+`python-fastapi` (generated `uvicorn main:app` Procfile), `next-server` (`next build` then `npm start`, with
+`NODE_ENV=production`), `monorepo` (project in `web/`, built from that context), each answered 200 on the baked-in
+and on an explicit `PORT`; `static-vite-outdir` (Vite `outDir: 'site'`, served from `site/`, SPA route 200) also passed. Earlier the same day: `node`, `go`, `java`, `static-vite`. Ruby was last proven 2026-12-29.
+Reading only, not run: Poetry, Pipenv, PHP (refused by design), Django (the generated command is unit-tested, not built),
+Python `create_app()` factories (unit-tested), `.nvmrc`/`engines` handling by the buildpack itself (Launchpad's own check
+is unit-tested against the builder's version list).
 
-Not claimed, because no fixture was built: .NET, PHP (not in `builder-jammy-base`), Gradle, Poetry and
+Not claimed, because no fixture was built: .NET, PHP (not in `builder-jammy-base`), Poetry and
 Pipenv Python projects, and anything Paketo's builder might detect by other files. A repository with one
 of those but no marker above fails with the no-supported-language message and the Dockerfile suggestion.
 

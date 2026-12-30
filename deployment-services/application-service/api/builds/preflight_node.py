@@ -88,6 +88,20 @@ def _has_server(files: set[str], scripts: dict) -> bool:
     return any(name in files for name in SERVER_ENTRY_FILES)
 
 
+_HTTP_SERVER = re.compile(
+    r"""\.listen\(|createServer\(|from ['"](express|fastify|koa)['"]|require\(['"](express|fastify|koa|http)['"]\)"""
+)
+
+
+def _front_end_has_server(files: set[str], scripts: dict, read: Callable[[str], str | None]) -> bool:
+    """For a project with a front-end framework: a real start script, or a root file that serves HTTP.
+    A bundler entry such as main.js or index.js does not make it a server."""
+    start = scripts.get("start")
+    if isinstance(start, str) and start.strip() and not _DEV_SERVER_START.search(start.strip()):
+        return True
+    return any(_HTTP_SERVER.search(read(name) or "") for name in SERVER_ENTRY_FILES if name in files)
+
+
 def _next_exports(files: set[str], read: Callable[[str], str | None]) -> bool:
     return any(_NEXT_EXPORT.search(read(name) or "") for name in _NEXT_CONFIGS if name in files)
 
@@ -211,7 +225,7 @@ def classify_node(package: dict, files: set[str], read: Callable[[str], str | No
     deps = _dependencies(package)
     scripts = _section(package, "scripts")
     framework = _static_framework(deps, files, read)
-    if framework is not None and "build" in scripts and (framework is _NEXT or not _has_server(files, scripts)):
+    if framework is not None and "build" in scripts and (framework is _NEXT or not _front_end_has_server(files, scripts, read)):
         return _node_static(framework, files, read, scripts)
     if "next" in deps:
         return _next_server(scripts)

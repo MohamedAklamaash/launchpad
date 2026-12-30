@@ -94,9 +94,14 @@ def test_an_express_app_with_only_an_index_file_is_a_node_server(monkeypatch):
 
 
 def test_a_front_end_that_also_has_a_server_file_keeps_its_server(monkeypatch):
-    files = {**VITE, "server.js": ""}
+    files = {**VITE, "server.js": "require('express')().listen(8080)"}
     kwargs, _ = _start(files, monkeypatch)
     assert _pack_env(kwargs) == {}
+
+
+def test_a_bundler_entry_file_at_the_root_does_not_make_a_front_end_a_server(monkeypatch):
+    kwargs, _ = _start({**VITE, "main.js": "import './style.css'", "index.js": ""}, monkeypatch)
+    assert _pack_env(kwargs)["BP_WEB_SERVER"] == "nginx"
 
 
 def test_a_plain_html_site_is_served_by_nginx(monkeypatch):
