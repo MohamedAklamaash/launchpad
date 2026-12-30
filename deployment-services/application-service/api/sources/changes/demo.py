@@ -7,7 +7,7 @@ from api.fixes.model import MODE_FILE, SourceTree
 from api.sources.port import ChangeAccess, ChangeTarget, PullRequestLink
 
 DEMO_SHA = "d" * 40
-_OPEN: dict[tuple[str, str, str], PullRequestLink] = {}
+_OPEN: dict[tuple[str, str, str, str], PullRequestLink] = {}
 
 _STOREFRONT = json.dumps({"name": "storefront", "main": "server.js", "dependencies": {"express": "^4.19.0"}}, indent=2) + "\n"
 _ORDERS = {"requirements.txt": "flask==3.0.3\n", "app.py": "from flask import Flask\napp = Flask(__name__)\n"}
@@ -29,12 +29,16 @@ def access() -> ChangeAccess:
     return ChangeAccess(can_write=True, identity="demo-user")
 
 
+def _key(target: ChangeTarget, branch: str) -> tuple[str, str, str, str]:
+    return (str(getattr(target.user, "id", "")), target.repo.base_url, target.repo.path, branch)
+
+
 def find(target: ChangeTarget, branch: str) -> PullRequestLink | None:
-    link = _OPEN.get((target.repo.base_url, target.repo.path, branch))
+    link = _OPEN.get(_key(target, branch))
     return replace(link, created=False) if link else None
 
 
 def open_request(target: ChangeTarget, branch: str, url_for) -> PullRequestLink:
     link = PullRequestLink(len(_OPEN) + 1, url_for(target.repo, len(_OPEN) + 1))
-    _OPEN[(target.repo.base_url, target.repo.path, branch)] = link
+    _OPEN[_key(target, branch)] = link
     return link

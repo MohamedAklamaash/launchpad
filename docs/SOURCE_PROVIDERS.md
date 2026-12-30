@@ -186,7 +186,7 @@ returning a `FixProposal` (id, title, explanation, files with a mode and the exa
 | `executable-start-script` | a Procfile or Dockerfile runs `./x.sh` that git stores as `100644` | mode `100755` only, no text change |
 | `dockerignore` | a Dockerfile and no `.dockerignore` | `.git`, `.env*`, `node_modules`, Python caches |
 
-A `package.json` that does not round-trip unchanged (compact, tabs mixed with spaces, CRLF) gets no proposal: the card
+The Node, Python and static-site fixes are buildpack fixes and are only offered when the build context has no root `Dockerfile`. A `package.json` that does not round-trip unchanged (compact, tabs mixed with spaces, CRLF) gets no proposal: the card
 keeps the written steps. In a monorepo the paths are written under the application's build context.
 
 **How it is written.** The `SourceProvider` port has `can_propose_changes`, `can_set_file_mode`, `change_access`,

@@ -14,6 +14,10 @@ class FixContext:
     def files(self) -> set[str]:
         return self.tree.root_files
 
+    @property
+    def builds_from_dockerfile(self) -> bool:
+        return "Dockerfile" in self.tree.root_files
+
     def read(self, name: str) -> str | None:
         return self.tree.read(name) if name in self.tree.paths else None
 

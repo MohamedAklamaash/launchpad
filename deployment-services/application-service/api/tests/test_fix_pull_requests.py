@@ -254,16 +254,32 @@ def test_a_failed_commit_removes_the_branch_it_just_created(forge_for):
 @pytest.mark.django_db
 def test_the_hourly_limit_counts_new_pull_requests_not_repeats(forge_for, settings):
     settings.FIX_PULL_REQUESTS_PER_USER_PER_HOUR = 1
-    files = {**NODE_REPO, "Dockerfile": "FROM node:22\n"}
-    forge = forge_for(files)
+    forge = forge_for({**NODE_REPO, ".nvmrc": "v12\n"})
     app = forge.app()
     assert open_pr(forge, app).status_code == 201
 
     assert open_pr(forge, app).status_code == 200
-    limited = open_pr(forge, app, "dockerignore")
+    limited = open_pr(forge, app, "node-version-pin")
 
     assert limited.status_code == 429 and limited.data["code"] == "quota_exceeded"
-    assert limited["Retry-After"] and "launchpad/fix-dockerignore" not in forge.server.branches
+    assert limited["Retry-After"] and "launchpad/fix-node-version-pin" not in forge.server.branches
+
+
+@pytest.mark.django_db
+def test_an_unreachable_rate_limiter_is_a_503_and_nothing_is_written(forge_for, monkeypatch):
+    import redis
+
+    def down():
+        raise redis.RedisError("down")
+
+    forge = forge_for(NODE_REPO)
+    app = forge.app()
+    monkeypatch.setattr(quota_mod, "_redis", down)
+
+    response = open_pr(forge, app)
+
+    assert response.status_code == 503
+    assert not forge.server.written("") and not forge.server.prs
 
 
 @pytest.mark.django_db

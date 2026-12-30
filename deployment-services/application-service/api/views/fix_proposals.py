@@ -9,6 +9,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
+from shared.errors.exception import HttpError
 from shared.errors.failure_hints import explain_failure
 from shared.ratelimit.quota import QuotaExceeded
 
@@ -123,6 +124,8 @@ def _create(request, target: FixTarget, fix_id: str) -> Response:
         link, proposal = open_pull_request(target, fix_id)
     except QuotaExceeded as e:
         return quota_exceeded_response(e)
+    except HttpError as e:
+        return Response({"error": e.message}, status=e.status_code)
     except SourceLookupError as e:
         return _lookup_error(e)
     return Response(

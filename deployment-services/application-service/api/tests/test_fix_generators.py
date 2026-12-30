@@ -153,6 +153,15 @@ def test_dockerignore_follows_the_stack_and_is_not_proposed_when_one_exists():
     assert propose_all(tree({**files, ".dockerignore": "node_modules\n"})) == []
 
 
+def test_a_repository_built_from_its_dockerfile_gets_no_buildpack_fix():
+    files = {
+        "Dockerfile": "FROM node:22\n", ".dockerignore": "x\n", ".nvmrc": "v12\n", "requirements.txt": "flask\n",
+        "package.json": package(main="main.js"), "main.js": "x", ".python-version": "2.7\n", "app.py": "app = Flask(__name__)\n",
+    }
+    assert propose_all(tree(files)) == []
+    assert [p.id for p in propose_all(tree({"Dockerfile": "FROM node:22\n", ".nvmrc": "v12\n"}))] == ["dockerignore"]
+
+
 def test_proposals_are_deterministic_and_paths_follow_the_build_context():
     files = {"api/package.json": package(main="main.js"), "api/main.js": "x"}
     first = propose_all(tree(files), build_context="api")

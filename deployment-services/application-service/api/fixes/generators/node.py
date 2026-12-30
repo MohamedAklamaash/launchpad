@@ -45,6 +45,8 @@ def _missing_scripts(package: dict, ctx: FixContext) -> dict[str, str]:
 
 
 def node_scripts(ctx: FixContext) -> FixProposal | None:
+    if ctx.builds_from_dockerfile:
+        return None
     text = ctx.read("package.json")
     parsed = parse_stable(text) if text else None
     if parsed is None:
@@ -76,6 +78,8 @@ def _requested_node(package: dict, ctx: FixContext) -> tuple[str, str] | None:
 
 
 def node_version_pin(ctx: FixContext) -> FixProposal | None:
+    if ctx.builds_from_dockerfile:
+        return None
     text = ctx.read("package.json")
     try:
         package = json.loads(text) if text else None

@@ -12,7 +12,7 @@ PREFERRED_PYTHON_LINE = "3.12"
 
 
 def _plan(ctx: FixContext):
-    if "requirements.txt" not in ctx.files:
+    if "requirements.txt" not in ctx.files or ctx.builds_from_dockerfile:
         return None
     return start_plan(set(ctx.tree.paths), lambda name: ctx.read(name))
 
@@ -62,6 +62,8 @@ def _pinned_text(source: str) -> str:
 
 
 def python_version_pin(ctx: FixContext) -> FixProposal | None:
+    if ctx.builds_from_dockerfile:
+        return None
     requested = _requested_python(ctx)
     if requested is None or satisfiable(requested[1], PYTHON_VERSIONS):
         return None
