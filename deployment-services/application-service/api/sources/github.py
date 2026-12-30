@@ -9,8 +9,8 @@ import requests
 from aws import github_source
 
 from api.services import github_repos
-from api.sources.lookup import demo_mode
 from api.services.pr_preview_event import parse_pull_request_event
+from api.sources.lookup import demo_mode
 from api.sources.port import (
     InvalidWebhookPayload,
     PushRef,
