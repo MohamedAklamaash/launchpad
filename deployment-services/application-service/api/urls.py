@@ -31,6 +31,12 @@ from api.views.custom_domains_internal import (
     custom_domain_detach,
 )
 from api.views.exit_inventory import export_inventory
+from api.views.fix_proposals import (
+    application_fix_proposals,
+    application_fix_pull_request,
+    repository_fix_proposals,
+    repository_fix_pull_request,
+)
 from api.views.github_repos import github_repositories, github_repository_info
 from api.views.health import health_check, liveness_check, readiness_check
 from api.views.infrastructure_validation import infrastructure_validation
@@ -58,6 +64,12 @@ urlpatterns = [
     path('applications/sources/<str:provider>/repos/', source_repositories, name='source-repositories'),
     path('applications/sources/<str:provider>/repo-info/', source_repository_info, name='source-repository-info'),
     path('applications/sources/<str:provider>/connection/', source_connection, name='source-connection'),
+    path('applications/sources/<str:provider>/fix-proposals/', repository_fix_proposals, name='repository-fix-proposals'),
+    path('applications/sources/<str:provider>/fix-proposals/<str:fix_id>/pull-request/', repository_fix_pull_request,
+         name='repository-fix-pull-request'),
+    path('applications/<uuid:app_id>/fix-proposals/', application_fix_proposals, name='application-fix-proposals'),
+    path('applications/<uuid:app_id>/fix-proposals/<str:fix_id>/pull-request/', application_fix_pull_request,
+         name='application-fix-pull-request'),
     path('applications/<uuid:pk>/', ApplicationDetailDeleteView.as_view(), name='application-detail-delete'),
     path('applications/<uuid:pk>/update/', ApplicationUpdateView.as_view(), name='application-update'),
     path('applications/<uuid:pk>/deploy/', ApplicationDeployView.as_view(), name='application-deploy'),

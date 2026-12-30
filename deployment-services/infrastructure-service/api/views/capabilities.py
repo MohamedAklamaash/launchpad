@@ -26,6 +26,7 @@ def list_capabilities(request):
         "background_jobs": {"enabled": bool(settings.BACKGROUND_JOBS_ENABLED)},
         "demo_mode": bool(getattr(settings, "DEMO_MODE", False)),
         "preview_deployments": bool(getattr(settings, "PREVIEW_DEPLOYMENTS_ENABLED", False)),
+        "fix_pull_requests": bool(getattr(settings, "FIX_PULL_REQUESTS_ENABLED", False)),
         "buildpacks": buildpacks_capability(),
         "source_providers": source_capability(bool(getattr(settings, "SOURCE_PROVIDERS_ENABLED", False))),
     })

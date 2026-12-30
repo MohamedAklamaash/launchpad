@@ -111,6 +111,13 @@ def classify_python(files: set[str], tree: set[str], read: Callable[[str], str |
     )
 
 
+def start_plan(tree: set[str], read: Callable[[str], str | None]):
+    """(server, command, framework, requirement names) for an app Launchpad can start, or None."""
+    packages = _requirement_names(read("requirements.txt") or "")
+    found = _procfile_command(packages, tree, read)
+    return None if found is None else (*found, packages)
+
+
 def python_project_manager(files: set[str]) -> Preflight | None:
     """pyproject.toml or Pipfile without requirements.txt: the builder can install them, but Launchpad
     has not run that path, so it says so instead of failing in a build."""

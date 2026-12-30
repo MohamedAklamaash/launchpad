@@ -28,6 +28,7 @@ TOKEN_ROUTES = (
     ("GET", rf"{_APP}/build-logs/current/", "read"),
     ("GET", rf"{_APP}/logs/", "read"),
     ("GET", rf"{_APP}/metrics/", "read"),
+    ("GET", rf"{_APP}/fix-proposals/", "read"),
     ("POST", rf"{_APP}/deploy/", "deploy"),
     ("POST", rf"{_APP}/retry/", "deploy"),
     ("POST", rf"{_APP}/sleep/", "deploy"),

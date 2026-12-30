@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 from aws.github_source import SourceFetchError
 
 __all__ = [
-    "InvalidWebhookPayload", "PushRef", "RepoRef", "SourceFetchError", "SourceLookupError",
-    "SourceProvider", "WebhookDelivery",
+    "ChangeAccess", "ChangeTarget", "InvalidWebhookPayload", "PullRequestLink", "PushRef", "RepoRef",
+    "SourceFetchError", "SourceLookupError", "SourceProvider", "WebhookDelivery",
 ]
 
 
@@ -55,11 +55,39 @@ class WebhookDelivery:
     extra: dict = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class ChangeTarget:
+    """The repository and branch a fix pull request is raised against, and whose credential raises it."""
+    user: object
+    repo: RepoRef
+    branch: str = ""
+
+
+@dataclass(frozen=True)
+class ChangeAccess:
+    """Whether the stored credential can raise a fix pull request here, and as whom. `reason` is a
+    stable code when it cannot; `reconnect` names the way to fix it ("oauth", "token") or is empty."""
+    can_write: bool
+    identity: str = ""
+    reason: str = ""
+    message: str = ""
+    reconnect: str = ""
+
+
+@dataclass(frozen=True)
+class PullRequestLink:
+    number: int
+    url: str
+    created: bool = True
+
+
 class SourceProvider(ABC):
     id: str
     label: str
     url_hint: str
     comments_on_pull_requests = False
+    can_propose_changes = False
+    can_set_file_mode = False
 
     @abstractmethod
     def owns_url(self, url: str) -> bool:
@@ -151,3 +179,38 @@ class SourceProvider(ABC):
 
     def webhook_instructions(self, previews: bool) -> str:
         return ""
+
+    def change_access(self, target: ChangeTarget) -> ChangeAccess:
+        """Whether the user's stored credential may push a branch and open a pull (merge) request."""
+        raise _no_changes(self)
+
+    def read_source_tree(self, target: ChangeTarget):
+        """The repository at the target branch's head as an api.fixes.model.SourceTree."""
+        raise _no_changes(self)
+
+    def find_fix_pull_request(self, target: ChangeTarget, branch: str) -> PullRequestLink | None:
+        """The open pull request from `branch`, if one exists."""
+        raise _no_changes(self)
+
+    def branch_exists(self, target: ChangeTarget, branch: str) -> bool:
+        raise _no_changes(self)
+
+    def create_branch(self, target: ChangeTarget, branch: str, from_sha: str) -> None:
+        """Creates `branch` at `from_sha`. Never moves an existing branch."""
+        raise _no_changes(self)
+
+    def commit_files(self, target: ChangeTarget, branch: str, parent_sha: str, files, message: str) -> str:
+        """One commit on `branch` (a fast-forward from `parent_sha`) writing `files` (api.fixes.model.FixFile),
+        authored by the credential's own account. Returns the new commit id."""
+        raise _no_changes(self)
+
+    def delete_branch(self, target: ChangeTarget, branch: str) -> None:
+        """Removes a branch this flow just created, when the commit onto it failed."""
+        raise _no_changes(self)
+
+    def create_pull_request(self, target: ChangeTarget, branch: str, title: str, body: str) -> PullRequestLink:
+        raise _no_changes(self)
+
+
+def _no_changes(provider: "SourceProvider") -> SourceLookupError:
+    return SourceLookupError("fix_changes_unsupported", f"Launchpad cannot raise pull requests on {provider.label} yet.", 400)

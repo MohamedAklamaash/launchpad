@@ -122,7 +122,7 @@ def _session() -> requests.Session:
 
 
 def request(method: str, url: str, *, headers=None, params=None, json=None, stream=False,
-            timeout=(10, 30)) -> requests.Response:
+            timeout=(10, 30), data=None) -> requests.Response:
     """One request with every redirect hop checked. Raises UnsafeUrlError or requests.RequestException."""
     session = _session()
     headers = dict(headers or {})
@@ -130,7 +130,7 @@ def request(method: str, url: str, *, headers=None, params=None, json=None, stre
     for _ in range(MAX_REDIRECTS + 1):
         try:
             response = session.request(
-                method, current, headers=headers, params=params, json=json, stream=stream,
+                method, current, headers=headers, params=params, json=json, data=data, stream=stream,
                 timeout=timeout, allow_redirects=False,
             )
         except requests.exceptions.ConnectionError as e:
@@ -150,7 +150,7 @@ def request(method: str, url: str, *, headers=None, params=None, json=None, stre
             headers.pop("PRIVATE-TOKEN", None)
         current, params = nxt, None
         if response.status_code == 303:
-            method, json = "GET", None
+            method, json, data = "GET", None, None
     raise UnsafeUrlError("Too many redirects")
 
 

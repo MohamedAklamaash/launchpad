@@ -10,6 +10,7 @@ from aws import github_source
 
 from api.services import github_repos
 from api.services.pr_preview_event import parse_pull_request_event
+from api.sources.changes.github import GitHubChanges
 from api.sources.lookup import demo_mode
 from api.sources.port import (
     InvalidWebhookPayload,
@@ -27,7 +28,7 @@ COMMENT_TIMEOUT_SECONDS = 10
 _NULL_SHA = "0" * 40
 
 
-class GitHubSource(SourceProvider):
+class GitHubSource(GitHubChanges, SourceProvider):
     id = "github"
     label = "GitHub"
     url_hint = "Only GitHub repositories are supported (https://github.com/<owner>/<repo>)"

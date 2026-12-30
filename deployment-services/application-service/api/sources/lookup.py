@@ -24,10 +24,10 @@ def demo_mode() -> bool:
 
 
 def call(label: str, method: str, url: str, *, headers=None, params=None, json=None, stream=False,
-         timeout=API_TIMEOUT, connecting=False) -> requests.Response:
+         timeout=API_TIMEOUT, connecting=False, data=None) -> requests.Response:
     try:
         response = safe_http.request(method, url, headers=headers, params=params, json=json,
-                                     stream=stream, timeout=timeout)
+                                     stream=stream, timeout=timeout, data=data)
     except safe_http.UnsafeUrlError as e:
         raise SourceLookupError("base_url_not_allowed", str(e), 400) from None
     except requests.RequestException as e:
