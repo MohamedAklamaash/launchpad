@@ -83,7 +83,7 @@ def _build_inputs(plan, build, source_uri: str, context_dir: str, dockerfile: st
     """The per-build env overrides and, for a build without a Dockerfile, the buildspec to run
     instead of the project's own."""
     if plan.method == STRATEGY_BUILDPACKS:
-        env = build_environment(source_uri, context_dir, build.destination, build.port, plan.detected, plan.pack_env, plan.buildpack_order, plan.procfile)
+        env = build_environment(source_uri, context_dir, build.destination, build.port, plan.detected, plan.pack_env, plan.buildpack_order, plan.procfile, plan.warnings, plan.placeholder_entry)
         return env, render_buildspec()
     env = {"LP_SOURCE_URI": source_uri, "LP_CONTEXT_DIR": context_dir,
            "LP_DOCKERFILE": dockerfile, "LP_IMAGE": build.destination}
@@ -110,7 +110,7 @@ class CodeBuildBuilder(BuildBackend):
             context_dir, dockerfile = context_and_dockerfile(
                 tarball_top_dir(tarball_path), build.build_context, build.dockerfile_path,
             )
-            plan = plan_build(build.build_strategy, tarball_path, context_dir, dockerfile)
+            plan = plan_build(build.build_strategy, tarball_path, context_dir, dockerfile, build.commands)
             s3.upload_file(
                 tarball_path, bucket, source_key,
                 ExtraArgs={"ExpectedBucketOwner": str(infrastructure.code), "ServerSideEncryption": "AES256"},
@@ -174,6 +174,7 @@ class CodeBuildBuilder(BuildBackend):
                 return BuildResult(
                     image_tag=handle.image_tag, resolved_sha=handle.sha,
                     image_digest=self._pushed_digest(session, handle),
+                    method=handle.state.get("method") or "dockerfile",
                 )
             raise BuildError(self._failure_detail(session, build, handle.state.get("method")))
         finally:

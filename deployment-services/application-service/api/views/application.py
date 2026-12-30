@@ -194,7 +194,8 @@ class ApplicationDetailDeleteView(APIView):
             "cpu": app.alloted_cpu, "memory": app.alloted_memory, "storage": app.alloted_storage,
             "machine_size": app.machine_size,
             "port": app.port, "url": app.project_remote_url, "branch": app.project_branch,
-            "dockerfile_path": app.dockerfile_path, "build_strategy": app.build_strategy, "build_context": app.build_context or "", "envs": _visible_envs(request, app),
+            "dockerfile_path": app.dockerfile_path, "build_strategy": app.build_strategy, "build_context": app.build_context or "",
+            "install_command": app.install_command or "", "build_command": app.build_command or "", "envs": _visible_envs(request, app),
             "attached_database_ids": app.attached_database_ids or [],
             **preview_detail(app),
             "deployment_url": app.deployment_url,
@@ -255,6 +256,8 @@ class ApplicationUpdateView(APIView):
                 "alloted_memory": updated.alloted_memory, "machine_size": updated.machine_size, "port": updated.port,
                 "attached_database_ids": updated.attached_database_ids or [],
                 "alerts_enabled": updated.alerts_enabled,
+                "install_command": updated.install_command or "", "build_command": updated.build_command or "",
+                "start_command": updated.start_command or "",
                 **preview_settings(updated),
                 "updated_at": updated.updated_at.isoformat(),
             })

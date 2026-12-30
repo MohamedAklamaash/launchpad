@@ -296,7 +296,7 @@ def test_failed_pack_build_surfaces_the_buildpack_error_from_the_middle_of_the_l
     assert "err:  paketo-buildpacks/node-start@2.8.2 (1)" in message
     hint = explain_failure(message, "aws", "build")
     assert hint["code"] == "buildpacks_no_start_entry"
-    assert "start" in hint["next_step"]
+    assert "start" in hint["next_step"].lower()
 
 
 def test_a_timed_out_build_names_the_phase_and_says_it_timed_out(session):

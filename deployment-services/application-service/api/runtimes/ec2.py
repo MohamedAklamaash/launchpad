@@ -20,6 +20,7 @@ from shared.cloud_catalog import default_machine_size
 from shared.errors.deploy_errors import sanitize_deploy_error
 from shared.tag_contract import tag_key
 
+from api.build_commands import runtime_command
 from api.common.naming import app_slug, image_ref
 from api.models.environment import Environment
 from api.services.deployment_database_env import DeploymentDatabaseEnvMixin
@@ -111,7 +112,7 @@ def _database_secret_lines(region, bindings) -> list:
     return lines
 
 
-def container_script(*, image, registry, region, port, log_group, stream, env, secrets=()) -> str:
+def container_script(*, image, registry, region, port, log_group, stream, env, secrets=(), args=()) -> str:
     env_flags = " ".join(f"-e {shlex.quote(f'{k}={v}')}" for k, v in sorted(env.items()))
     bindings = secret_bindings(secrets)
     env_file_flag = f"--env-file {DB_ENV_FILE} " if bindings else ""
@@ -127,7 +128,7 @@ def container_script(*, image, registry, region, port, log_group, stream, env, s
         (f"docker run -d --name app --restart unless-stopped -p {PUBLIC_PORT}:{int(port)} "
          f"--log-driver awslogs --log-opt awslogs-region={shlex.quote(region)} "
          f"--log-opt awslogs-group={shlex.quote(log_group)} --log-opt awslogs-stream={shlex.quote(stream)} "
-         f"{env_file_flag}{env_flags} {shlex.quote(image)} >/dev/null"),
+         f"{env_file_flag}{env_flags} {shlex.quote(image)}{''.join(' ' + shlex.quote(a) for a in args)} >/dev/null"),
         HEALTH_LOOP,
     ])
 
@@ -322,7 +323,7 @@ class Ec2DockerRuntime:
         self._run(session, instance_id, container_script(
             image=image, registry=registry, region=region, port=application.port or PUBLIC_PORT, log_group=group,
             stream=f"app/{instance_id}", env={**{str(k): str(v) for k, v in envs.items()}, **db_env},
-            secrets=db_secrets,
+            secrets=db_secrets, args=runtime_command(application) or (),
         ))
 
     def _sync_groups(self, ec2, instance_id, current, wanted):

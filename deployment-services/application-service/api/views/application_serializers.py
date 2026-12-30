@@ -1,5 +1,11 @@
 from rest_framework import serializers
 
+COMMAND_HELP = {
+    "install_command": "Optional. Buildpack builds only: the dependency install step, when Launchpad's builder can honour it (Node.js).",
+    "build_command": "Optional. Buildpack builds only: the build step, as a package.json script (Node.js), e.g. 'npm run build'.",
+    "start_command": "Optional, one line. Starts the app: written as the Procfile web entry for a buildpack build, or replaces the image CMD (ENTRYPOINT is kept) for a Dockerfile build.",
+}
+
 
 class AppListItemSerializer(serializers.Serializer):
     id = serializers.UUIDField()
@@ -21,12 +27,18 @@ class FailureSnippetSerializer(serializers.Serializer):
     code = serializers.CharField()
 
 
+class FailureActionSerializer(serializers.Serializer):
+    label = serializers.CharField()
+    field = serializers.ChoiceField(choices=["install_command", "build_command", "start_command"])
+
+
 class FailureHintSerializer(serializers.Serializer):
     code = serializers.CharField()
     reason = serializers.CharField()
     next_step = serializers.CharField()
     steps = serializers.ListField(child=serializers.CharField(), help_text="Numbered fix: screen, setting, command")
     snippet = FailureSnippetSerializer(allow_null=True, help_text="Copy-ready code block for the fix")
+    action = FailureActionSerializer(required=False, allow_null=True, help_text="Application setting that fixes it; the dashboard opens it")
     deployment_id = serializers.CharField(required=False, allow_null=True, help_text="Reference to quote when reporting the failure")
 
 
@@ -53,6 +65,9 @@ class AppDetailSerializer(serializers.Serializer):
     branch = serializers.CharField()
     dockerfile_path = serializers.CharField()
     build_strategy = serializers.ChoiceField(choices=["auto", "dockerfile", "buildpacks"])
+    install_command = serializers.CharField(allow_blank=True, help_text=COMMAND_HELP["install_command"])
+    build_command = serializers.CharField(allow_blank=True, help_text=COMMAND_HELP["build_command"])
+    start_command = serializers.CharField(allow_blank=True, help_text=COMMAND_HELP["start_command"])
     envs = serializers.DictField(child=serializers.CharField())
     attached_database_ids = serializers.ListField(child=serializers.UUIDField())
     deployment_url = serializers.CharField(allow_null=True)
@@ -80,6 +95,9 @@ class AppCreateSerializer(serializers.Serializer):
     project_commit_hash = serializers.CharField(required=False, help_text="Specific commit SHA (optional)")
     dockerfile_path = serializers.CharField(required=False, default="Dockerfile")
     build_strategy = serializers.ChoiceField(choices=["auto", "dockerfile", "buildpacks"], required=False, default="auto")
+    install_command = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255, help_text=COMMAND_HELP["install_command"])
+    build_command = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255, help_text=COMMAND_HELP["build_command"])
+    start_command = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255, help_text=COMMAND_HELP["start_command"])
     port = serializers.IntegerField(required=False, default=8080)
     alloted_cpu = serializers.FloatField(required=False, help_text="Optional on managed compute (default 0.25 vCPU; ECS Fargate must be one of: 0.25, 0.5, 1.0, 2.0, 4.0). Ignored on VM targets: pick machine_size.")
     alloted_memory = serializers.FloatField(required=False, help_text="Optional on managed compute (default 0.5 GB; ECS Fargate: 0.5-2.0 GB depending on CPU tier). Ignored on VM targets.")
@@ -107,6 +125,9 @@ class AppUpdateSerializer(serializers.Serializer):
     project_branch = serializers.CharField(required=False)
     dockerfile_path = serializers.CharField(required=False)
     build_strategy = serializers.ChoiceField(choices=["auto", "dockerfile", "buildpacks"], required=False)
+    install_command = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255, help_text=COMMAND_HELP["install_command"])
+    build_command = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255, help_text=COMMAND_HELP["build_command"])
+    start_command = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255, help_text=COMMAND_HELP["start_command"])
     attached_database_ids = serializers.ListField(
         child=serializers.UUIDField(), required=False,
         help_text="Full replacement list. Does not trigger a redeploy — redeploy to apply.",
@@ -122,6 +143,9 @@ class AppUpdateResponseSerializer(serializers.Serializer):
     alloted_memory = serializers.FloatField(help_text="Memory in GB")
     machine_size = serializers.CharField(allow_blank=True)
     port = serializers.IntegerField()
+    install_command = serializers.CharField(allow_blank=True)
+    build_command = serializers.CharField(allow_blank=True)
+    start_command = serializers.CharField(allow_blank=True)
     attached_database_ids = serializers.ListField(child=serializers.UUIDField())
     alerts_enabled = serializers.BooleanField()
     updated_at = serializers.DateTimeField()

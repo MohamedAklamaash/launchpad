@@ -61,7 +61,7 @@ launchpad apps wake <app>
 lists the candidate ids.
 
 - `apps list` covers every infrastructure unless `--infra` is given.
-- `apps status` shows status, health, URL and the last error with its hint. Environment variables are
+- `apps status` shows status, health, URL, the install, build and start commands when the app sets them (set in the dashboard under Advanced settings or Edit application), and the last error with its hint. Environment variables are
   never printed.
 - `apps fixes` lists the pull request fixes Launchpad could propose for the application's repository (titles
   and files). It is read only: opening the pull request needs a signed-in dashboard session, and an API

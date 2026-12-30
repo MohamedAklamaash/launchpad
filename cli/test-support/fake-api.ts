@@ -82,6 +82,9 @@ function appDetail(a: (typeof apps)[number]) {
                       steps: ['Check the Dockerfile path in Settings.', 'Click Retry.'],
                   }
                 : null,
+        install_command: a.id === APP_API ? 'npm ci' : '',
+        build_command: a.id === APP_API ? 'npm run build' : '',
+        start_command: a.id === APP_API ? 'node server.js' : '',
         envs: { DATABASE_URL: 'masked-value-should-never-print' },
     };
 }

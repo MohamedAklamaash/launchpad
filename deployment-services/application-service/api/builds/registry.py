@@ -10,7 +10,8 @@ from django.conf import settings
 from shared.cloud_catalog import PROVIDERS, get_provider
 from shared.mode import is_dev_mode
 
-from api.builds.buildpacks import check_backend_supports
+from api.build_commands import BuildCommands
+from api.builds.buildpacks import check_backend_supports, check_commands_supported
 from api.builds.port import (
     BuildBackend,
     BuildError,
@@ -113,9 +114,11 @@ def start_build(application, infrastructure, sha: str) -> BuildHandle:
         dockerfile_path=application.dockerfile_path or "Dockerfile",
         build_strategy=application.build_strategy,
         port=application.port,
+        commands=BuildCommands.of(application),
     )
     backend = select_backend(infrastructure, environment)
     check_backend_supports(request.build_strategy, backend)
+    check_commands_supported(request.commands, backend)
     return backend.start(application, infrastructure, environment, request)
 
 

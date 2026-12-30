@@ -1,4 +1,6 @@
 import { AlertTriangle, CircleAlert, CircleCheck, Info } from 'lucide-react';
+import Link from 'next/link';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { CommandBlock } from '@/components/ui/command-block';
 import type { FixCard } from '@/lib/failure-fix';
 import { cn } from '@/lib/utils';
@@ -105,6 +107,11 @@ function FixSteps({ fix }: { fix: FixCard }) {
         ))}
       </ol>
       {fix.snippet && <CommandBlock title={fix.snippet.title} code={fix.snippet.code} />}
+      {fix.action && (
+        <Link href={fix.action.href} scroll={false} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+          {fix.action.label}
+        </Link>
+      )}
       {fix.reportHref && (
         <a href={fix.reportHref} target="_blank" rel="noreferrer" className="inline-block text-xs text-brand underline-offset-4 hover:underline">
           Report this

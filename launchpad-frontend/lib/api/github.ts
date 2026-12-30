@@ -22,6 +22,14 @@ export interface SourcePreflight {
   port: number | null;
   /** The subfolder to build from, when the project is not at the repository root. */
   build_context: string;
+  /** What runs by default for the detected stack, "" where it is not known. */
+  commands?: { install: string; build: string; start: string } | null;
+  /** The command fields this stack honours: "install", "build", "start". */
+  overridable?: string[] | null;
+  /** "start_command" when typing a Start command makes an undeployable repository deployable. */
+  fixable_by?: '' | 'start_command' | null;
+  /** Plain sentences worth reading before deploying, for example a start script without the executable bit. */
+  warnings?: string[] | null;
 }
 
 export interface GithubRepositoryInfo {

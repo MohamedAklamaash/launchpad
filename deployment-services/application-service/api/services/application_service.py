@@ -17,6 +17,12 @@ from shared.cloud_catalog import (
 from shared.enums.orchestrator import ComputeType
 from shared.resilience.http_client import ResilientHttpClient
 
+from api.build_commands import (
+    COMMAND_FIELDS,
+    BuildCommands,
+    CommandError,
+    check_fits_strategy,
+)
 from api.common.naming import app_slug, require_k8s_safe_slug
 from api.jobs.config import (
     JOB_INPUT_FIELDS,
@@ -92,6 +98,13 @@ class ApplicationService:
             raise ValueError(f"build_strategy must be one of: {', '.join(STRATEGIES)}")
         if value == STRATEGY_BUILDPACKS and not buildpacks_enabled():
             raise ValueError("Buildpacks are not enabled on this Launchpad")
+
+    @staticmethod
+    def _check_commands_fit(strategy, commands):
+        try:
+            check_fits_strategy(strategy, commands)
+        except CommandError as e:
+            raise ValueError(str(e)) from None
 
     _CLIENT_CREATE_FIELDS = frozenset({
         "name", "description", "infrastructure_id", "source_provider", "project_remote_url", "project_branch",
@@ -218,6 +231,7 @@ class ApplicationService:
             raise ValueError("Project remote url is required")
 
         data.update(job_fields_from(data, infra.compute_type))
+        self._check_commands_fit(data.get("build_strategy"), BuildCommands(data["install_command"], data["build_command"], data["start_command"]))
         data = {k: v for k, v in data.items() if k not in JOB_CONFIG_INPUT_FIELDS}
 
         self._reserve_slug(infra, data.get("name"))
@@ -487,6 +501,8 @@ class ApplicationService:
         for column, value in job_update_from(app, update_data).items():
             setattr(app, column, value)
             update_fields.append(column)
+        if 'build_strategy' in update_data or any(f in update_data for f in COMMAND_FIELDS):
+            self._check_commands_fit(update_data.get('build_strategy', app.build_strategy), BuildCommands.of(app))
 
         if 'port' in update_data:
             port = int(update_data['port'])

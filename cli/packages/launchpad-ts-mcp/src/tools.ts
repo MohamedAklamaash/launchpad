@@ -151,7 +151,7 @@ export function registerTools(server: McpServer, client: LaunchpadClient): void 
         'get_application',
         {
             description:
-                'Get one application: status, URL, last error and failure hint. Environment variables are never returned.',
+                'Get one application: status, URL, install, build and start commands when set, last error and failure hint. Environment variables are never returned.',
             inputSchema: { application },
             annotations: READ,
         },

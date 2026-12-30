@@ -1,5 +1,4 @@
 import logging
-import shlex
 import time
 
 from aws.alb import ALBClient
@@ -16,6 +15,7 @@ from shared.enums.orchestrator import ComputeType
 from shared.errors.deploy_errors import sanitize_deploy_error
 from shared.tag_contract import tags_for
 
+from api.build_commands import BUILD_METHOD_KEY, runtime_command
 from api.builds import registry as image_build
 from api.common.host_url import (
     HostUrlNotAvailable,
@@ -239,7 +239,8 @@ class ApplicationDeploymentService(
     def _wait_for_platform_build(self, application: Application, handle):
         result = image_build.wait_for_build(handle)
         application.status = 'PUSHING_IMAGE'
-        application.save(update_fields=['status'])
+        application.metadata = {**(application.metadata or {}), BUILD_METHOD_KEY: result.method}
+        application.save(update_fields=['status', 'metadata'])
         return result
 
 
@@ -311,7 +312,7 @@ class ApplicationDeploymentService(
             tags=app_tags(application.infrastructure_id, _slug(application.name)),
             host_mode=host_mode, app_hostname=app_hostname,
             log_group=log_group_name,
-            serves_http=serves_http, command=None if serves_http else shlex.split(application.start_command or '') or None,
+            serves_http=serves_http, command=runtime_command(application),
         )
 
         logger.info(f"Created task definition {task_def_arn}")

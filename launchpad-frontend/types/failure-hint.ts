@@ -12,4 +12,6 @@ export interface FailureHint {
   steps?: string[];
   snippet?: FailureSnippet | null;
   deployment_id?: string | null;
+  /** A setting that fixes it: the dashboard links to that field in the edit sheet. */
+  action?: { label: string; field: 'install_command' | 'build_command' | 'start_command' } | null;
 }

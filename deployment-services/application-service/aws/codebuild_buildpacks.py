@@ -17,7 +17,13 @@ Values Launchpad sets per build (StartBuild environment overrides):
   LP_BP_ENV       space-separated KEY=VALUE buildpack settings chosen by the source preflight
                   (api/builds/preflight.py: fixed names and folder names, never repository text)
   LP_BP_ORDER     space-separated buildpack ids that replace the builder's detection order
-  LP_PROCFILE     start command written to a Procfile when the repository has none (Flask, FastAPI, Django)
+  LP_PROCFILE     start command written to a Procfile when the repository has none: the generated one
+                  (Flask, FastAPI, Django) or the application's own Start command
+  LP_PLACEHOLDER_ENTRY  file name of an empty server file created when the Node.js project has no start script and
+                  no server file, because the Node.js buildpack only runs a project it can start; the Procfile still
+                  starts the app
+  LP_WARNINGS     sentences printed to the build log before the build (for example a start script that is
+                  not executable)
 """
 from shared.buildpacks import (
     BUILDER_IMAGE,
@@ -35,6 +41,12 @@ PACK_ENV_ARGS_COMMAND = (
     'bp_env=(); for kv in ${LP_BP_ENV:-}; do bp_env+=(--env "$kv"); done; '
     'for id in ${LP_BP_ORDER:-}; do bp_env+=(--buildpack "$id"); done'
 )
+PRINT_WARNINGS_COMMAND = '[ -z "${LP_WARNINGS:-}" ] || echo "[launchpad] warning: $LP_WARNINGS"'
+WRITE_PLACEHOLDER_COMMAND = (
+    '[ -z "${LP_PLACEHOLDER_ENTRY:-}" ] || [ -e "$LP_PLACEHOLDER_ENTRY" ] || '
+    "printf '%s\\n' '// Launchpad placeholder so the Node.js buildpack runs. The Procfile starts the app.' "
+    '> "$LP_PLACEHOLDER_ENTRY"'
+)
 WRITE_PROCFILE_COMMAND = '[ -z "${LP_PROCFILE:-}" ] || printf \'web: %s\\n\' "$LP_PROCFILE" > Procfile'
 PACK_BUILD_COMMAND = (
     f'{PACK_BIN} build "$LP_IMAGE" --path . --builder "{BUILDER_IMAGE}" --run-image "{RUN_IMAGE}" '
@@ -44,7 +56,8 @@ PACK_BUILD_COMMAND = (
 
 
 def build_environment(source_uri: str, context_dir: str, image: str, port: int, detected: tuple[str, ...],
-                      pack_env: tuple[tuple[str, str], ...] = (), buildpack_order: tuple[str, ...] = (), procfile: str = "") -> dict:
+                      pack_env: tuple[tuple[str, str], ...] = (), buildpack_order: tuple[str, ...] = (), procfile: str = "",
+                      warnings: tuple[str, ...] = (), placeholder_entry: str = "") -> dict:
     return {
         "LP_SOURCE_URI": source_uri,
         "LP_CONTEXT_DIR": context_dir,
@@ -54,6 +67,8 @@ def build_environment(source_uri: str, context_dir: str, image: str, port: int, 
         "LP_BP_ENV": " ".join(f"{key}={value}" for key, value in pack_env),
         "LP_BP_ORDER": " ".join(buildpack_order),
         "LP_PROCFILE": procfile,
+        **({"LP_WARNINGS": " ".join(warnings)} if warnings else {}),
+        **({"LP_PLACEHOLDER_ENTRY": placeholder_entry} if placeholder_entry else {}),
     }
 
 
@@ -89,7 +104,9 @@ def build_commands() -> list[str]:
         'cd "/tmp/lp-src/$LP_CONTEXT_DIR"',
         ('echo "[launchpad] No Dockerfile build: using Paketo buildpacks ('
          f'pack {PACK_VERSION}); detected: $LP_DETECTED; default port: $LP_PORT"'),
+        PRINT_WARNINGS_COMMAND,
         WRITE_PROCFILE_COMMAND,
+        WRITE_PLACEHOLDER_COMMAND,
         PACK_ENV_ARGS_COMMAND,
         PACK_BUILD_COMMAND,
         'docker push "$LP_IMAGE"',

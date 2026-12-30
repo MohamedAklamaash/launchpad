@@ -52,6 +52,9 @@ export async function appsStatus(ctx: Ctx, ref: string): Promise<void> {
     ctx.out.line(`status:  ${detail.status}`);
     ctx.out.line(`health:  ${cell(detail.health_state)} (${cell(detail.health_reason)})`);
     ctx.out.line(`url:     ${cell(detail.host_url)}`);
+    if (detail.install_command) ctx.out.line(`install: ${detail.install_command}`);
+    if (detail.build_command) ctx.out.line(`build:   ${detail.build_command}`);
+    if (detail.start_command) ctx.out.line(`start:   ${detail.start_command}`);
     if (detail.error_message) ctx.out.line(`error:   ${detail.error_message}`);
     if (detail.failure_hint) {
         ctx.out.line(`reason:  ${detail.failure_hint.reason}`);

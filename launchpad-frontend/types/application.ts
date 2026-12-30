@@ -60,6 +60,8 @@ export interface Application {
   infrastructure_id: string;
   kind?: AppKind;
   start_command?: string | null;
+  install_command?: string | null;
+  build_command?: string | null;
   job?: CronJob | null;
   status: ApplicationStatus;
   is_sleeping: boolean;
@@ -160,6 +162,8 @@ export interface ApplicationCreate {
   attached_database_ids?: string[];
   kind?: AppKind;
   start_command?: string;
+  install_command?: string;
+  build_command?: string;
   schedule?: string;
   timezone?: string;
   concurrency_policy?: ConcurrencyPolicy;
@@ -242,6 +246,10 @@ export interface ApplicationUpdate {
   project_branch?: string;
   dockerfile_path?: string;
   build_strategy?: BuildStrategy;
+  /** Empty clears the command. */
+  install_command?: string;
+  build_command?: string;
+  start_command?: string;
   port?: number;
   machine_size?: string;
   envs?: Record<string, string>;

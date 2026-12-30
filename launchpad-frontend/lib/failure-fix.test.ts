@@ -20,6 +20,8 @@ test('a known failure renders its cause, numbered steps and snippet, with no rep
     steps: ['Open Settings and check the Dockerfile path.', 'Add a Dockerfile at the root.', 'Click Retry.'],
     snippet: { title: 'Dockerfile for a static site served by nginx', language: 'dockerfile', code: 'FROM nginx' },
     reportHref: null,
+    action: null,
+    action: null,
   });
 });
 
@@ -45,4 +47,12 @@ test('an unmatched failure keeps its three steps and a report link carrying the 
 test('an older API answer without steps still shows its next step', () => {
   const card = fixCard({ code: 'x', reason: 'Cause.', next_step: 'Do this.' }, 'Failed');
   assert.deepEqual(card.steps, ['Do this.']);
+});
+
+test('a hint that names a setting links to its field in the edit sheet', () => {
+  const card = fixCard(
+    { code: 'buildpacks_no_start_entry', reason: 'No start entry.', next_step: 'Set a start command.', steps: ['Set a Start command.'], action: { label: 'Set a Start command in Advanced settings', field: 'start_command' } },
+    'The last deploy failed',
+  );
+  assert.deepEqual(card.action, { label: 'Set a Start command in Advanced settings', href: '?edit=start_command' });
 });

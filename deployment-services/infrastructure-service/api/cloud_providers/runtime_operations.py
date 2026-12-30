@@ -34,6 +34,7 @@ PARAMS = {
     "max_instances": (1, 100),
     "env": "env",
     "secret_env": "secret_env",
+    "args": "args",
     "revision": re.compile(r"[a-zA-Z0-9][a-zA-Z0-9/._-]{0,250}"),
     "domain": re.compile(_HOST),
     "lines": (1, 1000),
@@ -46,6 +47,8 @@ PARAMS = {
     "timeout_seconds": (300, 28800),
     "until": re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"),
 }
+MAX_ARGS, MAX_ARG_LENGTH = 64, 255
+OPTIONAL_PARAMS = {"args": []}
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _SECRET_REF = re.compile(r"[A-Za-z0-9/:._-]{1,512}")
 _TEMPLATE_SEQUENCE = re.compile(r"\$\{|%\{|\{\{")
@@ -97,6 +100,11 @@ def validate_params(required, params) -> dict:
                 for k, v in value.items()
             ):
                 raise RuntimeOperationError("invalid env")
+        elif rule == "args":
+            if not isinstance(value, list) or len(value) > MAX_ARGS or not all(
+                isinstance(a, str) and 0 < len(a) <= MAX_ARG_LENGTH and "\x00" not in a for a in value
+            ):
+                raise RuntimeOperationError("invalid args")
         elif rule == "secret_env":
             if not isinstance(value, dict) or not all(
                 isinstance(k, str) and _ENV_NAME.fullmatch(k) and isinstance(v, str) and _SECRET_REF.fullmatch(v)
@@ -287,7 +295,9 @@ def execute(adapter, infra, environment, operation, params, *, session=None, sle
     if operation not in operations:
         raise RuntimeOperationError(f"{adapter.label} has no runtime operation {operation!r}")
     spec = operations[operation]
-    clean = validate_params(spec["params"], params if isinstance(params, dict) else {})
+    given = params if isinstance(params, dict) else {}
+    defaults = {k: v for k, v in OPTIONAL_PARAMS.items() if k in spec["params"]}
+    clean = validate_params(spec["params"], {**defaults, **given})
     base = adapter.build_context(infra, environment) if spec.get("context") == "build" \
         else adapter.runtime_context(infra, environment)
     ctx = operation_context(adapter.provider_id, base, clean)

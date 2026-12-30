@@ -142,6 +142,11 @@ export function PlanCard({ form, sourceProvider, inspection, plan, kind, infra, 
           </Notice>
         </div>
       )}
+      {plan && plan.warnings.length > 0 && !reading && (
+        <div className="space-y-2 px-4 pb-3">
+          {plan.warnings.map((w) => <Notice key={w} tone="warning" title="Check before you deploy">{w}</Notice>)}
+        </div>
+      )}
 
       <div className="space-y-4 border-t border-border px-4 py-4">
         <Field id="app-app-name" label="App name" hint={lowercased ? 'Lowercased for you' : 'Lowercase letters, numbers and hyphens'}

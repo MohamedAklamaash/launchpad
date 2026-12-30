@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
+import { editField, type CommandField } from '@/lib/build-commands';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { buttonVariants } from '@/components/ui/button-variants';
@@ -53,6 +54,9 @@ export default function ApplicationDetailPage() {
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [focusField, setFocusField] = useState<CommandField | null>(null);
+  const searchParams = useSearchParams();
+  const editRequest = searchParams.get('edit');
   const [revealedEnvs, setRevealedEnvs] = useState<Set<string>>(new Set());
   const [webhookCreds, setWebhookCreds] = useState<WebhookCredentials | null>(null);
   const [webhookLoading, setWebhookLoading] = useState(false);
@@ -71,6 +75,15 @@ export default function ApplicationDetailPage() {
   }, [loadPlatform]);
   const legacyCanEdit = user?.role === 'super_admin' || user?.role === 'admin';
   const canEdit = orgRole.allow('deploy', legacyCanEdit);
+  const appLoaded = app !== null;
+  const exited = app?.infrastructure_exited ?? false;
+  useEffect(() => {
+    const field = editField(editRequest) ?? editField(window.location.hash);
+    if (!field || !appLoaded || !canEdit || exited) return;
+    setFocusField(field);
+    setEditOpen(true);
+    if (editRequest) router.replace(`${window.location.pathname}${window.location.hash}`, { scroll: false });
+  }, [editRequest, appLoaded, canEdit, exited, router]);
   const canEditEnvs = orgRole.allow('env_vars', legacyCanEdit);
   const canRollbackRole = orgRole.allow('rollback', legacyCanEdit);
   const canDeployNow = orgRole.allow('deploy', true);
@@ -339,9 +352,10 @@ export default function ApplicationDetailPage() {
       {editOpen && (
         <EditAppSheet
           app={app}
+          focusField={focusField}
           computeType={infra?.compute_type}
           open={editOpen}
-          onClose={() => setEditOpen(false)}
+          onClose={() => { setEditOpen(false); setFocusField(null); }}
           onSaved={() => loadApp()}
         />
       )}

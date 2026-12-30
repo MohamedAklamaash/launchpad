@@ -84,7 +84,9 @@ def _no_start(label: str) -> Preflight:
     return refuse(
         KIND_PYTHON, f"{label} without a start command",
         "Launchpad found Python requirements but nothing that says how to start the app.",
-        "Add a Procfile with a line like `web: gunicorn app:app --bind 0.0.0.0:$PORT`, or add a Dockerfile.",
+        "Add a Procfile with a line like `web: gunicorn app:app --bind 0.0.0.0:$PORT`, set a Start command in "
+        "Advanced settings, or add a Dockerfile.",
+        fixable_by="start_command",
     )
 
 
@@ -102,7 +104,8 @@ def classify_python(files: set[str], tree: set[str], read: Callable[[str], str |
         return refuse(
             KIND_PYTHON, f"{framework} without {server}",
             f"This is a {framework} app and Launchpad will start it with {server}, but {server} is not in requirements.txt.",
-            f"Add {server} to requirements.txt, or add a Procfile or a Dockerfile.",
+            f"Add {server} to requirements.txt, set a Start command in Advanced settings, or add a Procfile or a Dockerfile.",
+            fixable_by="start_command",
         )
     return Preflight(
         KIND_PYTHON, f"Python ({framework})",

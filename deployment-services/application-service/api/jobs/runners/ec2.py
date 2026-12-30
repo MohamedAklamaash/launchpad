@@ -8,6 +8,7 @@ import shlex
 from datetime import datetime, timezone
 from typing import ClassVar
 
+from api.build_commands import runtime_command
 from api.common.naming import image_ref
 from api.jobs import cron
 from api.jobs.names import job_container_name
@@ -174,7 +175,7 @@ class Ec2JobRunner(JobRunner):
         registry = environment.ecr_repository_url.split("/", 1)[0]
         region = session.region_name
         image_uri = image.destination or image_ref(environment.ecr_repository_url, application.name, image.tag)
-        args = shlex.split(application.start_command or "")
+        args = runtime_command(application) or []
         env_file = _env_file(application.envs, db_env)
         if application.kind == CRON:
             name = job_container_name(application)

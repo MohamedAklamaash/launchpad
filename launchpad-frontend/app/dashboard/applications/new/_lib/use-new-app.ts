@@ -15,6 +15,7 @@ import { envPayload, withNeededRows, type EnvRow } from '@/lib/env-text';
 import { jobPayload, type JobFormFields } from '@/lib/jobs';
 import { holdWebhook } from '@/lib/pending-webhook';
 import { DEFAULT_SOURCE_PROVIDER, isRepoUrl, type SourceProviderCap } from '@/lib/source-providers';
+import type { ApplicationCreate } from '@/types/application';
 import type { Infrastructure } from '@/types/infrastructure';
 import type { Inspection } from '../_components/repository-step';
 import { readableCreateError } from './create-error';
@@ -25,6 +26,11 @@ const SETTLE_POLL_MS = 8000;
 function providerForUrl(providers: SourceProviderCap[], url: string): string {
   if (isRepoUrl(DEFAULT_SOURCE_PROVIDER, url)) return DEFAULT_SOURCE_PROVIDER;
   return providers.find((p) => p.id !== DEFAULT_SOURCE_PROVIDER && isRepoUrl(p.id, url))?.id ?? DEFAULT_SOURCE_PROVIDER;
+}
+
+function withoutCommands(form: NewApplicationForm): Omit<NewApplicationForm, 'install_command' | 'build_command' | 'start_command'> {
+  const { install_command: _i, build_command: _b, start_command: _s, ...rest } = form; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return rest;
 }
 
 export interface Extras {
@@ -56,6 +62,9 @@ export function useNewApp(providers: SourceProviderCap[]) {
     dockerfile_path: 'Dockerfile',
     build_strategy: 'auto' as BuildStrategy,
     build_context: '',
+    install_command: '',
+    build_command: '',
+    start_command: '',
     port: DEFAULT_APP_PORT,
     machine_size: '',
   });
@@ -165,16 +174,17 @@ export function useNewApp(providers: SourceProviderCap[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, from the link that brought us here
   }, []);
 
-  const launch = async (job: JobFormFields) => {
+  const launch = async (job: JobFormFields, commands: Partial<ApplicationCreate>) => {
     setLoading(true);
     try {
       const app = await applicationApi.create({
-        ...form,
+        ...withoutCommands(form),
         ...(sourceProvider === DEFAULT_SOURCE_PROVIDER ? {} : { source_provider: sourceProvider }),
         ...(job.kind === 'web' ? {} : { port: undefined }),
         machine_size: machineSize || undefined,
         envs: envPayload(envRows),
         ...(extras.databaseIds.length > 0 ? { attached_database_ids: extras.databaseIds } : {}),
+        ...commands,
         ...jobPayload(job),
       });
       rememberLastInfra(form.infrastructure_id);

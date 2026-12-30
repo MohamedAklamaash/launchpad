@@ -21,7 +21,8 @@
       "memory_mib",
       "max_instances",
       "env",
-      "secret_env"
+      "secret_env",
+      "args"
     ],
     "steps": [
       {
@@ -74,6 +75,7 @@
                 {
                   "name": "{service}",
                   "image": "{image}",
+                  "args": "{args}",
                   "resources": {
                     "cpu": "{cpu:number}",
                     "memory": "{memory_gib}Gi"

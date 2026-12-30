@@ -7,10 +7,13 @@ site, another supported language, or something Launchpad cannot build (`deployab
 the exact fix in `fix`). Static sites build with the Paketo Node build and are served by the
 Paketo web-servers (nginx) buildpack, which is part of the pinned builder.
 """
+import dataclasses
 from collections.abc import Callable, Iterable
 
 from shared.buildpacks import SUPPORTED_STACKS, buildpacks_enabled
 
+from api.build_commands import NO_COMMANDS, BuildCommands
+from api.builds.preflight_commands import finish
 from api.builds.preflight_node import classify_node, package_json
 from api.builds.preflight_python import classify_python, python_project_manager
 from api.builds.preflight_result import (
@@ -58,11 +61,7 @@ def _unknown() -> Preflight:
     )
 
 
-def classify(files: Iterable[str], read: Callable[[str], str | None], tree: Iterable[str] | None = None) -> Preflight:
-    """`files` are the names at the build context root; `read(name)` returns one of them as text;
-    `tree` is every path under the context (defaults to `files`) for the checks that look deeper."""
-    names = set(files)
-    package = package_json(names, read)
+def _classify_stack(names: set[str], package: dict | None, tree: set[str], read: Callable[[str], str | None]) -> Preflight:
     if package is not None:
         return classify_node(package, names, read)
     if "composer.json" in names:
@@ -70,11 +69,24 @@ def classify(files: Iterable[str], read: Callable[[str], str | None], tree: Iter
     if refused := python_project_manager(names):
         return refused
     if "requirements.txt" in names:
-        return classify_python(names, set(tree) if tree is not None else names, read)
+        return classify_python(names, tree, read)
     for stack in SUPPORTED_STACKS:
         if names.intersection(stack.markers):
             return Preflight(stack.id, stack.label, f"Launchpad will build it with the {stack.label} buildpack.")
     return _classify_html(names) or _unknown()
+
+
+def classify(files: Iterable[str], read: Callable[[str], str | None], tree: Iterable[str] | None = None,
+             commands: BuildCommands = NO_COMMANDS, mode_of: Callable[[str], int | None] | None = None) -> Preflight:
+    """`files` are the names at the build context root; `read(name)` returns one of them as text;
+    `tree` is every path under the context (defaults to `files`) for the checks that look deeper;
+    `commands` are the application's install, build and start commands and `mode_of(path)` a file's
+    mode when it is known (api/builds/preflight_commands.py)."""
+    names = set(files)
+    paths = set(tree) if tree is not None else names
+    package = package_json(names, read)
+    result = _classify_stack(names, package, paths, read)
+    return finish(result, commands, names, paths, package, mode_of)
 
 
 def dockerfile_preflight(path: str) -> Preflight:
@@ -102,9 +114,8 @@ def monorepo_hint(paths: list[str], read_file: Callable[[str], str | None]) -> P
         if found.kind == KIND_UNKNOWN and not found.deployable:
             continue
         summary = f"The project is in the {directory}/ folder, not at the repository root. {found.summary}"
-        return Preflight(
-            found.kind, f"{found.label} in {directory}/", summary, found.deployable, found.fix,
-            found.pack_env, found.buildpack_order, found.procfile, found.port, build_context=directory,
+        return dataclasses.replace(
+            found, label=f"{found.label} in {directory}/", summary=summary, build_context=directory,
         )
     return None
 

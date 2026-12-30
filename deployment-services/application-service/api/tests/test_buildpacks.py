@@ -167,7 +167,8 @@ def test_no_dockerfile_builds_with_buildpacks_and_names_what_was_detected(monkey
 def test_no_application_variable_reaches_the_build(monkeypatch, buildpacks_on):
     kwargs, _ = _start(["requirements.txt", "Procfile"], monkeypatch)
     assert {e["name"] for e in kwargs["environmentVariablesOverride"]} <= {
-        "LP_SOURCE_URI", "LP_CONTEXT_DIR", "LP_IMAGE", "LP_PORT", "LP_DETECTED", "LP_BP_ENV", "LP_BP_ORDER", "LP_PROCFILE"}
+        "LP_SOURCE_URI", "LP_CONTEXT_DIR", "LP_IMAGE", "LP_PORT", "LP_DETECTED", "LP_BP_ENV", "LP_BP_ORDER", "LP_PROCFILE",
+        "LP_WARNINGS", "LP_PLACEHOLDER_ENTRY"}
 
 
 def test_choosing_buildpacks_beats_a_dockerfile(monkeypatch, buildpacks_on):

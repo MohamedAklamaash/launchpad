@@ -17,7 +17,9 @@ class AppCreateBody(BaseModel):
                                           description="Required by the service, no default applied. Memory in GB (ECS Fargate: 0.5-2.0 GB depending on CPU tier)")
     envs: dict[str, str] | None = Field(default=None, example={"NODE_ENV": "production"})
     kind: str | None = Field(default=None, description="web (default), worker or cron")
-    start_command: str | None = Field(default=None, description="Worker and cron: replaces the image's default command")
+    start_command: str | None = Field(default=None, example="node server.js", description="One line, up to 255 characters. Starts the app: the Procfile web entry of a buildpack build, or the image CMD replacement of a Dockerfile build (the ENTRYPOINT is kept)")
+    install_command: str | None = Field(default=None, example="npm ci", description="Buildpack builds only, optional: the dependency install step when the builder can honour it (Node.js)")
+    build_command: str | None = Field(default=None, example="npm run build", description="Buildpack builds only, optional: the build step as a package.json script (Node.js)")
     schedule: str | None = Field(default=None, example="0 3 * * *", description="Cron only: 5-field cron expression")
     timezone: str | None = Field(default=None, example="UTC", description="Cron only: IANA time zone, default UTC")
     concurrency_policy: str | None = Field(default=None, description="Cron only: forbid (default) or replace")
@@ -41,6 +43,8 @@ class AppDetailResponse(BaseModel):
     health_reason: str | None = None
     kind: str = Field(default="web", description="web | worker | cron")
     start_command: str | None = None
+    install_command: str | None = None
+    build_command: str | None = None
     job: dict | None = Field(default=None, description="Cron only: schedule, time zone, next runs and what the target enforces")
     alerts_enabled: bool = True
     cpu: float = Field(description="CPU in vCPU")
@@ -87,7 +91,9 @@ class AppUpdateBody(BaseModel):
     port: int | None = None
     project_branch: str | None = None
     dockerfile_path: str | None = None
-    start_command: str | None = None
+    start_command: str | None = Field(default=None, description="One line, up to 255 characters; empty clears it")
+    install_command: str | None = Field(default=None, description="Buildpack builds only; empty clears it")
+    build_command: str | None = Field(default=None, description="Buildpack builds only; empty clears it")
     schedule: str | None = None
     timezone: str | None = None
     concurrency_policy: str | None = None
