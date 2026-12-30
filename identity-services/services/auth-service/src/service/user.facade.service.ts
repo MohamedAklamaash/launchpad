@@ -22,6 +22,7 @@ import { emailEquals } from '@/utils/invited-user-email';
 import { retireUnverifiedSelfSignups } from '@/service/credentials/retire-unverified-signups';
 import { toPublicMetadata } from '@/utils/public-metadata';
 import { githubTokenKeys, sealGithubToken } from '@/utils/github-token-crypto';
+import { GithubLinkService } from '@/service/github-link.service';
 import { resealUserGithubTokenQuietly } from '@/service/github-token-backfill.service';
 import {
     ensurePersonalOrganization,
@@ -39,15 +40,16 @@ export class UserFacadeService extends BaseService {
     private clientId = env.GITHUB_CLIENT_ID;
     private clientSecret = env.GITHUB_CLIENT_SECRET;
     private redirectUri = env.GITHUB_REDIRECT_URI;
+    private linkService = new GithubLinkService();
 
-    public getAuthUrl(state: string): string {
+    public getAuthUrl(state: string, redirectUri: string = this.redirectUri): string {
         const params = new URLSearchParams({
             client_id: this.clientId,
-            redirect_uri: this.redirectUri,
+            redirect_uri: redirectUri,
             scope: 'repo read:org user:email',
             state,
         });
-        return `https://github.com/login/oauth/authorize?${params.toString()}`;
+        return `${env.GITHUB_WEB_URL}/login/oauth/authorize?${params.toString()}`;
     }
 
     public async getUserFromToken(token: string) {
@@ -65,6 +67,7 @@ export class UserFacadeService extends BaseService {
             profile_url: user.profile_url,
             infra_id: user.infra_id || [],
             metadata: toPublicMetadata(user.metadata),
+            has_password: false,
             created_at: user.created_at,
             updated_at: user.updated_at,
         };
@@ -75,6 +78,7 @@ export class UserFacadeService extends BaseService {
         if (!account || !account.email_verified_at) {
             throw new Error('User not found');
         }
+        await resealUserGithubTokenQuietly(account);
         return {
             id: account.id,
             email: account.email,
@@ -82,7 +86,8 @@ export class UserFacadeService extends BaseService {
             role: account.role,
             profile_url: undefined,
             infra_id: account.infra_id || [],
-            metadata: {},
+            metadata: toPublicMetadata(account.metadata ?? {}),
+            has_password: true,
             created_at: account.created_at,
             updated_at: account.updated_at,
         };
@@ -93,7 +98,7 @@ export class UserFacadeService extends BaseService {
         publicEmail: string | null,
     ): Promise<string | null> {
         try {
-            const emailsRes = await githubHttpClient.get('https://api.github.com/user/emails', {
+            const emailsRes = await githubHttpClient.get(`${env.GITHUB_API_URL}/user/emails`, {
                 headers: {
                     Authorization: `Bearer ${token}`,
                     Accept: 'application/vnd.github+json',
@@ -117,14 +122,14 @@ export class UserFacadeService extends BaseService {
     }
 
     public async handleCallback(input: GithubCallbackInput) {
-        const { code } = input;
+        const { code, redirectUri = this.redirectUri } = input;
         const tokenRes = await githubHttpClient.post(
-            'https://github.com/login/oauth/access_token',
+            `${env.GITHUB_WEB_URL}/login/oauth/access_token`,
             {
                 client_id: this.clientId,
                 client_secret: this.clientSecret,
                 code,
-                redirect_uri: this.redirectUri,
+                redirect_uri: redirectUri,
             },
             { headers: { Accept: 'application/json' } },
         );
@@ -132,7 +137,7 @@ export class UserFacadeService extends BaseService {
         const token = (tokenRes.data as GithubTokenResponse).access_token;
         if (!token) throw new Error('Failed to get GitHub token');
 
-        const userRes = await githubHttpClient.get('https://api.github.com/user', {
+        const userRes = await githubHttpClient.get(`${env.GITHUB_API_URL}/user`, {
             headers: {
                 Authorization: `Bearer ${token}`,
                 Accept: 'application/vnd.github+json',
@@ -198,7 +203,7 @@ export class UserFacadeService extends BaseService {
         if (!invited?.email_verified_at) return;
         throw new HttpError(
             409,
-            'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google. GitHub cannot be added to an email and password account yet.',
+            'This email already has a Launchpad account that signs in with email and password. Sign in that way, or with Google, then connect GitHub in Settings.',
             { code: 'account_exists' },
         );
     }
@@ -228,6 +233,14 @@ export class UserFacadeService extends BaseService {
                 ),
                 transaction,
             });
+
+            if (!user) {
+                const linked = await this.linkService.signInLinkedPasswordAccount(
+                    githubData,
+                    transaction,
+                );
+                if (linked) return linked;
+            }
 
             if (!user && githubData.email) {
                 user = await this.bindLegacyUserByEmail(githubData, githubData.email, transaction);

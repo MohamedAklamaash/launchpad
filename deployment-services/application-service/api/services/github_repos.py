@@ -41,7 +41,7 @@ def _get(token: str, path: str, params: dict | None = None) -> requests.Response
     except requests.RequestException as e:
         raise GithubLookupError("github_unreachable", f"Could not reach GitHub: {type(e).__name__}") from e
     if response.status_code == 401:
-        raise GithubLookupError("github_token_invalid", "GitHub no longer accepts the stored token. Sign in again to reconnect GitHub.", 409)
+        raise GithubLookupError("github_token_invalid", "GitHub no longer accepts the stored token. Connect GitHub again in Settings.", 409)
     if response.status_code == 403 and "rate limit" in (response.text or "").lower():
         raise GithubLookupError("github_rate_limited", "GitHub is rate limiting this account. Try again in a minute.", 429)
     return response
@@ -82,7 +82,7 @@ def list_repositories(user, token: str | None, query: str = "") -> list[dict]:
         repos = _mock_repositories(user)
     else:
         if not token:
-            raise GithubLookupError("github_not_connected", "No GitHub token is stored for this account. Sign in with GitHub to list repositories.", 409)
+            raise GithubLookupError("github_not_connected", "No GitHub token is stored for this account. Connect GitHub in Settings to list repositories.", 409)
         response = _get(token, "/user/repos", {"sort": "pushed", "per_page": MAX_REPOS, "affiliation": "owner,collaborator,organization_member"})
         if response.status_code != 200:
             raise GithubLookupError("github_error", f"GitHub API returned status {response.status_code} listing repositories")
@@ -135,7 +135,7 @@ def inspect_repository(token: str | None, remote_url: str, branch: str | None = 
     if is_dev_mode(app_config.mode):
         return _mock_inspection(owner, repo, branch)
     if not token:
-        raise GithubLookupError("github_not_connected", "No GitHub token is stored for this account. Sign in with GitHub to inspect repositories.", 409)
+        raise GithubLookupError("github_not_connected", "No GitHub token is stored for this account. Connect GitHub in Settings to inspect repositories.", 409)
 
     meta = _get(token, f"/repos/{owner}/{repo}")
     if meta.status_code == 404:

@@ -145,17 +145,37 @@ export class GoogleSignInService extends BaseService {
         }
     }
 
+    private async accountForExistingRow(
+        row: User | InvitedUser,
+        table: CredentialTable,
+        email: string,
+        transaction: Transaction,
+    ): Promise<string> {
+        const expected = accountIdForEmail(email);
+        if (row.account_id === expected) return expected;
+        const linked =
+            row.account_id === null
+                ? await linkAccountForVerifiedIdentity({
+                      email,
+                      displayName: row.user_name,
+                      table,
+                      rowId: row.id,
+                      transaction,
+                  })
+                : null;
+        if (linked) return linked;
+        throw conflict(
+            'This email belongs to an account that needs manual review. Contact support.',
+        );
+    }
+
     private async attachToUser(
         user: User,
         identity: GoogleIdentity,
         email: string,
         transaction: Transaction,
     ): Promise<ResolvedCredential> {
-        if (user.account_id !== accountIdForEmail(email)) {
-            throw conflict(
-                'This email belongs to an account that needs manual review. Contact support.',
-            );
-        }
+        user.account_id = await this.accountForExistingRow(user, 'users', email, transaction);
         await this.assertNoOtherGoogleIdentity(user.id, transaction);
         await this.recordIdentity(identity, 'users', user.id, email, transaction);
         return { table: 'users', user };
@@ -167,11 +187,7 @@ export class GoogleSignInService extends BaseService {
         email: string,
         transaction: Transaction,
     ): Promise<ResolvedCredential> {
-        if (row.account_id !== accountIdForEmail(email)) {
-            throw conflict(
-                'This email belongs to an account that needs manual review. Contact support.',
-            );
-        }
+        row.account_id = await this.accountForExistingRow(row, 'invited_users', email, transaction);
         await this.assertNoOtherGoogleIdentity(row.id, transaction);
         await this.recordIdentity(identity, 'invited_users', row.id, email, transaction);
         return { table: 'invited_users', user: row };

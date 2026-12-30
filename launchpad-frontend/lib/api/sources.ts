@@ -36,6 +36,15 @@ export const sourcesApi = {
     return data.connections ?? [];
   },
 
+  startOAuth: async (path: string): Promise<void> => {
+    const { data } = await apiClient.post(path);
+    window.location.assign(data.url);
+  },
+
+  disconnectOAuth: async (path: string): Promise<void> => {
+    await apiClient.delete(path);
+  },
+
   connect: async (provider: string, body: ConnectRequest): Promise<SourceConnection> => {
     const { data } = await apiClient.put(`/api/applications/sources/${provider}/connection`, body);
     return data;

@@ -5,6 +5,10 @@ import {
     GetCurrentUser,
     LoginWithGoogle,
     GoogleCallback,
+    StartGitHubLink,
+    GitHubLinkRedirect,
+    GitHubLinkCallback,
+    DisconnectGitHub,
 } from '@/controllers/user.controller';
 
 export const userRouter: Router = Router();
@@ -114,3 +118,53 @@ userRouter.get('/google/login', LoginWithGoogle);
  *       302: { description: Redirect to the frontend }
  */
 userRouter.get('/google/callback', GoogleCallback);
+
+/**
+ * @swagger
+ * /api/v1/user/github/link:
+ *   post:
+ *     summary: Start connecting GitHub to the signed-in account
+ *     description: >
+ *       Session JWT only. Returns a short-lived URL on this host that sets the state cookie and
+ *       sends the browser to GitHub. The account row is named by the signed state, never by email.
+ *     tags: [GitHub OAuth]
+ *     responses:
+ *       200: { description: "{ url }" }
+ *       401: { description: Not signed in }
+ *   delete:
+ *     summary: Forget the stored GitHub token for the signed-in account
+ *     tags: [GitHub OAuth]
+ *     responses:
+ *       204: { description: Disconnected }
+ *       401: { description: Not signed in }
+ */
+userRouter.post('/github/link', StartGitHubLink);
+userRouter.delete('/github/link', DisconnectGitHub);
+
+/**
+ * @swagger
+ * /api/v1/user/github/link/start:
+ *   get:
+ *     summary: Browser hop that sets the link state cookie and redirects to GitHub
+ *     tags: [GitHub OAuth]
+ *     parameters:
+ *       - { in: query, name: ticket, required: true, schema: { type: string } }
+ *     responses:
+ *       302: { description: Redirect to GitHub }
+ */
+userRouter.get('/github/link/start', GitHubLinkRedirect);
+
+/**
+ * @swagger
+ * /api/v1/user/callback/link:
+ *   get:
+ *     summary: GitHub callback for connecting GitHub to an already signed-in account
+ *     description: >
+ *       A path under the registered OAuth callback, so the GitHub app needs no second URL. Needs the
+ *       state cookie set by the link start; attaches the GitHub identity and token to the account
+ *       named by the signed state, then redirects to Settings.
+ *     tags: [GitHub OAuth]
+ *     responses:
+ *       302: { description: Redirect to the dashboard settings page }
+ */
+userRouter.get('/callback/link', GitHubLinkCallback);

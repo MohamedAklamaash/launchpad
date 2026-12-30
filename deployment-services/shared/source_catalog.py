@@ -25,14 +25,22 @@ class TokenHelp:
 
 
 @dataclass(frozen=True)
+class OAuthConnect:
+    """A provider connected through an OAuth round trip the platform already runs, not a pasted token.
+    `path` is the dashboard-facing endpoint: POST starts the round trip, DELETE disconnects."""
+    path: str
+
+
+@dataclass(frozen=True)
 class SourceProviderInfo:
     id: str
     label: str
     connect: TokenHelp | None = None
+    oauth: OAuthConnect | None = None
 
 
 SOURCE_PROVIDERS = {
-    GITHUB: SourceProviderInfo(GITHUB, "GitHub"),
+    GITHUB: SourceProviderInfo(GITHUB, "GitHub", oauth=OAuthConnect("/api/user/github/link")),
     GITLAB: SourceProviderInfo(
         GITLAB, "GitLab",
         TokenHelp(
@@ -77,6 +85,7 @@ def source_capability(flag: bool) -> list[dict]:
         out.append({
             "id": info.id,
             "label": info.label,
+            "oauth": None if info.oauth is None else {"path": info.oauth.path},
             "connect": None if connect is None else {
                 "token_label": connect.token_label,
                 "token_url": connect.token_url,

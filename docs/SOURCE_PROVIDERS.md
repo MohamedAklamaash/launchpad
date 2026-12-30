@@ -12,6 +12,19 @@ refuses a mismatch). `/api/infrastructures/capabilities` then lists `source_prov
 `[github]` and nothing changes. An application already created on GitLab or Bitbucket keeps building and
 deploying if the flag is later turned off; only new connections and new applications are refused.
 
+## Connected sources
+
+Settings > Profile > **Connected sources** lists every provider the platform offers, GitHub first, each with a status
+(**Not connected** or **Connected as ...**) and a **Connect** or **Disconnect** button. It is independent of how the
+person signed in: an email-and-password or Google account connects GitHub the same way a GitHub account does. The
+catalog (`shared/source_catalog.py`) says how each one connects: `connect` (a pasted token, GitLab and Bitbucket) or
+`oauth` (an OAuth round trip the platform already runs, GitHub: `docs/SIGN_IN_METHODS.md`, "Connecting GitHub to a
+signed-in account"). `/capabilities` reports both, and the dashboard branches on that data, never on a provider id.
+`GET /api/applications/sources/connections` returns one row per connected provider: each provider's
+`SourceProvider.connections(user)` (GitHub reads the account's stored token, the others their `SourceCredential`
+rows), limited to the providers `SOURCE_PROVIDERS_ENABLED` offers. The same list opens from the New application wizard
+when a provider's repositories cannot be listed.
+
 ## What users do
 
 1. Create app, pick GitLab or Bitbucket, choose **Connect**, paste an access token.

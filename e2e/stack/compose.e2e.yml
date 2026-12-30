@@ -38,8 +38,21 @@ services:
         aliases: [fake-google]
     mem_limit: 128m
 
+  fake-github:
+    image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
+    user: root
+    command: ["python", "/idp/fake-github.py", "--port", "9098", "--registered-callback", "https://launchpad.home.arpa/api/user/callback", "--client-secret-file", "/idp/client-secret"]
+    volumes:
+      - ${E2E_REPO:?}/e2e/stack/fake-github.py:/idp/fake-github.py:ro
+      - ${E2E_REPO:?}/e2e/.state/github/client-secret:/idp/client-secret:ro
+    networks:
+      internal:
+      edge:
+        aliases: [fake-github]
+    mem_limit: 128m
+
   auth-service:
-    depends_on: [fake-google]
+    depends_on: [fake-google, fake-github]
 
   notification-service:
     depends_on: [mailsink]
@@ -76,6 +89,7 @@ services:
       E2E_WORKERS: ${E2E_WORKERS:-2}
       E2E_MAIL_URL: http://mailsink:8025
       E2E_GOOGLE_IDP_URL: http://fake-google:9099
+      E2E_GITHUB_IDP_URL: http://fake-github:9098
       E2E_GATEWAY_LIMIT: ${E2E_GATEWAY_LIMIT:-}
     networks: [edge]
     entrypoint: ["sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /repo/e2e/.state/caddy-root.crt > /tmp/ca.pem && export CURL_CA_BUNDLE=/tmp/ca.pem && corepack pnpm install --frozen-lockfile >/dev/null && exec corepack pnpm test \"$$@\"", "--"]

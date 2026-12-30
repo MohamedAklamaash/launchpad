@@ -4,7 +4,9 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Input } from '@/components/ui/input';
 import { Field, fieldErrorId, fieldHintId } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
+import { sourcesApi } from '@/lib/api/sources';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { GithubRepository, GithubRepositoryInfo } from '@/lib/api/github';
 import {
@@ -16,7 +18,7 @@ import {
   type BuildpacksCapability,
 } from '@/lib/build-strategy';
 import { NewApplicationForm, SetFormField } from '../_lib/types';
-import { DEFAULT_SOURCE_PROVIDER, repoUrlPlaceholder, shortRepoName, sourceIcon, type SourceProviderCap } from '@/lib/source-providers';
+import { DEFAULT_SOURCE_PROVIDER, RECONNECT_CODES, repoUrlPlaceholder, shortRepoName, sourceIcon, type SourceProviderCap } from '@/lib/source-providers';
 import { cn } from '@/lib/utils';
 import { RepoPicker } from './repo-picker';
 
@@ -81,14 +83,20 @@ function DetectedLine({ inspection, dockerfilePath, port, buildpacks, strategy }
 
 export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = true, inspection, buildpacks, sourceProviders, sourceProvider, onSourceProviderChange, onPickRepo, onUrlChange, onBranchBlur }: Props) {
   const [pickerReason, setPickerReason] = useState<string | null>(null);
+  const [pickerCode, setPickerCode] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const showUrl = manual || pickerReason !== null;
   const dockerfiles = inspection.state === 'done' ? inspection.info.dockerfiles : [];
   const strategies = strategyOptions(buildpacks);
   const active = sourceProviders.find((p) => p.id === sourceProvider) ?? sourceProviders[0];
   const isDefault = active.id === DEFAULT_SOURCE_PROVIDER;
+  const reportUnavailable = (reason: string, code?: string) => {
+    setPickerReason(reason);
+    setPickerCode(code ?? null);
+  };
   const changeProvider = (id: string) => {
     setPickerReason(null);
+    setPickerCode(null);
     setManual(false);
     onSourceProviderChange(id);
   };
@@ -114,13 +122,16 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
         </div>
       )}
       {pickerReason === null && isDefault && (
-        <RepoPicker selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={setPickerReason} />
+        <RepoPicker selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={reportUnavailable} />
       )}
       {pickerReason === null && !isDefault && (
         <SourceRepoPicker key={active.id} provider={active} selected={form.project_remote_url || null} onSelect={onPickRepo} onUnavailable={setPickerReason} />
       )}
       {pickerReason !== null && (
-        <Notice tone="info" title={`Your ${active.label} repositories could not be listed`}>
+        <Notice tone="info" title={`Your ${active.label} repositories could not be listed`}
+          action={active.oauth && pickerCode && RECONNECT_CODES.has(pickerCode) ? (
+            <Button type="button" size="sm" onClick={() => void sourcesApi.startOAuth(active.oauth!.path)}>Connect {active.label}</Button>
+          ) : undefined}>
           {pickerReason} You can still paste the repository URL.
         </Notice>
       )}

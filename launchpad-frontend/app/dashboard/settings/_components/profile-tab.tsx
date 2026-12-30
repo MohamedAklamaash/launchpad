@@ -1,6 +1,6 @@
 "use client";
 
-import { Github, Rocket, Server, User as UserIcon, Users } from "lucide-react";
+import { Rocket, Server, User as UserIcon, Users } from "lucide-react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { useOrgRole } from "@/lib/use-org-role";
 import { User } from "@/types/auth";
 import { CHIP, ROLE_STYLES, roleLabel } from "../_lib/constants";
 import { NO_PASSWORD_MESSAGE } from "../_lib/password-copy";
+import { ConnectedSources } from "./connected-sources";
 import { Row } from "./row";
 import { Stat } from "./stat";
 const ChangePassword = dynamic(
@@ -105,14 +106,6 @@ export function ProfileTab({
         </div>
 
         <div className="panel-inset mt-4 divide-y divide-border rounded-lg">
-          {user.metadata?.github?.username && (
-            <Row label="GitHub">
-              <span className="data flex items-center gap-1.5">
-                <Github className="size-3.5" />
-                {user.metadata.github.username}
-              </span>
-            </Row>
-          )}
           <Row label="Member since">
             <span>
               {new Date(user.created_at).toLocaleDateString(
@@ -124,7 +117,8 @@ export function ProfileTab({
         </div>
       </div>
     </section>
-    {user.metadata?.github ? (
+    <ConnectedSources />
+    {(user.has_password ?? !user.metadata?.github) === false ? (
       <section className="space-y-3" aria-labelledby="password-heading">
         <h2 id="password-heading" className="font-display text-lg font-semibold text-foreground">Password</h2>
         <p className="panel rounded-lg p-5 text-sm text-muted-foreground">{NO_PASSWORD_MESSAGE}</p>

@@ -192,7 +192,7 @@ export class InvitedUserService extends BaseService {
                 role: user.role,
                 roles: user.roles,
                 updated_at: user.updated_at,
-                metadata: {},
+                metadata: user.metadata ?? {},
                 invited_by: super_user,
             });
         } catch (pubError) {

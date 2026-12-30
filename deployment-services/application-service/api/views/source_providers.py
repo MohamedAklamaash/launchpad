@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from api.models.user import User
 from api.sources import credentials
 from api.sources.port import SourceFetchError, SourceLookupError
-from api.sources.registry import enabled_provider
+from api.sources.registry import PROVIDERS, enabled_ids, enabled_provider
 
 logger = logging.getLogger(__name__)
 
@@ -92,16 +92,12 @@ def source_repository_info(request, provider: str):
     return Response(info)
 
 
-@extend_schema(summary="The source providers the signed-in user has connected a token for")
+@extend_schema(summary="The source providers the signed-in user has connected (GitHub by sign-in or link, the rest by token)")
 @api_view(["GET"])
 def source_connections(request):
     user = _user_row(request)
-    rows = credentials.for_user(user) if user else []
-    return Response({"connections": [
-        {"provider": c.provider, "base_url": c.base_url, "account_label": c.account_label,
-         "created_at": c.created_at.isoformat()}
-        for c in rows
-    ]})
+    rows = [row for provider_id in enabled_ids() for row in PROVIDERS[provider_id].connections(user)] if user else []
+    return Response({"connections": rows})
 
 
 @extend_schema(summary="Connect (PUT) or disconnect (DELETE) a source provider with a pasted access token")

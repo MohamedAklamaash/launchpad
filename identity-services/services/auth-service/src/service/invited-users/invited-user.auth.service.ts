@@ -246,7 +246,7 @@ export class InvitedUserAuthService extends BaseService {
                 role: row.role,
                 roles: {},
                 updated_at: row.updated_at,
-                metadata: {},
+                metadata: row.metadata ?? {},
                 invited_by: row.id,
             });
         } catch (error) {

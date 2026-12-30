@@ -5,7 +5,9 @@ import { env } from '@/config/env';
 export const OAUTH_STATE_COOKIE = 'gh_oauth_state';
 export const HOST_OAUTH_STATE_COOKIE = `__Host-${OAUTH_STATE_COOKIE}`;
 export const GOOGLE_STATE_COOKIE = 'google_oauth_state';
+export const GITHUB_LINK_STATE_COOKIE = 'github_link_state';
 const STATE_TTL_MS = 10 * 60 * 1000;
+const LINK_TICKET_TTL_MS = 60 * 1000;
 
 function sign(payload: string): string {
     return crypto
@@ -38,6 +40,37 @@ function isSignatureValid(state: string): boolean {
 function isUnexpired(state: string): boolean {
     const issuedAt = Number(state.split('.')[1]);
     return Number.isFinite(issuedAt) && Date.now() - issuedAt <= STATE_TTL_MS;
+}
+
+export function generateLinkState(subject: string): string {
+    const payload = `${crypto.randomBytes(32).toString('base64url')}.${Date.now()}.${subject}`;
+    return `${payload}.${sign(payload)}`;
+}
+
+export function linkStateSubject(state: string | undefined): string | null {
+    if (!state) return null;
+    const parts = state.split('.');
+    if (parts.length !== 4) return null;
+    const [nonce, issuedAt, subject, signature] = parts;
+    if (!constantTimeEqual(signature, sign(`${nonce}.${issuedAt}.${subject}`))) return null;
+    return isUnexpired(state) ? subject : null;
+}
+
+export function linkStateNonce(state: string): string {
+    return state.split('.')[0] ?? '';
+}
+
+export function isLinkTicketFresh(ticket: string): boolean {
+    const issuedAt = Number(ticket.split('.')[1]);
+    return Number.isFinite(issuedAt) && Date.now() - issuedAt <= LINK_TICKET_TTL_MS;
+}
+
+export function isLinkStateValid(
+    queryState: string | undefined,
+    cookieState: string | undefined,
+): boolean {
+    if (!queryState || !cookieState) return false;
+    return constantTimeEqual(queryState, cookieState) && linkStateSubject(queryState) !== null;
 }
 
 export function isOAuthStateValid(

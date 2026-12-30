@@ -275,6 +275,14 @@ IDENTITY = {
     "GET /api/user/google/login": r("public", why="Google OIDC start"),
     "GET /api/user/google/callback": r(
         "public", why="Google OIDC callback, state bound to a cookie, ID token verified (user.controller.google.test.ts)"),
+    "POST /api/user/github/link": r(
+        "self", ts("service/github-link.test.ts", "a password account connects GitHub onto its own row")),
+    "DELETE /api/user/github/link": r(
+        "self", ts("service/github-link.test.ts", "disconnecting from a password account removes the token")),
+    "GET /api/user/github/link/start": r(
+        "token", ts("service/github-link.test.ts", "a start ticket that is not a signed link state is refused")),
+    "GET /api/user/callback/link": r(
+        "token", ts("service/github-link.test.ts", "a callback without the state cookie, with a login state")),
     "GET /api/user/me": r("self", ts("controllers/user.controller.me.test.ts", "GET /me response never contains")),
     "GET /api/organizations": r(
         "self", ts(f"{ORG}/organization-routes.test.ts", "GET /organizations lists only the caller ACTIVE memberships")),

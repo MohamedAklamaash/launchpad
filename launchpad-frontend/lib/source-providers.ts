@@ -10,15 +10,22 @@ export interface SourceConnect {
   help: string;
 }
 
+export interface SourceOAuth {
+  path: string;
+}
+
 export interface SourceProviderCap {
   id: string;
   label: string;
   connect: SourceConnect | null;
+  oauth: SourceOAuth | null;
 }
 
 export const DEFAULT_SOURCE_PROVIDER = 'github';
 
-const GITHUB_ONLY: SourceProviderCap[] = [{ id: DEFAULT_SOURCE_PROVIDER, label: 'GitHub', connect: null }];
+const GITHUB_ONLY: SourceProviderCap[] = [
+  { id: DEFAULT_SOURCE_PROVIDER, label: 'GitHub', connect: null, oauth: { path: '/api/user/github/link' } },
+];
 
 const ICONS: Record<string, LucideIcon> = { github: Github, gitlab: Gitlab };
 
@@ -41,6 +48,11 @@ export function shortRepoName(url: string): string {
   return url.replace(/^https:\/\/[^/]+\//i, '');
 }
 
+function isOAuth(value: unknown): value is SourceOAuth {
+  const v = value as SourceOAuth | null;
+  return !!v && typeof v === 'object' && typeof v.path === 'string' && v.path.startsWith('/api/');
+}
+
 function isConnect(value: unknown): value is SourceConnect {
   const v = value as SourceConnect | null;
   return !!v && typeof v === 'object' && typeof v.token_url === 'string' && Array.isArray(v.scopes);
@@ -55,6 +67,7 @@ export function normalizeSourceProviders(raw: unknown): SourceProviderCap[] {
       id: p.id as string,
       label: typeof p.label === 'string' && p.label ? p.label : (p.id as string),
       connect: isConnect(p.connect) ? p.connect : null,
+      oauth: isOAuth(p.oauth) ? p.oauth : null,
     }));
   return list.length > 0 ? list : GITHUB_ONLY;
 }
@@ -87,3 +100,31 @@ export function connectDraftError(connect: SourceConnect, draft: ConnectDraft): 
   }
   return null;
 }
+
+export type ConnectKind = 'oauth' | 'token' | 'none';
+
+export function connectKind(provider: SourceProviderCap): ConnectKind {
+  if (provider.oauth) return 'oauth';
+  return provider.connect ? 'token' : 'none';
+}
+
+const LINK_ERRORS: Record<string, string> = {
+  access_denied: 'GitHub was not connected: you cancelled at GitHub.',
+  oauth_state: 'Connecting took too long or was opened in another browser. Try again.',
+  oauth_missing_code: 'Connecting did not finish. Try again.',
+  oauth_failed: 'Connecting failed. Try again.',
+  github_in_use: 'That GitHub account is already used by another Launchpad account.',
+  github_other_account: 'This account is already connected to a different GitHub account. Disconnect it first.',
+  link_no_account: 'Sign in again, then connect GitHub.',
+};
+
+export function linkErrorMessage(code: string): string {
+  return Object.hasOwn(LINK_ERRORS, code) ? LINK_ERRORS[code] : 'Connecting failed. Try again.';
+}
+
+export const RECONNECT_CODES = new Set([
+  'source_not_connected',
+  'source_token_invalid',
+  'github_not_connected',
+  'github_token_invalid',
+]);

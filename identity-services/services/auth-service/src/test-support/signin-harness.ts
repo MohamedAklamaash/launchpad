@@ -127,6 +127,7 @@ export const createSigninHarness = async () => {
             get: () =>
                 Object.fromEntries(Object.entries(row).filter(([, v]) => typeof v !== 'function')),
             save: async () => row,
+            changed: () => undefined,
             destroy: async () => {
                 const at = table.indexOf(row);
                 if (at >= 0) table.splice(at, 1);
@@ -378,12 +379,14 @@ export const createSigninHarness = async () => {
         };
     };
 
-    const githubCallback = async (profile: {
+    type GithubProfile = {
         id: number;
         login: string;
         email: string | null;
         emails: { email: string; primary: boolean; verified: boolean }[] | Error;
-    }) => {
+    };
+
+    const withGithub = async <T>(profile: GithubProfile, run: () => Promise<T>): Promise<T> => {
         const post = mock.method(githubHttpClient, 'post', async () => ({
             data: { access_token: 'gh-token' },
         }));
@@ -402,8 +405,20 @@ export const createSigninHarness = async () => {
             };
         });
         try {
+            return await run();
+        } finally {
+            post.mock.restore();
+            get.mock.restore();
+        }
+    };
+
+    const cookieOf = (res: { setCookie: string[] }) =>
+        res.setCookie.map((c) => c.split(';')[0]).join('; ');
+
+    const githubCallback = (profile: GithubProfile) =>
+        withGithub(profile, async () => {
             const start = await call('GET', '/api/user/login');
-            const cookie = start.setCookie.map((c) => c.split(';')[0]).join('; ');
+            const cookie = cookieOf(start);
             const oauthState = new URL(start.location!).searchParams.get('state')!;
             const res = await call(
                 'GET',
@@ -416,11 +431,27 @@ export const createSigninHarness = async () => {
                 error: res.location ? new URL(res.location).searchParams.get('error') : null,
                 accessToken: fragment ? new URLSearchParams(fragment).get('access_token') : null,
             };
-        } finally {
-            post.mock.restore();
-            get.mock.restore();
-        }
-    };
+        });
+
+    const githubLink = (bearer: string, profile: GithubProfile) =>
+        withGithub(profile, async () => {
+            const begin = await call('POST', '/api/user/github/link', { bearer });
+            const ticketUrl = new URL((begin.body as { url: string }).url);
+            const start = await call('GET', `${ticketUrl.pathname}${ticketUrl.search}`);
+            const cookie = cookieOf(start);
+            const oauthState = new URL(start.location!).searchParams.get('state')!;
+            const res = await call(
+                'GET',
+                `/api/user/callback/link?code=c&state=${encodeURIComponent(oauthState)}`,
+                { cookie },
+            );
+            const params = res.location ? new URL(res.location).searchParams : null;
+            return {
+                ...res,
+                linked: params?.get('github') === 'linked',
+                error: params?.get('github_error') ?? null,
+            };
+        });
 
     const reset = async () => {
         await settle();
@@ -454,6 +485,9 @@ export const createSigninHarness = async () => {
         claimsOf,
         googleSignIn,
         githubCallback,
+        githubLink,
+        withGithub,
+        cookieOf,
         reset,
         settle,
         accountIdForEmail,

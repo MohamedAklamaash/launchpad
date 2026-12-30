@@ -7,8 +7,8 @@ import { Notice } from '@/components/ui/notice';
 import { describeApiError } from '@/lib/api-error';
 import type { GithubRepository } from '@/lib/api/github';
 import { sourcesApi, type SourceConnection } from '@/lib/api/sources';
-import type { SourceProviderCap } from '@/lib/source-providers';
-import { ConnectSourceDialog } from './connect-source-dialog';
+import { RECONNECT_CODES, type SourceProviderCap } from '@/lib/source-providers';
+import { ConnectSourceDialog } from '@/components/connect-source-dialog';
 import { RepoPicker } from './repo-picker';
 
 interface Props {
@@ -17,8 +17,6 @@ interface Props {
   onSelect: (repo: GithubRepository) => void;
   onUnavailable: (reason: string) => void;
 }
-
-const RECONNECT_CODES = new Set(['source_not_connected', 'source_token_invalid']);
 
 /** Repository list for a token-connected provider: asks for the token first when there is none. */
 export function SourceRepoPicker({ provider, selected, onSelect, onUnavailable }: Props) {

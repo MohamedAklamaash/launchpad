@@ -171,6 +171,38 @@ async def user_google_callback(request: Request, code: str | None = None, error:
     return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/google/callback", request)
 
 
+@user_router.post("/github/link", summary="Start connecting GitHub to the signed-in account",
+                  description="Session JWT only. Returns `{url}`: open it in the browser to continue to GitHub.")
+async def user_github_link_start(request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/github/link", request)
+
+
+@user_router.delete("/github/link", summary="Forget the stored GitHub token for the signed-in account",
+                    status_code=204)
+async def user_github_link_delete(request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/github/link", request)
+
+
+@user_router.get("/github/link/start", summary="Browser hop that sets the link state cookie",
+                 description="Reached through the `url` that `POST /user/github/link` returns; redirects to GitHub.",
+                 status_code=302)
+async def user_github_link_redirect(request: Request):
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/github/link/start", request)
+
+
+@user_router.get("/callback/link", summary="GitHub callback for connecting GitHub to a signed-in account",
+                 description="A path under the registered GitHub callback. Redirects to the dashboard "
+                             "settings page with `?github=linked` or `?github_error=`.",
+                 status_code=302)
+async def user_github_link_callback(request: Request, code: str | None = None, error: str | None = None):
+    if error or not code:
+        return RedirectResponse(
+            f"{settings.FRONTEND_URL.rstrip('/')}/dashboard/settings?github_error={quote(error or 'access_denied')}",
+            status_code=302,
+        )
+    return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/callback/link", request)
+
+
 @user_router.get("/me", summary="Get current authenticated user", response_model=GitHubUser)
 async def user_me(request: Request):
     return await proxy_request(f"{settings.AUTH_SERVICE_URL}/api/v1/user/me", request)

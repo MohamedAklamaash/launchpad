@@ -86,6 +86,8 @@ def test_source_providers_lists_gitlab_and_bitbucket_with_their_token_help_when_
 
     assert list(providers) == ["github", "gitlab", "bitbucket"]
     assert providers["github"]["connect"] is None
+    assert providers["github"]["oauth"] == {"path": "/api/user/github/link"}
+    assert providers["gitlab"]["oauth"] is None and providers["bitbucket"]["oauth"] is None
     assert providers["gitlab"]["connect"]["scopes"] == ["read_api", "read_repository"]
     assert providers["gitlab"]["connect"]["supports_base_url"] is True
     assert providers["bitbucket"]["connect"]["token_url"].startswith("https://")

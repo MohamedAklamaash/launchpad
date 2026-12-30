@@ -40,6 +40,15 @@ mkdir -p "$state/google" && chmod 700 "$state" "$state/google"
 [ -s "$state/google/client-secret" ] || openssl rand -hex 24 > "$state/google/client-secret"
 chmod 644 "$state/google/client-secret"
 set_kv env/auth.env GOOGLE_CLIENT_SECRET "$(cat "$state/google/client-secret")"
+set_kv env/auth.env GITHUB_CLIENT_ID e2e-github-client
+set_kv env/auth.env GITHUB_WEB_URL http://fake-github:9098
+set_kv env/auth.env GITHUB_API_URL http://fake-github:9098
+mkdir -p "$state/github" && chmod 700 "$state/github"
+[ -s "$state/github/client-secret" ] || openssl rand -hex 24 > "$state/github/client-secret"
+chmod 644 "$state/github/client-secret"
+set_kv env/auth.env GITHUB_CLIENT_SECRET "$(cat "$state/github/client-secret")"
+set_kv env/application.env SOURCE_PROVIDERS_ENABLED true
+set_kv env/infrastructure.env SOURCE_PROVIDERS_ENABLED true
 ./check-env.sh ./env >/dev/null
 
 echo "== mail sink certificate"
@@ -56,7 +65,7 @@ docker build -q --label "$project.owner=$project" -t "$project/frontend:local" \
     "$repo/launchpad-frontend" >/dev/null
 
 if [ "${E2E_LOCAL_BACKEND:-0}" != 0 ]; then
-    echo "== auth-service, notification-service and gateway from this checkout"
+    echo "== auth-service, notification-service, gateway, application-service and infrastructure-service from this checkout"
     for svc in auth-service notification-service; do
         docker build -q --label "$project.owner=$project" -t "$project/$svc:local" \
             --build-arg BASE_REGISTRY=docker.io/library \
@@ -64,13 +73,18 @@ if [ "${E2E_LOCAL_BACKEND:-0}" != 0 ]; then
     done
     docker build -q --label "$project.owner=$project" -t "$project/gateway-service:local" \
         --build-arg BASE_REGISTRY=docker.io/library "$repo/gateway-service" >/dev/null
+    for svc in application-service infrastructure-service; do
+        docker build -q --label "$project.owner=$project" -t "$project/$svc:local" \
+            --build-arg BASE_REGISTRY=docker.io/library \
+            -f "$repo/deployment-services/$svc/Dockerfile" "$repo" >/dev/null
+    done
 fi
 
 docker build -q --label "$project.owner=$project" -t "$project/runner:local" -f "$repo/e2e/stack/runner.Dockerfile" "$repo/e2e/stack" >/dev/null
 
 echo "== pull backend images at :${E2E_TAG:-latest} (publish.yml tags every main push with its short sha and latest)"
 skip='frontend|runner'
-[ "${E2E_LOCAL_BACKEND:-0}" = 0 ] || skip="$skip|auth-service|notification-service|gateway"
+[ "${E2E_LOCAL_BACKEND:-0}" = 0 ] || skip="$skip|auth-service|notification-service|gateway|application-service|infrastructure-service"
 mapfile -t pullable < <($C config --services | grep -vxE "$skip")
 $C pull --quiet "${pullable[@]}"
 

@@ -143,6 +143,64 @@ def test_connections_list_has_no_token_material(user, gitlab):
     assert GITLAB_TOKEN not in json.dumps(response.data)
 
 
+GITHUB_OAUTH_TOKEN = "gho_" + "t" * 36
+
+
+def github_linked(user, token=GITHUB_OAUTH_TOKEN):
+    from shared.crypto.github_token import seal
+
+    user.metadata = {"github": {"id": "7001", "username": "octo-link", "token": seal(token, django_settings.GITHUB_TOKEN_ENCRYPTION_KEYS)}}
+    user.save(update_fields=["metadata"])
+
+
+@pytest.mark.django_db
+def test_connections_report_github_from_the_account_beside_the_token_providers(user, gitlab):
+    from api.views.source_providers import source_connections
+
+    github_linked(user)
+    gitlab_connected(user, gitlab)
+    response = call(source_connections, user)
+
+    rows = {row["provider"]: row for row in response.data["connections"]}
+    assert list(rows) == ["github", "gitlab"]
+    assert rows["github"]["account_label"] == "octo-link"
+    assert set(rows["github"]) == set(rows["gitlab"])
+    assert GITHUB_OAUTH_TOKEN not in json.dumps(response.data)
+
+
+@pytest.mark.django_db
+def test_github_is_not_connected_without_a_usable_token(user):
+    from api.views.source_providers import source_connections
+
+    assert call(source_connections, user).data["connections"] == []
+    user.metadata = {"github": {"id": "7001", "username": "octo-link"}}
+    user.save(update_fields=["metadata"])
+    assert call(source_connections, user).data["connections"] == []
+    user.metadata = {"github": {"id": "7001", "username": "octo-link", "token": "enc:v1:bogus:AAAA"}}
+    user.save(update_fields=["metadata"])
+    assert call(source_connections, user).data["connections"] == []
+
+
+@pytest.mark.django_db
+def test_with_the_flag_off_only_github_is_listed(user, gitlab, settings):
+    from api.views.source_providers import source_connections
+
+    github_linked(user)
+    gitlab_connected(user, gitlab)
+    settings.SOURCE_PROVIDERS_ENABLED = False
+    rows = call(source_connections, user).data["connections"]
+
+    assert [row["provider"] for row in rows] == ["github"]
+
+
+@pytest.mark.django_db
+def test_github_cannot_be_connected_with_a_pasted_token(user):
+    response = connect(user, "github", "ghp_" + "p" * 36)
+
+    assert response.status_code == 400
+    assert response.data["code"] == "connect_with_oauth"
+
+
 @pytest.mark.django_db
 def test_reconnecting_replaces_the_token_and_disconnect_removes_it(user, gitlab):
     from api.models.source_credential import SourceCredential
