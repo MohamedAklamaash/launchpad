@@ -64,7 +64,7 @@ def explain_failure(error_text: str | None, provider: str | None, stage: str | N
 def first_error_line(error_text: str) -> str:
     lines = [line.strip() for line in error_text.splitlines() if line.strip()]
     real = [line for line in lines if not _NOISE_LINE.match(line)] or lines
-    pick = next((line for line in real if re.search(r"error|fail|denied|exception|cannot|could not|not found", line, re.I)), real[0])
+    pick = next((line for line in real if re.search(r"error|fail|denied|exception|cannot|could not|not found", line, re.IGNORECASE)), real[0])
     return pick[:FIRST_LINE_MAX]
 
 

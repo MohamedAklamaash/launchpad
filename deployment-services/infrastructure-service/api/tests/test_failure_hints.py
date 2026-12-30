@@ -9,10 +9,8 @@ from shared.errors.failure_hints import (
     DEFAULT_STAGES,
     HINTS_DIR,
     STAGES,
-    UNMATCHED_CODE,
     _rules,
     explain_failure,
-    explain_failure_or_generic,
 )
 
 
