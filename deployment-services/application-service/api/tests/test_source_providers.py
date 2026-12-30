@@ -409,7 +409,10 @@ def test_gitlab_repository_info_for_a_missing_branch_and_a_bad_url(user, gitlab)
                          ({"url": "ftp://x/y"}, "invalid_repository_url")):
         request = APIRequestFactory().get("/x/", params)
         force_authenticate(request, user=user)
-        assert source_repository_info(request, provider="gitlab").data["code"] == code
+        response = source_repository_info(request, provider="gitlab")
+        assert response.data["code"] == code
+        if code == "branch_not_found":
+            assert "no commits yet" in response.data["error"]
 
 
 @pytest.mark.django_db
