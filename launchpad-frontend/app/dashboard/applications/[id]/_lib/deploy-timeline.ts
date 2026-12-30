@@ -1,10 +1,10 @@
 import type { TimelineStep } from '@/components/ui/status-timeline';
 
 const STAGES = [
-  { status: 'CREATED', label: 'Queued', detail: 'Queued, waiting for a build slot in your account.' },
-  { status: 'BUILDING', label: 'Build', detail: 'Building the image from your Dockerfile. The log below streams as it runs.' },
-  { status: 'PUSHING_IMAGE', label: 'Push image', detail: 'Pushing the built image to your registry.' },
-  { status: 'DEPLOYING', label: 'Roll out', detail: 'Rolling out: new tasks start and must pass their health checks before traffic moves.' },
+  { status: 'CREATED', label: 'Fetching source', detail: 'Queued for a build slot in your account; the commit is then pulled from your repository.' },
+  { status: 'BUILDING', label: 'Building', detail: 'Building the image. The log below streams as it runs.' },
+  { status: 'PUSHING_IMAGE', label: 'Pushing image', detail: 'Pushing the built image to your registry.' },
+  { status: 'DEPLOYING', label: 'Rolling out', detail: 'Rolling out: new tasks start and must pass their health checks before traffic moves.' },
   { status: 'ACTIVE', label: 'Live', detail: undefined },
 ];
 

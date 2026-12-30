@@ -31,6 +31,8 @@ export interface GithubRepositoryInfo {
   port: number | null;
   suggested_name: string | null;
   preflight?: SourcePreflight | null;
+  /** Variable names from the repository's root .env.example, never their values. */
+  env_keys?: string[];
 }
 
 export const githubApi = {

@@ -10,6 +10,7 @@ from api.services.github_repos import (
     _dockerfile_candidates,
     parse_exposed_port,
 )
+from api.sources.env_example import MOCK_ENV_KEYS, env_example_keys
 
 __all__ = ["MAX_REPOS", "mock_inspection", "mock_repositories", "summarize"]
 
@@ -38,6 +39,7 @@ def summarize(full_name: str, default_branch: str, ref: str, paths: list[str],
         "port": port,
         "suggested_name": suggested_name(full_name.rsplit("/", 1)[-1]),
         "preflight": preflight_summary(paths, dockerfiles, read_file),
+        "env_keys": env_example_keys(paths, read_file),
     }
 
 
@@ -59,4 +61,5 @@ def mock_inspection(full_name: str, branch: str | None) -> dict:
     return {
         "full_name": full_name, "default_branch": "main", "branch": branch or "main",
         "dockerfiles": dockerfiles, "dockerfile_path": chosen, "port": port, "suggested_name": suggested_name(repo),
+        "env_keys": MOCK_ENV_KEYS.get(repo, []),
     }

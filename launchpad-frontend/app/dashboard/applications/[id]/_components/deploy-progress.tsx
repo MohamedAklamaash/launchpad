@@ -1,12 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { Check, ExternalLink, X } from 'lucide-react';
-import { buttonVariants } from '@/components/ui/button-variants';
+import { Check } from 'lucide-react';
 import { ProgressSteps } from '@/components/ui/progress-steps';
-import { Notice } from '@/components/ui/notice';
-import { CopyButton } from '@/components/landing/copy-button';
 import { BuildLogs } from '@/components/build-logs';
 import { adapterFor } from '@/lib/providers';
 import { urlSourceLabel } from '@/lib/cloud-providers';
@@ -17,6 +13,8 @@ import type { Infrastructure } from '@/types/infrastructure';
 import { deployTimeline } from '../_lib/deploy-timeline';
 import { IN_PROGRESS_BUILD_STATUSES, POLLING_STATUSES } from '../_lib/constants';
 import { ErrorBanner } from './app-banners';
+import { FirstDeployChecklist, LiveHero } from './live-hero';
+import { LogDisclosure } from './log-disclosure';
 import { UrlRow } from './url-row';
 
 interface Props {
@@ -27,6 +25,9 @@ interface Props {
   canRetry: boolean;
   retrying: boolean;
   onRetry: () => void;
+  /** Opens the edit sheet; absent when the viewer cannot edit. */
+  onEdit?: () => void;
+  canDomain: boolean;
   placeholderUrls: boolean;
 }
 
@@ -55,7 +56,7 @@ function FailedBuildLog({ appId, refreshKey }: { appId: string; refreshKey: stri
         <span className="font-medium text-foreground">What went wrong: </span>
         the build log of the failed deploy, opened at the first error line.
       </p>
-      <BuildLogs appId={appId} deploymentId={deployment.id} focusFirstError />
+      <LogDisclosure title="Build log"><BuildLogs appId={appId} deploymentId={deployment.id} focusFirstError /></LogDisclosure>
     </div>
   );
 }
@@ -65,7 +66,7 @@ function FailedBuildLog({ appId, refreshKey }: { appId: string; refreshKey: stri
  * its log, a failure with the next step and the log at the error, and, the first time the app
  * goes live, the URL with copy and open and the two next steps.
  */
-export function DeployProgress({ app, appId, infra, canSeeLogs, canRetry, retrying, onRetry, placeholderUrls }: Props) {
+export function DeployProgress({ app, appId, infra, canSeeLogs, canRetry, retrying, onRetry, onEdit, canDomain, placeholderUrls }: Props) {
   const inFlight = POLLING_STATUSES.includes(app.status) && !app.is_sleeping;
   const [seen, setSeen] = useLocalFlag(`launchpad.app-live-seen.${appId}`);
   const url = liveUrl(app);
@@ -83,39 +84,22 @@ export function DeployProgress({ app, appId, infra, canSeeLogs, canRetry, retryi
           note="Safe to leave this page; it keeps updating."
         />
       )}
-      {inFlight && canSeeLogs && IN_PROGRESS_BUILD_STATUSES.includes(app.status) && <BuildLogs appId={appId} />}
+      {inFlight && canSeeLogs && IN_PROGRESS_BUILD_STATUSES.includes(app.status) && (
+        <LogDisclosure title="Build log"><BuildLogs appId={appId} /></LogDisclosure>
+      )}
 
       {app.error_message && (
         <>
-          <ErrorBanner app={app} canRetry={canRetry} retrying={retrying} onRetry={onRetry} />
+          <ErrorBanner app={app} canRetry={canRetry} retrying={retrying} onRetry={onRetry} onEdit={onEdit} />
           {canSeeLogs && app.status === 'FAILED' && <FailedBuildLog appId={appId} refreshKey={app.updated_at} />}
         </>
       )}
 
       {showSuccess && (
-        <Notice tone="success" title={`${app.name} is live`} action={
-          <button
-            type="button"
-            onClick={() => setSeen(true)}
-            className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          >
-            <X className="size-3.5" aria-hidden="true" /> Got it
-          </button>
-        }>
-          <p className="break-all font-mono text-xs text-foreground">{url}</p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {placeholderUrls ? (
-              <span className="text-xs">Simulated infrastructure: this URL is a placeholder and will not open.</span>
-            ) : (
-              <a href={url!} target="_blank" rel="noopener noreferrer" className={buttonVariants({ size: 'sm' })}>
-                Open <ExternalLink className="size-3.5" aria-hidden="true" />
-              </a>
-            )}
-            <CopyButton text={url!} label="Copy URL" />
-            <Link href="#auto-deploy" className={buttonVariants({ size: 'sm', variant: 'outline' })}>Deploy on every push</Link>
-            <Link href="#custom-domains" className={buttonVariants({ size: 'sm', variant: 'outline' })}>Add a custom domain</Link>
-          </div>
-        </Notice>
+        <>
+          <LiveHero app={app} url={url!} placeholder={placeholderUrls} onDismiss={() => setSeen(true)} />
+          <FirstDeployChecklist app={app} canDomain={canDomain} />
+        </>
       )}
 
       {(!app.kind || app.kind === 'web') && (app.host_url || app.deployment_url) && (

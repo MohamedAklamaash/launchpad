@@ -1023,7 +1023,7 @@ route('GET', '/api/applications/github/repo-info', ({ res, req, q }) => {
   const branch = q.get('branch') || (repo === 'orders-api' ? 'develop' : 'main');
   const layouts = {
     'orders-api': { dockerfiles: ['services/api/Dockerfile', 'services/worker/Dockerfile'], dockerfile_path: 'services/api/Dockerfile', port: 8000 },
-    storefront: { dockerfiles: ['Dockerfile'], dockerfile_path: 'Dockerfile', port: 3000 },
+    storefront: { dockerfiles: ['Dockerfile'], dockerfile_path: 'Dockerfile', port: 3000, env_keys: ['DATABASE_URL', 'SESSION_SECRET'] },
     'no-dockerfile': { dockerfiles: [], dockerfile_path: null, port: null },
   };
   const layout = layouts[repo] || { dockerfiles: ['Dockerfile'], dockerfile_path: 'Dockerfile', port: 8080 };

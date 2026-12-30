@@ -37,6 +37,7 @@ import { RepoResourcesPanels } from './_components/repo-resources-panels';
 import { WebhookSection } from './_components/webhook-section';
 import { AppCostPanel } from './_components/app-cost';
 import { useCostHints } from '@/lib/use-cost-hints';
+import { takeWebhook } from '@/lib/pending-webhook';
 import { PreviewBanner } from './_components/app-banners';
 const PreviewsPanel = dynamic(() => import('./_components/previews-panel').then((m) => m.PreviewsPanel), { ssr: false });
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, POLLING_STATUSES } from './_lib/constants';
@@ -77,6 +78,11 @@ export default function ApplicationDetailPage() {
   const legacyIsOwner = !!infra && !!user && infra.user_id === user.id;
   const canSeeLogs = orgRole.allow('logs_metrics', legacyIsOwner);
   const canManageDomains = orgRole.allow('custom_domains', legacyIsOwner);
+
+  useEffect(() => {
+    const held = takeWebhook(id);
+    if (held) setWebhookCreds(held);
+  }, [id]);
 
   const deletedRef = useRef(false);
   const costHints = useCostHints(app?.infrastructure_id ?? '', infra?.status === 'ACTIVE', `${app?.status}|${app?.is_sleeping}`);
@@ -244,6 +250,8 @@ export default function ApplicationDetailPage() {
         canRetry={canDeployNow && !app.infrastructure_exited}
         retrying={pendingAction === 'retry'}
         onRetry={() => action(() => applicationApi.deploy(id), 'Retry queued', 'retry')}
+        onEdit={canEdit && !app.infrastructure_exited ? () => setEditOpen(true) : undefined}
+        canDomain={canManageDomains && !!infra && (!app.kind || app.kind === 'web')}
         placeholderUrls={placeholderUrls}
       />
 

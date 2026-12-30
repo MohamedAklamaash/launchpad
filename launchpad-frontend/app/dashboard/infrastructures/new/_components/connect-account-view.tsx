@@ -14,6 +14,7 @@ import { LaunchSequence } from '@/components/launch';
 import { InfrastructureCreateResponse } from '@/types/infrastructure';
 import { adapterFor } from '@/lib/providers';
 import { provisionMinutes } from '@/lib/cloud-providers';
+import { returnHref, safeReturnPath } from '@/lib/deploy-plan';
 import { infrastructureApi } from '@/lib/api/infrastructures';
 import { resolveOnboardingScript, getOnboardingMisconfiguration, buildBootstrapEnvExports } from '@/lib/onboarding-scripts';
 import {
@@ -59,6 +60,7 @@ export function ConnectAccountView({ createdInfra: initial }: { createdInfra: In
   const consentCopy = createdInfra.consent ? meta.onboarding.consent : undefined;
   const consentGranted = useConsentPoll(createdInfra.id, Boolean(consentCopy) && !connected);
   const infraHref = `/dashboard/infrastructures/${createdInfra.id}`;
+  const [returnPath] = useState(() => safeReturnPath(typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('return')));
 
   const bootstrapEnv = buildBootstrapEnvExports(
     createdInfra,
@@ -166,7 +168,16 @@ export function ConnectAccountView({ createdInfra: initial }: { createdInfra: In
         <Notice
           tone="success"
           title={`${noun} connected`}
-          action={<Button size="sm" onClick={() => router.push(infraHref)}>View infrastructure</Button>}
+          action={
+            returnPath ? (
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => router.push(returnHref(returnPath, createdInfra.id))}>Continue deploying</Button>
+                <Button size="sm" variant="outline" onClick={() => router.push(infraHref)}>View infrastructure</Button>
+              </div>
+            ) : (
+              <Button size="sm" onClick={() => router.push(infraHref)}>View infrastructure</Button>
+            )
+          }
         >
           {connectedHint(createdInfra)}
         </Notice>

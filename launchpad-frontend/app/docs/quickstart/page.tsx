@@ -104,7 +104,7 @@ export default function Quickstart() {
       </Section>
 
       <Section id="deploy" title="4. Deploy an app">
-        <p>Open <strong className="text-foreground">Applications</strong> and choose <strong className="text-foreground">Deploy application</strong>. Only accounts that have finished provisioning can be picked.</p>
+        <p>Open <strong className="text-foreground">Applications</strong> and choose <strong className="text-foreground">Deploy application</strong>. Only accounts that have finished provisioning can be picked; with none, the screen leads you through connecting one and brings you back to the same repository.</p>
         <H3>What your repository needs</H3>
         <Bullets>
           <li>
@@ -121,23 +121,24 @@ export default function Quickstart() {
             <C>apt-get install -y netcat-openbsd</C>. Distroless and scratch images can’t run the check.
           </li>
         </Bullets>
-        <H3>The form</H3>
+        <H3>The screen</H3>
+        <p>
+          Pick a repository from the list (the ones you used last come first) or paste its URL. Launchpad reads it and shows what it detected: how it
+          builds (the Dockerfile, or buildpacks when there is none), the port, the account it runs on and the app name, taken from the repository.
+          Press <strong className="text-foreground">Deploy</strong>. With one connected account nothing else is asked; with several, a compact picker names where it runs.
+        </p>
+        <p>The rest sits under <strong className="text-foreground">Advanced settings</strong>, closed until you want it:</p>
         <Bullets>
-          <li><strong className="text-foreground">App name</strong>: lowercase letters, numbers and hyphens, 3 to 63 characters, unique within the account.</li>
-          <li><strong className="text-foreground">GitHub URL</strong>: <C>https://github.com/owner/repo</C>. Only GitHub is supported, and your GitHub account must be able to read the repository.</li>
-          <li><strong className="text-foreground">Branch</strong> (default <C>main</C>) and <strong className="text-foreground">Dockerfile</strong> path (default <C>Dockerfile</C>), relative to the repository root.</li>
-          <li><strong className="text-foreground">Build context</strong>: optional. Leave it blank to build from the repository root, or name a folder for a monorepo.</li>
-          <li>
-            <strong className="text-foreground">Environment variables</strong>: up to 4 KB in total. <C>PORT</C> and the <C>AWS_*</C> credential
-            names are reserved. Values are encrypted at rest. Changing them later takes effect on the next deploy.
-          </li>
+          <li><strong className="text-foreground">Branch</strong> (the repository’s default), <strong className="text-foreground">Dockerfile</strong> path and <strong className="text-foreground">Build context</strong>, relative to the repository root.</li>
+          <li><strong className="text-foreground">Environment variables</strong>: paste a <C>.env</C> block or upload a file, up to 4 KB in total. Names listed in the repository’s <C>.env.example</C> appear as empty rows marked Needed. <C>PORT</C> and the <C>AWS_*</C> credential names are reserved. Values are encrypted at rest; secret-looking names are masked. Changing them later takes effect on the next deploy.</li>
+          <li>The app name (lowercase letters, numbers and hyphens, unique within the account), the machine size on a Docker host target, a database to attach, and pull request previews where the platform offers them.</li>
         </Bullets>
         <p>
           You are not asked for CPU or memory. Serverless and Kubernetes targets size each app for you (0.25 vCPU and 0.5 GB to start). A Docker host VM target asks for a machine size instead.
         </p>
         <p>
-          Creating the app starts the first deploy straight away. The status moves through Queued, Building, Pushing image and Deploying to
-          Active, and the build log streams on the app page from CodeBuild’s log in your account. Your app is then reachable at its URL:
+          Creating the app starts the first deploy straight away. The progress list moves through Fetching source, Building, Pushing image and Rolling out to
+          Live, and the build log streams on the app page from CodeBuild’s log in your account. Your app is then reachable at its URL:
         </p>
         <Bullets>
           <li>
@@ -158,6 +159,10 @@ export default function Quickstart() {
       </Section>
 
       <Section id="auto-deploy" title="5. Deploy on every push">
+        <p>
+          The deploy screen turns this on for you. Where the provider lets Launchpad add the webhook itself (GitLab and Bitbucket with a suitable token), nothing more is needed.
+          For GitHub, the app page opens with the webhook URL and secret to paste, once. You can also do it by hand:
+        </p>
         <Steps>
           <li>On the app page, under <strong className="text-foreground">Auto-deploy on push</strong>, choose <strong className="text-foreground">Generate webhook secret</strong>. Copy the URL and the secret; the secret is shown once.</li>
           <li>In GitHub, open the repository’s <strong className="text-foreground">Settings → Webhooks → Add webhook</strong>.</li>
