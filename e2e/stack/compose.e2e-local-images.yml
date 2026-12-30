@@ -10,3 +10,9 @@ services:
   gateway:
     image: ${E2E_PROJECT:?}/gateway-service:local
     pull_policy: never
+  application-service:
+    image: ${E2E_PROJECT:?}/application-service:local
+    pull_policy: never
+  infrastructure-service:
+    image: ${E2E_PROJECT:?}/infrastructure-service:local
+    pull_policy: never

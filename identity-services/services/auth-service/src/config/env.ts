@@ -59,6 +59,8 @@ const envSchema = z.object({
     GITHUB_CLIENT_SECRET: z.string(),
     GITHUB_TOKEN_ENCRYPTION_KEYS: z.string().optional(),
     GITHUB_REDIRECT_URI: z.string().optional(),
+    GITHUB_WEB_URL: z.preprocess(blankAsUnset, z.url().default('https://github.com')),
+    GITHUB_API_URL: z.preprocess(blankAsUnset, z.url().default('https://api.github.com')),
 
     GOOGLE_CLIENT_ID: z.preprocess(blankAsUnset, z.string().optional()),
     GOOGLE_CLIENT_SECRET: z.preprocess(blankAsUnset, z.string().optional()),
@@ -109,10 +111,21 @@ if (parsedEnv.GOOGLE_DISCOVERY_URL && parsedEnv.DEPLOY_ENV === 'production') {
     );
 }
 
+const githubOverridden =
+    parsedEnv.GITHUB_WEB_URL !== 'https://github.com' ||
+    parsedEnv.GITHUB_API_URL !== 'https://api.github.com';
+if (githubOverridden && parsedEnv.DEPLOY_ENV === 'production') {
+    throw new Error(
+        'GITHUB_WEB_URL and GITHUB_API_URL point GitHub sign-in elsewhere and are refused when DEPLOY_ENV=production',
+    );
+}
+
 const gatewayUrl = parsedEnv.GATEWAY_URL.replace(/\/+$/, '');
 
 export const env = {
     ...parsedEnv,
+    GITHUB_WEB_URL: parsedEnv.GITHUB_WEB_URL.replace(/\/+$/, ''),
+    GITHUB_API_URL: parsedEnv.GITHUB_API_URL.replace(/\/+$/, ''),
     GITHUB_REDIRECT_URI: parsedEnv.GITHUB_REDIRECT_URI ?? `${gatewayUrl}/api/user/callback`,
     GOOGLE_REDIRECT_URI: parsedEnv.GOOGLE_REDIRECT_URI ?? `${gatewayUrl}/api/user/google/callback`,
 } as const;

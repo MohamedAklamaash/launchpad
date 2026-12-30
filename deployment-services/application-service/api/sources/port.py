@@ -78,6 +78,20 @@ class SourceProvider(ABC):
             "connect_with_oauth", f"{self.label} is connected by signing in, not with a pasted token.", 400,
         )
 
+    def connections(self, user) -> list[dict]:
+        """What the user has connected on this provider, never including a token."""
+        from api.sources import credentials
+
+        return [
+            {"provider": self.id, "base_url": c.base_url, "account_label": c.account_label,
+             "created_at": c.created_at.isoformat()}
+            for c in credentials.for_provider(user, self.id)
+        ]
+
+    def listing_hosts(self, user) -> list[str | None]:
+        """Hosts to list repositories from for the merged picker: one per connection."""
+        return [c["base_url"] for c in self.connections(user)]
+
     @abstractmethod
     def validate_connection(self, secret: str, base_url: str) -> str:
         """Live check of a pasted token. Returns the account label; raises SourceLookupError."""

@@ -51,6 +51,7 @@ const applyPendingSchemaPatches = async () => {
     await sequelize.query(
         'ALTER TABLE invited_users ADD COLUMN IF NOT EXISTS signup_method VARCHAR(255)',
     );
+    await sequelize.query('ALTER TABLE invited_users ADD COLUMN IF NOT EXISTS metadata JSON');
     await sequelize.query(
         'UPDATE invited_users SET email_verified_at = NOW() WHERE is_authenticated = true AND email_verified_at IS NULL',
     );

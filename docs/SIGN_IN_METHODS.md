@@ -36,15 +36,48 @@ attaches to the existing row. It never creates a second one.
 |---|---|---|
 | Google | GitHub/Google row (`users`) linked to the account | same row, same `sub`, same org scope; the Google subject is recorded in `auth_identities` |
 | Google | verified email-and-password row (`invited_users`) | signs in as that row |
-| Google | row exists but is not linked to the account | refused (`account_conflict`) |
+| Google | legacy row (`users` or verified `invited_users`) with no `account_id` | linked to the account in place when no other row holds it, then signs in as that row; refused (`account_conflict`) when another row already holds the account |
+| Google | row linked to a different account | refused (`account_conflict`) |
 | Google | a different Google subject is already linked | refused (`account_conflict`) |
 | GitHub | Google-created row | binds the GitHub identity to it |
-| GitHub | verified email-and-password row and no `users` row | refused (`account_exists`): GitHub needs its own row to hold the token, and one account may not have two |
+| GitHub | verified email-and-password row that has not connected GitHub | refused (`account_exists`): sign in another way, then connect GitHub in Settings |
+| GitHub | email-and-password or Google account that connected this GitHub (below) | signs in as that same row, whatever email GitHub reports |
 | Email sign-up | any account or pending invitation for the address | same `202` as a new address; the owner gets a "sign in instead" email, no row is created |
 
 Unverified email is never a link key. GitHub counts an email only when `/user/emails` lists it as verified; when that
 call fails there is no email and the account gets the `@users.noreply.github.com` placeholder. Google needs
 `email_verified=true`. An email-and-password account is unusable until its address is verified.
+
+## Connecting GitHub to a signed-in account
+
+Signing in and connecting a source are separate. Any signed-in account can connect GitHub from Settings > Connected
+sources (or from the New application wizard when GitHub cannot list repositories), whichever way it signed in.
+
+1. `POST /api/user/github/link` (session JWT only; API tokens are refused) returns `{url}`, a short-lived address on the
+   callback host. Its `ticket` is a state signed with `JWT_SECRET` that carries the account row's id.
+2. Opening it sets the `github_link_state` cookie (`__Host-` on HTTPS) to that state and redirects to GitHub with the same
+   state and `redirect_uri=<GITHUB_REDIRECT_URI>/link`. GitHub accepts a path below the registered callback, so the OAuth app
+   needs no second URL.
+3. `GET /api/user/callback/link` needs the state in the query to equal the cookie, a valid signature and under 10 minutes.
+   The account is the row named by the signed state, never an email match. Then the GitHub id is checked and the result
+   lands on `/dashboard/settings?github=linked` or `?github_error=<code>`.
+
+Where it lands: a `users` row keeps `metadata.github` as ever. A verified email-and-password row (`invited_users`) gets the
+same `metadata.github` in a `metadata` column (added at start-up, nullable) and an `auth_identities` row
+(`provider=github`, `subject=<github id>`), so a later "Continue with GitHub" signs in as that row. The sealed token is
+republished to application-service in the registered event, so repository browsing and builds read it as before.
+
+Refused, with the code shown in Settings: `github_in_use` (that GitHub id is bound to another row, or its verified email is
+another account's address), `github_other_account` (this account already has a different GitHub),
+`link_no_account` (no verified account behind the session). Nothing is written on a refusal. An unverified GitHub email is
+never used. GitHub's `repo` scope is requested, as at sign-in.
+
+Disconnect (`DELETE /api/user/github/link`) forgets the token and republishes. On a password row it also removes the GitHub
+identity and metadata. On a GitHub-sign-in row it keeps the id (so "Continue with GitHub" still finds the row) and drops
+only the token. It does not revoke the grant at GitHub: do that at github.com/settings/applications.
+
+`GITHUB_WEB_URL` and `GITHUB_API_URL` point the service at another host and exist only for the fake GitHub in e2e/stack;
+the service refuses to start with either set when `DEPLOY_ENV=production`.
 
 ## Pre-account-takeover
 
@@ -71,10 +104,12 @@ method created it.
 
 ## Known limits
 
-- An email-and-password account cannot add GitHub: GitHub sign-in needs its own row to hold the repo token, and one
-  account has one row. A Google-first or GitHub-first account can. Merging the two rows is not built.
-- A `users` row with no `account_id` (a GitHub user who has not signed in since accounts were backfilled) is refused
-  by Google with `account_conflict`; signing in with GitHub once links it.
+- Real GitHub and Google were not exercised by the connect flow or the sign-in changes: they are verified against fakes
+  (a fake GitHub and a fake Google IdP in `e2e/stack`, mocked HTTP in the auth-service tests).
+- A legacy `users` row with no `account_id` is linked the way `account-backfill.plan.ts` already treats it: its stored
+  email is trusted as verified. Only the row that holds that email is linked, and only when no other row holds the account.
+- Disconnecting GitHub does not revoke the OAuth grant at GitHub, and on a GitHub-sign-in account the GitHub id stays bound.
+- The GitHub tokens of password accounts are resealed lazily on `/me`; `backfill-github-tokens` only scans `users`.
 - Sign-in lockout stays per address (10 failures in 15 minutes, as before). Per-IP limits are the gateway's global
   one and the sign-up caps above; there is no per-IP login lockout.
 - The flags and Google values are read at runtime from `/api/auth/methods`: flipping them needs a service restart,

@@ -143,6 +143,64 @@ def test_connections_list_has_no_token_material(user, gitlab):
     assert GITLAB_TOKEN not in json.dumps(response.data)
 
 
+GITHUB_OAUTH_TOKEN = "gho_" + "t" * 36
+
+
+def github_linked(user, token=GITHUB_OAUTH_TOKEN):
+    from shared.crypto.github_token import seal
+
+    user.metadata = {"github": {"id": "7001", "username": "octo-link", "token": seal(token, django_settings.GITHUB_TOKEN_ENCRYPTION_KEYS)}}
+    user.save(update_fields=["metadata"])
+
+
+@pytest.mark.django_db
+def test_connections_report_github_from_the_account_beside_the_token_providers(user, gitlab):
+    from api.views.source_providers import source_connections
+
+    github_linked(user)
+    gitlab_connected(user, gitlab)
+    response = call(source_connections, user)
+
+    rows = {row["provider"]: row for row in response.data["connections"]}
+    assert list(rows) == ["github", "gitlab"]
+    assert rows["github"]["account_label"] == "octo-link"
+    assert set(rows["github"]) == set(rows["gitlab"])
+    assert GITHUB_OAUTH_TOKEN not in json.dumps(response.data)
+
+
+@pytest.mark.django_db
+def test_github_is_not_connected_without_a_usable_token(user):
+    from api.views.source_providers import source_connections
+
+    assert call(source_connections, user).data["connections"] == []
+    user.metadata = {"github": {"id": "7001", "username": "octo-link"}}
+    user.save(update_fields=["metadata"])
+    assert call(source_connections, user).data["connections"] == []
+    user.metadata = {"github": {"id": "7001", "username": "octo-link", "token": "enc:v1:bogus:AAAA"}}
+    user.save(update_fields=["metadata"])
+    assert call(source_connections, user).data["connections"] == []
+
+
+@pytest.mark.django_db
+def test_with_the_flag_off_only_github_is_listed(user, gitlab, settings):
+    from api.views.source_providers import source_connections
+
+    github_linked(user)
+    gitlab_connected(user, gitlab)
+    settings.SOURCE_PROVIDERS_ENABLED = False
+    rows = call(source_connections, user).data["connections"]
+
+    assert [row["provider"] for row in rows] == ["github"]
+
+
+@pytest.mark.django_db
+def test_github_cannot_be_connected_with_a_pasted_token(user):
+    response = connect(user, "github", "ghp_" + "p" * 36)
+
+    assert response.status_code == 400
+    assert response.data["code"] == "connect_with_oauth"
+
+
 @pytest.mark.django_db
 def test_reconnecting_replaces_the_token_and_disconnect_removes_it(user, gitlab):
     from api.models.source_credential import SourceCredential
@@ -230,6 +288,79 @@ def test_gitlab_repositories_listing(user, gitlab):
     assert second["full_name"] == "acme/tools/cli" and second["private"] is False and second["description"] == ""
     [listing] = gitlab.calls("GET", "/api/v4/projects")[-1:]
     assert listing["query"]["membership"] == ["true"]
+
+
+GITHUB_REPO = {"full_name": "octo/site", "html_url": "https://github.com/octo/site", "default_branch": "main",
+               "private": False, "description": "Site", "pushed_at": "2026-12-20T10:00:00Z"}
+
+
+def merged(user, query=""):
+    from api.views.source_providers import all_source_repositories
+
+    return call(all_source_repositories, user, path=f"/x/?q={query}" if query else "/x/")
+
+
+@pytest.mark.django_db
+def test_merged_listing_labels_every_connected_source(user, gitlab, monkeypatch):
+    github_linked(user)
+    gitlab_connected(user, gitlab)
+    asked = []
+    monkeypatch.setattr("api.sources.github.github_repos.list_repositories",
+                        lambda u, token, q: asked.append((token, q)) or [GITHUB_REPO])
+
+    response = merged(user, "s")
+
+    assert response.status_code == 200 and response.data["errors"] == [] and response.data["sources"] == 2
+    rows = {r["full_name"]: (r["source"], r["source_label"]) for r in response.data["repositories"]}
+    assert rows == {"octo/site": ("github", "GitHub"), "acme/shop": ("gitlab", "GitLab"),
+                    "acme/tools/cli": ("gitlab", "GitLab")}
+    assert response.data["repositories"][0]["full_name"] == "octo/site"
+    assert asked == [(GITHUB_OAUTH_TOKEN, "s")]
+    assert GITHUB_OAUTH_TOKEN not in json.dumps(response.data)
+
+
+@pytest.mark.django_db
+def test_a_failing_source_becomes_an_error_row_and_the_others_still_list(user, gitlab, monkeypatch):
+    from api.sources.port import SourceLookupError
+
+    github_linked(user)
+    gitlab_connected(user, gitlab)
+
+    def rate_limited(u, token, q):
+        raise SourceLookupError("github_rate_limited", "GitHub is rate limiting this account.", 429)
+
+    monkeypatch.setattr("api.sources.github.github_repos.list_repositories", rate_limited)
+
+    response = merged(user)
+
+    assert response.status_code == 200
+    assert {r["source"] for r in response.data["repositories"]} == {"gitlab"}
+    [error] = response.data["errors"]
+    assert (error["source"], error["code"], error["source_label"]) == ("github", "github_rate_limited", "GitHub")
+
+
+@pytest.mark.django_db
+def test_an_unexpected_failure_in_one_source_does_not_hide_the_rest(user, gitlab, monkeypatch):
+    github_linked(user)
+    gitlab_connected(user, gitlab)
+
+    def boom(u, token, q):
+        raise RuntimeError("provider exploded")
+
+    monkeypatch.setattr("api.sources.github.github_repos.list_repositories", boom)
+
+    response = merged(user)
+
+    assert len(response.data["repositories"]) == 2
+    assert response.data["errors"][0]["code"] == "source_error"
+    assert "exploded" not in json.dumps(response.data)
+
+
+@pytest.mark.django_db
+def test_merged_listing_with_nothing_connected_is_empty(user):
+    response = merged(user)
+
+    assert response.data == {"repositories": [], "errors": [], "sources": 0}
 
 
 @pytest.mark.django_db

@@ -98,6 +98,7 @@ in with GitHub" is `/auth/callback#access_token=…` with those tokens.
 - `auth-change-password.spec.ts`: Settings > Profile > Change password: wrong current password, policy errors, success and session revocation, a GitHub-only account.
 
 - `auth-email-signup.spec.ts`: sign up with email and password: the code mail, choosing a password at verification, weak password and wrong code, an unverified account that cannot sign in, a repeat sign-up that looks identical and mails the owner instead, lockout, forgot, reset, change and sign-out for a self-signed-up account.
+- `auth-connected-sources.spec.ts`: Settings > Connected sources against the fake GitHub (`e2e/stack/fake-github.py`): an email account and a Google account connect GitHub on their own row, GitHub sign-in afterwards lands on the same account, disconnect, a GitHub used by another account refused, cancel, a forged callback, a token provider connect/disconnect, and a legacy GitHub row with no account id signing in with Google.
 - `auth-google.spec.ts`: sign in with Google against the fake IdP: new person, same person again, unverified email refused, bad audience, expired, wrongly signed, wrong nonce and wrong issuer tokens refused, cancel, forged state; then one human by several ways in (email then Google share the account and the organization scope, a GitHub account reached through Google, an unverified Google email never links, an unverified sign-up for a victim's address is dead once the victim signs in with Google).
 - `auth-invite-new-account.spec.ts`: an invitee with no account signs up with email and password from the invitation page and joins; signing up with another address is refused.
 
@@ -105,10 +106,10 @@ These three skip themselves when `/api/auth/methods` does not report `email_sign
 
 ### Local backend images and the fake Google
 
-With `E2E_LOCAL_BACKEND=1`, `up.sh` builds `auth-service`, `notification-service` and `gateway-service` from this checkout
+With `E2E_LOCAL_BACKEND=1`, `up.sh` builds `auth-service`, `notification-service`, `gateway-service`, `application-service` and `infrastructure-service` from this checkout
 (`compose.e2e-local-images.yml`, tags `$E2E_PROJECT/<service>:local`) so the stack runs the code under
-test, not the published `:latest`. `run-remote.sh` syncs `identity-services/` and `gateway-service/` for that.
-By default all three are pulled at `E2E_TAG` (the sign-up and Google specs skip unless that tag has the feature).
+test, not the published `:latest`. `run-remote.sh` syncs `identity-services/`, `gateway-service/` and `deployment-services/` for that.
+By default all five are pulled at `E2E_TAG` (the sign-up and Google specs skip unless that tag has the feature).
 `down.sh` removes those images by exact name.
 
 `up.sh` also writes into `deploy/ec2/env/auth.env`: `EMAIL_SIGNUP_ENABLED=true`, `GOOGLE_SIGNIN_ENABLED=true`,
@@ -122,6 +123,12 @@ reachable as `http://fake-google:9099` from both the auth service and the browse
 expired, bad signature, wrong nonce, wrong issuer) and a `/token` endpoint that checks the client secret, the single-use code, the
 redirect URI and the PKCE S256 verifier. `python e2e/stack/fake-google.py --self-test` checks the token and PKCE code.
 The runner gets `E2E_GOOGLE_IDP_URL`; specs drive it through `support/google-idp.ts`.
+
+`stack/fake-github.py` does the same for GitHub (service `fake-github`, `http://fake-github:9098`): the OAuth authorize page
+(pick login, email, "Email verified"), `access_token`, `/user` and `/user/emails`, with GitHub's rule that `redirect_uri` sits at
+or below the registered callback path. `up.sh` points auth-service at it with `GITHUB_WEB_URL` and `GITHUB_API_URL` (refused
+when `DEPLOY_ENV=production`), a random `GITHUB_CLIENT_SECRET` in `.state/github/client-secret`, and turns on
+`SOURCE_PROVIDERS_ENABLED` in both Django services. The runner gets `E2E_GITHUB_IDP_URL`; specs use `support/github-idp.ts`.
 
 Run only these specs on the test host:
 

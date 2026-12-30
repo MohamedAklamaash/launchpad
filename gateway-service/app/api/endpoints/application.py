@@ -58,6 +58,11 @@ async def application_source_connections(request: Request):
     return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/connections/", request)
 
 
+@router.get("/sources/repos", summary="Repositories from every connected source, merged")
+async def application_all_source_repositories(request: Request):
+    return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/repos/", request)
+
+
 @router.get("/sources/{provider}/repos", summary="List the repositories the signed-in user can read on a source provider")
 async def application_source_repositories(provider: SourceProviderId, request: Request):
     return await proxy_request(f"{settings.APPLICATION_SERVICE_URL}/api/v1/applications/sources/{provider}/repos/", request)

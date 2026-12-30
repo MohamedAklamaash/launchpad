@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   connectDraftError,
+  connectKind,
+  linkErrorMessage,
   connectPayload,
   isRepoUrl,
   normalizeSourceProviders,
@@ -64,4 +66,24 @@ test('draft errors are specific', () => {
   assert.match(connectDraftError(connect, { token: ' ', baseUrl: '', username: '' }) ?? '', /Paste the access token/);
   assert.match(connectDraftError(connect, { token: 't', baseUrl: 'http://gl.corp', username: '' }) ?? '', /https:\/\//);
   assert.equal(connectDraftError(connect, { token: 't', baseUrl: '', username: '' }), null);
+});
+
+test('GitHub keeps an OAuth connect path, token providers keep their token help', () => {
+  const list = normalizeSourceProviders([
+    { id: 'github', label: 'GitHub', connect: null, oauth: { path: '/api/user/github/link' } },
+    { id: 'gitlab', label: 'GitLab', connect, oauth: null },
+    { id: 'odd', label: 'Odd', connect: null, oauth: { path: 'https://elsewhere.example/steal' } },
+  ]);
+  assert.deepEqual(list.map(connectKind), ['oauth', 'token', 'none']);
+  assert.equal(list[0].oauth?.path, '/api/user/github/link');
+});
+
+test('the GitHub-only fallback can still be connected', () => {
+  assert.equal(connectKind(normalizeSourceProviders(null)[0]), 'oauth');
+});
+
+test('every link error code has plain wording and unknown codes get a safe default', () => {
+  assert.match(linkErrorMessage('github_in_use'), /another Launchpad account/);
+  assert.match(linkErrorMessage('github_other_account'), /different GitHub account/);
+  assert.equal(linkErrorMessage('<script>'), 'Connecting failed. Try again.');
 });

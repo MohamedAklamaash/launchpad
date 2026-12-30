@@ -1,5 +1,6 @@
 export interface GithubCallbackInput {
     code: string;
+    redirectUri?: string;
 }
 
 export interface GithubUserUpsertInput {

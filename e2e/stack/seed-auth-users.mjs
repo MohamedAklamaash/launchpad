@@ -3,11 +3,12 @@
 // email, personal organization, mirrors told). Real GitHub OAuth cannot run on a demo stack, so this
 // is the stand-in for "this person just signed in with GitHub".
 // The email carries E2E_RUN_ID so every run gets accounts no earlier run has touched.
+// The `legacy` user is a GitHub account from before accounts existed: its account_id is cleared again.
 // Also issues the `expired` user an invitation to the demo organization and ages it past its expiry.
 // Prints one line: E2E_AUTH_USERS {"run_id", "users": {key: {email, user_name, access_token, refresh_token}}, "expired_token"}.
 const D = '/app/services/auth-service/dist';
 const { connectToDatabase, closeDatabase } = await import(`${D}/db/sequalize.js`);
-const { initModels, Invitation, Organization } = await import(`${D}/db/index.js`);
+const { initModels, Invitation, Organization, User } = await import(`${D}/db/index.js`);
 const { InitPublisher, closePublisher } = await import(`${D}/messaging/producer/user-created.message.js`);
 const { InitOrgEventsPublisher, closeOrgEventsPublisher } = await import(
     `${D}/messaging/producer/org-events.message.js`
@@ -18,7 +19,7 @@ const { issueInvitation } = await import(`${D}/service/organizations/invitation.
 
 const runId = process.env.E2E_RUN_ID;
 if (!/^\d{6,12}$/.test(runId ?? '')) throw new Error('E2E_RUN_ID must be 6 to 12 digits');
-const keys = ['newbie', 'existing', 'wrong', 'member', 'github', 'expired', 'retry'];
+const keys = ['newbie', 'existing', 'wrong', 'member', 'github', 'expired', 'retry', 'legacy'];
 const orgName = process.env.E2E_ORG_NAME || 'Acme Robotics';
 
 await connectToDatabase();
@@ -44,6 +45,7 @@ for (const [i, key] of keys.entries()) {
         refresh_token: r.refresh_token ?? r.refreshToken,
     };
 }
+await User.update({ account_id: null }, { where: { email: users.legacy.email } });
 const org = await Organization.findOne({ where: { name: orgName } });
 if (!org) throw new Error(`organization ${orgName} not found: run the demo seed first`);
 const { token: expiredToken, invitation } = await issueInvitation({

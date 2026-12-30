@@ -6,6 +6,7 @@ export interface User {
   roles?: Record<string, string>;
   profile_url?: string;
   infra_id: string[];
+  has_password?: boolean;
   metadata?: {
     github?: {
       id: string;

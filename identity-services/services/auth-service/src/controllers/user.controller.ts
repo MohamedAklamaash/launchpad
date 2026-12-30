@@ -3,6 +3,13 @@ import { HttpError } from '@launchpad/common';
 import { env } from '@/config/env';
 import { logger } from '@/utils/logger';
 import { UserFacadeService } from '@/service/user.facade.service';
+import {
+    GithubLinkError,
+    GithubLinkService,
+    githubLinkRedirectUri,
+} from '@/service/github-link.service';
+import { verifySessionToken } from '@/utils/handle-token';
+import { claimOnce } from '@/utils/single-use';
 import { GoogleSignInService } from '@/service/google/google-signin.service';
 import {
     GoogleSignInError,
@@ -11,16 +18,25 @@ import {
     googleSignInConfigured,
 } from '@/service/google/google-oidc.service';
 import {
+    GITHUB_LINK_STATE_COOKIE,
     GOOGLE_STATE_COOKIE,
     clearOAuthStateCookie,
+    generateLinkState,
     generateOAuthState,
+    isLinkStateValid,
+    isLinkTicketFresh,
+    linkStateNonce,
     isOAuthStateValid,
+    linkStateSubject,
     readOAuthStateCookie,
     setOAuthStateCookie,
 } from '@/utils/oauth-state';
 
+const LINK_TICKET_CLAIM_TTL_SECONDS = 10 * 60;
+
 const userService = new UserFacadeService();
 const googleService = new GoogleSignInService();
+const githubLinkService = new GithubLinkService();
 
 const redirectWithTokens = (
     res: Response,
@@ -133,5 +149,90 @@ export const GoogleCallback = async (req: Request, res: Response) => {
             logger.error({ err }, 'Google sign-in failed');
         }
         return redirectToLogin(res, oauthErrorCodeFor(err));
+    }
+};
+
+export type GithubLinkOutcome = 'linked' | OAuthErrorCode | GithubLinkError['code'];
+
+const settingsRedirect = (res: Response, outcome: GithubLinkOutcome) => {
+    const param = outcome === 'linked' ? 'github=linked' : `github_error=${outcome}`;
+    return res.redirect(`${env.FRONTEND_URL}/dashboard/settings?${param}`);
+};
+
+const sessionSubject = (req: Request): string | null => {
+    const token = req.headers.authorization?.replace('Bearer ', '');
+    if (!token) return null;
+    try {
+        return verifySessionToken(token).sub;
+    } catch {
+        return null;
+    }
+};
+
+export const StartGitHubLink = async (req: Request, res: Response) => {
+    const subject = sessionSubject(req);
+    if (!subject) return res.status(401).json({ error: 'Sign in to connect GitHub' });
+    const origin = new URL(env.GITHUB_REDIRECT_URI).origin;
+    const ticket = encodeURIComponent(generateLinkState(subject));
+    return res.status(200).json({ url: `${origin}/api/user/github/link/start?ticket=${ticket}` });
+};
+
+const claimLinkTicket = async (ticket: string): Promise<boolean> => {
+    try {
+        return await claimOnce(
+            `github-link-ticket:${linkStateNonce(ticket)}`,
+            LINK_TICKET_CLAIM_TTL_SECONDS,
+        );
+    } catch (err: unknown) {
+        logger.error({ err }, 'Could not record a GitHub link ticket');
+        return false;
+    }
+};
+
+export const GitHubLinkRedirect = async (req: Request, res: Response) => {
+    const ticket = req.query.ticket as string | undefined;
+    if (!ticket || !linkStateSubject(ticket) || !isLinkTicketFresh(ticket)) {
+        return settingsRedirect(res, 'oauth_state');
+    }
+    if (!(await claimLinkTicket(ticket))) return settingsRedirect(res, 'oauth_state');
+    setOAuthStateCookie(req, res, ticket, GITHUB_LINK_STATE_COOKIE);
+    return res.redirect(userService.getAuthUrl(ticket, githubLinkRedirectUri()));
+};
+
+export const GitHubLinkCallback = async (req: Request, res: Response) => {
+    const code = req.query.code as string | undefined;
+    const state = req.query.state as string | undefined;
+    const cookieState = readOAuthStateCookie(req, GITHUB_LINK_STATE_COOKIE);
+
+    clearOAuthStateCookie(req, res, GITHUB_LINK_STATE_COOKIE);
+
+    if (req.query.error === 'access_denied') return settingsRedirect(res, 'access_denied');
+    if (!isLinkStateValid(state, cookieState)) return settingsRedirect(res, 'oauth_state');
+    if (!code) return settingsRedirect(res, 'oauth_missing_code');
+
+    try {
+        const github = await userService.handleCallback({
+            code,
+            redirectUri: githubLinkRedirectUri(),
+        });
+        await githubLinkService.link(linkStateSubject(state)!, github);
+        return settingsRedirect(res, 'linked');
+    } catch (err: unknown) {
+        if (err instanceof GithubLinkError) return settingsRedirect(res, err.code);
+        logger.error({ err }, 'Could not link GitHub');
+        return settingsRedirect(res, 'oauth_failed');
+    }
+};
+
+export const DisconnectGitHub = async (req: Request, res: Response) => {
+    const subject = sessionSubject(req);
+    if (!subject) return res.status(401).json({ error: 'Sign in to disconnect GitHub' });
+    try {
+        await githubLinkService.unlink(subject);
+        return res.status(204).end();
+    } catch (err: unknown) {
+        if (err instanceof GithubLinkError) return res.status(404).json({ error: err.message });
+        logger.error({ err }, 'Could not disconnect GitHub');
+        return res.status(500).json({ error: 'Could not disconnect GitHub' });
     }
 };

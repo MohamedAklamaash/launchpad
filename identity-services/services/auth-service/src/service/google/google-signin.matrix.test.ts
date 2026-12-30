@@ -146,10 +146,41 @@ test('the password session and the Google session for one address share one org 
     assert.equal(viaGoogle.account_id, viaPassword.account_id);
 });
 
-test('an unlinked User row holding the address is refused, never merged', async () => {
+test('a legacy User row with no account_id is linked, not refused, and signs in as itself', async () => {
+    const legacy = await User.create({
+        email: 'alex@example.com',
+        user_name: 'legacy',
+        role: 'super_admin',
+        infra_id: [],
+        metadata: { github: { id: '9' } },
+    } as never);
+
+    const res = await h.googleSignIn(identity('alex@example.com'));
+
+    assert.equal(res.error, null);
+    assert.equal(h.state.users.length, 1);
+    const claims = sessionClaims(res.accessToken);
+    assert.equal(claims.sub, legacy.id);
+    assert.equal(claims.account_id, accountIdForEmail('alex@example.com'));
+    assert.equal(legacy.account_id, accountIdForEmail('alex@example.com'));
+    assert.equal(h.state.identities.length, 1);
+});
+
+test('a verified password row that was never linked to an account is linked and signs in as itself', async () => {
+    const password = await seedPasswordAccount('alex@example.com', { account_id: null });
+
+    const res = await h.googleSignIn(identity('alex@example.com'));
+
+    assert.equal(res.error, null);
+    assert.equal(sessionClaims(res.accessToken).sub, password.id);
+    assert.equal(password.account_id, accountIdForEmail('alex@example.com'));
+});
+
+test('a legacy User row is still refused when another row already holds the account', async () => {
+    await seedPasswordAccount('alex@example.com');
     await User.create({
         email: 'alex@example.com',
-        user_name: 'orphan',
+        user_name: 'legacy',
         role: 'super_admin',
         infra_id: [],
         metadata: {},
@@ -162,8 +193,15 @@ test('an unlinked User row holding the address is refused, never merged', async 
     assert.equal(h.state.identities.length, 0);
 });
 
-test('a verified password row that was never linked to an account is refused', async () => {
-    await seedPasswordAccount('alex@example.com', { account_id: null });
+test('a row linked to a different account is refused, never re-pointed', async () => {
+    await User.create({
+        email: 'alex@example.com',
+        user_name: 'elsewhere',
+        role: 'super_admin',
+        infra_id: [],
+        metadata: {},
+        account_id: crypto.randomUUID(),
+    } as never);
 
     const res = await h.googleSignIn(identity('alex@example.com'));
 

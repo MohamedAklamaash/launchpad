@@ -154,6 +154,8 @@ DJANGO = {
             "self", f"{APP_TESTS}/test_github_repos.py::test_repository_info_view_validates_url_and_returns_inspection"),
         "api/v1/applications/sources/connections/": r(
             "self", f"{APP_TESTS}/test_source_providers.py::test_connections_list_has_no_token_material"),
+        "api/v1/applications/sources/repos/": r(
+            "self", f"{APP_TESTS}/test_source_providers.py::test_merged_listing_labels_every_connected_source"),
         "api/v1/applications/sources/<str:provider>/repos/": r(
             "self", f"{APP_TESTS}/test_source_providers.py::test_gitlab_repositories_listing"),
         "api/v1/applications/sources/<str:provider>/repo-info/": r(
@@ -275,6 +277,14 @@ IDENTITY = {
     "GET /api/user/google/login": r("public", why="Google OIDC start"),
     "GET /api/user/google/callback": r(
         "public", why="Google OIDC callback, state bound to a cookie, ID token verified (user.controller.google.test.ts)"),
+    "POST /api/user/github/link": r(
+        "self", ts("service/github-link.test.ts", "a password account connects GitHub onto its own row")),
+    "DELETE /api/user/github/link": r(
+        "self", ts("service/github-link.test.ts", "disconnecting from a password account removes the token")),
+    "GET /api/user/github/link/start": r(
+        "token", ts("service/github-link.test.ts", "a start ticket that is not a signed link state is refused")),
+    "GET /api/user/callback/link": r(
+        "token", ts("service/github-link.test.ts", "a callback without the state cookie, with a login state")),
     "GET /api/user/me": r("self", ts("controllers/user.controller.me.test.ts", "GET /me response never contains")),
     "GET /api/organizations": r(
         "self", ts(f"{ORG}/organization-routes.test.ts", "GET /organizations lists only the caller ACTIVE memberships")),

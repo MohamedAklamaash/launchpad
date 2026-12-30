@@ -62,7 +62,7 @@ export interface AuthUser {
 
 export interface AuthUsers {
   run_id: string;
-  users: Record<'newbie' | 'existing' | 'wrong' | 'member' | 'github' | 'expired' | 'retry', AuthUser>;
+  users: Record<'newbie' | 'existing' | 'wrong' | 'member' | 'github' | 'expired' | 'retry' | 'legacy', AuthUser>;
   expired_token: string;
 }
 

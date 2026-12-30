@@ -26,6 +26,7 @@ NOT_TENANT_SCOPED = {
     "application-github-webhook": "HMAC-signed by the per-app secret (test_github_webhook_security.py)",
     "application-source-webhook": "HMAC or shared-secret signed by the per-app secret (test_source_providers.py)",
     "source-connections": "the caller's own connections, no tenant resource (test_source_providers.py)",
+    "source-repositories-all": "the caller's own tokens on every connected provider, no tenant resource (test_source_providers.py)",
     "source-repositories": "the caller's own token on the provider, no tenant resource (test_source_providers.py)",
     "source-repository-info": "the caller's own token against a URL they typed, no tenant resource (test_source_providers.py)",
     "source-connection": "the caller's own connection, no tenant resource (test_source_providers.py)",

@@ -1,6 +1,6 @@
 import { Op } from 'sequelize';
 import type { AuthUserRegisteredPayload } from '@launchpad/common';
-import { User } from '@/db';
+import { InvitedUser, User } from '@/db';
 import {
     GithubTokenCryptoError,
     type GithubTokenKey,
@@ -11,13 +11,13 @@ import { logger } from '@/utils/logger';
 
 type Github = { token?: unknown } & Record<string, unknown>;
 
-const githubOf = (user: User): Github | null => {
+const githubOf = (user: User | InvitedUser): Github | null => {
     const github = (user.metadata as { github?: Github } | null)?.github;
     return github && typeof github === 'object' ? github : null;
 };
 
 export const resealUserGithubToken = async (
-    user: User,
+    user: User | InvitedUser,
     keys: GithubTokenKey[] = githubTokenKeys(),
 ): Promise<boolean> => {
     const github = githubOf(user);
@@ -27,8 +27,9 @@ export const resealUserGithubToken = async (
     const previous = user.metadata;
     user.metadata = { ...user.metadata, github: sealed };
     try {
-        user.changed('metadata', true);
-        await user.save({ fields: ['metadata'] });
+        const model = user as unknown as User;
+        model.changed('metadata', true);
+        await model.save({ fields: ['metadata'] });
     } catch (error) {
         user.metadata = previous;
         throw error;
@@ -36,7 +37,7 @@ export const resealUserGithubToken = async (
     return true;
 };
 
-export const resealUserGithubTokenQuietly = async (user: User): Promise<void> => {
+export const resealUserGithubTokenQuietly = async (user: User | InvitedUser): Promise<void> => {
     try {
         await resealUserGithubToken(user);
     } catch (error) {

@@ -65,3 +65,23 @@ def test_callback_with_code_is_still_proxied(monkeypatch):
     assert resp.status_code == 302
     assert len(calls) == 1
     assert calls[0].endswith("/api/v1/user/callback")
+
+
+def test_link_callback_cancel_returns_to_settings_not_login(monkeypatch):
+    monkeypatch.setattr("app.api.endpoints.auth.settings.FRONTEND_URL", "https://app.example.com/")
+    calls = _stub_proxy(monkeypatch)
+
+    resp = _client().get("/user/callback/link?error=access_denied&state=abc")
+
+    assert resp.status_code == 302
+    assert resp.headers["location"] == "https://app.example.com/dashboard/settings?github_error=access_denied"
+    assert calls == []
+
+
+def test_link_callback_with_code_is_proxied_to_the_link_route(monkeypatch):
+    calls = _stub_proxy(monkeypatch)
+
+    resp = _client().get("/user/callback/link?code=c&state=abc")
+
+    assert resp.status_code == 302
+    assert calls[0].endswith("/api/v1/user/callback/link")

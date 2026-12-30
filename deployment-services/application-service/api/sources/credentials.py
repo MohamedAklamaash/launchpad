@@ -40,6 +40,10 @@ def for_user(user) -> list[SourceCredential]:
     return list(SourceCredential.objects.filter(user=user).order_by("provider", "base_url"))
 
 
+def for_provider(user, provider: str) -> list[SourceCredential]:
+    return list(SourceCredential.objects.filter(user=user, provider=provider).order_by("base_url"))
+
+
 def delete(user, provider: str, base_url: str) -> bool:
     deleted, _ = SourceCredential.objects.filter(user=user, provider=provider, base_url=base_url).delete()
     return deleted > 0

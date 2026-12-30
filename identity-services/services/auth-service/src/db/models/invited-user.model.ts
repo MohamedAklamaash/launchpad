@@ -23,6 +23,7 @@ export interface InvitedUserAttributes {
     email_verified_at: Date | null;
     password_reset_required_at: Date | null;
     signup_method: string | null;
+    metadata: Record<string, unknown> | null;
 }
 
 export type InvitedUserCreationAttributes = Optional<
@@ -40,6 +41,7 @@ export type InvitedUserCreationAttributes = Optional<
     | 'email_verified_at'
     | 'password_reset_required_at'
     | 'signup_method'
+    | 'metadata'
 >;
 
 export class InvitedUser extends Model<InvitedUserAttributes, InvitedUserCreationAttributes> {
@@ -62,6 +64,7 @@ export class InvitedUser extends Model<InvitedUserAttributes, InvitedUserCreatio
     declare email_verified_at: Date | null;
     declare password_reset_required_at: Date | null;
     declare signup_method: string | null;
+    declare metadata: Record<string, unknown> | null;
 }
 
 InvitedUser.init(
@@ -148,6 +151,10 @@ InvitedUser.init(
         },
         signup_method: {
             type: DataTypes.STRING,
+            allowNull: true,
+        },
+        metadata: {
+            type: DataTypes.JSON,
             allowNull: true,
         },
     },
