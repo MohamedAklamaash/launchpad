@@ -190,7 +190,7 @@ class ECSClient:
                         taskDefinition=task_definition_arn,
                         desiredCount=1,
                         forceNewDeployment=True,
-                        **self._load_balancer_settings(target_group_arn, lb_container_name, lb_container_port),
+                        **self._changed_load_balancer(existing_service, target_group_arn, lb_container_name, lb_container_port),
                         networkConfiguration={
                             'awsvpcConfiguration': {
                                 'subnets': subnet_ids,
@@ -245,6 +245,16 @@ class ECSClient:
                     return response['services'][0]['serviceArn']
             raise
     
+    def _changed_load_balancer(self, existing_service, target_group_arn, container_name, container_port):
+        wanted = self._load_balancer_settings(target_group_arn, container_name, container_port)
+        if not wanted or 'loadBalancers' not in existing_service:
+            return {}
+        current = [
+            {'targetGroupArn': lb.get('targetGroupArn'), 'containerName': lb.get('containerName'), 'containerPort': lb.get('containerPort')}
+            for lb in existing_service['loadBalancers']
+        ]
+        return {} if current == wanted['loadBalancers'] else wanted
+
     def _load_balancer_settings(self, target_group_arn, container_name, container_port):
         if not target_group_arn:
             return {}

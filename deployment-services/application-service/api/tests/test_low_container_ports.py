@@ -77,7 +77,7 @@ class _Ecs:
         self.calls = []
 
     def describe_services(self, **kwargs):
-        return {"services": [{"status": "ACTIVE", "serviceArn": "arn"}] if self.existing else []}
+        return {"services": [self.service] if self.existing else []}
 
     def create_service(self, **kwargs):
         self.calls.append(kwargs)
@@ -87,18 +87,43 @@ class _Ecs:
         self.calls.append(kwargs)
 
 
-def _load_balancer(port, existing):
+def _call(port, existing=None, describe_fails=False):
     from aws.ecs import ECSClient
 
     ecs = ECSClient(MockSession(region="us-west-2", account_id="000000000000"))
-    ecs.client = _Ecs(existing)
+    ecs.client = _Ecs(existing is not None)
+    if existing is not None:
+        ecs.client.service = {"status": "ACTIVE", "serviceArn": "arn", **existing}
+    if describe_fails:
+        def boom(**kwargs):
+            raise RuntimeError("denied")
+        ecs.client.describe_services = boom
     ecs.create_service("c", "s", "td", "tg", ["sn"], ["sg"], "api-task", container_port=port, use_nginx=True)
-    return ecs.client.calls[0]["loadBalancers"][0]
+    return ecs.client.calls[0]
 
 
-@pytest.mark.parametrize("existing", [False, True])
-def test_ecs_load_balancer_targets_the_sidecar_port(existing):
-    assert _load_balancer(80, existing) == {
-        "targetGroupArn": "tg", "containerName": "api-task-nginx", "containerPort": 18080,
-    }
-    assert _load_balancer(8080, existing)["containerPort"] == 80
+def _lb(port):
+    return {"targetGroupArn": "tg", "containerName": "api-task-nginx", "containerPort": port}
+
+
+def test_first_deploy_on_port_80_creates_the_service_with_the_moved_sidecar():
+    assert _call(80)["loadBalancers"] == [_lb(18080)]
+    assert _call(8080)["loadBalancers"] == [_lb(80)]
+
+
+def test_update_with_an_unchanged_load_balancer_sends_none():
+    assert "loadBalancers" not in _call(8080, {"loadBalancers": [_lb(80)]})
+    assert "loadBalancers" not in _call(80, {"loadBalancers": [_lb(18080)]})
+
+
+def test_update_from_8080_to_80_repoints_the_load_balancer():
+    assert _call(80, {"loadBalancers": [_lb(80)]})["loadBalancers"] == [_lb(18080)]
+
+
+def test_update_when_the_service_reports_no_load_balancer_info_sends_none():
+    assert "loadBalancers" not in _call(80, {})
+
+
+def test_failed_describe_falls_back_to_creating_without_touching_an_update():
+    call = _call(80, {"loadBalancers": [_lb(80)]}, describe_fails=True)
+    assert call["loadBalancers"] == [_lb(18080)]
