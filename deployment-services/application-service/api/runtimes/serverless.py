@@ -12,6 +12,7 @@ from django.conf import settings
 from django.db import transaction
 from shared.errors.deploy_errors import sanitize_deploy_error
 
+from api.build_commands import runtime_command
 from api.common.naming import app_slug, image_ref
 from api.models.environment import Environment
 from api.runtimes import broker
@@ -69,6 +70,7 @@ class ServerlessRuntime:
             "max_instances": int(getattr(settings, "SERVERLESS_MAX_INSTANCES", 3)),
             "env": {str(k): str(v) for k, v in envs.items()},
             "secret_env": {},
+            "args": runtime_command(application) or [],
         }
 
     def _apply(self, application, image, *, cpu, memory, port) -> dict:

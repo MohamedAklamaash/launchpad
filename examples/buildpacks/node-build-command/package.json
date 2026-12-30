@@ -1,0 +1,6 @@
+{
+  "name": "lp-bp-node-build-command",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "compile": "node compile.js" }
+}

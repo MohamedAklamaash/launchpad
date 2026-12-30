@@ -13,6 +13,7 @@ from kubernetes import client as k8s
 from kubernetes.client.rest import ApiException
 from shared.mode import is_dev_mode
 
+from api.build_commands import runtime_command
 from api.common.envs.application import app_config
 from api.common.host_url import (
     HostUrlNotAvailable,
@@ -475,6 +476,7 @@ class K8sDeployer:
         app_container = k8s.V1Container(
             name=f"{self.slug}-app",
             image=image_uri,
+            args=runtime_command(self.application),
             ports=[k8s.V1ContainerPort(container_port=self.application.port)],
             env=self._app_env(),
             resources=k8s.V1ResourceRequirements(

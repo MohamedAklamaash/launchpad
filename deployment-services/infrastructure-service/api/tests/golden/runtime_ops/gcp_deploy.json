@@ -12,6 +12,10 @@
         "template": {
           "containers": [
             {
+              "args": [
+                "node",
+                "a b.js"
+              ],
               "env": [
                 {
                   "name": "NODE_ENV",

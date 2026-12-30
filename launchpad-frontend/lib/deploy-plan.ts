@@ -23,7 +23,7 @@ export interface PlanInfo {
   dockerfiles: string[];
   dockerfile_path: string | null;
   port: number | null;
-  preflight?: { label: string; summary: string; deployable: boolean; fix: string; port?: number | null; build_context?: string } | null;
+  preflight?: { label: string; summary: string; deployable: boolean; fix: string; port?: number | null; build_context?: string; fixable_by?: string | null; warnings?: string[] | null } | null;
 }
 
 export interface BuildPlan {
@@ -34,9 +34,16 @@ export interface BuildPlan {
   tone: 'ok' | 'info' | 'warning';
   /** False when the build is known to fail; the plan card then holds Deploy back. */
   deployable: boolean;
+  /** Sentences to read before deploying, from the source check. */
+  warnings: string[];
 }
 
-export function buildPlan(info: PlanInfo, buildpacks: BuildpacksCapability, strategy: BuildStrategy, dockerfilePath: string): BuildPlan {
+export function buildPlan(info: PlanInfo, buildpacks: BuildpacksCapability, strategy: BuildStrategy, dockerfilePath: string, startCommand = ''): BuildPlan {
+  const plan = chooseBuildPlan(info, buildpacks, strategy, dockerfilePath, startCommand);
+  return { ...plan, warnings: info.preflight?.warnings ?? [] };
+}
+
+function chooseBuildPlan(info: PlanInfo, buildpacks: BuildpacksCapability, strategy: BuildStrategy, dockerfilePath: string, startCommand: string): Omit<BuildPlan, 'warnings'> {
   const hasDockerfile = info.dockerfiles.length > 0;
   if (strategy === 'buildpacks' && buildpacks.enabled) {
     return { label: 'Buildpacks', detail: 'Built from your source with buildpacks; a Dockerfile, if any, is ignored.', tone: 'info', deployable: true };
@@ -46,6 +53,9 @@ export function buildPlan(info: PlanInfo, buildpacks: BuildpacksCapability, stra
   }
   if (buildpacks.enabled && strategy !== 'dockerfile') {
     const p = info.preflight;
+    if (p && !p.deployable && p.fixable_by === 'start_command' && startCommand.trim()) {
+      return { label: p.label, detail: 'Launchpad will run your Start command.', tone: 'info', deployable: true };
+    }
     if (p) return { label: p.deployable ? p.label : 'Cannot be deployed as it is', detail: p.deployable ? p.summary : `${p.summary} ${p.fix}`.trim(), tone: p.deployable ? 'info' : 'warning', deployable: p.deployable };
     return { label: 'Buildpacks', detail: 'No Dockerfile found, so Launchpad builds the source with buildpacks.', tone: 'info', deployable: true };
   }

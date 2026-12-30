@@ -17,6 +17,8 @@ import { computeMachineSizes } from '@/lib/cloud-providers';
 import { strategyHint, strategyOptions, usesDockerfilePath, type BuildStrategy } from '@/lib/build-strategy';
 import { useBuildpacks } from '@/lib/use-buildpacks';
 import { MAX_APP_PORT, MIN_APP_PORT } from '@/lib/app-port';
+import { CommandFields } from '@/components/command-fields';
+import { commandsOf, commandsValid, fieldId, methodFor, updateCommandPayload, type CommandContext, type CommandField, type CommandValues } from '@/lib/build-commands';
 
 interface Props {
   app: Application;
@@ -24,9 +26,11 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onSaved: (updated: Application) => void;
+  /** Focus this command field on open: the link in a failure's fix steps. */
+  focusField?: CommandField | null;
 }
 
-export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: Props) {
+export function EditAppSheet({ app, computeType = '', open, onClose, onSaved, focusField = null }: Props) {
   const [form, setForm] = useState({
     name: app.name,
     description: app.description ?? '',
@@ -37,6 +41,7 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
     machine_size: app.machine_size,
   });
   const [envs, setEnvs] = useState<[string, string][]>(Object.entries(app.envs ?? {}));
+  const [commands, setCommands] = useState<CommandValues>(commandsOf(app));
   const [saving, setSaving] = useState(false);
   const [databases, setDatabases] = useState<ManagedDatabase[]>([]);
   const [attachedIds, setAttachedIds] = useState<string[]>(app.attached_database_ids ?? []);
@@ -59,6 +64,20 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
   const machineSizes = computeMachineSizes(computeType);
   const buildpacks = useBuildpacks();
   const strategies = strategyOptions(buildpacks);
+  const isWeb = !app.kind || app.kind === 'web';
+  const commandContext: CommandContext = { method: methodFor(null, buildpacks.enabled, form.build_strategy) };
+  const changedCommands = updateCommandPayload(commandsOf(app), commands);
+  if (!isWeb) delete changedCommands.start_command;
+
+  useEffect(() => {
+    if (!open || !focusField) return;
+    const timer = window.setTimeout(() => {
+      const input = document.getElementById(fieldId('edit', focusField));
+      input?.scrollIntoView({ block: 'center' });
+      input?.focus();
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [open, focusField]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -69,6 +88,7 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
         project_branch: form.project_branch.trim(),
         dockerfile_path: form.dockerfile_path.trim(),
         ...(strategies.length > 0 ? { build_strategy: form.build_strategy } : {}),
+        ...changedCommands,
         port: Number(form.port),
         ...(machineSizes.length > 0 && form.machine_size ? { machine_size: form.machine_size } : {}),
         envs: Object.fromEntries(envs.filter(([k]) => k.trim())),
@@ -129,6 +149,11 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
             )}
           </Section>
 
+          <Section label="Build and run">
+            <CommandFields idPrefix="edit" context={commandContext} values={commands} includeStart={isWeb}
+              onChange={(field, value) => setCommands((c) => ({ ...c, [field]: value }))} />
+          </Section>
+
           <Section label="Resources">
             <Field id="edit-port" label="Port">
               <Input id="edit-port" type="number" value={form.port} onChange={(e) => set('port', e.target.value)}
@@ -181,7 +206,7 @@ export function EditAppSheet({ app, computeType = '', open, onClose, onSaved }: 
         </div>
 
         <div className="shrink-0 border-t border-border p-4">
-          <Button onClick={handleSave} disabled={saving} size="lg" className="w-full">
+          <Button onClick={handleSave} disabled={saving || !commandsValid(commands)} size="lg" className="w-full">
             {saving ? 'Saving…' : 'Save changes'}
           </Button>
         </div>

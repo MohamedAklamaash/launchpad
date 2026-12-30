@@ -9,7 +9,8 @@ ones. A rule may name the stages it applies to; without `stages` it applies to
 
 Every rule carries a `reason` (the cause), `next_step` (one-line summary) and `steps` (the
 numbered fix: which screen, which setting, which command). A rule may add a `snippet`
-({title, language, code}) the UI shows in a code block with a Copy button.
+({title, language, code}) the UI shows in a code block with a Copy button, and an `action`
+({label, field}) that links to the application setting which fixes it.
 """
 import json
 import re
@@ -47,17 +48,18 @@ def _rules(provider: str) -> tuple:
                 "next_step": rule["next_step"],
                 "steps": list(rule["steps"]),
                 "snippet": rule.get("snippet"),
+                "action": rule.get("action"),
             })
     return tuple(rules)
 
 
 def explain_failure(error_text: str | None, provider: str | None, stage: str | None = None) -> dict | None:
-    """{code, reason, next_step, steps, snippet} for the first matching rule, or None. stage=None: any stage."""
+    """{code, reason, next_step, steps, snippet, action} for the first matching rule, or None. stage=None: any stage."""
     if not error_text:
         return None
     for rule in _rules(provider or ""):
         if (stage is None or stage in rule["stages"]) and rule["pattern"].search(error_text):
-            return {key: rule[key] for key in ("code", "reason", "next_step", "steps", "snippet")}
+            return {key: rule[key] for key in ("code", "reason", "next_step", "steps", "snippet", "action")}
     return None
 
 
@@ -85,5 +87,6 @@ def explain_failure_or_generic(
         "next_step": GENERIC_STEPS[0],
         "steps": list(GENERIC_STEPS),
         "snippet": None,
+        "action": None,
         "deployment_id": deployment_id,
     }

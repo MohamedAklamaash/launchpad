@@ -1,3 +1,4 @@
+from api.build_commands import COMMAND_FIELDS, CommandError, cleaned_commands
 from api.jobs import cron
 from django.conf import settings
 from shared.cloud_catalog import BACKGROUND_KINDS, CRON, WEB, app_kinds
@@ -7,9 +8,8 @@ DEFAULT_TIMEZONE = "UTC"
 DEFAULT_TIMEOUT_SECONDS = 3600
 MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS = 60, 86400
 MAX_RETRIES = 5
-MAX_COMMAND_LENGTH = 255
 JOB_INPUT_FIELDS = (
-    "kind", "start_command", "schedule", "timezone", "concurrency_policy", "timeout_seconds", "retries",
+    "kind", *COMMAND_FIELDS, "schedule", "timezone", "concurrency_policy", "timeout_seconds", "retries",
 )
 
 
@@ -68,35 +68,33 @@ def cron_config(data) -> dict:
     }
 
 
+def command_columns(data) -> dict:
+    try:
+        return cleaned_commands(data)
+    except CommandError as e:
+        raise JobConfigError(str(e)) from None
+
+
 def job_fields_from(data, compute_type) -> dict:
-    """The Application columns a create payload sets for its kind: `kind`, `start_command` and
-    `job_config`. A web app keeps the defaults."""
+    """The Application columns a create payload sets: `kind`, the install, build and start commands
+    and `job_config`."""
     kind = str(data.get("kind") or WEB).lower()
     if kind != WEB and kind not in BACKGROUND_KINDS:
         raise JobConfigError("kind must be one of: web, worker, cron")
     require_kind_available(kind, compute_type)
-    command = str(data.get("start_command") or "").strip()
-    if len(command) > MAX_COMMAND_LENGTH:
-        raise JobConfigError(f"start_command must be at most {MAX_COMMAND_LENGTH} characters")
     config = cron_config(data) if kind == CRON else {}
-    return {"kind": kind, "start_command": (command or None) if kind != WEB else None, "job_config": config}
+    columns = {field: None for field in COMMAND_FIELDS}
+    return {"kind": kind, **columns, **command_columns(data), "job_config": config}
 
 
-JOB_UPDATE_FIELDS = ("start_command", "schedule", "timezone", "concurrency_policy", "timeout_seconds", "retries")
+JOB_UPDATE_FIELDS = ("schedule", "timezone", "concurrency_policy", "timeout_seconds", "retries")
 
 
 def job_update_from(application, data) -> dict:
-    """Column changes a PATCH makes to a worker or cron app. A web app's job fields are not editable.
+    """Column changes a PATCH makes: the commands on any app, the schedule settings on a cron app.
     They apply at the next deploy, like every other setting."""
-    if application.kind == WEB or not any(k in data for k in JOB_UPDATE_FIELDS):
-        return {}
-    changes = {}
-    if "start_command" in data:
-        command = str(data["start_command"] or "").strip()
-        if len(command) > MAX_COMMAND_LENGTH:
-            raise JobConfigError(f"start_command must be at most {MAX_COMMAND_LENGTH} characters")
-        changes["start_command"] = command or None
-    if application.kind == CRON:
+    changes = command_columns(data)
+    if application.kind == CRON and any(k in data for k in JOB_UPDATE_FIELDS):
         merged = {**application.job_config, **{k: data[k] for k in JOB_UPDATE_FIELDS if k in data}}
         changes["job_config"] = cron_config(merged)
     return changes

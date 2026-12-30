@@ -1,0 +1,6 @@
+{
+  "name": "lp-bp-node-start-wins",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "start": "node wrong.js" }
+}

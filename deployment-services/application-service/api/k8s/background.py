@@ -9,6 +9,7 @@ import logging
 from kubernetes import client as k8s
 from kubernetes.client.rest import ApiException
 
+from api.build_commands import runtime_command
 from api.jobs.types import FAILED, RUNNING, SUCCEEDED, UNKNOWN, JobRun
 from api.k8s.deployer import K8sDeployer, delete_object, runtime_refs_for
 
@@ -35,15 +36,10 @@ class K8sBackgroundDeployer(K8sDeployer):
     def _background_env(self) -> list:
         return [k8s.V1EnvVar(name=k, value=str(v)) for k, v in (self.application.envs or {}).items()]
 
-    def _args(self) -> list | None:
-        import shlex
-
-        return shlex.split(self.application.start_command or "") or None
-
     def _container(self, image_uri) -> k8s.V1Container:
         resources = self._app_resources()
         return k8s.V1Container(
-            name=f"{self.slug}-app", image=image_uri, args=self._args(), env=self._background_env(),
+            name=f"{self.slug}-app", image=image_uri, args=runtime_command(self.application), env=self._background_env(),
             resources=k8s.V1ResourceRequirements(requests=resources, limits=resources),
             security_context=self._security_context(),
         )

@@ -180,23 +180,105 @@
       }
     },
     {
-      "code": "buildpacks_no_start_entry",
-      "match": "could not find app in /workspace|node-start[^\\n]*\\(1\\)",
+      "code": "buildpacks_procfile_and_start_command",
+      "match": "has a Procfile, and the application also sets a Start command",
       "stages": [
         "build"
       ],
-      "reason": "This Node.js project has no server entry file or start script at the repository root (or the chosen directory), so the buildpack cannot start it.",
-      "next_step": "Add a Dockerfile, or add a 'start' script in package.json or a server.js/index.js file. For a front-end site, add a build that ends in static files.",
+      "reason": "The repository has a Procfile and the application also sets a Start command, so Launchpad cannot tell which one should start the app.",
+      "next_step": "Clear the Start command in Advanced settings to use the Procfile, or remove the Procfile to use the Start command.",
       "steps": [
-        "Open package.json at the repository root (or the build context set in the application's Settings) and add a \"start\" script that runs your server, as in the snippet below.",
-        "Or add a server.js or index.js at that directory. The buildpack also accepts app.js and main.js.",
-        "For a front-end site, add a Dockerfile that builds to static files and serves them with nginx instead.",
-        "Commit and push, then click Retry on the application page."
+        "To use the Procfile: open the application, choose Edit, and clear the Start command under Advanced settings.",
+        "To use the Start command: delete the Procfile from the repository and push.",
+        "Click Retry on the application page."
+      ],
+      "action": {
+        "label": "Open the Start command",
+        "field": "start_command"
+      }
+    },
+    {
+      "code": "buildpacks_start_script_missing",
+      "match": "The Start command runs \\S+, but the repository has no file",
+      "stages": [
+        "build"
+      ],
+      "reason": "The Start command runs a script that is not in the repository.",
+      "next_step": "Add the script to the repository, or change the Start command to something that exists.",
+      "steps": [
+        "Check the path in the Start command. It is relative to the build context (the repository root unless you set one).",
+        "Add the script and mark it executable with git update-index --chmod=+x <file>, then push. Or change the Start command in Advanced settings.",
+        "Click Retry on the application page."
+      ],
+      "action": {
+        "label": "Open the Start command",
+        "field": "start_command"
+      }
+    },
+    {
+      "code": "buildpacks_install_command_unsupported",
+      "match": "installs dependencies itself|cannot run a custom install command|Install and Build commands (do not apply|need builds)",
+      "stages": [
+        "build"
+      ],
+      "reason": "The Install command or Build command cannot be honoured by the build this repository gets.",
+      "next_step": "Clear the command in Advanced settings, or add a Dockerfile that runs your own steps.",
+      "steps": [
+        "Open the application, choose Edit, and read the Install command and Build command under Advanced settings. The message above says which one cannot run and why.",
+        "Clear it, or change it to what the message suggests (for Node.js: the install the lock file implies, and a package.json script for the build).",
+        "If you need other steps, add a Dockerfile that runs them and set Build with to Dockerfile.",
+        "Click Retry on the application page."
+      ],
+      "action": {
+        "label": "Open the Install command",
+        "field": "install_command"
+      }
+    },
+    {
+      "code": "buildpacks_build_command_unsupported",
+      "match": "cannot run \"[^\"]+\" as typed|runs the script \"[^\"]+\", but package.json has no script|cannot run a custom build command",
+      "stages": [
+        "build"
+      ],
+      "reason": "The Build command cannot be run as typed: a buildpack build runs a package.json script.",
+      "next_step": "Put the command in a package.json script and set the Build command to npm run <script>.",
+      "steps": [
+        "Add a script to package.json, for example \"build\": \"tsc -p .\".",
+        "Open the application, choose Edit, and set the Build command to npm run build (or the script's name) under Advanced settings.",
+        "Click Retry on the application page."
+      ],
+      "snippet": {
+        "title": "package.json with a build script",
+        "language": "json",
+        "code": "{\n  \"scripts\": {\n    \"build\": \"tsc -p .\"\n  }\n}"
+      },
+      "action": {
+        "label": "Open the Build command",
+        "field": "build_command"
+      }
+    },
+    {
+      "code": "buildpacks_no_start_entry",
+      "match": "could not find app in /workspace|node-start[^\\n]*\\(1\\)|has no start script and no server file|nothing that says how to start the app|has no \"build\" and \"start\" scripts|Angular front-end with no server",
+      "stages": [
+        "build"
+      ],
+      "reason": "Launchpad could not tell how to start this app: the repository has no start script, server file or Procfile at the repository root (or the chosen build context).",
+      "next_step": "Set a Start command in the application's Advanced settings, for example node server.js, then deploy again.",
+      "steps": [
+        "Open the application, choose Edit, and under Advanced settings type the command that starts your server in Start command (for example node server.js or gunicorn app:app --bind 0.0.0.0:$PORT). Save.",
+        "Or add a \"start\" script to package.json (Node.js) or a Procfile with a web: line (Python) to the repository and push.",
+        "For a front-end site that builds to static files, add a Dockerfile that serves the build output with nginx instead.",
+        "Click Retry on the application page."
       ],
       "snippet": {
         "title": "package.json with a start script",
         "language": "json",
         "code": "{\n  \"scripts\": {\n    \"start\": \"node server.js\"\n  }\n}"
+      },
+      "action": {
+        "label": "Set a Start command in Advanced settings",
+        "field": "start_command"
       }
     },
     {

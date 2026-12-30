@@ -63,3 +63,12 @@ test('an account that is not ready says what it waits for; an exited or ready on
   assert.deepEqual(waitingInfra([infra('a', 'ERROR'), infra('b', 'PROVISIONING')], 'a'), { id: 'a', reason: 'error' });
   assert.equal(waitingInfra([infra('a', 'ACTIVE'), infra('b', 'PROVISIONING', { exited_at: '2026-01-01' })], null), null);
 });
+
+test('a repository only a Start command can fix becomes deployable once one is typed, and its warnings are kept', () => {
+  const info = { ...none, preflight: { label: 'Node.js project without a server', summary: 'No start script.', deployable: false, fix: 'Set a Start command.', fixable_by: 'start_command', warnings: ['start.sh is not executable.'] } };
+  assert.equal(buildPlan(info, on, 'auto', 'Dockerfile').deployable, false);
+  const typed = buildPlan(info, on, 'auto', 'Dockerfile', ' ./start.sh ');
+  assert.equal(typed.deployable, true);
+  assert.equal(typed.detail, 'Launchpad will run your Start command.');
+  assert.deepEqual(typed.warnings, ['start.sh is not executable.']);
+});

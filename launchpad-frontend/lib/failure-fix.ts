@@ -9,6 +9,8 @@ export interface FixCard {
   steps: string[];
   snippet: FailureSnippet | null;
   reportHref: string | null;
+  /** A link to the setting that fixes it, when the hint names one. */
+  action: { label: string; href: string } | null;
 }
 
 /** The report link carries the failure code and the reference to quote, never the raw error. */
@@ -30,5 +32,6 @@ export function fixCard(hint: FailureHint, title: string): FixCard {
     steps,
     snippet: hint.snippet ?? null,
     reportHref: hint.code === 'unmatched_failure' ? reportHref(hint, title) : null,
+    action: hint.action ? { label: hint.action.label, href: `?edit=${hint.action.field}` } : null,
   };
 }

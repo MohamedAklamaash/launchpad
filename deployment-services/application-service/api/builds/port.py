@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 
+from api.build_commands import NO_COMMANDS, BuildCommands
+
 MOCK_TASK_ID_PREFIX = "mock-task-"
 BUILD_UNAVAILABLE_MESSAGE = "Build service is temporarily unavailable"
 DEFAULT_BUILD_TIMEOUT_SECONDS = 1800
@@ -55,6 +57,7 @@ class BuildResult:
     image_tag: str
     resolved_sha: str
     image_digest: str | None
+    method: str = "dockerfile"
 
 
 @dataclass(frozen=True)
@@ -99,6 +102,7 @@ class BuildRequest:
     dockerfile_path: str
     build_strategy: str = "auto"
     port: int = 8080
+    commands: BuildCommands = NO_COMMANDS
 
 
 def build_timeout_seconds() -> int:

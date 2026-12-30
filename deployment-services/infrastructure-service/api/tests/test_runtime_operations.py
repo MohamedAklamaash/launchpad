@@ -38,6 +38,7 @@ PARAMS = {
     "max_instances": 3,
     "env": {"NODE_ENV": "production", "GREETING": "hello"},
     "secret_env": {"DATABASE_URL": "{secret}"},
+    "args": ["node", "a b.js"],
     "revision": "{revision}",
     "domain": "shop.example.com",
     "lines": 50,

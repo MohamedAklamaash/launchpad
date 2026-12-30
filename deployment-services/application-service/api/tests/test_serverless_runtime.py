@@ -101,7 +101,7 @@ def test_deploy_uses_the_providers_url_and_records_the_deployment(schema_db, mon
     assert params == {
         "service": "shop-api", "image": image_ref(REAL[provider]["registry"], app.name, "shop-api-" + "b" * 40),
         "port": 8080, "cpu": "0.5", "memory_mib": 1024, "max_instances": 3,
-        "env": {"NODE_ENV": "production"}, "secret_env": {},
+        "env": {"NODE_ENV": "production"}, "secret_env": {}, "args": [],
     }
     record = Deployment.objects.get(application=app)
     assert (record.status, record.triggered_by, record.build_id) == ("SUCCEEDED", "DEPLOY", "build-1")

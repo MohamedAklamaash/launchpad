@@ -199,7 +199,8 @@ def _next_server(scripts: dict) -> Preflight:
         KIND_NODE_UNRUNNABLE, "Next.js without a start script",
         "This Next.js app has no \"build\" and \"start\" scripts and does not export a static site.",
         "Add \"build\": \"next build\" and \"start\": \"next start\" to package.json, set output: 'export' in "
-        "next.config for a static site, or add a Dockerfile.",
+        "next.config for a static site, set a Start command in Advanced settings, or add a Dockerfile.",
+        fixable_by="start_command",
     )
 
 
@@ -207,7 +208,9 @@ def _unrunnable() -> Preflight:
     return refuse(
         KIND_NODE_UNRUNNABLE, "Node.js project without a server",
         "This Node.js project has no start script and no server file (server.js, app.js, main.js or index.js).",
-        "Add a \"start\" script to package.json that starts your server, or add a Dockerfile.",
+        "Add a \"start\" script to package.json that starts your server, set a Start command in Advanced settings "
+        "(for example node server.js), or add a Dockerfile.",
+        fixable_by="start_command",
     )
 
 
@@ -215,7 +218,9 @@ def _angular() -> Preflight:
     return refuse(
         KIND_NODE_UNRUNNABLE, "Angular front-end",
         "This is an Angular front-end with no server, and Launchpad cannot tell which folder its build writes.",
-        "Add a Dockerfile that builds it and serves the output with nginx, or add a start script that runs a server.",
+        "Add a Dockerfile that builds it and serves the output with nginx, set a Start command in Advanced settings, "
+        "or add a start script that runs a server.",
+        fixable_by="start_command",
     )
 
 

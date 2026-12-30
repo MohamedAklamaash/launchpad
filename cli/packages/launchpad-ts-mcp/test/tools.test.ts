@@ -98,6 +98,7 @@ describe('read tools', () => {
         const app = await call('get_application', { application: 'api' });
         assert.ok(!app.text.includes('masked-value-should-never-print'));
         assert.match(app.text, /build failed/);
+        assert.match(app.text, /"start_command": "node server.js"/);
         const health = await call('get_health', { application: APP_WEB_1 });
         assert.match(health.text, /"health_state": "healthy"/);
     });

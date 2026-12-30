@@ -70,13 +70,13 @@ def test_a_cron_app_stores_its_normalised_schedule_and_defaults(quiet, owner, co
     }
 
 
-def test_a_worker_has_no_schedule_and_a_web_app_ignores_job_fields(quiet, owner):
+def test_a_worker_has_no_schedule_and_a_web_app_ignores_schedule_fields(quiet, owner):
     infra = _infra(owner)
     worker = _create(owner, infra, kind="worker", start_command="python run.py")
-    web = _create(owner, infra, name="site", start_command="ignored", schedule="* * * * *")
+    web = _create(owner, infra, name="site", start_command="node server.js", schedule="* * * * *")
 
     assert (worker.kind, worker.job_config, worker.start_command) == ("worker", {}, "python run.py")
-    assert (web.kind, web.job_config, web.start_command) == ("web", {}, None)
+    assert (web.kind, web.job_config, web.start_command) == ("web", {}, "node server.js")
 
 
 @pytest.mark.parametrize("extra,message", [
@@ -88,7 +88,7 @@ def test_a_worker_has_no_schedule_and_a_web_app_ignores_job_fields(quiet, owner)
     ({"kind": "cron", "schedule": "0 3 * * *", "timeout_seconds": 5}, "timeout_seconds must be between 60 and 86400"),
     ({"kind": "cron", "schedule": "0 3 * * *", "retries": 9}, "retries must be between 0 and 5"),
     ({"kind": "daemon"}, "kind must be one of"),
-    ({"kind": "worker", "start_command": "x" * 300}, "start_command must be at most"),
+    ({"kind": "worker", "start_command": "x" * 300}, "Start command: Keep it under 255 characters"),
 ])
 def test_invalid_job_settings_are_refused_with_the_reason(quiet, owner, extra, message):
     with pytest.raises(ValueError, match=message):
@@ -120,13 +120,13 @@ def test_editing_a_cron_app_revalidates_and_keeps_the_other_settings(quiet, owne
         ApplicationService().update_application(owner.id, str(app.id), {"schedule": "99 * * * *"})
 
 
-def test_a_web_apps_job_fields_cannot_be_edited(quiet, owner):
+def test_a_web_apps_schedule_cannot_be_edited_but_its_start_command_can(quiet, owner):
     app = _create(owner, _infra(owner))
 
     ApplicationService().update_application(owner.id, str(app.id), {"schedule": "0 3 * * *", "start_command": "x"})
     app.refresh_from_db()
 
-    assert (app.start_command, app.job_config) == (None, {})
+    assert (app.start_command, app.job_config) == ("x", {})
 
 
 @pytest.mark.django_db

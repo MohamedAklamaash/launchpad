@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { PageHeader } from '@/components/layout/page-header';
 import { isValidAppPort } from '@/lib/app-port';
+import { COMMAND_KEYS, commandsValid, createCommandPayload, methodFor, visibleFields, type CommandContext, type CommandField, type CommandValues } from '@/lib/build-commands';
 import { buildPlan, connectInfraHref, isValidAppName } from '@/lib/deploy-plan';
 import { DEFAULT_JOB_FIELDS, jobFieldsValid, kindAvailable, kindOptions as buildKindOptions, type JobFormFields } from '@/lib/jobs';
 import { isRepoUrl } from '@/lib/source-providers';
@@ -47,7 +48,15 @@ function NewApplicationPageInner() {
 
   const hasRepo = isRepoUrl(app.sourceProvider, form.project_remote_url);
   const reading = inspection.state === 'loading';
-  const plan = inspection.state === 'done' ? buildPlan(inspection.info, buildpacks, form.build_strategy, form.dockerfile_path) : null;
+  const plan = inspection.state === 'done' ? buildPlan(inspection.info, buildpacks, form.build_strategy, form.dockerfile_path, form.start_command) : null;
+  const detected = inspection.state === 'done' ? inspection.info.preflight : null;
+  const commandContext: CommandContext = {
+    method: methodFor(inspection.state === 'done' ? inspection.info.dockerfiles.length > 0 : null, buildpacks.enabled, form.build_strategy),
+    commands: detected?.commands,
+    overridable: detected?.overridable,
+  };
+  const commandValues: CommandValues = { install: form.install_command, build: form.build_command, start: form.start_command };
+  const commandFields = visibleFields(commandContext).filter((f) => isWeb || f !== 'start');
   const nameInvalid = form.name !== '' && !isValidAppName(form.name);
 
   const blocker = (() => {
@@ -56,6 +65,7 @@ function NewApplicationPageInner() {
     if (!selectedInfra) return 'Connect a cloud account to deploy.';
     if (!isValidAppName(form.name)) return 'Give the app a name: lowercase letters, numbers and hyphens.';
     if (isWeb && !isValidAppPort(form.port)) return 'Set a port from 1 to 65535 under Advanced settings.';
+    if (!commandsValid(commandValues)) return 'Fix the commands under Advanced settings.';
     if (!jobFieldsValid(activeJob, preview.state === 'valid')) return 'Finish the job settings under Advanced settings.';
     if (plan && !plan.deployable) return 'This repository cannot be built as it is. The plan above says what to change.';
     return null;
@@ -72,7 +82,7 @@ function NewApplicationPageInner() {
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (blocker === null && !app.loading) void app.launch(activeJob);
+    if (blocker === null && !app.loading) void app.launch(activeJob, createCommandPayload(commandValues, commandFields));
   };
 
   const urlInvalid = form.project_remote_url.trim() !== '' && !hasRepo;
@@ -144,6 +154,10 @@ function NewApplicationPageInner() {
                 {advancedSeen && (
                   <AdvancedSettings
                     repo={repoProps}
+                    commands={{
+                      context: commandContext, values: commandValues, includeStart: isWeb,
+                      onChange: (field: CommandField, value: string) => app.set(COMMAND_KEYS[field], value),
+                    }}
                     settings={{
                       form, set: app.set, infra: selectedInfra, machineSizes: app.machineSizes, machineSize: app.machineSize,
                       envRows: app.envRows, needed: app.needed, onEnvRowsChange: app.setEnvRows,

@@ -62,6 +62,9 @@ export interface AppDetail extends AppSummary {
     host_url?: string | null;
     host_url_status?: string | null;
     error_message?: string | null;
+    install_command?: string | null;
+    build_command?: string | null;
+    start_command?: string | null;
     failure_hint?: {
         code: string;
         reason: string;
@@ -69,6 +72,7 @@ export interface AppDetail extends AppSummary {
         steps?: string[];
         snippet?: { title: string; language: string; code: string } | null;
         deployment_id?: string | null;
+        action?: { label: string; field: string } | null;
     } | null;
     envs?: unknown;
 }

@@ -9,6 +9,9 @@ export interface NewApplicationForm {
   dockerfile_path: string;
   build_strategy: BuildStrategy;
   build_context: string;
+  install_command: string;
+  build_command: string;
+  start_command: string;
   port: number;
   /** VM targets only: a machine type id from the compute's catalog. Empty on managed compute. */
   machine_size: string;

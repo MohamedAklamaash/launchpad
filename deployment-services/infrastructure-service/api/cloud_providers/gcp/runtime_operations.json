@@ -16,7 +16,8 @@
       "memory_mib",
       "max_instances",
       "env",
-      "secret_env"
+      "secret_env",
+      "args"
     ],
     "steps": [
       {
@@ -51,6 +52,7 @@
             "containers": [
               {
                 "image": "{image}",
+                "args": "{args}",
                 "ports": [
                   {
                     "containerPort": "{port}"
