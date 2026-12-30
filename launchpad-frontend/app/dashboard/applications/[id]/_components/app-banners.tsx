@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AlertTriangle, GitPullRequest, Moon, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ErrorState } from '@/components/ui/notice';
+import { fixCard } from '@/lib/failure-fix';
 import { Application, PrPreview } from '@/types/application';
 import { previewExpiryText, pullRequestLabel } from '@/lib/pr-previews';
 import { remainingLabel } from '@/lib/ttl';
@@ -70,9 +71,11 @@ export function ErrorBanner({
   onRetry: () => void;
 }) {
   const failedDeploy = app.status === 'FAILED';
+  const title = failedDeploy ? 'The last deploy failed' : 'Something needs attention';
   return (
     <ErrorState
-      title={failedDeploy ? 'The last deploy failed' : 'Something needs attention'}
+      title={title}
+      fix={app.failure_hint ? fixCard(app.failure_hint, title) : undefined}
       reason={app.failure_hint?.reason ?? (failedDeploy ? 'The build or the rollout stopped before the new version was serving traffic. The previous version, if any, is still running.' : undefined)}
       nextStep={
         app.failure_hint?.next_step ??

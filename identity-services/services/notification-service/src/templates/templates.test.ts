@@ -441,3 +441,26 @@ test('sign-up on a pending invitation points back to the invitation email', () =
     const mail = getSignupExistingAccountEmail('Octo', [], 'https://app.example.com/login');
     assert.match(mail.text, /invitation email/);
 });
+
+test('a deploy failure email carries the same numbered fix as the dashboard', () => {
+    const mail = getInfraEmail(
+        'deploy_failure',
+        'prod-infra',
+        'Mohamed',
+        'raw error',
+        'https://app.example.com/dashboard',
+        undefined,
+        undefined,
+        'web-api',
+        {
+            reason: 'The Dockerfile is missing.',
+            steps: ['Add a Dockerfile at the repository root.', 'Click Retry.'],
+        },
+    );
+    assert.match(mail.html, /How to fix/);
+    assert.match(
+        mail.text,
+        /The Dockerfile is missing\. 1\. Add a Dockerfile at the repository root\. 2\. Click Retry\./,
+    );
+    assert.doesNotMatch(mail.html, /What to do next/);
+});

@@ -5,37 +5,60 @@
       "code": "azure_subscription_disabled",
       "match": "ReadOnlyDisabledSubscription|DisabledSubscription|SubscriptionNotFound|subscription .{0,60} (is disabled|could not be found|was not found|not found)|SubscriptionIsOverQuotaForSku",
       "reason": "The Azure subscription is disabled (spending limit reached, payment failed, or a free trial ended) or does not exist, so ARM refuses every write.",
-      "next_step": "Re-enable the subscription in the Azure portal (Subscriptions > your subscription > Reactivate, or remove the spending limit) and wait a few minutes; or connect a different subscription. Launchpad cannot change billing."
+      "next_step": "Re-enable the subscription in the Azure portal (Subscriptions > your subscription > Reactivate, or remove the spending limit) and wait a few minutes; or connect a different subscription. Launchpad cannot change billing.",
+      "steps": [
+        "Re-enable the subscription in the Azure portal (Subscriptions > your subscription > Reactivate, or remove the spending limit) and wait a few minutes; or connect a different subscription.",
+        "Launchpad cannot change billing."
+      ]
     },
     {
       "code": "azure_provider_not_registered",
       "match": "MissingSubscriptionRegistration|NoRegisteredProviderFound|not registered to use namespace|register the resource provider",
       "reason": "A resource provider this step needs (Microsoft.App, Microsoft.ContainerService, Microsoft.ContainerRegistry, Microsoft.Network, Microsoft.Storage, Microsoft.KeyVault or a database provider) is not registered on the subscription.",
-      "next_step": "Re-run the setup command from the infrastructure page: it registers every provider Launchpad uses (az provider register ...). Registration takes a few minutes; then retry."
+      "next_step": "Re-run the setup command from the infrastructure page: it registers every provider Launchpad uses (az provider register ...). Registration takes a few minutes; then retry.",
+      "steps": [
+        "Re-run the setup command from the infrastructure page: it registers every provider Launchpad uses (az provider register ...).",
+        "Registration takes a few minutes; then retry."
+      ]
     },
     {
       "code": "azure_quota_exceeded",
       "match": "QuotaExceeded|OperationNotAllowed.{0,120}quota|exceeding (approved|the) .{0,60} quota|Quota .{0,60} exceeded|TooManyRequests|RequestsThrottled|ThrottlingError",
       "reason": "The subscription hit an Azure quota (regional vCPU cores, Container Apps environments, public IPs) or an ARM request limit.",
-      "next_step": "Retry in a few minutes for throttling. For a quota, open Quotas in the Azure portal, request an increase for the named resource in this region, or pick another region when creating the infrastructure."
+      "next_step": "Retry in a few minutes for throttling. For a quota, open Quotas in the Azure portal, request an increase for the named resource in this region, or pick another region when creating the infrastructure.",
+      "steps": [
+        "Retry in a few minutes for throttling.",
+        "For a quota, open Quotas in the Azure portal, request an increase for the named resource in this region, or pick another region when creating the infrastructure."
+      ]
     },
     {
       "code": "azure_federation_pending",
       "match": "AADSTS70021|AADSTS700213|AADSTS700024|No matching federated identity record|Azure sign-in for the Launchpad service principal failed|cannot read resource group .{0,80} yet",
       "reason": "Launchpad could not sign in to the tenant yet: the federated credential on the app registration (or its role assignment on the resource group) is missing or still propagating in Entra.",
-      "next_step": "Wait one or two minutes after running the setup command, then retry. If it persists, re-run the setup command from the infrastructure page; it recreates the federated credential for exactly this infrastructure."
+      "next_step": "Wait one or two minutes after running the setup command, then retry. If it persists, re-run the setup command from the infrastructure page; it recreates the federated credential for exactly this infrastructure.",
+      "steps": [
+        "Wait one or two minutes after running the setup command, then retry.",
+        "If it persists, re-run the setup command from the infrastructure page; it recreates the federated credential for exactly this infrastructure."
+      ]
     },
     {
       "code": "azure_resource_group_not_tagged",
       "match": "is not tagged for this infrastructure",
       "reason": "The resource group is not tagged for this infrastructure. Only your own script writes that tag, and Launchpad refuses to act on a group without it.",
-      "next_step": "Run the setup or Refresh command from this infrastructure's page in the same tenant and resource group."
+      "next_step": "Run the setup or Refresh command from this infrastructure's page in the same tenant and resource group.",
+      "steps": [
+        "Run the setup or Refresh command from this infrastructure's page in the same tenant and resource group."
+      ]
     },
     {
       "code": "azure_authorization_failed",
       "match": "AuthorizationFailed|LinkedAuthorizationFailed|does not have authorization to perform action|InsufficientPrivileges",
       "reason": "Launchpad's role on the resource group is missing an action this step needs.",
       "next_step": "Run the Refresh policy command from the infrastructure page to re-apply the current role definition and assignment, then retry. The /security page lists every action the role grants.",
+      "steps": [
+        "Run the Refresh policy command from the infrastructure page to re-apply the current role definition and assignment, then retry.",
+        "The /security page lists every action the role grants."
+      ],
       "stages": [
         "provision",
         "deploy"
@@ -46,6 +69,10 @@
       "match": "ResourceNotFound|ResourceGroupNotFound|ParentResourceNotFound",
       "reason": "Something this step expected in the resource group is gone: a resource was deleted outside Launchpad, or the subscription or group name is wrong.",
       "next_step": "Check the subscription and resource group on the infrastructure page and the resource in the portal. If it was deleted by hand, run Delete everything and connect the subscription again.",
+      "steps": [
+        "Check the subscription and resource group on the infrastructure page and the resource in the portal.",
+        "If it was deleted by hand, run Delete everything and connect the subscription again."
+      ],
       "stages": [
         "provision",
         "deploy"

@@ -5,7 +5,13 @@ import json
 
 import pytest
 from api.services.log_redaction import redact_provisioning_text
-from shared.errors.failure_hints import HINTS_DIR, STAGES, _rules, explain_failure
+from shared.errors.failure_hints import (
+    DEFAULT_STAGES,
+    HINTS_DIR,
+    STAGES,
+    _rules,
+    explain_failure,
+)
 
 
 def _tf(code_and_message: str, op: str = "creating EC2 VPC: operation error EC2: CreateVpc") -> str:
@@ -107,9 +113,15 @@ def test_rule_files_are_well_formed():
     codes = set()
     for path in sorted(HINTS_DIR.glob("*.json")):
         for rule in json.loads(path.read_text())["rules"]:
-            assert set(rule) <= {"code", "match", "stages", "reason", "next_step"}, path
-            assert set(rule.get("stages", STAGES)) <= set(STAGES), rule["code"]
+            assert set(rule) <= {"code", "match", "stages", "reason", "next_step", "steps", "snippet"}, path
+            assert set(rule.get("stages", DEFAULT_STAGES)) <= set(STAGES), rule["code"]
             assert rule["reason"].endswith(".") and rule["next_step"].endswith("."), rule["code"]
+            assert rule["steps"] and all(step.strip().endswith(".") for step in rule["steps"]), (
+                f"{rule['code']} has no fix steps"
+            )
+            assert all(len(step) <= 400 for step in rule["steps"]), rule["code"]
+            snippet = rule.get("snippet")
+            assert snippet is None or set(snippet) == {"title", "language", "code"}, rule["code"]
             assert rule["code"] not in codes, f"duplicate code {rule['code']}"
             codes.add(rule["code"])
     assert len(_rules("aws")) > len(_rules("gcp"))

@@ -93,6 +93,7 @@ export interface Application {
   build_id: string | null;
   error_message: string | null;
   failure_hint?: FailureHint | null;
+  webhook_hint?: FailureHint | null;
   created_at: string;
   updated_at: string;
 }

@@ -10,6 +10,14 @@ import { summarizeInfraError } from './infra-error-summary';
 
 const AWS_CONSOLE_URL = /^https:\/\/([a-z0-9-]+\.)?console\.aws\.amazon\.com\/[^\s"'<>]*$/;
 
+export interface AlertFix {
+    reason: string;
+    steps: string[];
+}
+
+const fixBody = ({ reason, steps }: AlertFix): string =>
+    `${reason} ${steps.map((step, i) => `${i + 1}. ${step}`).join(' ')}`;
+
 export const safeConsoleUrl = (url?: string): string | undefined =>
     url && AWS_CONSOLE_URL.test(url) ? url : undefined;
 
@@ -22,6 +30,7 @@ export const getInfraEmail = (
     databaseName?: string,
     manualStepUrl?: string,
     appName?: string,
+    fix?: AlertFix,
 ): RenderedEmail => {
     const { title, tone, label, intro } = EVENT_LABELS[event];
     const consoleUrl = event === 'destroy_success' ? safeConsoleUrl(manualStepUrl) : undefined;
@@ -43,15 +52,18 @@ export const getInfraEmail = (
     ];
 
     const guidance = isFailure ? summarizeInfraError(error) : undefined;
-    const callout = guidance
-        ? { title: 'What to do next', body: guidance, tone }
-        : consoleUrl
-          ? {
-                title: 'One step left',
-                body: 'This was the last environment using this AWS account, so Launchpad can no longer remove its own access role. Delete the stack in the AWS console to finish cleanup.',
-                tone,
-            }
-          : undefined;
+    const hasFix = isFailure && fix && fix.steps.length > 0;
+    const callout = hasFix
+        ? { title: 'How to fix', body: fixBody(fix), tone }
+        : guidance
+          ? { title: 'What to do next', body: guidance, tone }
+          : consoleUrl
+            ? {
+                  title: 'One step left',
+                  body: 'This was the last environment using this AWS account, so Launchpad can no longer remove its own access role. Delete the stack in the AWS console to finish cleanup.',
+                  tone,
+              }
+            : undefined;
 
     const cta = consoleUrl
         ? { label: 'Open CloudFormation stack', url: consoleUrl }

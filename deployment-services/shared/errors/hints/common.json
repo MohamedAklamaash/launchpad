@@ -1,13 +1,119 @@
 {
   "rules": [
     {
+      "code": "runtime_out_of_memory",
+      "match": "OutOfMemoryError|OOMKilled|exit code:? 137|exited with code 137|Container killed due to memory|ran out of memory",
+      "stages": [
+        "deploy",
+        "runtime"
+      ],
+      "reason": "The app used more memory than this application is allowed and the container was killed.",
+      "next_step": "Open Settings on the application page and raise Memory one step (for example 512 to 1024 MB), then redeploy.",
+      "steps": [
+        "Open Settings on the application page and raise Memory one step (for example 512 to 1024 MB), then redeploy.",
+        "If it still stops after a few minutes, look in Runtime logs for the step that grows: a large file read into memory, an unbounded cache, or too many worker processes.",
+        "Lower the heap if the runtime allows it, for example by setting NODE_OPTIONS=--max-old-space-size=384 in the environment variables."
+      ]
+    },
+    {
+      "code": "app_crashed_on_start",
+      "match": "Essential container in task exited|CrashLoopBackOff|Back-off restarting failed container|container exited with code [1-9]|exited with code [1-9]",
+      "stages": [
+        "deploy",
+        "runtime"
+      ],
+      "reason": "The app started and exited straight away, so no version ever served traffic.",
+      "next_step": "Open Runtime logs on the application page. The last lines before the exit are the cause, usually a missing environment variable, a failed database connection or an import error.",
+      "steps": [
+        "Open Runtime logs on the application page. The last lines before the exit are the cause, usually a missing environment variable, a failed database connection or an import error.",
+        "Add any variable the app reads at start in Settings, Environment, then redeploy.",
+        "Run the image locally with docker run -p 8080:8080 and the same variables to see the same crash on your machine.",
+        "Push the fix or click Retry."
+      ]
+    },
+    {
+      "code": "health_check_failed",
+      "match": "failed ELB health checks|health checks? failed|Target\\.(FailedHealthChecks|Timeout|ResponseCodeMismatch)|has failed health checks|\\(reason Request timed out\\)",
+      "stages": [
+        "deploy",
+        "runtime"
+      ],
+      "reason": "The load balancer could not get a healthy answer from the app, most often because the app listens on a different port than the one set for it.",
+      "next_step": "Open Settings on the application page and note the Port (default 8080).",
+      "steps": [
+        "Open Settings on the application page and note the Port (default 8080).",
+        "In your code listen on that port on 0.0.0.0: read it from the PORT environment variable, as in the snippet below. Set the same number in the Dockerfile EXPOSE line.",
+        "GET / must answer within 5 seconds with a status below 500.",
+        "Push the fix or click Retry."
+      ],
+      "snippet": {
+        "title": "Listen on the PORT Launchpad sets, on all interfaces",
+        "language": "javascript",
+        "code": "const port = process.env.PORT || 8080;\napp.listen(port, '0.0.0.0', () => console.log(`listening on ${port}`));"
+      }
+    },
+    {
+      "code": "ecs_no_capacity",
+      "match": "RESOURCE:(CPU|MEMORY)|unable to place a task|insufficient (cpu|memory) available|no Fargate capacity|You have reached the limit of Fargate",
+      "stages": [
+        "deploy"
+      ],
+      "reason": "AWS could not find room to start the task in this region right now, or your Fargate quota is used up.",
+      "next_step": "Wait a few minutes and click Retry. Capacity shortages on the AWS side usually clear quickly.",
+      "steps": [
+        "Wait a few minutes and click Retry. Capacity shortages on the AWS side usually clear quickly.",
+        "Open Service Quotas in the AWS console, region of this infrastructure, and look at 'Fargate On-Demand vCPU resource count'. Request an increase if it is at its limit.",
+        "Or lower CPU and Memory in the application's Settings so the task fits."
+      ]
+    },
+    {
+      "code": "ssm_not_online",
+      "match": "the instance's agent to register|InvalidInstanceId|SSM Agent|not registered with SSM|TargetNotConnected",
+      "stages": [
+        "deploy"
+      ],
+      "reason": "The virtual machine started but its management agent (SSM) never came online, so Launchpad cannot run the deploy on it.",
+      "next_step": "Open the EC2 console in the infrastructure's region and check the instance is running and passed its status checks.",
+      "steps": [
+        "Open the EC2 console in the infrastructure's region and check the instance is running and passed its status checks.",
+        "The instance needs outbound internet access (a NAT gateway or public IP) and the Launchpad instance profile. Click Reprovision on the infrastructure to recreate them.",
+        "Wait two minutes after the instance shows running, then click Retry."
+      ]
+    },
+    {
+      "code": "ec2_container_not_started",
+      "match": "the container to start",
+      "stages": [
+        "deploy"
+      ],
+      "reason": "The Docker host is up but the app's container did not start in time.",
+      "next_step": "Open Runtime logs for the last lines the container wrote.",
+      "steps": [
+        "Open Runtime logs for the last lines the container wrote.",
+        "Check the image can start with docker run locally and that it listens on the port set in Settings.",
+        "Push the fix or click Retry."
+      ]
+    },
+    {
       "code": "app_unhealthy",
       "match": "circuit breaker|crash-looping|rolled back to the previous one|new tasks failed to start|did not become stable",
       "stages": [
         "deploy"
       ],
       "reason": "The new version started but did not stay healthy, so the previous version kept serving.",
-      "next_step": "Open Runtime logs. The app must listen on the port set for this application (default 8080) on 0.0.0.0, and GET / must answer within 5 seconds with a status below 500."
+      "next_step": "Open Runtime logs. The app must listen on the port set for this application (default 8080) on 0.0.0.0, and GET / must answer within 5 seconds with a status below 500.",
+      "steps": [
+        "Open Runtime logs on the application page and read the last lines: they show a crash or the address the app listens on.",
+        "The app must listen on the port set in Settings (default 8080) on 0.0.0.0, not on localhost. Read the port from the PORT environment variable, as in the snippet below.",
+        "If you changed the port in Settings, make sure the Dockerfile's EXPOSE and your code use the same number.",
+        "GET / must answer within 5 seconds with a status below 500. Add a route for it if the app only serves other paths.",
+        "Push the fix or click Retry."
+      ],
+      "snippet": {
+        "title": "Listen on the PORT Launchpad sets, on all interfaces",
+        "language": "javascript",
+        "code": "const port = process.env.PORT || 8080;\napp.listen(port, '0.0.0.0', () => console.log(`listening on ${port}`));"
+      }
     },
     {
       "code": "source_fetch_failed",
@@ -16,7 +122,12 @@
         "build"
       ],
       "reason": "Launchpad could not read the repository from GitHub.",
-      "next_step": "Check the repository URL and branch, and that your GitHub sign-in can still read it (sign out and in again to refresh access). Then deploy again."
+      "next_step": "Check the repository URL and branch, and that your GitHub sign-in can still read it (sign out and in again to refresh access). Then deploy again.",
+      "steps": [
+        "Open the application's Settings and check the repository URL and branch.",
+        "Sign out of Launchpad and sign in again with GitHub to refresh access, and make sure the account can read the repository.",
+        "Click Retry on the application page."
+      ]
     },
     {
       "code": "buildpacks_unavailable",
@@ -25,7 +136,10 @@
         "build"
       ],
       "reason": "This target cannot build a repository without a Dockerfile yet.",
-      "next_step": "Add a Dockerfile to the repository, set its path on the application, then deploy again."
+      "next_step": "Add a Dockerfile to the repository, set its path on the application, then deploy again.",
+      "steps": [
+        "Add a Dockerfile to the repository, set its path on the application, then deploy again."
+      ]
     },
     {
       "code": "buildpacks_no_language",
@@ -34,7 +148,17 @@
         "build"
       ],
       "reason": "The repository has no Dockerfile and Launchpad found no language it can build without one.",
-      "next_step": "Add a Dockerfile, or add the file your language uses at the build context root (package.json for Node.js, requirements.txt for Python, go.mod for Go, pom.xml for Maven, Gemfile for Ruby), then deploy again."
+      "next_step": "Add a Dockerfile, or add the file your language uses at the build context root (package.json for Node.js, requirements.txt for Python, go.mod for Go, pom.xml for Maven, Gemfile for Ruby), then deploy again.",
+      "steps": [
+        "Add a Dockerfile at the repository root, or add the file your language uses at the build context root: package.json for Node.js, requirements.txt for Python, go.mod for Go, pom.xml for Maven, Gemfile for Ruby.",
+        "For a front-end site that builds to static files, use the Dockerfile below.",
+        "Commit and push, then click Retry on the application page."
+      ],
+      "snippet": {
+        "title": "Dockerfile for a static site served by nginx",
+        "language": "dockerfile",
+        "code": "FROM public.ecr.aws/docker/library/node:20-slim AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM public.ecr.aws/nginx/nginx:stable\nCOPY --from=build /app/dist /usr/share/nginx/html\nEXPOSE 80"
+      }
     },
     {
       "code": "dockerfile_missing",
@@ -43,7 +167,17 @@
         "build"
       ],
       "reason": "The build found no Dockerfile at the configured path.",
-      "next_step": "Add a Dockerfile at the repository root, or set the Dockerfile path and build context on the application, then deploy again."
+      "next_step": "Add a Dockerfile at the repository root, or set the Dockerfile path and build context on the application, then deploy again.",
+      "steps": [
+        "Open the application's Settings and check the Dockerfile path and build context. They are relative to the repository root.",
+        "If the repository has no Dockerfile, add one named Dockerfile at the root. For a front-end site that builds to static files, the snippet below works.",
+        "Commit and push, then click Retry on the application page."
+      ],
+      "snippet": {
+        "title": "Dockerfile for a static site served by nginx",
+        "language": "dockerfile",
+        "code": "FROM public.ecr.aws/docker/library/node:20-slim AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM public.ecr.aws/nginx/nginx:stable\nCOPY --from=build /app/dist /usr/share/nginx/html\nEXPOSE 80"
+      }
     },
     {
       "code": "buildpacks_no_start_entry",
@@ -52,7 +186,32 @@
         "build"
       ],
       "reason": "This Node.js project has no server entry file or start script at the repository root (or the chosen directory), so the buildpack cannot start it.",
-      "next_step": "Add a Dockerfile, or add a 'start' script in package.json or a server.js/index.js file. For a front-end site, add a build that ends in static files."
+      "next_step": "Add a Dockerfile, or add a 'start' script in package.json or a server.js/index.js file. For a front-end site, add a build that ends in static files.",
+      "steps": [
+        "Open package.json at the repository root (or the build context set in the application's Settings) and add a \"start\" script that runs your server, as in the snippet below.",
+        "Or add a server.js or index.js at that directory. The buildpack also accepts app.js and main.js.",
+        "For a front-end site, add a Dockerfile that builds to static files and serves them with nginx instead.",
+        "Commit and push, then click Retry on the application page."
+      ],
+      "snippet": {
+        "title": "package.json with a start script",
+        "language": "json",
+        "code": "{\n  \"scripts\": {\n    \"start\": \"node server.js\"\n  }\n}"
+      }
+    },
+    {
+      "code": "build_timed_out",
+      "match": "Build failed in \\w+: timed out|Build \\S+ timed out after",
+      "stages": [
+        "build"
+      ],
+      "reason": "The build ran past the time allowed and was stopped.",
+      "next_step": "Open the full build log and find the step that was still running when it stopped. Dependency installs and large asset builds are the usual ones.",
+      "steps": [
+        "Open the full build log and find the step that was still running when it stopped. Dependency installs and large asset builds are the usual ones.",
+        "Cache or drop what the step downloads, and build a smaller image: add a .dockerignore for node_modules, .git and test data.",
+        "Click Retry. A slow network can make the same commit pass the second time."
+      ]
     },
     {
       "code": "build_out_of_memory",
@@ -61,7 +220,10 @@
         "build"
       ],
       "reason": "The build ran out of memory.",
-      "next_step": "Reduce what the build does at once (for example a smaller bundle step or fewer parallel jobs), then deploy again."
+      "next_step": "Reduce what the build does at once (for example a smaller bundle step or fewer parallel jobs), then deploy again.",
+      "steps": [
+        "Reduce what the build does at once (for example a smaller bundle step or fewer parallel jobs), then deploy again."
+      ]
     },
     {
       "code": "build_npm_install_failed",
@@ -70,7 +232,10 @@
         "build"
       ],
       "reason": "A Node.js dependency step failed during the build.",
-      "next_step": "Read the npm lines in the error above, fix the package or lockfile problem (run the install locally first), push, and deploy again."
+      "next_step": "Read the npm lines in the error above, fix the package or lockfile problem (run the install locally first), push, and deploy again.",
+      "steps": [
+        "Read the npm lines in the error above, fix the package or lockfile problem (run the install locally first), push, and deploy again."
+      ]
     },
     {
       "code": "build_pip_install_failed",
@@ -79,7 +244,10 @@
         "build"
       ],
       "reason": "A Python dependency step failed during the build.",
-      "next_step": "Read the pip lines in the error above, fix the requirement (pin a version that exists, add missing system packages to the Dockerfile), push, and deploy again."
+      "next_step": "Read the pip lines in the error above, fix the requirement (pin a version that exists, add missing system packages to the Dockerfile), push, and deploy again.",
+      "steps": [
+        "Read the pip lines in the error above, fix the requirement (pin a version that exists, add missing system packages to the Dockerfile), push, and deploy again."
+      ]
     },
     {
       "code": "buildpacks_build_failed",
@@ -88,7 +256,11 @@
         "build"
       ],
       "reason": "The buildpacks build failed.",
-      "next_step": "Read the lines above for the failing buildpack step. If it keeps failing, add a Dockerfile so you control the build."
+      "next_step": "Read the lines above for the failing buildpack step. If it keeps failing, add a Dockerfile so you control the build.",
+      "steps": [
+        "Read the lines above for the failing buildpack step.",
+        "If it keeps failing, add a Dockerfile so you control the build."
+      ]
     },
     {
       "code": "docker_build_step_failed",
@@ -97,7 +269,93 @@
         "build"
       ],
       "reason": "A step in your Dockerfile failed during the build.",
-      "next_step": "Find the failing command in the error above, run that step locally with docker build, fix it, push, and deploy again."
+      "next_step": "Find the failing command in the error above, run that step locally with docker build, fix it, push, and deploy again.",
+      "steps": [
+        "Find the failing command in the error above, run that step locally with docker build, fix it, push, and deploy again."
+      ]
+    },
+    {
+      "code": "source_token_rejected",
+      "match": "source_token_invalid|invalid_token|no longer accepts the stored token|did not accept this token",
+      "stages": [
+        "source"
+      ],
+      "reason": "GitLab or Bitbucket no longer accepts the access token Launchpad has stored, usually because it expired or was revoked.",
+      "next_step": "Open Settings, Connected accounts and choose Connect again for this provider.",
+      "steps": [
+        "Open Settings, Connected accounts and choose Connect again for this provider.",
+        "Create a new token in GitLab (Preferences, Access tokens) or Bitbucket and paste it. GitLab needs the read_api and read_repository scopes; Bitbucket needs read on repositories and read and write on webhooks.",
+        "Set an expiry far enough away that deploys do not fail again next week, then retry the deploy."
+      ]
+    },
+    {
+      "code": "source_missing_scope",
+      "match": "insufficient_scope|missing (the )?required scope|requires the .{0,20}scope|403 Forbidden",
+      "stages": [
+        "source"
+      ],
+      "reason": "The stored token can sign in but does not have every permission Launchpad needs on the repository.",
+      "next_step": "Create a new token with these scopes. GitLab: read_api and read_repository (or api), plus the Maintainer role on the project if Launchpad should register the webhook. Bitbucket: read on repositories and read and write on webhooks.",
+      "steps": [
+        "Create a new token with these scopes. GitLab: read_api and read_repository (or api), plus the Maintainer role on the project if Launchpad should register the webhook. Bitbucket: read on repositories and read and write on webhooks.",
+        "Open Settings, Connected accounts and connect the provider again with the new token.",
+        "Retry the deploy."
+      ]
+    },
+    {
+      "code": "source_rate_limited",
+      "match": "source_rate_limited|is rate limiting this account",
+      "stages": [
+        "source"
+      ],
+      "reason": "The git provider is rate limiting this account.",
+      "next_step": "Wait a minute and retry.",
+      "steps": [
+        "Wait a minute and retry.",
+        "If it repeats, stop other tools that poll the same account with the same token."
+      ]
+    },
+    {
+      "code": "source_unreachable",
+      "match": "source_unreachable|Could not reach (GitLab|Bitbucket|GitHub)",
+      "stages": [
+        "source"
+      ],
+      "reason": "Launchpad could not reach the git provider.",
+      "next_step": "Open the provider's status page to check it is up.",
+      "steps": [
+        "Open the provider's status page to check it is up.",
+        "For a self-managed GitLab, check the base URL in Settings, Connected accounts is reachable from the internet over https.",
+        "Retry in a few minutes."
+      ]
+    },
+    {
+      "code": "webhook_delivery_error",
+      "match": "webhook_delivery_error",
+      "stages": [
+        "source"
+      ],
+      "reason": "The last push webhook from your git provider was rejected or failed, so pushes may not trigger deploys.",
+      "next_step": "Open the application's Settings and choose Rotate webhook secret to register a fresh webhook.",
+      "steps": [
+        "Open the application's Settings and choose Rotate webhook secret to register a fresh webhook.",
+        "In your provider's webhook settings, open the Launchpad webhook's recent deliveries and read the response it got.",
+        "Push a new commit to confirm the next delivery shows as deployed."
+      ]
+    },
+    {
+      "code": "quota_exceeded",
+      "match": "quota_exceeded|Retry-After|too many (builds|deploys) in the last hour",
+      "stages": [
+        "quota"
+      ],
+      "reason": "This account hit its hourly limit for builds or deploys.",
+      "next_step": "Wait for the time in the Retry-After value shown with the error, then retry. Limits are per hour and free up gradually.",
+      "steps": [
+        "Wait for the time in the Retry-After value shown with the error, then retry. Limits are per hour and free up gradually.",
+        "Avoid retrying in a loop: each attempt counts against the same limit.",
+        "If you need more, send us the organization name and the limit shown."
+      ]
     }
   ]
 }

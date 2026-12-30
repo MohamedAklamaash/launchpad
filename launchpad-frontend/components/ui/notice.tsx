@@ -1,4 +1,6 @@
 import { AlertTriangle, CircleAlert, CircleCheck, Info } from 'lucide-react';
+import { CommandBlock } from '@/components/ui/command-block';
+import type { FixCard } from '@/lib/failure-fix';
 import { cn } from '@/lib/utils';
 
 export type NoticeTone = 'info' | 'success' | 'warning' | 'destructive';
@@ -51,6 +53,7 @@ export function ErrorState({
   code,
   details,
   action,
+  fix,
   className,
 }: {
   title: string;
@@ -59,6 +62,8 @@ export function ErrorState({
   code?: string;
   details?: string;
   action?: React.ReactNode;
+  /** The cause and numbered fix; shown in full, ahead of the folded raw error. */
+  fix?: FixCard;
   className?: string;
 }) {
   return (
@@ -68,7 +73,8 @@ export function ErrorState({
         <div className="min-w-0 flex-1 space-y-1.5">
           <p className="font-medium text-foreground">{title}</p>
           {reason && <p className="text-foreground/90">{reason}</p>}
-          {nextStep && (
+          {fix && <FixSteps fix={fix} />}
+          {!fix && nextStep && (
             <p className="text-muted-foreground">
               <span className="font-medium text-foreground">Next step: </span>
               {nextStep}
@@ -85,6 +91,25 @@ export function ErrorState({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function FixSteps({ fix }: { fix: FixCard }) {
+  return (
+    <div className="space-y-2 pt-1" data-testid="fix-card">
+      <p className="font-medium text-foreground">How to fix</p>
+      <ol className="list-decimal space-y-1 pl-5 text-foreground/90 marker:text-muted-foreground">
+        {fix.steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      {fix.snippet && <CommandBlock title={fix.snippet.title} code={fix.snippet.code} />}
+      {fix.reportHref && (
+        <a href={fix.reportHref} target="_blank" rel="noreferrer" className="inline-block text-xs text-brand underline-offset-4 hover:underline">
+          Report this
+        </a>
+      )}
     </div>
   );
 }

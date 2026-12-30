@@ -79,6 +79,7 @@ function appDetail(a: (typeof apps)[number]) {
                       code: 'build',
                       reason: 'The build step failed',
                       next_step: 'Check the Dockerfile',
+                      steps: ['Check the Dockerfile path in Settings.', 'Click Retry.'],
                   }
                 : null,
         envs: { DATABASE_URL: 'masked-value-should-never-print' },

@@ -14,10 +14,19 @@ logger = logging.getLogger(__name__)
 provisioning_logs_service = ProvisioningLogsService()
 
 
+class FailureSnippetSerializer(serializers.Serializer):
+    title = serializers.CharField()
+    language = serializers.CharField()
+    code = serializers.CharField()
+
+
 class FailureHintSerializer(serializers.Serializer):
     code = serializers.CharField()
     reason = serializers.CharField()
     next_step = serializers.CharField()
+    steps = serializers.ListField(child=serializers.CharField(), help_text="Numbered fix: screen, setting, command")
+    snippet = FailureSnippetSerializer(allow_null=True, help_text="Copy-ready code block for the fix")
+    deployment_id = serializers.CharField(required=False, allow_null=True, help_text="Reference to quote when reporting the failure")
 
 
 class ProvisioningLogsResponseSerializer(serializers.Serializer):

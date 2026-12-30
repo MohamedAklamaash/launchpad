@@ -169,7 +169,9 @@ def test_deploy_view_answers_429_with_the_reason_and_retry_after(app_row, real_q
     assert [r.status_code for r in statuses] == [202, 202, 429]
     refused = statuses[-1]
     assert refused["Retry-After"] == "3600"
-    assert refused.data == {
+    body = dict(refused.data)
+    assert body.pop("failure_hint")["code"] == "quota_exceeded"
+    assert body == {
         "error": "Deploy quota reached: 2 deploys per hour for your account. Try again in 60 minutes.",
         "code": "quota_exceeded", "scope": "user", "action": "deploy", "limit": 2, "retry_after": 3600,
     }

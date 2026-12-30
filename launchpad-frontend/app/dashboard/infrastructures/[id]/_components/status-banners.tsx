@@ -3,6 +3,7 @@ import { Terminal, CloudCog, ShieldCheck, RefreshCw } from 'lucide-react';
 import { Infrastructure } from '@/types/infrastructure';
 import { isCfnOnboardingEnabled } from '@/lib/onboarding-cloudformation';
 import { adapterFor } from '@/lib/providers';
+import { fixCard } from '@/lib/failure-fix';
 import { ErrorState, Notice } from '@/components/ui/notice';
 import { cn } from '@/lib/utils';
 import type { PolicyState } from '../_lib/policy-state';
@@ -108,6 +109,7 @@ export function StatusBanners({
           reason={provisioningError?.hint?.reason ?? 'Terraform stopped before the infrastructure was complete. Nothing is left half-running: Launchpad keeps what was created and continues from there on retry.'}
           nextStep={provisioningError?.hint?.next_step ?? (canReprovision ? 'Reprovision retries from where it stopped. If it fails the same way twice, the provisioning logs below show the resource that refused.' : 'An owner of this infrastructure can retry with Reprovision.')}
           code={provisioningError?.hint?.code}
+          fix={provisioningError?.hint ? fixCard(provisioningError.hint, 'Provisioning failed') : undefined}
           details={provisioningError?.message ?? undefined}
           action={
             canReprovision ? (

@@ -37,6 +37,14 @@ export function WebhookSection({ app, canEdit, webhookCreds, webhookLoading, onG
             <p className="mt-1.5 text-xs text-muted-foreground" data-testid="webhook-status">
               {webhookStatusText(app, sourceLabel(providers, providerId))}
             </p>
+            {app.webhook_hint && (
+              <div className="mt-2 text-xs text-foreground" data-testid="webhook-fix">
+                <p>{app.webhook_hint.reason}</p>
+                <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-muted-foreground">
+                  {(app.webhook_hint.steps ?? [app.webhook_hint.next_step]).map((step) => <li key={step}>{step}</li>)}
+                </ol>
+              </div>
+            )}
           </div>
         </div>
         {canEdit && (

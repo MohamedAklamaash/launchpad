@@ -4,6 +4,7 @@ import uuid
 import redis
 from django.conf import settings
 from shared.enums.org_role import OrgRole
+from shared.errors.failure_hints import explain_failure_or_generic
 from shared.messaging.notification_queue import (
     enqueue_infra_notification,
     notification_redis,
@@ -87,6 +88,13 @@ def _user_within_cap(user_id) -> bool:
     return count <= USER_MAX_PER_WINDOW
 
 
+def _fix_for(app: Application, event: str, error: str | None) -> dict | None:
+    if event != DEPLOY_FAILURE:
+        return None
+    hint = explain_failure_or_generic(error, app.infrastructure.cloud_provider, deployment_id=str(app.build_id or app.id))
+    return {"reason": hint["reason"], "steps": hint["steps"]} if hint else None
+
+
 def send_app_alert(app: Application, event: str, error: str | None = None) -> bool:
     """True when at least one email was queued. Never raises: an alert must not break a deploy or a probe."""
     if not app.alerts_enabled:
@@ -96,6 +104,7 @@ def send_app_alert(app: Application, event: str, error: str | None = None) -> bo
             logger.info("app alert %s for %s suppressed by cooldown", event, app.id)
             return False
         sent = 0
+        fix = _fix_for(app, event, error)
         for user in alert_recipients(app):
             if not _user_within_cap(user.id):
                 logger.info("app alert %s for %s skipped for a user over the hourly cap", event, app.id)
@@ -110,6 +119,7 @@ def send_app_alert(app: Application, event: str, error: str | None = None) -> bo
                 "app_name": app.name,
                 "event": event,
                 "error": error,
+                "fix": fix,
             })
             sent += 1
         return sent > 0

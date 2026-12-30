@@ -44,7 +44,14 @@ export interface AppDetail extends AppSummary {
     host_url?: string | null;
     host_url_status?: string | null;
     error_message?: string | null;
-    failure_hint?: { code: string; reason: string; next_step: string } | null;
+    failure_hint?: {
+        code: string;
+        reason: string;
+        next_step: string;
+        steps?: string[];
+        snippet?: { title: string; language: string; code: string } | null;
+        deployment_id?: string | null;
+    } | null;
     envs?: unknown;
 }
 

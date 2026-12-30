@@ -5,31 +5,51 @@
       "code": "gcp_billing_disabled",
       "match": "BILLING_DISABLED|UREQ_PROJECT_BILLING_NOT_FOUND|Billing must be enabled|billing account .{0,80}(is not found|not found|disabled|closed)|billingNotEnabled|billing is disabled",
       "reason": "The Google Cloud project has no active billing account, so Google refuses to create or change billable resources (Cloud Run, GKE, Compute Engine, Cloud SQL).",
-      "next_step": "Link a billing account to the project in the Google Cloud console (Billing > Link a billing account), wait a minute, then retry. Launchpad never enables billing for you."
+      "next_step": "Link a billing account to the project in the Google Cloud console (Billing > Link a billing account), wait a minute, then retry. Launchpad never enables billing for you.",
+      "steps": [
+        "Link a billing account to the project in the Google Cloud console (Billing > Link a billing account), wait a minute, then retry.",
+        "Launchpad never enables billing for you."
+      ]
     },
     {
       "code": "gcp_api_disabled",
       "match": "SERVICE_DISABLED|accessNotConfigured|has not been used in project .{0,40}before or it is disabled|API has not been used|API .{0,60} is disabled|Enable it by visiting",
       "reason": "A Google API this step needs is not enabled in the project (Cloud Run Admin, Compute Engine, Kubernetes Engine, Cloud SQL Admin, Artifact Registry, Cloud Build or Secret Manager).",
-      "next_step": "Re-run the setup command from the infrastructure page: it enables every API Launchpad uses (gcloud services enable ...). Enabling takes about a minute to take effect."
+      "next_step": "Re-run the setup command from the infrastructure page: it enables every API Launchpad uses (gcloud services enable ...). Enabling takes about a minute to take effect.",
+      "steps": [
+        "Re-run the setup command from the infrastructure page: it enables every API Launchpad uses (gcloud services enable ...).",
+        "Enabling takes about a minute to take effect."
+      ]
     },
     {
       "code": "gcp_quota_exceeded",
       "match": "RESOURCE_EXHAUSTED|RATE_LIMIT_EXCEEDED|QUOTA_EXCEEDED|Quota exceeded|quotaExceeded|rateLimitExceeded|Quota .{0,60} exceeded|exceeds quota|Insufficient .{0,40} quota",
       "reason": "The project hit a Google Cloud quota (API rate, CPUs, addresses, Cloud Run instances or SQL instances in this region).",
-      "next_step": "Retry in a few minutes for a rate limit. For a resource quota, open IAM & Admin > Quotas in the console, request an increase for the named metric in this region, or free up resources, then retry."
+      "next_step": "Retry in a few minutes for a rate limit. For a resource quota, open IAM & Admin > Quotas in the console, request an increase for the named metric in this region, or free up resources, then retry.",
+      "steps": [
+        "Retry in a few minutes for a rate limit.",
+        "For a resource quota, open IAM & Admin > Quotas in the console, request an increase for the named metric in this region, or free up resources, then retry."
+      ]
     },
     {
       "code": "gcp_federation_pending",
       "match": "token exchange \\(workload identity provider\\) failed|refuses this workload identity pool|provider .{0,80} (is missing or disabled|does not pin)|Impersonating .{0,120} failed",
       "reason": "Launchpad could not sign in to the project through workload identity federation: the pool provider for this infrastructure is missing, still propagating, or does not trust exactly this infrastructure.",
-      "next_step": "Wait a minute after running the setup command (IAM changes propagate), then retry. If it persists, re-run the setup command from the infrastructure page; it recreates the provider pinned to this infrastructure."
+      "next_step": "Wait a minute after running the setup command (IAM changes propagate), then retry. If it persists, re-run the setup command from the infrastructure page; it recreates the provider pinned to this infrastructure.",
+      "steps": [
+        "Wait a minute after running the setup command (IAM changes propagate), then retry.",
+        "If it persists, re-run the setup command from the infrastructure page; it recreates the provider pinned to this infrastructure."
+      ]
     },
     {
       "code": "gcp_permission_denied",
       "match": "IAM_PERMISSION_DENIED|PERMISSION_DENIED|Permission .{0,80} denied on|googleapi: Error 403|does not have permission",
       "reason": "Launchpad's deployer service account is missing a role this step needs in the project.",
       "next_step": "Run the Refresh policy command from the infrastructure page to re-apply the current roles, then retry. The /security page lists every role the command grants.",
+      "steps": [
+        "Run the Refresh policy command from the infrastructure page to re-apply the current roles, then retry.",
+        "The /security page lists every role the command grants."
+      ],
       "stages": [
         "provision",
         "deploy"
@@ -40,6 +60,10 @@
       "match": "googleapi: Error 404|\\bNOT_FOUND\\b",
       "reason": "Something this step expected in the project is gone: a resource was deleted outside Launchpad, or the project id is wrong.",
       "next_step": "Check the project id on the infrastructure page and the resource in the console. If it was deleted by hand, run Delete everything and connect the project again.",
+      "steps": [
+        "Check the project id on the infrastructure page and the resource in the console.",
+        "If it was deleted by hand, run Delete everything and connect the project again."
+      ],
       "stages": [
         "provision",
         "deploy"
