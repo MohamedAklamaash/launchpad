@@ -59,8 +59,11 @@ that another application already uses.
 - No database. The owner can attach non-production ones with `preview_database_ids` on the update endpoint
   (checked like `attached_database_ids`); there is no dashboard control for it yet.
 - A comment with the preview URL on the pull request, posted once after the first successful deploy with
-  the GitHub token the application's owner already connected (`aws/github_source.py`). No token, a GitHub
-  error or a demo infrastructure only skips the comment; it never fails or retries the deploy.
+  the token the application's owner already connected, through the source provider
+  (`SourceProvider.comment_on_pull_request`: a GitHub issue comment, a GitLab merge request note, a
+  Bitbucket pull request comment). No token, a token that cannot write (GitLab needs the `api` scope,
+  Bitbucket write access to pull requests), a provider error or a demo infrastructure only skips the
+  comment; it never fails or retries the deploy.
 
 ## Teardown
 
@@ -78,6 +81,6 @@ removes it on its next pass.
 
 ## Not done
 
-- Not run on any real cloud account. The GitHub comment has only been exercised against a mocked HTTP call.
+- Not run on any real cloud account. The comment has only been exercised against mocked HTTP (GitHub) and fake servers speaking the GitLab and Bitbucket REST shapes.
 - No dashboard control for the preview database list.
 - A deleted preview whose pull request is still open comes back on the next push (it counts against the quota again).

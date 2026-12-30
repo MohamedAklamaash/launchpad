@@ -251,6 +251,11 @@ class DeploymentQueue:
                 )
             else:
                 logger.error(f"Job {job.get('app_id')} moved to DLQ after {DeploymentQueue.MAX_RETRIES} retries")
+                if job.get("action") == "cleanup":
+                    logger.critical(
+                        "Cleanup for deleted app %s gave up; resources may be left in the customer's account: %s",
+                        job.get("app_id"), json.dumps(job.get("refs") or {}),
+                    )
         except redis.RedisError as e:
             logger.critical(f"CRITICAL: nack_job Redis failure for {job.get('app_id')} — job state uncertain: {e}")
             raise

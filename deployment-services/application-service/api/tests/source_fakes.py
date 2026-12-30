@@ -127,6 +127,8 @@ class FakeGitLab(FakeServer):
             if self.big_archive_bytes:
                 return 200, b"x" * self.big_archive_bytes, None
             return 200, archive_bytes(f"shop-{request['query']['sha'][0]}-{request['query']['sha'][0]}"), None
+        if route == "/projects/acme%2Fshop/merge_requests/5/notes" and method == "POST":
+            return 201, {"id": 301, "body": json.loads(request["body"])["body"], "system": False}, None
         if route == "/projects/acme%2Fshop/hooks" and method == "POST":
             body = json.loads(request["body"])
             self.hooks["77"] = body
@@ -185,6 +187,8 @@ class FakeBitbucket(FakeServer):
             return 200, {"name": "main", "target": {"hash": SHA}}, None
         if route.startswith("/repositories/acme/shop/refs/branches/"):
             return 404, {"error": {"message": "Branch not found"}}, None
+        if route == "/repositories/acme/shop/pullrequests/3/comments" and method == "POST":
+            return 201, {"type": "pullrequest_comment", "id": 401, "content": json.loads(request["body"])["content"]}, None
         if route == "/repositories/acme/shop/hooks" and method == "POST":
             body = json.loads(request["body"])
             self.hooks["{hook-1}"] = body

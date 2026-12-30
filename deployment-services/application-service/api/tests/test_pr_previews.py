@@ -424,8 +424,8 @@ def test_the_pull_request_gets_one_comment_with_the_owners_token(parent, side_ef
     response = MagicMock(status_code=201)
     response.json.return_value = {"id": 99}
 
-    with patch("api.services.pr_preview_comment.get_github_token_for_application", return_value="tok") as token, \
-         patch("api.services.pr_preview_comment.requests.post", return_value=response) as post:
+    with patch("api.sources.github.github_source.get_github_token_for_application", return_value="tok") as token, \
+         patch("api.sources.github.requests.post", return_value=response) as post:
         post_preview_comment(app)
         post_preview_comment(app)
 
@@ -448,8 +448,8 @@ def test_failing_to_comment_never_raises(parent, side_effects, failure):
     if failure == "network":
         post.side_effect = ConnectionError("down")
 
-    with patch("api.services.pr_preview_comment.get_github_token_for_application", return_value=token), \
-         patch("api.services.pr_preview_comment.requests.post", post):
+    with patch("api.sources.github.github_source.get_github_token_for_application", return_value=token), \
+         patch("api.sources.github.requests.post", post):
         post_preview_comment(app)
 
     assert previews_of(parent)[0].comment_id is None

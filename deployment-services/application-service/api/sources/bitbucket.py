@@ -81,6 +81,7 @@ def _summary(r: dict) -> dict:
 class BitbucketSource(SourceProvider):
     id = "bitbucket"
     label = "Bitbucket"
+    comments_on_pull_requests = True
     url_hint = "Use the repository's https URL, like https://bitbucket.org/<workspace>/<repo>"
 
     def owns_url(self, url: str) -> bool:
@@ -270,12 +271,26 @@ class BitbucketSource(SourceProvider):
         return WebhookDelivery("ignored", event)
 
     def complete_pull_request(self, application, event):
-        if event is None or not event.builds or _SHA.fullmatch(event.head_sha) or not event.head_ref:
+        if event is None or not event.builds or not event.head_ref:
+            return event
+        if _is_update_without_new_commit(application, event):
+            return dataclasses.replace(event, action="edited")
+        if _SHA.fullmatch(event.head_sha):
             return event
         try:
             return dataclasses.replace(event, head_sha=self.resolve_commit_sha(application, event.head_ref))
         except SourceFetchError:
             return event
+
+    def comment_on_pull_request(self, application, number: int, body: str) -> int | None:
+        if lookup.demo_mode():
+            return None
+        repo, token = self._repo_and_secret(application)
+        if token is None:
+            logger.info("Application %s: the owner has no Bitbucket token; not commenting", application.id)
+            return None
+        url = f"{_api()}{_repo_path(repo)}/pullrequests/{number}/comments"
+        return lookup.post_comment(self.label, url, _headers(token), {"content": {"raw": body}})
 
     def register_webhook(self, application, url: str, secret: str) -> str | None:
         if lookup.demo_mode():
@@ -330,6 +345,18 @@ def _pushes(payload: dict):
             yield PushRef(f"refs/heads/{new['name']}", str(target.get("hash") or ""), False)
         elif new is None and isinstance(old, dict) and old.get("type") == "branch" and isinstance(old.get("name"), str):
             yield PushRef(f"refs/heads/{old['name']}", "", True)
+
+
+def _is_update_without_new_commit(application, event) -> bool:
+    """pullrequest:updated fires for any edit (title, description, reviewers), not only new commits, and
+    its source hash is a short prefix: an update whose head is the one the preview already built is an edit."""
+    from api.models.pr_preview import PullRequestPreview
+
+    if event.action != "synchronize" or len(event.head_sha) < 7:
+        return False
+    return PullRequestPreview.objects.filter(
+        parent=application, pr_number=event.number, head_sha__startswith=event.head_sha,
+    ).exists()
 
 
 def _section(value) -> dict:

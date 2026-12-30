@@ -54,6 +54,18 @@ def json_body(label: str, response: requests.Response):
         raise SourceLookupError("source_error", f"{label} returned a response Launchpad could not read") from None
 
 
+def post_comment(label: str, url: str, headers: dict, body: dict) -> int | None:
+    """POSTs a comment and returns its numeric id; None when the provider refused it. Lookup errors
+    (unreachable, token no longer accepted) propagate for the caller to log."""
+    response = call(label, "POST", url, headers=headers, json=body)
+    if response.status_code != 201:
+        logger.info("%s answered %s to a pull request comment; skipping", label, response.status_code)
+        response.close()
+        return None
+    comment_id = json_body(label, response).get("id")
+    return comment_id if isinstance(comment_id, int) and not isinstance(comment_id, bool) else None
+
+
 def max_archive_bytes() -> int:
     return int(os.environ.get("PLATFORM_BUILDER_SOURCE_MAX_BYTES", str(github_source.DEFAULT_MAX_TARBALL_BYTES)))
 

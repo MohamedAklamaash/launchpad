@@ -106,6 +106,12 @@ class SourceProvider(ABC):
         head hash). Returns the event, possibly replaced."""
         return event
 
+    def comment_on_pull_request(self, application, number: int, body: str) -> int | None:
+        """Posts `body` on the pull (merge) request with the application owner's stored credential.
+        Returns the provider's numeric comment id, or None when nothing was posted (no credential,
+        a provider error). Only called when `comments_on_pull_requests` is set."""
+        return None
+
     def register_webhook(self, application, url: str, secret: str) -> str | None:
         """Creates the push (and pull request) webhook through the API. Returns its id, or None
         when the provider or the stored token cannot do it and the user must add it by hand."""
