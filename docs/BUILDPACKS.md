@@ -54,6 +54,52 @@ buildspec. The buildspec:
 Re-pinning: change the three values in `shared/buildpacks.py`, re-run
 `PACK_BIN=... examples/buildpacks/prove.sh`, update the list of stacks in the same file.
 
+### Source preflight and static sites
+
+Before anything is uploaded or started, `plan_build` reads the fetched source (`api/builds/preflight.py`,
+pure over file names plus `package.json` and `next.config.*`) and decides what it is. A tree it
+cannot build is refused at deploy time with the exact fix, instead of failing inside a build
+(the first real run, 2026-12-30, was a Node front-end with no server: `node-start` failed with
+"could not find app in /workspace"). The same rules answer the new-application wizard (`preflight` in
+the repository inspection, shown only when buildpacks are on and the repository has no Dockerfile).
+
+| Source (context root) | Result |
+|---|---|
+| Dockerfile, strategy `auto`/`dockerfile` | Dockerfile build. A missing Dockerfile (any strategy, flag on or off) is refused up front |
+| `package.json` with a `start` script (not a dev-server command) or `server`/`app`/`main`/`index` `.js/.cjs/.mjs` | Node server: the Node buildpack runs `npm start` or the file, as before |
+| `package.json` with a `build` script and Vite, Create React App, Vue CLI, Astro, Gatsby, SvelteKit static adapter, Parcel, or Next with `output: 'export'`, and no server | Static site: built with `BP_NODE_RUN_SCRIPTS=build`, served by nginx |
+| Angular with no server | Refused: its output folder cannot be known from the repository. Add a Dockerfile or a start script |
+| other `package.json` (no start script, no server file, no known front-end) | Refused: `Add a "start" script to package.json that starts your server, or add a Dockerfile` |
+| Python, Go, Maven, Ruby markers | As before |
+| only `index.html` at the root | Static site served by nginx |
+| anything else | `No supported language found ...` (hint `buildpacks_no_language`) |
+
+A `start` script that only runs the dev server (`react-scripts start`, `vite`, `astro dev`, ...) does not
+count as a server, so a Create React App project is served as a static build, not as its dev server.
+
+A static build passes the pack arguments `--env BP_NODE_RUN_SCRIPTS=build --env BP_WEB_SERVER=nginx
+--env BP_WEB_SERVER_ROOT=<dist|build|out|public|.> [--env BP_WEB_SERVER_ENABLE_PUSH_STATE=true for single-page
+apps]` and `--buildpack paketo-buildpacks/environment-variables --buildpack paketo-buildpacks/web-servers`.
+The pinned builder already contains `web-servers` 5.1.0 and `nginx` 1.5.1, so no builder change was needed.
+The explicit order matters: observed with the builder's default order, the image's baked-in default port
+(`BPE_DEFAULT_PORT`) is not seen by nginx and it listens on 8080 whatever the app's port is; with the
+environment-variables buildpack first it listens on the configured port, and an explicit `PORT` still overrides.
+The values travel in `LP_BP_ENV` / `LP_BP_ORDER` (fixed names and folder names chosen by the classifier, never
+repository text) and the buildspec turns them into pack arguments.
+
+Monorepos: the wizard looks one folder down. A repository with no marker at the root but a project in one
+subfolder (`web/package.json`) is reported with `Set the build context to web`, and the new-application step
+stays blocked until the build context is set (the build itself reads the context root only).
+
+Versions: Node versions come from `engines.node` / `.node-version` / `.nvmrc` as the Paketo buildpacks document reading them (not exercised here), and
+Python versions from their own pin files; Launchpad does not check them against what the pinned builder offers, so a
+version the builder lacks fails in the build with the buildpack's own message (shown as the build error).
+
+Limits: the output folder is the framework's default; a project that moves it (a custom Vite `build.outDir`,
+`BUILD_PATH` in Create React App) serves an empty site. Next without `output: 'export'` still runs
+`npm start` without a build step. Preflight runs when the build starts, before the source is uploaded and before
+CodeBuild is called, not when the deploy is queued.
+
 ### Port and start command
 
 The image's default `PORT` is the application's configured port (`BPE_DEFAULT_PORT`, Paketo's
@@ -106,6 +152,20 @@ builder and run image and then answered over HTTP are listed in `SUPPORTED_STACK
 Paketo's builder detects more (and `builder-jammy-base` has no PHP at all); those are not claimed. Detection
 reads these files at the build context root, so a monorepo sets the build context.
 
+### Stack matrix
+
+| Stack | Detected from | Start command | Port | Health path |
+|---|---|---|---|---|
+| Node server | `package.json` with `start`, or a `server`, `app`, `main` or `index` file (`.js`, `.cjs`, `.mjs`) | `npm start` or the file | `PORT` (image default is the app port) | `/` |
+| Node static | see above | nginx | nginx listens on the app port (`PORT` overrides) | `/` |
+| Plain HTML | `index.html` only | nginx | as above | `/` |
+| Python | `requirements.txt` (+ `Procfile`) | the `Procfile` `web:` entry | `PORT` | `/` |
+| Go | `go.mod` | the built binary | `PORT` | `/` |
+| Java (Maven) | `pom.xml` | the executable jar | `PORT` | `/` |
+| Ruby | `Gemfile` | puma | `PORT` | `/` |
+
+Not supported yet: Gradle, Poetry, Pipenv, PHP (not in `builder-jammy-base`), .NET.
+
 ## Proof
 
 ```bash
@@ -118,6 +178,11 @@ baked-in port and on an explicit `PORT`. Run 2026-12-29, pack 0.41.0, builder di
 `shared/buildpacks.py`: Python, Go, Java and Ruby on the shared test host; Node.js on a laptop, because
 the test host's network resets connections to `nodejs.org`, where the Node engine buildpack downloads Node
 from. All five answered on the baked-in default port and on an explicit `PORT`.
+
+Static sites (2026-12-30, pack 0.41.0, same pins, laptop): `static-html`, `static-vite` (real Vite 5 build) and
+`static-cra` (real react-scripts 5 build) built through the buildspec's own commands with the preflight's
+settings, answered 200 on the baked-in port and on an explicit `PORT`, and a client-side route fell back to
+`index.html` (200) for the two single-page apps and gave 404 for plain HTML.
 
 Not claimed, because no fixture was built: .NET, PHP (not in `builder-jammy-base`), Gradle, Poetry and
 Pipenv Python projects, and anything Paketo's builder might detect by other files. A repository with one

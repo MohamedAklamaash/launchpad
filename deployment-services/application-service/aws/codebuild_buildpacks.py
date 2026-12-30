@@ -14,6 +14,9 @@ Values Launchpad sets per build (StartBuild environment overrides):
   LP_IMAGE        full image reference to push (the infrastructure's ECR repository)
   LP_PORT         the app's configured port, baked in as the default PORT
   LP_DETECTED     the languages Launchpad detected, for the build log
+  LP_BP_ENV       space-separated KEY=VALUE buildpack settings chosen by the source preflight
+                  (api/builds/preflight.py: fixed names and folder names, never repository text)
+  LP_BP_ORDER     space-separated buildpack ids that replace the builder's detection order
 """
 from shared.buildpacks import (
     BUILDER_IMAGE,
@@ -27,13 +30,27 @@ PACK_BIN = "/tmp/lp-pack/pack"
 PULL_ATTEMPTS = 4
 
 
-def build_environment(source_uri: str, context_dir: str, image: str, port: int, detected: tuple[str, ...]) -> dict:
+PACK_ENV_ARGS_COMMAND = (
+    'bp_env=(); for kv in ${LP_BP_ENV:-}; do bp_env+=(--env "$kv"); done; '
+    'for id in ${LP_BP_ORDER:-}; do bp_env+=(--buildpack "$id"); done'
+)
+PACK_BUILD_COMMAND = (
+    f'{PACK_BIN} build "$LP_IMAGE" --path . --builder "{BUILDER_IMAGE}" --run-image "{RUN_IMAGE}" '
+    '--trust-builder --pull-policy if-not-present --clear-cache --env "BPE_DEFAULT_PORT=$LP_PORT" '
+    '${bp_env[@]+"${bp_env[@]}"}'
+)
+
+
+def build_environment(source_uri: str, context_dir: str, image: str, port: int, detected: tuple[str, ...],
+                      pack_env: tuple[tuple[str, str], ...] = (), buildpack_order: tuple[str, ...] = ()) -> dict:
     return {
         "LP_SOURCE_URI": source_uri,
         "LP_CONTEXT_DIR": context_dir,
         "LP_IMAGE": image,
         "LP_PORT": str(int(port)),
         "LP_DETECTED": ", ".join(detected),
+        "LP_BP_ENV": " ".join(f"{key}={value}" for key, value in pack_env),
+        "LP_BP_ORDER": " ".join(buildpack_order),
     }
 
 
@@ -69,8 +86,8 @@ def build_commands() -> list[str]:
         'cd "/tmp/lp-src/$LP_CONTEXT_DIR"',
         ('echo "[launchpad] No Dockerfile build: using Paketo buildpacks ('
          f'pack {PACK_VERSION}); detected: $LP_DETECTED; default port: $LP_PORT"'),
-        (f'{PACK_BIN} build "$LP_IMAGE" --path . --builder "{BUILDER_IMAGE}" --run-image "{RUN_IMAGE}" '
-         '--trust-builder --pull-policy if-not-present --clear-cache --env "BPE_DEFAULT_PORT=$LP_PORT"'),
+        PACK_ENV_ARGS_COMMAND,
+        PACK_BUILD_COMMAND,
         'docker push "$LP_IMAGE"',
     ]
 

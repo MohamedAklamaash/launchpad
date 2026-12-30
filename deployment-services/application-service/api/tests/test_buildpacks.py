@@ -48,12 +48,15 @@ def buildpacks_default_off(monkeypatch):
 
 
 def _tarball(files):
+    """`files` is a list of names (empty files) or a {name: text} dict."""
+    contents = files if isinstance(files, dict) else {name: "" for name in files}
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as tar:
-        for name in files:
+        for name, text in contents.items():
+            body = text.encode()
             info = tarfile.TarInfo(f"{TOP}/{name}")
-            info.size = 0
-            tar.addfile(info, io.BytesIO(b""))
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
     return data.getvalue()
 
 
@@ -114,7 +117,8 @@ def test_buildspec_downloads_nothing_into_a_shell_and_never_prints_the_environme
     for forbidden in ("set -x", "printenv", "--verbose", "--env-file"):
         assert forbidden not in commands
     assert "env |" not in commands and "export -p" not in commands
-    assert commands.count("--env ") == 1 and '--env "BPE_DEFAULT_PORT=$LP_PORT"' in commands
+    assert commands.count("--env ") == 2 and commands.count("--buildpack ") == 1 and "${LP_BP_ORDER:-}" in commands and '--env "BPE_DEFAULT_PORT=$LP_PORT"' in commands
+    assert '--env "$kv"' in commands and "${LP_BP_ENV:-}" in commands
 
 
 def test_buildspec_clears_the_cache_and_keeps_the_dockerfile_build_tag_convention():
@@ -138,7 +142,7 @@ def test_buildspec_is_valid_yaml_with_every_phase():
 # -- planning and the CodeBuild start --------------------------------------------------------
 
 def test_flag_off_every_build_is_a_dockerfile_build_even_without_a_dockerfile(monkeypatch):
-    kwargs, handle = _start(["package.json"], monkeypatch, strategy="buildpacks")
+    kwargs, handle = _start(["package.json", "Dockerfile"], monkeypatch, strategy="buildpacks")
     assert "buildspecOverride" not in kwargs
     assert handle.state["method"] == "dockerfile"
 
@@ -155,7 +159,7 @@ def test_no_dockerfile_builds_with_buildpacks_and_names_what_was_detected(monkey
     overrides = {e["name"]: e["value"] for e in kwargs["environmentVariablesOverride"]}
     assert overrides == {
         "LP_SOURCE_URI": overrides["LP_SOURCE_URI"], "LP_CONTEXT_DIR": TOP, "LP_IMAGE": DESTINATION,
-        "LP_PORT": "9000", "LP_DETECTED": "Go",
+        "LP_PORT": "9000", "LP_DETECTED": "Go", "LP_BP_ENV": "", "LP_BP_ORDER": "",
     }
     assert handle.state["method"] == "buildpacks"
 
@@ -163,17 +167,17 @@ def test_no_dockerfile_builds_with_buildpacks_and_names_what_was_detected(monkey
 def test_no_application_variable_reaches_the_build(monkeypatch, buildpacks_on):
     kwargs, _ = _start(["requirements.txt"], monkeypatch)
     assert {e["name"] for e in kwargs["environmentVariablesOverride"]} <= {
-        "LP_SOURCE_URI", "LP_CONTEXT_DIR", "LP_IMAGE", "LP_PORT", "LP_DETECTED"}
+        "LP_SOURCE_URI", "LP_CONTEXT_DIR", "LP_IMAGE", "LP_PORT", "LP_DETECTED", "LP_BP_ENV", "LP_BP_ORDER"}
 
 
 def test_choosing_buildpacks_beats_a_dockerfile(monkeypatch, buildpacks_on):
-    kwargs, handle = _start(["Dockerfile", "package.json"], monkeypatch, strategy="buildpacks")
+    kwargs, handle = _start(["Dockerfile", "package.json", "server.js"], monkeypatch, strategy="buildpacks")
     assert handle.state["method"] == "buildpacks"
     assert "buildspecOverride" in kwargs
 
 
 def test_choosing_dockerfile_never_uses_buildpacks(monkeypatch, buildpacks_on):
-    _, handle = _start(["package.json"], monkeypatch, strategy="dockerfile")
+    _, handle = _start(["package.json", "Dockerfile"], monkeypatch, strategy="dockerfile")
     assert handle.state["method"] == "dockerfile"
 
 

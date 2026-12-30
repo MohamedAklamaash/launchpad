@@ -14,6 +14,7 @@ import requests
 from aws import github_source
 from shared.mode import is_dev_mode
 
+from api.builds.preflight import preflight_summary
 from api.common.envs.application import app_config
 from api.sources.port import SourceLookupError
 
@@ -154,18 +155,21 @@ def inspect_repository(token: str | None, remote_url: str, branch: str | None = 
     paths = [e.get("path", "") for e in entries if isinstance(e, dict) and e.get("type") == "blob"]
     dockerfiles = _dockerfile_candidates(paths)
 
-    port = None
+    def read_file(path: str) -> str | None:
+        content = _get(token, f"/repos/{owner}/{repo}/contents/{path}", {"ref": ref})
+        if content.status_code != 200:
+            return None
+        body = content.json()
+        raw = body.get("content") if isinstance(body, dict) else None
+        if not isinstance(raw, str):
+            return None
+        try:
+            return base64.b64decode(raw).decode("utf-8", errors="replace")
+        except ValueError:
+            return None
+
     chosen = dockerfiles[0] if dockerfiles else None
-    if chosen:
-        content = _get(token, f"/repos/{owner}/{repo}/contents/{chosen}", {"ref": ref})
-        if content.status_code == 200:
-            body = content.json()
-            raw = body.get("content") if isinstance(body, dict) else None
-            if isinstance(raw, str):
-                try:
-                    port = parse_exposed_port(base64.b64decode(raw).decode("utf-8", errors="replace"))
-                except (ValueError, UnicodeDecodeError):
-                    port = None
+    port = parse_exposed_port(read_file(chosen) or "") if chosen else None
 
     return {
         "full_name": f"{owner}/{repo}",
@@ -175,4 +179,5 @@ def inspect_repository(token: str | None, remote_url: str, branch: str | None = 
         "dockerfile_path": chosen,
         "port": port,
         "suggested_name": re.sub(r"[^a-z0-9-]+", "-", repo.lower()).strip("-")[:63] or None,
+        "preflight": preflight_summary(paths, dockerfiles, read_file),
     }
