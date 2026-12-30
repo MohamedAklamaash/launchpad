@@ -11,12 +11,25 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from api.jobs import cron
 from api.models.application import Application
 
 MIRROR_FIELDS = (
     "id", "infrastructure_id", "name", "user_id", "alloted_cpu", "alloted_memory",
-    "machine_size", "status", "is_sleeping",
+    "machine_size", "status", "is_sleeping", "kind", "job_config",
 )
+
+
+def _job_usage(row) -> dict:
+    """What a cost estimate needs of a cron app: runs a day and the per-run time limit."""
+    config = row.get("job_config") or {}
+    if row.get("kind") != "cron" or not config.get("schedule"):
+        return {}
+    try:
+        runs = cron.runs_per_day(config["schedule"])
+    except cron.CronError:
+        return {}
+    return {"runs_per_day": runs, "timeout_seconds": config.get("timeout_seconds")}
 
 
 @extend_schema(exclude=True)
@@ -40,7 +53,8 @@ def applications_for_mirror(request):
     rows = rows.annotate(last_deployed_at=Max("deployments__created_at"))
     applications = [
         {
-            **row, "id": str(row["id"]), "infrastructure_id": str(row["infrastructure_id"]), "user_id": str(row["user_id"]),
+            **{k: v for k, v in row.items() if k != "job_config"}, **_job_usage(row),
+            "id": str(row["id"]), "infrastructure_id": str(row["infrastructure_id"]), "user_id": str(row["user_id"]),
             "last_deployed_at": row["last_deployed_at"].isoformat() if row["last_deployed_at"] else None,
         }
         for row in rows.values(*MIRROR_FIELDS, "last_deployed_at")

@@ -62,9 +62,31 @@ class AppUsage:
     machine_size: str = ""
     state: str = RUNNING
     id: str = ""
+    kind: str = "web"
+    runs_per_day: float | None = None
+    timeout_seconds: int | None = None
 
 
 NOT_DEPLOYED_NOTE = "Not deployed yet: nothing is running."
+
+
+def cron_run_seconds(timeout_seconds) -> int:
+    """How long one cron run is assumed to take: the price data's typical run, never past the app's
+    own timeout, never under the minimum the provider bills."""
+    rates = prices().get("cron", {})
+    assumed = rates.get("assumed_run_seconds", 300)
+    return max(rates.get("minimum_billed_seconds", 60), min(assumed, timeout_seconds or assumed))
+
+
+def _cron_app(provider_id, vcpu, memory, app: AppUsage) -> tuple[list, list]:
+    seconds = cron_run_seconds(app.timeout_seconds)
+    hours_per_day = min(float(HOURS_PER_DAY), app.runs_per_day * seconds / 3600)
+    usd = round(app_usd_per_day(provider_id, vcpu, memory) * hours_per_day / HOURS_PER_DAY, 2)
+    return (
+        [{"label": f"Compute ({vcpu:g} vCPU, {memory:g} GB memory, {app.runs_per_day:g} runs a day)", "usd_per_day": usd}],
+        [(f"{vcpu:g} vCPU and {memory:g} GB memory, billed only while a run lasts: {app.runs_per_day:g} runs a day "
+          f"at an assumed {seconds} seconds each.")],
+    )
 
 
 def _managed_app(provider_id, _compute_type, app: AppUsage) -> tuple[list, list]:
@@ -74,6 +96,8 @@ def _managed_app(provider_id, _compute_type, app: AppUsage) -> tuple[list, list]
         return [], ["Sleeping: scaled to zero, so there is no compute charge."]
     vcpu = app.vcpu or MANAGED_DEFAULT_CPU
     memory = app.memory_gb or MANAGED_DEFAULT_MEMORY
+    if app.kind == "cron" and app.runs_per_day is not None:
+        return _cron_app(provider_id, vcpu, memory, app)
     usd = round(app_usd_per_day(provider_id, vcpu, memory), 2)
     return (
         [{"label": f"Compute ({vcpu:g} vCPU, {memory:g} GB memory)", "usd_per_day": usd}],
@@ -89,6 +113,10 @@ def _vm_app(provider_id, compute_type, app: AppUsage) -> tuple[list, list]:
     volume_gb = vm.get("volume_gb", 0)
     disk = round(volume_gb * vm.get("volume_gb_month", 0.0) / DAYS_PER_MONTH, 2)
     items = [{"label": f"{volume_gb} GB disk", "usd_per_day": disk}]
+    if app.kind == "cron":
+        cron_note = ["The cron timer lives on this always-on instance, so the cost does not depend on how often it runs."]
+    else:
+        cron_note = []
     if app.state == SLEEPING:
         return items, [f"Sleeping: the {size} instance is stopped, so only its {volume_gb} GB disk is charged."]
     hourly = vm.get("machine_hourly", {}).get(size)
@@ -96,7 +124,7 @@ def _vm_app(provider_id, compute_type, app: AppUsage) -> tuple[list, list]:
         items.insert(0, {"label": f"{size} instance", "usd_per_day": round(hourly * HOURS_PER_DAY, 2)})
     ip = round(vm.get("public_ip_hour", 0.0) * HOURS_PER_DAY, 2)
     items.append({"label": "Public IPv4 address", "usd_per_day": ip})
-    return items, [f"One {size} instance running 24 hours a day, with a {volume_gb} GB disk and a public IPv4 address."]
+    return items, [f"One {size} instance running 24 hours a day, with a {volume_gb} GB disk and a public IPv4 address.", *cron_note]
 
 
 def app_estimate(provider_id, compute_type, app: AppUsage) -> dict:

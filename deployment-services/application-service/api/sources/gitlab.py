@@ -70,6 +70,7 @@ def _summary(project: dict) -> dict:
 class GitLabSource(SourceProvider):
     id = "gitlab"
     label = "GitLab"
+    comments_on_pull_requests = True
     url_hint = "Use the project's https URL, like https://gitlab.com/<group>/<project>"
 
     def owns_url(self, url: str) -> bool:
@@ -264,6 +265,16 @@ class GitLabSource(SourceProvider):
         if event == "Merge Request Hook":
             return WebhookDelivery("pull_request", event, pull_request=_merge_request_event(payload))
         return WebhookDelivery("ignored", event)
+
+    def comment_on_pull_request(self, application, number: int, body: str) -> int | None:
+        if lookup.demo_mode():
+            return None
+        repo, token = self._repo_and_secret(application)
+        if token is None:
+            logger.info("Application %s: the owner has no GitLab token; not commenting", application.id)
+            return None
+        url = _api(repo.base_url, f"/projects/{_project_id(repo)}/merge_requests/{number}/notes")
+        return lookup.post_comment(self.label, url, _headers(token), {"body": body})
 
     def register_webhook(self, application, url: str, secret: str) -> str | None:
         if lookup.demo_mode():

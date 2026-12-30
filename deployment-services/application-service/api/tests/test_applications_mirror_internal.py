@@ -47,8 +47,21 @@ def test_lists_the_mirror_fields_of_one_infrastructure(owner):
     assert response.data == {"count": 1, "applications": [{
         "id": str(app.id), "infrastructure_id": str(infra.id), "name": "web", "user_id": str(owner.id),
         "alloted_cpu": 256.0, "alloted_memory": 512.0, "last_deployed_at": None,
-        "machine_size": "", "status": "CREATED", "is_sleeping": False,
+        "machine_size": "", "status": "CREATED", "is_sleeping": False, "kind": "web",
     }]}
+
+
+@pytest.mark.django_db
+def test_a_cron_app_carries_its_runs_per_day_and_timeout(owner):
+    infra = _infra(owner)
+    app = _app(owner, infra, "nightly")
+    app.kind = "cron"
+    app.job_config = {"schedule": "*/15 * * * *", "timeout_seconds": 600}
+    app.save()
+
+    row = _get(f"?infrastructure_id={infra.id}").data["applications"][0]
+
+    assert row["runs_per_day"] == 96 and row["timeout_seconds"] == 600 and "job_config" not in row
 
 
 @pytest.mark.django_db

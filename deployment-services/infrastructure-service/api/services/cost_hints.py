@@ -30,7 +30,8 @@ def _usage_from_rows(rows: list) -> list:
         AppUsage(
             id=row["id"], name=row["name"], vcpu=float(row.get("alloted_cpu") or 0),
             memory_gb=float(row.get("alloted_memory") or 0), machine_size=row.get("machine_size") or "",
-            state=_state(row),
+            state=_state(row), kind=row.get("kind") or "web",
+            runs_per_day=row.get("runs_per_day"), timeout_seconds=row.get("timeout_seconds"),
         )
         for row in sorted(rows, key=lambda r: r["name"])
     ]

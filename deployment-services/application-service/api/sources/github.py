@@ -3,7 +3,9 @@
 import hashlib
 import hmac
 import json
+import logging
 
+import requests
 from aws import github_source
 
 from api.services import github_repos
@@ -17,7 +19,10 @@ from api.sources.port import (
     WebhookDelivery,
 )
 
+logger = logging.getLogger(__name__)
+
 _GITHUB_BASE = "https://github.com"
+COMMENT_TIMEOUT_SECONDS = 10
 _NULL_SHA = "0" * 40
 
 
@@ -79,6 +84,24 @@ class GitHubSource(SourceProvider):
         return WebhookDelivery(
             "push", event, pushes=(PushRef(ref=payload.get("ref", ""), sha=after if isinstance(after, str) else "", deleted=deleted),),
         )
+
+    def comment_on_pull_request(self, application, number: int, body: str) -> int | None:
+        token = github_source.get_github_token_for_application(application)
+        if not token:
+            logger.info("Application %s: the owner has no GitHub token; not commenting", application.id)
+            return None
+        owner, repo = github_source.parse_owner_repo(application.project_remote_url)
+        response = requests.post(
+            f"{github_source.GITHUB_API_BASE}/repos/{owner}/{repo}/issues/{number}/comments",
+            json={"body": body},
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+            timeout=COMMENT_TIMEOUT_SECONDS,
+        )
+        if response.status_code != 201:
+            logger.info("GitHub answered %s to a pull request comment; skipping", response.status_code)
+            return None
+        comment_id = response.json().get("id")
+        return comment_id if isinstance(comment_id, int) else None
 
     def webhook_instructions(self, previews: bool) -> str:
         text = (

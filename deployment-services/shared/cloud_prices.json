@@ -1,6 +1,7 @@
 {
   "as_of": "2026-06",
   "currency": "USD",
+  "cron": {"assumed_run_seconds": 300, "minimum_billed_seconds": 60},
   "basis": "On-demand list prices in each provider's cheapest common US region, rounded. Estimates for the always-on baseline Launchpad creates plus the apps and databases on it; traffic, storage, requests and data transfer come on top.",
   "providers": {
     "aws": {

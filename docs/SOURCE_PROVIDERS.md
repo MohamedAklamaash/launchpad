@@ -73,7 +73,7 @@ timeouts on every call; JSON responses capped at 8 MB and archives at `PLATFORM_
 | `api/services/github_repos.py` repo list, Dockerfile and `EXPOSE` detection | unchanged for GitHub; the Dockerfile and `EXPOSE` rules are reused by the other two (`api/sources/inspection.py`) |
 | `application_github_webhook`: `X-Hub-Signature-256`, `push`/`pull_request`, form-encoded bodies | `GitHubSource.verify_signature/parse_delivery`; one generic handler for every provider |
 | `parse_pull_request_event`, `targets_connected_repo`, PR URL `github.com/.../pull/N` | provider builds a `PullRequestEvent`; repo match and PR URL come from the provider |
-| PR preview comment (`api/services/pr_preview_comment.py`) | still GitHub only (`comments_on_pull_requests`); GitLab and Bitbucket previews do not comment because a read-only token cannot |
+| PR preview comment (`api/services/pr_preview_comment.py`) | posted through `SourceProvider.comment_on_pull_request` for all three providers (GitHub issue comment, GitLab MR note, Bitbucket PR comment); skipped when the token cannot write |
 | `ApplicationCreateSerializer` GitHub URL check | asked of the provider (`owns_url`, `url_hint`) |
 | GitHub OAuth token in `users.metadata` | unchanged; non-GitHub tokens are `SourceCredential` rows |
 
@@ -91,6 +91,11 @@ application delete.
   hooks API https://docs.gitlab.com/api/project_webhooks/ (`POST /projects/:id/hooks` with `url`, `token`,
   `push_events`, `merge_requests_events`, `enable_ssl_verification`; `DELETE /projects/:id/hooks/:hook_id`).
   REST: `/user`, `/personal_access_tokens/self`, `/projects`, `/projects/:id/repository/{tree,files/:path/raw,commits/:ref,archive.tar.gz}`.
+- Bitbucket Cloud payload shapes were checked on 2026-12-30 against
+  https://support.atlassian.com/bitbucket-cloud/docs/event-payloads/ (fixtures in
+  `api/tests/fixtures/bitbucket/`, which lists what is documented and what is guessed). One mismatch fixed:
+  `pullrequest:updated` fires for any pull request edit, so an update whose head commit the preview already
+  built no longer rebuilds it. `diagnostics:ping` is not on those pages (guessed).
 - Bitbucket Cloud webhooks: https://support.atlassian.com/bitbucket-cloud/docs/manage-webhooks/ (secret:
   `X-Hub-Signature: sha256=<HMAC-SHA256 hex of the raw body>`, compared in constant time). Event keys
   and payloads: https://support.atlassian.com/bitbucket-cloud/docs/event-payloads/ (`X-Event-Key`

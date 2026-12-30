@@ -100,6 +100,19 @@ def _day_matches(schedule, day) -> bool:
     return schedule.dow_any or (day.isoweekday() % 7) in schedule.dows
 
 
+def runs_per_day(expression) -> float:
+    """Average runs in a day of the year, for cost estimates (matches `_day_matches`: a restricted
+    day-of-month overrides the weekday field)."""
+    schedule = parse(expression)
+    if not schedule.dom_any:
+        day_share = len(schedule.dom) / 30.4
+    elif not schedule.dow_any:
+        day_share = len(schedule.dows) / 7
+    else:
+        day_share = 1.0
+    return len(schedule.minutes) * len(schedule.hours) * min(1.0, day_share) * len(schedule.months) / 12
+
+
 def _fire_times(schedule, day, tz):
     for hour in schedule.hours:
         for minute in schedule.minutes:

@@ -93,3 +93,32 @@ def test_aws_containers_still_use_the_native_path(settings):
     settings.REAL_PROVISIONING_PROVIDERS = frozenset()
     assert registry.real_runtime_for(SimpleNamespace(is_mock=False, cloud_provider="aws", compute_type="ecs_fargate")) is None
     assert registry.real_runtime_for(SimpleNamespace(is_mock=False, cloud_provider="gcp", compute_type="cloud_run")) is None
+
+
+def _cleanup_session(ec2, logs):
+    session = MagicMock()
+    session.client.side_effect = lambda name: {"ec2": ec2, "logs": logs}[name]
+    return session
+
+
+def test_cleanup_terminates_an_instance_launched_but_never_recorded():
+    ec2, logs = MagicMock(), MagicMock()
+    ec2.describe_instances.return_value = {"Reservations": [{"Instances": [{"InstanceId": "i-orphan"}]}]}
+    Ec2DockerRuntime().cleanup(_cleanup_session(ec2, logs), {
+        "runtime": "ec2", "app_id": "app-1", "security_group_id": "sg-1", "log_group": "g",
+    })
+    filters = {f["Name"]: f["Values"] for f in ec2.describe_instances.call_args.kwargs["Filters"]}
+    assert filters["tag:launchpad:app-id"] == ["app-1"] and "terminated" not in filters["instance-state-name"]
+    ec2.terminate_instances.assert_called_once_with(InstanceIds=["i-orphan"])
+    ec2.delete_security_group.assert_called_once_with(GroupId="sg-1")
+
+
+def test_cleanup_failure_names_leftovers_runs_the_other_steps_and_keeps_the_group():
+    ec2, logs = MagicMock(), MagicMock()
+    ec2.terminate_instances.side_effect = _client_error("UnauthorizedOperation")
+    with pytest.raises(Ec2RuntimeError, match="instance i-1"):
+        Ec2DockerRuntime().cleanup(_cleanup_session(ec2, logs), {
+            "instance_id": "i-1", "security_group_id": "sg-1", "log_group": "g",
+        })
+    ec2.delete_security_group.assert_not_called()
+    logs.delete_log_group.assert_called_once_with(logGroupName="g")

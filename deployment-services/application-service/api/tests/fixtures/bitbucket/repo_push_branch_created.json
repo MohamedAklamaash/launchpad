@@ -1,0 +1,77 @@
+{
+  "actor": {
+    "type": "user",
+    "uuid": "{aaaaaaaa-0000-0000-0000-000000000001}",
+    "display_name": "A User"
+  },
+  "repository": {
+    "type": "repository",
+    "name": "repo_name",
+    "full_name": "user_name/repo_name",
+    "uuid": "{673a6070-3421-46c9-9d48-90745f7bfe8e}",
+    "scm": "git",
+    "is_private": true,
+    "links": {
+      "self": {
+        "href": "https://api.bitbucket.org/2.0/repositories/user_name/repo_name"
+      },
+      "html": {
+        "href": "https://bitbucket.org/user_name/repo_name"
+      }
+    }
+  },
+  "push": {
+    "changes": [
+      {
+        "links": {},
+        "created": true,
+        "forced": false,
+        "closed": false,
+        "commits": [
+          {
+            "type": "commit",
+            "hash": "709d658dc5b6d6afcd46049c2f332ee3f515a67d",
+            "message": "new commit message\n",
+            "date": "2015-06-09T03:34:49+00:00",
+            "links": {
+              "self": {
+                "href": "https://api.bitbucket.org/2.0/repositories/user_name/repo_name/commit/709d658dc5b6d6afcd46049c2f332ee3f515a67d"
+              },
+              "html": {
+                "href": "https://bitbucket.org/user_name/repo_name/commits/709d658dc5b6d6afcd46049c2f332ee3f515a67d"
+              }
+            }
+          }
+        ],
+        "truncated": false,
+        "new": {
+          "type": "branch",
+          "name": "feature",
+          "target": {
+            "type": "commit",
+            "hash": "709d658dc5b6d6afcd46049c2f332ee3f515a67d",
+            "message": "new commit message\n",
+            "date": "2015-06-09T03:34:49+00:00",
+            "links": {
+              "self": {
+                "href": "https://api.bitbucket.org/2.0/repositories/user_name/repo_name/commit/709d658dc5b6d6afcd46049c2f332ee3f515a67d"
+              },
+              "html": {
+                "href": "https://bitbucket.org/user_name/repo_name/commits/709d658dc5b6d6afcd46049c2f332ee3f515a67d"
+              }
+            }
+          },
+          "links": {
+            "self": {
+              "href": "https://api.bitbucket.org/2.0/repositories/user_name/repo_name/refs/branches/feature"
+            },
+            "html": {
+              "href": "https://bitbucket.org/user_name/repo_name/branch/feature"
+            }
+          }
+        },
+        "old": null
+      }
+    ]
+  }
+}

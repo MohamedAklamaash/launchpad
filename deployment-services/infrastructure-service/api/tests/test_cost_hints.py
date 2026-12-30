@@ -48,6 +48,42 @@ def test_estimate_adds_databases_and_apps():
     assert cost["usd_per_day"] == round(1.06 + 0.83 + (0.0445 + 2 * 0.0049) * 24, 2)
 
 
+def _cron_day(runs, timeout=3600, **kw):
+    app = AppUsage(name="job", vcpu=1, memory_gb=2, kind="cron", runs_per_day=runs, timeout_seconds=timeout, **kw)
+    return estimate("aws", "ecs_fargate", apps=[app])["apps"][0]
+
+
+def test_a_cron_app_is_priced_for_its_runs_not_for_24_hours():
+    always_on = estimate("aws", "ecs_fargate", apps=[AppUsage(name="job", vcpu=1, memory_gb=2)])["apps"][0]
+    hourly = _cron_day(24)
+    assert hourly["usd_per_day"] == round(always_on["usd_per_day"] * 24 * 300 / 3600 / 24, 2)
+    assert 0 < hourly["usd_per_day"] < always_on["usd_per_day"]
+    assert "24 runs a day at an assumed 300 seconds" in hourly["assumptions"][0]
+
+
+def test_a_cron_run_is_capped_by_its_timeout_and_the_day():
+    assert "assumed 90 seconds" in _cron_day(1, timeout=90)["assumptions"][0]
+    always_on = estimate("aws", "ecs_fargate", apps=[AppUsage(name="job", vcpu=1, memory_gb=2)])["apps"][0]
+    assert _cron_day(100000)["usd_per_day"] == always_on["usd_per_day"]
+
+
+def test_a_sleeping_cron_app_costs_nothing_and_a_vm_cron_stays_on():
+    assert _cron_day(24, state="sleeping")["usd_per_day"] == 0
+    vm = estimate("aws", "ec2", apps=[AppUsage(name="job", kind="cron", runs_per_day=1, machine_size="t3.small")])
+    plain = estimate("aws", "ec2", apps=[AppUsage(name="job", machine_size="t3.small")])
+    assert vm["apps"][0]["usd_per_day"] == plain["apps"][0]["usd_per_day"]
+    assert "always-on instance" in vm["apps"][0]["assumptions"][-1]
+
+
+def test_infra_estimate_reads_cron_usage_from_the_application_rows(infra):
+    from api.services.cost_hints import infra_estimate
+
+    rows = [{"id": "a", "name": "job", "status": "ACTIVE", "alloted_cpu": 1, "alloted_memory": 2,
+             "kind": "cron", "runs_per_day": 1, "timeout_seconds": 60}]
+    cost = infra_estimate(infra, rows)
+    assert cost["apps"][0]["usd_per_day"] < 0.01
+
+
 @pytest.fixture
 def infra(db):
     from api.models.environment import Environment

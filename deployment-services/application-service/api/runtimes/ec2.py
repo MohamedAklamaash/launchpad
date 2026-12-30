@@ -18,6 +18,7 @@ from django.db import transaction
 from shared.aws.cost_tags import TAG_APP_KEY, TAG_INFRA_KEY, TAG_MANAGED_KEY
 from shared.cloud_catalog import default_machine_size
 from shared.errors.deploy_errors import sanitize_deploy_error
+from shared.tag_contract import tag_key
 
 from api.common.naming import app_slug, image_ref
 from api.models.environment import Environment
@@ -25,6 +26,8 @@ from api.services.deployment_database_env import DeploymentDatabaseEnvMixin
 
 logger = logging.getLogger(__name__)
 
+TAG_APP_ID_KEY = tag_key("aws", "app-id")
+LIVE_STATES = ["pending", "running", "stopping", "stopped"]
 AMI_PARAMETER = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
 PUBLIC_PORT = 80
 LOG_LINES = 200
@@ -63,6 +66,7 @@ def log_group_for(environment, application) -> str:
 
 def _tags(infrastructure, application, name) -> list:
     return [
+        {"Key": TAG_APP_ID_KEY, "Value": str(application.id)},
         {"Key": TAG_INFRA_KEY, "Value": str(infrastructure.id)},
         {"Key": TAG_MANAGED_KEY, "Value": "true"},
         {"Key": TAG_APP_KEY, "Value": app_slug(application.name)},
@@ -338,6 +342,7 @@ class Ec2DockerRuntime:
         group = log_group_for(environment, application)
         self._ensure_log_group(session, infrastructure, application, group)
         refs = self._refs(application)
+        refs["app_id"] = str(application.id)
         refs["log_group"] = group
         refs["security_group_id"] = self._ensure_security_group(
             ec2, infrastructure, application, environment, inbound=inbound,
@@ -499,28 +504,61 @@ class Ec2DockerRuntime:
             if not e.response.get("Error", {}).get("Code", "").startswith("InvalidInstanceID"):
                 raise
 
-    def cleanup(self, session, refs: dict) -> None:
-        """Terminate the instance, then its security group and log group. Idempotent."""
-        ec2 = session.client("ec2")
-        if refs.get("instance_id"):
-            self._terminate(ec2, refs["instance_id"])
-        group_id = refs.get("security_group_id")
-        if group_id:
-            deadline = time.monotonic() + SG_DELETE_SECONDS
-            while True:
-                try:
-                    ec2.delete_security_group(GroupId=group_id)
-                    break
-                except ClientError as e:
-                    code = e.response.get("Error", {}).get("Code")
-                    if code == "InvalidGroup.NotFound":
-                        break
-                    if code != "DependencyViolation" or time.monotonic() >= deadline:
-                        raise
-                    time.sleep(5)
-        if refs.get("log_group"):
+    def _tagged_instance_ids(self, ec2, app_id) -> list:
+        """Instances this app launched whose id never reached runtime_refs (a crash or failure between
+        RunInstances and the save), found by the launchpad:app-id tag set at launch."""
+        found = ec2.describe_instances(Filters=[
+            {"Name": f"tag:{TAG_APP_ID_KEY}", "Values": [str(app_id)]},
+            {"Name": f"tag:{TAG_MANAGED_KEY}", "Values": ["true"]},
+            {"Name": "instance-state-name", "Values": LIVE_STATES},
+        ])
+        return [i["InstanceId"] for r in found["Reservations"] for i in r["Instances"]]
+
+    def _delete_security_group(self, ec2, group_id):
+        deadline = time.monotonic() + SG_DELETE_SECONDS
+        while True:
             try:
-                session.client("logs").delete_log_group(logGroupName=refs["log_group"])
+                ec2.delete_security_group(GroupId=group_id)
+                return
             except ClientError as e:
-                if e.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+                code = e.response.get("Error", {}).get("Code")
+                if code == "InvalidGroup.NotFound":
+                    return
+                if code != "DependencyViolation" or time.monotonic() >= deadline:
                     raise
+                time.sleep(5)
+
+    def _delete_log_group(self, session, name):
+        try:
+            session.client("logs").delete_log_group(logGroupName=name)
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+                raise
+
+    def cleanup(self, session, refs: dict) -> None:
+        """Terminate the instance(s), then the security group and log group. Idempotent. Every step runs
+        even when an earlier one fails, and the failures are raised together naming what is left, so the
+        job is retried and the leftovers are on record."""
+        ec2 = session.client("ec2")
+        failures = []
+
+        def attempt(what, action):
+            try:
+                action()
+            except Exception as e:
+                logger.error("EC2 cleanup: could not remove %s: %s", what, e)
+                failures.append(f"{what}: {e}")
+
+        instance_ids = [refs["instance_id"]] if refs.get("instance_id") else []
+        if refs.get("app_id"):
+            attempt("instance lookup by tag", lambda: instance_ids.extend(
+                i for i in self._tagged_instance_ids(ec2, refs["app_id"]) if i not in instance_ids))
+        for instance_id in instance_ids:
+            attempt(f"instance {instance_id}", lambda i=instance_id: self._terminate(ec2, i))
+        if refs.get("security_group_id") and not any(f.startswith("instance") for f in failures):
+            attempt(f"security group {refs['security_group_id']}",
+                    lambda: self._delete_security_group(ec2, refs["security_group_id"]))
+        if refs.get("log_group"):
+            attempt(f"log group {refs['log_group']}", lambda: self._delete_log_group(session, refs["log_group"]))
+        if failures:
+            raise Ec2RuntimeError("EC2 cleanup left resources behind: " + "; ".join(failures))
