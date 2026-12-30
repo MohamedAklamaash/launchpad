@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 import aws.codebuild_builder as cb_mod
 import pytest
 from botocore.exceptions import ClientError
+from shared.errors.failure_hints import explain_failure
 
 from api.builds.port import BuildError, BuildRequest
 
@@ -202,6 +203,145 @@ def test_failed_build_without_logs_names_the_failed_phase(session):
     session.clients["logs"].get_log_events.return_value = {"events": []}
     with pytest.raises(BuildError, match="Build failed in BUILD: COMMAND_EXECUTION_ERROR"):
         cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+
+
+TRAILING_NOISE = [
+    "[Container] 2026/12/30 10:00:05 Phase complete: BUILD State: FAILED",
+    "[Container] 2026/12/30 10:00:05 Phase context status code: COMMAND_EXECUTION_ERROR Message: Error while executing command: docker build -t app . Reason: exit status 1",
+    "[Container] 2026/12/30 10:00:06 Entering phase POST_BUILD",
+    "[Container] 2026/12/30 10:00:06 Phase complete: POST_BUILD State: SUCCEEDED",
+    "[Container] 2026/12/30 10:00:06 Phase context status code:  Message: ",
+    "[Container] 2026/12/30 10:00:06 Expanding base directory path: .",
+    "[Container] 2026/12/30 10:00:06 Assembling file list",
+    "[Container] 2026/12/30 10:00:06 Report auto-discover phase",
+    "[Container] 2026/12/30 10:00:07 Phase complete: UPLOAD_ARTIFACTS State: SUCCEEDED",
+    "[Container] 2026/12/30 10:00:07 Phase context status code:  Message: ",
+]
+
+
+def _events(*messages):
+    return {"events": [{"message": m} for m in messages]}
+
+
+def test_failed_docker_build_shows_the_phase_and_the_failing_step_not_the_trailing_noise(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.return_value = _build("FAILED", phases=[
+        {"phaseType": "BUILD", "phaseStatus": "FAILED", "contexts": [
+            {"statusCode": "COMMAND_EXECUTION_ERROR", "message": "Error while executing command: docker build. Reason: exit status 1"},
+        ]},
+    ])
+    earlier = [f"#{i} step output" for i in range(40)]
+    session.clients["logs"].get_log_events.return_value = _events(
+        *earlier,
+        "#12 ERROR: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1",
+        "[Container] 2026/12/30 10:00:05 Command did not exit successfully docker build -t app . exit status 1",
+        *TRAILING_NOISE,
+    )
+    with pytest.raises(BuildError) as excinfo:
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    message = str(excinfo.value)
+    assert message.startswith("Build failed in BUILD: COMMAND_EXECUTION_ERROR: Error while executing command")
+    assert "npm ci" in message
+    assert "exit status 1" in message
+    assert "Expanding base directory" not in message
+    assert "UPLOAD_ARTIFACTS" not in message
+    assert "#5 step output" not in message
+    assert explain_failure(message, "aws", "build")["code"] == "docker_build_step_failed"
+
+
+@pytest.mark.parametrize("log,code", [
+    ("npm ERR! code ERESOLVE", "build_npm_install_failed"),
+    ("ERROR: No matching distribution found for foo==9", "build_pip_install_failed"),
+    ("FATAL ERROR: JavaScript heap out of memory", "build_out_of_memory"),
+    ("ERROR: failed to detect: no buildpacks participating", "buildpacks_build_failed"),
+    ("failed to read dockerfile: open Dockerfile: no such file or directory", "dockerfile_missing"),
+])
+def test_common_build_failure_causes_get_a_plain_language_hint(session, log, code):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.return_value = _build("FAILED", phases=[
+        {"phaseType": "BUILD", "phaseStatus": "FAILED"},
+    ])
+    session.clients["logs"].get_log_events.return_value = _events(
+        log, "Command did not exit successfully docker build exit status 1", *TRAILING_NOISE,
+    )
+    with pytest.raises(BuildError) as excinfo:
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    assert explain_failure(str(excinfo.value), "aws", "build")["code"] == code
+
+
+def test_failed_pack_build_surfaces_the_buildpack_error_from_the_middle_of_the_log(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.return_value = _build("FAILED", phases=[
+        {"phaseType": "BUILD", "phaseStatus": "FAILED", "contexts": [
+            {"statusCode": "COMMAND_EXECUTION_ERROR", "message": "Error while executing command: /tmp/lp-pack/pack build app. Reason: exit status 51"},
+        ]},
+    ])
+    after = [f"[Container] 2026/12/30 10:01:{i % 60:02d} cleaning up step {i}" for i in range(40)]
+    session.clients["logs"].get_log_events.return_value = _events(
+        "===> DETECTING",
+        "3 of 5 buildpacks participating",
+        "paketo-buildpacks/node-engine 4.1.0",
+        "===> BUILDING",
+        "paketo-buildpacks/node-start@2.8.2: could not find app in /workspace: expected one of server.js | server.cjs | index.js",
+        "err:  paketo-buildpacks/node-start@2.8.2 (1)",
+        "ERROR: failed to build: exit status 1",
+        *after,
+        *TRAILING_NOISE,
+    )
+    with pytest.raises(BuildError) as excinfo:
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    message = str(excinfo.value)
+    assert message.startswith("Build failed in BUILD: COMMAND_EXECUTION_ERROR")
+    assert "could not find app in /workspace" in message
+    assert "err:  paketo-buildpacks/node-start@2.8.2 (1)" in message
+    hint = explain_failure(message, "aws", "build")
+    assert hint["code"] == "buildpacks_no_start_entry"
+    assert "start" in hint["next_step"]
+
+
+def test_a_timed_out_build_names_the_phase_and_says_it_timed_out(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.return_value = _build("TIMED_OUT", phases=[
+        {"phaseType": "BUILD", "phaseStatus": "TIMED_OUT"},
+    ])
+    session.clients["logs"].get_log_events.return_value = _events("#7 compiling...", "#8 still compiling...")
+    with pytest.raises(BuildError, match="Build failed in BUILD: timed out") as excinfo:
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    assert "still compiling" in str(excinfo.value)
+
+
+def test_a_failed_post_build_push_is_named_even_though_build_succeeded(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.return_value = _build("FAILED", phases=[
+        {"phaseType": "BUILD", "phaseStatus": "SUCCEEDED"},
+        {"phaseType": "POST_BUILD", "phaseStatus": "FAILED", "contexts": [
+            {"statusCode": "COMMAND_EXECUTION_ERROR", "message": "Error while executing command: docker push. Reason: exit status 1"},
+        ]},
+    ])
+    session.clients["logs"].get_log_events.return_value = _events(
+        "[Container] Phase complete: BUILD State: SUCCEEDED",
+        "denied: User is not authorized to perform: ecr:InitiateLayerUpload",
+        "[Container] Command did not exit successfully docker push exit status 1",
+        "[Container] Phase complete: POST_BUILD State: FAILED",
+        *TRAILING_NOISE[2:],
+    )
+    with pytest.raises(BuildError) as excinfo:
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    message = str(excinfo.value)
+    assert message.startswith("Build failed in POST_BUILD: COMMAND_EXECUTION_ERROR")
+    assert "ecr:InitiateLayerUpload" in message
+    assert "Expanding" not in message
+
+
+def test_a_phase_message_is_redacted_too(session):
+    handle, _ = _start(session)
+    session.clients["codebuild"].batch_get_builds.return_value = _build("FAILED", phases=[
+        {"phaseType": "BUILD", "phaseStatus": "FAILED", "contexts": [{"message": "AWS_ACCESS_KEY_ID=AKIAABCDEFGHIJKLMNOP"}]},
+    ])
+    session.clients["logs"].get_log_events.return_value = _events()
+    with pytest.raises(BuildError) as excinfo:
+        cb_mod.CodeBuildBuilder().wait(handle, timeout=600)
+    assert "AKIAABCDEFGHIJKLMNOP" not in str(excinfo.value)
 
 
 def test_timeout_stops_the_build(session):

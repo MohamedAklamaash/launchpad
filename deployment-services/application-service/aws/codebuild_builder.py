@@ -36,6 +36,8 @@ DEFAULT_STREAM_PREFIX = "build"
 SOURCE_PREFIX = "sources"
 POLL_INTERVAL_SECONDS = 10
 MAX_CONSECUTIVE_POLL_ERRORS = 5
+LOG_EVENTS_READ = 400
+_FAILED_PHASE_STATUSES = ("FAILED", "FAULT", "TIMED_OUT", "STOPPED")
 
 QUOTA_MESSAGE = (
     "Your AWS account's CodeBuild concurrent-build limit is reached (new accounts can start "
@@ -57,6 +59,20 @@ def _suffix_of(build_id: str) -> str:
 def _log_location(build: dict) -> tuple[str | None, str | None]:
     logs = build.get("logs") or {}
     return logs.get("groupName"), logs.get("streamName")
+
+
+def _failed_phase_header(build: dict) -> str | None:
+    from api.services.build_logs_service import _sanitize_message
+
+    failed = next((p for p in build.get("phases") or [] if p.get("phaseStatus") in _FAILED_PHASE_STATUSES), None)
+    if not failed:
+        return None
+    contexts = "; ".join(
+        f"{c['statusCode']}: {c['message']}" if c.get("statusCode") and c.get("message") else c.get("message") or c.get("statusCode") or ""
+        for c in failed.get("contexts") or []
+    ).strip("; ")
+    detail = contexts or failed["phaseStatus"].replace("_", " ").lower()
+    return _sanitize_message(f"Build failed in {failed.get('phaseType', 'a build phase')}: {detail}")
 
 
 def _error_code(e: ClientError) -> str:
@@ -205,17 +221,12 @@ class CodeBuildBuilder(BuildBackend):
             return None
 
     def _failure_detail(self, session, build: dict, method: str | None = None) -> str:
+        header = _failed_phase_header(build)
         tail = self._log_tail(session, build)
         summary = summarize_build_failure(tail, buildpacks=method == STRATEGY_BUILDPACKS)
-        if summary:
-            return summary
-        failed = next(
-            (p for p in build.get("phases") or [] if p.get("phaseStatus") not in (None, "SUCCEEDED")), None,
-        )
-        if failed:
-            contexts = "; ".join(c.get("message", "") for c in failed.get("contexts") or [] if c.get("message"))
-            return f"Build failed in {failed.get('phaseType', 'a build phase')}: {contexts or failed.get('phaseStatus')}"
-        return f"Build failed ({build.get('buildStatus', 'unknown status')})"
+        if header and summary:
+            return f"{header}\n{summary}"
+        return header or summary or f"Build failed ({build.get('buildStatus', 'unknown status')})"
 
     def _log_tail(self, session, build: dict) -> str | None:
         log_group, stream = _log_location(build)
@@ -223,7 +234,7 @@ class CodeBuildBuilder(BuildBackend):
             return None
         try:
             response = session.client("logs", config=get_boto3_config()).get_log_events(
-                logGroupName=log_group, logStreamName=stream, startFromHead=False, limit=200,
+                logGroupName=log_group, logStreamName=stream, startFromHead=False, limit=LOG_EVENTS_READ,
             )
         except ClientError as e:
             logger.debug(f"Could not read build log stream {stream}: {_error_code(e)}")

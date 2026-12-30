@@ -12,6 +12,18 @@ BUILD_UNAVAILABLE_MESSAGE = "Build service is temporarily unavailable"
 DEFAULT_BUILD_TIMEOUT_SECONDS = 1800
 
 _DOCKER_HUB_RATE_LIMIT_RE = re.compile(r"toomanyrequests|429 too many requests", re.IGNORECASE)
+_FAILURE_ANCHOR_RE = re.compile(
+    r"Command did not exit successfully|Phase complete: \w+ State: FAILED|did not complete successfully|could not find app in|ERROR: failed to (build|detect|export)|^err: ",
+    re.IGNORECASE,
+)
+_BUILD_NOISE_RE = re.compile(
+    r"^(\[Container\] \S+ \S+ )?(Expanding |Assembling file list|Report auto-discover|"
+    r"Phase complete: \w+ State: SUCCEEDED|Phase context status code:\s*Message:\s*$|"
+    r"Phase complete: UPLOAD_ARTIFACTS)",
+)
+FAILURE_LINES_BEFORE = 25
+FAILURE_LINES_AFTER = 8
+MAX_FAILURE_EXCERPT_CHARS = 3000
 _UNSAFE_PATH_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -153,4 +165,10 @@ def summarize_build_failure(log_tail: str | None, buildpacks: bool = False) -> s
     from api.services.build_logs_service import _sanitize_message
 
     lines = [_sanitize_message(line) for line in log_tail.splitlines() if line.strip()]
-    return "\n".join(lines[-10:]) or None
+    lines = [line for line in lines if not _BUILD_NOISE_RE.match(line.strip())]
+    anchor = next((i for i, line in enumerate(lines) if _FAILURE_ANCHOR_RE.search(line)), None)
+    if anchor is None:
+        window = lines[-FAILURE_LINES_BEFORE:]
+    else:
+        window = lines[max(0, anchor - FAILURE_LINES_BEFORE):anchor + FAILURE_LINES_AFTER + 1]
+    return "\n".join(window)[-MAX_FAILURE_EXCERPT_CHARS:] or None
