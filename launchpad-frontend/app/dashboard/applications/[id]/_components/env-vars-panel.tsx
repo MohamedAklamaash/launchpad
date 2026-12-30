@@ -39,6 +39,7 @@ export function EnvVarsPanel({
 }: Props) {
   return (
     <Panel
+      id="env-vars"
       title="Environment variables"
       aside={
         <div className="flex items-center gap-3">

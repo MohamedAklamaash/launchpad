@@ -64,11 +64,13 @@ export function ErrorBanner({
   canRetry,
   retrying,
   onRetry,
+  onEdit,
 }: {
   app: Application;
   canRetry: boolean;
   retrying: boolean;
   onRetry: () => void;
+  onEdit?: () => void;
 }) {
   const failedDeploy = app.status === 'FAILED';
   const title = failedDeploy ? 'The last deploy failed' : 'Something needs attention';
@@ -86,10 +88,15 @@ export function ErrorBanner({
       code={app.failure_hint?.code}
       details={app.error_message ?? undefined}
       action={
-        canRetry && failedDeploy ? (
-          <Button size="sm" onClick={onRetry} disabled={retrying}>
-            <RefreshCw className={cn('size-3.5', retrying && 'motion-safe:animate-spin')} /> {retrying ? 'Queuing…' : 'Retry'}
-          </Button>
+        failedDeploy && (canRetry || onEdit) ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {canRetry && (
+              <Button size="sm" onClick={onRetry} disabled={retrying}>
+                <RefreshCw className={cn('size-3.5', retrying && 'motion-safe:animate-spin')} /> {retrying ? 'Queuing…' : 'Retry'}
+              </Button>
+            )}
+            {onEdit && <Button size="sm" variant="outline" onClick={onEdit}>Edit settings</Button>}
+          </div>
         ) : undefined
       }
     />

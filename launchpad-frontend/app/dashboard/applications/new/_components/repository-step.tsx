@@ -36,6 +36,8 @@ interface Props {
   urlInvalid: boolean;
   portInvalid: boolean;
   showPort?: boolean;
+  /** False when the picker and the detected summary live elsewhere (the one-screen deploy keeps only the build fields here). */
+  showPicker?: boolean;
   inspection: Inspection;
   buildpacks: BuildpacksCapability;
   sourceProviders: SourceProviderCap[];
@@ -88,7 +90,7 @@ function DetectedLine({ inspection, dockerfilePath, port, buildpacks, strategy }
   );
 }
 
-export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = true, inspection, buildpacks, sourceProviders, sourceProvider, onSourceProviderChange, onPickRepo, onUrlChange, onBranchBlur }: Props) {
+export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = true, showPicker = true, inspection, buildpacks, sourceProviders, sourceProvider, onSourceProviderChange, onPickRepo, onUrlChange, onBranchBlur }: Props) {
   const [pickerReason, setPickerReason] = useState<string | null>(null);
   const [pickerCode, setPickerCode] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
@@ -110,6 +112,7 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
 
   return (
     <div className="space-y-5">
+      {showPicker && <>
       {showUrl && sourceProviders.length > 1 && (
         <div role="radiogroup" aria-label="Where the code lives" className="flex flex-wrap gap-2">
           {sourceProviders.map((p) => {
@@ -156,10 +159,11 @@ export function RepositoryStep({ form, set, urlInvalid, portInvalid, showPort = 
           </button>
         </p>
       )}
+      </>}
 
       {form.project_remote_url && (
         <div className="space-y-4">
-          <DetectedLine inspection={inspection} dockerfilePath={form.dockerfile_path} port={form.port} buildpacks={buildpacks} strategy={form.build_strategy} />
+          {showPicker && <DetectedLine inspection={inspection} dockerfilePath={form.dockerfile_path} port={form.port} buildpacks={buildpacks} strategy={form.build_strategy} />}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="app-branch" label="Branch" hint={defaultBranch ? `Default: ${defaultBranch}` : 'Deploys build this branch'}>
               <Input id="app-branch" value={form.project_branch} onChange={(e) => set('project_branch', e.target.value)} onBlur={onBranchBlur} className="font-mono"

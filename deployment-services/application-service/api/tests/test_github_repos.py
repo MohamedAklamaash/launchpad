@@ -130,6 +130,30 @@ def test_inspect_finds_root_dockerfile_and_port(monkeypatch):
     assert all(kwargs["headers"]["Authorization"] == f"token {TOKEN}" for _, kwargs in client.calls)
 
 
+def test_inspect_names_the_variables_of_a_root_env_example_without_their_values(monkeypatch):
+    example = "# app\nDATABASE_URL=postgres://user:hunter2@db/app\nexport SESSION_SECRET=\nDATABASE_URL=again\nPORT=3000\n"
+    _use(monkeypatch, _Client([
+        ("/repos/acme/widgets/git/trees/main", _Resp(200, {"tree": [
+            {"path": "Dockerfile", "type": "blob"}, {"path": ".env.example", "type": "blob"}, {"path": "docs/.env.example", "type": "blob"},
+        ]})),
+        ("/repos/acme/widgets/contents/.env.example", _Resp(200, {"content": base64.b64encode(example.encode()).decode()})),
+        ("/repos/acme/widgets/contents/Dockerfile", _Resp(200, {"content": _dockerfile(3000)})),
+        ("/repos/acme/widgets", _Resp(200, {"default_branch": "main"})),
+    ]))
+    info = inspect_repository(TOKEN, "https://github.com/acme/widgets")
+    assert info["env_keys"] == ["DATABASE_URL", "SESSION_SECRET", "PORT"]
+    assert "hunter2" not in str(info)
+
+
+def test_inspect_without_an_env_example_has_no_env_keys(monkeypatch):
+    _use(monkeypatch, _Client([
+        ("/repos/acme/widgets/git/trees/main", _Resp(200, {"tree": [{"path": "Dockerfile", "type": "blob"}]})),
+        ("/repos/acme/widgets/contents/Dockerfile", _Resp(200, {"content": _dockerfile(3000)})),
+        ("/repos/acme/widgets", _Resp(200, {"default_branch": "main"})),
+    ]))
+    assert inspect_repository(TOKEN, "https://github.com/acme/widgets")["env_keys"] == []
+
+
 def test_inspect_prefers_plain_dockerfile_and_honours_branch(monkeypatch):
     _use(monkeypatch, _Client([
         ("/repos/acme/widgets/git/trees/release", _Resp(200, {"tree": [
@@ -217,6 +241,7 @@ def test_inspect_in_dev_mode_is_deterministic(dev_mode):
     info = inspect_repository(None, "https://github.com/aklamaash/orders-api")
     assert info["dockerfile_path"] == "services/api/Dockerfile" and info["port"] == 8000
     assert inspect_repository(None, "https://github.com/aklamaash/anything")["port"] == 8080
+    assert inspect_repository(None, "https://github.com/aklamaash/storefront")["env_keys"] == ["DATABASE_URL", "SESSION_SECRET"]
 
 
 @pytest.mark.parametrize("text,port", [

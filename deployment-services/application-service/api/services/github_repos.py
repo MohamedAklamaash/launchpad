@@ -16,6 +16,7 @@ from shared.mode import is_dev_mode
 
 from api.builds.preflight import preflight_summary
 from api.common.envs.application import app_config
+from api.sources.env_example import MOCK_ENV_KEYS, env_example_keys
 from api.sources.port import SourceLookupError
 
 logger = logging.getLogger(__name__)
@@ -127,6 +128,7 @@ def _mock_inspection(owner: str, repo: str, branch: str | None) -> dict:
         "dockerfile_path": chosen,
         "port": port,
         "suggested_name": repo,
+        "env_keys": MOCK_ENV_KEYS.get(repo, []),
     }
 
 
@@ -180,4 +182,5 @@ def inspect_repository(token: str | None, remote_url: str, branch: str | None = 
         "port": port,
         "suggested_name": re.sub(r"[^a-z0-9-]+", "-", repo.lower()).strip("-")[:63] or None,
         "preflight": preflight_summary(paths, dockerfiles, read_file),
+        "env_keys": env_example_keys(paths, read_file),
     }

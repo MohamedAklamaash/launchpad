@@ -10,7 +10,8 @@ test('the Port field follows the chosen repository and accepts port 80', async (
 
   await search.fill('storefront');
   await page.getByRole('option', { name: /storefront/ }).first().click();
-  await expect(page.getByText(/^Detected/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Detected plan' })).toBeVisible();
+  await page.getByRole('button', { name: /^Advanced settings/ }).click();
   await expect(port).toHaveValue('3000');
 
   await port.fill('80');

@@ -93,18 +93,18 @@ for (const provider of providers().filter((p) => p.available)) {
         await expectAccessible(page, 'infrastructure page');
 
         // First deploy on the new target, through the wizard: pick a repository from the signed-in
-        // GitHub account (the demo stack lists a fixed set), let it read the Dockerfile and port, deploy.
+        // GitHub account (the demo stack lists a fixed set); the plan is detected and Deploy is one click away.
         const appName = `e2e-app-${Date.now().toString(36)}`;
         await page.goto(`/dashboard/applications/new?infra=${infraId}`);
         await page.getByRole('combobox', { name: /search your repositories/i }).fill('hello');
         await page.getByRole('option', { name: /hello-launchpad/ }).first().click();
-        await expect(page.getByText(/^Detected/)).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Detected plan' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Deploy', exact: true })).toBeEnabled();
+        await page.getByRole('button', { name: /^Advanced settings/ }).click();
         await expect(page.getByLabel(/^port/i)).toHaveValue('8080');
-        await expectAccessible(page, 'app wizard: repository');
-        await page.getByRole('button', { name: /^next/i }).click();
+        await expectAccessible(page, 'app wizard: plan and advanced settings');
         await page.getByLabel(/app name/i).fill(appName);
-        await expectAccessible(page, 'app wizard: settings');
-        await page.getByRole('button', { name: /deploy application/i }).click();
+        await page.getByRole('button', { name: 'Deploy', exact: true }).click();
         await expect(page).toHaveURL(/\/dashboard\/applications\/[0-9a-f-]{36}$/, { timeout: 30_000 });
         appId = page.url().split('/').pop()!;
         const status = async () => (await pageApi<{ status: string }>(page, `/applications/${appId}/`)).status;

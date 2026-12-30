@@ -85,6 +85,10 @@ class AppCreateSerializer(serializers.Serializer):
     alloted_memory = serializers.FloatField(required=False, help_text="Optional on managed compute (default 0.5 GB; ECS Fargate: 0.5-2.0 GB depending on CPU tier). Ignored on VM targets.")
     machine_size = serializers.CharField(required=False, help_text="VM targets only: a machine type from the compute's machine_sizes in /api/infrastructures/capabilities (default: the smallest)")
     envs = serializers.DictField(child=serializers.CharField(), required=False, help_text='e.g. {"NODE_ENV":"production"}')
+    attached_database_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False,
+        help_text="Active managed databases of the same infrastructure to attach; their connection variables are injected at deploy.",
+    )
 
 
 class AppCreateResponseSerializer(serializers.Serializer):

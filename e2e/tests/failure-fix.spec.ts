@@ -98,3 +98,10 @@ test('an unrecognised failure shows its first error line, three steps and a repo
   const report = alert.getByRole('link', { name: 'Report this' });
   await expect(report).toHaveAttribute('href', /Reference%3A\+e2e-unknown-1/);
 });
+
+test('a failed deploy is never a dead end: Retry and Edit settings sit beside the fix', async ({ page }) => {
+  const alert = await openFailedApp(page, BUILD_FAILURE, 'Build failed in BUILD: COMMAND_EXECUTION_ERROR');
+  await expect(alert.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await alert.getByRole('button', { name: 'Edit settings' }).click();
+  await expect(page.getByRole('dialog').getByText('Edit application')).toBeVisible();
+});

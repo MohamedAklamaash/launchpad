@@ -157,6 +157,7 @@ export interface ApplicationCreate {
   alloted_cpu?: number;
   alloted_memory?: number;
   envs?: Record<string, string>;
+  attached_database_ids?: string[];
   kind?: AppKind;
   start_command?: string;
   schedule?: string;
