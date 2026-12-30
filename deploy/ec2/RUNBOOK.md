@@ -106,7 +106,7 @@ and any legacy platform keys you use.
 Schedule it with the systemd timer in `systemd/` (nightly 03:00 UTC, catches up after downtime):
 
 ```bash
-sudo install -m 644 /opt/launchpad/systemd/launchpad-*.{service,timer} /etc/systemd/system/
+sudo install -m 644 /opt/launchpad/systemd/launchpad-{backup,doctor}.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now launchpad-backup.timer launchpad-doctor.timer
 systemctl list-timers 'launchpad-*'
@@ -126,6 +126,45 @@ It exits 1 on any WARN.
 
 Easiest: `python3 gen-env.py` (in `/opt/launchpad`) generates every secret consistently and lists
 what you still have to supply. Run `./check-env.sh` until it prints `env OK`.
+
+## 3b. A second way in besides SSH (optional, nothing here is on by default)
+
+Deploys are `rsync deploy/ec2/ /opt/launchpad/` then `./promote.sh <sha> --mode production` over
+SSH. If port 22 or `sshd` is the only door, losing it means no deploys and no recovery. Add a
+second door from the list below, or take the door away from deploys entirely with the pull updater
+(§6d). Each option is separate and opt-in; nothing in this repo enables one.
+
+**Tailscale SSH** (no open port, identity from your tailnet login):
+1. Install Tailscale from its apt repository (see Tailscale's Ubuntu install page; do not pipe a
+   script into `sh` on this host), then `sudo tailscale up --ssh --advertise-tags=tag:launchpad-host`.
+2. In the tailnet policy file, add an `ssh` rule: `src` your user, `dst` `tag:launchpad-host`,
+   `users` `["root"]` (or a deploy user), `action` `accept` (or `check` for a re-auth prompt).
+   With no matching rule Tailscale SSH refuses everyone.
+3. From your machine: `ssh root@<tailscale name>`. `rsync -e ssh` works the same way.
+4. The tailscale daemon is its own systemd service, independent of `sshd`. Revoke by removing the
+   node in the admin console.
+
+**Cloudflare tunnel SSH route** (tunnel mode only, §4b; reuses the existing connector):
+1. Zero Trust > Networks > Tunnels > `launchpad` > Public Hostname: `ssh.<your zone>`, service
+   `ssh://<edge gateway>:22` (the host as seen from the `edge` network, `172.30.0.1` with the
+   default `EDGE_SUBNET`; `sshd` must listen on it, the default `0.0.0.0` does).
+2. Zero Trust > Access > Applications: a self-hosted app for `ssh.<your zone>` with a policy that
+   allows only your identity. Without it the hostname is open to the internet.
+3. Client: `ssh -o ProxyCommand='cloudflared access ssh --hostname %h' root@ssh.<your zone>`.
+4. This still needs `sshd` running on the host: it replaces the open port, not the daemon. Close
+   the Security Group's port 22 once it works.
+
+**An `sshd` that stays up on a container or VM host** (the failure mode is an `sshd` that does not
+come back after a restart):
+- VM with systemd: `sudo systemctl enable --now ssh`, plus a restart policy via
+  `sudo systemctl edit ssh` with `[Service]` `Restart=always` `RestartSec=5`. Keep
+  `PasswordAuthentication no`, `PermitRootLogin prohibit-password` and your key in
+  `/root/.ssh/authorized_keys` (`sshd -t` before every restart).
+- Container without systemd: run `sshd -D -e` as the container's supervised process, or as a
+  sidecar with `restart: unless-stopped`. Put `/etc/ssh/ssh_host_*` and `/root/.ssh` on a persistent
+  volume, so a recreated container keeps its host key (your client would otherwise refuse it).
+  A cron watchdog (`* * * * * pgrep -x sshd >/dev/null || /usr/sbin/sshd`) is the minimum.
+- Test every option from a second machine before you close the first door.
 
 ## 4. First release
 
@@ -568,6 +607,71 @@ It differed from the real host in four ways:
   root), and a short-lived local certificate. These are expected; see the checklist.
 - **A Django shell prints the MODE=dev boot warning on stdout.** Parse a marker line, never a bare
   number (the first gate read "2120").
+
+## 6d. Pull-based updater (optional, OFF by default)
+
+Instead of pushing a release over SSH, the host can pull one. `pull-updater.sh` is a script plus a
+systemd timer. **Nothing in this repo installs or enables it.** A host that never follows the steps
+below does not change; the units also refuse to start without `/opt/launchpad/updater.conf` and
+`updater/allowed_signers`.
+
+What one tick does (every 10 minutes):
+1. Fetch `POINTER_URL` and `POINTER_URL.sig` over https (size and time capped).
+2. Verify the signature against the pinned public key in `updater/allowed_signers`
+   (`ssh-keygen -Y verify`, namespace `launchpad-release`). No valid signature, nothing else runs.
+3. Parse the pointer strictly (`sha=<7 hex>`, `seq`, `mode=production`, `issued`, `expires`; any other
+   line is refused), then require: not expired, `seq` greater than the last applied one, and not a
+   `seq` that already failed here.
+4. `docker manifest inspect` for all ten images at that sha. If one is missing (the publish job is
+   still running) the tick stops and the next one retries.
+5. `promote.sh <sha> --mode production`. That is the existing path: snapshot, backup, deploy.sh,
+   smoke, edge, doctor, and the whole-promotion rollback on failure. The updater never passes
+   `--purge-demo`, never targets demo mode and never sets `ROLLBACK_ON_FAILURE`.
+6. Success records `applied_seq`; a failure records `failed_seq` (in `releases/updater.state`), so a
+   broken release is not retried every ten minutes. Publish a new pointer with a higher `seq` to
+   retry or to move on.
+
+Trust model:
+- **Who authorises a release:** whoever holds the private release key, nobody else. Generate it on
+  your own machine with a passphrase; it is not a repo, CI or host secret. `publish.yml` and every
+  other workflow can build and push images but cannot make a host deploy them, because they cannot
+  produce a pointer the host accepts. CI gains no new power over the host.
+- **The URL is untrusted.** Host the two files anywhere (release assets, a bucket, the repo). Whoever
+  controls that location can withhold updates or replay an old signed pointer, not forge one. Replay
+  is bounded by `seq` (an applied or older `seq` is ignored) and `expires` (default 72 h).
+- **Rollback** is a new pointer: sign the previous sha with the next `seq`.
+- **Not covered:** the updater deploys images, not scripts. `/opt/launchpad/*.sh`, the compose files
+  and the Caddyfiles change only when you rsync them. A release that needs newer `deploy/ec2` files
+  must be rsynced first.
+- A pointer names a sha tag, not an image digest. For build provenance on every pull, add
+  `export VERIFY_ATTESTATION=1` and `export GITHUB_OWNER=<owner>` to `updater.conf` (needs the `gh`
+  CLI on the host; `deploy.sh` then verifies attestations).
+
+Set up (APPROVAL: this gives a key the power to deploy to production):
+```bash
+# On YOUR machine, once:
+ssh-keygen -t ed25519 -f ~/.ssh/launchpad-release -C launchpad-release
+printf 'launchpad-release %s\n' "$(cut -d' ' -f1,2 ~/.ssh/launchpad-release.pub)" > allowed_signers
+
+# On the host (root):
+install -d -m 755 /opt/launchpad/updater
+install -m 644 -o root allowed_signers /opt/launchpad/updater/allowed_signers
+printf 'POINTER_URL=https://<where you publish>/release-pointer\n' > /opt/launchpad/updater.conf
+/opt/launchpad/pull-updater.sh --dry-run          # verifies and checks images, changes nothing
+install -m 644 /opt/launchpad/systemd/launchpad-updater.{service,timer} /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now launchpad-updater.timer
+journalctl -u launchpad-updater -n 50
+```
+Publish a release (your machine, after `publish.yml` finished for the sha):
+```bash
+deploy/ec2/sign-release.sh <7-char sha> <next seq> ~/.ssh/launchpad-release --out ./out
+# upload out/release-pointer and out/release-pointer.sig next to each other at POINTER_URL
+```
+Turn it off: `systemctl disable --now launchpad-updater.timer`, and `rm /opt/launchpad/updater.conf`.
+Manual `deploy.sh` and `promote.sh` still work at any time. All of them (and the updater) take
+`releases/deploy.lock`, so two never overlap: the loser exits 75, and the updater tries again on the
+next tick. Without systemd, run `pull-updater.sh` from root cron every 10 minutes with its output
+redirected to `/var/log/launchpad-updater.log`.
 
 ## 7. Rotating
 

@@ -51,7 +51,29 @@ else
     PYTEST_GUARD=(-o "faulthandler_timeout=$TEST_TIMEOUT_SECONDS")
 fi
 
+dump_cluster_state() {
+    echo "==> cluster state at exit" >&2
+    docker ps -a --format 'table {{.Names}}\t{{.Status}}' >&2 || true
+    kubectl get pods,jobs,pvc,svc -A -o wide >&2 || true
+    kubectl get events -A --sort-by=.lastTimestamp 2>&1 | tail -60 >&2 || true
+    local pod
+    for pod in $(kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' 2>/dev/null); do
+        echo "--- logs ${pod}" >&2
+        kubectl logs -n "${pod%%/*}" "${pod##*/}" --all-containers --tail=40 >&2 2>&1 || true
+    done
+}
+
+# A step the CI runner kills at its timeout leaves no trace. Ending the run ourselves a few minutes
+# earlier lets the EXIT trap print what the cluster was doing when it stopped making progress.
+LANE_DEADLINE_SECONDS="${LANE_DEADLINE_SECONDS:-1200}"
+trap 'echo "FAIL: lane deadline of ${LANE_DEADLINE_SECONDS}s reached" >&2; exit 124' TERM
+( sleep "$LANE_DEADLINE_SECONDS"; kill -TERM $$; pkill -TERM -P $$ ) &
+deadline_pid=$!
+
 cleanup() {
+    local status=$?
+    kill "$deadline_pid" 2>/dev/null || true
+    [ "$status" = 0 ] || [ "${KEEP:-0}" = 1 ] || dump_cluster_state
     if [ "${KEEP:-0}" != 1 ]; then
         kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
         docker rm -f "$REGISTRY" >/dev/null 2>&1 || true
@@ -396,7 +418,18 @@ fi
 
 if lane_on agent; then
 echo "==> agent image $AGENT_IMAGE (k8s-agent/)"
-retry docker build -q -f "$repo/k8s-agent/Dockerfile" -t "$AGENT_IMAGE" "$repo" >/dev/null
+# The Dockerfile's default base registry (public.ecr.aws) answers shared runner IPs with
+# "toomanyrequests: Data limit exceeded" now and then, and retrying the same registry does not help.
+# Try registries that do not share that quota, in this order.
+build_agent_image() {
+    local base
+    for base in docker.io/library mirror.gcr.io/library public.ecr.aws/docker/library; do
+        docker build -q --build-arg "BASE_REGISTRY=$base" -f "$repo/k8s-agent/Dockerfile" -t "$AGENT_IMAGE" "$repo" >/dev/null && return 0
+        echo "agent base image from $base failed" >&2
+    done
+    return 1
+}
+retry build_agent_image
 kind load docker-image --name "$CLUSTER" "$AGENT_IMAGE" >/dev/null
 
 echo "==> agent mode: the Launchpad side never dials the API server; the agent dials out"
@@ -405,7 +438,14 @@ HOST_IP="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Gatewa
 [ -n "$HOST_IP" ] || { echo "FAIL: no IPv4 gateway on the kind docker network" >&2; exit 1; }
 agent_ready="$work/byo-agent-ready.json"
 agent_done="$work/byo-agent-done"
-(cd "$repo/deployment-services/infrastructure-service" && env -u LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS \
+# The infrastructure-service half serves requests on several threads from the test process. On the
+# default in-memory SQLite they share one connection and overlapping transactions fail with "no such
+# savepoint"; a file test database gives every thread its own connection.
+infra_test_db="$work/infrastructure-agent-lane.sqlite3"
+(cd "$repo/deployment-services/infrastructure-service" && LAUNCHPAD_TEST_DB_FILE="$infra_test_db" \
+    "${PYTHON:-python3}" -m pytest -q "${PYTEST_GUARD[@]}" -p no:cacheprovider api/tests/test_kind_lane_live_server_db.py) \
+    || { echo "FAIL: concurrent requests on the file test database" >&2; exit 1; }
+(cd "$repo/deployment-services/infrastructure-service" && env -u LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS LAUNCHPAD_TEST_DB_FILE="$infra_test_db" \
     LAUNCHPAD_BYO_AGENT_LANE=1 LAUNCHPAD_BYO_AGENT_READY_OUT="$agent_ready" LAUNCHPAD_BYO_AGENT_DONE="$agent_done" \
     LAUNCHPAD_KIND_KUBECONFIG="$work/kubeconfig" LAUNCHPAD_AGENT_HOST_IP="$HOST_IP" LAUNCHPAD_AGENT_IMAGE="$AGENT_IMAGE" \
     LAUNCHPAD_BYO_AGENT_REGISTRY="$REGISTRY:5000/$BYO_REPO" LAUNCHPAD_BYO_AGENT_REGISTRY_USERNAME="$REGISTRY_USER" \

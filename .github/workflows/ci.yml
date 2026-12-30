@@ -51,7 +51,7 @@ jobs:
               deploy/k8s-kind/*|k8s-agent/*|.github/workflows/ci.yml|.github/ci/*) kind=true ;;
               deployment-services/application-service/api/k8s/*|deployment-services/application-service/api/builds/*) kind=true ;;
               deployment-services/infrastructure-service/api/cloud_providers/byo/*|deployment-services/shared/k8s/*) kind=true ;;
-              deployment-services/requirements.txt|*Dockerfile*) kind=true ;;
+              deployment-services/requirements.txt|*Dockerfile*|deployment-services/*/conftest.py|deployment-services/*/test_settings.py) kind=true ;;
               deployment-services/*/api/tests/*kind*|app_scripts/*k8s_service_account*|app_scripts/tests/fake_kubectl*) kind=true ;;
             esac
           done < <(git diff --name-only "$BASE_SHA" HEAD)
@@ -547,6 +547,12 @@ jobs:
         if: matrix.part == 'scripts'
         run: bash deploy/ec2/tests/promote.sh
 
+      # Real ssh-keygen signatures against a stub curl/docker/promote.sh: only the pinned key's pointer is
+      # applied; replayed, expired, unsigned or malformed pointers and missing images are refused.
+      - name: pull-updater.sh trust rules, and deploy.sh/promote.sh never overlap
+        if: matrix.part == 'scripts'
+        run: bash deploy/ec2/tests/pull-updater.sh
+
       - name: doctor.sh and restore.sh fail cleanly without a stack
         if: matrix.part == 'compose'
         working-directory: deploy/ec2
@@ -578,7 +584,8 @@ jobs:
             init/postgres-roles.sh init/rabbitmq-init.sh \
             init/redis-entrypoint.sh init/mongo-user.sh aws/render-platform-policy.sh \
             set-real-mode.sh set-demo-mode.sh tests/rabbitmq-permissions.sh tests/test_production_guard.sh tests/test_demo_mode.sh \
-            demo/seed-demo.sh tests/deploy-rollback.sh promote.sh tests/promote.sh
+            demo/seed-demo.sh tests/deploy-rollback.sh promote.sh tests/promote.sh \
+            pull-updater.sh sign-release.sh tests/pull-updater.sh
 
   test-k8s-agent:
     name: Tests (k8s-agent)

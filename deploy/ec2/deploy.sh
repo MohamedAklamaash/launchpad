@@ -28,6 +28,7 @@ fi
 cd "$(dirname "$(readlink -f "$0")")"
 # shellcheck source=lib.sh
 . ./lib.sh
+take_deploy_lock
 mkdir -p releases
 
 echo "== 1/7 config checks"

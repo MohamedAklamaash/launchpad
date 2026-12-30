@@ -64,6 +64,7 @@ phase_done() { timings+=("$(printf '%-12s %4ss' "$current_phase" $((SECONDS - ph
 summary() { echo "== timings"; printf '   %s\n' "${timings[@]}"; echo "   total        ${SECONDS}s"; }
 
 phase preflight
+take_deploy_lock
 if [ "${LAUNCHPAD_TEST_HOST:-0}" != 1 ]; then
     [[ "$TAG_NEW" =~ ^[0-9a-f]{7,40}$ ]] || { echo "tag must be a git sha, not '$TAG_NEW'" >&2; exit 2; }
     [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
