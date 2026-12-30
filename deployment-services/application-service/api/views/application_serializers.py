@@ -15,10 +15,19 @@ class AppListItemSerializer(serializers.Serializer):
     updated_at = serializers.DateTimeField()
 
 
+class FailureSnippetSerializer(serializers.Serializer):
+    title = serializers.CharField()
+    language = serializers.CharField()
+    code = serializers.CharField()
+
+
 class FailureHintSerializer(serializers.Serializer):
     code = serializers.CharField()
     reason = serializers.CharField()
     next_step = serializers.CharField()
+    steps = serializers.ListField(child=serializers.CharField(), help_text="Numbered fix: screen, setting, command")
+    snippet = FailureSnippetSerializer(allow_null=True, help_text="Copy-ready code block for the fix")
+    deployment_id = serializers.CharField(required=False, allow_null=True, help_text="Reference to quote when reporting the failure")
 
 
 class AppDetailSerializer(serializers.Serializer):
@@ -54,6 +63,9 @@ class AppDetailSerializer(serializers.Serializer):
     error_message = serializers.CharField(allow_null=True)
     failure_hint = FailureHintSerializer(
         allow_null=True, help_text="Plain-language reason and next step when error_message matches a known failure",
+    )
+    webhook_hint = FailureHintSerializer(
+        allow_null=True, help_text="Fix for a rejected or failed last push webhook delivery",
     )
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()

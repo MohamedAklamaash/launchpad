@@ -55,7 +55,15 @@ export async function appsStatus(ctx: Ctx, ref: string): Promise<void> {
     if (detail.error_message) ctx.out.line(`error:   ${detail.error_message}`);
     if (detail.failure_hint) {
         ctx.out.line(`reason:  ${detail.failure_hint.reason}`);
-        ctx.out.line(`next:    ${detail.failure_hint.next_step}`);
+        const steps = detail.failure_hint.steps?.length
+            ? detail.failure_hint.steps
+            : [detail.failure_hint.next_step];
+        ctx.out.line('how to fix:');
+        steps.forEach((step, i) => ctx.out.line(`  ${i + 1}. ${step}`));
+        if (detail.failure_hint.snippet)
+            ctx.out.line(
+                `${detail.failure_hint.snippet.title}:\n${detail.failure_hint.snippet.code}`,
+            );
     }
     ctx.out.data(detail);
 }

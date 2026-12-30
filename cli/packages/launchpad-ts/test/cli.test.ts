@@ -117,7 +117,10 @@ describe('read commands', () => {
         assert.equal(byName.code, 0);
         assert.match(byName.stdout, /status:\s+FAILED/);
         assert.match(byName.stdout, /build failed/);
-        assert.match(byName.stdout, /Check the Dockerfile/);
+        assert.match(
+            byName.stdout,
+            /how to fix:\n {2}1\. Check the Dockerfile path in Settings\.\n {2}2\. Click Retry\./,
+        );
         const byId = await run(['apps', 'status', APP_WEB_1, '--json'], { env: authed() });
         assert.equal(json(byId).name, 'web');
         for (const r of [byName, byId]) {

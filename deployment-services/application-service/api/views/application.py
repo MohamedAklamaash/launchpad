@@ -13,7 +13,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from shared.errors.exception import HttpError
-from shared.errors.failure_hints import explain_failure
+from shared.errors.failure_hints import explain_failure, explain_failure_or_generic
 from shared.kill_switch import PlatformPaused
 from shared.ratelimit.quota import QuotaExceeded
 
@@ -202,7 +202,12 @@ class ApplicationDetailDeleteView(APIView):
             "infrastructure_exited": app.infrastructure.exited_at is not None,
             "build_id": app.build_id,
             "error_message": shown_error,
-            "failure_hint": explain_failure(shown_error, app.infrastructure.cloud_provider),
+            "failure_hint": explain_failure_or_generic(
+                shown_error, app.infrastructure.cloud_provider, deployment_id=str(app.build_id or app.id),
+            ),
+            "webhook_hint": explain_failure(
+                "webhook_delivery_error" if app.last_webhook_result == "error" else None, None, "source",
+            ),
             "created_at": app.created_at.isoformat() if app.created_at else None,
             "updated_at": app.updated_at.isoformat() if app.updated_at else None,
         })

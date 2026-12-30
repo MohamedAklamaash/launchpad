@@ -1,6 +1,7 @@
 from django.conf import settings
 from rest_framework import status
 from rest_framework.response import Response
+from shared.errors.failure_hints import explain_failure
 from shared.kill_switch import PlatformPaused, require_running
 from shared.ratelimit.quota import QuotaExceeded, QuotaRule, charge
 
@@ -44,8 +45,9 @@ def charge_preview_quota(*, application_id, organization_id) -> None:
 def quota_exceeded_response(exc: QuotaExceeded | PlatformPaused) -> Response:
     if isinstance(exc, PlatformPaused):
         return Response(exc.as_response_body(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    body = {**exc.as_response_body(), "failure_hint": explain_failure(f"{exc.code} Retry-After", None, "quota")}
     return Response(
-        exc.as_response_body(),
+        body,
         status=status.HTTP_429_TOO_MANY_REQUESTS,
         headers={"Retry-After": str(exc.retry_after)},
     )

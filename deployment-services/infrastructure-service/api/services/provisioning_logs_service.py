@@ -6,7 +6,7 @@ from api.repositories.infrastructure import InfrastructureRepository
 from api.services.log_redaction import redact_provisioning_text
 from api.services.org_authz import Capability, get_infra_with_capability, orgs_enabled
 from api.services.terraform_worker import MAX_LOG_CHARS
-from shared.errors.failure_hints import explain_failure
+from shared.errors.failure_hints import explain_failure_or_generic
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,9 @@ class ProvisioningLogsService:
         return {
             "status": env.status,
             "error_message": error.text or None,
-            "failure_hint": explain_failure(error.text, env.infrastructure.cloud_provider, "provision"),
+            "failure_hint": explain_failure_or_generic(
+                error.text, env.infrastructure.cloud_provider, "provision", deployment_id=str(infra_id),
+            ),
             "logs": logs.text,
             "withheld_lines": logs.withheld_lines,
             "truncated": truncated,
