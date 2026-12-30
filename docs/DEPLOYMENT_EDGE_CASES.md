@@ -6,6 +6,17 @@ This document covers common deployment issues and their solutions.
 
 ## Port Configuration Issues
 
+### Low ports (1 to 1023), for example nginx images on port 80
+
+Any container port from 1 to 65535 is accepted. Each target handles a low port itself:
+
+- **ECS Fargate**: the nginx sidecar normally listens on 80 in the task's shared network namespace. For an app on port 80 the sidecar listens on 18080 instead and the service's load balancer, task definition and security group follow it (`aws/container_config.py` `sidecar_port`). A service updated to port 80 has its load balancer container port repointed in the same deployment.
+- **Kubernetes (EKS, GKE, AKS, BYO)**: the app container keeps `drop: ALL` and `allowPrivilegeEscalation: false` and gains only `NET_BIND_SERVICE` when its port is below 1024. That capability is allowed under the baseline and restricted Pod Security profiles. It helps images whose process starts as root (the nginx master process does). An image that switches to a non-root user before binding a low port still needs to listen on a port of 1024 or more.
+- **EC2 Docker host**: `docker run -p 80:<port>`; the container port can be anything, the host publishes 80.
+- **Cloud Run and Container Apps**: the port is passed through as the ingress target port; both accept 1 to 65535.
+
+The new-application wizard fills the Port field from the Dockerfile on every repository, branch or URL change and never carries a port from one repository to the next. A port you type for the repository you are on is kept.
+
 ### Issue: App listens on different port than configured
 
 **Symptom**: 503 errors, NGINX logs show "waiting for port", task fails after 180s

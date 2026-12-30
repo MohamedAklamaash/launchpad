@@ -569,3 +569,31 @@ def test_rollout_complete_waits_for_the_new_generation_to_replace_the_old(state,
 
     assert _rollout_complete(_deployment(*state)) is complete
 
+
+def _app_security_context(application):
+    pod = _objects(application)[("deployment", "app-myapp", "myapp")].spec.template.spec
+    return pod.containers[0].security_context
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("port", [1, 80, 1023])
+def test_low_port_adds_only_net_bind_service(application, deploy, port):
+    application.port = port
+    application.save(update_fields=["port"])
+    deploy(application)
+    context = _app_security_context(application)
+    assert context.capabilities.drop == ["ALL"]
+    assert context.capabilities.add == ["NET_BIND_SERVICE"]
+    assert context.allow_privilege_escalation is False
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("port", [1024, 8080])
+def test_unprivileged_port_adds_no_capability(application, deploy, port):
+    application.port = port
+    application.save(update_fields=["port"])
+    deploy(application)
+    context = _app_security_context(application)
+    assert context.capabilities.drop == ["ALL"]
+    assert not context.capabilities.add
+
