@@ -1,5 +1,3 @@
-"""Azure DiscoveryPort against stubbed ARM: normalized rows per resource type, no secret field copied,
-denial and unregistered-provider outcomes as data, the resource group as the scope, deterministic demo."""
 import json
 import types
 

@@ -6,8 +6,6 @@ HOST_PORT_SPAN = 10000
 
 
 class VmDemoRuntime(SimulatedRuntime):
-    """One Docker host per infrastructure, any provider: the app runs as a container and
-    Caddy routes /<slug> to it. Simulated; the real runtime goes over the provider's channel."""
 
     label = "VM (Docker host) compute"
 

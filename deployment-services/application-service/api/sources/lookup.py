@@ -1,5 +1,3 @@
-"""Shared plumbing of the GitLab and Bitbucket providers: one HTTP call that turns every failure
-into a SourceLookupError with a stable code, the demo-mode switch, and the archive download."""
 import json
 import logging
 import os
@@ -55,8 +53,6 @@ def json_body(label: str, response: requests.Response):
 
 
 def post_comment(label: str, url: str, headers: dict, body: dict) -> int | None:
-    """POSTs a comment and returns its numeric id; None when the provider refused it. Lookup errors
-    (unreachable, token no longer accepted) propagate for the caller to log."""
     response = call(label, "POST", url, headers=headers, json=body)
     if response.status_code != 201:
         logger.info("%s answered %s to a pull request comment; skipping", label, response.status_code)
@@ -71,7 +67,6 @@ def max_archive_bytes() -> int:
 
 
 def download_archive(label: str, url: str, headers: dict, dest_path, detail: str) -> str:
-    """Streams the archive to `dest_path`, capped. Raises SourceFetchError."""
     try:
         response = call(label, "GET", url, headers=headers, stream=True, timeout=ARCHIVE_TIMEOUT)
     except SourceLookupError as e:

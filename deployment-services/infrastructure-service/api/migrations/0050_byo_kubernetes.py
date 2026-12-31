@@ -1,5 +1,3 @@
-# Choices only: adds the bring-your-own Kubernetes provider ("byo") and compute type ("byo_k8s").
-
 from django.db import migrations, models
 
 

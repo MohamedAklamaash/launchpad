@@ -1,5 +1,3 @@
-"""The verdict of the source preflight (api/builds/preflight.py): what a source tree is, what
-Launchpad will do with it, or why it cannot and the exact fix."""
 from dataclasses import dataclass
 
 KIND_DOCKERFILE = "dockerfile"
@@ -10,8 +8,6 @@ KIND_PYTHON = "python"
 KIND_NODE_UNRUNNABLE = "node_unrunnable"
 KIND_UNKNOWN = "unknown"
 
-# The environment-variables buildpack must run before the web server's launch-time setup, or the
-# default PORT it bakes in is applied too late and nginx listens on 8080.
 STATIC_BUILDPACK_ORDER = ("paketo-buildpacks/environment-variables", "paketo-buildpacks/web-servers")
 STATIC_DEFAULT_PORT = 8080
 

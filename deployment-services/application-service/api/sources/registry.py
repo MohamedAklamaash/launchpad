@@ -1,6 +1,3 @@
-"""Which source provider an application uses, chosen from data: its `source_provider`. One
-implementation per id in shared/source_catalog.py; no caller names a provider
-(`api/tests/test_source_provider_ports.py` fails on new branches outside this package)."""
 from django.conf import settings
 from shared.source_catalog import SOURCE_PROVIDERS, enabled_source_provider_ids
 
@@ -29,8 +26,6 @@ def enabled_provider(provider_id: str) -> SourceProvider | None:
 
 
 def provider_for_application(application) -> SourceProvider:
-    """The application's provider. A provider switched off after the application was made still
-    resolves, so existing deploys and webhooks keep working until the owner removes the application."""
     provider = PROVIDERS.get(getattr(application, "source_provider", None) or "github")
     if provider is None:
         raise SourceFetchError("This application's source provider is not supported")

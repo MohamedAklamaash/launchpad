@@ -368,11 +368,6 @@ class ApplicationRetryDeployView(APIView):
                 app.auto_deploy_paused = False
                 app.save(update_fields=['auto_deploy_paused'])
 
-            # An app that has served a successful deployment keeps its live service, rule, target group and
-            # task definition: the next deploy updates them in place, exactly as a redeploy does. Only an
-            # app that never went live has partial resources from the failed attempt worth removing.
-            # (Real run: the cleanup of a previously live service ran after the retried deploy had
-            # succeeded and deleted the service that deploy had just updated.)
             was_live = Deployment.objects.filter(application=app, status=Deployment.STATUS_SUCCEEDED).exists()
             if was_live:
                 app.status = 'CREATED'

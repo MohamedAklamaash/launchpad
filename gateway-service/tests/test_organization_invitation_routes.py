@@ -1,6 +1,3 @@
-"""F9 ticket 6: gateway routes for organization invitations, proxied to auth-service the
-same way every other /auth/* route is (the gateway never verifies JWTs, it passes
-Authorization through)."""
 import os
 
 import pytest

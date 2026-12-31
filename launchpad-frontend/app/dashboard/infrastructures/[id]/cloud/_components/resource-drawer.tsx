@@ -58,12 +58,6 @@ function DetailTable({ title, rows }: { title: string; rows: Record<string, stri
   );
 }
 
-/**
- * Everything Launchpad read about one row: status, attributes, counts, tags, the rows it points
- * at, its structured details (rules, routes, listeners) and its signals, with the one-click ways
- * out: the console, the network's topology, the related rows in the table, and for a Launchpad-
- * managed row the teardown flow.
- */
 export function ResourceDrawer({
   item,
   infraId,
@@ -80,9 +74,7 @@ export function ResourceDrawer({
   item: InventoryItem | null;
   infraId: string;
   consoleLabel: string;
-  /** Owners and admins only: the teardown flow deletes the whole infrastructure. */
   canTeardown: boolean;
-  /** What the provider lets a user do to a row, from the inventory response; nothing here names a provider. */
   actionCatalog: ActionSpec[];
   canAct: boolean;
   onRefreshPolicy?: () => void;

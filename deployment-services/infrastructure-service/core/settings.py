@@ -92,7 +92,6 @@ elif _platform_principal_arn:
 elif is_dev_mode(app_config.mode):
     LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = "arn:aws:iam::000000000000:user/dev-placeholder"
 elif keyless_trust_default():
-    # Keyless trust: no platform IAM user. external_id infrastructures (if any) report it is missing.
     LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = None
 else:
     raise ValueError(
@@ -118,7 +117,6 @@ MAX_PENDING_CUSTOM_DOMAINS_PER_INFRA = int(os.environ.get('MAX_PENDING_CUSTOM_DO
 
 COST_QUERY_MAX_MONTHS = int(os.environ.get('COST_QUERY_MAX_MONTHS', '3'))
 
-# Read-only discovery of what already exists in a connected account (docs/DISCOVERY.md).
 RATE_BUDGET_DISCOVERY_LIMIT = int(os.environ.get('RATE_BUDGET_DISCOVERY_LIMIT', '60'))
 RATE_BUDGET_DISCOVERY_WINDOW_SECONDS = int(os.environ.get('RATE_BUDGET_DISCOVERY_WINDOW_SECONDS', '60'))
 RATE_BUDGET_DISCOVERY_REFRESH_LIMIT = int(os.environ.get('RATE_BUDGET_DISCOVERY_REFRESH_LIMIT', '6'))
@@ -126,26 +124,18 @@ RATE_BUDGET_DISCOVERY_REFRESH_WINDOW_SECONDS = int(os.environ.get('RATE_BUDGET_D
 RATE_BUDGET_INVENTORY_ACTION_LIMIT = int(os.environ.get('RATE_BUDGET_INVENTORY_ACTION_LIMIT', '30'))
 RATE_BUDGET_INVENTORY_ACTION_WINDOW_SECONDS = int(os.environ.get('RATE_BUDGET_INVENTORY_ACTION_WINDOW_SECONDS', '60'))
 DISCOVERY_CACHE_TTL_SECONDS = int(os.environ.get('DISCOVERY_CACHE_TTL_SECONDS', '300'))
-# Below the gateway's 10 s upstream timeout: a read that overruns is reported per section as a timeout.
 DISCOVERY_TIMEOUT_SECONDS = float(os.environ.get('DISCOVERY_TIMEOUT_SECONDS', '8'))
 DISCOVERY_MAX_REGIONS = int(os.environ.get('DISCOVERY_MAX_REGIONS', '4'))
 DISCOVERY_MAX_ITEMS_PER_SECTION = int(os.environ.get('DISCOVERY_MAX_ITEMS_PER_SECTION', '200'))
 
 COST_ESTIMATE_VCPU_HOUR_USD = float(os.environ.get('COST_ESTIMATE_VCPU_HOUR_USD', '0.040478'))
 COST_ESTIMATE_GB_HOUR_USD = float(os.environ.get('COST_ESTIMATE_GB_HOUR_USD', '0.004446'))
-# Trial mode (api/services/ttl.py): warning emails this many hours before an infrastructure's
-# expires_at, and how often the worker checks.
 TTL_WARNING_HOURS = tuple(int(h) for h in os.environ.get('TTL_WARNING_HOURS', '24,1').split(',') if h.strip())
 TTL_CHECK_INTERVAL_SECONDS = int(os.environ.get('TTL_CHECK_INTERVAL_SECONDS', '300'))
-# A failed automatic deletion is retried after this long (never while it waits on a person).
 TTL_RETRY_AFTER_HOURS = int(os.environ.get('TTL_RETRY_AFTER_HOURS', '6'))
-# Days without a deploy before an infrastructure that costs money shows the idle banner (0 = off).
 IDLE_HINT_DAYS = int(os.environ.get('IDLE_HINT_DAYS', '7'))
 COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD = float(os.environ.get('COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD', '0.10'))
 
-# Legacy: the platform-owned Route53 zone (infra/platform-dns, the dns-writer process) that
-# named every app <slug>.<dns_label>.<PLATFORM_BASE_DOMAIN>. Off by default: app URLs, DNS and
-# TLS live in the customer's own cloud account. Only hosts still serving those hostnames set it.
 LEGACY_PLATFORM_DNS_ENABLED = os.environ.get('LEGACY_PLATFORM_DNS_ENABLED', 'False').lower() == 'true'
 
 _platform_base_domain = os.environ.get('PLATFORM_BASE_DOMAIN')
@@ -266,28 +256,15 @@ REDIS_USERNAME = app_config.redis_username or None
 REDIS_DB = app_config.redis_db
 
 EKS_ENABLED = os.environ.get('EKS_ENABLED', 'False').lower() == 'true'
-# VM (plain Docker host) compute: ec2 / gce / azure_vm. Always on in demo mode. Outside demo
-# mode it needs this flag and a provider that provisions it for real (provisions_for_real).
 VM_ENABLED = os.environ.get('VM_ENABLED', 'False').lower() == 'true'
-# Managed databases on EC2 (Docker host) infrastructures (docs/EC2_DATABASES.md): mock-verified only, off
-# until a real-account run passes. Gates creating one; databases that already exist keep rendering.
 EC2_DATABASES_ENABLED = os.environ.get('EC2_DATABASES_ENABLED', 'False').lower() == 'true'
-# Background workers and cron jobs as app kinds (docs/BACKGROUND_JOBS.md). Same value in application- and
-# infrastructure-service; off is the one-line rollback and leaves every existing web app untouched.
 BACKGROUND_JOBS_ENABLED = os.environ.get('BACKGROUND_JOBS_ENABLED', 'False').lower() == 'true'
 
-# Per-pull-request preview deployments (application-service enforces; this service only reports it in
-# /capabilities). Must equal application-service's value. Off by default.
 PREVIEW_DEPLOYMENTS_ENABLED = os.environ.get('PREVIEW_DEPLOYMENTS_ENABLED', 'False').lower() == 'true'
 
-# GitLab and Bitbucket repositories next to GitHub (docs/SOURCE_PROVIDERS.md). Same value in both Django services.
 SOURCE_PROVIDERS_ENABLED = os.environ.get('SOURCE_PROVIDERS_ENABLED', 'False').lower() == 'true'
 FIX_PULL_REQUESTS_ENABLED = os.environ.get('FIX_PULL_REQUESTS_ENABLED', 'False').lower() == 'true'
 
-# GCP/Azure (Beta) Terraform provisioning has never run against a real account.
-# Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.
-# The image the in-account CodeBuild project builds with (infra/aws/modules/build var.build_image).
-# Empty keeps the module default (CodeBuild's standard image); an emulator lane sets its own.
 CODEBUILD_BUILD_IMAGE = os.environ.get("CODEBUILD_BUILD_IMAGE", "").strip()
 
 REAL_PROVISIONING_PROVIDERS = frozenset(
@@ -306,31 +283,18 @@ if EKS_ENABLED and not is_dev_mode(app_config.mode):
             f"{os.environ.get('EKS_PUBLIC_ACCESS_CIDRS', '')!r}): {exc}"
         ) from exc
 
-# A real Beta path stores a sealed customer credential (Azure client secret, bring-your-own
-# Kubernetes token), so listing any provider outside MODE=dev needs PROVIDER_CREDENTIAL_ENCRYPTION_KEYS.
 if REAL_PROVISIONING_PROVIDERS and not is_dev_mode(app_config.mode):
     load_credential_keys(os.environ.get("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", ""), is_dev=False)
 allow_private_k8s_endpoints()
 
-# Where Entra sends the admin after consent: this service's public consent callback, registered as
-# a redirect URI on Launchpad's Azure app. Its origin is also the dashboard origin.
 AZURE_CONSENT_REDIRECT_URI = os.environ.get("AZURE_CONSENT_REDIRECT_URI", "").strip()
-# Which trust new Azure infrastructures get: web_identity (default; the customer's app trusts Launchpad's
-# OIDC issuer through a federated credential, nothing stored), consent (Launchpad's multi-tenant app) or
-# client_secret (rollback). Each falls back to the next when its prerequisite is missing: web_identity
-# needs LAUNCHPAD_OIDC_*, consent needs AZURE_PLATFORM_* and AZURE_CONSENT_REDIRECT_URI.
 AZURE_DEFAULT_TRUST_MODE = os.environ.get("AZURE_DEFAULT_TRUST_MODE", "web_identity").strip().lower()
 if AZURE_DEFAULT_TRUST_MODE not in ("web_identity", "consent", "client_secret"):
     raise ValueError("AZURE_DEFAULT_TRUST_MODE must be web_identity, consent or client_secret")
-# Which trust new AWS infrastructures get once Launchpad's OIDC issuer is configured: web_identity
-# (default, keyless) or external_id (rollback: AssumeRole with the platform IAM user's keys).
 AWS_DEFAULT_TRUST_MODE = os.environ.get("AWS_DEFAULT_TRUST_MODE", "web_identity").strip().lower()
 if AWS_DEFAULT_TRUST_MODE not in ("web_identity", "external_id"):
     raise ValueError("AWS_DEFAULT_TRUST_MODE must be web_identity or external_id")
 
-# Launchpad's multi-tenant Azure app (consent onboarding, Beta). Optional: unset keeps the
-# per-customer client secret. When set outside MODE=dev, a bad id or unreadable certificate is a
-# startup error rather than a failed onboarding later.
 if (os.environ.get("AZURE_PLATFORM_CLIENT_ID") or os.environ.get("AZURE_PLATFORM_CERTIFICATE")) \
         and not is_dev_mode(app_config.mode):
     from api.cloud_providers.azure import platform_identity as _azure_platform_identity
@@ -338,9 +302,6 @@ if (os.environ.get("AZURE_PLATFORM_CLIENT_ID") or os.environ.get("AZURE_PLATFORM
     _azure_platform_identity.client_id()
     _azure_platform_identity.certificate()
 
-# Launchpad's own OIDC issuer (keyless trust; api/services/oidc_issuer.py). Optional: unset keeps
-# AWS on AssumeRole + ExternalId with platform keys. Set outside MODE=dev, a bad issuer URL or an
-# unreadable signing key is a startup error rather than a failed onboarding later.
 if not is_dev_mode(app_config.mode):
     from api.services import oidc_issuer as _oidc_issuer
 
@@ -393,15 +354,8 @@ os.makedirs(LOG_DIR, exist_ok=True)
 
 LOGGING = build_logging('infrastructure-service', LOG_DIR, quiet=('botocore', 'urllib3', 'kubernetes', 'pika'))
 
-# Second secret for the internal session-credentials broker (keyless AWS trust): held only by
-# application-service and infrastructure-service, unlike INTERNAL_API_TOKEN. Unset: the broker
-# refuses, so keyless infrastructures cannot be reached from application-service.
 SESSION_BROKER_TOKEN = os.environ.get("SESSION_BROKER_TOKEN", "").strip()
 
-# Bring-your-own Kubernetes in agent mode (api/cloud_providers/byo/agent.py): how long a poll from the
-# in-cluster agent blocks (keep it under the gateway's 10 s proxy timeout), how long a command may take,
-# after how long without a poll the agent counts as offline, how long provisioning waits for a freshly
-# installed agent's first poll, and the image the connect script installs.
 BYO_AGENT_POLL_WAIT_SECONDS = int(os.environ.get("BYO_AGENT_POLL_WAIT_SECONDS", "8"))
 BYO_AGENT_COMMAND_TIMEOUT_SECONDS = int(os.environ.get("BYO_AGENT_COMMAND_TIMEOUT_SECONDS", "60"))
 BYO_AGENT_OFFLINE_AFTER_SECONDS = int(os.environ.get("BYO_AGENT_OFFLINE_AFTER_SECONDS", "90"))

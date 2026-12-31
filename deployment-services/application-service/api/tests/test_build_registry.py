@@ -1,7 +1,3 @@
-"""Which builder runs a build, from data alone: demo mode simulates; a provider's in-account
-build service runs once the environment carries its outputs; the legacy platform builder
-only behind its flag; otherwise a refusal the customer can act on. Log reads route by the
-build_task_id prefix the builder wrote."""
 from types import SimpleNamespace
 
 import pytest
@@ -51,7 +47,6 @@ def test_the_legacy_platform_builder_runs_only_behind_its_flag(settings):
 
 
 def test_a_cluster_the_customer_brings_builds_inside_itself_without_provisioned_outputs(settings):
-    """BYO needs no build project or bucket: a BuildKit Job runs in the app namespace, legacy flag or not."""
     assert registry.select_backend(_infra("byo"), _env()).id == "in_cluster_buildkit"
     settings.LEGACY_PLATFORM_BUILDER_ENABLED = True
     assert registry.select_backend(_infra("byo"), _env()).id == "in_cluster_buildkit"

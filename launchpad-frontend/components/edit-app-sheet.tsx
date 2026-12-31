@@ -26,7 +26,6 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onSaved: (updated: Application) => void;
-  /** Focus this command field on open: the link in a failure's fix steps. */
   focusField?: CommandField | null;
 }
 

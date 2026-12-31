@@ -1,11 +1,3 @@
-// Fails when a prerendered page's first-load JavaScript (every script its HTML references,
-// gzipped) exceeds its budget. Run after `next build`: node scripts/bundle-budget.mjs
-// Budgets sit a few percent above the sizes at the time they were set (2026-12-11: public pages
-// 201-243 KB, dashboard 316-327 KB). Raise one only with a reason in the commit message.
-// 2026-12-30: /dashboard 358 -> 362; the install, build and start command fields with the What runs preview (new application wizard and edit sheet) took /dashboard/applications/new to 358.8.
-// 2026-12-30: /dashboard 352 -> 358; the connected-accounts rows, the repository picker (source chips, per-source errors, keyboard combobox) and the first-run code step share one source-mark registry; the wizard and settings pages sat at 353.6 and 352.4.
-// 2026-12-30: / 258 -> 262; /login gained Google sign-in, email sign-up (lazy chunk) and their error copy, and sat at 257.9-258.0.
-// 2026-12-29: /dashboard 345 -> 352; the settings page gained the change-password card (shared api-error and password-policy code), and other dashboard pages already sat at 344.6.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';

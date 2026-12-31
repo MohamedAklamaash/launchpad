@@ -1,5 +1,3 @@
-"""Cost hints from the price data (shared/cloud_prices.json): what an infrastructure costs per day
-while it exists, and whether it has sat idle. Estimates; the customer's bill is the truth."""
 import logging
 from datetime import datetime
 
@@ -45,8 +43,6 @@ def _databases(infra):
 
 
 def infra_estimate(infra, rows=None) -> dict:
-    """rows: this infrastructure's applications from application-service (state, machine size); the
-    local mirror stands in when it was unreachable and every app is then assumed to be running."""
     apps = _usage_from_mirror(infra) if rows is None else _usage_from_rows(rows)
     return estimate(infra.cloud_provider, infra.compute_type, _databases(infra), apps, region=infra.region)
 
@@ -72,7 +68,6 @@ def idle_hint(infra, cost: dict, last_deploys=None) -> dict:
     idle_days = (timezone.now() - last_activity).days
     threshold = getattr(settings, "IDLE_HINT_DAYS", 7)
     return {
-        # A demo (simulated) infrastructure costs nothing real, so it is never flagged.
         "idle": threshold > 0 and idle_days >= threshold and cost["usd_per_day"] > 0 and not infra.is_mock,
         "idle_days": idle_days,
         "threshold_days": threshold,
@@ -105,8 +100,6 @@ def _rows_by_infrastructure(infras) -> dict:
 
 
 def running_costs(infras) -> dict:
-    """The Overview's 'what is still running and what it costs per day'. Idle is not computed here;
-    the infrastructure page shows it."""
     infras = [i for i in infras if getattr(i, "exited_at", None) is None]
     rows_by_infra = _rows_by_infrastructure(infras)
     rows = []

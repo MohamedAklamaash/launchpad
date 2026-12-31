@@ -1,7 +1,3 @@
-"""Azure TeardownPort against a fake ARM (never a real subscription): inside the resource group it
-deletes exactly the tagged resources plus the untagged state account, in dependency order; the Key
-Vault it leaves soft-deleted is retained (free, not blocking); an AKS node group that outlives its
-cluster blocks as a manual step; Launchpad's own access is a manual customer step."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -186,7 +182,7 @@ def test_consent_mode_revokes_through_the_tag_not_an_app_registration(infra):
 
 
 def test_a_type_launchpad_cannot_delete_stays_a_leftover_with_commands(infra):
-    cloud, _state, node_group = footprint(infra)  # the state account stays while "odd" is refused
+    cloud, _state, node_group = footprint(infra)
     rid = f"{GROUP}/providers/Microsoft.Web/sites/odd"
     cloud.add(f"{ARM}{GROUP}/resources", f"{ARM}{rid}", {
         "id": rid, "type": "Microsoft.Web/sites", "name": "odd", "location": "westeurope",

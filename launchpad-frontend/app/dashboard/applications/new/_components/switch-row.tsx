@@ -1,6 +1,5 @@
 import { cn } from '@/lib/utils';
 
-/** A labelled on/off setting: the whole row is one switch, the note under it says what happens either way. */
 export function SwitchRow({ id, label, note, checked, onChange, disabled }: {
   id: string; label: string; note: React.ReactNode; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean;
 }) {

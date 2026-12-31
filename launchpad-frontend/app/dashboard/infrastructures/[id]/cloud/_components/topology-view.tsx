@@ -32,11 +32,6 @@ function Chip({ item, onSelect }: { item: InventoryItem; onSelect: (item: Invent
   );
 }
 
-/**
- * One network and what sits in it: subnets as columns (public ones marked), the rows placed in each
- * subnet, and the network-wide rows (gateways, route tables, security groups) underneath. Built only
- * from the rows' relations, so it works for any provider that links its rows.
- */
 export function TopologyView({
   infraId,
   inventory,

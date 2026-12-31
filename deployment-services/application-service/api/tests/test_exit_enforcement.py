@@ -1,10 +1,3 @@
-"""H2 (hardening): once an infrastructure's read-model mirror shows exited_at set,
-application-service refuses the mutating/deploying actions listed in plan/H-hardening.md —
-app create/update, deploy, retry, rollback, resume-auto-deploy, GitHub webhook deploys,
-custom-domain attach, sleep/wake (security review RECOMMENDED 1), and
-backfill_host_routing — and the deploy worker re-checks at dequeue time so a job queued
-before exit cannot run after. Runtime logs and app delete are deliberately NOT gated here
-— see plan/H-hardening.md Decisions."""
 import hashlib
 import hmac
 import json
@@ -24,7 +17,6 @@ def _req(user_id):
 
 @pytest.fixture
 def exited_app(schema_db):
-    """An ACTIVE app on an infra whose read-model mirror already shows it exited."""
     from django.utils import timezone
 
     from api.models.application import Application
@@ -51,8 +43,6 @@ def exited_app(schema_db):
 
 @pytest.fixture
 def active_app(schema_db):
-    """A twin fixture on a NOT-exited infra — used to prove exiting one tenant's
-    infrastructure never affects another."""
     from api.models.application import Application
     from api.models.infrastructure import Infrastructure
     from api.models.user import User
@@ -74,7 +64,6 @@ def active_app(schema_db):
 
 @pytest.fixture
 def exited_sleeping_app(schema_db):
-    """A SLEEPING app on an exited infra — used for the wake-view/service gating tests."""
     from django.utils import timezone
 
     from api.models.application import Application
@@ -97,8 +86,6 @@ def exited_sleeping_app(schema_db):
     return app, infra
 
 
-# ── app create / update ──────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_create_application_refused_on_exited_infra(exited_app):
     from api.services.application_service import ApplicationService
@@ -115,8 +102,6 @@ def test_create_application_refused_on_exited_infra(exited_app):
 
 @pytest.mark.django_db
 def test_create_application_checks_permission_before_exit_state(exited_app):
-    """A non-member must get PermissionError regardless of infra state — the exit check
-    must never run first and leak "this infra has exited" to a stranger with the UUID."""
     from api.models.user import User
     from api.services.application_service import ApplicationService
 
@@ -181,8 +166,6 @@ def test_update_application_view_returns_409(exited_app):
     assert response.data["code"] == "infrastructure_exited"
 
 
-# ── deploy / retry ────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_deploy_view_returns_409_on_exited_infra(exited_app, monkeypatch):
     from api.views.application import ApplicationDeployView
@@ -204,8 +187,6 @@ def test_deploy_view_returns_409_on_exited_infra(exited_app, monkeypatch):
 
 @pytest.mark.django_db
 def test_retry_view_returns_409_and_never_resets_arns(exited_app, monkeypatch):
-    """Trap: the retry view resets ARNs to null and enqueues cleanup BEFORE enqueuing a
-    fresh deploy. The exited check must run before any of that, not after."""
     from api.views.application import ApplicationRetryDeployView
 
     app, infra = exited_app
@@ -231,8 +212,6 @@ def test_retry_view_returns_409_and_never_resets_arns(exited_app, monkeypatch):
     assert app.task_definition_arn == original_task_definition_arn
     assert app.status == "ACTIVE"
 
-
-# ── rollback / resume-auto-deploy ────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_trigger_rollback_refused_on_exited_infra(exited_app):
@@ -309,8 +288,6 @@ def test_resume_auto_deploy_view_returns_409_on_exited_infra(exited_app):
     assert app.auto_deploy_paused is True
 
 
-# ── GitHub webhook: ack without deploying ────────────────────────────────────
-
 @pytest.mark.django_db
 def test_webhook_acks_without_deploying_on_exited_infra(exited_app, monkeypatch):
     from api.views.application import application_github_webhook
@@ -335,8 +312,6 @@ def test_webhook_acks_without_deploying_on_exited_infra(exited_app, monkeypatch)
     enqueue.assert_not_called()
 
 
-# ── custom-domain attach (internal) ──────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_custom_domain_attach_returns_409_on_exited_infra(exited_app):
     from api.views.custom_domains_internal import custom_domain_attach
@@ -356,8 +331,6 @@ def test_custom_domain_attach_returns_409_on_exited_infra(exited_app):
     mock_attach.assert_not_called()
 
 
-# ── backfill_host_routing: ineligible, never touched ─────────────────────────
-
 @pytest.mark.django_db
 def test_backfill_eligibility_reports_infrastructure_exited(exited_app):
     from api.services.application_deployment_service import ApplicationDeploymentService
@@ -372,8 +345,6 @@ def test_backfill_eligibility_reports_infrastructure_exited(exited_app):
     assert reason == "infrastructure_exited"
     assert ctx is None
 
-
-# ── worker dequeue re-check: a job queued before exit must not run after ────
 
 @pytest.mark.django_db
 def test_worker_skips_a_deploy_job_when_infra_exited_at_dequeue_time(exited_app, monkeypatch):
@@ -421,8 +392,6 @@ def test_worker_skips_a_rollback_job_when_infra_exited_at_dequeue_time(exited_ap
     ack.assert_called_once()
 
 
-# ── app detail response exposes the flag ─────────────────────────────────────
-
 @pytest.mark.django_db
 def test_app_detail_exposes_infrastructure_exited_true(exited_app):
     from api.views.application import ApplicationDetailDeleteView
@@ -445,8 +414,6 @@ def test_app_detail_exposes_infrastructure_exited_false(active_app):
     assert response.data["infrastructure_exited"] is False
 
 
-# ── cross-tenant: exiting one infra never affects another ────────────────────
-
 @pytest.mark.django_db
 def test_deploying_on_a_non_exited_infra_is_unaffected(exited_app, active_app, monkeypatch):
     from api.views.application import ApplicationDeployView
@@ -466,13 +433,8 @@ def test_deploying_on_a_non_exited_infra_is_unaffected(exited_app, active_app, m
     enqueue.assert_called_once()
 
 
-# ── R1 (security review): exit mid-deploy/rollback must abort before the next
-# ── AWS/k8s mutation, not just at dequeue time — a deploy/rollback can run for minutes.
-
 @pytest.fixture
 def deployable_app(schema_db, platform_builder_mock_mode):
-    """A full ECS app + environment, NOT exited — mirrors test_rollback.py's ecs_app so a
-    real deploy_application()/rollback_application() run can go through MockSession."""
     from api.models.application import Application
     from api.models.environment import Environment
     from api.models.user import User
@@ -515,14 +477,11 @@ def _exit_infra_now(infra_id):
 
 @pytest.mark.django_db
 def test_deploy_aborts_if_infra_exits_mid_deploy_before_ecs_service_call(deployable_app, monkeypatch, settings):
-    """Exit lands right after the task definition is registered — after the build already
-    ran, before the ECS service is created/updated. Must abort there rather than only
-    catching it at the next dequeue."""
     from api.mock.mock_session import MockSession
     from api.services.application_deployment_service import ApplicationDeploymentService
     from api.services.exit_enforcement import InfrastructureExitedError
 
-    settings.PLATFORM_BASE_DOMAIN = None  # infra has no dns_label — host mode is out of scope here
+    settings.PLATFORM_BASE_DOMAIN = None
     app, _env, infra = deployable_app
     service = ApplicationDeploymentService()
     session = MockSession(region="us-east-1", account_id=ACCOUNT_ID)
@@ -549,8 +508,6 @@ def test_deploy_aborts_if_infra_exits_mid_deploy_before_ecs_service_call(deploya
 
 @pytest.mark.django_db
 def test_rollback_aborts_if_infra_exits_mid_rollback_before_update_service(deployable_app, monkeypatch):
-    """Exit lands right after the rollback's task definition is registered, before
-    update_service pins the ECS service to it."""
     from api.mock.mock_session import MockSession
     from api.models.deployment import Deployment
     from api.services.application_deployment_service import ApplicationDeploymentService
@@ -592,15 +549,11 @@ def test_rollback_aborts_if_infra_exits_mid_rollback_before_update_service(deplo
 
 @pytest.mark.django_db
 def test_deploy_abort_cleans_up_resources_already_created(deployable_app, monkeypatch, settings):
-    """The exit check reuses the existing failure path (raise -> outer except) precisely
-    so a mid-deploy abort still cleans up everything created so far, exactly like any other
-    deploy failure — never a half-applied state worse than what the pre-existing failure
-    path already leaves."""
     from api.mock.mock_session import MockSession
     from api.services.application_deployment_service import ApplicationDeploymentService
     from api.services.exit_enforcement import InfrastructureExitedError
 
-    settings.PLATFORM_BASE_DOMAIN = None  # infra has no dns_label — host mode is out of scope here
+    settings.PLATFORM_BASE_DOMAIN = None
     app, _env, infra = deployable_app
     service = ApplicationDeploymentService()
     session = MockSession(region="us-east-1", account_id=ACCOUNT_ID)
@@ -619,14 +572,10 @@ def test_deploy_abort_cleans_up_resources_already_created(deployable_app, monkey
          pytest.raises(InfrastructureExitedError):
         service.deploy_application(app)
 
-    # The task definition and target group created before the abort are unwound, exactly
-    # as they would be for any other exception raised at this point in the pipeline.
     cleaned_up_types = {call.args[1] for call in cleanup.call_args_list}
     assert "task_definition" in cleaned_up_types
     assert "target_group" in cleaned_up_types
 
-
-# ── sleep / wake (security review RECOMMENDED 1) ─────────────────────────────
 
 @pytest.mark.django_db
 def test_sleep_view_returns_409_on_exited_infra(exited_app):

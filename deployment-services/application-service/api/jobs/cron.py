@@ -101,8 +101,6 @@ def _day_matches(schedule, day) -> bool:
 
 
 def runs_per_day(expression) -> float:
-    """Average runs in a day of the year, for cost estimates (matches `_day_matches`: a restricted
-    day-of-month overrides the weekday field)."""
     schedule = parse(expression)
     if not schedule.dom_any:
         day_share = len(schedule.dom) / 30.4

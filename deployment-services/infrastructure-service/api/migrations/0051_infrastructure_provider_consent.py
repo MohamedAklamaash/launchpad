@@ -1,5 +1,3 @@
-# Nullable column only: consent-based provider trust (Azure multi-tenant app). Existing rows stay NULL.
-
 from django.db import migrations, models
 
 

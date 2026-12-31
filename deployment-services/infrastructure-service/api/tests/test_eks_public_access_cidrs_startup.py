@@ -1,10 +1,3 @@
-"""core/settings.py refuses to import (so the service refuses to start) outside MODE=dev
-when EKS_ENABLED=true and EKS_PUBLIC_ACCESS_CIDRS is empty, malformed, or too broad.
-
-Run as a subprocess importing core.settings (not test_settings): the pytest process
-itself is already configured against test_settings, and Django settings are a
-process-wide singleton that cannot be re-pointed once loaded.
-"""
 import os
 import subprocess
 import sys
@@ -56,8 +49,6 @@ def test_refuses_to_start_with_eks_enabled_and_bad_cidrs(bad_cidrs):
 
 
 def test_boots_with_eks_enabled_and_a_valid_cidr():
-    """Positive control: proves the check above fires on the bad config, not on
-    anything else in the settings module."""
     result = _boot({"MODE": "prod", "EKS_ENABLED": "true", "EKS_PUBLIC_ACCESS_CIDRS": "203.0.113.0/24"})
     assert result.returncode == 0, result.stderr
 

@@ -1,16 +1,3 @@
-"""What the application's install, build and start commands mean for a buildpacks build, decided
-from the source tree before anything is built (api/builds/preflight.py calls `finish`).
-
-- Start command: the `web` entry of a Procfile that Launchpad writes into the build input. A
-  repository that already has a Procfile is refused when the app also sets a start command: the
-  two cannot both be right and Launchpad will not pick one silently.
-- Build command (Node.js): `npm run <script>`, `yarn <script>` or `pnpm run <script>` where the script
-  is in package.json; it becomes the Node buildpack's BP_NODE_RUN_SCRIPTS. Anything else is refused.
-- Install command (Node.js): the Node buildpack installs by itself (npm ci with a package-lock.json,
-  yarn install with a yarn.lock, npm install otherwise). The command is accepted only when it is that
-  one, so nothing is ignored silently.
-- Every other stack installs and builds on its own: an install or build command is refused.
-"""
 import dataclasses
 import re
 import shlex
@@ -62,7 +49,6 @@ def _default_start(result: Preflight, names: set[str], package: dict | None) -> 
 
 
 def with_defaults(result: Preflight, names: set[str], package: dict | None) -> Preflight:
-    """The commands a build of this tree runs without any setting, and which settings it honours."""
     if result.kind in NODE_KINDS:
         runs_build = result.kind == KIND_NODE_STATIC or ("BP_NODE_RUN_SCRIPTS", "build") in result.pack_env
         build = "npm run build" if runs_build else ""
@@ -126,7 +112,6 @@ def _install_problem(command: str, names: set[str], label: str) -> Preflight | N
 
 
 def _script_file(argv: list[str]) -> tuple[str, bool] | None:
-    """(path in the repository, must be executable) when the command runs a script file."""
     if argv[0].startswith("./") and len(argv[0]) > 2:
         return argv[0][2:], True
     if argv[0] in ("sh", "bash") and len(argv) > 1 and not argv[1].startswith("-"):
@@ -156,12 +141,10 @@ def _script_notes(start: str, tree: set[str], mode_of: Callable[[str], int | Non
 
 
 def _placeholder_name(start: str) -> str:
-    """A server file name the start command does not mention, so a command that names a missing file still fails."""
     return next((n for n in PLACEHOLDER_CANDIDATES if n not in start), PLACEHOLDER_CANDIDATES[0])
 
 
 def _starts_by_itself(names: set[str], scripts: dict) -> bool:
-    """Whether the Node.js buildpack finds something to start without help: a start script or a server file."""
     start = scripts.get("start")
     return (isinstance(start, str) and bool(start.strip())) or any(n in names for n in SERVER_ENTRY_FILES)
 

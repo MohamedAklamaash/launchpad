@@ -171,9 +171,6 @@ class ApplicationCleanupService:
             logger.warning(f"Failed to delete task definition revision {task_definition_arn}: {e}")
     
     def _delete_log_group(self, session, application):
-        """The task's CloudWatch log group (/ecs/<app>-task) is the one thing the deployer creates that
-        the Terraform destroy and the tag sweep never see; it outlived every app delete on the real run
-        and billed for its storage. Best effort: a failure here never fails the cleanup job."""
         name = ecs_log_group_for(application)
         try:
             session.client('logs').delete_log_group(logGroupName=name)

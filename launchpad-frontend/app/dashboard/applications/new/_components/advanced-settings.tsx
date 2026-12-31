@@ -15,12 +15,6 @@ export interface CommandsProps {
   includeStart: boolean;
 }
 
-/**
- * Everything the one-click deploy decides for you, in the order it is usually changed: the build
- * fields from the repository step (branch, port, build with, Dockerfile, build context), the
- * install, build and start commands, then kind, size, variables, database and previews. Loaded on
- * first open, so the first screen stays small.
- */
 export default function AdvancedSettings({ repo, commands, settings }: { repo: Repo; commands: CommandsProps; settings: Settings }) {
   return (
     <div className="space-y-5">

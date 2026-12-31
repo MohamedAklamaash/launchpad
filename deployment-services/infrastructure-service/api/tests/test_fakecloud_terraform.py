@@ -1,9 +1,3 @@
-"""The Terraform root LayoutProvisioner would apply for a real GCP or Azure infrastructure, rendered by
-the real adapter and checked with the real `terraform validate` (providers downloaded, no backend, no
-cloud). Runs when terraform is on PATH and LAUNCHPAD_FAKECLOUD_TERRAFORM=1 (the test-fakecloud CI job).
-
-What this proves: the rendered HCL is well-formed against the pinned google/azurerm provider schemas for
-every compute type and database engine. What it cannot prove: that an apply succeeds in a real project."""
 import os
 import shutil
 import subprocess
@@ -83,7 +77,6 @@ def test_the_rendered_root_validates_against_the_real_providers(tmp_path, provid
     env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
     cache = os.environ.get("TF_PLUGIN_CACHE_DIR")
     if cache:
-        # terraform init refuses a cache dir that does not exist; one shared cache downloads each provider once.
         os.makedirs(cache, exist_ok=True)
         env.update(TF_PLUGIN_CACHE_DIR=cache, TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE="true")
     init = subprocess.run(["terraform", "init", "-backend=false", "-no-color", "-input=false"], cwd=work,
@@ -93,7 +86,6 @@ def test_the_rendered_root_validates_against_the_real_providers(tmp_path, provid
                               timeout=300, check=False)
     assert validate.returncode == 0, validate.stdout + validate.stderr
     assert "Success!" in validate.stdout
-    # The rendered root never carries a credential: tokens arrive through the provider's environment.
     for secret in ("ARM_CLIENT_SECRET", "private_key", "access_token", "client_secret"):
         assert secret not in config, secret
 

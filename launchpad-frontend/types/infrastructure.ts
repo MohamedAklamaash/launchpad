@@ -50,7 +50,6 @@ export interface Infrastructure {
   cloud_provider: string;
   region?: string | null;
   provider_identity?: ProviderIdentity | null;
-  /** Admin-consent progress, for providers whose trust starts with a consent redirect. */
   provider_consent?: ProviderConsentStatus | null;
   provider_status?: 'ga' | 'beta' | 'preview';
   code: string;
@@ -69,11 +68,9 @@ export interface Infrastructure {
   cfn_stack_name?: string | null;
   platform_account_id: string | null;
   platform_user: string | null;
-  /** AWS only: how Launchpad assumes the role, and which mode new commands should use. Null for other providers. */
   provider_trust?: ProviderTrust | null;
   metadata?: { aws_region?: string; [key: string]: string | undefined };
   exited_at?: string | null;
-  /** Trial mode: when Launchpad deletes everything on its own. Null or absent when off. */
   expires_at?: string | null;
   created_at: string;
   updated_at: string;
@@ -101,12 +98,10 @@ export interface InfrastructureCreate {
   code: string;
   compute_type: ComputeType;
   metadata?: { aws_region?: string;[key: string]: string | undefined };
-  /** Delete everything this many hours after creation. 0 is explicitly off; omitted means the organization's default, if any. */
   ttl_hours?: number;
 }
 
 export type AwsTrustMode = 'external_id' | 'web_identity';
-/** How Launchpad reaches the account: AWS ExternalId or keyless; Azure client secret, keyless or consent. */
 export type TrustMode = AwsTrustMode | 'client_secret' | 'consent';
 
 export interface ProviderTrust {
@@ -123,7 +118,6 @@ export interface ProviderConsentStatus {
   tenant_id?: string | null;
 }
 
-/** One-time consent link returned with the onboarding token (Azure: Launchpad's multi-tenant app). */
 export interface ProviderConsentLink {
   url: string;
   client_id: string;
@@ -227,7 +221,6 @@ export interface NukePlan {
   usd_per_day: number | null;
   shared_with: string[];
   legacy: boolean;
-  /** Per-day estimate at list prices (legacy AWS plans only): the recorded rows have no NAT gateway or public IPs. */
   estimate?: { items: { label: string; usd_per_day: number }[]; usd_per_day: number } | null;
 }
 
@@ -247,7 +240,6 @@ export interface NukeCertificate {
   nothing_billable_left: boolean;
   access_removed: boolean;
   simulated: boolean;
-  /** Present once the customer-run removal script has reported back. */
   customer_verify?: CustomerVerify;
 }
 
@@ -304,7 +296,6 @@ export interface IdleHint {
   last_activity_at: string | null;
 }
 
-/** `estimate` is parsed with parseCostEstimate (lib/cost.ts), so it can be absent. */
 export interface CostHints {
   infrastructure_id?: string;
   estimate?: unknown;

@@ -1,6 +1,3 @@
-"""Contract test between the customer-run GCP/Azure onboarding scripts and the onboarding
-callback: run the real scripts against stubbed gcloud/az/curl (app_scripts/tests/fake_*.sh),
-take the exact JSON body they would POST, and send it to the real callback view."""
 import json
 import os
 import shutil

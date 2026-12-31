@@ -1,6 +1,3 @@
-"""API tokens through the real middleware chain (internal auth, token auth, user swap) and the
-real views. Only the call to auth-service is replaced: `FakeAuthService` answers like the
-introspection endpoint (scope check included), so everything after it is production code."""
 import uuid
 
 import pytest

@@ -25,7 +25,6 @@ interface Props {
   infraId: string;
   computeType?: ComputeType;
   cloudProvider?: string | null;
-  /** False until the application has been deployed: nothing to read yet, so nothing is requested. */
   deployed?: boolean;
 }
 

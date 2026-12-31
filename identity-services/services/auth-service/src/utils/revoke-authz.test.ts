@@ -1,9 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// env.ts validates process.env at import time via zod — every required field needs a
-// value before the first (dynamic) import of anything that pulls it in, since these are
-// test-only dummy values, never real secrets.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -54,17 +51,12 @@ test('an invalid access token with no refresh token to fall back on is rejected'
 });
 
 test('an invalid access token falls through to a valid refresh token', () => {
-    // The dashboard sends both credentials together on the reauth_required path; either
-    // one proving the same caller is enough, so a broken access token must not shadow a
-    // still-valid refresh token.
     const refreshToken = signRefreshToken({ sub: 'user-a', tokenId: 'tok-1' });
     const userId = resolveRevokeCallerId('Bearer not-a-real-token', refreshToken);
     assert.equal(userId, 'user-a');
 });
 
 test('a refresh token signed with the access-token secret is rejected (no cross-token confusion)', () => {
-    // Same shape of claim (`sub`), wrong secret — proves the two token types cannot be
-    // swapped in to satisfy each other's check.
     const tokenSignedAsAccess = accessTokenFor('user-a');
     assert.throws(
         () => resolveRevokeCallerId(undefined, tokenSignedAsAccess),
@@ -84,9 +76,6 @@ test('a valid refresh token resolves to its own subject when no Authorization he
 });
 
 test('the Authorization header takes precedence over a refresh token for a different user', () => {
-    // Mirrors the real caller: an access token for the logged-in user plus whatever
-    // refresh token happens to be sitting in local storage. The resolved identity must
-    // always be the access token's, never the body's.
     const refreshTokenForSomeoneElse = signRefreshToken({ sub: 'user-c', tokenId: 'tok-2' });
     const userId = resolveRevokeCallerId(
         `Bearer ${accessTokenFor('user-a')}`,

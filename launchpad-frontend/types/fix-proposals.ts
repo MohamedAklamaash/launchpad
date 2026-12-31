@@ -56,7 +56,6 @@ export interface FixPullRequestResult {
   request_noun?: string;
 }
 
-/** A repository, or an application's repository, that fixes are listed for. */
 export type FixSource =
   | { kind: 'application'; applicationId: string }
   | { kind: 'repository'; provider: string; url: string; branch: string; buildContext: string };

@@ -116,7 +116,6 @@ export const infrastructureApi = {
     if (query.page) params.page = query.page;
     if (query.pageSize) params.page_size = query.pageSize;
     const response = await apiClient.get(`/api/infrastructures/${id}/inventory`, { params });
-    // cached=1 with nothing fresh is a 204: the caller decides whether to trigger a read.
     return response.status === 204 ? null : response.data;
   },
 
@@ -145,7 +144,6 @@ export const infrastructureApi = {
     return data;
   },
 
-  /** Every filtered row as a file; the caller hands the Blob to the browser. */
   exportInventory: async (id: string, format: 'csv' | 'json', query: InventoryQuery = {}): Promise<{ blob: Blob; filename: string }> => {
     const params: Record<string, string> = { export: format };
     if (query.regions?.length) params.regions = query.regions.join(',');

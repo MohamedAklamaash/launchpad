@@ -1,8 +1,3 @@
-"""dispatch.handle_delivery — the ack/discard/retry/DLQ decision run_dns_writer's
-on_message adapts into actual pika channel calls. Tested as a plain function (see
-dispatch.py's module docstring for why on_message's closure itself isn't a good unit-test
-surface), plus one end-to-end command-startup test for the PLATFORM_BASE_DOMAIN gate.
-"""
 import json
 import uuid
 from unittest.mock import patch
@@ -95,8 +90,6 @@ def test_transient_failure_exhausted_goes_to_dlq(make_infra):
 
 
 def test_run_dns_writer_refuses_to_start_in_prod_without_explicit_base_domain(monkeypatch):
-    """R2: PLATFORM_BASE_DOMAIN must be explicitly set in the environment — the
-    settings.PLATFORM_BASE_DOMAIN fallback to 'launchpad.app' must not satisfy this."""
     from unittest.mock import MagicMock
 
     from django.core.management import call_command

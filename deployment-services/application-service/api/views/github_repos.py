@@ -1,5 +1,3 @@
-"""The signed-in user's GitHub repositories, for the new-application wizard's repository picker."""
-
 import logging
 
 from aws.github_source import SourceFetchError, get_github_token_for_user

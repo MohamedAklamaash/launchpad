@@ -5,10 +5,6 @@ export type ConnectionStatus = 'connected' | 'needs_reconnect' | 'not_connected'
 
 const RECONNECT_KEY = 'launchpad.source-reconnect';
 
-/**
- * Providers whose stored token a repository listing recently found rejected. The server cannot say
- * this without calling the provider, so the picker records what it saw and Settings reads it back.
- */
 export function readNeedsReconnect(): Set<string> {
   try {
     const raw = JSON.parse(window.localStorage.getItem(RECONNECT_KEY) ?? '[]') as unknown;
@@ -22,7 +18,6 @@ function writeNeedsReconnect(ids: Set<string>): void {
   try {
     window.localStorage.setItem(RECONNECT_KEY, JSON.stringify([...ids]));
   } catch {
-    // Without storage Settings simply shows Connected.
   }
 }
 
@@ -61,7 +56,6 @@ export interface SourceApp {
 
 const NAMED_LIMIT = 5;
 
-/** The sentence that names the applications a disconnect touches. */
 export function dependentAppsSentence(apps: SourceApp[]): string {
   const names = apps.slice(0, NAMED_LIMIT).map((a) => a.name);
   const more = apps.length - names.length;
@@ -99,10 +93,6 @@ export function disconnectCopy(label: string, apps: SourceApp[], signsInWithIt =
   };
 }
 
-/**
- * The ways this account can sign in, as far as the profile says: `email` for a password, `github` for a
- * linked GitHub. The profile reports nothing else yet, so a method it does not report is never listed.
- */
 export function signInMethodIds(user: Pick<User, 'has_password' | 'metadata'>): string[] {
   const github = !!user.metadata?.github;
   const ids: string[] = [];

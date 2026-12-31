@@ -1,9 +1,3 @@
-"""Locks the cross-tenant notification leak fix: infra event emails must go to the
-infra's own owner, not to whichever super_admin the User table happened to yield first.
-
-The two-owner shape is deliberate — a single-owner assertion could pass by accident,
-since the pre-fix "first super_admin" lookup had no deterministic ordering.
-"""
 import json
 import uuid
 from unittest.mock import MagicMock, patch

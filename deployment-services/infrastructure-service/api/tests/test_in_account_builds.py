@@ -1,7 +1,3 @@
-"""In-account image builds for layout providers (Cloud Build, ACR Tasks): the Terraform build role is
-rendered only at the policy version that grants it, build operations run from the build context for
-every brokered compute kind, and a GCP source bucket must belong to the customer's project.
-Mock-verified: no cloud is called."""
 from types import SimpleNamespace
 from unittest.mock import patch
 

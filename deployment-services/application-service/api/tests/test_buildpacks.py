@@ -1,7 +1,3 @@
-"""Builds without a Dockerfile (Paketo buildpacks through the pack CLI): off unless
-BUILDPACKS_ENABLED, a Dockerfile wins unless the app picks buildpacks, the CodeBuild buildspec
-pins and verifies its toolchain and passes no application secret, targets that cannot do it
-say so, and the platform flag and strategy are visible through the API."""
 import io
 import re
 import tarfile
@@ -48,7 +44,6 @@ def buildpacks_default_off(monkeypatch):
 
 
 def _tarball(files):
-    """`files` is a list of names (empty files) or a {name: text} dict."""
     contents = files if isinstance(files, dict) else {name: "" for name in files}
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as tar:
@@ -94,8 +89,6 @@ def _start(files, monkeypatch, strategy="auto", port=8080, build_context=""):
     return session.clients["codebuild"].start_build.call_args.kwargs, handle
 
 
-# -- the buildspec ---------------------------------------------------------------------------
-
 def _commands():
     return [line.strip()[2:] for line in render_buildspec().splitlines() if line.strip().startswith("- ")]
 
@@ -138,8 +131,6 @@ def test_buildspec_is_valid_yaml_with_every_phase():
     assert spec["phases"]["build"]["commands"] == spec_mod.build_commands()
     assert spec["phases"]["post_build"]["commands"] == spec_mod.post_build_commands()
 
-
-# -- planning and the CodeBuild start --------------------------------------------------------
 
 def test_flag_off_every_build_is_a_dockerfile_build_even_without_a_dockerfile(monkeypatch):
     kwargs, handle = _start(["package.json", "Dockerfile"], monkeypatch, strategy="buildpacks")
@@ -211,8 +202,6 @@ def test_the_listed_languages_are_the_ones_detection_reads():
     assert [s.id for s in SUPPORTED_STACKS] == [lang["id"] for lang in capability()["languages"]]
 
 
-# -- the registry says so on targets that cannot do it ---------------------------------------
-
 class _NoBuildpacksBackend:
     id = "stub"
     supports_buildpacks = False
@@ -275,8 +264,6 @@ def test_docker_hub_rate_limits_read_as_a_buildpacks_problem_not_a_dockerfile_on
     assert "buildpacks builder image" in summary and "Update your Dockerfile" not in summary
     assert explain_failure(summary, "aws", "build")["code"] == "buildpacks_docker_hub_rate_limit"
 
-
-# -- the API ----------------------------------------------------------------------------------
 
 @pytest.fixture
 def org(orgs_on, schema_db):

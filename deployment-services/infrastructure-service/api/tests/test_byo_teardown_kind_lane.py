@@ -1,20 +1,3 @@
-"""Real-cluster lane: bring-your-own teardown through the real orchestrator, with only the scripted
-namespace-scoped token.
-
-Skipped unless deploy/k8s-kind/run-kind-lane.sh set LAUNCHPAD_BYO_TEARDOWN_LANE after seeding the
-namespace with a Deployment, a LoadBalancer Service (MetalLB), and claims on a Delete and a Retain
-StorageClass. The dry-run plan changes nothing; then NukeService.start_nuke + NukeWorker.run drive
-the generic TeardownOrchestrator over ByoTeardown and the real ClusterOps transport (pinned
-address, verified TLS): destroy empties the namespace (load balancers first), verify is clean,
-revoking deletes the ServiceAccount, the cluster then rejects the token with 401, purge_data wipes
-the sealed credential and the infrastructure row goes. What the token cannot do (the namespace,
-the Retain volume, the --discovery ClusterRoleBinding) comes back as manual certificate items; the
-lane runs the customer script for those.
-
-The orchestrator's `apps` step calls application-service over HTTP, which does not run in this
-lane, so it is stubbed here; application-service's own lane (test_byo_kind_lane.py there) runs
-the code behind that endpoint against the same cluster.
-"""
 import json
 import os
 from unittest.mock import MagicMock
@@ -35,8 +18,6 @@ pytestmark = [
 
 @pytest.fixture
 def orchestrated(monkeypatch):
-    """Everything outside infrastructure-service and the cluster: application-service, the queue,
-    notifications. Nothing that touches the cluster is replaced."""
     apps_calls = []
     monkeypatch.setattr("api.services.nuke_worker._nuke_applications",
                         lambda infra_id: apps_calls.append(infra_id) or {"deleted_count": 0, "errors": []})
@@ -70,7 +51,7 @@ def test_orchestrated_teardown_empties_the_namespace_revokes_access_and_purges(o
     for claim in ("lane-data", "lane-keep"):
         assert planned[f"{namespace}/persistentvolumeclaims/{claim}"]["billable"]
     assert f"{namespace}/deployments/lane-app" in planned
-    assert first["usd_per_day"] >= 0.6, first["usd_per_day"]  # the LoadBalancer; 1 GiB claims round to $0.00/day
+    assert first["usd_per_day"] >= 0.6, first["usd_per_day"]
 
     NukeService().start_nuke(infra.user_id, infra_id, confirm_name=infra.name)
     NukeWorker.run(infra_id)

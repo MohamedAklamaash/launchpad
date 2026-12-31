@@ -11,15 +11,7 @@ logger = logging.getLogger(__name__)
 
 STREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=35.0, write=10.0, pool=5.0)
 DEFAULT_TIMEOUT = 10.0
-# Customer-run onboarding scripts post once and cannot be retried blindly (their token is single-use).
-# The callback proves the new cloud access synchronously (AssumeRoleWithWebIdentity with IAM's
-# eventual-consistency retries, a cluster connection check) and has been seen to take just over 10 s;
-# Caddy and Cloudflare allow far longer, so give it the time instead of answering 504 to a success.
 CALLBACK_TIMEOUT = 90.0
-# The Delete-everything dry run lists the account before the dialog opens. On a bring-your-own
-# cluster in agent mode every listing call travels through the agent's long poll, so one plan
-# costs several poll round trips and took over 10 s on a real cluster (the dialog then showed a
-# 504 for a plan that finished). Same reasoning as the callbacks: a long read, not a failure.
 PLAN_TIMEOUT = 90.0
 STREAM_RESPONSE_HEADERS = ("cache-control", "x-accel-buffering", "x-request-id")
 

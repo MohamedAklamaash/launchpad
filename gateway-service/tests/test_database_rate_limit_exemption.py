@@ -1,6 +1,3 @@
-"""F0: the databases GET exemption is gone. A per-user budget now bounds those calls
-downstream (infrastructure-service), so the gateway's per-IP limit is the outer bound
-again for every method on these routes, same as everything else."""
 from constants import is_rate_limit_exempt
 
 

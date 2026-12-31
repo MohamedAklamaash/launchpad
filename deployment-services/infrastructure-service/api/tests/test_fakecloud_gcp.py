@@ -1,12 +1,3 @@
-"""The real Google Cloud adapter, end to end over HTTP, against a fake Google control plane
-(deployment-services/fakecloud/gcp.py) reached through CLOUD_API_ENDPOINT_URL_GCP: keyless onboarding
-(the token Launchpad signs is verified the way STS verifies it), the Cloud Run runtime operations the
-broker serves application-service, in-account Cloud Build operations, discovery, teardown and the
-leftovers verifier, and the failure answers a real project gives (billing off, API disabled, quota,
-permission denied) turned into plain-language hints.
-
-What this proves: Launchpad's side of every request and response, with real tokens and real HTTP.
-What it cannot prove: that Google accepts these exact bodies. Mark: fakecloud (CI job test-fakecloud)."""
 import base64
 import json
 import os
@@ -33,8 +24,6 @@ pytestmark = [pytest.mark.django_db, pytest.mark.fakecloud]
 
 
 def _production_mode(monkeypatch):
-    """MODE=prod for every module that holds app_config (some bind it at import): nothing is simulated,
-    credential keys are required, mock script runs are refused."""
     import dataclasses
 
     from api.common.envs import application
@@ -67,7 +56,6 @@ def cloud(monkeypatch, settings):
     sys.modules["api.services.infra_queue"] = fake_queue
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     monkeypatch.setattr("api.messaging.producer.producer.infra_producer", MagicMock())
-    # Production mode: nothing is simulated (teardown, credential keys, mock-script refusals all see MODE=prod).
     _production_mode(monkeypatch)
     monkeypatch.setenv("PROVIDER_CREDENTIAL_ENCRYPTION_KEYS", base64.b64encode(os.urandom(32)).decode())
     monkeypatch.setenv("LAUNCHPAD_OIDC_ISSUER", ISSUER)
@@ -148,8 +136,6 @@ DEPLOY = {"service": "shop-api", "image": f"{REGION}-docker.pkg.dev/{PROJECT}/lp
           "cpu": "0.5", "memory_mib": 1024, "max_instances": 3, "env": {"NODE_ENV": "production"}, "secret_env": {}}
 
 
-# ── onboarding and keyless trust ─────────────────────────────────────────────────
-
 def test_keyless_onboarding_exchanges_a_real_token_through_the_pool_and_checks_the_bucket(cloud):
     infra = _infra()
     cloud.pool_provider(infra.id)
@@ -204,8 +190,6 @@ def test_a_token_minted_for_another_audience_is_rejected_by_sts(cloud):
         "subjectToken": minted.token, "subjectTokenType": federation.JWT_TOKEN_TYPE}, timeout=5)
     assert response.status_code == 400 and response.json()["error"] == "invalid_grant"
 
-
-# ── Cloud Run runtime operations through the broker ───────────────────────────────
 
 def test_cloud_run_deploy_rollback_sleep_wake_logs_metrics_and_domain(cloud):
     infra = _infra(keyless=True, environment=True)
@@ -269,8 +253,6 @@ def test_a_projects_failure_becomes_a_named_error_and_a_plain_language_hint(clou
     assert explained and explained["code"] == hint, (error, explained)
 
 
-# ── in-account builds (Cloud Build) ───────────────────────────────────────────────
-
 def test_cloud_build_upload_start_status_logs_and_cancel(cloud):
     infra = _infra(keyless=True, environment=True)
     cloud.pool_provider(infra.id)
@@ -282,7 +264,6 @@ def test_cloud_build_upload_start_status_logs_and_cancel(cloud):
     downscope = cloud.calls("POST", "/sts/v1/token")[-1].form
     assert downscope["grant_type"] == "urn:ietf:params:oauth:grant-type:token-exchange"
     assert json.loads(downscope["options"])["accessBoundary"]["accessBoundaryRules"][0]["availablePermissions"] == ["inRole:roles/storage.objectCreator"]
-    # What application-service's BrokeredBuilder does with the answer:
     put = requests.request(upload.data["upload_method"], upload.data["upload_url"], data=b"tarball",
                            headers={**upload.data["upload_headers"], "Authorization": f"Bearer {upload.data['upload_bearer']}"}, timeout=5)
     assert put.status_code == 200
@@ -302,10 +283,7 @@ def test_cloud_build_upload_start_status_logs_and_cancel(cloud):
     assert cloud.builds[started.data["build_ref"]]["status"] == "CANCELLED"
 
 
-# ── discovery and teardown ────────────────────────────────────────────────────────
-
 def _footprint(cloud, infra):
-    """What Terraform and a deploy would have left in the project, labelled for this infrastructure."""
     from api.cloud_providers.terraform_layout import resource_name
 
     name = resource_name(infra.id)

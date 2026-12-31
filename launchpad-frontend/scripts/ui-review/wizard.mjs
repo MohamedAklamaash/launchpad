@@ -1,4 +1,3 @@
-// node wizard.mjs <outDir>  (env ACCESS, REFRESH, BASE)
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 const out = process.argv[2]; const BASE = process.env.BASE || 'http://localhost:3301';

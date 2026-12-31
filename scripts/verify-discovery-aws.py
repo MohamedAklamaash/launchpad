@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Prove the AWS DiscoveryPort against a real account, read-only.
-
-Runs the adapter with a local boto3 session (an AWS CLI profile), then diffs what it found per
-category against the raw `aws ... describe-*/list-*` CLI output, printing PASS/FAIL per check.
-Only describe/list/get calls are made, by the adapter and by this script; nothing is created,
-modified or deleted. The report prints counts and resource ids, never credentials.
-
-    AWS_PROFILE=<profile> python scripts/verify-discovery-aws.py --regions us-east-2,us-east-1
-
-A region an SCP denies must come back as `denied` sections (data), never as a crash: that is a
-check too (`--expect-denied us-east-1`).
-"""
 from __future__ import annotations
 
 import argparse
@@ -103,8 +91,6 @@ def main():
                        if a.region == region and a.status == d.ACCESS_DENIED}
         if region in expect_denied:
             every = [a for s in inventory.sections for a in s.access if a.region == region]
-            # The SCP denies the regional services; whatever it lets through is still read. The
-            # only wrong answers are `error` (a crash) and `timeout`.
             results.append((f"{region}: SCP denial surfaces as denied sections (not errors), the rest still read",
                             bool(denied_here) and all(a.status in (d.ACCESS_DENIED, d.ACCESS_OK) for a in every),
                             len(denied_here), len(every),
@@ -134,7 +120,6 @@ def main():
         raw = cli("ec2", "describe-addresses", region=region)
         check(results, f"{region}: elastic IPs", in_region(net, "ec2:elastic-ip"), [v.get("AllocationId") or v.get("PublicIp") for v in raw.get("Addresses", [])])
 
-        # public/private classification against the raw route tables
         igw_tables = {t["RouteTableId"] for t in raw_tables.get("RouteTables", [])
                       if any(str(r.get("GatewayId", "")).startswith("igw-") and r.get("DestinationCidrBlock") == "0.0.0.0/0" for r in t.get("Routes", []))} if (raw_tables := cli("ec2", "describe-route-tables", region=region)) else set()
         main_by_vpc = {t["VpcId"]: t["RouteTableId"] for t in raw_tables.get("RouteTables", []) if any(a.get("Main") for a in t.get("Associations", []))}

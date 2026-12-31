@@ -42,10 +42,6 @@ function Tile({ label, value }: { label: string; value: number | null }) {
   );
 }
 
-/**
- * The Overview card: what already exists across the organization's connected accounts, from the
- * cached inventories. It never reads a cloud account itself; accounts not read yet are linked.
- */
 export function YourCloudPanel({ infrastructures }: { infrastructures: Infrastructure[] }) {
   const connected = infrastructures.filter((i) => i.is_cloud_authenticated && !i.exited_at);
   const { summary, state } = useInventorySummary(connected.length > 0);

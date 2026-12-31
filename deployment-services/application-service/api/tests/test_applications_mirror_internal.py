@@ -1,4 +1,3 @@
-"""The internal list infrastructure-service reconciles its Application mirror against."""
 import uuid
 
 import pytest

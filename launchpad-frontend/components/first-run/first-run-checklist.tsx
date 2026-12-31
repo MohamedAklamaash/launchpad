@@ -14,10 +14,6 @@ const TONE_BAR: Record<FirstRunStep['tone'], string> = {
   success: 'bg-success',
 };
 
-/**
- * The one thing to do next on the way to a live application, with the whole journey above it.
- * Rendered first on the overview while `firstRunStep()` has something to say.
- */
 export function FirstRunChecklist({ step, onDismiss }: { step: FirstRunStep; onDismiss?: () => void }) {
   const total = step.stages.length;
   const number = Math.min(step.stage + 1, total);

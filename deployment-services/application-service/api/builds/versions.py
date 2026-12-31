@@ -1,6 +1,3 @@
-"""Which runtime version a repository asks for and whether the pinned builder has it. Ranges are
-npm-style (engines.node) or plain versions (.python-version, runtime.txt); anything this does not
-understand is treated as satisfiable, so an unusual range never blocks a build."""
 import re
 
 _PLAIN = re.compile(r"^\d+\.\d+\.\d+$")
@@ -50,7 +47,6 @@ def _clause_tokens(clause: str) -> list[str]:
 
 
 def satisfiable(requested: str, available: tuple[str, ...]) -> bool:
-    """True when some available version meets `requested`, or when `requested` cannot be read."""
     versions = [v for v in (parse_version(a) for a in available) if v]
     clauses = [_clause_tokens(c) for c in requested.split("||") if c.strip()]
     if not clauses or not versions:

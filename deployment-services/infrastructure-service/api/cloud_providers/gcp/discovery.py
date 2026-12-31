@@ -1,15 +1,3 @@
-"""GCP DiscoveryPort: what already exists in the connected project, read only.
-
-GKE clusters, Cloud Run services, Cloud SQL and Memorystore instances and load-balancer forwarding
-rules, through the list calls policy.json declares under "discovery" (the deployer holds
-roles/container.clusterViewer and roles/run.viewer for the first two since v7). Every call is a GET
-with the deployer's short-lived token; scope.regions is the only set of regions scanned (GKE and
-Cloud SQL list project-wide in one call and are filtered to those regions). Response fields that
-could carry a secret (masterAuth, a service's template with its env, serverCaCert, authString) are
-never copied: the normalizers below pick named fields only.
-
-Mock-verified only: never run against a real project (real GCP runs are on hold).
-"""
 from __future__ import annotations
 
 import hashlib
@@ -69,7 +57,6 @@ LABELS = {
 
 
 def _region_of(location: str) -> str:
-    """A GKE location is a region (us-central1) or a zone (us-central1-a)."""
     parts = location.split("-")
     return "-".join(parts[:2]) if len(parts) == 3 else location
 
@@ -102,7 +89,6 @@ class GcpDiscovery(d.DiscoveryPort):
         return tuple(f"{read['api']}/{call}" for read in self._reads()
                      if SERVICE_CATEGORY[read["service"]] == category for call in read["calls"])
 
-    # ── real path ──────────────────────────────────────────────────────────────
 
     def discover(self, infra, credentials: dict, scope: d.DiscoveryScope) -> d.Inventory:
         token = credentials.get("GOOGLE_OAUTH_ACCESS_TOKEN")
@@ -127,8 +113,6 @@ class GcpDiscovery(d.DiscoveryPort):
         return d.build_inventory(self.provider_id, project, scope, sections, labels=LABELS)
 
     def _networks(self, reader, project, scope, out):
-        """VPC networks and firewalls are global; subnetworks, Cloud Routers (NAT) and addresses are
-        regional. Every row links to its network, so the topology view works for GCP too."""
         actions = self.actions_for(d.NETWORKS)
 
         def read_networks():
@@ -373,11 +357,8 @@ class GcpDiscovery(d.DiscoveryPort):
                     return
         out.read(read_global, region="global", actions=self.actions_for(d.LOAD_BALANCERS))
 
-    # ── demo ───────────────────────────────────────────────────────────────────
 
     def demo_inventory(self, infra, scope: d.DiscoveryScope) -> d.Inventory:
-        """Realistic, clearly simulated rows: a few pre-existing resources and this infrastructure's
-        own, derived from a hash of the full infrastructure id (never a UUID prefix)."""
         from api.cloud_providers.terraform_layout import resource_name
 
         project = str(infra.code or "demo-project")

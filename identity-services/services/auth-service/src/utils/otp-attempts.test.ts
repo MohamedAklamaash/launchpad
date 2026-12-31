@@ -22,10 +22,6 @@ process.env.REDIS_PORT = '1';
 process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
-// otp-attempts.ts opens a real ioredis connection at module load (lazyConnect defers
-// the actual socket until the first command) — mock Redis.prototype directly so no
-// command here ever touches the network, and mock sequelize.query so the DB-backed
-// attempt cap never touches a live Postgres either.
 const Redis = (await import('ioredis')).default;
 const { sequelize } = await import('@/db/sequalize');
 const { otpAttempts, MAX_OTP_ATTEMPTS, NIL_INVITED_USER_ID } = await import('@/utils/otp-attempts');
@@ -41,11 +37,6 @@ interface FakeAccount {
     failed_otp_attempts: number;
 }
 
-// Models the single atomic UPDATE ... RETURNING (claimAttempt) and the plain reset
-// UPDATE (resetAttempts) against a Map instead of Postgres — window-expiry (a live
-// concern for real concurrent traffic) is out of scope here since it needs wall-clock
-// Postgres semantics to test meaningfully; this exercises otpAttempts's own call
-// sequencing and per-account isolation.
 const withAccountsStore = (accounts: FakeAccount[]) => {
     const byEmail = new Map(accounts.map((a) => [a.email, { ...a }]));
     const byId = new Map(accounts.map((a) => [a.id, byEmail.get(a.email)!]));
@@ -145,8 +136,6 @@ test('NIL_INVITED_USER_ID is a well-formed UUID distinct from any real account i
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
 });
-
-// ── shouldThrottleForgotPassword: unchanged, still Redis-backed ────────────────────
 
 const withRedisStore = () => {
     const store = new Map<string, { value: number; expiresAt?: number }>();

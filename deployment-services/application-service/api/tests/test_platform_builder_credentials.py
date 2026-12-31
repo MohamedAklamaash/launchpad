@@ -1,12 +1,3 @@
-"""F7 ticket 3 — scoped ECR push-credential minting, isolated from the deploy pipeline.
-
-Covers: exact session-policy shape (actions + single-repository Resource ARN),
-DurationSeconds=900, ExternalId=infra.id, that only {registry, username, password,
-expires_at} ever leaves the module (never the STS triple), mock-vs-real MODE mismatch
-refusal, exited-infra refusal, foreign/malformed repository_name rejection, AccessDenied
--> PolicyRefreshRequiredError, docker_config_json shape, and password redaction in
-logs/reprs.
-"""
 import base64
 import logging
 import uuid
@@ -33,7 +24,6 @@ REPO_NAME = "launchpad-my-app-abcdef12"
 
 
 def _fake_secret(label: str) -> str:
-    """Fixture values are generated, not literals, so secret scanners don't flag test data."""
     return f"fake-{label}-{uuid.uuid4().hex}"
 
 
@@ -51,8 +41,6 @@ _FAKE_DO_NOT_LEAK_ME = _fake_secret("do")
 
 @pytest.fixture(autouse=True)
 def prod_mode(monkeypatch):
-    """Default every test to the real-AWS path; tests that want the mock path set
-    infra.is_mock=True explicitly and keep this prod config (mirrors is_mock, not MODE)."""
     prod = SimpleNamespace(
         mode="prod", aws_access_key_id="PLATFORM_AKID", aws_secret_access_key="PLATFORM_SECRET",
     )
@@ -141,8 +129,6 @@ def _access_denied(action: str) -> ClientError:
     )
 
 
-# ── session policy shape ─────────────────────────────────────────────────────────────
-
 def test_session_policy_exact_shape_and_resource_arn(make_infra_env, monkeypatch):
     infra, _env = make_infra_env()
     _client, sts_client, _ecr = _patch_boto_clients(monkeypatch)
@@ -165,14 +151,10 @@ def test_session_policy_exact_shape_and_resource_arn(make_infra_env, monkeypatch
         "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
         "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage",
     }
-    # Never widened to this account's other repositories or another account.
     assert "*" not in push_statement["Resource"]
 
 
 def test_session_assumed_from_platform_keys_not_customer_session(make_infra_env, monkeypatch):
-    """The narrowing AssumeRole must come from the platform's own IAM user keys, not a
-    session already scoped to this customer — asserting the exact keys passed catches a
-    regression where someone wires this through the wide worker session instead."""
     infra, _env = make_infra_env()
     client, _sts_client, _ecr = _patch_boto_clients(monkeypatch)
 
@@ -181,8 +163,6 @@ def test_session_assumed_from_platform_keys_not_customer_session(make_infra_env,
     assert client.sts_kwargs["aws_access_key_id"] == "PLATFORM_AKID"
     assert client.sts_kwargs["aws_secret_access_key"] == "PLATFORM_SECRET"
 
-
-# ── only the narrow credential leaves the module ────────────────────────────────────
 
 def test_returns_only_registry_username_password_expiry(make_infra_env, monkeypatch):
     infra, _env = make_infra_env()
@@ -195,18 +175,11 @@ def test_returns_only_registry_username_password_expiry(make_infra_env, monkeypa
     assert cred.username == "AWS"
     assert cred.password == _FAKE_THE_PASSWORD
     assert isinstance(cred.expires_at, datetime)
-    # Never the underlying STS triple.
     assert not hasattr(cred, "access_key")
     assert not hasattr(cred, "session_token")
 
 
 def test_expires_at_is_clamped_to_the_sooner_of_sts_and_ecr_expiry(make_infra_env, monkeypatch):
-    """plan/F7-platform-builder.md's Credential flow #6 is an open, unverified question:
-    whether an ECR auth token minted from a 900s STS session outlives that session or
-    dies with it. Until confirmed against real AWS, this must report the pessimistic
-    (sooner) bound rather than the ECR token's own nominal ~12h — a caller building
-    timeout/retry logic on this field must not be told it has hours when it may have
-    minutes."""
     sts_expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
     ecr_expiry = datetime.now(timezone.utc) + timedelta(hours=12)
     sts_response = _sts_response()
@@ -233,8 +206,6 @@ def test_docker_config_json_shape(make_infra_env, monkeypatch):
     }
 
 
-# ── redaction ────────────────────────────────────────────────────────────────────────
-
 def test_password_never_appears_in_repr_or_str(make_infra_env, monkeypatch):
     infra, _env = make_infra_env()
     _patch_boto_clients(monkeypatch, ecr=_ecr_token_response(password=_FAKE_DO_NOT_LEAK_ME))
@@ -257,8 +228,6 @@ def test_password_never_logged(make_infra_env, monkeypatch, caplog):
         assert _FAKE_DO_NOT_LEAK_ME_EITHER not in record.getMessage()
         assert _FAKE_DO_NOT_LEAK_ME_EITHER not in str(record.__dict__)
 
-
-# ── refusals ─────────────────────────────────────────────────────────────────────────
 
 def test_refuses_mock_infra_in_real_mode(make_infra_env, monkeypatch):
     infra, _env = make_infra_env(is_mock=True)
@@ -313,8 +282,6 @@ def test_rejects_malformed_repository_name(make_infra_env, monkeypatch):
 
 
 def test_rejects_foreign_repository_name(make_infra_env, monkeypatch):
-    """A syntactically valid ECR name that just isn't this infra's own repository must
-    still be refused — the session-policy Resource ARN is built from this value."""
     infra, _env = make_infra_env()
     _patch_boto_clients(monkeypatch)
 
@@ -331,8 +298,6 @@ def test_rejects_when_infra_has_no_ecr_repository(make_infra_env, monkeypatch):
     with pytest.raises(InvalidPushRepositoryError):
         mint_push_credential(infra, REPO_NAME)
 
-
-# ── AccessDenied mapping ─────────────────────────────────────────────────────────────
 
 def test_access_denied_on_assume_role_maps_to_policy_refresh_required(make_infra_env, monkeypatch):
     infra, _env = make_infra_env()

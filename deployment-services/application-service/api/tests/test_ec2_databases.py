@@ -1,7 +1,3 @@
-"""Managed databases on the EC2 (Docker host) runtime, mock-verified: the AWS session is faked, the
-Database and Application rows are real. Pins how an app gets its database (env vars plus a secret fetched
-on the instance), that only apps with a database hold the database client security group, and that
-redeploy and rollback keep working. The real run is not done: docs/EC2_DATABASES.md."""
 import json
 import uuid
 from types import SimpleNamespace

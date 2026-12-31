@@ -1,6 +1,3 @@
-"""CustomDomain ownership state machine: suffix rejection against punycode/mixed-case
-spoofing, hostname syntax hardening, claim-then-validate exclusivity, ownership tokens,
-and cross-tenant hostname races."""
 import uuid
 from datetime import timedelta
 
@@ -60,16 +57,16 @@ def test_normalize_hostname_rejects_empty_label():
 
 
 @pytest.mark.parametrize("raw", [
-    "not_ldh_.example.com",  # underscore
+    "not_ldh_.example.com",
     "-leadinghyphen.example.com",
     "trailinghyphen-.example.com",
     "onelabel",
     "*.example.com",
-    "a" * 64 + ".example.com",  # label too long
-    ".".join(["a"] * 130),  # total too long
+    "a" * 64 + ".example.com",
+    ".".join(["a"] * 130),
     "1.2.3.4",
     "[::1].example.com",
-    "0x7f.1",  # all-numeric TLD — legacy dotted-decimal/hex IP shorthand some clients honor
+    "0x7f.1",
     "evil.example.123",
 ])
 def test_validate_hostname_syntax_rejects(raw):
@@ -82,7 +79,7 @@ def test_validate_hostname_syntax_rejects(raw):
     try:
         normalized = normalize_hostname(raw)
     except InvalidHostnameError:
-        return  # rejected at normalization already — syntax check never even runs
+        return
     with pytest.raises(InvalidHostnameError):
         validate_hostname_syntax(normalized)
 
@@ -99,7 +96,7 @@ def test_validate_hostname_syntax_rejects_ipv4_literal():
     "a-b.example.com",
     "xn--nxasmq6b.example.com",
     "a.b.c.example.co",
-    "3.example.com",  # a non-final numeric label is fine — only the TLD is checked
+    "3.example.com",
 ])
 def test_validate_hostname_syntax_accepts(raw):
     from api.models.custom_domain import normalize_hostname, validate_hostname_syntax
@@ -122,9 +119,6 @@ def test_reserve_rejects_reserved_suffix_apex(make_infra):
 
 
 def test_reserve_rejects_reserved_suffix_fullwidth_homoglyph(make_infra):
-    """Fullwidth Latin lookalikes (U+FF01-FF5E) aren't ASCII, so a naive raw endswith()
-    check never matches — IDNA's UTS-46 compatibility mapping folds them down to plain
-    ASCII 'launchpad.app', which is exactly what a naive check would miss."""
     from api.models.custom_domain import CustomDomain, ReservedSuffixError
 
     with pytest.raises(ReservedSuffixError):
@@ -198,10 +192,6 @@ def test_only_first_validation_wins_second_fails(make_infra):
 
 
 def test_cross_tenant_hostname_claim_concurrent_validation(make_infra):
-    """Two different users' infrastructures both claim the same hostname; only one can
-    ever validate. Under the sqlite test backend select_for_update() is a no-op, so this
-    proves the DB-level partial UniqueConstraint holds — not the row lock itself, which is
-    only meaningfully exercised under Postgres."""
     from api.models.custom_domain import CustomDomain, HostnameAlreadyValidatedError
 
     tenant_a_domain = reserve("contested.example.com", make_infra())
@@ -237,15 +227,11 @@ def test_mark_validated_rejects_expired_claim(make_infra):
 
 
 def test_mark_validated_rechecks_locked_row_not_stale_in_memory_object(make_infra):
-    """H4: a caller holding a stale in-memory copy (already validated, or expired, by the
-    time this call's lock is acquired) must not blindly overwrite the row — the re-check
-    has to run on the row select_for_update() returns, not on `self`."""
     from api.models.custom_domain import CustomDomain, IllegalStatusTransitionError
 
     domain = reserve("stale.example.com", make_infra())
     stale_copy = CustomDomain.objects.get(pk=domain.pk)
 
-    # The row expires after `stale_copy` was read into memory.
     CustomDomain.objects.filter(pk=domain.pk).update(
         expires_at=timezone.now() - timedelta(seconds=1),
     )
@@ -289,11 +275,11 @@ def test_mark_disabling_is_idempotent_on_already_disabling_or_disabled(make_infr
     domain.mark_validated()
     domain.mark_disabling()
 
-    domain.mark_disabling()  # already DISABLING — must not raise
+    domain.mark_disabling()
     assert domain.status == "DISABLING"
 
     domain.mark_disabled()
-    domain.mark_disabling()  # already DISABLED — must not raise
+    domain.mark_disabling()
     assert domain.status == "DISABLED"
 
 
@@ -318,7 +304,7 @@ def test_mark_disabled_clears_cert_arn_and_is_idempotent(make_infra):
     assert domain.status == "DISABLED"
     assert domain.cert_arn is None
 
-    domain.mark_disabled()  # already DISABLED — must not raise
+    domain.mark_disabled()
     assert domain.status == "DISABLED"
 
 

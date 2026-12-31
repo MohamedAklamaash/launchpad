@@ -1,5 +1,3 @@
-"""Keyless (web identity) infrastructures get AWS sessions from infrastructure-service's internal
-session-credentials broker; application-service never holds the signing key or a token."""
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -57,7 +55,6 @@ def test_external_id_infrastructure_keeps_assume_role(monkeypatch, broker):
 
 
 def test_access_denied_on_external_id_falls_back_to_the_broker(monkeypatch, broker):
-    """The infrastructure switched to keyless trust before its mirrored identity caught up."""
     sts = MagicMock()
     sts.assume_role.side_effect = ClientError({"Error": {"Code": "AccessDenied"}}, "AssumeRole")
     monkeypatch.setattr(S.boto3, "client", lambda *a, **k: sts)

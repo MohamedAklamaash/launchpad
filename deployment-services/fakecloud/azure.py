@@ -1,12 +1,3 @@
-"""A fake Azure control plane: the Entra token endpoint (client secret, or a Launchpad-issued client
-assertion checked against the app's federated identity credential and Launchpad's JWKS), Azure Resource
-Manager (resource groups and their tags, resources by tag filter, storage accounts and blob containers,
-Container Apps and managed environments, AKS user credentials, ACR Tasks runs, Monitor metrics, role
-assignments, Resource Graph), and Log Analytics queries. Served under `<url>/<name>` as
-`azure/endpoints.json` names them.
-
-Failure switches (`fake.failures`): "subscription_disabled", "subscription_not_found", "quota",
-"authorization_failed", "provider_not_registered" answer the way ARM does (`error.code`)."""
 import base64
 import hashlib
 import uuid
@@ -31,29 +22,28 @@ class FakeAzure(FakeHttpServer):
         super().__init__()
         self.tenant_id, self.subscription_id = tenant_id, subscription_id
         self.issuer, self._jwks, self._jwks_provider = issuer, jwks, jwks_provider
-        self.apps = {}                   # client_id -> {"secret": str|None, "federated": [{"subject", "issuer", "audiences"}]}
-        self.resource_groups = {}        # name(lower) -> {"name", "location", "tags", "properties"}
-        self.resources = {}              # id(lower) -> resource dict (id, name, type, location, tags, properties)
+        self.apps = {}
+        self.resource_groups = {}
+        self.resources = {}
         self.failures = set()
         self.registered_providers = {"Microsoft.App", "Microsoft.ContainerService", "Microsoft.ContainerRegistry",
                                      "Microsoft.Network", "Microsoft.Storage", "Microsoft.KeyVault",
                                      "Microsoft.DBforPostgreSQL", "Microsoft.DBforMySQL", "Microsoft.Cache",
                                      "Microsoft.OperationalInsights", "Microsoft.ManagedIdentity", "Microsoft.Compute",
                                      "Microsoft.Insights", "Microsoft.Authorization", "Microsoft.Resources"}
-        self.tokens = {}                 # access token -> {"client_id", "scope"}
-        self.acr_runs = {}               # run id -> run dict
-        self.blobs = {}                  # blob path -> bytes
-        self.log_rows = []               # [TimeGenerated, Log_s, ContainerAppName_s]
-        self.metric_points = []          # [{"timeStamp", "total"}]
+        self.tokens = {}
+        self.acr_runs = {}
+        self.blobs = {}
+        self.log_rows = []
+        self.metric_points = []
         self.deleted = []
-        self.deleting = set()            # resource ids that answer 202 then disappear on the next list
+        self.deleting = set()
         self.issued = 0
         self._routes()
 
     def jwks(self):
         return self._jwks if self._jwks is not None else self._jwks_provider()
 
-    # ── setup helpers (what create_azure_service_principal.sh would have created) ─────
 
     def app_registration(self, client_id, *, secret=None, federated_subject=None, issuer=None):
         self.apps[client_id] = {"secret": secret, "federated": []}
@@ -75,7 +65,6 @@ class FakeAzure(FakeHttpServer):
         self.resources[_lower(rid)] = item
         return item
 
-    # ── token endpoint ────────────────────────────────────────────────────────
 
     def _token_for(self, client_id, scope):
         self.issued += 1

@@ -1,4 +1,3 @@
-"""A small threaded JSON HTTP server with a regex router and a request log, shared by the fakes."""
 import json
 import re
 import threading
@@ -51,7 +50,6 @@ def json_response(status, body=None, **headers) -> Response:
 
 
 class FakeHttpServer:
-    """Routes are (method or "*", compiled path regex, handler(request) -> Response | (status, body))."""
 
     def __init__(self):
         self.routes = []
@@ -112,7 +110,7 @@ class FakeHttpServer:
                 outer.requests.append(request)
                 try:
                     response = outer.dispatch(request)
-                except Exception as exc:  # a bug in the fake must be visible, not a hang
+                except Exception as exc:
                     response = Response(status=500, body={"error": {"code": 500, "message": f"fake crashed: {exc!r}"}})
                 if response.text is not None:
                     data = response.text.encode()
@@ -159,8 +157,6 @@ class FakeHttpServer:
 
 
 def verify_launchpad_token(token: str, *, jwks: dict, issuer: str, audience: str) -> dict:
-    """Verify a token Launchpad's issuer signed the way a relying cloud would: signature against the
-    published JWKS, exact issuer and audience, not expired. Returns the claims or raises jwt exceptions."""
     import jwt
 
     header = jwt.get_unverified_header(token)

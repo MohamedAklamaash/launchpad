@@ -175,8 +175,6 @@ class K8sDeployer:
     def _resolve_host_routing(self) -> tuple:
         from django.conf import settings
 
-        # A target with its own base domain (a cluster the customer brings) serves each app on
-        # <slug>.<base domain> with no platform DNS or certificate involved.
         own_host = self.target.app_hostname(self.slug)
         if own_host:
             return True, own_host, None
@@ -427,8 +425,6 @@ class K8sDeployer:
         return created
 
     def _app_probes(self) -> dict:
-        """The app must accept connections on its port before it gets traffic, and is restarted if it
-        stops doing so; TCP, so it works for any protocol the app speaks. Only for targets that opt in."""
         if not self.target.app_probes:
             return {}
         return {
@@ -443,7 +439,6 @@ class K8sDeployer:
         }
 
     def _replicas(self) -> int:
-        """The app's replica count (desired_count, as on ECS), at least one; sleep scales to zero separately."""
         return max(1, int(getattr(self.application, "desired_count", 1) or 1))
 
     def _app_resources(self) -> dict:

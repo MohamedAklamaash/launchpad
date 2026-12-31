@@ -1,4 +1,3 @@
-"""Every failure Launchpad can show names its cause and a concrete fix, never a bare raw error."""
 import pytest
 from shared.errors.failure_hints import (
     UNMATCHED_CODE,

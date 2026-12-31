@@ -1,6 +1,3 @@
-"""F10 contract: provider catalog, /capabilities, and create-time validation for aws | gcp | azure | byo.
-AWS behaviour must not change. GCP and Azure are Beta, BYO is GA with an operator opt-in: creatable on demo deployments, and in
-production only when listed in REAL_PROVISIONING_PROVIDERS with their real trust configured."""
 import pytest
 from api.tests.org_authz_support import (
     add_member,
@@ -28,8 +25,6 @@ GCP_BODY = {"name": "gcp-infra", "cloud_provider": "gcp", "code": "acme-prod-123
 AZURE_SUB = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
 AZURE_BODY = {"name": "az-infra", "cloud_provider": "azure", "code": AZURE_SUB.upper(), "region": "westeurope"}
 
-
-# ── catalog ───────────────────────────────────────────────────────────────────────
 
 def test_catalog_matches_the_contract_enums():
     assert list(PROVIDERS) == ["aws", "gcp", "azure", "byo"]
@@ -88,8 +83,6 @@ def test_capabilities_shape_is_the_contract_shape():
                                                    "db-custom-1-3840": 1.24}}
 
 
-# ── /capabilities ─────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("demo", [True, False])
 def test_capabilities_endpoint_lists_all_providers_and_gates_beta_ones_to_demo(settings, demo):
     from api.views.capabilities import list_capabilities
@@ -109,8 +102,6 @@ def test_capabilities_endpoint_lists_all_providers_and_gates_beta_ones_to_demo(s
     assert [c["value"] for c in data["compute_types"]] == ["ecs_fargate", "eks"]
     assert data["demo_mode"] is demo
 
-
-# ── create ────────────────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def creator(orgs_on, monkeypatch):
@@ -241,8 +232,6 @@ def test_get_provider_is_case_insensitive():
     assert get_provider("GCP").id == "gcp"
     assert get_provider(None) is None
 
-
-# ── production: Beta providers for real ───────────────────────────────────────
 
 @pytest.fixture
 def production(settings, monkeypatch):

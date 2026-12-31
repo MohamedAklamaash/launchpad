@@ -1,7 +1,6 @@
 import { apiClient } from './client';
 import type { CostHints, NukePlan, NukeReportToken, RunningCosts, TtlState } from '@/types/infrastructure';
 
-/** Cost, trial-timer and teardown-detail calls. Kept out of infrastructures.ts so the pages that only list or create do not carry them. */
 export const infrastructureOpsApi = {
   getNukePlan: async (id: string, retainSnapshots: boolean): Promise<NukePlan> => {
     const { data } = await apiClient.get(`/api/infrastructures/${id}/nuke/plan`, { params: { retain_snapshots: retainSnapshots } });
@@ -18,13 +17,11 @@ export const infrastructureOpsApi = {
     return data;
   },
 
-  /** Deletes everything `hours` from now (1 to 720); null turns the timer off. */
   setTtl: async (id: string, hours: number | null): Promise<TtlState> => {
     const { data } = await apiClient.post(`/api/infrastructures/${id}/ttl`, { hours });
     return data;
   },
 
-  /** Adds `hours` to the time left (the server caps it at 720 hours from now); 400 when no timer is running. */
   extendTtl: async (id: string, hours: number): Promise<TtlState> => {
     const { data } = await apiClient.post(`/api/infrastructures/${id}/ttl`, { extend_hours: hours });
     return data;

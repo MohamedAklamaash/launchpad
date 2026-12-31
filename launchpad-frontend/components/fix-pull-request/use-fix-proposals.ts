@@ -7,10 +7,6 @@ import type { FixProposalList, FixSource } from '@/types/fix-proposals';
 
 export type FixProposalsState = { state: 'idle' | 'loading' | 'failed' } | { state: 'done'; list: FixProposalList };
 
-/**
- * The fixes available for a source, read once when `enabled`. A failure (the provider is not connected,
- * the feature is off) is not shown: the card simply has no button and the steps above it stay as they are.
- */
 export function useFixProposals(source: FixSource, enabled: boolean): FixProposalsState {
   const featureOn = usePlatformStore((s) => s.fixPullRequests);
   const key = JSON.stringify(source);

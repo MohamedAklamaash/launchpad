@@ -21,13 +21,10 @@ READ_TIMEOUT_SECONDS = 60
 
 
 def _no_redirects() -> urllib3.Retry:
-    """One retry, never a redirect: the API server address is vetted and pinned for the first hop
-    only, so following a 3xx would let a customer-run API server point Launchpad anywhere."""
     return urllib3.Retry(total=1, redirect=0, raise_on_redirect=True)
 
 
 def _bound_timeouts(api_client) -> None:
-    """The client sets no socket timeout by default, so a hung API server would stall a worker."""
     pool = getattr(getattr(api_client, "rest_client", None), "pool_manager", None)
     if pool is not None:
         pool.connection_pool_kw["timeout"] = urllib3.Timeout(connect=CONNECT_TIMEOUT_SECONDS, read=READ_TIMEOUT_SECONDS)

@@ -1,11 +1,3 @@
-"""The dashboard needs the real Launchpad platform AWS account id / IAM user name
-(server-derived from LAUNCHPAD_PLATFORM_PRINCIPAL_ARN in infrastructure-service) to
-inject into the onboarding/refresh scripts as LAUNCHPAD_PLATFORM_ACCOUNT_ID /
-LAUNCHPAD_PLATFORM_USER. proxy_request forwards the upstream JSON body unfiltered
-(it returns a raw Response, not FastAPI's response_model-validated object), so these
-fields reach the client regardless. This test locks in the OpenAPI contract staying
-in sync with that.
-"""
 import os
 
 import pytest

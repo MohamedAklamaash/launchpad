@@ -1,5 +1,3 @@
-"""Docker-side fixes: an nginx Dockerfile for a static site, a .dockerignore, and the executable bit
-on a script a Procfile or Dockerfile runs."""
 import re
 
 from api.builds.preflight_result import KIND_HTML_STATIC, KIND_NODE_STATIC

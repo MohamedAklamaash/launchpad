@@ -1,9 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// env.ts validates process.env at import time via zod — every required field needs a
-// value before the first (dynamic) import of anything that pulls it in, since these are
-// test-only dummy values, never real secrets.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -43,17 +40,11 @@ test('a refresh token carries the auth_time it was signed with, independent of i
     const token = signRefreshToken({ sub: 'user-1', tokenId: 'tok-1', auth_time: authTime });
     const payload = verifyRefreshToken(token) as unknown as { auth_time: number; iat: number };
     assert.equal(payload.auth_time, authTime);
-    // The refresh token's own iat is "now" (it was just signed) even though auth_time
-    // points at a login from a while ago — this is exactly the distinction _reauth_ok on
-    // the infrastructure-service side depends on.
     assert.ok(payload.iat > authTime);
 });
 
 test('re-signing an access token at refresh time with the original auth_time never advances it', () => {
-    // Mirrors InvitedUserAuthService.refresh: it reads auth_time off the verified refresh
-    // token and passes it straight into a brand-new access token, rather than stamping a
-    // fresh value the way an interactive login does.
-    const originalLogin = Math.floor(Date.now() / 1000) - 3600; // an hour ago
+    const originalLogin = Math.floor(Date.now() / 1000) - 3600;
     const refreshToken = signRefreshToken({
         sub: 'user-1',
         tokenId: 'tok-1',
@@ -70,10 +61,6 @@ test('re-signing an access token at refresh time with the original auth_time nev
     assert.notEqual(newPayload.auth_time, Math.floor(Date.now() / 1000));
 });
 
-// F9 ticket 5, security self-review item: "a forged or modified org_id claim is useless
-// because the signature covers it." Proven directly, not just asserted in prose — a
-// token whose org_id is edited after signing fails verification outright, same as any
-// other tampered claim.
 test('a token with its org_id claim rewritten after signing fails signature verification', () => {
     const token = signAccessToken({ ...BASE_CLAIMS, org_id: 'org-caller-actually-belongs-to' });
 

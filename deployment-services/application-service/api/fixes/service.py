@@ -1,9 +1,3 @@
-"""Listing the fixes that apply to a repository, and raising one as a pull request in it.
-
-The proposal a user confirms is never trusted back from the client: it is regenerated from the
-repository's current files at the moment of the request, so the pull request holds exactly what a fresh
-preview would show. The branch is `launchpad/fix-<id>`, created new from the target branch's head and
-only ever moved forward; the target branch itself is never written."""
 import logging
 import re
 from dataclasses import dataclass, replace
@@ -34,7 +28,6 @@ _REFUSED_STATUS = {"source_not_connected": 409, "source_token_invalid": 409, "re
 
 
 class FixRefused(SourceLookupError):
-    """The stored credential cannot raise this pull request; `access` says why and how to fix it."""
 
     def __init__(self, access: ChangeAccess):
         reason = access.reason or "fix_no_push_access"
@@ -93,7 +86,6 @@ def _access_dict(access: ChangeAccess) -> dict:
 
 
 def list_proposals(target: FixTarget) -> dict:
-    """{provider, repository, branch, proposals, access}; `access` is what the dialog shows beside the diff."""
     provider = target.provider
     if not provider.can_propose_changes:
         return {"provider": provider.id, "provider_label": provider.label, "proposals": [], "access": None, "supported": False}
@@ -135,8 +127,6 @@ def _pull_request_text(provider: SourceProvider, proposal: FixProposal, identity
 
 
 def open_pull_request(target: FixTarget, fix_id: str) -> tuple[PullRequestLink, FixProposal]:
-    """Raises FixRefused (cannot write), SourceLookupError (fix gone, branch taken, provider refusal) or
-    QuotaExceeded. An already-open pull request for this fix is returned with `created` False."""
     provider = target.provider
     if not _FIX_ID.match(fix_id) or len(fix_id) > MAX_FIX_ID:
         raise SourceLookupError("fix_not_found", "Unknown fix.", 404)

@@ -1,5 +1,3 @@
-"""Found on real AWS: the reconcile published after the first provision was dropped because
-the writer had never started, so no queue was bound to the topic exchange yet."""
 from unittest.mock import MagicMock, patch
 
 from api.services.platform_dns import producer as dns_producer

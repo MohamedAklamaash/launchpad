@@ -1,6 +1,3 @@
-"""TeardownPort contract: every provider adapter returns a port, the data types round-trip through
-JSON (they live in NukeRun JSONFields and come back from customer-run verifier scripts), and the
-tag contract spells each cloud's keys from catalog data."""
 import json
 import uuid
 from types import SimpleNamespace

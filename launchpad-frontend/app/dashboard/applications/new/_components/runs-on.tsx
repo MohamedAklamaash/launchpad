@@ -42,7 +42,6 @@ function Waits({ waiting, infra, connectHref }: { waiting: Waiting | null; infra
   );
 }
 
-/** The deploy target: the one account, a compact picker when there are several, or what to do to get one. */
 export function RunsOn({ eligible, selected, all, waiting, connectHref, onSelect }: Props) {
   if (all === null) return <span className="text-muted-foreground">Checking your accounts…</span>;
   if (eligible.length === 0) {

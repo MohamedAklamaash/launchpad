@@ -1,6 +1,3 @@
-"""GitLab and Bitbucket Cloud as source providers: connecting with a pasted token, browsing repositories,
-building from an archive, webhooks and previews, against fake servers speaking the providers' REST
-shapes (api/tests/source_fakes.py). Nothing here talks to gitlab.com or bitbucket.org."""
 import base64
 import hashlib
 import hmac
@@ -96,9 +93,6 @@ def make_app(user, provider, url, branch="main", secret="whsec-" + "s" * 20, **e
         project_remote_url=url, project_branch=branch, project_commit_hash="c" * 40,
         github_webhook_secret=secret, port=3000, **extra,
     )
-
-
-# ── connecting, sealing ──────────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.django_db
@@ -290,9 +284,6 @@ def test_create_application_rejects_a_disabled_provider_and_a_foreign_url(settin
     assert not default.is_valid() and "Only GitHub" in str(default.errors["project_remote_url"])
 
 
-# ── browsing ─────────────────────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.django_db
 def test_gitlab_repositories_listing(user, gitlab):
     from api.views.source_providers import source_repositories
@@ -464,9 +455,6 @@ def test_bitbucket_api_token_with_an_email_uses_basic_auth(user, bitbucket):
     assert "atatt-xyz" not in json.dumps(response.data)
 
 
-# ── building ─────────────────────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.django_db
 def test_gitlab_resolves_and_downloads_the_archive_the_builders_use(user, gitlab, tmp_path):
     from api.builds.port import tarball_top_dir
@@ -542,9 +530,6 @@ def test_demo_mode_builds_without_any_provider(user, monkeypatch, tmp_path):
     sha = resolve_commit_sha(app)
     assert len(sha) == 40 and tarfile.is_tarfile(fetch_source_tarball(app, sha, tmp_path / "d.tar.gz"))
     assert connect(user, "gitlab", "demo-token").data["account_label"] == "demo-user"
-
-
-# ── SSRF ─────────────────────────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.django_db
@@ -627,9 +612,6 @@ def test_credentials_do_not_follow_a_redirect_to_another_host(monkeypatch):
     safe_http.request("GET", "https://bitbucket.org/a/b/get/x.tar.gz", headers={"Authorization": "Bearer t"})
 
     assert seen[0][1]["Authorization"] == "Bearer t" and "Authorization" not in seen[1][1]
-
-
-# ── webhooks ─────────────────────────────────────────────────────────────────────────────────
 
 
 class FakeRedis:
@@ -799,9 +781,6 @@ def test_bitbucket_webhook_picks_the_tracked_branch_among_changes_and_ignores_de
     assert bitbucket_delivery(app, {}, event="diagnostics:ping").data["status"] == "pong"
 
 
-# ── previews ─────────────────────────────────────────────────────────────────────────────────
-
-
 @pytest.fixture
 def previews_on(settings):
     settings.PREVIEW_DEPLOYMENTS_ENABLED = True
@@ -882,9 +861,6 @@ def test_bitbucket_pull_request_with_a_short_hash_is_resolved_and_previewed(user
     [preview] = PullRequestPreview.objects.filter(parent=app).select_related("application")
     assert preview.application.project_commit_hash == SHA
     assert preview.pr_url == f"{bitbucket.base}/acme/shop/pull-requests/3"
-
-
-# ── registering the webhook ──────────────────────────────────────────────────────────────────
 
 
 def rotate(user, app):

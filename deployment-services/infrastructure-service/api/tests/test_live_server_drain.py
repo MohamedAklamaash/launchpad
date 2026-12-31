@@ -1,7 +1,3 @@
-"""The kind lane's agent-mode half serves the real API from the test process. Its teardown failed
-once in three runs with "DatabaseWrapper objects created in a thread can only be used in that same
-thread": a request that was still being served when LiveServer.stop() returned kept using the shared
-in-memory connection while the test database was flushed. stop() must wait for in-flight requests."""
 import threading
 import time
 import urllib.request

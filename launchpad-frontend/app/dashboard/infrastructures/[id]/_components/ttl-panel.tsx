@@ -11,7 +11,6 @@ import { MAX_TTL_HOURS, remainingLabel } from '@/lib/ttl';
 
 const TICK_MS = 60_000;
 
-/** Trial mode: when set, Launchpad deletes everything on its own at expires_at unless it is extended. */
 export function TtlPanel({
   infraId,
   expiresAt,

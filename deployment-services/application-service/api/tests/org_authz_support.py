@@ -1,5 +1,3 @@
-"""Fixtures shared by the F9 ticket 7 authorization tests. No Redis, no broker, no AWS: the
-role cache, the F0 budget, the deploy queue and the deploy lock are stubbed here."""
 import uuid
 
 from rest_framework.test import force_authenticate
@@ -34,8 +32,6 @@ def make_db_user():
 
 
 def make_stack(*, organization, app_organization="same", owner=None, creator=None, env_status="PENDING", **app_extra):
-    """An Infrastructure + Environment + Application. `app_organization` is "same" (the
-    infra's org), None, or an Organization to disagree with."""
     from api.models.application import Application
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
@@ -62,8 +58,6 @@ def make_stack(*, organization, app_organization="same", owner=None, creator=Non
 
 
 def token_user(*, org, account_id, sub=None, fresh_auth=False):
-    """request.user as the view sees it in this service: the DB User row that
-    UserVerificationMiddleware swaps in, carrying the JWT's org_id and account_id."""
     from api.models.user import User
 
     user_id = sub or uuid.uuid4()

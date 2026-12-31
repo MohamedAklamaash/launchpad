@@ -1,16 +1,3 @@
-"""How Launchpad gets temporary credentials for a customer's LaunchpadDeploymentRole.
-
-Two trust modes coexist, stored per infrastructure in `provider_identity.trust_mode`:
-
-external_id   the platform IAM user calls sts:AssumeRole with ExternalId = infrastructure id.
-              Needs Launchpad AWS keys. Every infrastructure connected before keyless trust.
-web_identity  infrastructure-service signs a 5-minute token (sub = infra:<id>, aud = sts.amazonaws.com)
-              and calls sts:AssumeRoleWithWebIdentity, an unsigned call: no Launchpad AWS keys.
-
-New infrastructures get `default_trust_mode()`: web_identity once Launchpad's OIDC issuer is
-configured, unless AWS_DEFAULT_TRUST_MODE=external_id (rollback). An infrastructure only moves to
-web_identity after Launchpad has assumed its role that way (onboarding or the refresh callback).
-"""
 import logging
 import re
 import time
@@ -27,8 +14,6 @@ EXTERNAL_ID = "external_id"
 WEB_IDENTITY = "web_identity"
 TRUST_MODES = (EXTERNAL_ID, WEB_IDENTITY)
 ROLE_NAME = "LaunchpadDeploymentRole"
-# The binding lives in policy.json (web_identity_trust) so these tokens and the script's trust
-# conditions cannot drift apart.
 WEB_IDENTITY_AUDIENCE = web_identity_trust()["audience"]
 SUBJECT_PREFIX = web_identity_trust()["subject_prefix"]
 _IDP_RETRIES = 2
@@ -36,12 +21,11 @@ _STS_CONFIG = {"connect_timeout": 5, "read_timeout": 10, "retries": {"max_attemp
 
 
 class TrustUnavailable(Exception):
-    """This deployment cannot use the infrastructure's trust mode (keys or issuer not configured)."""
+    pass
 
 
 class TrustTooBroad(ValueError):
-    """The role trusts Launchpad's issuer without pinning aud and sub exactly, so a token minted for
-    another Launchpad infrastructure could assume it. Launchpad refuses to use such a role."""
+    pass
 
 
 _WILDCARDS = ("*", "?", "$")
@@ -55,14 +39,11 @@ def _as_list(value):
 
 
 def _iam_pattern_matches(pattern, action) -> bool:
-    """IAM action matching: case-insensitive, `*` and `?` wildcards, nothing else special."""
     regex = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in str(pattern))
     return re.fullmatch(regex, action, flags=re.IGNORECASE | re.DOTALL) is not None
 
 
 def _allows_web_identity(statement) -> bool:
-    """Whether the statement can grant sts:AssumeRoleWithWebIdentity, the way IAM evaluates it:
-    `sts:AssumeRole*`, `STS:assumerolewithwebidentity` and an Allow with NotAction all can."""
     if statement.get("Effect") != "Allow":
         return False
     if "NotAction" in statement:
@@ -71,8 +52,6 @@ def _allows_web_identity(statement) -> bool:
 
 
 def _could_admit_our_tokens(statement, provider_suffix) -> bool:
-    """Whether the statement's principal can be Launchpad's OIDC provider: the provider itself, or
-    any wildcard principal ("*", {"AWS": "*"}, {"Federated": "*"}, NotPrincipal)."""
     if "NotPrincipal" in statement:
         return True
     principal = statement.get("Principal")
@@ -86,7 +65,6 @@ def _could_admit_our_tokens(statement, provider_suffix) -> bool:
 
 
 def web_identity_trust_problems(trust_document, infra, issuer_host) -> list:
-    """Why this role's trust policy does not bind Launchpad's tokens to exact subjects, or []."""
     provider_suffix = f":oidc-provider/{issuer_host}"
     statements = [s for s in _as_list((trust_document or {}).get("Statement")) if isinstance(s, dict)]
     ours = [s for s in statements if _allows_web_identity(s) and _could_admit_our_tokens(s, provider_suffix)]
@@ -105,8 +83,6 @@ def web_identity_trust_problems(trust_document, infra, issuer_host) -> list:
             problems.append(f"{issuer_host}:aud must equal exactly {WEB_IDENTITY_AUDIENCE}")
         if not subjects:
             problems.append(f"{issuer_host}:sub is missing")
-        # The role may not be the caller's (any tenant can name any account id), so its values are
-        # never echoed back: the caller learns which rule failed, not what the role contains.
         if any(not str(s).startswith(SUBJECT_PREFIX) or any(c in str(s) for c in _WILDCARDS) for s in subjects):
             problems.append(f"{issuer_host}:sub lists a value that is not an exact infra:<id>")
         if subjects and web_identity_subject(infra) not in subjects:
@@ -115,8 +91,6 @@ def web_identity_trust_problems(trust_document, infra, issuer_host) -> list:
 
 
 def verify_web_identity_trust(infra, credentials) -> None:
-    """Reads the role's trust policy with the session just obtained and refuses a role whose trust
-    lets other Launchpad subjects in. STS alone would accept an aud-only trust policy for anyone."""
     from api.services import oidc_issuer
 
     iam = boto3.client(
@@ -215,11 +189,7 @@ def _web_identity(infra, duration, session_name, policy):
 
     if not oidc_issuer.configured():
         raise TrustUnavailable("Launchpad's OIDC issuer is not configured on this deployment")
-    # Unsigned: AssumeRoleWithWebIdentity takes no AWS credentials, and resolving a credential
-    # chain here would only find none (or IMDS timeouts) in a keyless container.
     sts = boto3.client("sts", region_name="us-east-1", config=Config(signature_version=UNSIGNED, **_STS_CONFIG))
-    # Every use first proves the role pins aud and sub; a session narrowed by a session policy
-    # cannot read the role, so it is checked with a short unnarrowed session first.
     response = _assume_with_token(sts, infra, duration if not policy else 900, session_name, None)
     verify_web_identity_trust(infra, response["Credentials"])
     if not policy:
@@ -231,6 +201,5 @@ _ASSUMERS = {EXTERNAL_ID: _external_id, WEB_IDENTITY: _web_identity}
 
 
 def assume(infra, duration_seconds, *, mode=None, session_name=None, policy=None) -> dict:
-    """Raw STS response for the infrastructure's role in `mode` (default: its stored trust mode)."""
     mode = mode or trust_mode(infra)
     return _ASSUMERS[mode](infra, duration_seconds, session_name or f"launchpad-{infra.id}", policy)

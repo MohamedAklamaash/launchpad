@@ -1,7 +1,3 @@
-"""Compliance evidence pack (F5): the honest-limitations invariants (uninstantiated
-modules absent from the applied list and present in the limitations text), rendered
-policy equals the committed one per compute_type, mock-infra drift handling, the
-owner-only authz ladder, and the per-user rate budget."""
 import json
 import re
 import shutil
@@ -28,8 +24,6 @@ EXPECTED_NEVER_INSTANTIATED = {"security", "secrets", "cloud_optimizer"}
 _RENDERED_MODULE_RE = re.compile(r'module\s+"(\w+)"\s*\{')
 
 
-# ── module derivation ─────────────────────────────────────────────────────────────
-
 def test_never_instantiated_modules_absent_from_instantiated_list():
     instantiated = instantiated_terraform_modules()
     assert instantiated & EXPECTED_NEVER_INSTANTIATED == set()
@@ -42,10 +36,6 @@ def test_never_instantiated_modules_present_on_disk():
 
 
 def test_ecs_module_derivation_matches_what_the_generator_actually_renders(db):
-    """The regex-over-source derivation is fragile to conditional emission or helper
-    indirection — pin it against the real rendered output so a future change to
-    `_generate_config_ecs` that the regex can't see is caught here, not silently. The build
-    and cdn modules are emitted conditionally (policy v11/v12+), so render with both on."""
     rendered = TerraformWorker._generate_config_ecs(
         {"in_account_build": True, "enable_cdn": True}, str(uuid.uuid4()), "bucket", "table", "us-east-1", "123456789012"
     )
@@ -60,11 +50,7 @@ def test_eks_module_derivation_matches_what_the_generator_actually_renders(db, s
     assert set(_RENDERED_MODULE_RE.findall(rendered)) == _compute_type_modules("eks")
 
 
-# ── account-wide actions (R3) ────────────────────────────────────────────────────
-
 def test_account_wide_actions_list_more_than_just_iam_star():
-    """The limitations section must not read as though only iam:* is unscoped — every
-    Allow action with Resource "*" is account-wide, not just the IAM one."""
     doc = policy_data.document("ecs_fargate")
     actions = _account_wide_actions(doc)
     assert "iam:*" in actions
@@ -72,11 +58,6 @@ def test_account_wide_actions_list_more_than_just_iam_star():
     assert "secretsmanager:*" in actions
     assert len(actions) > 1
 
-
-# ── drift markdown rendering (past the mock-only branch) ────────────────────────────
-# build_evidence_pack's own tests all use is_mock=True, so _drift_summary_markdown's
-# non-mock wording (R2's "wider access", R1's other_policies line, extra_statements) has
-# no coverage there — exercise it directly against crafted drift dicts.
 
 def _identical_policy():
     return {"available": True, "identical": True, "missing_allows": [], "missing_denies": [], "extra_allows": [], "extra_denies": [], "other_policies": None}
@@ -96,9 +77,6 @@ def test_missing_deny_or_extra_allow_reads_as_wider_access():
 
 
 def test_other_policies_renders_even_when_policy_unavailable():
-    """R1/bug-fix (b): an AdministratorAccess attachment found alongside a detached
-    LaunchpadDeploymentPolicy must not be buried inside an 'unavailable' line — it has to
-    surface in the prose an auditor actually reads."""
     drift = {
         "note": None,
         "policy": {
@@ -124,9 +102,6 @@ def test_extra_trust_statements_are_called_out_in_the_summary():
 
 
 def test_shared_role_widened_by_sibling_compute_type_is_called_out():
-    """When the expected document is the union because a sibling infra on the same role
-    needs a wider compute_type, EVIDENCE.md must say so instead of leaving an auditor to
-    wonder why the expected policy has more than this infra's own compute_type grants."""
     drift = {
         "note": None,
         "policy": {**_identical_policy(), "expected_compute_types": ["ecs_fargate", "eks"]},
@@ -139,10 +114,6 @@ def test_shared_role_widened_by_sibling_compute_type_is_called_out():
 
 
 def test_sibling_external_ids_are_reported_without_being_treated_as_drift():
-    """A second Launchpad infrastructure sharing this AWS account's role adds its
-    ExternalId to the same trust statement (create_aws_role.sh's any-of merge) — this
-    must read as an informational count, not as drift, when the trust policy is
-    otherwise identical."""
     drift = {
         "note": None,
         "policy": _identical_policy(),
@@ -189,15 +160,11 @@ def make_infra(db, make_user):
             code="123456789012", metadata={}, policy_version=policy_version,
         )
         if is_mock:
-            # is_mock is editable=False; set directly and persist (matches
-            # test_authenticate_dev_mode.py's convention).
             Infrastructure.objects.filter(id=infra.id).update(is_mock=True)
             infra.refresh_from_db()
         return owner, infra
     return _make
 
-
-# ── pack contents ─────────────────────────────────────────────────────────────────
 
 def _namelist(zip_bytes: bytes) -> list[str]:
     with zipfile.ZipFile(BytesIO(zip_bytes)) as zf:
@@ -269,9 +236,6 @@ def test_ecs_infra_does_not_claim_eks_module_and_vice_versa(make_infra):
 
 
 def test_excluded_modules_text_is_driven_by_the_derived_list_not_hardcoded(make_infra, monkeypatch):
-    """A module the derivation doesn't know a purpose for must still be named — proving
-    the prose is keyed on `all_terraform_modules() - instantiated_terraform_modules()`
-    rather than just happening to mention the three real module names."""
     monkeypatch.setattr(
         "api.services.evidence_pack.all_terraform_modules",
         lambda: instantiated_terraform_modules() | {"totally_fake_module"},
@@ -296,8 +260,6 @@ def test_iam_star_limitation_is_generic_for_ecs_fargate(make_infra):
     assert "EKS scoping" not in evidence
 
 
-# ── ce: caveat is conditional on the data, never hard-coded ────────────────────────
-
 @pytest.fixture
 def policy_sandbox(tmp_path, monkeypatch):
     policy_path = tmp_path / "policy.json"
@@ -314,9 +276,6 @@ def _write_policy(path, raw: dict):
 
 
 def _without_ce_actions(statements: list[dict]) -> list[dict]:
-    """Drop any ce: action from every statement, dropping statements left with none.
-    `policy.json` on main carries a ce: grant since F4 (v3) — copying it verbatim is no
-    longer a "no ce action" baseline, so this constructs one explicitly instead."""
     stripped = []
     for statement in statements:
         actions = statement["Action"]
@@ -330,10 +289,6 @@ def _without_ce_actions(statements: list[dict]) -> list[dict]:
 def test_ce_caveat_absent_when_no_ce_action_in_policy(make_infra, policy_sandbox):
     raw = json.loads(policy_data.POLICY_PATH.read_text())
     raw["statements"] = _without_ce_actions(raw["statements"])
-    # The evidence pack also echoes every policy.json note verbatim regardless of
-    # whether the grant it describes is still present (true for every note, not just
-    # ce: — narrowing statements alone never scrubs documentation). A policy that
-    # genuinely has no ce: action wouldn't carry a note explaining one either.
     raw["notes"] = [n for n in raw["notes"] if "cost explorer" not in n.lower() and not n.strip().startswith("ce:")]
     _write_policy(policy_sandbox, raw)
     _owner, infra = make_infra()
@@ -352,8 +307,6 @@ def test_ce_caveat_present_when_policy_grants_a_ce_action(make_infra, policy_san
     assert "Cost Explorer" in evidence
 
 
-# ── view: authz ladder + rate budget ────────────────────────────────────────────────
-
 def _get_pack(factory, user, infra_id):
     from api.views.evidence_pack import evidence_pack
 
@@ -364,8 +317,6 @@ def _get_pack(factory, user, infra_id):
 
 @pytest.fixture(autouse=True)
 def _fake_redis(monkeypatch):
-    """No fakeredis dependency in this codebase; mock the bound name like
-    test_rate_budget.py and test_database_api.py do for their Redis-touching calls."""
     class _Pipe:
         def __init__(self, store):
             self.store, self.ops = store, []
@@ -427,9 +378,6 @@ def test_malformed_infra_id_gets_404_not_500(factory, make_user):
 
 
 def test_budget_returns_429_once_exhausted(factory, make_infra, monkeypatch):
-    # @rate_limited captures its limit/window args at import time, so overriding the
-    # setting here wouldn't reach an already-decorated view — monkeypatch the budget
-    # check itself instead, same as test_database_api.py does for the databases routes.
     monkeypatch.setattr("api.views.evidence_pack.EvidencePackService.get_pack", lambda *a, **k: (b"", None))
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: 42)
     owner, infra = make_infra()

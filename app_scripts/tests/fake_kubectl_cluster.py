@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Stand-in `kubectl` with a tiny cluster model, for test_k8s_teardown_script.sh. Not shipped.
-
-State is one JSON file ($FAKE_CLUSTER_STATE/cluster.json):
-  namespace: {"name", "phase", "labels"} or null
-  objects:   [{"kind", "name", "finalizers"}]      everything in the namespace
-  services:  [{"name", "type"}]                    Services in the namespace
-  pvcs:      [{"name", "size", "volume"}]
-  pvs:       [{"name", "size", "policy", "phase", "claim_ns", "static"}]
-  cluster:   ["kind/name", ...]                    cluster-scoped objects carrying the selector label
-  stuck:     true -> deleting the namespace leaves it Terminating (a finalizer nobody removes)
-  discovery: ["ns/serviceaccount", ...] subjects of ClusterRoleBinding launchpad-discovery, or absent
-Every call's argv is appended to calls.log; mutating calls also to mutations.log.
-"""
 import json
 import os
 import sys

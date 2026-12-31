@@ -1,8 +1,3 @@
-"""AWS DiscoveryPort: networks (VPC), compute (EC2, Auto Scaling), EKS, ECS, databases (RDS,
-DocumentDB, ElastiCache), ELBv2, storage (S3 metadata, EBS), ECR, Route53, CloudFront, IAM (the
-Launchpad role only) and CloudWatch, list/describe/get only, per region (global services once),
-with every denied read reported as data per service. Nothing here reads an object, a secret, a
-kubeconfig, a task definition's environment or a database credential."""
 from __future__ import annotations
 
 import hashlib
@@ -63,8 +58,6 @@ SECTION_LABELS = {
     OBSERVABILITY: "Observability (CloudWatch)",
 }
 
-# Every call the port can make, per section and AWS service. These are the grants policy.json
-# carries for discovery and what the dashboard lists under "Launchpad needs read access to...".
 SERVICE_ACTIONS = {
     (NETWORKS, "ec2"): (
         "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeRouteTables", "ec2:DescribeInternetGateways",
@@ -104,7 +97,6 @@ ACTIONS = {
     category: tuple(a for (c, _s), actions in SERVICE_ACTIONS.items() if c == category for a in actions)
     for category in SECTION_LABELS
 }
-# Services whose resources have no region: read once per run, reported under region "global".
 GLOBAL_SERVICES = {"s3", "route53", "cloudfront", "iam"}
 
 DENIED_CODES = {"AccessDeniedException", "AccessDenied", "UnauthorizedOperation", "UnauthorizedAccess",
@@ -112,26 +104,20 @@ DENIED_CODES = {"AccessDeniedException", "AccessDenied", "UnauthorizedOperation"
 TAG_INFRA_KEY, TAG_MANAGED_KEY = tag_contract.required_keys("aws")
 ROLE_NAME = "LaunchpadDeploymentRole"
 MAX_WORKERS = 32
-# boto3 Sessions are not thread-safe; clients are. One Session per region is shared by every reader of
-# that region, so client creation is serialized here (milliseconds) while the reads run in parallel.
 _CLIENT_LOCK = threading.Lock()
 INNER_WORKERS = 8
 DESCRIBE_BATCH = 100
 ELB_TAG_BATCH = 20
-# Per-resource describe fan-out caps (one call each): keep a region under the request budget.
 MAX_BUCKETS_DETAILED = 60
 MAX_LBS_DETAILED = 25
 MAX_REPOS_COUNTED = 40
 MAX_NODEGROUPS_DETAILED = 20
 
-# Approximate us-east-1 on-demand list prices of the resource just existing, per month
-# (30 days); flat per-kind prices come from aws/teardown/resources.json (usd_per_day).
 EKS_CONTROL_PLANE_MONTHLY = 73.0
 ALB_MONTHLY = 16.4
-FARGATE_TASK_MONTHLY = 9.0  # 0.25 vCPU / 0.5 GB
+FARGATE_TASK_MONTHLY = 9.0
 DB_CLASS_MONTHLY = {"micro": 13.8, "small": 27.6, "medium": 55.2, "large": 110.0, "xlarge": 220.0}
 CACHE_NODE_MONTHLY = {"micro": 11.4, "small": 24.0, "medium": 48.0}
-# EC2 on-demand, Linux, per hour, by instance type; unknown types fall back to the size suffix.
 INSTANCE_HOURLY = {
     "t2.micro": 0.0116, "t2.small": 0.023, "t2.medium": 0.0464, "t3.nano": 0.0052, "t3.micro": 0.0104,
     "t3.small": 0.0208, "t3.medium": 0.0416, "t3.large": 0.0832, "t3.xlarge": 0.1664, "t3a.medium": 0.0376,
@@ -147,8 +133,6 @@ SNAPSHOT_GB_MONTHLY = 0.05
 LOG_GB_MONTHLY = 0.03
 S3_GB_MONTHLY = 0.023
 
-# Versions whose standard support (AWS) has ended or ends within 90 days: end-of-life hints.
-# Approximate dates from the AWS release calendars, as of 2026-12. A hint, not a bill.
 EKS_STANDARD_SUPPORT_END = {
     "1.27": "2024-07-24", "1.28": "2024-11-26", "1.29": "2025-03-23", "1.30": "2025-07-23", "1.31": "2025-11-26",
     "1.32": "2026-03-23", "1.33": "2026-07-29", "1.34": "2026-11-26", "1.35": "2027-03-01", "1.36": "2027-07-01",
@@ -220,7 +204,6 @@ def _instance_monthly(instance_type: str | None) -> float | None:
 
 
 def _kind_monthly(kind: str) -> float | None:
-    """The teardown catalog's per-day list price for a flat kind, per 30-day month."""
     for entry in teardown_catalog.kinds():
         if entry.kind == kind:
             return None if entry.usd_per_day is None else round(entry.usd_per_day * 30, 2)
@@ -235,7 +218,6 @@ def _kind_note(kind: str) -> str | None:
 
 
 def _support_flags(table: dict, version: str | None, today: date | None = None) -> tuple[tuple, dict]:
-    """(flags, attributes) for a version against a standard-support table keyed by major(.minor)."""
     if not version:
         return (), {}
     today = today or datetime.now(UTC).date()
@@ -266,7 +248,6 @@ class _Timeout(Exception):
 
 
 def _call(fn, **kwargs):
-    """One AWS call; a denial becomes _Denied so the section can record it as data."""
     from botocore.exceptions import ClientError
 
     try:
@@ -278,7 +259,6 @@ def _call(fn, **kwargs):
 
 
 def _paginate(client, operation, key, scope, **kwargs):
-    """Yield items from a paginated operation, stopping at the scope's row cap."""
     from botocore.exceptions import ClientError
 
     paginator = client.get_paginator(operation)
@@ -297,8 +277,6 @@ def _paginate(client, operation, key, scope, **kwargs):
 
 
 def _parallel(fn, inputs, scope):
-    """fn over inputs on a small pool, results in input order; stops handing out work at the
-    scope's deadline. Exceptions propagate from the first failing input."""
     inputs = list(inputs)
     if not inputs:
         return []
@@ -367,7 +345,6 @@ class AwsDiscoveryPort(DiscoveryPort):
     def actions_for(self, category) -> tuple:
         return ACTIONS.get(category, ())
 
-    # ── real reads ──────────────────────────────────────────────────────────────
 
     def _session(self, credentials, region):
         import boto3
@@ -389,7 +366,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
 
     def _readers(self) -> dict:
-        """{(category, service): reader(session, region, scope) -> items}."""
         return {
             (NETWORKS, "ec2"): self._read_networks,
             (COMPUTE, "ec2"): self._read_instances,
@@ -441,7 +417,6 @@ class AwsDiscoveryPort(DiscoveryPort):
                     message=f"Reading {SECTION_LABELS[category]} in {region} took too long.",
                 ))
         finally:
-            # Never wait for a slow region: the request budget is the deadline, the threads finish on their own.
             pool.shutdown(wait=False, cancel_futures=True)
         sections = []
         for category in scope.categories:
@@ -491,8 +466,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             )
 
     def _cross_section_flags(self, sections: list) -> list:
-        """Signals that need more than one section: a NAT gateway is idle when no workload row
-        (instance, cluster, database, load balancer) sits in its network."""
         busy_networks = set()
         complete = True
         for section in sections:
@@ -519,7 +492,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             out.append(replace(section, items=tuple(items)))
         return out
 
-    # ── networks ────────────────────────────────────────────────────────────────
 
     def _read_networks(self, session, region, scope) -> list:
         ec2 = self._client(session, "ec2", scope)
@@ -795,7 +767,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
         return items
 
-    # ── compute ─────────────────────────────────────────────────────────────────
 
     def _read_instances(self, session, region, scope) -> list:
         ec2 = self._client(session, "ec2", scope)
@@ -878,7 +849,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
         return items
 
-    # ── kubernetes ──────────────────────────────────────────────────────────────
 
     def _read_eks(self, session, region, scope) -> list:
         eks = self._client(session, "eks", scope)
@@ -951,7 +921,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
         return items
 
-    # ── containers ──────────────────────────────────────────────────────────────
 
     def _read_ecs(self, session, region, scope) -> list:
         ecs = self._client(session, "ecs", scope)
@@ -982,7 +951,6 @@ class AwsDiscoveryPort(DiscoveryPort):
                 ))
         return items
 
-    # ── databases ───────────────────────────────────────────────────────────────
 
     def _read_rds(self, session, region, scope) -> list:
         rds = self._client(session, "rds", scope)
@@ -1097,7 +1065,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
         return items
 
-    # ── load balancers ──────────────────────────────────────────────────────────
 
     def _read_load_balancers(self, session, region, scope) -> list:
         elb = self._client(session, "elbv2", scope)
@@ -1179,7 +1146,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
         return items
 
-    # ── storage ─────────────────────────────────────────────────────────────────
 
     def _read_buckets(self, session, region, scope) -> list:
         from botocore.exceptions import ClientError
@@ -1325,7 +1291,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
         return items
 
-    # ── registries ──────────────────────────────────────────────────────────────
 
     def _read_ecr(self, session, region, scope) -> list:
         ecr = self._client(session, "ecr", scope)
@@ -1372,7 +1337,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
         return items
 
-    # ── dns, cdn, identity, observability ───────────────────────────────────────
 
     def _read_route53(self, session, region, scope) -> list:
         route53 = self._client(session, "route53", scope)
@@ -1514,7 +1478,6 @@ class AwsDiscoveryPort(DiscoveryPort):
             ))
         return items
 
-    # ── demo ───────────────────────────────────────────────────────────────────
 
     def demo_inventory(self, infra, scope: DiscoveryScope) -> Inventory:
         from api.cloud_providers.aws.discovery_demo import demo_inventory

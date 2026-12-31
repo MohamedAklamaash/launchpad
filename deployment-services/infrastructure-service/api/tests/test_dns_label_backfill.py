@@ -1,18 +1,9 @@
-"""The dns_label backfill covers infrastructures that predate the column.
-
-New rows get a label at create. Every already-onboarded row would keep NULL, and that gap
-only shows up when HTTPS activation tries to build a hostname for them — a production
-incident rather than a migration. These tests exercise the migration's own function
-against the live models.
-"""
-
 import importlib
 import uuid
 
 import pytest
 from django.apps import apps as django_apps_registry
 
-# The module name is not a valid Python identifier, so it cannot be imported normally.
 backfill_module = importlib.import_module("api.migrations.0023_backfill_dns_label")
 
 
@@ -91,8 +82,6 @@ def test_backfill_is_idempotent(make_infra):
 
 
 def test_reverse_keeps_the_tombstones(make_infra):
-    """Reversing must not free labels for reuse — handing a retired label to a different
-    tenant is the exact collision this column exists to prevent."""
     from api.models.infrastructure import Infrastructure
     from api.models.reserved_dns_label import ReservedDnsLabel
 

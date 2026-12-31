@@ -1,6 +1,3 @@
-"""Bitbucket Cloud behind the source-provider port, over REST API 2.0 with a pasted token: a
-repository or workspace access token (Bearer) or an Atlassian API token with the account email
-(Basic). Docs: docs/SOURCE_PROVIDERS.md."""
 import base64
 import dataclasses
 import hashlib
@@ -124,7 +121,6 @@ class BitbucketSource(BitbucketChanges, SourceProvider):
         raise SourceLookupError("invalid_token", f"Bitbucket did not accept this token (status {status}).", 400)
 
     def _validate_by_listing(self, headers: dict) -> str:
-        """Repository and workspace access tokens cannot read /user; they can still list repositories."""
         response = lookup.call(self.label, "GET", f"{_api()}/repositories", headers=headers,
                                params={"role": "member", "pagelen": 1}, connecting=True)
         status = response.status_code
@@ -349,8 +345,6 @@ def _pushes(payload: dict):
 
 
 def _is_update_without_new_commit(application, event) -> bool:
-    """pullrequest:updated fires for any edit (title, description, reviewers), not only new commits, and
-    its source hash is a short prefix: an update whose head is the one the preview already built is an edit."""
     from api.models.pr_preview import PullRequestPreview
 
     if event.action != "synchronize" or len(event.head_sha) < 7:

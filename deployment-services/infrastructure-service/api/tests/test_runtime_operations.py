@@ -1,8 +1,3 @@
-"""Serverless-container runtime operations broker (Cloud Run, Container Apps). Mock-verified:
-every provider call is faked. Goldens pin, per provider and operation, the exact requests the
-templates render and the normalized result a canned provider response turns into.
-Regenerate deliberately: LAUNCHPAD_UPDATE_GOLDEN=1 python -m pytest api/tests/test_runtime_operations.py
-"""
 import base64
 import json
 import os

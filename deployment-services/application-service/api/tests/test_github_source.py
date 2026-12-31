@@ -1,11 +1,3 @@
-"""F7: source fetching for platform-side builds (aws/github_source.py).
-
-Not yet wired into deploys — these tests exercise the module directly: owner/repo
-parsing, SHA resolution (branch and explicit ref), that a private repo's token only ever
-travels in the Authorization header (never the URL, a log line, or an exception
-message), size-capped tarball streaming, non-200 handling, SHA validation, S3 upload
-key shape/credential source, and the MODE=dev mock path.
-"""
 import tarfile
 import uuid
 from types import SimpleNamespace
@@ -30,7 +22,6 @@ SECRET_TOKEN = "ghp_super_secret_token"
 
 @pytest.fixture(autouse=True)
 def prod_mode(monkeypatch):
-    """Default every test to the real (non-mock) path; test_dev_mode_* overrides."""
     monkeypatch.setattr(
         github_source,
         "app_config",
@@ -75,7 +66,6 @@ def app_row(schema_db):
 
 @pytest.fixture
 def public_app_row(schema_db):
-    """Same shape as app_row but the owner has no GitHub token at all."""
     from api.models.application import Application
     from api.models.infrastructure import Infrastructure
     from api.models.user import User
@@ -125,8 +115,6 @@ class _FakeGithubClient:
         return self._response
 
 
-# ── owner/repo parsing ───────────────────────────────────────────────────────
-
 @pytest.mark.parametrize(
     "url,expected",
     [
@@ -153,8 +141,6 @@ def test_parse_owner_repo_rejects_empty():
     with pytest.raises(SourceFetchError):
         parse_owner_repo("")
 
-
-# ── resolve_commit_sha ───────────────────────────────────────────────────────
 
 def test_resolve_commit_sha_for_branch(app_row, monkeypatch):
     fake = _FakeGithubClient(_FakeResponse(200, {"sha": VALID_SHA}))
@@ -210,8 +196,6 @@ def test_resolve_commit_sha_404_is_clear_access_error(app_row, monkeypatch):
 
 
 def test_resolve_commit_sha_unknown_branch_names_the_branch(app_row, monkeypatch):
-    """Real AWS (F7 ticket 9): GitHub answers 422 for a ref that doesn't exist; the
-    deploy error said only "returned status 422"."""
     fake = _FakeGithubClient(_FakeResponse(422))
     monkeypatch.setattr(github_source, "_github_client", lambda: fake)
 
@@ -220,10 +204,6 @@ def test_resolve_commit_sha_unknown_branch_names_the_branch(app_row, monkeypatch
 
 
 def test_resolve_commit_sha_non_200_non_404_raises(app_row, monkeypatch):
-    """A fake client that returns (rather than raises) a 5xx-shaped response — exercises
-    the generic status-code branch. See test_real_http_client_5xx_reports_status_not_
-    network_error for how a real 5xx actually arrives (as an HTTPError, per
-    ResilientHttpClient._execute)."""
     fake = _FakeGithubClient(_FakeResponse(500))
     monkeypatch.setattr(github_source, "_github_client", lambda: fake)
 
@@ -232,10 +212,6 @@ def test_resolve_commit_sha_non_200_non_404_raises(app_row, monkeypatch):
 
 
 class _RealFlowResponse:
-    """Stands in for requests.Response against the REAL ResilientHttpClient (not the
-    _FakeGithubClient double) — proves headers/URL/status actually flow through
-    ResilientHttpClient._execute's raise_for_status()/HTTPError path, not just this
-    module's own fake."""
 
     def __init__(self, status_code, json_data=None):
         self.status_code = status_code
@@ -253,9 +229,6 @@ class _RealFlowResponse:
 
 
 def test_real_http_client_5xx_reports_status_not_network_error(app_row, monkeypatch, caplog):
-    """Against the real ResilientHttpClient, a 5xx is raised as an HTTPError (see
-    ResilientHttpClient._execute) — this must surface as "status 500", not the generic
-    "could not reach GitHub" message a plain network error gets."""
     captured = {}
 
     def fake_request(self, method, url, **kwargs):
@@ -302,8 +275,6 @@ def test_token_never_appears_in_logs(app_row, monkeypatch, caplog):
 
     assert SECRET_TOKEN not in caplog.text
 
-
-# ── fetch_source_tarball ─────────────────────────────────────────────────────
 
 def test_fetch_source_tarball_downloads_and_streams_to_disk(app_row, monkeypatch, tmp_path):
     fake = _FakeGithubClient(_FakeResponse(200, chunks=[b"hello ", b"world"]))
@@ -360,7 +331,6 @@ def test_fetch_source_tarball_non_200_raises(app_row, monkeypatch, tmp_path):
 
 
 class _InterruptedResponse(_FakeResponse):
-    """A connection that drops mid-stream, after the 200 has already arrived."""
 
     def iter_content(self, chunk_size=1):
         yield b"partial-bytes"
@@ -377,8 +347,6 @@ def test_fetch_source_tarball_mid_stream_failure_is_wrapped_and_cleaned_up(app_r
 
     assert not dest.exists()
 
-
-# ── MODE=dev mock path ───────────────────────────────────────────────────────
 
 def test_dev_mode_resolve_commit_sha_is_deterministic_without_http(app_row, dev_mode, monkeypatch):
     fake = _FakeGithubClient(_FakeResponse(200, {"sha": VALID_SHA}))
@@ -417,8 +385,6 @@ def test_dev_mode_fetch_source_tarball_writes_valid_tar_without_http(app_row, de
     assert not any(n == ".git" or n.startswith(".git/") or "/.git/" in n for n in names)
 
 
-# ── upload_source_for_build ──────────────────────────────────────────────────
-
 def test_upload_source_for_build_key_shape_and_injected_client(tmp_path, monkeypatch):
     monkeypatch.setenv("PLATFORM_BUILDER_SOURCE_BUCKET", "lp-builder-sources")
     tarball = tmp_path / "t.tar.gz"
@@ -434,9 +400,6 @@ def test_upload_source_for_build_key_shape_and_injected_client(tmp_path, monkeyp
 
 
 def test_upload_source_for_build_uses_platform_client_when_none_injected(tmp_path, monkeypatch):
-    """No s3_client passed -> the module must build its own PLATFORM-credentialed
-    client, never reach for a customer AssumeRole session (which this module never even
-    imports)."""
     monkeypatch.setenv("PLATFORM_BUILDER_SOURCE_BUCKET", "lp-builder-sources")
     tarball = tmp_path / "t.tar.gz"
     tarball.write_bytes(b"data")
@@ -461,8 +424,6 @@ def test_upload_source_for_build_rejects_path_traversal_build_id(tmp_path, monke
     with pytest.raises(SourceFetchError):
         upload_source_for_build(tmp_path / "t.tar.gz", "../../etc/passwd", s3_client=MagicMock())
 
-
-# ── per-build key shape ──────────────────────────────────────────────────────
 
 def test_source_and_docker_config_keys_share_build_id_prefix():
     assert source_object_key("build-1") == "sources/build-1/source.tar.gz"
@@ -491,10 +452,7 @@ def test_upload_source_for_build_mock_mode_skips_s3(tmp_path, dev_mode, monkeypa
     fake_s3.upload_file.assert_not_called()
 
 
-# ── stored token rejected: anonymous fallback for public repositories ────────
-
 class _SequenceGithubClient:
-    """Answers each call with the next response; records the headers each call carried."""
 
     def __init__(self, *responses):
         self.responses = list(responses)
@@ -506,8 +464,6 @@ class _SequenceGithubClient:
 
 
 def test_resolve_commit_sha_retries_anonymously_when_stored_token_is_rejected(app_row, monkeypatch, caplog):
-    """Real run (lp-real-e2e): a revoked/expired stored token made GitHub answer 401 for a PUBLIC
-    repository and the deploy failed, although the repository needs no token at all."""
     fake = _SequenceGithubClient(_FakeResponse(401), _FakeResponse(200, {"sha": VALID_SHA}))
     monkeypatch.setattr(github_source, "_github_client", lambda: fake)
 

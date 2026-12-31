@@ -1,6 +1,3 @@
-"""Migration 0006 backfill: every pre-existing Infrastructure/Billing row gets a
-nullable organization_id stamped with the owner's personal-org id, computed straight
-off user_id, with no call to auth-service (plan/F9-teams-and-orgs.md)."""
 import importlib
 import uuid
 from decimal import Decimal
@@ -62,8 +59,6 @@ def test_backfill_stamps_billing_with_owner_personal_org_id(make_billing):
 
 
 def test_backfill_leaves_infrastructure_with_null_user_id_alone(make_infra):
-    """Infrastructure.user_id is nullable here ('resilience') -- a row with no owner
-    has nothing to compute an org id from, and must not blow up the migration."""
     infra = make_infra(user_id=None)
 
     _backfill()
@@ -102,8 +97,6 @@ def test_backfill_never_overwrites_an_already_set_organization_id(make_billing):
 
 @pytest.mark.django_db
 def test_backfill_does_not_move_billing_updated_at():
-    """Billing is a money table -- the backfill must use queryset.update(), not
-    instance.save(), so it never touches auto_now fields on a financial record."""
     from api.models.billing import Billing
 
     user_id = uuid.uuid4()
@@ -126,10 +119,6 @@ def test_migration_uses_the_shared_helper():
 
 
 def test_personal_org_id_matches_the_cross_service_vector():
-    """Same fixed vector asserted in shared/tests/test_org_id.py and in
-    infrastructure-service's and application-service's own suites -- run here, in this
-    service's own venv, so a broken symlink or a vendored copy of
-    shared/utils/org_id.py would fail this service's own test run, not just shared's."""
     legacy_user_id = uuid.UUID("11111111-1111-1111-1111-111111111111")
     expected = uuid.UUID("622fe5e9-2e23-53f5-a533-9fb6a4a8bd14")
     assert personal_org_id(legacy_user_id) == expected

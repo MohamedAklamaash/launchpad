@@ -1,9 +1,3 @@
-"""H6 (hardening, see plan/H-hardening.md and its H2 note): ApplicationEventConsumer's
-retry-on-error path used a bare `time.sleep(1)` inside its pika callback, which blocks the
-whole BlockingConnection's I/O thread and starves the broker heartbeat, risking a dropped
-connection under load — the same bug H2 already fixed for InfraExitedEventConsumer.
-`ch.connection.sleep()` fixes it the same way.
-"""
 import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock

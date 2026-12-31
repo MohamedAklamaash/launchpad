@@ -70,8 +70,6 @@ def require_k8s_safe_slug(name: str) -> str:
 
 
 def image_ref(registry_url: str, application_name: str, tag: str) -> str:
-    """Image reference in an infrastructure's registry. A URL that already names a repository
-    (ECR, Artifact Registry) gets the tag; a bare registry host (ACR) gets a per-app repository."""
     registry = registry_url.rstrip("/")
     if "/" in registry:
         return f"{registry}:{tag}"

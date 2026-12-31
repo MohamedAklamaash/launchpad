@@ -4,10 +4,6 @@ from shared.utils.uuid import uuid7_pk
 
 
 class SourceCredential(models.Model):
-    """A token that lets Launchpad read a user's repositories on a non-GitHub provider: pasted by the user
-    (`token_kind=pasted`) or issued by signing in with the provider (`oauth`, expiring, refreshed on use;
-    `status=needs_reconnect` once the provider refuses the refresh token). `sealed_token` and
-    `sealed_refresh_token` are AES-256-GCM under GITHUB_TOKEN_ENCRYPTION_KEYS and never leave the server."""
 
     PASTED = "pasted"
     OAUTH = "oauth"

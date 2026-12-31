@@ -1,8 +1,3 @@
-"""Custom-domain HTTP API: claim/list/verify/delete against the real service and models
-(mocked only at the cross-service HTTP boundary and AssumeRole — see
-test_custom_domain_service.py for the service-layer test suite this exercises through).
-Covers owner-only authz, cross-tenant 404, the budget 429, and the response shape the
-dashboard's DNS-instructions UI depends on."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -93,7 +88,7 @@ def test_claim_returns_201_with_dns_instructions_and_token_once(factory, make_in
     body = response.data
     assert body["status"] == "PENDING"
     assert body["ownership_txt"]["name"] == f"_launchpad-challenge.{body['hostname']}"
-    assert body["ownership_txt"]["value"]  # the plaintext token, shown once
+    assert body["ownership_txt"]["value"]
     assert body["routing_mode"] == "alb" and body["dns_mode"] == "manual"
     assert body["routing_record"]["type"] == "CNAME"
 

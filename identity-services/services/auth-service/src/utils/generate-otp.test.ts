@@ -20,8 +20,5 @@ test('generateOTP rejects a non-positive length', () => {
 
 test('generateOTP produces varied values, not a fixed sequence', () => {
     const seen = new Set(Array.from({ length: 50 }, () => generateOTP()));
-    // Astronomically unlikely to collide down to a handful of unique values across 50
-    // draws from a CSPRNG over 10 digits — this is not a statistical strength proof, just
-    // a smoke test that it isn't returning the same value every time.
     assert.ok(seen.size > 10, `expected varied OTPs, got only ${seen.size} unique values`);
 });

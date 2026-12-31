@@ -1,7 +1,3 @@
-"""The tag/label contract: every resource Launchpad (or Terraform, or a build it starts) creates in a
-customer account carries `infra` = the infrastructure id and `managed` = "true", so a tag-based
-sweeper finds strays even when Terraform state is lost. Each cloud spells the keys its own way,
-chosen by the provider's `tag_style` in the catalog."""
 from shared.cloud_catalog import get_provider
 
 INFRA = "infra"
@@ -38,7 +34,6 @@ def tags_for(provider_id, infra_id, app_id=None) -> dict:
 
 
 def label_selector(provider_id, infra_id) -> str:
-    """Kubernetes-style selector (`key=value,...`) matching everything for one infrastructure."""
     return ",".join(f"{k}={v}" for k, v in tags_for(provider_id, infra_id).items())
 
 

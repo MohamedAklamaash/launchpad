@@ -19,7 +19,6 @@ class Application(models.Model):
     alloted_cpu = models.FloatField(default=0.0)
     alloted_memory = models.FloatField(default=0.0)
     alloted_storage = models.FloatField(default=0.0)
-    # Machine type of a VM target (catalog `machine_sizes`); empty on managed compute.
     machine_size = models.CharField(max_length=40, blank=True, default='')
 
     source_provider = models.CharField(max_length=16, default='github')

@@ -1,9 +1,3 @@
-"""Public OpenID Connect discovery and JWKS for Launchpad's issuer (api/services/oidc_issuer.py).
-
-Served at {issuer}/.well-known/openid-configuration and {issuer}/.well-known/jwks.json (Caddy
-rewrites them to the gateway's /api/oidc/*). They carry public keys only; minting is internal.
-404 when the issuer is not configured, 503 (no detail) when it is configured but unreadable.
-"""
 import logging
 
 from api.services import oidc_issuer

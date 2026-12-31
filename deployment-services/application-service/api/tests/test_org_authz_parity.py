@@ -1,6 +1,3 @@
-"""F9 ticket 7, flag OFF: every converted site behaves exactly as it did before this
-ticket. Legacy owner / InfrastructureUserRole / invited_users decide; Membership rows and
-org claims are ignored. Statuses here are the pre-F9 ones."""
 import uuid
 from unittest.mock import patch
 
@@ -82,7 +79,6 @@ def _sites():
     }
 
 
-# owner, admin, user, guest, stranger
 EXPECTED = {
     "detail": (200, 200, 200, 200, 404),
     "deploy": (202, 202, 403, 403, 403),
@@ -172,4 +168,3 @@ def test_membership_rows_and_org_claims_are_ignored(factory, world):
     account = add_member(org, "owner")
     outsider = token_user(org=org, account_id=account, sub=people["stranger"].id)
     assert _sites()["detail"](factory, outsider, app, infra).status_code == 404
-

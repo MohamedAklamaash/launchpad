@@ -1,14 +1,3 @@
-"""Platform kill switch: pauses every new provisioning run and deploy, platform-wide, without
-touching anything already running in customer accounts. Teardown, cleanup and reads stay allowed:
-deleting saves money.
-
-On when either is set:
-- env `LAUNCHPAD_KILL_SWITCH=1` (read at each check; the operator's hard stop), or
-- the Redis key `launchpad:kill_switch` (set through the admin API, shared by infrastructure- and
-  application-service, which use the same Redis database).
-If Redis is unreachable the switch reads as off: an outage must not silently stop the platform,
-and the env switch still works.
-"""
 import json
 import logging
 import os

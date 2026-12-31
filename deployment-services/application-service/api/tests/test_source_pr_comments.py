@@ -1,6 +1,4 @@
 # ruff: noqa: F811
-"""The preview comment goes through the source provider port: GitHub issue comment, GitLab merge
-request note, Bitbucket pull request comment. Fake servers speak each provider's REST shape."""
 import pytest
 
 from api.tests.source_fakes import BITBUCKET_TOKEN, GITLAB_TOKEN

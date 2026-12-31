@@ -8,7 +8,6 @@ export interface ActionError {
   needs: string[];
 }
 
-/** Plain-language failure of an action call. `grant_missing` is the only one with its own next step: Refresh policy. */
 export function toActionError(err: unknown): ActionError {
   const e = err as { response?: { status?: number; data?: { error?: string; code?: string; needs?: string[]; retry_after_seconds?: number } } };
   const status = e.response?.status;
@@ -25,13 +24,11 @@ export function consequenceText(spec: ActionSpec, name: string): string {
   return spec.consequence.replaceAll('{name}', name);
 }
 
-/** The typed confirmation passes on the row's name or its id, exactly. */
 export function confirmationMatches(typed: string, item: Pick<InventoryItem, 'name' | 'id'>): boolean {
   const value = typed.trim();
   return value !== '' && (value === item.name || value === item.id);
 }
 
-/** Keys the cloud or Launchpad owns: shown, never editable. Mirrors the server's list. */
 export function isReservedTagKey(key: string): boolean {
   const k = key.toLowerCase();
   return k.startsWith('aws:') || k.startsWith('launchpad:') || k.startsWith('launchpad-') || k.startsWith('launchpad.dev/') || k === 'managedby';
@@ -59,7 +56,6 @@ export function tagDiffSummary(diff: TagDiff): string {
   return parts.join(', ');
 }
 
-/** A tag key must be 1-128 characters, a value up to 256, and at most 20 changes go in one save. */
 export function validateTagEdit(diff: TagDiff): string | null {
   const total = Object.keys(diff.set).length + diff.remove.length;
   if (total === 0) return 'Nothing changed yet.';

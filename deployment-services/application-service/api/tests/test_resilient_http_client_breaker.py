@@ -1,6 +1,3 @@
-"""The shared HTTP client's circuit breaker must count only an unhealthy remote (5xx,
-network), never a caller's own 4xx. Real AWS (F7 ticket 9): one app's wrong branch made
-GitHub answer 422 and opened the shared GitHub breaker for every app on the platform."""
 from unittest.mock import MagicMock
 
 import pytest

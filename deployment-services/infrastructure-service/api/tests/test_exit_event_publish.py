@@ -1,7 +1,3 @@
-"""H2 (hardening): Complete Exit publishes infrastructure.exited so application-service's
-read-model mirror learns exited_at. See plan/H-hardening.md.
-
-Reuses test_complete_exit.py's fixtures/helpers rather than redefining them."""
 import time
 import uuid
 from unittest.mock import MagicMock, patch
@@ -111,8 +107,6 @@ def test_complete_exit_publishes_infrastructure_exited(mock_publish, mock_teardo
 @patch("api.views.exit_export.request_and_await_dns_teardown")
 @patch("api.messaging.producer.producer.infra_producer.publish_infrastructure_exited")
 def test_publish_failure_does_not_break_complete_exit(mock_publish, mock_teardown, factory, make_infra):
-    """Best-effort, like host_readiness's own publish — a broker hiccup must never turn a
-    successful exit into a 500."""
     owner, infra = make_infra()
     mock_teardown.return_value = None
     mock_publish.side_effect = RuntimeError("broker down")
@@ -127,9 +121,6 @@ def test_publish_failure_does_not_break_complete_exit(mock_publish, mock_teardow
 @patch("api.views.exit_export.request_and_await_dns_teardown")
 @patch("api.messaging.producer.producer.infra_producer.publish_infrastructure_exited")
 def test_already_exited_409_republishes_the_event(mock_publish, mock_teardown, factory, make_infra):
-    """Self-heal: a lost or not-yet-consumed event on the first call is a non-issue as long
-    as the owner's own retry (which lands on the 409 branch) republishes it — application-
-    service's consumer is idempotent (first-wins latch), so a duplicate publish is harmless."""
     owner, infra = make_infra()
     mock_teardown.return_value = None
 
@@ -154,7 +145,7 @@ def test_republish_exited_events_command_publishes_for_every_exited_infra(make_i
     infra1.exited_at = timezone.now()
     infra1.save(update_fields=["exited_at"])
 
-    _owner2, infra2 = make_infra()  # never exited — must not be republished
+    _owner2, infra2 = make_infra()
 
     with patch("api.messaging.producer.producer.infra_producer.connect") as mock_connect, \
          patch("api.messaging.producer.producer.infra_producer.publish_infrastructure_exited") as mock_publish:
@@ -165,13 +156,7 @@ def test_republish_exited_events_command_publishes_for_every_exited_infra(make_i
     assert infra2.id not in [c.args[0] for c in mock_publish.call_args_list]
 
 
-# ── R2(a): the exited-events queue is declared/bound from the producer side too ──────
-
 def test_connect_declares_and_binds_the_application_service_exited_queue():
-    """H2 R2(a): a topic exchange silently drops a message with no matching binding, so if
-    application-service's own consumer has never started, a publish before that point
-    would otherwise vanish. InfraEventProducer.connect() must declare+bind that queue
-    itself as a backstop."""
     from api.messaging.producer.producer import InfraEventProducer
 
     producer = InfraEventProducer()
@@ -186,22 +171,15 @@ def test_connect_declares_and_binds_the_application_service_exited_queue():
 
 
 def test_connect_survives_a_declare_queue_failure():
-    """A broker that refuses the declare (e.g. a permissions issue, or a genuine property
-    mismatch) must not take down the producer's connect() — publishing itself doesn't
-    depend on this backstop having succeeded."""
     from api.messaging.producer.producer import InfraEventProducer
 
     producer = InfraEventProducer()
     with patch.object(producer.producer, "connect"), \
          patch.object(producer.producer, "declare_queue", side_effect=RuntimeError("boom")):
-        producer.connect()  # must not raise
+        producer.connect()
 
 
 def test_declare_queue_matches_the_consumers_own_declare_args():
-    """The declare/bind call must use IDENTICAL properties to
-    ResilientPikaConsumer._connect_and_consume's own queue_declare — RabbitMQ closes the
-    channel with PRECONDITION_FAILED on any mismatch (durable, exclusive, auto_delete, or
-    extra `arguments`), which would break the consumer's very next reconnect."""
     from shared.resilience.amqp import ResilientPikaProducer
 
     producer = ResilientPikaProducer(url="amqp://localhost/", exchange="infrastructure.events")
@@ -220,9 +198,6 @@ def test_declare_queue_matches_the_consumers_own_declare_args():
 
 
 def test_declare_queue_args_match_the_consumers_live_declare_call():
-    """Cross-checks against the consumer's OWN queue_declare call (not a hardcoded copy of
-    its kwargs), so this fails the moment either side's declare properties drift —
-    catching exactly the class of bug a hardcoded-literal test like the one above cannot."""
     from unittest.mock import MagicMock as _MM
 
     import pika
@@ -266,8 +241,6 @@ def test_declare_queue_before_connect_raises():
         producer.declare_queue(queue="q", routing_key="rk")
 
 
-# ── R2(b): a periodic worker tick republishes as a backstop ──────────────────────────
-
 @pytest.mark.django_db
 def test_republish_all_exited_infrastructures_connects_and_publishes_every_exited_infra(make_infra):
     from api.services.exit_republish import republish_all_exited_infrastructures
@@ -276,7 +249,7 @@ def test_republish_all_exited_infrastructures_connects_and_publishes_every_exite
     from django.utils import timezone
     infra1.exited_at = timezone.now()
     infra1.save(update_fields=["exited_at"])
-    _owner2, infra2 = make_infra()  # never exited
+    _owner2, infra2 = make_infra()
 
     with patch("api.messaging.producer.producer.infra_producer.connect") as mock_connect, \
          patch("api.messaging.producer.producer.infra_producer.publish_infrastructure_exited") as mock_publish:
@@ -289,11 +262,6 @@ def test_republish_all_exited_infrastructures_connects_and_publishes_every_exite
 
 
 def test_worker_declares_the_exited_republish_interval():
-    """The tick's own wiring lives inline in Command.handle's dispatch loop, matching how
-    the reap and cert-check ticks are tested in this codebase — only the underlying
-    function they call (republish_all_exited_infrastructures, tested above) is unit
-    tested, not the while-loop wiring around it. This just pins the constant exists and is
-    a sane default."""
     import importlib
 
     run_worker = importlib.import_module("api.management.commands.run_worker")
@@ -302,9 +270,6 @@ def test_worker_declares_the_exited_republish_interval():
 
 @pytest.mark.django_db
 def test_republish_exited_events_fails_loudly_when_the_broker_is_unreachable(make_infra):
-    """publish() itself swallows a connect failure and just leaves the message buffered —
-    the command must connect explicitly up front so an unreachable broker is a hard
-    failure, not a false 'republished N' success report."""
     from django.core.management import call_command
     from django.utils import timezone
 

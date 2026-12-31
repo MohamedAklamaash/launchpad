@@ -1,11 +1,6 @@
 import type { BrandMark } from '@/lib/providers/marks';
 import { cn } from '@/lib/utils';
 
-/**
- * Renders an official brand mark from registry path data. Inline so it follows the theme
- * (`currentColor` inks) and loads nothing from a third-party origin. Pass `label` when the mark
- * stands alone; leave it out when the owner's name is printed next to it.
- */
 export function BrandMarkIcon({
   mark,
   size = 20,

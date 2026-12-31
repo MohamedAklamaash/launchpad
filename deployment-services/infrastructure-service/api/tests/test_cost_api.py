@@ -1,6 +1,3 @@
-"""Per-app cost attribution API (F4): owner-only authz, mock-vs-real branching, Cost
-Explorer actuals for ECS, labelled estimates for EKS, caching, policy-refresh mapping,
-and the per-user rate budget."""
 import uuid
 from datetime import timedelta
 from unittest.mock import MagicMock
@@ -13,8 +10,6 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 @pytest.fixture(autouse=True)
 def _stub_rate_budget(monkeypatch):
-    """These views are budget-limited (F0 pattern). Most tests aren't about the budget
-    itself, and no Redis is available in the test environment."""
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
 
 
@@ -69,8 +64,6 @@ def _get_costs(factory, user, infra_id, months=None):
     return infrastructure_costs(request, infra_id=infra_id)
 
 
-# ── authz ────────────────────────────────────────────────────────────────────────
-
 def test_owner_can_view_costs(factory, make_infra, make_app):
     owner_infra = make_infra(is_mock=True)
     make_app(owner_infra)
@@ -98,8 +91,6 @@ def test_malformed_infra_id_returns_404(factory, make_user):
     assert resp.status_code == 404
 
 
-# ── mock infrastructures ───────────────────────────────────────────────────────────
-
 def test_mock_infra_returns_deterministic_mock_data_without_aws_calls(factory, make_infra, make_app, monkeypatch):
     infra = make_infra(is_mock=True)
     make_app(infra, name="my-app")
@@ -115,12 +106,9 @@ def test_mock_infra_returns_deterministic_mock_data_without_aws_calls(factory, m
     assert all(app["source"] == "mock" for app in resp.data["apps"])
     assert resp.data["shared"]["source"] == "mock"
 
-    # Deterministic: same infra/window produces the same figures without caching.
     resp2 = _get_costs(factory, infra.user, str(infra.id))
     assert resp2.data["apps"] == resp.data["apps"]
 
-
-# ── EKS estimate ─────────────────────────────────────────────────────────────────
 
 def test_eks_infra_returns_labelled_estimates_for_every_figure(factory, make_infra, make_app, settings):
     infra = make_infra(compute_type="eks", is_mock=False)
@@ -154,8 +142,6 @@ def test_eks_estimate_arithmetic(factory, make_infra, make_app, settings):
     assert resp.data["apps"][0]["amount_usd"] == expected_app
     assert resp.data["shared"]["amount_usd"] == expected_shared
 
-
-# ── ECS actuals via Cost Explorer ─────────────────────────────────────────────────
 
 def _ce_response(app_amount="12.34", shared_amount="5.00"):
     return {
@@ -226,8 +212,6 @@ def test_cache_rows_from_a_previous_day_are_pruned(factory, make_infra, make_app
 
 
 def test_concurrent_cache_miss_race_does_not_500(factory, make_infra, make_app, fake_ce, monkeypatch):
-    """Two requests racing a cache miss must not both hit Cost Explorer's unique
-    constraint into a 500 — the loser serves the winner's row instead."""
     from api.models import CostReport
     from django.db import IntegrityError
 
@@ -237,8 +221,6 @@ def test_concurrent_cache_miss_race_does_not_500(factory, make_infra, make_app, 
     real_update_or_create = CostReport.objects.update_or_create
 
     def _racing_update_or_create(*args, **kwargs):
-        # Simulate a concurrent request winning the race: the row is already written by
-        # the time this call's own write attempt runs.
         real_update_or_create(*args, **kwargs)
         raise IntegrityError("duplicate key value violates unique constraint")
 
@@ -268,8 +250,6 @@ def test_access_denied_maps_to_policy_refresh_required_422(factory, make_infra, 
 
 
 def test_cost_explorer_not_enabled_is_not_reported_as_missing_permission(factory, make_infra, make_app, monkeypatch):
-    """A fresh AWS account returns AccessDeniedException "User not enabled for cost
-    explorer access" even with the grant in place (seen on real AWS)."""
     infra = make_infra(compute_type="ecs_fargate", is_mock=False)
     make_app(infra, name="my-app")
 
@@ -300,7 +280,7 @@ def test_validation_exception_maps_to_tags_not_activated_422(factory, make_infra
 
     assert resp.status_code == 422
     assert resp.data["code"] == "cost_tags_not_activated"
-    assert "tag key not found" not in resp.data["error"]  # never the raw AWS message
+    assert "tag key not found" not in resp.data["error"]
 
 
 def test_limit_exceeded_maps_to_503(factory, make_infra, make_app, monkeypatch):
@@ -318,7 +298,7 @@ def test_limit_exceeded_maps_to_503(factory, make_infra, make_app, monkeypatch):
 
     assert resp.status_code == 503
     assert resp.data["code"] == "cost_explorer_unavailable"
-    assert "123456789012" not in resp.data["error"]  # never the raw AWS message
+    assert "123456789012" not in resp.data["error"]
 
 
 def test_activation_failure_in_org_member_account_is_reported_not_raised(factory, make_infra, make_app, monkeypatch):
@@ -361,8 +341,6 @@ def test_already_active_tags_skip_the_activation_write(factory, make_infra, make
     ce.update_cost_allocation_tags_status.assert_not_called()
 
 
-# ── window bounds ────────────────────────────────────────────────────────────────
-
 def test_months_out_of_bounds_is_rejected(factory, make_infra, make_app):
     infra = make_infra(is_mock=True)
     make_app(infra)
@@ -376,8 +354,6 @@ def test_months_non_integer_is_rejected(factory, make_infra, make_app):
     resp = _get_costs(factory, infra.user, str(infra.id), months="abc")
     assert resp.status_code == 400
 
-
-# ── rate budget wiring (F0 pattern) ────────────────────────────────────────────────
 
 def test_over_budget_returns_429_before_touching_the_service(factory, make_infra, monkeypatch):
     infra = make_infra(is_mock=True)
@@ -406,8 +382,6 @@ def test_returns_503_when_limiter_unavailable(factory, make_infra, monkeypatch):
 
 
 def test_infra_still_onboarding_reports_not_connected_without_calling_aws(factory, make_infra, make_app, monkeypatch):
-    """Seen on real AWS: costs for an infra whose onboarding script hadn't completed hit
-    AssumeRole AccessDenied and surfaced as a bare 500 "Internal error"."""
     infra = make_infra(compute_type="ecs_fargate", is_mock=False)
     infra.issue_onboarding_token()
     make_app(infra, name="my-app")
@@ -433,4 +407,3 @@ def test_assume_role_denied_reports_not_connected(factory, make_infra, make_app,
 
     assert resp.status_code == 409
     assert resp.data["code"] == "infrastructure_not_connected"
-

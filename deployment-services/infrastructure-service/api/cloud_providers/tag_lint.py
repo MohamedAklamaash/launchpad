@@ -1,13 +1,3 @@
-"""Tag-contract lint over the customer-account Terraform modules (infra/{aws,gcp,azure}/modules).
-
-Every resource type a module uses is classified as taggable or not, from the Terraform providers'
-own schemas (`tag_contract_types.json`). A taggable GCP/Azure resource must set its labels/tags from
-`var.labels` (which the layout fills from shared/tag_contract.py); AWS resources inherit the contract
-from the provider's `default_tags`. A new resource type fails the test until it is classified:
-
-    terraform providers schema -json > schema.json      # in any dir that inits aws, google, azurerm
-    python -m api.cloud_providers.tag_lint --write schema.json   (from infrastructure-service/)
-"""
 import json
 import re
 import sys
@@ -25,7 +15,6 @@ _TAG_FROM_CONTRACT = re.compile(
 
 
 def module_resources():
-    """(tree, module, type, name, body) for every resource block in the customer module trees."""
     found = []
     for tree in MODULE_TREES:
         for path in sorted((SERVICE / "infra" / tree / "modules").glob("*/*.tf")):

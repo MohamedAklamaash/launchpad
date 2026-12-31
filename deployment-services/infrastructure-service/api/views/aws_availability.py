@@ -44,8 +44,6 @@ def demo_infrastructure_rejection(infra) -> Response | None:
 
 
 def aws_unavailable_response(infra, mode=None) -> Response | None:
-    """Refuses when this deployment cannot reach the infrastructure: `mode` (the trust being set up),
-    else the stored trust of a connected infrastructure, else any trust this deployment offers."""
     from api.cloud_providers.aws import trust
 
     refused = demo_infrastructure_rejection(infra)

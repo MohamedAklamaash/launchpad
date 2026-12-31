@@ -14,9 +14,6 @@ INTROSPECT_TIMEOUT_SECONDS = 3
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _APP = rf"/api/v1/applications/{_UUID}"
 
-# The only routes an API token may reach. Anything else is refused for tokens, so new
-# endpoints (delete, nuke, members, billing, cloud actions, token management) stay closed
-# until someone adds them here on purpose.
 TOKEN_ROUTES = (
     ("GET", "/api/v1/infrastructures/", "read"),
     ("GET", rf"/api/v1/infrastructures/{_UUID}/", "read"),

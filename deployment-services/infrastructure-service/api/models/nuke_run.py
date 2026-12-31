@@ -41,16 +41,11 @@ class NukeRun(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING")
     steps = models.JSONField(default=list)
     leftovers = models.JSONField(default=list)
-    # Teardown state machine (api/services/teardown_orchestrator.py, docs/TEARDOWN.md).
     phase = models.CharField(max_length=20, choices=PHASE_CHOICES, default="PENDING")
     provider = models.CharField(max_length=20, blank=True, default="")
     options = models.JSONField(default=dict)
-    # Per-resource progress: Resource.to_dict() rows, latest status per (kind, id).
     resources = models.JSONField(default=list)
-    # Verify/access reports and, once DELETED, the "nothing left" certificate.
     report = models.JSONField(default=dict)
-    # Customer-run verifier callback (POST /infrastructures/nuke/customer-report): SHA-256 of a
-    # run-scoped token minted on request after the run completes.
     report_token_hash = models.CharField(max_length=128, null=True, blank=True, db_index=True)
     report_token_expires_at = models.DateTimeField(null=True, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)

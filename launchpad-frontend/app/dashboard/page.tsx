@@ -82,9 +82,6 @@ export default function DashboardPage() {
   const attention = state === 'ready' ? attentionItems(infrastructures, apps) : [];
   const cloudList = providers.filter((p) => p.available).map((p) => p.label).join(', ');
 
-  // The first-run checklist owns the top of the page until the first application is live and the
-  // viewer dismisses it. While apps are still loading for an active infrastructure the slot is
-  // undecided; it keeps its height so nothing jumps when the answer arrives.
   const firstRun =
     state === 'ready'
       ? firstRunStep({ infrastructures, apps, canCreateInfra, canDeploy, membersHref, dismissed, provisionMinutes })

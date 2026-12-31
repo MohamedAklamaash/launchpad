@@ -1,6 +1,3 @@
-"""Bring-your-own Kubernetes (provider "byo", compute "byo_k8s"): create, onboarding callback,
-sealing, the SSRF guard on the API server address, the connection-check provisioner, brokered
-cluster access and registry_login. The token must never come back out of any API."""
 import base64
 import datetime
 import json
@@ -114,8 +111,6 @@ def _post(infra, token, identity=None, credentials=None, **extra):
     return infrastructure_onboarding_callback(request)
 
 
-# ── endpoint guard ─────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("server", [
     "http://k8s.acme.example", "https://user:pw@k8s.acme.example", "https://k8s.acme.example/api",
     "https://k8s.acme.example?x=1", "ftp://k8s.acme.example", "", None, "https://",
@@ -175,8 +170,6 @@ def test_private_switch_is_refused_in_production(monkeypatch):
         allow_private_endpoints()
 
 
-# ── catalog and create ────────────────────────────────────────────────────────────
-
 def test_catalog_entry_is_kubernetes_with_no_region_or_databases():
     from shared.cloud_catalog import (
         KUBERNETES,
@@ -218,8 +211,6 @@ def test_adapter_validates_the_cluster_name_and_refuses_a_region():
     with pytest.raises(ValueError):
         adapter.resolve_region("us-east-1", None)
 
-
-# ── onboarding callback ───────────────────────────────────────────────────────────
 
 def test_callback_seals_the_token_and_never_echoes_it(_env):
     from api.models.infrastructure import Infrastructure
@@ -269,9 +260,8 @@ def test_callback_rejects_a_bad_identity_without_burning_the_token(identity, cre
 
 
 def test_callback_accepts_an_ecr_sized_registry_password():
-    """An Amazon ECR authorization token (`aws ecr get-login-password`) is about 4.3 KB, over the old 4 KB cap."""
     infra, token = _infra()
-    ecr_token = "ZXlKd1lYbHNiMkZrSWpvaV" * 200  # 4,400 characters
+    ecr_token = "ZXlKd1lYbHNiMkZrSWpvaV" * 200
     response = _post(infra, token, credentials=_credentials(registry_password=ecr_token))
     assert response.status_code == 202, response.data
     infra.refresh_from_db()
@@ -348,8 +338,6 @@ def test_mock_callback_needs_no_token_or_cluster(settings, monkeypatch):
     infra.refresh_from_db()
     assert infra.provider_credential is None and infra.provider_identity["server"].endswith(".mock.invalid")
 
-
-# ── connection check (provision / destroy) ───────────────────────────────────────
 
 def _onboarded():
     infra, token = _infra()
@@ -431,8 +419,6 @@ def test_destroy_forgets_the_token(monkeypatch):
     ("reset", "closed before it answered"),
 ])
 def test_probe_maps_failures_to_fixed_messages(monkeypatch, error, message):
-    """Every failure class gets its own fixed message (DNS is refused earlier, by pin()), and the
-    upstream text, which could carry the token, never reaches the message."""
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.byo import cluster, policy_data
     from kubernetes.client.rest import ApiException
@@ -469,8 +455,6 @@ class _Answer:
 
 
 def test_probe_runs_over_the_transport_and_reads_the_reviews(monkeypatch):
-    """The probe is plain Kubernetes REST through transport_for(): /version, then one
-    SelfSubjectAccessReview per required grant, denied ones named."""
     from api.cloud_providers.byo import cluster, policy_data
 
     infra = _onboarded()
@@ -542,8 +526,6 @@ def test_only_rbac_grant_is_deleting_its_own_service_account_by_name():
     assert granted == [("", "serviceaccounts", "delete", None, policy_data.names()["service_account"])]
     assert not any(verb in ("create", "patch", "update", "escalate", "bind", "impersonate") for _, _, verb, _, _ in granted)
 
-
-# ── brokered access and registry_login ───────────────────────────────────────────
 
 def _active(infra):
     from api.models.environment import Environment
@@ -635,8 +617,6 @@ def test_demo_simulation_goes_active_with_cluster_outputs(settings, monkeypatch)
     assert "nothing is created in your cluster" in env.logs
 
 
-# ── discovery scope (v3) ───────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("flag,scope", [(None, "namespace"), (False, "namespace"), (True, "cluster")])
 def test_identity_records_the_discovery_scope(flag, scope):
     from api.cloud_providers.registry import adapter_for
@@ -674,8 +654,6 @@ def test_policy_refresh_updates_the_discovery_scope():
     assert adapter.discovery_scope(infra) == "namespace"
 
 
-# ── exposure, base domain, node address ─────────────────────────────────────────
-
 @pytest.mark.parametrize("identity,expected", [
     ({}, {"exposure": "ingress"}),
     ({"exposure": "nodeport", "node_address": "10.0.0.7"}, {"exposure": "nodeport", "node_address": "10.0.0.7"}),
@@ -705,8 +683,6 @@ def test_bad_exposure_choices_are_rejected_without_burning_the_token(identity, e
     infra.refresh_from_db()
     assert infra.onboarding_token_used_at is None
 
-
-# ── reconnect: Show setup command after onboarding ─────────────────────────────
 
 def _reissue(infra):
     from api.services.infrastructure import InfrastructureService
@@ -800,8 +776,6 @@ def test_failed_recheck_of_a_once_active_cluster_is_error_not_active(monkeypatch
 
 
 def test_reconnect_replaces_the_identity_wholesale_so_an_omitted_registry_is_dropped(_env):
-    """The dashboard's reconnect command therefore carries every recorded setting (frontend unit test
-    lib/byo-reconnect-command.test.ts); the server keeps exactly what the script reports."""
     infra = _onboarded()
     assert infra.provider_identity["registry"] == "ghcr.io/acme/launchpad"
     token = _reissue(infra)["onboarding_token"]

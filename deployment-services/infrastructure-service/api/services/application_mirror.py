@@ -1,11 +1,3 @@
-"""Keeps the Application mirror honest when application events go missing.
-
-The mirror is fed by the infrastructure-service.application-events consumer. A missed
-application.deleted (a dead consumer, a lost message) used to leave a stale row that blocked
-infrastructure delete forever, and a missed application.created would let an infrastructure
-with a live app be deleted. Infrastructure delete therefore reconciles against
-application-service first, and the worker reconciles every mirror periodically."""
-
 import logging
 from dataclasses import dataclass
 
@@ -61,10 +53,6 @@ def _defaults(row: dict) -> dict:
 
 
 def reconcile(infrastructure_id=None) -> ReconcileResult:
-    """Make the mirror (one infrastructure's, or all of it) match application-service.
-
-    Only rows that were already in the mirror before the upstream read are removed, so an
-    application.created consumed while the read is in flight is not undone."""
     scope = Application.objects.all()
     if infrastructure_id:
         scope = scope.filter(infrastructure_id=str(infrastructure_id))

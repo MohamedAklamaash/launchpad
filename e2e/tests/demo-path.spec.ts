@@ -4,9 +4,6 @@ import { pageApi } from '../support/page-api.ts';
 import { escapeRe, providers } from '../support/capabilities.ts';
 import { idLike, runOnboardingCommand } from '../support/onboarding.ts';
 
-// docs/DEMO.md's ten-minute click path, in order, on the seeded demo data, with a full-page
-// screenshot per step (test-results/<test>/NN-*.png) for a human to look through.
-
 const SEEDED_INFRAS = ['acme-prod-us', 'acme-ml-eu', 'acme-ops-in'];
 const SEEDED_AWS_INFRA = 'acme-prod-us';
 const SEEDED_APP = 'storefront';
@@ -32,7 +29,6 @@ interface Deployment {
 
 test.describe.configure({ mode: 'serial' });
 
-// The app is ACTIVE until the worker picks a queued deploy up, so ACTIVE alone can be the state from before the click.
 async function settleAfterNewDeployment(page: Page, appId: string, countBefore: number) {
   await expect
     .poll(

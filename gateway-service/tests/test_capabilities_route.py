@@ -1,7 +1,3 @@
-"""FastAPI matches routes in registration order, so /infrastructures/capabilities must be
-declared before /infrastructures/{infra_id} or the path parameter captures "capabilities"
-as an infrastructure id and the dashboard silently gets a 404 (or someone else's infra).
-"""
 import os
 
 import pytest
@@ -27,9 +23,6 @@ def _client():
 
 
 def test_capabilities_resolves_to_capabilities_not_an_infra_lookup(monkeypatch):
-    """Route order, tested by behavior so it does not depend on FastAPI's internal route
-    objects. If /infrastructures/{infra_id} were registered first it would capture
-    "capabilities", fail UUID validation and answer 422 instead of proxying."""
     calls = []
 
     async def _fake_proxy(url, request):

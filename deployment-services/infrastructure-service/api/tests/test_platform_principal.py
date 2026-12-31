@@ -1,11 +1,3 @@
-"""The customer's create_aws_role.sh trust policy must name the real Launchpad
-platform AWS account/user as principal. The script used to fall back to a stale
-hardcoded default when the dashboard didn't inject one, producing
-`MalformedPolicyDocument: Invalid principal`. These tests cover the fix: the
-platform account id / user are derived once from LAUNCHPAD_PLATFORM_PRINCIPAL_ARN
-and surfaced on every infrastructure response so the dashboard can inject them.
-"""
-
 import uuid
 
 import pytest
@@ -13,7 +5,6 @@ from api.cloud_providers.aws.platform_principal import platform_account_and_user
 from api.views.infrastructure import infrastructure_detail, infrastructure_list_create
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-# test_settings.py pins LAUNCHPAD_PLATFORM_PRINCIPAL_ARN to this value.
 EXPECTED_ACCOUNT_ID = "210987654321"
 EXPECTED_USER = "launchpad-platform"
 

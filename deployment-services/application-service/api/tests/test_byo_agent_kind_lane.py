@@ -1,12 +1,3 @@
-"""Real-cluster lane, application-service half of bring-your-own Kubernetes in AGENT mode.
-
-Skipped unless deploy/k8s-kind/run-kind-lane.sh produced LAUNCHPAD_BYO_AGENT_READY: the relay URL of
-the live infrastructure-service the other half is serving, and the agent-mode infrastructure it
-onboarded. This process has no cluster address, CA or token, and LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS
-is unset, so it could not dial the kind API server if it tried. The real byo_k8s target (access
-"agent") runs K8sDeployer, logs, sleep, wake and delete through the relay and the agent pod:
-deploy v1, roll out v2, roll back to v1, each checked over HTTP through ingress-nginx.
-"""
 import json
 import os
 import time
@@ -128,10 +119,6 @@ def test_deploy_rollout_rollback_logs_sleep_wake_delete_through_the_agent(agent_
     runtime.wake(app)
     _get(f"/{slug}/", "version=v1")
 
-    # The lane onboarded this cluster with --discovery, so the agent forwards the discovery
-    # ClusterRole's cluster-wide reads (namespaces, nodes) and nothing more: other namespaces' pods,
-    # Secrets and any cluster-wide write are refused before the API server sees them. The
-    # direct-mode half proves the Role itself refuses them too.
     with target.connect(target.prepare()) as apis:
         names = [ns.metadata.name for ns in apis.core.list_namespace().items]
         assert namespace in names and "kube-system" in names

@@ -1,5 +1,3 @@
-"""Migration 0017 backfill: existing ACTIVE environments predate first_activated_at, and
-the failure/reap gates keyed on it would tear down live resources if they read NULL there."""
 import importlib
 import uuid
 from datetime import timedelta
@@ -67,7 +65,6 @@ def test_backfill_ignores_non_active_environments(make_env, status):
 
 
 def test_backfill_stamps_error_row_with_real_outputs(make_env):
-    """A previously-live env that moved to ERROR must not read as never-activated."""
     env = make_env(status="ERROR", vpc_id="vpc-0123456789abcdef0")
     assert env.first_activated_at is None
 

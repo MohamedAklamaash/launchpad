@@ -1,9 +1,3 @@
-"""A Kubernetes API client whose every call travels through infrastructure-service's agent relay
-(POST internal/infrastructures/agent-relay/) to the in-cluster agent of a bring-your-own cluster
-Launchpad cannot dial. The `kubernetes` client's HTTP layer is swapped for a relay call, so the
-deployer, logs, metrics, sleep and wake run unchanged; this side holds no credential and never
-learns the API server's address.
-"""
 import json
 import logging
 from contextlib import contextmanager
@@ -16,7 +10,6 @@ from shared.k8s.client import _enforce_mock_real_gate, install_redaction_filter
 logger = logging.getLogger(__name__)
 
 RELAY_PATH = "/api/v1/internal/infrastructures/agent-relay/"
-# Never dialled: the kubernetes client needs a host to build URLs; the relay sees only the path.
 RELAY_HOST = "https://agent-relay.launchpad.invalid"
 DEFAULT_CALL_TIMEOUT = 60
 MAX_CALL_TIMEOUT = 900
@@ -27,7 +20,6 @@ class AgentRelayError(Exception):
 
 
 class _RelayResponse:
-    """What kubernetes.client.rest.RESTResponse offers to ApiClient.deserialize."""
 
     def __init__(self, status: int, body: dict):
         self.status = status
@@ -43,8 +35,6 @@ class _RelayResponse:
 
 
 class AgentRelayRestClient:
-    """Stands in for kubernetes.client.rest.RESTClientObject: method + path + query + body in, the
-    cluster's status and JSON body out, through one relay request per call."""
 
     def __init__(self, infrastructure_id, *, timeout=DEFAULT_CALL_TIMEOUT):
         self.infrastructure_id = str(infrastructure_id)

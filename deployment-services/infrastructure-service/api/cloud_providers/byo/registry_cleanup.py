@@ -1,14 +1,3 @@
-"""Delete the image tags Launchpad pushed to a bring-your-own cluster's registry.
-
-The registry address comes from the customer, so every request goes through the same SSRF guard as
-the API server (shared.k8s.endpoint.pin: https only, public addresses only, the vetted IP dialled
-with TLS verified against the hostname), with timeouts and no redirects. A bearer-token realm the
-registry names is vetted the same way before Launchpad sends it the registry credentials.
-
-Deletion is the OCI distribution API: resolve the tag to its manifest digest, then DELETE the
-manifest. Registries that do not allow deletes over the API (405/400 UNSUPPORTED, or 401/403 for
-this credential) are reported back with the commands to run instead; nothing is guessed.
-"""
 from __future__ import annotations
 
 import base64
@@ -32,12 +21,11 @@ _CHALLENGE = re.compile(r'(\w+)="([^"]*)"')
 class TagResult:
     repository: str
     tag: str
-    outcome: str  # deleted | absent | manual
+    outcome: str
     reason: str = ""
 
 
 class RegistryClient:
-    """One registry host, pinned. `http=True` only for a test registry with private endpoints allowed."""
 
     def __init__(self, host: str, username: str, password: str, *, http: bool = False):
         self.host = host

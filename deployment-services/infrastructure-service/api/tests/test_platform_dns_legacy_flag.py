@@ -1,9 +1,3 @@
-"""The platform-owned DNS zone is a legacy path, off unless LEGACY_PLATFORM_DNS_ENABLED.
-
-Off (the default outside this suite's settings), a host runs with no dns-writer and no
-platform DNS credentials: nothing publishes to it, nothing waits on it, and a leftover
-ledger row never blocks a delete.
-"""
 import uuid
 from unittest.mock import MagicMock, patch
 

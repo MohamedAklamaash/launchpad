@@ -1,7 +1,3 @@
-"""GCP TeardownPort against a fake GCP REST surface (never a real project): inventory finds exactly
-the labelled and lp-<hash> resources and never mutates, sweep deletes in dependency order with
-Retryable on "in use", verify reports leftovers with cost and unchecked scopes, access removal is a
-manual customer step."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -51,7 +47,6 @@ def _labels(infra):
 
 
 def footprint(infra):
-    """The cloud as it looks after a GKE infrastructure with a database, a cache and an Ingress."""
     cloud, name, labels = FakeCloud(), resource_name(infra.id), _labels(infra)
     other = {"launchpad-infra": str(uuid.uuid4())}
     run = f"https://run.googleapis.com/v2/projects/{PROJECT}/locations/{REGION}/services"

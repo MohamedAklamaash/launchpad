@@ -1,5 +1,3 @@
-"""Launchpad's multi-tenant Azure app: certificate loading, the client assertion, and the
-consent trust mode's credentials. Mock-verified: the Entra token endpoint is a stub."""
 import base64
 import datetime
 import hashlib

@@ -1,7 +1,3 @@
-"""Owner-only provisioning-log endpoint: the authz ladder (404 stranger, 403 invited,
-404 malformed id, 404 no environment), read-time re-redaction of rows that reached the
-database raw, and the drift warning that keeps the read layer from silently masking a
-write-path regression."""
 import logging
 import uuid
 from unittest.mock import MagicMock
@@ -12,9 +8,6 @@ from api.services.terraform_worker import MAX_LOG_CHARS, _capped_logs
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 DRIFT_LOGGER = "api.services.provisioning_logs_service"
-# Assembled from parts: the tests match on shape, never the characters, and a literal
-# of credential shape — AWS's published examples most of all — reads as a real secret
-# to a scanner.
 SECRET_KEY = ("notarealsecret" * 3)[:40]
 PROGRESS_LINE = "module.vpc.aws_vpc.main: Still creating... [10s elapsed]\n"
 HUGE = PROGRESS_LINE * (MAX_LOG_CHARS // len(PROGRESS_LINE) + 100)
@@ -31,10 +24,6 @@ FAILED_BLOCK = (
 
 @pytest.fixture(autouse=True)
 def _stub_infra_queue(monkeypatch):
-    """database_service/infrastructure import InfraQueue at module load time, so
-    patching sys.modules after that first import is a no-op — patch the
-    already-bound names directly instead. The real InfraQueue opens Redis
-    connection pools, which isn't available in the test environment."""
     fake = MagicMock()
     monkeypatch.setattr("api.services.database_service.InfraQueue", fake)
     monkeypatch.setattr("api.services.infrastructure.InfraQueue", fake)
@@ -103,8 +92,6 @@ def _drift_records(caplog):
     return [r for r in caplog.records if r.name == DRIFT_LOGGER and r.levelno == logging.WARNING]
 
 
-# ── happy path ────────────────────────────────────────────────────────────────
-
 def test_owner_gets_logs_status_and_error_message(factory, make_infra_env):
     logs = redact_provisioning_text("[COMMAND]\nmodule.vpc.aws_vpc.main: Creating...\n" + FAILED_BLOCK).text
     error = redact_provisioning_text("Terraform execution failed:\n" + FAILED_BLOCK).text
@@ -119,8 +106,6 @@ def test_owner_gets_logs_status_and_error_message(factory, make_infra_env):
     assert resp.data["truncated"] is False
     assert resp.data["updated_at"] is not None
 
-
-# ── authz ladder ──────────────────────────────────────────────────────────────
 
 def test_invited_admin_gets_403(factory, make_infra_env, make_user):
     _owner, infra, _env = make_infra_env(logs="[COMMAND]")
@@ -155,8 +140,6 @@ def test_missing_environment_gets_404(factory, make_infra):
 
     assert resp.status_code == 404
 
-
-# ── read-time re-redaction ────────────────────────────────────────────────────
 
 def test_response_is_redacted_when_stored_row_is_raw(factory, make_infra_env):
     owner, infra, env = make_infra_env(env_status="ERROR")
@@ -196,8 +179,6 @@ def test_clean_row_emits_no_warning(factory, make_infra_env, caplog):
 
 
 def test_reports_withheld_and_truncated(factory, make_infra_env, caplog):
-    """A clipped log is still a redactor fixed point, so reading one must not look like
-    drift. Clipping lands on a line boundary, hence just under the cap rather than on it."""
     stored = _capped_logs(HUGE, "junk 1\njunk 2\njunk 3\n", "Error: THE ACTUAL ERROR")
     assert MAX_LOG_CHARS - 4096 <= len(stored) <= MAX_LOG_CHARS
     owner, infra, _env = make_infra_env(env_status="PROVISIONING", logs=stored)
@@ -225,8 +206,6 @@ def test_truncated_raw_row_still_warns(factory, make_infra_env, caplog):
     assert len(_drift_records(caplog)) == 1
     assert SECRET_KEY not in caplog.text
 
-
-# ── failure hints ─────────────────────────────────────────────────────────────
 
 SCP_BLOCK = (
     "╷\n"

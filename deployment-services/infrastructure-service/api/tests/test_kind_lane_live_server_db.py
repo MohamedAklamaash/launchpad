@@ -1,7 +1,3 @@
-"""The kind lane's agent half serves the real API from the test process while other requests and the
-test itself use the database. On the default in-memory SQLite every thread shares one connection and
-overlapping transactions fail with "no such savepoint" (reproduced by running this file without
-LAUNCHPAD_TEST_DB_FILE). The lane sets that variable, which gives each thread its own connection."""
 import os
 import threading
 import urllib.request

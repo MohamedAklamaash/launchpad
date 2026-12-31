@@ -1,7 +1,3 @@
-"""App-delete cleanup: the pre-existing host_forward_rule_arn leak (enqueue_cleanup never
-carried it, so ApplicationCleanupService's handling of it — Step 2.5 — was unreachable from
-the real delete path) and the new custom-domain detach/notify step (F1b part 3b), which
-runs unconditionally since CustomDomainRoute isn't tracked on Application itself."""
 import json
 import uuid
 from unittest.mock import MagicMock, patch
@@ -97,11 +93,6 @@ def test_delete_application_detaches_custom_domains_and_notifies_when_present(ow
 
 @pytest.mark.django_db
 def test_delete_application_notifies_even_with_no_local_custom_domain_routes(owner, app, infra, _stub_queue):
-    """Security review RECOMMENDED: notify unconditionally, not only when a route
-    existed here — a still-PENDING domain (claimed but never verified, so never attached
-    in this service at all) also needs its certificate cleaned up on the
-    infrastructure-service side, and this notification is the only signal that ever
-    reaches it that the application is gone."""
     from api.services.application_service import ApplicationService
 
     with patch("api.services.custom_domain_routing.detach_custom_domains_for_application",
@@ -115,7 +106,6 @@ def test_delete_application_notifies_even_with_no_local_custom_domain_routes(own
 
 @pytest.mark.django_db
 def test_delete_application_survives_custom_domain_cleanup_failure(owner, app, _stub_queue):
-    """App deletion must never fail because custom-domain teardown did."""
     from api.services.application_service import ApplicationService
 
     with patch("api.services.custom_domain_routing.detach_custom_domains_for_application",
@@ -129,9 +119,6 @@ def test_delete_application_survives_custom_domain_cleanup_failure(owner, app, _
 
 @pytest.mark.django_db
 def test_delete_releases_the_app_lock_before_enqueueing_cleanup(owner, app, monkeypatch):
-    """Seen on real AWS: cleanup was enqueued while delete still held the app lock, so the
-    worker that dequeued it found the app locked, burned its retries and dead-lettered —
-    leaving the deleted app's ECS service running."""
     from api.services.application_service import ApplicationService
 
     calls = []

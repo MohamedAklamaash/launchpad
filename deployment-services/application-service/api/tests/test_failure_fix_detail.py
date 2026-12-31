@@ -1,4 +1,3 @@
-"""The application detail response always explains a failure with steps, and never shows a bare raw error."""
 import pytest
 
 from api.tests.test_failure_hint_detail import _req, make_app  # noqa: F401

@@ -9,11 +9,6 @@ export function fieldHintId(id: string) {
   return `${id}-hint`;
 }
 
-/**
- * Label above the control, hint to the right, error (with the fix) below. Wire the control with
- * `aria-describedby={error ? fieldErrorId(id) : hint ? fieldHintId(id) : undefined}` and
- * `aria-invalid={Boolean(error)}`.
- */
 export function Field({
   id,
   label,
@@ -28,7 +23,6 @@ export function Field({
   label: string;
   hint?: React.ReactNode;
   error?: string;
-  /** How to fix the error, shown after it. Keep it to one sentence. */
   fix?: React.ReactNode;
   optional?: boolean;
   children: React.ReactNode;

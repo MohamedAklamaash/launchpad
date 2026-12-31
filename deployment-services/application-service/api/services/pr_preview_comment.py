@@ -7,8 +7,6 @@ logger = logging.getLogger(__name__)
 
 
 def post_preview_comment(app) -> None:
-    """Tells the pull request where its preview is, once, through its source provider, with the token the
-    application owner already connected. Never raises: a missing token or a provider error only skips it."""
     try:
         _post_once(app)
     except Exception as e:

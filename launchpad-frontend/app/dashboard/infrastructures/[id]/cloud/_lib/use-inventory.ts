@@ -18,17 +18,12 @@ export interface InventoryFilters {
   q: string;
   kind: string | null;
   flag: string | null;
-  /** Keep only the rows pointing at this row id (a network, a subnet), plus the row itself. */
   relatedTo: string | null;
-  /** Column, `-` prefix for descending; the API sorts the cached rows. */
   sort: string | null;
   page: number;
-  /** Regions added to the infrastructure's own for this scan. */
   extraRegions: string[];
-  /** Findings tab filters. */
   group: FindingGroup | null;
   severity: FindingSeverity | null;
-  /** The network the topology view shows. */
   network: string | null;
 }
 
@@ -112,8 +107,6 @@ export function useInventory(infraId: string, initial: Partial<InventoryFilters>
         setLoading(true);
       }
       try {
-        // The inventory read (with refresh) is the one that touches the account; the findings view
-        // reads the same cached snapshot afterwards.
         const result = await infrastructureApi.getInventory(infraId, { ...query, refresh });
         if (id !== requestId.current || result === null) return;
         setData(result);

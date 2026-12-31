@@ -1,10 +1,3 @@
-"""Generic teardown: drives one provider's TeardownPort through the state machine
-
-    PENDING -> DESTROYING -> SWEEPING -> VERIFYING -> ACCESS_REVOKED -> DELETED
-
-around the provider-neutral steps Launchpad owns (applications, custom domains, its own data).
-Every step is recorded on the NukeRun, so a crashed or failed run resumes where it stopped.
-docs/TEARDOWN.md has the contract."""
 import logging
 import time
 
@@ -58,7 +51,6 @@ def scope_siblings(infra) -> list:
 
 
 def application_inventory(infra_id: str) -> list:
-    """Each app's image repository + tags and source repository, from application-service."""
     client = ResilientHttpClient(
         name="ApplicationServiceTeardownClient", base_url=settings.APPLICATION_SERVICE_URL, timeout=60,
     )
@@ -82,8 +74,6 @@ def applications_or_empty(infra_id: str) -> list:
 
 
 def webhook_resources(applications: list) -> list:
-    """Launchpad never writes to the customer's GitHub repositories; a webhook they added by hand
-    is the one GitHub-side trace, and only they can remove it."""
     return [
         Resource(
             kind="github:webhook", id=app["repository_url"], name=app["name"], billable=False, owner="data",
@@ -96,7 +86,6 @@ def webhook_resources(applications: list) -> list:
 
 
 def launchpad_data_resources(infra) -> list:
-    """What Launchpad itself holds for this infrastructure and deletes in the last step."""
     items = [Resource(kind="launchpad:infrastructure", id=str(infra.id), name=infra.name, billable=False, owner="data")]
     if infra.provider_credential:
         items.append(Resource(kind="launchpad:sealed_credential", id=str(infra.id), billable=False, owner="data"))
@@ -118,7 +107,6 @@ def build_context(infra, run: NukeRun, emit=None, applications=None) -> Teardown
 
 
 def plan(infra, options: TeardownOptions) -> dict:
-    """Dry run: exactly what a run would delete, from inventory() alone. Mutates nothing."""
     adapter = adapter_for(infra.cloud_provider)
     port = adapter.teardown(infra)
     applications = [] if adapter.teardown_is_simulated(infra) else applications_or_empty(str(infra.id))
@@ -165,7 +153,6 @@ class TeardownOrchestrator:
         generic_after = [("purge_data", "Delete Launchpad's data for this infrastructure", self._purge_data, False)]
         return generic_before + list(self.port.steps(self.ctx)) + generic_after
 
-    # _teardown_custom_domains takes a nuke context with .infra and .mock
     @property
     def mock(self):
         return self.ctx.mock
@@ -222,8 +209,6 @@ class TeardownOrchestrator:
                     return False
                 time.sleep(min(e.retry_after * (2 ** min(attempt - 1, 3)), RETRY_MAX_SLEEP_SECONDS))
             except TeardownUnavailable as e:
-                # Launchpad cannot sign in to the account any more (identity or consent removed):
-                # only the customer's removal script can finish. The run stays retryable.
                 self._set_step(key, label, "customer_action_required", str(e))
                 self._fail(f"{key}: Launchpad cannot reach the account; run the removal script")
                 return False
@@ -273,9 +258,6 @@ class TeardownOrchestrator:
         run.save(update_fields=["steps", "leftovers", "phase", "report", "resources", "updated_at"])
 
     def _purge_data(self, ctx) -> list:
-        """Launchpad's own traces: sealed credentials, identity, onboarding token, then the rows.
-        Kept on purpose (docs/TEARDOWN.md): the NukeRun (it carries the certificate), audit logs and
-        the reserved DNS label (so a deleted app's hostname is never handed to someone else)."""
         from api.models.application import Application
 
         infra = self.infra

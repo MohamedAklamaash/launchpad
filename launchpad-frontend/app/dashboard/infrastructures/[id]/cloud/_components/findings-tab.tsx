@@ -23,10 +23,6 @@ function Stat({ label, value, tone }: { label: string; value: string | number; t
   );
 }
 
-/**
- * The Findings tab: every signal on every row, most severe first, with what to do and the one click
- * that does it (the console for an existing resource, the teardown flow for a Launchpad-managed one).
- */
 export function FindingsTab({
   data,
   loading,
@@ -43,7 +39,6 @@ export function FindingsTab({
   onChange: (patch: Partial<InventoryFilters>) => void;
   consoleLabel: string;
   infraId: string;
-  /** Owners and admins only: the teardown flow deletes the whole infrastructure. */
   canTeardown: boolean;
   onOpenItem: (finding: Finding) => void;
 }) {

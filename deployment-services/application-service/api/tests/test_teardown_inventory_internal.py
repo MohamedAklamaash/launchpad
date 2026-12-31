@@ -1,5 +1,3 @@
-"""internal/applications/teardown-inventory: what each app left in the registry and on GitHub, for
-the teardown orchestrator. Service-to-service only; read-only."""
 from pathlib import Path
 
 

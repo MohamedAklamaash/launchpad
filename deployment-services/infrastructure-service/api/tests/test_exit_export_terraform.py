@@ -1,14 +1,3 @@
-"""F6: the bundled Terraform config must actually be usable, not just plausible-looking
-text. `terraform init -backend=false` (real backend init is impossible in CI/sandboxes —
-no AWS credentials, and often no network to the Terraform registry either) plus
-`terraform validate` is the strongest available proof: it exercises the exact modules and
-main.tf this feature bundles, downloads the real provider schema, and checks every
-resource/module argument against it.
-
-Skips (does not fail) when `terraform` is missing or the provider can't be downloaded —
-both environmental, not a defect in the generated config — and falls back to `terraform
-fmt -check`, a network-free syntax check, so a skip still proves the HCL parses.
-"""
 import os
 import shutil
 import subprocess
@@ -19,8 +8,6 @@ import pytest
 from api.services.terraform_worker import TerraformWorker
 
 TERRAFORM_INIT_TIMEOUT_SECONDS = 90
-# Init below uses the same provider cache as TerraformWorker._exec_tf, so the first run in
-# a given environment pays the ~200MB provider download once and every later run is instant.
 
 
 def _terraform_available() -> bool:
@@ -84,8 +71,6 @@ def test_bundled_terraform_is_syntactically_valid(tmp_path, make_infra, compute_
     }
 
     def _fmt_fallback(reason: str):
-        # Environmental (no/slow network to the registry) vs. a real defect: `terraform
-        # fmt` needs no provider and no network, so it still proves the HCL itself parses.
         fmt = subprocess.run(
             ["terraform", "fmt", "-check", "-no-color", str(work_dir / "main.tf")],
             capture_output=True, text=True, check=False,

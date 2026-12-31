@@ -1,6 +1,3 @@
-"""F9 ticket 7, flag OFF: every converted site behaves exactly as it did before this
-ticket. The legacy owner / invited_users model decides; Membership rows, org claims and
-account ids are ignored. Statuses here are the pre-F9 ones."""
 import uuid
 from unittest.mock import patch
 
@@ -27,8 +24,6 @@ def _no_infra_queue(monkeypatch):
     monkeypatch.setattr("api.services.nuke_service.InfraQueue", fake)
     monkeypatch.setattr("api.services.infrastructure.InfraQueue", fake)
     monkeypatch.setattr("api.services.database_service.InfraQueue", fake)
-    # infrastructure_reprovision imports InfraQueue inside the view body, so it resolves
-    # the module attribute at call time; CI has no Redis to enqueue into.
     monkeypatch.setattr("api.services.infra_queue.InfraQueue", fake)
 
 
@@ -74,7 +69,6 @@ def _views():
     }
 
 
-# (view, role-of-caller) -> pre-F9 status. owner row: the status an owner got.
 EXPECTED = {
     "detail": {"owner": 200, "invited": 200, "stranger": 404},
     "update": {"owner": 200, "invited": 403, "stranger": 404},

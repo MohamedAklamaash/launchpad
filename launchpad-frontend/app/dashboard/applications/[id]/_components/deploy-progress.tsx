@@ -25,7 +25,6 @@ interface Props {
   canRetry: boolean;
   retrying: boolean;
   onRetry: () => void;
-  /** Opens the edit sheet; absent when the viewer cannot edit. */
   onEdit?: () => void;
   canDomain: boolean;
   placeholderUrls: boolean;
@@ -36,7 +35,6 @@ function liveUrl(app: Application): string | null {
   return app.deployment_url || app.host_url;
 }
 
-/** The build log of the newest failed deploy, opened at its first error line. */
 function FailedBuildLog({ appId, refreshKey }: { appId: string; refreshKey: string }) {
   const [deployment, setDeployment] = useState<Deployment | null | undefined>(undefined);
   useEffect(() => {
@@ -61,11 +59,6 @@ function FailedBuildLog({ appId, refreshKey }: { appId: string; refreshKey: stri
   );
 }
 
-/**
- * The top of the application page while something is happening to it: the deploy progress with
- * its log, a failure with the next step and the log at the error, and, the first time the app
- * goes live, the URL with copy and open and the two next steps.
- */
 export function DeployProgress({ app, appId, infra, canSeeLogs, canRetry, retrying, onRetry, onEdit, canDomain, placeholderUrls }: Props) {
   const inFlight = POLLING_STATUSES.includes(app.status) && !app.is_sleeping;
   const [seen, setSeen] = useLocalFlag(`launchpad.app-live-seen.${appId}`);

@@ -2,8 +2,6 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NextFunction, Request, Response } from 'express';
 
-// env.ts validates process.env at import time via zod — dummy values only, never real
-// secrets, and must be set before the first import of anything that pulls it in.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.MAIL_USER = 'test@example.com';

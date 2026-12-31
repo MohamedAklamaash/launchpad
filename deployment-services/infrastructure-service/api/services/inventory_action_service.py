@@ -1,6 +1,3 @@
-"""Safe actions on resources the inventory already discovers: who may act, the audit row, the
-snapshot invalidation. The provider work is the ActionPort's (api/cloud_providers/actions.py);
-nothing here names a provider or a resource type."""
 import logging
 import uuid
 from dataclasses import replace
@@ -42,8 +39,6 @@ MAX_FIELD = 256
 
 
 def _infra_for_action(user, infra_id) -> tuple[Infrastructure, str]:
-    """The infrastructure and the caller's role. Owners and admins only; a viewer who can see it
-    gets a 403, someone who cannot gets the same 404 as an unknown id."""
     if orgs_enabled():
         infra = get_infra_with_capability(user, infra_id, Capability.CLOUD_ACTIONS)
         return infra, require_org_capability(user, infra, Capability.CLOUD_ACTIONS)
@@ -80,8 +75,6 @@ def _port_for(infra):
 
 
 def _find_item(infra, resource_id, kind):
-    """The row the user clicked, from any snapshot of this infrastructure (fresh or not): actions
-    apply only to resources the inventory has shown."""
     for snapshot in DiscoverySnapshot.objects.filter(infrastructure=infra):
         inventory = Inventory.from_dict(snapshot.payload)
         for section in inventory.sections:
@@ -108,13 +101,10 @@ def _record(infra, user, role, request: ActionRequest, *, outcome, message, code
 
 
 def _invalidate(infra):
-    """The cloud has changed: mark every snapshot stale, keeping its rows, so the next ordinary
-    read of the inventory goes to the account, without spending the refresh budget."""
     DiscoverySnapshot.objects.filter(infrastructure=infra).update(fetched_at=STALE)
 
 
 def _apply_to_snapshots(infra, port, request: ActionRequest):
-    """Demo deployments: write the action's effect into the cached rows and keep them fresh."""
     now = timezone.now()
     for snapshot in DiscoverySnapshot.objects.filter(infrastructure=infra):
         inventory = Inventory.from_dict(snapshot.payload)

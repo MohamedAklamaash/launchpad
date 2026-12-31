@@ -1,13 +1,3 @@
-"""The real Azure adapter, end to end over HTTP, against a fake Entra + ARM + Log Analytics
-(deployment-services/fakecloud/azure.py) reached through CLOUD_API_ENDPOINT_URL_AZURE: keyless onboarding
-(Launchpad's client assertion is verified against the app's federated credential and JWKS, the resource
-group is read), the Terraform state backend, the Container Apps runtime operations the broker serves
-application-service, ACR Tasks build operations, AKS cluster access, discovery, teardown and the leftovers
-verifier, and the answers a real subscription gives when it is disabled, unregistered, over quota or the
-role is missing, turned into plain-language hints.
-
-What this proves: Launchpad's side of every request and response, with real tokens and real HTTP.
-What it cannot prove: that Microsoft accepts these exact bodies. Mark: fakecloud (CI job test-fakecloud)."""
 import base64
 import os
 import sys
@@ -36,8 +26,6 @@ pytestmark = [pytest.mark.django_db, pytest.mark.fakecloud]
 
 
 def _production_mode(monkeypatch):
-    """MODE=prod for every module that holds app_config (some bind it at import): nothing is simulated,
-    credential keys are required, mock script runs are refused."""
     import dataclasses
 
     from api.common.envs import application
@@ -125,7 +113,6 @@ def _infra(*, compute="container_apps", keyless=False, environment=False):
 
 
 def _register(cloud, infra):
-    """What create_azure_service_principal.sh leaves behind for one infrastructure."""
     cloud.app_registration(CLIENT, federated_subject=f"infra:{infra.id}")
 
 
@@ -147,8 +134,6 @@ def _deploy_params(registry):
     return {"service": "shop-api", "image": f"{registry}/shop-api:3f9a2c1", "port": 8080, "cpu": "0.5", "memory_mib": 1024,
             "max_instances": 3, "env": {"NODE_ENV": "production"}, "secret_env": {}}
 
-
-# ── keyless onboarding ────────────────────────────────────────────────────────────
 
 def test_keyless_onboarding_signs_in_with_a_verified_client_assertion_and_reads_the_group(cloud):
     infra = _infra()
@@ -199,8 +184,6 @@ def test_the_state_backend_is_created_idempotently_in_the_resource_group(cloud):
     stored = cloud.resources[f"{GROUP}/providers/Microsoft.Storage/storageAccounts/{account}".lower()]
     assert stored["properties"]["allowSharedKeyAccess"] is False and stored["properties"]["minimumTlsVersion"] == "TLS1_2"
 
-
-# ── Container Apps runtime operations ─────────────────────────────────────────────
 
 def test_container_apps_deploy_rollback_sleep_wake_logs_metrics_and_domain(cloud):
     from api.models.environment import Environment
@@ -269,8 +252,6 @@ def test_a_subscriptions_failure_becomes_a_named_error_and_a_plain_language_hint
     assert explained and explained["code"] == hint, (error, explained)
 
 
-# ── ACR Tasks builds and AKS access ───────────────────────────────────────────────
-
 def test_acr_tasks_upload_start_status_logs_and_cancel(cloud):
     from api.models.environment import Environment
 
@@ -311,8 +292,6 @@ def test_aks_cluster_access_reads_the_user_kubeconfig_and_mints_an_aks_token(clo
     scopes = [r.form["scope"] for r in cloud.calls("POST", "/oauth2/v2.0/token")]
     assert "6dae42f8-4368-4678-94ff-3960e28e3630/.default" in scopes, "the AKS server app token is the cluster bearer"
 
-
-# ── discovery and teardown ────────────────────────────────────────────────────────
 
 def _footprint(cloud, infra):
     name = resource_name(infra.id)

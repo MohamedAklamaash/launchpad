@@ -1,7 +1,3 @@
-"""Per-app metrics: the owner-only authz ladder (shared with runtime logs via
-api/services/owner_only.py), query construction per compute type, stat/period mapping,
-ms conversion for ALB latency, empty/unavailable series, AccessDenied -> 422,
-throttling -> 503, not-deployed -> 409, range validation, and the 30s response cache."""
 import uuid
 from types import SimpleNamespace
 
@@ -17,10 +13,6 @@ from api.views.app_metrics import application_metrics
 ACCOUNT_ID = "000000000000"
 REGION = "us-west-2"
 
-
-# ── fake redis (mirrors api/tests/test_rate_budget.py's stand-in, and
-# test_runtime_logs.py's _FakeRedis for the rate-limit budget — this one backs the
-# metrics response cache instead) ───────────────────────────────────────────────
 
 class _FakeCacheRedis:
     def __init__(self):
@@ -47,8 +39,6 @@ def _default_allow_budget(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def dev_mode(monkeypatch):
-    """Default every test to the mock/dev path (matches make_stack's is_mock=True) —
-    real-path tests explicitly restore prod mode on metrics_mod.app_config."""
     import aws.session as aws_session_mod
 
     dev = SimpleNamespace(mode="dev")
@@ -73,7 +63,6 @@ def make_user(schema_db):
 
 @pytest.fixture
 def make_stack(make_user):
-    """A fully-wired, deployed ECS or EKS application on a mock infrastructure."""
     from api.models.application import Application
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
@@ -114,8 +103,6 @@ def _get(factory, user, app_id, **query):
     force_authenticate(request, user=user)
     return application_metrics(request, app_id=app_id)
 
-
-# ── fakes for the real (non-mock) CloudWatch/elbv2 path ─────────────────────────
 
 class _FakeCloudWatch:
     def __init__(self, responses=None, error=None):
@@ -170,8 +157,6 @@ def _client_error(code: str) -> ClientError:
 
 
 def _real_infra(app_stack, monkeypatch, session):
-    """Flip a make_stack() result to the real (non-mock) code path and stub the
-    session create_boto3_session returns."""
     import aws.session as aws_session_mod
 
     prod = SimpleNamespace(mode="prod")
@@ -181,8 +166,6 @@ def _real_infra(app_stack, monkeypatch, session):
     app_stack.infra.save(update_fields=["is_mock"])
     monkeypatch.setattr(metrics_mod, "create_boto3_session", lambda infra, config=None: session)
 
-
-# ── 1: owner-only authz ladder (delegated to api/services/owner_only.py) ────────
 
 @pytest.mark.django_db
 def test_stranger_gets_404(factory, make_stack, make_user):
@@ -229,8 +212,6 @@ def test_not_yet_deployed_app_gets_409(factory, make_stack):
     assert resp.data["code"] == "not_deployed"
 
 
-# ── 2: range validation ──────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_unknown_range_is_rejected_with_400(factory, make_stack):
     stack = make_stack()
@@ -262,8 +243,6 @@ def test_service_rejects_unknown_range_directly():
         AppMetricsService().get_metrics(user_id=uuid.uuid4(), app_id=uuid.uuid4(), time_range="3h")
 
 
-# ── 3: mock/dev synthetic series ─────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_mock_ecs_populates_every_series(factory, make_stack):
     stack = make_stack()
@@ -276,9 +255,6 @@ def test_mock_ecs_populates_every_series(factory, make_stack):
 
 @pytest.mark.django_db
 def test_mock_eks_populates_every_series(factory, make_stack):
-    """Mock mode never touches AWS, so it has no business reporting the
-    amazon-cloudwatch-observability add-on as pending — EKS gets the same synthetic
-    cpu/memory series as ECS."""
     stack = make_stack(compute_type="eks")
     resp = _get(factory, stack.owner, str(stack.app.id))
     assert resp.status_code == 200
@@ -286,8 +262,6 @@ def test_mock_eks_populates_every_series(factory, make_stack):
         assert len(resp.data["series"][key]) > 0
     assert resp.data["unavailable"] == {}
 
-
-# ── 4: cache hit ─────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_second_call_within_ttl_is_a_cache_hit(factory, make_stack, monkeypatch):
@@ -320,8 +294,6 @@ def test_different_range_is_not_a_cache_hit(factory, make_stack):
 
 @pytest.mark.django_db
 def test_malformed_cache_entry_is_a_cache_miss_not_a_500(factory, make_stack, fake_cache):
-    """A stale/unexpected cache payload shape must fail open (recompute), the same
-    posture as a Redis error, never bubble up as a 500 for the rest of the TTL."""
     stack = make_stack()
     fake_cache.store[metrics_mod._cache_key(stack.app.id, "1h")] = '{"unexpected": "shape"}'
 
@@ -330,8 +302,6 @@ def test_malformed_cache_entry_is_a_cache_miss_not_a_500(factory, make_stack, fa
     assert resp.status_code == 200
     assert resp.data["cached"] is False
 
-
-# ── 5: real-path query construction (ECS) ────────────────────────────────────
 
 @pytest.mark.django_db
 def test_ecs_query_construction_and_dimensions(make_stack, monkeypatch):
@@ -354,7 +324,7 @@ def test_ecs_query_construction_and_dimensions(make_stack, monkeypatch):
     assert cpu["MetricStat"]["Metric"]["Namespace"] == "AWS/ECS"
     assert cpu["MetricStat"]["Metric"]["MetricName"] == "CPUUtilization"
     assert cpu["MetricStat"]["Stat"] == "Average"
-    assert cpu["MetricStat"]["Period"] == 300  # 6h -> 300s
+    assert cpu["MetricStat"]["Period"] == 300
     dims = {d["Name"]: d["Value"] for d in cpu["MetricStat"]["Metric"]["Dimensions"]}
     assert dims == {"ClusterName": cluster_name, "ServiceName": service_name}
 
@@ -410,8 +380,6 @@ def test_missing_target_group_arn_marks_alb_series_unavailable_but_keeps_cpu_mem
         assert result.series[key] == []
 
 
-# ── 6: real-path error mapping ───────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_access_denied_maps_to_policy_refresh_required(make_stack, monkeypatch):
     stack = make_stack()
@@ -437,13 +405,9 @@ def test_throttling_maps_to_503(make_stack, monkeypatch):
     assert resp.data["code"] == "metrics_unavailable"
 
 
-# ── 7: EKS target-group discovery via elbv2 tags ─────────────────────────────
-
 @pytest.mark.django_db
 @pytest.mark.parametrize("controller_tags", [
-    # Self-managed AWS Load Balancer Controller.
     {"ingress.k8s.aws/resource": "app-api/api-api:80", "elbv2.k8s.aws/cluster": "infra"},
-    # EKS Auto Mode's built-in controller (real AWS, 2026-10-16).
     {"ingress.eks.amazonaws.com/resource": "app-api/api-api:80", "eks:eks-cluster-name": "infra"},
 ])
 def test_eks_discovers_target_group_by_controller_tags(make_stack, monkeypatch, controller_tags):
@@ -476,8 +440,6 @@ def test_eks_no_target_group_match_marks_alb_series_unavailable(make_stack, monk
 
     result = AppMetricsService().get_metrics(user_id=stack.owner.id, app_id=str(stack.app.id), time_range="1h")
 
-    # Still one CloudWatch call: cpu/mem (ContainerInsights) never depends on ALB
-    # target-group discovery.
     assert len(fake_cw.calls) == 1
     ids = {q["Id"] for q in fake_cw.calls[0]["MetricDataQueries"]}
     assert ids == set(metrics_mod.CPU_MEM_KEYS)
@@ -486,8 +448,6 @@ def test_eks_no_target_group_match_marks_alb_series_unavailable(make_stack, monk
     for key in metrics_mod.CPU_MEM_KEYS:
         assert result.unavailable[key] == metrics_mod.EKS_CONTAINER_INSIGHTS_PENDING
 
-
-# ── 8: EKS cpu/mem via ContainerInsights ─────────────────────────────────────
 
 @pytest.mark.django_db
 def test_eks_container_insights_query_construction_and_dimensions(make_stack, monkeypatch):
@@ -508,7 +468,7 @@ def test_eks_container_insights_query_construction_and_dimensions(make_stack, mo
     assert cpu["MetricStat"]["Metric"]["Namespace"] == "ContainerInsights"
     assert cpu["MetricStat"]["Metric"]["MetricName"] == "pod_cpu_utilization_over_pod_limit"
     assert cpu["MetricStat"]["Stat"] == "Average"
-    assert cpu["MetricStat"]["Period"] == 300  # 6h -> 300s
+    assert cpu["MetricStat"]["Period"] == 300
     dims = {d["Name"]: d["Value"] for d in cpu["MetricStat"]["Metric"]["Dimensions"]}
     cluster_name = stack.env.cluster_arn.rsplit("/", 1)[-1]
     assert dims == {
@@ -556,8 +516,6 @@ def test_eks_container_insights_populates_when_datapoints_present(make_stack, mo
 
 
 def test_alb_dimension_values_match_cloudwatch_format():
-    """Real AWS: CloudWatch lists TargetGroup=targetgroup/<name>/<id> and
-    LoadBalancer=app/<name>/<id>. The prefix-stripped TG value matched no metrics."""
     from api.services.app_metrics_service import _alb_dim_value, _tg_dim_value
 
     assert _tg_dim_value(
@@ -566,4 +524,3 @@ def test_alb_dimension_values_match_cloudwatch_format():
     assert _alb_dim_value(
         "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/infra-alb/f7d156009cc5f64a"
     ) == "app/infra-alb/f7d156009cc5f64a"
-

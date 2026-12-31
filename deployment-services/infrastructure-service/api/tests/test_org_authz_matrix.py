@@ -1,8 +1,3 @@
-"""F9 ticket 7: infrastructure-service view authorization under ORGS_ENABLED, driven at the
-HTTP view layer. Every cell of plan/F9-teams-and-orgs.md's permission matrix that has a
-site in this service, for all four roles, plus the cross-org / tombstone / NULL-org /
-legacy-M2M failure paths. Role resolution runs against real Membership rows; only the
-Redis role cache and the F0 budget are stubbed."""
 import logging
 import time
 import uuid
@@ -45,8 +40,6 @@ def _as(org, role, **kw):
 def _allowed(role, capability):
     return role in MATRIX[capability]
 
-
-# ── the matrix as data matches the plan table, cell for cell ─────────────────────────
 
 PLAN_TABLE = {
     Capability.VIEW: "yes yes yes yes",
@@ -114,8 +107,6 @@ def test_carry_forward_capabilities_keep_pre_f9_role_sets():
     assert MATRIX[Capability.CLOUD_ACTIONS] == {"owner", "admin"}
 
 
-# ── VIEW ─────────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("role", ROLES)
 def test_view_detail_allowed_for_every_role(factory, org, role):
     from api.views.infrastructure import infrastructure_detail
@@ -146,8 +137,6 @@ def test_list_is_empty_for_a_caller_with_no_membership(factory, org):
     stranger = token_user(org=org, account_id=uuid.uuid4())
     assert call(factory, infrastructure_list_create, stranger).data == []
 
-
-# ── CREATE ───────────────────────────────────────────────────────────────────────────
 
 CREATE_BODY = {"name": "new-infra", "cloud_provider": "aws", "code": "210987654321"}
 
@@ -187,8 +176,6 @@ def test_create_with_no_membership_in_token_org_is_denied(factory, org):
     user = token_user(org=org, account_id=uuid.uuid4(), sub=make_db_user().id)
     assert call(factory, infrastructure_list_create, user, method="post", data=CREATE_BODY).status_code == 403
 
-
-# ── DELETE_INFRASTRUCTURE (delete and nuke) ──────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)
 def test_nuke_start_matrix(factory, org, role):
@@ -254,7 +241,6 @@ def test_nuke_report_token_matrix(factory, org, role):
         status="RUNNING", provider="aws",
     )
     resp = call(factory, infrastructure_nuke_report_token, _as(org, role), method="post", infra_id=infra.id)
-    # Allowed roles reach the run and are told it has not finished; others never see it.
     assert resp.status_code == (409 if _allowed(role, Capability.DELETE_INFRASTRUCTURE) else 403)
 
 
@@ -303,8 +289,6 @@ def test_running_costs_lists_only_visible_infrastructures(factory, org, role, mo
     assert mine is not None
 
 
-# ── COSTS ────────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("role", ROLES)
 def test_costs_matrix(factory, org, role):
     from api.views.costs import infrastructure_costs
@@ -314,8 +298,6 @@ def test_costs_matrix(factory, org, role):
         resp = call(factory, infrastructure_costs, _as(org, role), infra_id=infra.id)
     assert resp.status_code == (200 if _allowed(role, Capability.COSTS) else 403)
 
-
-# ── DATABASES ────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)
 def test_database_create_matrix(factory, org, role):
@@ -372,8 +354,6 @@ def test_database_row_with_disagreeing_org_is_hidden(factory, org, caplog):
     assert "disagrees" in caplog.text
 
 
-# ── CUSTOM_DOMAINS ───────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("role", ROLES)
 def test_custom_domain_write_matrix(factory, org, role):
     from api.views.custom_domain import custom_domain_detail, custom_domain_verify
@@ -392,8 +372,6 @@ def test_custom_domain_list_is_a_view_level_read(factory, org, role):
     infra = make_infra(organization=org)
     assert call(factory, custom_domain_list_create, _as(org, role), infra_id=infra.id).status_code == 200
 
-
-# ── EXIT (reauth gate unchanged) ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)
 def test_complete_exit_matrix(factory, org, role):
@@ -436,9 +414,6 @@ def test_stale_auth_time_is_refused_even_for_the_owner(factory, org, view_name, 
 @pytest.mark.parametrize("view_name,method", [("exit_export", "get"), ("infrastructure_complete_exit", "post")])
 @pytest.mark.parametrize("role", ["admin", "developer", "viewer"])
 def test_stale_auth_time_without_the_exit_role_is_403_not_reauth(factory, org, view_name, method, role):
-    """Authorization runs before the reauth gate (live E2E finding B7): a member who could
-    never exit gets 403, not a 401 reauth_required that makes the dashboard revoke their
-    sessions."""
     from api.views import exit_export as module
 
     infra = make_infra(organization=org)
@@ -460,8 +435,6 @@ def test_stale_auth_time_from_a_non_member_is_404_not_reauth(factory, org, view_
                 data={"confirm": True} if method == "post" else None, infra_id=infra.id)
     assert resp.status_code == 404
 
-
-# ── carry-forward owner-only sites ───────────────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)
 def test_update_config_is_owner_only(factory, org, role):
@@ -521,8 +494,6 @@ def test_reissue_token_is_owner_only(factory, org, role):
     assert resp.status_code == (409 if role == "owner" else 403)
 
 
-# ── failure paths that apply to every converted site ─────────────────────────────────
-
 SITES = [
     ("infrastructure", "infrastructure_detail", "get", None),
     ("costs", "infrastructure_costs", "get", None),
@@ -562,8 +533,6 @@ def test_removed_member_is_404(factory, org, site):
 
 @pytest.mark.parametrize("site", SITES, ids=[s[1] for s in SITES])
 def test_legacy_invited_user_grants_nothing(factory, org, site):
-    """The invited_users M2M is how pre-F9 access worked. With the flag on, the legacy
-    member has no Membership in the resource's org and so gets nothing."""
     infra = make_infra(organization=org)
     legacy_member = make_db_user()
     infra.invited_users.add(legacy_member)
@@ -601,8 +570,6 @@ def test_flag_on_without_actor_fails_closed(settings, fake_role_cache):
     infra = make_infra(organization=make_org())
     assert InfrastructureService().get_infrastructure(infra.user_id, infra.id) is None
 
-
-# ── mirror propagation ───────────────────────────────────────────────────────────────
 
 def test_infra_created_event_carries_the_organization_id(org, no_budget, no_real_broker):
     from api.messaging.producer.producer import infra_producer

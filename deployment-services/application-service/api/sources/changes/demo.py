@@ -1,5 +1,3 @@
-"""Fix pull requests on a demo deployment: a made-up repository tree per sample repository, and a pull
-request link nothing was pushed for. Nothing here reaches a provider."""
 import json
 from dataclasses import replace
 

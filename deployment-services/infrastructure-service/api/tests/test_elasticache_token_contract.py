@@ -1,10 +1,3 @@
-"""The ElastiCache auth token is the one credential this platform writes into terraform
-state, and the redactor's third-line defence for it is a 32-alphanumeric regex. Nothing
-but a comment ties that regex to `random_password "auth_token"` in the elasticache
-module — a silent drift there is a silent credential leak. Same idea as the policy.json
-drift gate.
-"""
-
 import re
 
 from api.services.log_redaction import (
@@ -39,8 +32,5 @@ def test_redactor_scrubs_a_token_of_that_shape():
 
 
 def test_redactor_withholds_a_wrapped_token_of_that_shape():
-    """Terraform wraps diagnostics at 80 columns, so the token usually reaches the log in
-    two halves that the per-line regex cannot see. This is the path the contract exists
-    to protect; the single-line case above never reaches it."""
     block = f"╷\n│ Error: replication group rejected auth_token {TOKEN[:16]}\n│ {TOKEN[16:]}\n╵\n"
     assert redact_provisioning_text(block).text == WITHHELD_DIAGNOSTIC

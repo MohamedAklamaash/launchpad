@@ -1,7 +1,3 @@
-"""In-account image builds on AWS: the infrastructure's own CodeBuild project (created by the
-customer-account Terraform module infra/aws/modules/build) builds and pushes the image with
-its own service role. Launchpad only stages the source in the infrastructure's bucket and
-starts, watches and reads the build, all through the assumed LaunchpadDeploymentRole."""
 import logging
 import math
 import os
@@ -80,8 +76,6 @@ def _error_code(e: ClientError) -> str:
 
 
 def _build_inputs(plan, build, source_uri: str, context_dir: str, dockerfile: str) -> tuple[dict, str | None]:
-    """The per-build env overrides and, for a build without a Dockerfile, the buildspec to run
-    instead of the project's own."""
     if plan.method == STRATEGY_BUILDPACKS:
         env = build_environment(source_uri, context_dir, build.destination, build.port, plan.detected, plan.pack_env, plan.buildpack_order, plan.procfile, plan.warnings, plan.placeholder_entry)
         return env, render_buildspec()
@@ -252,7 +246,6 @@ class CodeBuildBuilder(BuildBackend):
             logger.warning(f"Could not delete build source {key} (the bucket's lifecycle rule expires it): {_error_code(e)}")
 
     def log_source(self, application, task_ref: str, config) -> LogSource:
-        """CodeBuild reports where it writes each build's log; read that rather than derive it."""
         from api.models.environment import Environment
 
         infrastructure = application.infrastructure
@@ -263,8 +256,6 @@ class CodeBuildBuilder(BuildBackend):
         build_id = f"{environment.build_project}:{str(task_ref)[len(TASK_PREFIX):]}"
         builds = session.client("codebuild", config=config).batch_get_builds(ids=[build_id]).get("builds") or []
         log_group, stream = _log_location(builds[0]) if builds else (None, None)
-        # Until the build reports its stream, use the name AWS gives it: the project's stream
-        # prefix ("build", infra/aws/modules/build) and the build id's suffix.
         return LogSource(
             logs_client=session.client("logs", config=config),
             log_group=log_group or environment.build_log_group,

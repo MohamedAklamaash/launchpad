@@ -1,5 +1,3 @@
-"""The application detail response carries a plain-language failure_hint next to
-error_message for known AWS/build/deploy failures, and none when the app is healthy."""
 import uuid
 from types import SimpleNamespace
 

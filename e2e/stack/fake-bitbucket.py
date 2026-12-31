@@ -1,14 +1,3 @@
-"""Fake Bitbucket Cloud for the e2e stack: OAuth authorization code (no PKCE, as Bitbucket documents none),
-Basic client authentication at the token endpoint, refresh tokens, and the REST 2.0 calls Launchpad makes at
-sign-in. Nothing here talks to bitbucket.org.
-Run: python fake-bitbucket.py [--port 9096] [--client-secret-file FILE]    Self-check: --self-test
-
-  GET  /site/oauth2/authorize      (client_id, response_type=code, state, redirect_uri)
-  POST /site/oauth2/authorize      builds the redirect back with code and state, or error=access_denied on Cancel
-  POST /site/oauth2/access_token   Basic client_id:secret; grant_type authorization_code or refresh_token
-  GET  /2.0/user, /2.0/user/emails, /2.0/repositories   Authorization: Bearer <access token>
-  GET  /requests                   authorize and token calls so far
-"""
 import argparse
 import base64
 import hashlib

@@ -51,7 +51,6 @@ class NukeService:
         return infra
 
     def plan(self, user_id, infra_id, retain_snapshots: bool = False, actor=None) -> dict | None:
-        """Dry run: the checklist of everything a run would delete. Never mutates."""
         infra = self._authorized_infra(user_id, infra_id, actor)
         if not infra:
             return None
@@ -62,9 +61,6 @@ class NukeService:
             raise ValueError(str(e)) from e
         result["legacy"] = port.legacy_nuke
         if port.legacy_nuke:
-            # The recorded inventory has no row for the NAT gateway or the public IPs, which are most
-            # of an idle AWS environment's bill: give the dialog the same per-day estimate the
-            # infrastructure page shows, so it never says $0.00 for an environment that bills.
             result["estimate"] = self._estimate(infra)
         return result
 
@@ -107,8 +103,6 @@ class NukeService:
         return self.begin(infra, user_id, retain_snapshots=retain_snapshots, reason="user")
 
     def begin(self, infra, user_id, retain_snapshots: bool = False, reason: str = "user") -> dict:
-        """Start (or resume) a run once the caller is authorized: the user path above, or the TTL
-        sweep for an expired trial infrastructure (reason="ttl_expired")."""
         infra_id = infra.id
         confirm_name = infra.name
         self._port(infra, retain_snapshots)
@@ -181,7 +175,6 @@ class NukeService:
         return _serialize(run)
 
     def issue_report_token(self, user_id, infra_id, origin=None, actor=None) -> dict | None:
-        """Owner-only, same check as the status: a fresh token for the customer-run verifier."""
         from api.services.customer_report import issue_token
 
         if self.get_status(user_id, infra_id, actor=actor) is None:

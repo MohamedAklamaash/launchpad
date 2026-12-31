@@ -12,7 +12,6 @@ interface Props {
   atBottom: boolean;
   newSinceScroll: number;
   onJumpToLatest: () => void;
-  /** The event to mark as the first error and scroll to. */
   highlightSeq?: number;
 }
 

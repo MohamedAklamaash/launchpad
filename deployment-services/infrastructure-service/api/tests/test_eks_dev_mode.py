@@ -1,5 +1,3 @@
-"""Dev-mode mock parity for EKS: _mock_provision fills the EKS output subset and
-never touches _exec_tf, terraform, or a real k8s client."""
 import uuid
 from unittest.mock import patch
 
@@ -59,13 +57,8 @@ def test_dev_eks_provision_fills_eks_subset_without_terraform_or_k8s(make_mock_e
     assert env.ecs_task_execution_role_arn is None
 
 
-# ── F1b part 3a: mock end-to-end for the EKS ISSUED-cert -> eks_ingress_tls_ready gate ────
-
 @pytest.mark.django_db
 def test_dev_eks_provision_sets_ingress_tls_ready_when_cert_is_issued(make_mock_eks_infra):
-    """EKS has no terraform output for this (the Ingress class patch is a k8s object, not
-    a module output) — _mock_provision sets the flag directly, mirroring how it always
-    skips the real network call and synthesizes the resulting state in dev mode."""
     from api.models.infrastructure_certificate import InfrastructureCertificate
 
     infra, env = make_mock_eks_infra

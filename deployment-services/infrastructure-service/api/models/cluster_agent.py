@@ -3,10 +3,6 @@ from shared.utils.uuid import uuid7_pk
 
 
 class ClusterAgent(models.Model):
-    """Runtime state of the in-cluster agent of a bring-your-own Kubernetes infrastructure in agent
-    mode (api/cloud_providers/byo/agent.py). The agent's credentials are not here: the token hash and
-    the public key live in Infrastructure.provider_identity, the signing key sealed in
-    provider_credential, so forgetting the infrastructure's credential forgets the agent."""
 
     infrastructure = models.OneToOneField(
         "api.Infrastructure", on_delete=models.CASCADE, related_name="cluster_agent", primary_key=True,
@@ -18,8 +14,6 @@ class ClusterAgent(models.Model):
 
 
 class ClusterAgentCommand(models.Model):
-    """One signed Kubernetes REST call queued for an agent, and its answer. Rows are short-lived:
-    completed and expired commands are deleted by the agent module's sweep."""
 
     PENDING, RUNNING, DONE, EXPIRED = "PENDING", "RUNNING", "DONE", "EXPIRED"
     STATUS_CHOICES = [(s, s) for s in (PENDING, RUNNING, DONE, EXPIRED)]

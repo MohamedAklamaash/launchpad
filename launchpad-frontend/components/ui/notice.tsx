@@ -14,7 +14,6 @@ const TONE: Record<NoticeTone, { icon: typeof Info; box: string; icon_: string }
   destructive: { icon: CircleAlert, box: 'border-destructive/30 bg-destructive-soft', icon_: 'text-destructive' },
 };
 
-/** Inline message with one tone, a title, a sentence or two, and at most one action. */
 export function Notice({
   tone = 'info',
   title,
@@ -44,10 +43,6 @@ export function Notice({
   );
 }
 
-/**
- * An error that is never a dead end: what happened, why (reason), the next click (nextStep), and
- * the raw detail folded away for whoever needs it. `code` lands on data-failure-code for tests.
- */
 export function ErrorState({
   title,
   reason,
@@ -64,7 +59,6 @@ export function ErrorState({
   code?: string;
   details?: string;
   action?: React.ReactNode;
-  /** The cause and numbered fix; shown in full, ahead of the folded raw error. */
   fix?: FixCard;
   className?: string;
 }) {

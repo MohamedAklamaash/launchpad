@@ -1,6 +1,3 @@
-"""What a repository looks like before the first deploy, for the providers that list a file tree:
-Dockerfile locations and the chosen one's EXPOSE port. The Dockerfile rules are GitHub's
-(api/services/github_repos.py); the demo data is the same sample set under a provider's host."""
 import re
 from collections.abc import Callable
 

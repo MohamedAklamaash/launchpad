@@ -40,9 +40,6 @@ test('searchByQuery escapes LIKE metacharacters in the query text', async () => 
             symbol,
             string
         >;
-        // Every literal %, _ and \ from the caller's own input must come through
-        // backslash-escaped — otherwise they act as SQL wildcards instead of literal
-        // characters, defeating the point of a length-gated, specific search term.
         assert.equal(nameClause[Op.like], '%a\\%b\\_c\\\\d%');
     } finally {
         findAllSpy.mock.restore();
@@ -66,8 +63,6 @@ test('searchByQuery filters by shared infra in SQL via JSON_CONTAINS, one per ca
     try {
         await userRepository.searchByQuery('john', { infraIds: [infraA, infraB] });
         const andConditions = capturedWhere?.[Op.and] ?? [];
-        // The infra clause is the one whose Op.or entries are raw SQL literals (`.val`
-        // present) rather than the name/email LIKE clause's plain attribute conditions.
         const infraClause = andConditions.find((c) => c[Op.or]?.[0]?.val !== undefined);
         const literals = infraClause?.[Op.or] ?? [];
         assert.equal(literals.length, 2);
@@ -91,8 +86,6 @@ test('searchByQuery drops a non-UUID infra id rather than splicing it into raw S
         const result = await userRepository.searchByQuery('john', {
             infraIds: ["'; DROP TABLE users; --"],
         });
-        // No valid infra id survives filtering, so the query must short-circuit to no
-        // results rather than ever building SQL out of the rejected value.
         assert.deepEqual(result, []);
         assert.equal(findAllSpy.mock.callCount(), 0);
     } finally {

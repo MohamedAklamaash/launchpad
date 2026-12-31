@@ -1,16 +1,3 @@
-"""H6 (hardening, see plan/H-hardening.md and its H2 note): every retry delay inside a
-pika callback must use `ch.connection.sleep()`, never a bare `time.sleep()`. A bare sleep
-blocks the whole BlockingConnection's I/O thread, so the broker stops seeing heartbeats and
-can drop the connection under load — exactly the bug H2 already fixed once for
-InfraExitedEventConsumer. This file locks in the same fix across the other consumers that
-had the same bare-sleep retry pattern.
-
-Exercises each callback directly (bypassing the real ResilientPikaConsumer, which needs a
-live broker), the same pattern the rest of this codebase's consumer tests use. `ch` is a
-MagicMock, so `ch.connection.sleep(...)` records a call instead of actually sleeping —
-these tests would hang (or, before the fix, actually sleep) if the code still called the
-real `time.sleep`.
-"""
 import json
 import uuid
 from types import SimpleNamespace
@@ -28,8 +15,6 @@ def _deliver(consumer, event_type, payload):
     return ch
 
 
-# ── InfraEventConsumer (infrastructure.created) ─────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_infra_event_consumer_retries_with_connection_sleep(schema_db):
     from api.messaging.consumers.infrastructure import InfraEventConsumer
@@ -39,17 +24,12 @@ def test_infra_event_consumer_retries_with_connection_sleep(schema_db):
     consumer.infra_repo = InfrastructureRepository()
     consumer._retry_counts = {}
 
-    # user_id references no User row — upsert_infrastructure raises User.DoesNotExist
-    # (an ObjectDoesNotExist subclass), the same "owner not synced yet" condition this
-    # consumer is designed to retry.
     payload = {"id": str(uuid.uuid4()), "user_id": str(uuid.uuid4())}
     ch = _deliver(consumer, "infrastructure.created", payload)
 
     ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=True)
     ch.connection.sleep.assert_called_once_with(1)
 
-
-# ── InfraUpdatedEventConsumer (infrastructure.updated) ──────────────────────────────────
 
 @pytest.mark.django_db
 def test_infra_updated_consumer_retries_with_connection_sleep(schema_db):
@@ -66,8 +46,6 @@ def test_infra_updated_consumer_retries_with_connection_sleep(schema_db):
     ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=True)
     ch.connection.sleep.assert_called_once_with(1)
 
-
-# ── EnvironmentEventConsumer (environment.updated) ──────────────────────────────────────
 
 @pytest.mark.django_db
 def test_environment_consumer_retries_with_connection_sleep_when_infra_missing(schema_db):
@@ -109,8 +87,6 @@ def test_environment_consumer_retries_with_connection_sleep_on_transient_error(s
     ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=True)
     ch.connection.sleep.assert_called_once_with(1)
 
-
-# ── AuthEventConsumer (auth.user.registered) ────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_auth_event_consumer_retries_with_connection_sleep(schema_db):

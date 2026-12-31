@@ -1,9 +1,3 @@
-"""H5 guard tests for shared.k8s.token — the presigned URL is a bearer credential.
-
-The presign window must be 60s (not the ~14-minute expirationTimestamp figure) and
-x-k8s-aws-id must be IN X-Amz-SignedHeaders: merely sending it unsigned would let the
-token replay as cluster-admin against any cluster the role can reach.
-"""
 from urllib.parse import parse_qs, urlparse
 
 import boto3
@@ -21,10 +15,6 @@ REGION = "us-east-1"
 
 @pytest.fixture
 def token():
-    # Assembled from parts, and not AWS's published example pair: SigV4 needs a key of the
-    # right shape, and a literal of that shape is indistinguishable from a real credential
-    # to a secret scanner — the documentation examples most of all, since every scanner
-    # ships their signatures.
     session = boto3.Session(
         aws_access_key_id="AKIA" + "NOTAREALKEY00000",
         aws_secret_access_key=("notarealsecret" * 3)[:40],

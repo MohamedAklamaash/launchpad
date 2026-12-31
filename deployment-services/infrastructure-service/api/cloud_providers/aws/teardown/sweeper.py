@@ -1,10 +1,3 @@
-"""Deletes whatever is still tagged launchpad:infra=<id> after Terraform destroy: strays from lost
-state, half-applied runs, and things AWS services created on our behalf with our tags.
-
-Deletes in catalog sweep_order (dependents first). A resource that cannot go yet (a NAT gateway
-still deleting, a security group an ENI still uses) is retried on the next pass; between passes
-the sweeper waits. A resource is skipped when it is shared state (the Terraform state bucket and
-lock table) or Launchpad's own access (revoke_access removes those)."""
 from __future__ import annotations
 
 import logging
@@ -41,7 +34,7 @@ _WAIT_CODES = (
 
 
 class StillDraining(Exception):
-    """Deletion started or blocked by a dependent that is going away: try again next pass."""
+    pass
 
 
 def _is_gone(code: str) -> bool:
@@ -134,7 +127,6 @@ class Sweeper:
     def _path(self, arn: str) -> list[str]:
         return catalog.arn_path(arn)[1]
 
-    # ECS
     def _delete_ecs_service(self, arn):
         cluster, name = self._path(arn)[:2]
         ecs = self.client("ecs", arn)
@@ -157,7 +149,6 @@ class Sweeper:
     def _delete_ecs_cluster(self, arn):
         self.client("ecs", arn).delete_cluster(cluster=arn)
 
-    # EKS
     def _delete_eks_nodegroup(self, arn):
         cluster, name = self._path(arn)[:2]
         eks = self.client("eks", arn)
@@ -174,7 +165,6 @@ class Sweeper:
             eks.delete_cluster(name=name)
         raise StillDraining(f"cluster {name} deleting")
 
-    # CloudFront and ACM
     def _delete_cloudfront_distribution(self, arn):
         dist_id = self._path(arn)[0]
         cloudfront = self.client("cloudfront", arn)
@@ -192,7 +182,6 @@ class Sweeper:
     def _delete_acm_certificate(self, arn):
         self.client("acm", arn).delete_certificate(CertificateArn=arn)
 
-    # Databases
     def _delete_rds_db(self, arn):
         name = self._path(arn)[0]
         rds = self.client("rds", arn)
@@ -249,7 +238,6 @@ class Sweeper:
     def _delete_elasticache_subnetgroup(self, arn):
         self.client("elasticache", arn).delete_cache_subnet_group(CacheSubnetGroupName=self._path(arn)[0])
 
-    # Load balancing
     def _delete_elasticloadbalancing_listener(self, arn):
         self.client("elbv2", arn).delete_listener(ListenerArn=arn)
 
@@ -263,7 +251,6 @@ class Sweeper:
     def _delete_elasticloadbalancing_targetgroup(self, arn):
         self.client("elbv2", arn).delete_target_group(TargetGroupArn=arn)
 
-    # EC2 and networking
     def _delete_ec2_instance(self, arn):
         instance_id = self._path(arn)[0]
         ec2 = self.client("ec2", arn)
@@ -386,7 +373,6 @@ class Sweeper:
     def _delete_ec2_key_pair(self, arn):
         self.client("ec2", arn).delete_key_pair(KeyPairId=self._path(arn)[0])
 
-    # Images, builds, storage, logs, secrets
     def _delete_ecr_repository(self, arn):
         self.client("ecr", arn).delete_repository(repositoryName="/".join(self._path(arn)), force=True)
 
@@ -428,7 +414,6 @@ class Sweeper:
     def _delete_dynamodb_table(self, arn):
         self.client("dynamodb", arn).delete_table(TableName=self._path(arn)[0])
 
-    # IAM (Launchpad's own access is skipped above; these are roles Terraform made for the workload)
     def _delete_iam_role(self, arn):
         name = self._path(arn)[-1]
         iam = self.client("iam", arn)

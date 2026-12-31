@@ -1,7 +1,3 @@
-"""Bring-your-own Kubernetes on the application side: the byo_k8s target reads its ingress class,
-namespace and ingress-controller namespace from the onboarding identity, deploys every app into
-that one namespace without creating, quota-limiting or deleting it, pulls with the registry
-secret, and is reached only through the broker (endpoint pinned, TLS server name kept)."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -268,7 +264,6 @@ def test_service_account_tokens_are_redacted_from_logs():
 
 
 def test_the_kubernetes_client_never_follows_a_redirect(monkeypatch):
-    """A customer-run API server answering 302 must not steer Launchpad to another address."""
     import base64
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -325,8 +320,6 @@ def opted_in(settings, monkeypatch):
 
 
 def test_the_real_runtime_has_every_operation_the_services_dispatch(byo_app, opted_in):
-    """runtime_logs_service, app_metrics_service and application_sleep_service call these on
-    real_runtime_for(infra) before any Kubernetes code runs; a missing one is an AttributeError in prod."""
     from api.runtimes.registry import real_runtime_for
 
     app, _ = byo_app
@@ -343,7 +336,6 @@ def test_sleep_scales_the_deployment_to_zero_and_wake_restores_it(byo_app, clust
     log, _ = cluster
     app.status, app.runtime_refs, app.service_arn = "ACTIVE", {"namespace": "launchpad", "deployment": "orders"}, None
     app.save()
-    # A cluster connected without a registry can still be operated; only deploys need one.
     environment.ecr_repository_url = None
     environment.save(update_fields=["ecr_repository_url"])
 
@@ -412,7 +404,7 @@ def test_metrics_report_pod_usage_relative_to_the_app_limits(byo_app, cluster, o
         parse_memory_bytes,
     )
 
-    app, _ = byo_app  # 0.25 cpu, 0.5 GiB
+    app, _ = byo_app
     seen = {}
 
     class Custom:
@@ -433,8 +425,6 @@ def test_metrics_report_pod_usage_relative_to_the_app_limits(byo_app, cluster, o
     assert parse_cpu_cores("250000000n") == 0.25 and parse_memory_bytes("1Gi") == 2**30 and parse_cpu_cores("bad") == 0.0
 
 
-# ── agent mode: a cluster Launchpad cannot dial ────────────────────────────────────
-
 def test_agent_mode_target_uses_the_relay_and_no_platform_session():
     from api.k8s.targets import AgentAccess, BrokeredAccess, needs_platform_session
 
@@ -448,7 +438,6 @@ def test_agent_mode_target_uses_the_relay_and_no_platform_session():
 
 @pytest.fixture
 def relay(settings, monkeypatch):
-    """A stand-in for infrastructure-service's agent-relay endpoint, recording every relayed call."""
     import json
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -523,8 +512,6 @@ def test_relay_refusals_surface_as_a_readable_error_not_a_kubernetes_status(rela
     with target.connect(target.prepare()) as apis, pytest.raises(AgentRelayError, match="refused a command"):
         apis.core.list_namespace()
 
-
-# ── exposure, base domain, replicas, probes: target data from the onboarding identity ──────
 
 def test_exposure_and_base_domain_come_from_the_identity():
     from api.k8s.targets import ClusterTarget

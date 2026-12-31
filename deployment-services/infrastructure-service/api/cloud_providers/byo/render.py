@@ -1,6 +1,3 @@
-"""Kubernetes renderings of policy.json: the script's RBAC region, the doc's permission section
-and the /security summary. Called by cloud_policy_generate.py. Stdlib only."""
-
 import json
 from pathlib import Path
 
@@ -36,7 +33,6 @@ def script_region(data, render) -> str:
         _yaml_rules(data.discovery_rules()),
         "RULES",
         ")",
-        # The same rules as JSON: the in-cluster agent's allowlist (agent mode), written to its ConfigMap.
         "ROLE_RULES_JSON=$(cat <<'RULES_JSON'",
         json.dumps(data.rules(), separators=(",", ":")),
         "RULES_JSON",

@@ -1,7 +1,3 @@
-"""Custom domains in cdn mode: a per-domain CloudFront distribution in the customer's account
-(alias + us-east-1 certificate) in front of a host rule on the ALB's :80 listener that also
-requires the environment's origin-verify header. Teardown is asynchronous (disable, wait for
-Deployed, delete), so detach reports "not yet" until the distribution is gone."""
 import uuid
 from unittest.mock import MagicMock, patch
 

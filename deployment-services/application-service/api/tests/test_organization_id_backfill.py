@@ -1,8 +1,3 @@
-"""Migration 0043 backfill: every pre-existing Infrastructure/Application row gets a
-nullable organization_id stamped with the owner's personal-org id, with no call to
-auth-service (plan/F9-teams-and-orgs.md). Application is backfilled from its
-parent Infrastructure's owner, never from its own `user` (the app's creator, who can be
-an invited admin distinct from the infra owner)."""
 import importlib
 import uuid
 
@@ -83,10 +78,6 @@ def test_migration_uses_the_shared_helper():
 
 
 def test_personal_org_id_matches_the_cross_service_vector():
-    """Same fixed vector asserted in shared/tests/test_org_id.py and in
-    infrastructure-service's and payment-service's own suites -- run here, in this
-    service's own interpreter/venv, so a broken symlink or a vendored copy of
-    shared/utils/org_id.py would fail this service's own test run, not just shared's."""
     legacy_user_id = uuid.UUID("11111111-1111-1111-1111-111111111111")
     expected = uuid.UUID("622fe5e9-2e23-53f5-a533-9fb6a4a8bd14")
     assert personal_org_id(legacy_user_id) == expected

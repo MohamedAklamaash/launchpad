@@ -5,8 +5,6 @@ import { pageApi } from '../support/page-api.ts';
 const PHONE = { width: 390, height: 844 };
 const START = 'node "a b.js"';
 
-// hello-launchpad has a Dockerfile, so the wizard offers only the Start command (it replaces the CMD);
-// Install and Build commands are for builds without a Dockerfile.
 async function openAdvanced(page: Page) {
   await page.goto('/dashboard/applications/new');
   await page.getByRole('combobox', { name: /search your repositories/i }).fill('hello');

@@ -1,6 +1,3 @@
-"""Per-customer-domain ACM certificate lifecycle: request/poll/describe/delete against the
-FakeAcmClient double shared with cert_bootstrap.py (dev_mode + infra_is_mock=True), plus
-the certificate-shape guard against a mismatched DomainName."""
 from unittest.mock import patch
 
 import pytest
@@ -87,17 +84,12 @@ def test_delete_certificate_removes_it_and_returns_true():
 
 
 def test_delete_certificate_on_unknown_arn_is_idempotent_success():
-    # Not found (already gone) counts as success — never raises, never reported as a
-    # failure needing a retry.
     assert custom_domain_cert.delete_certificate(
         "arn:aws:acm:mock:000:certificate/does-not-exist", **_mock_kwargs(),
     ) is True
 
 
 def test_delete_certificate_returns_false_on_resource_in_use_not_silently_true():
-    """ResourceInUseException means the caller's detach step hasn't actually completed —
-    security review R2: a best-effort delete that reports success here would let the row
-    be marked DISABLED while the certificate is still live in the customer's account."""
     class InUseClient(cert_bootstrap.FakeAcmClient):
         def delete_certificate(self, CertificateArn):
             from botocore.exceptions import ClientError

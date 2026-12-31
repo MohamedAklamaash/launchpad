@@ -1,16 +1,8 @@
-"""Idempotent bootstrap of the azurerm Terraform backend inside the scripted resource group.
-
-Every call is an ARM PUT, so re-running converges. Addressing the storage account through
-the customer's own resource group means a squatted global name fails with
-StorageAccountAlreadyTaken instead of state landing in someone else's account.
-Never run against a real subscription: see infra/azure/README.md.
-"""
 import time
 
 import requests
 from api.services import provisioning_messages as msg
 
-# The token scope is an identifier Entra recognises, not a host that is called.
 ARM_SCOPE = "https://management.azure.com/.default"
 
 
@@ -110,15 +102,10 @@ RESOURCE_GROUP_API_VERSION = "2021-04-01"
 
 
 def infra_tag(infra_id) -> str:
-    """The resource-group tag the customer's script writes for one infrastructure. Launchpad's role
-    cannot write tags, so the tag proves the customer connected this group to this infrastructure."""
     return f"launchpad-infra-{infra_id}"
 
 
 def verify_resource_group_access(credentials, resource_group, *, infra_id, session=requests, require_tag=True):
-    """Sign in to the customer's tenant, read the resource group through ARM, and require this
-    infrastructure's tag on it. Launchpad's app is shared by every customer, so reading the group
-    alone would not show that its owner meant it for this infrastructure."""
     token = arm_token(credentials, session=session)
     response = session.get(
         f"{arm_url()}/subscriptions/{credentials['ARM_SUBSCRIPTION_ID']}/resourcegroups/{resource_group}",

@@ -1,5 +1,3 @@
-"""The dashboard's "Show setup command" button calls POST /api/infrastructures/{id}/reissue-token;
-the infrastructure-service endpoint existed but the gateway had no route, so it 404'd."""
 import os
 
 import pytest

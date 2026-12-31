@@ -1,5 +1,3 @@
-"""Per-pull-request preview deployments, driven through the GitHub webhook, the teardown path, the TTL
-reaper, the deploy worker entry point and the preview endpoints."""
 import hashlib
 import hmac
 import json

@@ -9,9 +9,7 @@ export type CommandStatusState = 'idle' | 'waiting' | 'received' | 'done' | 'fai
 export interface CommandStatus {
   state: CommandStatusState;
   text: React.ReactNode;
-  /** "Usually under a minute" */
   etaText?: string;
-  /** Slot for follow-up actions once waiting has gone on too long. */
   actions?: React.ReactNode;
 }
 
@@ -24,11 +22,6 @@ const STATUS_STYLE: Record<CommandStatusState, { icon: React.ReactNode; classNam
   timeout: { icon: <Clock className="size-3.5" aria-hidden="true" />, className: 'text-warning' },
 };
 
-/**
- * A command the customer runs somewhere else: title bar with a copy button, the full command as
- * text (labelled, so the e2e suite and screen readers read it whole), and an optional status strip
- * that tells them what Launchpad is waiting for and what happened.
- */
 export function CommandBlock({
   title,
   code,
@@ -39,7 +32,6 @@ export function CommandBlock({
 }: {
   title: string;
   code: string;
-  /** Accessible name of the command text, e.g. "Onboarding command". Defaults to the title. */
   label?: string;
   status?: CommandStatus;
   onCopy?: () => void;

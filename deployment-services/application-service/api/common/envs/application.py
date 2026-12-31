@@ -7,8 +7,6 @@ from shared.process_role import assert_no_platform_dns_credentials
 
 load_dotenv()
 
-# The legacy platform builder's own values: required only while LEGACY_PLATFORM_BUILDER_ENABLED
-# is set. Images build in the customer's account otherwise, so a host needs none of them.
 PLATFORM_BUILDER_ENV_VARS = (
     "PLATFORM_BUILDER_SOURCE_BUCKET",
     "PLATFORM_BUILDER_LAUNCHER_ROLE_ARN",
@@ -18,8 +16,6 @@ PLATFORM_BUILDER_ENV_VARS = (
     "PLATFORM_BUILDER_SECURITY_GROUP_ID",
     "PLATFORM_BUILDER_LOG_GROUP",
 )
-# The platform IAM user's keys: needed only to AssumeRole into external-id (legacy trust)
-# infrastructures. Keyless infrastructures get sessions from infrastructure-service's broker.
 PLATFORM_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 
 
@@ -28,11 +24,9 @@ def legacy_platform_builder_enabled() -> bool:
 
 
 def keyless_trust_configured() -> bool:
-    """The session-credentials broker is wired, so keyless infrastructures need no platform keys."""
     return bool(os.environ.get("SESSION_BROKER_TOKEN", "").strip())
 
 
-# What a production host must have at startup.
 PLATFORM_AWS_ENV_VARS = (
     (() if keyless_trust_configured() else PLATFORM_KEYS)
     + (PLATFORM_BUILDER_ENV_VARS if legacy_platform_builder_enabled() else ())
@@ -72,8 +66,6 @@ class ApplicationConfig:
             django_port=os.environ["DJANGO_PORT"],
             internal_api_token=os.environ["INTERNAL_API_TOKEN"],
             rabbitmq_url=os.environ["RABBITMQ_URL"],
-            # Legacy external_id trust only; absent on a keyless deployment. Empty counts as a
-            # placeholder, so require_platform_aws_configured() still refuses AWS work with them.
             aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
             aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
             redis_host=os.environ["REDIS_HOST"],

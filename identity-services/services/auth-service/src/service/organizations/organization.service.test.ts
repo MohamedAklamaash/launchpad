@@ -56,9 +56,6 @@ test('createOrganization writes the Organization row and its owner Membership ro
         }),
     );
     const auditSpy = mock.method(MembershipAuditEvent, 'create', async (attrs: object) => attrs);
-    // Mocked to a no-op so the assertion below is on the routing key this call publishes
-    // with, not on the real buffer-and-log-warn behavior a never-connected
-    // ResilientAmqpPublisher already has (amqp-publisher.ts) when nothing mocks it away.
     const publishSpy = mock.method(orgEventsPublisher, 'publish', () => {});
 
     try {

@@ -76,8 +76,6 @@ def write_policy_state(infra, *, policy_version=None, cfn_stack_name=None, sibli
 
 
 def publish_infrastructure_identity(infra) -> None:
-    """Re-sends the infrastructure (an upsert in application-service) after its provider_identity
-    changed, e.g. a trust-mode switch, so application-service reaches it the new way."""
     try:
         from api.messaging.producer.producer import infra_producer
         infra_producer.publish_infra_created(

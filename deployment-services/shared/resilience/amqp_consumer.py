@@ -15,8 +15,6 @@ logger = logging.getLogger("resilience")
 DEFAULT_HEARTBEAT_SECONDS = 60
 BACKOFF_INITIAL_SECONDS = 1.0
 BACKOFF_MAX_SECONDS = 60.0
-# A connection that consumed for this long counts as healthy: the next failure starts the
-# backoff over instead of continuing to double from wherever it was.
 STABLE_CONNECTION_SECONDS = 60.0
 
 
@@ -44,8 +42,6 @@ def with_correlation_id(callback: Callable) -> Callable:
 
 
 class ResilientPikaConsumer:
-    """Consumes one queue forever: any connection, channel or callback error, and a broker-side
-    cancel, end the current connection and reconnect with jittered exponential backoff."""
 
     def __init__(
         self,

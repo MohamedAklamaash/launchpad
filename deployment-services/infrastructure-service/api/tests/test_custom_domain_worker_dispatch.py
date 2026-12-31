@@ -1,12 +1,3 @@
-"""Security review re-verification item 2: run_worker's custom-domain tick must never
-block dispatch waiting on a previous run (no future.result()/exception(timeout=...)).
-It checks only .done() and skips resubmission outright when a previous run is still
-in flight.
-
-dispatch_custom_domain_check() is the extracted, side-effect-injected decision+submit
-function the dispatch loop calls each tick — tested directly here since the loop
-itself is a nested closure inside Command.handle().
-"""
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from api.management.commands.run_worker import dispatch_custom_domain_check

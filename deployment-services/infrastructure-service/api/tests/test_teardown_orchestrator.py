@@ -1,6 +1,3 @@
-"""Generic teardown orchestration: the state machine over a provider's TeardownPort, resumable
-steps, access kept while anything is left, Retryable backoff, policy-refresh mapping, Launchpad
-data purge, the "nothing left" certificate, and the read-only dry-run plan."""
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -243,8 +240,6 @@ def test_plan_lists_everything_and_mutates_nothing(make_infra, monkeypatch):
 
 
 def test_aws_plan_prices_recorded_rows_from_the_catalog_and_carries_the_estimate(make_infra):
-    """Real run (lp-real-e2e): the Delete-everything dialog said '$0.00 per day' and 'cost unknown' for every
-    row of an AWS environment billing about $2 a day (NAT gateway, load balancer, public IPs)."""
     from api.models.environment import Environment
 
     owner, infra = make_infra(provider="aws", is_mock=True)
@@ -299,8 +294,6 @@ def test_aws_keeps_the_legacy_pipeline_and_gets_a_certificate(make_infra):
 
 
 def test_customer_only_leftovers_complete_the_run_and_land_on_the_certificate(make_infra, monkeypatch):
-    """BYO: the namespace and Retain volumes only the customer can delete. Keeping Launchpad's
-    access would not help, so the run completes and the certificate lists them."""
     owner, infra = make_infra(is_mock=False)
     namespace = Resource(kind="k8s:namespace", id="launchpad", status="manual", billable=False,
                          manual_commands=["bash delete_k8s_service_account.sh"])

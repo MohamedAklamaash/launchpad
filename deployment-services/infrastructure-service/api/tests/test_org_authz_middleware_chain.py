@@ -1,5 +1,3 @@
-"""JWTAuthMiddleware leaves a request.user that OrgPermissions.get_role can resolve a role
-from, end to end through a real signed token (the key is generated per test)."""
 import time
 import uuid
 

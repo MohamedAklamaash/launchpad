@@ -378,8 +378,6 @@ output "ecr_repository_url" {{ value = module.ecr.repository_url }}
     @staticmethod
     def _generate_config_ec2(vars: dict, infra_id: str, bucket: str, table: str, region: str,
                              account_id: str) -> str:
-        """The network, instance profile, registry and image builder every EC2 app shares. The
-        instances themselves are launched per application by application-service."""
         env_name = naming.environment_name(infra_id)
         if not re.fullmatch(r"\d{12}", str(account_id)):
             raise ValueError(f"account_id must be a 12-digit AWS account id, got {account_id!r}")

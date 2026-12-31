@@ -1,8 +1,3 @@
-"""What a GCP or Azure destroy needs so it removes everything: Cloud SQL deletion protection is
-switched off in the state first (only for instances that exist), the service-networking peering
-does not block the destroy, the Log Analytics workspace is deleted for good, and resources the
-runtime creates outside Terraform carry the infrastructure's labels so a sweep finds them.
-Terraform and the clouds are faked; nothing here has run against a real account."""
 import contextlib
 import re
 import uuid

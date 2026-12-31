@@ -1,6 +1,3 @@
-"""H2 (hardening) RECOMMENDED 2 — see plan/H-hardening.md: recovering from a bad/forged
-infrastructure.exited event without raw SQL. The command must refuse unless
-infrastructure-service's own row confirms the infrastructure is NOT actually exited."""
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -26,8 +23,6 @@ def exited_infra(schema_db):
         exited_at=timezone.now(),
     )
 
-
-# ── the HTTP client ───────────────────────────────────────────────────────────
 
 def test_fetch_remote_exit_status_returns_none_when_not_exited():
     response = MagicMock(status_code=200)
@@ -55,8 +50,6 @@ def test_fetch_remote_exit_status_raises_when_unreachable():
          pytest.raises(ExitStatusLookupError):
         fetch_remote_exit_status(str(uuid.uuid4()))
 
-
-# ── the management command ────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_refuses_without_confirm(exited_infra):

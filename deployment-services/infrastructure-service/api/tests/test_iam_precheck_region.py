@@ -1,7 +1,3 @@
-"""Real run (lp-real-e2e, account with an SCP that allows only us-east-2): the database pre-check
-simulated rds:CreateDBInstance etc. without aws:RequestedRegion, the SCP's StringNotEquals matched the
-absent key and every action came back explicitDeny (even ecs:CreateService, which the deploy had just
-used), so no database could ever be created behind a region SCP."""
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 

@@ -1,6 +1,4 @@
 # ruff: noqa: F811
-"""Fix pull requests end to end through the views, for GitHub, GitLab and Bitbucket, against fake servers
-with an in-memory git behind them (api/tests/change_fakes.py). Nothing here talks to a real provider."""
 import json
 import logging
 import uuid

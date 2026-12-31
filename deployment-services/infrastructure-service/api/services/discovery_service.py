@@ -1,6 +1,3 @@
-"""Read-only inventory of a connected account: who may see it, which regions one run may
-touch, the snapshot cache, and filtering/pagination over the cached rows. Provider work is
-the DiscoveryPort's (api/cloud_providers/discovery.py); nothing here names a provider."""
 import logging
 import uuid
 from datetime import timedelta
@@ -44,7 +41,7 @@ class DiscoveryNotSupportedError(Exception):
 
 
 class DiscoveryFailedError(Exception):
-    """The account could not be read at all (the session could not be opened, or the port raised)."""
+    pass
 
 
 def _infra_for(user, infra_id) -> Infrastructure:
@@ -63,8 +60,6 @@ def _infra_for(user, infra_id) -> Infrastructure:
 
 
 def resolve_regions(adapter, infra, requested) -> tuple:
-    """The infrastructure's own region plus the ones the user asked for, each from the
-    provider's catalog, capped. Never the provider's whole list."""
     default = tuple(r for r in adapter.discovery_regions(infra) if r)
     if not requested:
         return default
@@ -95,8 +90,6 @@ def _fresh(snapshot) -> bool:
 
 
 def _run(adapter, port, infra, scope: DiscoveryScope) -> Inventory:
-    """One read, over the categories this port supports; the others come back as `unsupported`
-    sections (data), so a port written for the core four never sees a category it cannot read."""
     supported = tuple(c for c in scope.categories if c in port.supported_categories())
     narrowed = DiscoveryScope(
         regions=scope.regions, categories=supported, timeout_seconds=scope.timeout_seconds,
@@ -112,7 +105,6 @@ def _read(adapter, port, infra, scope: DiscoveryScope) -> Inventory:
     try:
         credentials = adapter.discovery_credentials(infra)
     except ProvisioningUnavailable as e:
-        # The provider's own, customer-safe reason this account cannot be reached right now.
         raise DiscoveryUnavailable(str(e)) from e
     except Exception as e:
         logger.warning("discovery: could not open a session for infra %s: %s", infra.id, type(e).__name__)
@@ -130,9 +122,6 @@ def _read(adapter, port, infra, scope: DiscoveryScope) -> Inventory:
 
 
 def get_inventory(user, infra_id, *, regions=(), refresh=False, cached_only=False) -> tuple[Inventory | None, bool, dict]:
-    """The inventory for one infrastructure: from the snapshot cache when fresh, otherwise a
-    new read. Returns (inventory, cached, meta); with cached_only, (None, False, meta) when
-    there is no fresh snapshot, so a card can show "not read yet" without reading the account."""
     infra = _infra_for(user, infra_id)
     adapter = adapter_for(infra.cloud_provider)
     port = adapter.discovery_port() if adapter is not None else None
@@ -157,8 +146,6 @@ def get_inventory(user, infra_id, *, regions=(), refresh=False, cached_only=Fals
     }
     snapshot = DiscoverySnapshot.objects.filter(infrastructure=infra, regions_key=key).first()
     if not refresh and _fresh(snapshot):
-        # A snapshot written before a category existed still answers with every section (the missing
-        # ones as `unsupported`), so the page never meets a tab without a section behind it.
         cached = with_unsupported(Inventory.from_dict(snapshot.payload), CATEGORIES, port.section_labels(),
                                   provider_label=adapter.label)
         return cached, True, meta
@@ -191,8 +178,6 @@ def _haystack(item) -> str:
 
 def filter_items(inventory: Inventory, *, category=None, region=None, managed=None, query=None, kind=None,
                  flag=None, related_to=None) -> list:
-    """Rows from the cached inventory matching the dashboard's filters, in section order. `related_to`
-    is the id of a row (a network, a subnet) and keeps the rows that point at it, plus the row itself."""
     needle = (query or "").strip().lower()
     rows = []
     for section in inventory.sections:
@@ -216,8 +201,6 @@ def filter_items(inventory: Inventory, *, category=None, region=None, managed=No
 
 
 def sort_items(rows, sort=None, descending=False) -> list:
-    """Stable sort of filtered rows by one column: name, status, region, created_at, est_monthly_usd,
-    kind, flags (count). Unknown or empty keeps section order."""
     keys = {
         "name": lambda i: (i.name or "").lower(), "status": lambda i: (i.status or "").lower(),
         "region": lambda i: i.region or "", "created_at": lambda i: i.created_at or "",
@@ -231,8 +214,6 @@ def sort_items(rows, sort=None, descending=False) -> list:
 
 
 def findings_for(inventory: Inventory, *, group=None, severity=None, region=None, managed=None) -> tuple[list, dict]:
-    """The Findings tab: every flag on every row as a Finding (most severe first), filtered, with
-    the counts over the unfiltered list."""
     findings = build_findings(inventory)
     summary = findings_summary(findings)
     filtered = [
@@ -244,8 +225,6 @@ def findings_for(inventory: Inventory, *, group=None, severity=None, region=None
 
 
 def topology(inventory: Inventory, network_id: str) -> dict:
-    """One network and everything that points at it (subnets, and per subnet the rows in it), for
-    the dashboard's topology view. Provider-neutral: built only from `relations`."""
     from api.cloud_providers.discovery import REL_NETWORK, REL_SUBNET
 
     rows = [item for section in inventory.sections for item in section.items]
@@ -272,7 +251,6 @@ def topology(inventory: Inventory, network_id: str) -> dict:
 
 
 def export_rows(rows) -> list[dict]:
-    """Flat rows for CSV/JSON export: one line per resource, tags and relations joined."""
     out = []
     for item in rows:
         out.append({
@@ -311,8 +289,6 @@ def denied_actions(inventory: Inventory) -> list:
 
 
 def org_summary(user) -> dict:
-    """Counts across the organization's connected accounts, from cached snapshots only
-    (the Overview card never triggers a read of a cloud account)."""
     queryset = org_infrastructures(user) if orgs_enabled() else Infrastructure.objects.filter(user_id=user.id)
     infras = list(queryset.filter(is_cloud_authenticated=True, exited_at__isnull=True))
     snapshots = {

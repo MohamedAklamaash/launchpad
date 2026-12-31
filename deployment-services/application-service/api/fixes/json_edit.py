@@ -1,6 +1,3 @@
-"""Minimal edits to a package.json: parse it, change one value, write it back with the file's own
-indent. A file whose untouched round trip is not byte-identical is left alone (None), so a proposal
-never rewrites formatting the user did not ask about."""
 import json
 import re
 
@@ -33,7 +30,6 @@ def parse_stable(text: str) -> tuple[dict, str | int] | None:
 
 
 def set_in_section(text: str, section: str, values: dict[str, str]) -> str | None:
-    """`values` merged into the object at `section` (created when absent); None when the file cannot be edited safely."""
     parsed = parse_stable(text)
     if parsed is None:
         return None

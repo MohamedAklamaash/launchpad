@@ -1,6 +1,3 @@
-"""#239: a failed job is retried after a backoff (5s / 20s / 60s), not immediately, so a
-deploy queued right after provisioning survives the environment-mirror propagation window.
-Promotion is generic: every job kind and every provider goes through the same queue."""
 import json
 
 import pytest

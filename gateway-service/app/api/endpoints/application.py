@@ -262,8 +262,6 @@ webhook_router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
 @webhook_router.post("/github/{app_id}", summary="GitHub push webhook receiver", status_code=202)
 async def application_github_webhook(app_id: uuid.UUID, request: Request):
-    # Django refuses a body over DATA_UPLOAD_MAX_MEMORY_SIZE from its Content-Length and closes the
-    # connection mid-upload, which would surface here as a 502. Refuse it with a 413 instead.
     if len(await request.body()) > settings.WEBHOOK_MAX_BODY_BYTES:
         return JSONResponse({"error": "Payload too large"}, status_code=413)
     return await proxy_request(

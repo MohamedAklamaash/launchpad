@@ -1,7 +1,3 @@
-"""AWS DiscoveryPort against stubbed clients: every read is list/describe/get, denials become
-section data per service, a cluster whose describe is denied stays listed as limited, tags decide
-launchpad_managed, networks link their rows and raise the SRE flags, and nothing secret-shaped is
-carried."""
 import json
 import types
 from datetime import UTC, datetime
@@ -35,9 +31,6 @@ class _Paginator:
 
 
 class _Client:
-    """A boto3-like client built from {operation: result-or-callable}. Paginated operations
-    take a list of pages. Records every operation name, so a test can prove nothing but
-    list/describe was called."""
 
     calls: ClassVar[list] = []
 
@@ -204,8 +197,6 @@ def _raise(error):
 
 
 def _ec2_ops(*, nat_state="available", extra_instances=()):
-    """The VPC fixture: one network with a public and a private subnet, an IGW, a NAT, a security group
-    open to the world, one to the web only, an unattached address, a running and a stopped instance."""
     sg_open = {"GroupId": "sg-open", "GroupName": "launch-wizard", "VpcId": "vpc-1", "Description": "ssh",
                "IpPermissions": [{"IpProtocol": "tcp", "FromPort": 22, "ToPort": 22, "IpRanges": [{"CidrIp": "0.0.0.0/0"}]}],
                "IpPermissionsEgress": [{"IpProtocol": "-1", "IpRanges": [{"CidrIp": "0.0.0.0/0"}]}]}
@@ -307,7 +298,7 @@ def test_happy_path_normalises_every_service(monkeypatch):
 
     dbs = {i.name: i for i in inventory.section(d.DATABASES).items}
     assert dbs["orders"].attributes["engine"] == "postgres" and dbs["orders"].attributes["instance_class"] == "db.t4g.micro"
-    assert set(dbs["orders"].flags) == {d.FLAG_NO_BACKUPS, d.FLAG_UNTAGGED}  # encryption and Multi-AZ unknown in this fixture
+    assert set(dbs["orders"].flags) == {d.FLAG_NO_BACKUPS, d.FLAG_UNTAGGED}
     assert dbs["orders"].est_monthly_usd == 13.8 and dbs["orders"].launchpad_managed is False
     assert dbs["docs"].kind == "rds:cluster" and dbs["docs"].counts["members"] == 2 and dbs["docs"].launchpad_managed
     assert dbs["sessions"].counts == {"nodes": 2} and dbs["sessions"].est_monthly_usd == 22.8
@@ -333,7 +324,6 @@ def test_full_scope_reads_every_category_with_only_list_describe_get_calls(monke
     assert summary[d.NETWORKS] == 18 and summary[d.COMPUTE] == 3 and summary[d.STORAGE] == 5
     assert summary[d.REGISTRIES] == 1 and summary[d.DNS] == 1 and summary[d.CDN] == 1 and summary[d.IDENTITY] == 2
     assert summary[d.OBSERVABILITY] == 3
-    # global services are read once, under region "global"; regional ones per region
     assert [a.region for a in inventory.section(d.DNS).access] == [d.GLOBAL]
     assert sorted((a.region, a.service) for a in inventory.section(d.STORAGE).access) == [(d.GLOBAL, "s3"), (REGION, "ec2")]
     assert d.Inventory.from_dict(inventory.to_dict()) == inventory
@@ -350,10 +340,9 @@ def test_networks_link_rows_classify_subnets_and_raise_flags(monkeypatch):
     default = rows["vpc-default"]
     assert default.attributes["default"] == "yes" and set(default.flags) == {d.FLAG_NO_FLOW_LOGS, d.FLAG_UNTAGGED}
 
-    # a subnet is public when its route table (or the VPC's main one) routes 0.0.0.0/0 to an internet gateway
     assert rows["subnet-pub"].attributes["exposure"] == "public" and d.FLAG_PUBLIC_SUBNET in rows["subnet-pub"].flags
     assert rows["subnet-priv"].attributes["exposure"] == "private" and d.FLAG_PUBLIC_SUBNET not in rows["subnet-priv"].flags
-    assert rows["subnet-default"].attributes["exposure"] == "public"  # via the main route table
+    assert rows["subnet-default"].attributes["exposure"] == "public"
     assert rows["subnet-priv"].relations == {d.REL_NETWORK: ("vpc-1",)} and rows["subnet-priv"].counts == {"free_ips": 240}
     assert rows["rtb-main"].status == "main" and rows["rtb-main"].details["routes"][1]["target"] == "nat-1"
 
@@ -363,7 +352,7 @@ def test_networks_link_rows_classify_subnets_and_raise_flags(monkeypatch):
     assert rows["sg-app"].flags == () and rows["sg-app"].details["inbound"][0]["source"] == "sg-web"
 
     assert rows["nat-1"].est_monthly_usd == 32.4 and rows["nat-1"].relations[d.REL_SUBNET] == ("subnet-pub",)
-    assert d.FLAG_IDLE_NAT not in rows["nat-1"].flags  # i-run sits in vpc-1
+    assert d.FLAG_IDLE_NAT not in rows["nat-1"].flags
     assert rows["eipalloc-loose"].flags == (d.FLAG_UNATTACHED_IP, d.FLAG_UNTAGGED) and rows["eipalloc-loose"].est_monthly_usd == 3.6
     assert rows["eipalloc-nat"].status == "attached" and rows["eipalloc-nat"].flags == ()
     assert rows["vpce-1"].est_monthly_usd == 7.2 and rows["vpce-1"].relations[d.REL_FIREWALL] == ("sg-app",)
@@ -397,7 +386,6 @@ def test_nat_gateway_with_no_workload_in_its_network_is_flagged_idle(monkeypatch
     idle = next(f for f in found if f.flag == d.FLAG_IDLE_NAT)
     assert idle.group == "cost" and idle.severity == "medium" and idle.est_monthly_usd == 32.4
 
-    # when a workload section could not be read, the heuristic stays quiet rather than guessing
     clients["eks"] = _Client({"list_clusters": _denied("ListClusters")})
     inventory = _port(clients, monkeypatch).discover(_infra(), CREDS, d.DiscoveryScope(regions=(REGION,)))
     nat = next(i for i in inventory.section(d.NETWORKS).items if i.kind == "ec2:natgateway")
@@ -489,8 +477,6 @@ def test_load_balancer_without_healthy_targets_is_flagged(monkeypatch):
 
 
 def test_every_discovery_read_is_granted_by_the_base_policy():
-    """Every action the port can issue is covered by a base statement of policy.json (a wildcard
-    such as ec2:* counts), so the Refresh policy flow delivers discovery to every compute type."""
     from fnmatch import fnmatchcase
 
     policy = json.loads((Path(__file__).resolve().parents[1] / "cloud_providers" / "aws" / "iam_policy" / "policy.json").read_text())
@@ -501,7 +487,6 @@ def test_every_discovery_read_is_granted_by_the_base_policy():
         actions = statement["Action"]
         granted.extend([actions] if isinstance(actions, str) else actions)
     missing = [a for a in AwsDiscoveryPort().required_actions() if not any(fnmatchcase(a, g) for g in granted)]
-    # EKS reads land with policy v15 (#451); autoscaling and cloudwatch alarms with v16.
     assert set(missing) <= {
         "eks:ListClusters", "eks:DescribeCluster", "eks:ListNodegroups", "eks:DescribeNodegroup", "eks:ListFargateProfiles",
         "autoscaling:DescribeAutoScalingGroups", "cloudwatch:DescribeAlarms",
@@ -520,7 +505,7 @@ def test_denied_service_is_section_data_and_the_others_still_fill(monkeypatch):
     assert inventory.partial is True
     databases = inventory.section(d.DATABASES)
     rds = next(a for a in databases.access if a.service == "rds")
-    assert len(databases.items) == 1 and databases.denied  # ElastiCache still fills
+    assert len(databases.items) == 1 and databases.denied
     assert rds.actions == SERVICE_ACTIONS[(d.DATABASES, "rds")] and "AccessDeniedException" in rds.message
     assert set(rds.actions) <= set(ACTIONS[d.DATABASES])
     lbs = inventory.section(d.LOAD_BALANCERS)

@@ -1,5 +1,3 @@
-"""The start command a serverless deploy passes to the container: a bounded list of plain strings that
-reaches the provider request as one argument vector, never as text a template could expand."""
 import pytest
 from api.cloud_providers.runtime_operations import (
     OPTIONAL_PARAMS,

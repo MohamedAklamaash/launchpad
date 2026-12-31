@@ -27,8 +27,6 @@ _NODE_ADDRESS = re.compile(r"[a-z0-9]([a-z0-9.:-]{0,251}[a-z0-9])?", re.IGNORECA
 
 
 def _check_registry_host(registry) -> None:
-    """The platform builder pushes to this host, so it must not be an internal address. A name
-    Launchpad cannot resolve is left to fail at push time."""
     from shared.k8s.endpoint import allow_private_endpoints, check_address, resolve
 
     host, _, port = registry.split("/", 1)[0].partition(":")
@@ -48,8 +46,6 @@ DISCOVERY_CLUSTER = "cluster"
 
 
 def _discovery_scope(flag) -> str:
-    """What the script said it granted: the optional cluster-wide read-only ClusterRole, or the
-    namespace only. A hint for the dashboard; the discovery port still probes before every read."""
     if flag in (None, "", False, 0, "false", "0"):
         return DISCOVERY_NAMESPACE
     if flag in (True, 1, "true", "1"):
@@ -64,24 +60,13 @@ def _dns_label(value, field):
 
 
 class ByoKubernetesAdapter(IdentityCallbackAdapter):
-    """A Kubernetes cluster the customer already runs: no Terraform, no cloud account.
-
-    Onboarding stores the API server, its CA and the namespace in provider_identity, and the
-    ServiceAccount token (plus an optional registry push credential) sealed in
-    provider_credential. "Provisioning" is a connection check; deploys go through the generic
-    Kubernetes target with access brokered from here.
-    """
 
     provider_id = "byo"
     policy_module_path = "api.cloud_providers.byo.policy_data"
-    # GA, but Launchpad reaches a cluster it did not create: real clusters stay an operator decision.
     requires_operator_opt_in = True
-    # Reconnect in place: Show setup command works after onboarding; the callback re-seals the
-    # token and replaces the identity, pinned to the same cluster (see check_binding).
     reconnectable = True
 
     def enabled(self) -> bool:
-        """Real (non-demo) clusters are opt-in: `byo` in REAL_PROVISIONING_PROVIDERS on both Django services."""
         return self.provider_id in settings.REAL_PROVISIONING_PROVIDERS
 
     def real_path_configured(self) -> bool:
@@ -108,7 +93,6 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         server = identity.get("server")
         try:
             parse_server(server)
-            # In agent mode Launchpad never dials the API server: a private address is the whole point.
             if not is_mock and not agent_mode:
                 pin(server)
         except UnsafeEndpoint as e:
@@ -168,8 +152,6 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
                 public["ca_data"] = cluster.normalize_ca(identity["ca_data"])
             return public, None
         if agent_mode:
-            # No ServiceAccount token leaves the cluster. The agent's own material is issued in
-            # complete_onboarding; the registry push credential still travels sealed when given.
             if credentials.get("token"):
                 raise IdentityError("credentials.token must be absent in agent mode: the token stays in your cluster")
             if identity.get("ca_data"):
@@ -191,9 +173,6 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         return public, json.dumps(secret, sort_keys=True)
 
     def check_binding(self, infra, public) -> None:
-        """A reconnect must come from the cluster this infrastructure already points at: the
-        kube-system namespace UID is the cluster's identity. A rebuilt cluster is a new infrastructure
-        (its apps and policies are gone with the old one)."""
         current = (infra.provider_identity or {}).get("cluster_uid")
         if infra.is_cloud_authenticated and current and current != public.get("cluster_uid"):
             raise OnboardingRejected(409, {
@@ -203,7 +182,6 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
             })
 
     def apply_policy_refresh(self, infra, data) -> None:
-        """A refresh run reports whether the cluster-wide discovery ClusterRole is in place now."""
         from api.models.infrastructure import Infrastructure
 
         if "discovery" not in data:
@@ -225,8 +203,6 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         return ByoDiscovery(self)
 
     def discovery_credentials(self, infra) -> dict:
-        """The port reaches the cluster through byo/transport.py, which opens the sealed token itself;
-        nothing is handed through the service."""
         return {}
 
     def discovery_scope(self, infra) -> str:
@@ -239,15 +215,11 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
         result = super().complete_onboarding(data, infra)
         if not agent.is_agent_mode(infra) or infra.is_mock:
             return result
-        # Agent mode: mint the agent token and signing key now, return the token and the install
-        # data once (the script writes them into the cluster); persist only the hash and the public key.
         return {**result, "agent": agent.rotate(infra, image=agent.setting("BYO_AGENT_IMAGE"),
                                                  rules={"namespace_rules": self.policy_module().rules(),
                                                         "cluster_rules": self.agent_cluster_rules(infra)})}
 
     def refresh_response_extras(self, infra, data) -> dict:
-        """A refresh run with rotate_agent_token re-keys the agent: a new token (hash kept) and signing
-        key, returned once for the script to install; the old token stops working at once."""
         from api.cloud_providers.byo import agent
 
         if not data.get("rotate_agent_token") or not agent.is_agent_mode(infra) or infra.is_mock:
@@ -257,8 +229,6 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
                                              "cluster_rules": self.agent_cluster_rules(infra)})}
 
     def agent_cluster_rules(self, infra) -> list:
-        """Cluster-wide reads the agent may forward: the discovery ClusterRole's rules, and only when
-        the script granted it (--discovery); nothing otherwise."""
         if self.discovery_scope(infra) != DISCOVERY_CLUSTER:
             return []
         rules = getattr(self.policy_module(), "discovery_rules", None)
@@ -294,8 +264,6 @@ class ByoKubernetesAdapter(IdentityCallbackAdapter):
 
     @contextmanager
     def cluster_ops(self, infra):
-        """The ClusterOps teardown uses (byo/ops.py), over whichever transport the infrastructure's
-        connect mode selects (byo/transport.py): direct API access or the in-cluster agent."""
         from api.cloud_providers.byo.ops import ClusterOps
         from api.cloud_providers.byo.transport import transport_for
 

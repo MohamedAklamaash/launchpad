@@ -1,6 +1,3 @@
-"""shared/errors/failure_hints: realistic AWS error text (as Terraform and boto3 print it,
-after provisioning redaction) maps to the right plain-language reason and next step, and
-the rule files stay well-formed and provider-keyed."""
 import json
 
 import pytest
@@ -147,8 +144,6 @@ def test_rule_files_are_well_formed():
     ("BYO_NO_REGISTRY", "byo_no_registry"),
 ])
 def test_every_fixed_byo_connection_message_names_its_cause(message, code):
-    """A customer whose cluster is unreachable sees which layer failed (DNS, TLS name, CA, firewall,
-    authentication, RBAC) and what to do, from the fixed message infrastructure-service stores."""
     from api.services import provisioning_messages as msg
 
     assert explain_failure(getattr(msg, message), "byo", "provision")["code"] == code

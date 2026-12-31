@@ -1,5 +1,3 @@
-"""Migration 0008: a Billing row takes the organization_id of the infrastructure named in its
-metadata, falls back to the payer's personal org, and never overwrites a stamped row."""
 import importlib
 import uuid
 

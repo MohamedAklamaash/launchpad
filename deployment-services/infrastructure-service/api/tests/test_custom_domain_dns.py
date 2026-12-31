@@ -1,11 +1,3 @@
-"""Authoritative TXT lookup for custom-domain ownership proof: real-path plumbing against
-mocked dnspython NS/A/AAAA resolution and real dnspython Message objects for the TXT
-response (so AA-flag and CNAME-chain handling is exercised against the actual library
-behavior, not a hand-rolled mock of it) — never a live network query in tests. Covers the
-mock/dev fake resolver, the is_mock/dev_mode fail-closed gate, and the security-review
-hardening: a single shared per-lookup deadline, label/host/IP caps, non-global IPs
-(loopback, RFC1918, link-local/metadata) never queried, and OSError treated the same as a
-DNS-level failure."""
 import types
 from unittest.mock import patch
 
@@ -32,10 +24,6 @@ def _ns_answer(names):
 
 
 def _response(qname_text, *, aa=True, txt_values=None, cname_target=None):
-    """A real dns.message.Message, built the way dnspython itself expects (index reset
-    after manual rrset appends — see canonical_name()/resolve_chaining()'s reliance on
-    Message.find_rrset, which otherwise silently misses rrsets added by simple list
-    append)."""
     qname = dns.name.from_text(qname_text)
     query = dns.message.make_query(qname, dns.rdatatype.TXT)
     response = dns.message.make_response(query)
@@ -124,10 +112,6 @@ def test_fetch_authoritative_txt_real_raises_when_every_query_times_out():
 
 
 def test_fetch_authoritative_txt_real_raises_on_os_error_not_just_dns_exception():
-    """dns.query.udp can raise a raw socket OSError (connection refused, network
-    unreachable) that is not a dns.exception.DNSException subclass — a bare except on
-    the DNS-specific hierarchy would let this escape as an unhandled exception instead
-    of a clean AuthoritativeLookupError."""
     def fake_resolve(name, rtype, lifetime=None):
         if rtype == "NS":
             return _ns_answer(["ns1.example.com"])
@@ -145,16 +129,13 @@ def test_fetch_authoritative_txt_real_raises_on_os_error_not_just_dns_exception(
 
 @pytest.mark.parametrize("bad_ip", [
     "127.0.0.1", "10.0.0.1", "169.254.169.254", "::1", "fc00::1",
-    "64:ff9b::7f00:1",       # NAT64 well-known prefix embedding 127.0.0.1
-    "64:ff9b::808:808",      # NAT64 well-known prefix embedding 8.8.8.8 — still denied outright
-    "::ffff:10.0.0.1",       # IPv4-mapped, embeds a private address
-    "::ffff:127.0.0.1",      # IPv4-mapped, embeds loopback
-    "::10.0.0.1",            # deprecated IPv4-compatible, embeds a private address
+    "64:ff9b::7f00:1",
+    "64:ff9b::808:808",
+    "::ffff:10.0.0.1",
+    "::ffff:127.0.0.1",
+    "::10.0.0.1",
 ])
 def test_non_global_nameserver_ips_are_never_queried(bad_ip):
-    """169.254.169.254 is the cloud metadata address — a customer-controlled 'nameserver
-    IP' is otherwise a live SSRF/timing-oracle primitive against this platform's own VPC,
-    not just a loopback curiosity."""
     def fake_resolve(name, rtype, lifetime=None):
         if rtype == "NS":
             return _ns_answer(["ns1.example.com"])
@@ -195,24 +176,22 @@ def test_global_ip_alongside_a_non_global_one_is_still_queried():
     assert udp_mock.call_args.args[1] == "1.2.3.10"
 
 
-# ── Item 5: NAT64 and IPv4-mapped/IPv4-compatible IPv6 addresses ───────────────────
-
 @pytest.mark.parametrize("ip", [
-    "64:ff9b::808:808",   # NAT64 well-known prefix, even wrapping a public IPv4
-    "64:ff9b::7f00:1",    # NAT64 well-known prefix wrapping loopback
-    "::ffff:10.0.0.1",    # IPv4-mapped, private embedded address
-    "::ffff:127.0.0.1",   # IPv4-mapped, loopback embedded address
-    "::10.0.0.1",         # deprecated IPv4-compatible, private embedded address
-    "::",                 # unspecified — must not be misread as embedding 0.0.0.0
-    "::1",                # loopback — must not be misread as embedding 0.0.0.1
+    "64:ff9b::808:808",
+    "64:ff9b::7f00:1",
+    "::ffff:10.0.0.1",
+    "::ffff:127.0.0.1",
+    "::10.0.0.1",
+    "::",
+    "::1",
 ])
 def test_is_global_ip_denies_nat64_and_embedded_private_ipv4(ip):
     assert custom_domain_dns._is_global_ip(ip) is False
 
 
 @pytest.mark.parametrize("ip", [
-    "::ffff:8.8.8.8",   # IPv4-mapped, public embedded address
-    "::8.8.8.8",        # deprecated IPv4-compatible, public embedded address
+    "::ffff:8.8.8.8",
+    "::8.8.8.8",
     "8.8.8.8",
 ])
 def test_is_global_ip_allows_globally_routable_embedded_ipv4(ip):
@@ -237,7 +216,6 @@ def test_ns_host_count_is_capped():
             "app.example.com", infra_is_mock=False, dev_mode=False,
         )
 
-    # 2 rtypes (A, AAAA) per NS host, capped at _MAX_NS_HOSTS hosts.
     assert resolved_ns_query_count["count"] == custom_domain_dns._MAX_NS_HOSTS * 2
 
 
@@ -287,9 +265,6 @@ def test_label_walk_is_capped():
 
 
 def test_shared_deadline_is_exhausted_by_earlier_calls():
-    """A per-call timeout alone would let a hostname with many slow/unreachable
-    nameservers multiply out an unbounded total wall-clock cost — the deadline is shared
-    across the whole lookup, not reset per call."""
     call_times = [0.0]
 
     def fake_monotonic():
@@ -329,9 +304,6 @@ def test_response_missing_aa_flag_is_treated_as_no_answer():
 
 
 def test_cname_redirected_answer_is_not_followed():
-    """The module's stated policy is no CNAME chasing — a server redirecting the
-    challenge label elsewhere must not have that target's TXT silently accepted, even if
-    the same response carries both records."""
     def fake_resolve(name, rtype, lifetime=None):
         if rtype == "NS":
             return _ns_answer(["ns1.example.com"])

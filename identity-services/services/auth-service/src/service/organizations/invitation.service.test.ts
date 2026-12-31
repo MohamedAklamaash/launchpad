@@ -96,7 +96,6 @@ test('issueInvitation mints a random token, stores only its SHA-256 hash, and ne
         assert.equal(invitation.token_hash.length, 64);
         assert.match(invitation.token_hash, /^[0-9a-f]{64}$/);
 
-        // Never derived from any id this call carries.
         assert.notEqual(token, 'org-1');
         assert.notEqual(token, 'account-1');
         assert.notEqual(token, invitation.id);
@@ -110,10 +109,6 @@ test('issueInvitation mints a random token, stores only its SHA-256 hash, and ne
             role: 'admin',
             invitedByAccountId: 'account-1',
         });
-        // Same org/email/role/inviter twice in a row still produces two unrelated
-        // tokens — proves the token is random, not a deterministic function of its
-        // inputs (which is exactly what an account id is, and exactly what a bearer
-        // credential must never be).
         assert.notEqual(token, second.token);
         assert.notEqual(invitation.token_hash, second.invitation.token_hash);
     } finally {

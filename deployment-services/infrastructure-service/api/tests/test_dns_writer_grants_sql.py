@@ -1,6 +1,3 @@
-"""The dns_writer runs on a least-privilege Postgres role (dns_writer_grants.sql). Found on
-real Postgres: publish_host_readiness bumps Infrastructure.host_readiness_version under
-SELECT ... FOR UPDATE, which needs UPDATE on at least one column — the grant was missing."""
 from pathlib import Path
 
 GRANTS = (Path(__file__).resolve().parents[1] / "services/platform_dns/sql/dns_writer_grants.sql").read_text()

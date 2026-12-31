@@ -1,8 +1,3 @@
-"""Deterministic test sharding for CI: `pytest -p pytest_shard --shard 2/3`.
-
-Each test lands in a shard by a stable hash of its node id, so shards stay balanced
-without a committed durations file and every xdist worker computes the same split.
-"""
 import zlib
 
 

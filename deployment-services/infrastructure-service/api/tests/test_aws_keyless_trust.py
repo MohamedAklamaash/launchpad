@@ -1,9 +1,3 @@
-"""Keyless AWS trust: sts:AssumeRoleWithWebIdentity with Launchpad's own OIDC tokens.
-
-STS is a stub that behaves like AWS for this flow: it fetches the JWKS from Launchpad's endpoint,
-verifies the token (signature by kid, iss, aud against the OIDC provider's client ids, exp) and
-then evaluates the role's trust policy conditions (`<issuer>:aud`, `<issuer>:sub`).
-"""
 import base64
 import json
 import os
@@ -90,14 +84,13 @@ def keyless(monkeypatch):
 
 
 class FakeSts:
-    """AssumeRoleWithWebIdentity as AWS evaluates it, against one IAM OIDC provider per account."""
 
     def __init__(self):
-        self.trust = {}            # role arn -> list of subjects its trust policy allows
-        self.loose = set()         # role arns whose trust checks aud only (the classic misconfiguration)
+        self.trust = {}
+        self.loose = set()
         self.last_role = None
         self.client_ids = ["sts.amazonaws.com"]
-        self.jwks_cache = None     # STS caches the JWKS; refetch() simulates a cache refresh
+        self.jwks_cache = None
         self.calls = []
 
     def allow(self, infra):
@@ -189,8 +182,6 @@ def make_infra(db):
     return _make
 
 
-# --- trust mode selection --------------------------------------------------------------------
-
 def test_default_is_external_id_until_the_issuer_is_configured(keyless, monkeypatch):
     assert trust.default_trust_mode() == trust.WEB_IDENTITY
     monkeypatch.setenv("AWS_DEFAULT_TRUST_MODE", "external_id")
@@ -238,8 +229,6 @@ def test_platform_ready_without_keys_when_keyless(keyless, monkeypatch):
         ADAPTERS["aws"].check_platform_ready()
 
 
-# --- AssumeRoleWithWebIdentity ---------------------------------------------------------------
-
 def test_web_identity_assume_is_unsigned_and_needs_no_platform_keys(make_infra, keyless, sts, monkeypatch):
     infra = make_infra(trust_mode="web_identity")
     sts.allow(infra)
@@ -259,8 +248,6 @@ def test_web_identity_assume_is_unsigned_and_needs_no_platform_keys(make_infra, 
 
 
 def test_token_for_one_infrastructure_cannot_assume_anothers_role(make_infra, keyless, sts):
-    """Two infrastructures in different accounts: A's token is refused by B's trust policy, which is
-    the ExternalId guarantee carried by `sub`."""
     a, b = make_infra(trust_mode="web_identity"), make_infra(trust_mode="web_identity")
     b.code = "210987654321"
     sts.allow(a)
@@ -272,8 +259,6 @@ def test_token_for_one_infrastructure_cannot_assume_anothers_role(make_infra, ke
 
 
 def test_replayed_token_works_only_for_its_own_role_until_it_expires(make_infra, keyless, sts):
-    """STS does not deduplicate jti: a captured token replays for its own role within 5 minutes and
-    is refused once it expires. That window is the documented residual risk."""
     infra = make_infra(trust_mode="web_identity")
     sts.allow(infra)
     token = oidc_issuer.mint(trust.web_identity_subject(infra), trust.WEB_IDENTITY_AUDIENCE).token
@@ -297,19 +282,17 @@ def test_wrong_audience_is_refused(make_infra, keyless, sts):
 
 
 def test_key_rotation_with_a_cached_jwks(make_infra, keyless, sts):
-    """STS caches the JWKS. Publishing B before signing with it means a cache taken in between
-    already verifies B's tokens; signing with B too early forces a refetch."""
     infra = make_infra(trust_mode="web_identity")
     sts.allow(infra)
     trust.assume(infra, 900)
-    keyless(PEM_A, PEM_B)                  # step 1: B published, A still signs
-    sts.refetch()                           # STS refreshes its cache at some point
-    keyless(PEM_B, PEM_A)                  # step 2: B signs
+    keyless(PEM_A, PEM_B)
+    sts.refetch()
+    keyless(PEM_B, PEM_A)
     trust.assume(infra, 900)
     assert len(sts.calls) == 2
-    keyless(PEM_B)                          # step 3: A retired
+    keyless(PEM_B)
     sts.refetch()
-    keyless(PEM_A)                          # a token signed by the retired key A
+    keyless(PEM_A)
     token_a = oidc_issuer.mint(trust.web_identity_subject(infra), trust.WEB_IDENTITY_AUDIENCE).token
     keyless(PEM_B)
     with pytest.raises(ClientError, match="InvalidIdentityToken"):
@@ -350,8 +333,6 @@ def test_authenticate_uses_the_stored_mode_and_the_eks_duration(make_infra, keyl
     assert sts.calls[0]["DurationSeconds"] == 7200
 
 
-# --- onboarding callback -----------------------------------------------------------------------
-
 def _onboard(infra, token, **extra):
     from api.views.infrastructure import infrastructure_onboarding_callback
 
@@ -380,7 +361,7 @@ def test_onboarding_in_web_identity_mode_proves_the_trust_and_stores_it(make_inf
 def test_onboarding_that_cannot_assume_keeps_external_id_and_releases_the_token(make_infra, keyless, sts, monkeypatch):
     monkeypatch.setattr("api.cloud_providers.aws.authenticate.is_dev_mode", lambda mode: False)
     monkeypatch.setattr("api.services.onboarding.time.sleep", lambda s: None)
-    infra = make_infra()   # no trust policy for it: AccessDenied
+    infra = make_infra()
     response = _onboard(infra, infra.issue_onboarding_token(), trust_mode="web_identity")
     assert response.status_code in (401, 403, 502, 503), response.data
     infra.refresh_from_db()
@@ -400,8 +381,6 @@ def test_unknown_trust_mode_is_refused(make_infra, keyless):
     response = _onboard(infra, infra.issue_onboarding_token(), trust_mode="root")
     assert response.status_code == 400
 
-
-# --- refresh callback: the keyless migration ----------------------------------------------------
 
 def _refresh(infra, **extra):
     from api.models.script_api_key import ScriptApiKey
@@ -460,8 +439,6 @@ def test_refresh_without_mode_change_touches_nothing(make_infra, keyless, sts):
     assert sts.calls == []
 
 
-# --- internal session-credentials broker -------------------------------------------------------
-
 def _session_credentials(broker_token=True, **body):
     from api.views.infrastructure_internal import infrastructure_session_credentials
 
@@ -504,9 +481,9 @@ def test_session_credentials_for_a_keyless_infrastructure(make_infra, keyless, s
 
 
 @pytest.mark.parametrize("trust_mode,is_mock,authenticated", [
-    (None, False, True),              # external_id: application-service assumes the role itself
-    ("web_identity", True, True),     # demo infrastructure
-    ("web_identity", False, False),   # not connected yet
+    (None, False, True),
+    ("web_identity", True, True),
+    ("web_identity", False, False),
 ])
 def test_session_credentials_refuse_external_id_mock_and_unconnected(
         make_infra, keyless, sts, trust_mode, is_mock, authenticated):
@@ -532,13 +509,11 @@ def test_session_credentials_validate_their_input(make_infra, keyless, body):
 
 
 def test_session_credentials_report_sts_refusals(make_infra, keyless, sts):
-    infra = make_infra(trust_mode="web_identity", authenticated=True)  # role does not trust it
+    infra = make_infra(trust_mode="web_identity", authenticated=True)
     response = _session_credentials(infrastructure_id=str(infra.id))
     assert response.status_code == 502
     assert response.data["code"] == "AccessDenied"
 
-
-# --- dashboard data ------------------------------------------------------------------------------
 
 def test_infrastructure_response_describes_its_trust_and_hides_a_missing_principal(make_infra, keyless, settings):
     from api.serializers.infrastructure import InfrastructureSerializer
@@ -564,12 +539,7 @@ def test_session_credentials_need_the_broker_secret(make_infra, keyless, sts, se
     assert sts.calls == []
 
 
-# --- the customer's trust policy must pin aud and sub ---------------------------------------------
-
 def test_aud_only_trust_lets_sts_in_but_launchpad_refuses_it(make_infra, keyless, sts):
-    """Another tenant creates an infrastructure with the victim's account id. If the victim's role
-    trusted the issuer with aud only, STS would accept the attacker's token; Launchpad reads the
-    trust policy and refuses before using the session."""
     attacker = make_infra()
     sts.allow_any_subject(attacker)
     with pytest.raises(trust.TrustTooBroad, match="sub is missing"):
@@ -629,9 +599,6 @@ PROVIDER = f"arn:aws:iam::{ACCOUNT}:oidc-provider/{HOST}"
 ], ids=["action-wildcard", "action-case", "action-question-mark", "sts-star-list", "not-action",
         "principal-star", "aws-star", "federated-star", "not-principal"])
 def test_a_broad_statement_beside_a_pinned_one_is_refused(make_infra, broad):
-    """IAM matches actions case-insensitively with wildcards and treats "*" principals as anyone, so a
-    second statement in any of these shapes admits other Launchpad subjects even though the first
-    statement pins this infrastructure."""
     infra = make_infra()
     pinned = _doc(_pinned(infra))["Statement"][0]
     document = {"Statement": [pinned, {"Effect": "Allow", **broad}]}
@@ -653,8 +620,6 @@ def test_statements_that_cannot_admit_launchpad_tokens_are_ignored(make_infra, o
 
 
 def test_a_pinned_wildcard_principal_statement_is_accepted(make_infra):
-    """Only Launchpad's provider can satisfy conditions on <issuer host>:aud/sub, so a "*" principal
-    that pins both is as narrow as naming the provider."""
     infra = make_infra()
     document = {"Statement": [{"Effect": "Allow", "Principal": "*", "Action": "sts:AssumeRoleWithWebIdentity",
                                "Condition": _pinned(infra)}]}
@@ -672,15 +637,12 @@ def test_exact_trust_policy_is_accepted_including_sibling_subjects(make_infra):
 
 
 def test_problems_never_echo_the_roles_own_values(make_infra):
-    """Any tenant can name any account id, so the refusal must not reveal the role's contents."""
     infra = make_infra()
     secretish = "infra:victim-*-9f1c"
     condition = {"StringEquals": {f"{HOST}:aud": "sts.amazonaws.com", f"{HOST}:sub": [secretish]}}
     problems = trust.web_identity_trust_problems(_doc(condition), infra, HOST)
     assert problems and not any("victim" in p for p in problems), problems
 
-
-# --- callbacks confirm the trust they applied (the script drops ExternalId only on confirmation) -------
 
 def test_refresh_response_confirms_the_applied_trust_mode(make_infra, keyless, sts, monkeypatch):
     monkeypatch.setattr("api.services.onboarding.publish_infrastructure_identity", lambda infra: None)
@@ -691,8 +653,6 @@ def test_refresh_response_confirms_the_applied_trust_mode(make_infra, keyless, s
 
 
 def test_refresh_for_an_unresolved_infrastructure_confirms_nothing(make_infra, keyless, settings):
-    """With orgs off, an infra_id that is not the key owner's is still recorded (audit), but nothing was
-    applied, so the response carries no trust_mode and the script keeps the ExternalId."""
     from api.models.script_api_key import ScriptApiKey
     from api.models.user import User
     from api.views.script_api_key import infrastructure_policy_refresh_callback

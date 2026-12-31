@@ -21,7 +21,6 @@ import { PlanCard } from './_components/plan-card';
 import { RunsOn } from './_components/runs-on';
 import { SourcePicker } from './_components/source-picker';
 
-// Opened on demand: the build fields, size, variables, database and previews.
 const AdvancedSettings = dynamic(() => import('./_components/advanced-settings'));
 
 function NewApplicationPageInner() {

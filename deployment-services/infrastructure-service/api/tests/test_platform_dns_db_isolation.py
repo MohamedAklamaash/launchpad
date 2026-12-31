@@ -1,6 +1,3 @@
-"""R1: the dns_writer role connects to Postgres with its own least-privilege credential,
-not the shared DATABASE_USER_NAME/PASSWORD every other process uses.
-"""
 import pytest
 from api.common.envs.database import DatabaseConfig
 from django.core.management import call_command
@@ -58,6 +55,4 @@ def test_writer_role_falls_back_to_shared_credential_in_dev_mode_only(monkeypatc
 
 
 def test_apply_dns_writer_grants_is_a_noop_warning_on_non_postgres(db):
-    # The test backend is sqlite — this must warn and return, never attempt to run
-    # postgres-only DO $$ ... $$ syntax against it.
     call_command("apply_dns_writer_grants")

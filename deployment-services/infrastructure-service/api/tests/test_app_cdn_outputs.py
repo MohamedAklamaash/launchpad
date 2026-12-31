@@ -1,6 +1,3 @@
-"""The default app URL: a CDN in the customer's own account (AWS: CloudFront) whose domain,
-distribution and origin-verify value land on the Environment and travel to
-application-service in environment.updated. Demo infrastructures get the same shape."""
 import re
 import uuid
 from unittest.mock import MagicMock, patch

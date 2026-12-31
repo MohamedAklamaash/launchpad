@@ -199,8 +199,6 @@ def _announce_created(app: Application, created: bool) -> None:
 
 
 def prepare_for_deploy(app: Application) -> bool:
-    """Re-reads the parent's settings just before a preview builds: False when the preview must not
-    deploy any more (feature switched off, parent gone), so a stale queued job cannot spend money."""
     preview = getattr(app, "pr_preview", None)
     if preview is None:
         return True
@@ -228,8 +226,6 @@ def close_preview(parent: Application, number: int) -> PreviewOutcome:
 
 
 def teardown_preview(preview: PullRequestPreview) -> bool:
-    """Deletes the preview application and queues removal of everything it created. False when a
-    deploy holds its lock: the preview is marked expired so the reaper retries it."""
     try:
         ApplicationService().teardown_application(preview.application)
     except DeploymentInProgressError:

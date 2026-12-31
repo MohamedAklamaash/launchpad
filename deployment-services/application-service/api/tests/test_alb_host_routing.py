@@ -1,9 +1,3 @@
-"""Host-header routing rules and the health-check-path lockstep — F1b part 2 pre-review §5.
-
-create_host_forward_rule (443, forward) and create_host_redirect_rule (:80, redirect-only,
-never forward) share create_listener_rule's priority-lock/retry machinery; modify_target_group
-is the existing-TG counterpart to create_target_group's health_check_path parameter.
-"""
 from aws.alb import ALBClient
 
 
@@ -11,10 +5,6 @@ class _FakeElbv2:
     def __init__(self):
         self.rules = []
         self.modified = []
-        # A monotonic counter, not the rule's own (mutable, reprioritizable) Priority —
-        # two rules created at the same creation-time Priority (e.g. a reclaimed path
-        # rule that freed up priority 1 for a new host-redirect rule created right after
-        # it) would otherwise collide on an arn derived from Priority alone.
         self._next_rule_id = 1
 
     def describe_rules(self, **kwargs):
@@ -122,8 +112,6 @@ def test_create_target_group_accepts_a_custom_health_check_path():
     assert session.elbv2.last_create["HealthCheckPath"] == "/_lp_health"
 
 
-# ── ensure_host_redirect_rule (F1b part 3a) ─────────────────────────────────────────────
-
 def test_ensure_host_redirect_rule_creates_a_wildcard_rule_at_priority_1():
     client, elbv2 = _client()
 
@@ -149,9 +137,6 @@ def test_ensure_host_redirect_rule_is_idempotent():
 
 
 def test_ensure_host_redirect_rule_displaces_an_existing_rule_at_priority_1():
-    """A per-app path rule already occupies priority 1 (the general allocator starts at 1)
-    — the wildcard redirect must still end up at priority 1, and the displaced rule must
-    end up at a distinct, non-colliding priority, never at 1 alongside it."""
     client, elbv2 = _client()
     client._create_rule_with_retry(
         "listener-arn",
@@ -176,17 +161,9 @@ def test_ensure_host_redirect_rule_never_forwards():
     assert all(rule["actions"][0]["Type"] == "redirect" for rule in elbv2.rules)
 
 
-# ── R1: lookup must re-claim priority 1, not just creation ─────────────────────────────
-
 def test_ensure_host_redirect_rule_reclaims_priority_1_when_found_outranked():
-    """A previous set_rule_priorities call that never ran (or failed partway) leaves the
-    redirect rule already existing but not at priority 1. The next call to
-    ensure_host_redirect_rule — from any later deploy — must notice and fix this, not just
-    return the ARN as if everything were fine."""
     client, elbv2 = _client()
 
-    # Simulate the broken state directly: a redirect rule exists, parked at priority 5,
-    # with something else now sitting at priority 1.
     elbv2.rules.append({
         "priority": 5, "arn": "arn:aws:elasticloadbalancing:::listener-rule/redirect",
         "conditions": [{"Field": "host-header", "Values": ["*.abc123.launchpad.app"]}],
@@ -223,8 +200,6 @@ def test_ensure_host_redirect_rule_is_a_noop_when_already_at_priority_1():
     assert set_priorities_calls_before == 0
 
 
-# ── R1: path conditions no longer overlap between different slugs ──────────────────────
-
 def test_create_listener_rule_uses_exact_and_prefixed_conditions_not_a_glob(monkeypatch):
     monkeypatch.setenv("ALB_RULE_PROPAGATION_DELAY", "0")
     client, elbv2 = _client()
@@ -259,8 +234,6 @@ def test_create_target_group_defaults_health_check_path_to_root():
     assert session.elbv2.last_create["HealthCheckPath"] == "/"
 
 
-# ── R5: host-redirect rules always outrank path rules on priority ──────────────────────
-
 def test_custom_domain_redirect_outranks_every_path_rule_created_before_it(monkeypatch):
     monkeypatch.setenv("ALB_RULE_PROPAGATION_DELAY", "0")
     client, elbv2 = _client()
@@ -272,7 +245,7 @@ def test_custom_domain_redirect_outranks_every_path_rule_created_before_it(monke
 
     redirect_priority = next(r["priority"] for r in elbv2.rules if r["arn"] == redirect_arn)
     path_priorities = [r["priority"] for r in elbv2.rules if r["arn"] != redirect_arn]
-    assert path_priorities  # sanity: the path rules actually got created
+    assert path_priorities
     assert all(redirect_priority < p for p in path_priorities)
 
 
@@ -312,12 +285,7 @@ def test_wildcard_and_custom_domain_redirects_share_the_low_band_below_path_rule
     assert custom_priority < path_priority
 
 
-# ── R5 follow-up: pre-existing low-priority path rules get reclaimed ───────────────────
-
 def _inject_legacy_path_rule(elbv2, priority, arn="arn:aws:elasticloadbalancing:::listener-rule/legacy"):
-    """Simulates a path rule created before the 1000-floor shipped — directly appended
-    to the fake's state at a low priority, bypassing create_listener_rule's own
-    (already-fixed) floor."""
     elbv2.rules.append({
         "priority": priority, "arn": arn,
         "conditions": [{"Field": "path-pattern", "Values": ["/legacy-app", "/legacy-app/*"]}],
@@ -363,10 +331,6 @@ def test_reclaim_is_idempotent_when_no_violators_exist():
 
 
 def test_reprioritize_to_one_moves_a_displaced_path_rule_above_the_floor():
-    """A path rule occupying priority 1 (legacy state, from before this fix) must not be
-    displaced into just any free low-band slot when the platform wildcard claims
-    priority 1 — it has to land at or above the path-rule floor, or it would still
-    outrank a host-redirect rule created later."""
     client, elbv2 = _client()
     _inject_legacy_path_rule(elbv2, priority=1, arn="arn:aws:elasticloadbalancing:::listener-rule/legacy-at-1")
 

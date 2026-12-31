@@ -1,5 +1,3 @@
-"""Per-engine terraform config generation, output reconciliation, and the
-UPDATING/rollback-gate rules for the managed-database worker path."""
 import uuid
 
 import pytest
@@ -42,8 +40,6 @@ def make_db_row(db):
     return _make
 
 
-# ── config generation ──────────────────────────────────────────────────────────
-
 def test_generate_config_includes_one_module_block_per_live_engine(make_infra_env, make_db_row):
     infra, env = make_infra_env()
     make_db_row(env, name="pg-db", engine="postgres")
@@ -80,7 +76,6 @@ def test_generate_config_excludes_deleting_and_deleted_rows(make_infra_env, make
 def test_generate_config_rejects_invalid_database_name(make_infra_env, make_db_row):
     infra, env = make_infra_env()
     row = make_db_row(env)
-    # Bypass API validation to simulate a row written before the check existed.
     from api.models.database import Database
     Database.objects.filter(id=row.id).update(name="INVALID NAME!")
 
@@ -101,8 +96,6 @@ def test_generate_config_with_no_databases_omits_db_secret_arns(make_infra_env):
     )
     assert "db_secret_arns  = []" in config
 
-
-# ── EC2 (Docker host): the same modules in the infra's one VPC ────────────────
 
 def _ec2_config(infra, **extra):
     return TerraformWorker._generate_config(
@@ -157,9 +150,6 @@ def test_ec2_config_keeps_the_final_snapshot_unless_the_run_is_a_nuke(make_infra
 
 
 def test_ec2_example_root_is_the_generator_output(db, make_infra_env):
-    """infra/aws/examples/ec2 is what CI's check-terraform validates, so every module call the
-    EC2 renderer makes (a database included) is type-checked there. Regenerate it from this
-    test's output, then terraform fmt."""
     from pathlib import Path
 
     from api.cloud_providers.terraform_examples import EXAMPLE_INFRA_ID
@@ -212,8 +202,6 @@ def test_ec2_config_keeps_rendering_existing_databases_when_the_flag_is_switched
     assert f'module "{row.module_name()}"' in config and "databases = true" in config
 
 
-# ── output reconciliation ────────────────────────────────────────────────────
-
 def test_reconcile_databases_marks_active_from_outputs(make_infra_env, make_db_row):
     _infra, env = make_infra_env()
     row = make_db_row(env)
@@ -243,7 +231,7 @@ def test_reconcile_databases_marks_deleting_row_deleted(make_infra_env, make_db_
     row.refresh_from_db()
     assert row.status == "DELETED"
     assert row.host is None
-    assert payload == []  # DELETED rows are excluded from the environment.updated payload
+    assert payload == []
 
 
 def test_reconcile_databases_marks_missing_output_as_error(make_infra_env, make_db_row):
@@ -255,12 +243,7 @@ def test_reconcile_databases_marks_missing_output_as_error(make_infra_env, make_
     assert row.error_message
 
 
-# ── UPDATING / rollback gate ─────────────────────────────────────────────────
-
 def test_mock_provision_reconciles_pending_db_on_already_active_env(make_infra_env, make_db_row):
-    """A DB create on an already-ACTIVE mock env must not be swallowed by an
-    'already active' short-circuit — it has to run the UPDATING apply and resolve
-    the pending row, not leave it stuck PENDING forever."""
     infra, env = make_infra_env(env_status="ACTIVE")
     row = make_db_row(env, status="PENDING")
 

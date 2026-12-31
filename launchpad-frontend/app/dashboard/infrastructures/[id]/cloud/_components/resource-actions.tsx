@@ -18,19 +18,11 @@ interface Props {
   item: InventoryItem;
   infraId: string;
   catalog: ActionSpec[];
-  /** The server said the signed-in user may act (owner or admin). */
   canAct: boolean;
-  /** Opens the Refresh policy dialog, the next step when the account refuses an action. */
   onRefreshPolicy?: () => void;
-  /** Called with the server's answer so the page can show the new state now and reload the inventory. */
   onDone: (result: InventoryActionResult, item: InventoryItem) => void;
 }
 
-/**
- * The Actions section of the resource drawer: one button per action the API lists for this row.
- * Nothing here knows a provider or a resource type; the catalog and the per-row availability come
- * from the inventory response. A disabled action says why, and a missing grant says "Allow actions".
- */
 export function ResourceActions({ item, infraId, catalog, canAct, onRefreshPolicy, onDone }: Props) {
   const [open, setOpen] = useState<ActionSpec | null>(null);
   const rows = (item.available_actions ?? [])

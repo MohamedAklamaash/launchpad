@@ -1,6 +1,3 @@
-"""Azure renderings of policy.json: the script's policy region, the doc's permission section and
-the /security summary. Called by cloud_policy_generate.py. Stdlib only."""
-
 from pathlib import Path
 
 DOC = Path("docs/ONBOARDING_AZURE.md")

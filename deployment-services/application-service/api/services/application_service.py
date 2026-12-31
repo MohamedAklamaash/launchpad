@@ -364,8 +364,6 @@ class ApplicationService:
         return result
 
     def teardown_inventory_for_infrastructure(self, infrastructure_id: str) -> dict:
-        """Read-only: what each application left in the customer's registry and on GitHub, for the
-        teardown orchestrator's checklist and the provider's image cleanup."""
         from api.common.naming import image_ref
         from api.models.deployment import Deployment
         from api.models.environment import Environment

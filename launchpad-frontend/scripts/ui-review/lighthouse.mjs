@@ -1,8 +1,3 @@
-// Usage: node lighthouse.mjs <outDir> <route>[,<route>...]
-// Env: BASE (default http://localhost:3000), ACCESS, REFRESH (tokens; routes under /dashboard
-//      run signed in, everything else signed out), RUNS (default 3, median reported),
-//      FORM (mobile|desktop, default mobile), PORT (CDP port, default 9333).
-// Serve BASE through Caddy (deploy/ec2/Caddyfile) so headers, compression and CSP match production.
 import { chromium } from 'playwright';
 import lighthouse from 'lighthouse';
 import fs from 'node:fs';
@@ -49,7 +44,6 @@ const flags = {
   ...(FORM === 'desktop' && { throttling: { rttMs: 40, throughputKbps: 10240, cpuSlowdownMultiplier: 1, requestLatencyMs: 0, downloadThroughputKbps: 0, uploadThroughputKbps: 0 } }),
 };
 
-// disableStorageReset keeps the tokens but also the HTTP cache: clear it so every run is cold.
 const cdp = await ctx.newCDPSession(ctx.pages()[0] || (await ctx.newPage()));
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const AUDITS = ['first-contentful-paint', 'largest-contentful-paint', 'total-blocking-time', 'cumulative-layout-shift', 'speed-index', 'interactive'];

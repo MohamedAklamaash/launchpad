@@ -1,9 +1,3 @@
-"""In-process liveness of this process's AMQP consumers, keyed by queue.
-
-Consumers run in the worker containers while /api/v1/metrics/ is served by gunicorn, so this
-state is only useful once a reporter publishes it somewhere both can reach; on its own it lets
-tests and the reporter see when each queue last connected, delivered and disconnected."""
-
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -57,8 +51,6 @@ def reset() -> None:
     with _lock:
         _states.clear()
 
-
-# ── cross-process report: the worker writes, the gunicorn metrics endpoint reads ──
 
 REPORT_TTL_SECONDS = 600
 

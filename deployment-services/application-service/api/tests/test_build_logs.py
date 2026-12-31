@@ -1,8 +1,3 @@
-"""F7 ticket 8: build-log tail for platform builds. Covers the owner-only authz ladder
-(mirroring F2), the legacy-CodeBuild/no-build distinction, the signed cursor's binding
-and tamper rejection, bounded page size, ANSI/control/credential redaction, the no-store
-posture, the per-user rate budget (including fail-closed on Redis down), and the
-in-progress ("current") route's own gating."""
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -61,8 +56,6 @@ def _default_allow_budget(monkeypatch):
 
 @pytest.fixture
 def harness(monkeypatch):
-    """Patches the two AWS seams the build-logs service touches: `boto3.client` (sts
-    only) and `boto3.Session` (the launcher session, whose only client here is `logs`)."""
     sts_client = MagicMock()
     sts_client.assume_role.return_value = _sts_response()
 
@@ -156,8 +149,6 @@ def _get_current_logs(factory, user, app_id, **query):
     return current_build_logs(request, app_id=app_id)
 
 
-# ── authz ladder ──────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_stranger_gets_404(factory, make_app, make_user, harness):
     stack = make_app()
@@ -200,11 +191,6 @@ def test_owner_gets_200(factory, make_app, harness):
 
 @pytest.mark.django_db
 def test_read_session_is_scoped_to_get_log_events_only(factory, make_app, harness):
-    """Security pre-review on #135: the read path must assume the launcher role with a
-    session policy that only subtracts from (never adds to) the role's own permissions —
-    GetLogEvents on this build's log group, nothing else. Without this, a log reader's
-    session could also RunTask/PutObject/StopTask, which the role itself grants for
-    launching builds."""
     import json
 
     stack = make_app()
@@ -222,12 +208,8 @@ def test_read_session_is_scoped_to_get_log_events_only(factory, make_app, harnes
     assert statement["Action"] == "logs:GetLogEvents"
     assert statement["Resource"].endswith(":log-stream:*")
     assert ENV_VARS["PLATFORM_BUILDER_LOG_GROUP"] in statement["Resource"]
-    # The account id comes from the launcher role ARN, not a second env var that could
-    # drift from it.
     assert f":{ACCOUNT_ID}:" in statement["Resource"]
 
-
-# ── legacy / no-build handling ───────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_legacy_codebuild_deployment_gets_409(factory, make_app, harness):
@@ -261,8 +243,6 @@ def test_deployment_belonging_to_another_app_gets_404(factory, make_app, harness
     resp = _get_deployment_logs(factory, stack_a.owner, str(stack_a.app.id), str(deployment_b.id))
     assert resp.status_code == 404
 
-
-# ── current (in-progress) route ──────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_current_route_404_when_not_building(factory, make_app, harness):
@@ -307,8 +287,6 @@ def test_current_route_legacy_build_gets_409(factory, make_app, harness):
     assert resp.data["code"] == "legacy_build"
 
 
-# ── mock build ────────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_mock_build_returns_synthetic_page_without_any_aws_call(factory, make_app, harness):
     stack = make_app()
@@ -340,8 +318,6 @@ def test_mock_build_page_reads_like_a_build_from_the_apps_own_settings(factory, 
     harness.logs.get_log_events.assert_not_called()
 
 
-# ── cursor binding / tamper rejection ─────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_tampered_cursor_is_rejected(factory, make_app, harness):
     from api.services.build_logs_cursor import encode_cursor
@@ -357,10 +333,6 @@ def test_tampered_cursor_is_rejected(factory, make_app, harness):
 
 @pytest.mark.django_db
 def test_cursor_minted_for_another_user_is_rejected(factory, make_app, harness):
-    """A cursor is bound to the user it was issued to (`decode_cursor`'s `u` check), not
-    just the app/build — this is what stops a cursor from being replayed by anyone other
-    than the exact user who received it, even if they somehow reached the same app/
-    deployment another way."""
     from api.services.build_logs_cursor import encode_cursor
 
     stack = make_app()
@@ -391,11 +363,6 @@ def test_cursor_from_a_different_build_is_rejected(factory, make_app, harness):
 
 @pytest.mark.django_db
 def test_cursor_round_trips_into_next_request(factory, make_app, harness):
-    """limit=1 with exactly 1 event per stream means neither stream is "caught up" (the
-    page is exactly as full as it was allowed to be) — complete is False, a cursor is
-    issued, and the next request's nextToken must be exactly what the first response
-    handed back, proving forward pagination actually forwards rather than re-reading
-    from the start."""
     stack = make_app()
     deployment = _record_deployment(stack)
     harness.logs.get_log_events.side_effect = [
@@ -419,12 +386,8 @@ def test_cursor_round_trips_into_next_request(factory, make_app, harness):
     calls = harness.logs.get_log_events.call_args_list[-2:]
     assert calls[0].kwargs["nextToken"] == "init-f/1"
     assert calls[1].kwargs["nextToken"] == "kaniko-f/1"
-    # Both streams returned no new events this round and their token didn't move —
-    # caught up, and the deployment_id path already knows the build itself has finished.
     assert second.data["complete"] is True
 
-
-# ── page bound ────────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_limit_is_clamped_and_passed_to_get_log_events(factory, make_app, harness):
@@ -445,8 +408,6 @@ def test_limit_above_max_is_rejected(factory, make_app, harness):
     resp = _get_deployment_logs(factory, stack.owner, str(stack.app.id), str(deployment.id), limit="100000")
     assert resp.status_code == 400
 
-
-# ── redaction ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_ansi_and_control_chars_are_stripped(factory, make_app, harness):
@@ -469,8 +430,6 @@ def test_registry_auth_lines_are_redacted(factory, make_app, harness):
 
     stack = make_app()
     deployment = _record_deployment(stack)
-    # Generated at test time, never a literal, so this fixture can't be mistaken for a
-    # real credential by a secret scanner — see "generated, not literal" in the task.
     fake_token = base64.b64encode(f"AWS:{secrets.token_hex(16)}".encode()).decode()
     leaked_basic_auth = f"Authorization: Basic {fake_token}"
     leaked_docker_config = f'{{"auths":{{"example.com":{{"auth":"{fake_token}"}}}}}}'
@@ -498,7 +457,6 @@ def test_additional_credential_shapes_are_redacted(factory, make_app, harness, m
 
     stack = make_app()
     deployment = _record_deployment(stack)
-    # Generated at test time, never a literal (GitGuardian).
     fake_value = secrets.token_hex(20)
     harness.logs.get_log_events.side_effect = [
         _stream_response([_log_event(make_line(fake_value), 1000)]),
@@ -511,8 +469,6 @@ def test_additional_credential_shapes_are_redacted(factory, make_app, harness, m
     assert "<redacted>" in joined
 
 
-# ── no-store ──────────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_response_is_never_cached(factory, make_app, harness):
     stack = make_app()
@@ -522,8 +478,6 @@ def test_response_is_never_cached(factory, make_app, harness):
     assert resp["Cache-Control"] == "no-store"
     assert resp["X-Content-Type-Options"] == "nosniff"
 
-
-# ── rate budget ───────────────────────────────────────────────────────────────
 
 class _FakeRedis:
     def __init__(self):

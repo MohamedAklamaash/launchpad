@@ -1,5 +1,3 @@
-"""Which compute kinds ask for a machine size is catalog data: VM kinds pick a machine type, every
-other kind is sized by Launchpad. The frontend adapters mirror the machine types."""
 import re
 from pathlib import Path
 

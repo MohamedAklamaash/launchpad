@@ -39,8 +39,6 @@ def _record(msg, *args, exc_info=None, **extra):
     return json.loads(JsonFormatter(service="application-service").format(record))
 
 
-# ── request id ────────────────────────────────────────────────────────────────
-
 def test_a_valid_incoming_id_is_kept_and_echoed():
     seen = {}
 
@@ -132,8 +130,6 @@ def test_deploy_queue_stamps_the_enqueued_job(monkeypatch):
     assert pushed["request_id"] == "req-enqueue-01"
 
 
-# ── JSON logs ─────────────────────────────────────────────────────────────────
-
 def test_log_lines_are_json_with_service_level_and_request_id():
     with bound_request_id("req-log-000001"):
         entry = _record("deployed %s", "app-1", app_id="app-1")
@@ -149,8 +145,6 @@ def test_log_lines_are_json_with_service_level_and_request_id():
 def test_a_log_line_outside_a_request_has_a_placeholder_id():
     assert _record("tick")["request_id"] == "-"
 
-
-# ── redaction ─────────────────────────────────────────────────────────────────
 
 def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")

@@ -1,9 +1,3 @@
-"""Exit export and evidence pack for every provider that declares a TerraformLayout (GCP, Azure).
-
-Provider-neutral: what differs per cloud comes from the adapter (exit_context, terraform_*),
-the provider's policy data (policy.json) and its exit data (exit.json, next to policy.json).
-AWS keeps its own reference implementation in exit_export.py / evidence_pack.py.
-"""
 import json
 from pathlib import Path
 

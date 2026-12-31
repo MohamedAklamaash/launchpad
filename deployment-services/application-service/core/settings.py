@@ -110,7 +110,6 @@ INTERNAL_AUTH_EXEMPT_PATHS = [
 ]
 INTERNAL_AUTH_EXEMPT_PREFIXES = [
     "/api/v1/webhooks/",
-    # The in-cluster builder's init container fetches a build's source once, by single-use token.
     "/api/v1/builds/context/",
 ]
 INTERNAL_AUTH_HEADER_NAME = "X-INTERNAL-TOKEN"
@@ -153,9 +152,6 @@ def _origin_only(raw: str) -> str:
     return raw.strip().rstrip("/")
 
 PUBLIC_GATEWAY_URL = _origin_only(os.environ.get("PUBLIC_GATEWAY_URL", "http://localhost:8000"))
-# In-cluster image builds on a Kubernetes cluster the customer brings (api/builds/k8s_buildkit.py):
-# the API base the build pod fetches its source context from (default: PUBLIC_GATEWAY_URL/api), and
-# the images it runs (override both to mirrors on an air-gapped cluster).
 BUILD_CONTEXT_PUBLIC_URL = os.environ.get("BUILD_CONTEXT_PUBLIC_URL", "").strip()
 BUILDKIT_IMAGE = os.environ.get("BUILDKIT_IMAGE", "").strip()
 BUILD_FETCH_IMAGE = os.environ.get("BUILD_FETCH_IMAGE", "").strip()
@@ -225,9 +221,6 @@ LOGGING = build_logging('application-service', LOG_DIR, quiet=('botocore', 'urll
 EKS_MAX_APP_CPU = float(os.environ.get('EKS_MAX_APP_CPU', '64'))
 EKS_MAX_APP_MEMORY = float(os.environ.get('EKS_MAX_APP_MEMORY', '256'))
 
-# Legacy platform-owned zone (<slug>.<dns_label>.<PLATFORM_BASE_DOMAIN> host URLs). Off by
-# default: without it every app URL comes from the customer's own account. Same flag as
-# infrastructure-service.
 LEGACY_PLATFORM_DNS_ENABLED = os.environ.get('LEGACY_PLATFORM_DNS_ENABLED', 'False').lower() == 'true'
 PLATFORM_BASE_DOMAIN = (os.environ.get('PLATFORM_BASE_DOMAIN') or None) if LEGACY_PLATFORM_DNS_ENABLED else None
 
@@ -237,11 +230,7 @@ INFRASTRUCTURE_SERVICE_URL = os.environ.get('INFRASTRUCTURE_SERVICE_URL', 'http:
 
 EKS_HOST_MODE_ENABLED = os.environ.get('EKS_HOST_MODE_ENABLED', 'True').lower() == 'true'
 
-# Providers whose Beta real runtimes (serverless containers) may run. Same variable as
-# infrastructure-service, which gates its runtime-operation broker independently. Empty: off.
 EC2_DATABASES_ENABLED = os.environ.get('EC2_DATABASES_ENABLED', 'False').lower() == 'true'
-# Background workers and cron jobs as app kinds (docs/BACKGROUND_JOBS.md). Same value in application- and
-# infrastructure-service; off is the one-line rollback and leaves every existing web app untouched.
 BACKGROUND_JOBS_ENABLED = os.environ.get('BACKGROUND_JOBS_ENABLED', 'False').lower() == 'true'
 REAL_PROVISIONING_PROVIDERS = frozenset(
     p.strip().lower() for p in os.environ.get("REAL_PROVISIONING_PROVIDERS", "").split(",") if p.strip()
@@ -272,12 +261,9 @@ PLATFORM_BUILDER_SECURITY_GROUP_ID = os.environ.get('PLATFORM_BUILDER_SECURITY_G
 PLATFORM_BUILDER_LOG_GROUP = os.environ.get('PLATFORM_BUILDER_LOG_GROUP', '')
 PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS = int(os.environ.get('PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS', '1800'))
 
-# One timeout for every builder (in-account or legacy); the old name is still honoured.
 BUILD_TIMEOUT_SECONDS = int(
     os.environ.get('BUILD_TIMEOUT_SECONDS') or os.environ.get('PLATFORM_BUILDER_BUILD_TIMEOUT_SECONDS') or '1800'
 )
-# Kaniko on Launchpad's own Fargate cluster. Off by default: images build in the customer's
-# account (api/builds). Turning it on needs every PLATFORM_BUILDER_* value and platform AWS keys.
 LEGACY_PLATFORM_BUILDER_ENABLED = legacy_platform_builder_enabled()
 
 PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA = int(os.environ.get('PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA', '2'))
@@ -286,15 +272,9 @@ PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR = int(os.environ.get('PLATFORM_BUILD_MAX_PER
 DEPLOY_QUOTA_PER_USER_PER_HOUR = int(os.environ.get('DEPLOY_QUOTA_PER_USER_PER_HOUR', '30'))
 DEPLOY_QUOTA_PER_ORG_PER_HOUR = int(os.environ.get('DEPLOY_QUOTA_PER_ORG_PER_HOUR', '60'))
 
-# Per-pull-request preview deployments: off until the operator turns it on, then opt-in per application.
-# Every preview is a real, billed deployment in the customer's account, so each is bounded: a cap per
-# application, a TTL, and an hourly deploy limit per application on top of the build/deploy quotas.
 PREVIEW_DEPLOYMENTS_ENABLED = os.environ.get('PREVIEW_DEPLOYMENTS_ENABLED', 'False').lower() == 'true'
 
-# GitLab and Bitbucket repositories next to GitHub (docs/SOURCE_PROVIDERS.md). Same value in both Django services.
 SOURCE_PROVIDERS_ENABLED = os.environ.get('SOURCE_PROVIDERS_ENABLED', 'False').lower() == 'true'
-# Pull requests Launchpad raises in the user's own repository to fix a build problem (docs/SOURCE_PROVIDERS.md).
-# Same value in both Django services; off until an operator turns it on.
 FIX_PULL_REQUESTS_ENABLED = os.environ.get('FIX_PULL_REQUESTS_ENABLED', 'False').lower() == 'true'
 FIX_PULL_REQUESTS_PER_USER_PER_HOUR = int(os.environ.get('FIX_PULL_REQUESTS_PER_USER_PER_HOUR', '10'))
 PREVIEW_DEPLOYMENTS_MAX_CEILING = int(os.environ.get('PREVIEW_DEPLOYMENTS_MAX_CEILING', '10'))
@@ -302,7 +282,4 @@ PREVIEW_DEPLOYMENTS_TTL_HOURS = int(os.environ.get('PREVIEW_DEPLOYMENTS_TTL_HOUR
 PREVIEW_DEPLOYS_PER_APP_PER_HOUR = int(os.environ.get('PREVIEW_DEPLOYS_PER_APP_PER_HOUR', '10'))
 PREVIEW_REAP_INTERVAL_SECONDS = int(os.environ.get('PREVIEW_REAP_INTERVAL_SECONDS', '300'))
 
-# Second secret for the internal session-credentials broker (keyless AWS trust): held only by
-# application-service and infrastructure-service, unlike INTERNAL_API_TOKEN. Unset: the broker
-# refuses, so keyless infrastructures cannot be reached from application-service.
 SESSION_BROKER_TOKEN = os.environ.get("SESSION_BROKER_TOKEN", "").strip()

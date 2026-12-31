@@ -1,5 +1,3 @@
-"""Fetches short-lived Kubernetes API access for a GKE/AKS cluster from infrastructure-service,
-which alone holds the provider credential (internal/infrastructures/cluster-access/)."""
 import logging
 
 from django.conf import settings
@@ -46,7 +44,6 @@ def fetch_cluster_access(infrastructure_id) -> dict:
 
 
 def _check_endpoint(endpoint) -> None:
-    """Defence in depth: the broker already pinned a vetted address; refuse anything internal here too."""
     from shared.k8s.endpoint import (
         UnsafeEndpoint,
         allow_private_endpoints,

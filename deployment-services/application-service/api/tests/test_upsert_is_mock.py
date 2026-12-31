@@ -1,8 +1,3 @@
-"""Requirement 7: is_mock is indelible — upsert_infrastructure never flips True -> False.
-
-DB-backed via the schema_db fixture (tables built from model state, since a full
-migrate is blocked by the pre-existing Postgres-only migration 0005 on SQLite).
-"""
 import uuid
 
 import pytest
@@ -45,12 +40,10 @@ def test_mock_true_persists_then_cannot_be_flipped_false(repo, make_user):
     user = make_user()
     infra_id = uuid.uuid4()
 
-    # First upsert: created as mock.
     infra, created = repo.upsert_infrastructure(_base_payload(user.id, infra_id, is_mock=True))
     assert created is True
     assert infra.is_mock is True
 
-    # Second upsert tries to flip it back to real — must stay mock.
     infra2, created2 = repo.upsert_infrastructure(
         _base_payload(user.id, infra_id, is_mock=False, name="renamed")
     )
@@ -66,7 +59,6 @@ def test_mock_omitted_on_subsequent_upsert_stays_mock(repo, make_user):
     infra_id = uuid.uuid4()
     repo.upsert_infrastructure(_base_payload(user.id, infra_id, is_mock=True))
 
-    # Event without is_mock at all (e.g. environment.updated) must not clear it.
     infra2, _ = repo.upsert_infrastructure(_base_payload(user.id, infra_id))
     assert infra2.is_mock is True
 
@@ -83,11 +75,6 @@ def test_real_infra_stays_real(repo, make_user):
 
 @pytest.mark.django_db
 def test_upsert_replaces_stale_same_user_name_row(repo, make_user):
-    # Regression: infra-service enforces unique (user, name), so a same-(user, name)
-    # read-model row with a different id is stale (its upstream delete never arrived).
-    # The upsert must drop it and materialize the authoritative event instead of dying
-    # on the unique constraint and discarding the event (which left app creation broken
-    # with "Infrastructure not found").
     from api.models.infrastructure import Infrastructure
 
     user = make_user()
@@ -104,8 +91,6 @@ def test_upsert_replaces_stale_same_user_name_row(repo, make_user):
 
 @pytest.mark.django_db
 def test_delete_infrastructure_removes_row_idempotently(repo, make_user):
-    # Regression: infrastructure.deleted consumer must drop the read-model row and be a
-    # no-op if it's already gone (redelivery / double delete).
     from api.models.infrastructure import Infrastructure
 
     user = make_user()

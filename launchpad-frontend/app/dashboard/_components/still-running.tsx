@@ -9,7 +9,6 @@ import { formatAsOf, formatPerDay, formatPerMonth, sortRunning } from '@/lib/cos
 import { adapterFor } from '@/lib/providers';
 import type { RunningCosts } from '@/types/infrastructure';
 
-/** What is still running and what it costs per day. Simulated (demo) infrastructures are listed but not counted. */
 export function StillRunning() {
   const [costs, setCosts] = useState<RunningCosts | null>(null);
   const [failed, setFailed] = useState(false);

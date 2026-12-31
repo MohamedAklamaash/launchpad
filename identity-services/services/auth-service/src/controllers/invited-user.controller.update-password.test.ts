@@ -2,9 +2,6 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 
-// env.ts validates process.env at import time via zod — every required field needs a
-// value before the first (dynamic) import of anything that pulls it in, since these are
-// test-only dummy values, never real secrets.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -26,8 +23,6 @@ process.env.REDIS_PORT = '1';
 process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
-// See invited-user.controller.revoke.test.ts for why --test-force-exit is required —
-// importing the controller opens BullMQ/AMQP handles this file never awaits.
 const { signAccessToken } = await import('@/utils/handle-token');
 const { InvitedUserFacade } = await import('@/service/invited-user.facade.service');
 const { UpdatePassword } = await import('@/controllers/invited-user.controller');
@@ -94,8 +89,6 @@ test('a body-supplied email cannot redirect the update to another account', asyn
     );
     try {
         const { res, getStatus } = fakeResponse();
-        // Body claims another user's email; the caller only holds user-a's access token
-        // and there is no code path that reads a target user out of the body.
         await UpdatePassword(
             fakeRequest(`Bearer ${accessTokenFor('user-a')}`, {
                 email: 'user-b@example.com',

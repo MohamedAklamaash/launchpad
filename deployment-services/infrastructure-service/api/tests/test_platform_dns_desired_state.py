@@ -1,12 +1,3 @@
-"""Desired-state derivation — the core of F1b part 1's cross-tenant isolation.
-
-The reconcile message carries only {infrastructure_id}; every name/value the writer ever
-touches comes from this module reading the DB row for that one id. These tests are the
-"forged/replayed reconcile writes nothing outside that infra's label" guard from the
-pre-review's test list item 1: since there is no name in the message to forge, the
-equivalent attack is a row whose *stored* alb_dns/validation data points somewhere it
-shouldn't — and that must be refused here, before Route53 is ever called.
-"""
 import uuid
 
 import pytest
@@ -55,9 +46,6 @@ def test_empty_when_dns_label_never_minted(db):
 
 @pytest.mark.parametrize("env_status", ["DESTROYING", "ERROR", "ACTIVE"])
 def test_empty_when_teardown_requested_even_with_live_alb_dns(make_infra, env_status):
-    """dns_teardown_requested_at, not Environment.status, is the signal — a reaper that
-    rewrites DESTROYING to ERROR (see run_worker.py's MAX_REAP_ATTEMPTS path) must not
-    resurrect desired state for an infra whose teardown was already requested."""
     from api.models.environment import Environment
 
     infra = make_infra(alb_dns="internal-abc.us-east-1.elb.amazonaws.com", teardown_requested=True)
@@ -75,7 +63,7 @@ def test_edge_and_wildcard_present_when_alb_dns_set(make_infra):
     assert edge.name == f"edge.{infra.dns_label}.launchpad.app"
     assert edge.value == "internal-abc.us-east-1.elb.amazonaws.com"
     assert wildcard.name == f"*.{infra.dns_label}.launchpad.app"
-    assert wildcard.value == edge.name  # wildcard points at edge, never straight at the ALB
+    assert wildcard.value == edge.name
 
 
 def test_no_edge_when_alb_dns_unset(make_infra):
@@ -99,7 +87,7 @@ def test_validation_record_included_only_when_cert_row_fully_populated(make_infr
     from api.models.infrastructure_certificate import InfrastructureCertificate
 
     infra = make_infra(alb_dns="internal-abc.us-east-1.elb.amazonaws.com")
-    InfrastructureCertificate.objects.create(infrastructure=infra)  # validation fields blank
+    InfrastructureCertificate.objects.create(infrastructure=infra)
     assert {r.kind for r in compute_desired_state(str(infra.id))} == {"edge", "wildcard"}
 
     InfrastructureCertificate.objects.filter(infrastructure=infra).update(
@@ -111,8 +99,6 @@ def test_validation_record_included_only_when_cert_row_fully_populated(make_infr
 
 
 def test_rejects_validation_record_scoped_to_another_infras_label(make_infra):
-    """The cross-tenant case: a cert row whose validation_name was somehow written for a
-    different infra's label must never reach Route53 for this infra."""
     from api.models.infrastructure_certificate import InfrastructureCertificate
 
     victim = make_infra(alb_dns="internal-abc.us-east-1.elb.amazonaws.com")

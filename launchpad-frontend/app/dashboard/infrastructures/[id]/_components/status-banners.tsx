@@ -24,11 +24,6 @@ type StatusBannersProps = {
   onReprovision: () => void;
 };
 
-/**
- * Everything the owner needs to know about this infrastructure's state, with the next click in
- * the same box: refresh the policy, run the setup script, reprovision. Progress itself is the
- * ProgressSteps above these notices.
- */
 export function StatusBanners({
   infra,
   isOwner,

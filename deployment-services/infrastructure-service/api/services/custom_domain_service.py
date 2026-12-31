@@ -189,7 +189,6 @@ class CustomDomainService:
         return adapter_for(infra.cloud_provider).customer_dns(infra, credentials=credentials, dev_mode=dev_mode)
 
     def _write_records(self, infra, domain, records, *, credentials, dev_mode) -> None:
-        """Best effort: a failure leaves the records for the customer to add by hand."""
         if not domain.dns_zone_id or not records:
             return
         try:
@@ -230,10 +229,6 @@ class CustomDomainService:
 
     @staticmethod
     def _refuse_if_hostname_connected(hostname) -> None:
-        """A hostname that is VALIDATED anywhere cannot be claimed again until that domain is deleted.
-        A second claim would write its ownership TXT and ACM validation CNAME over the live domain's
-        records in a zone both infrastructures can reach (two infrastructures can share one AWS
-        account), and the live domain would then fail revalidation and lose its alias."""
         try:
             normalized = normalize_hostname(hostname)
         except InvalidHostnameError:
@@ -243,9 +238,6 @@ class CustomDomainService:
                 f"{normalized} is already connected to an application on Launchpad. "
                 "Delete it there before claiming it here."
             )
-        # A domain still being torn down deletes its records when it finishes, including the ACM
-        # validation CNAME, which is identical for every claim of this hostname in one account: a new
-        # claim made meanwhile would lose the record its certificate renews with.
         if CustomDomain.objects.filter(hostname=normalized, status='DISABLING').exists():
             raise CustomDomainConflictError(
                 f"{normalized} is still being removed from an application on Launchpad. "
@@ -393,8 +385,6 @@ class CustomDomainService:
         return locked
 
     def _hostname_has_foreign_records(self, infra, domain, *, credentials, dev_mode) -> bool:
-        """A record at the hostname that Launchpad did not write is the customer's: never overwritten,
-        so never deleted by teardown either. A failed lookup counts as foreign (fail closed)."""
         ours = {(r["name"], r["type"]) for r in domain.dns_records}
         try:
             existing = self._customer_dns(infra, credentials, dev_mode).records_at(
@@ -420,7 +410,6 @@ class CustomDomainService:
         if domain.status == 'DISABLED':
             return
 
-        # The hostname's alias goes first, so it never points at a distribution that is gone.
         if domain.dns_zone_id and any(r.get("alias") for r in domain.dns_records) \
                 and not self._remove_records(infra, domain, aliases_only=True):
             return

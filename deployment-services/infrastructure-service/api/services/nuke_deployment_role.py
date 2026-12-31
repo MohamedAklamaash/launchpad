@@ -156,7 +156,6 @@ def _remove_external_id_from_trust(ctx: _NukeContext, infra: Infrastructure, ext
         elif external_ids == external_id:
             condition["sts:ExternalId"] = []
             changed = True
-        # Keyless binding: this infrastructure's token subject (infra:<id>) under "<issuer host>:sub".
         for key in [k for k in condition if k.endswith(":sub")]:
             subjects = condition[key] if isinstance(condition[key], list) else [condition[key]]
             if subject in subjects:
@@ -204,9 +203,6 @@ _SCRIPT_TAG = ("launchpad:managed-by", "create_aws_role.sh")
 
 
 def _delete_unused_oidc_provider(iam, infra) -> dict:
-    """After the last Launchpad role in the account is gone, its IAM OIDC provider for Launchpad's
-    issuer is a leftover trust anchor. Deleted only when create_aws_role.sh created it (its tag) and
-    no remaining role's trust policy names it; a customer's own provider is never touched."""
     from api.services import oidc_issuer
 
     try:

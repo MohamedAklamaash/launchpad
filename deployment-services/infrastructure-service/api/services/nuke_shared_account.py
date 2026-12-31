@@ -1,11 +1,3 @@
-"""Whether this AWS account still belongs to another Launchpad infrastructure.
-
-Delete everything removes the shared deployment role, policy and Terraform state backend only for the
-last infrastructure in an account. Launchpad's own database is not enough to know that: another
-Launchpad install (a second deployment of the platform) can trust the same role and keep state in
-the same bucket. So the account itself is asked, and anything unreadable counts as shared: the
-safe answer to "is something else using this?" is yes.
-"""
 from __future__ import annotations
 
 import json
@@ -31,7 +23,6 @@ def other_infrastructures(infra: Infrastructure) -> list:
 
 
 def shared_account_reasons(ctx: _NukeContext) -> list[str]:
-    """Why the shared role, policy and state backend must stay; empty when this is the last user."""
     reasons = []
     others = other_infrastructures(ctx.infra)
     if others:

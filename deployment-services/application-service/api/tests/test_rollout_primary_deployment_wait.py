@@ -1,19 +1,3 @@
-"""aws/ecs.py wait_for_service_stable — real-AWS incident (e2e-web).
-
-`nginx: [emerg] could not build server_names_hash` made a redeployed host-mode task's
-nginx sidecar exit 0 on startup. ECS then ran a normal rolling update: the old (ACTIVE)
-deployment's task kept running — and stayed attached to the target group — while the new
-(PRIMARY) deployment's task kept failing. At the *service* level that read as
-runningCount == desiredCount == 1, so the old wait_for_service_stable (keyed on those
-service-wide fields) reported "stable", the app was marked ACTIVE, and host_url was
-published for a deploy that never actually shipped anything new.
-
-The fix keys on the PRIMARY deployment's own runningCount/desiredCount/rolloutState and
-requires every other (ACTIVE) deployment to be fully drained. These tests exercise it
-through the real outer boundary — ApplicationDeploymentService.rollback_application and
-.deploy_application, both of which take the same update_service path a redeploy does —
-against MockSession, not by calling ECSClient.wait_for_service_stable directly.
-"""
 import uuid
 
 import pytest
@@ -77,12 +61,6 @@ def old_deployment(ecs_app):
 
 @pytest.fixture
 def new_app(schema_db, platform_builder_mock_mode):
-    """A genuinely first-time app (same shape as
-    test_first_deploy_target_group_order.py's fixture of the same name) — used to exercise
-    the stuck-rollout check through deploy_application rather than rollback_application.
-    The mock's describe_services reports any never-deleted service name as already ACTIVE,
-    so this still takes the update_service (redeploy) path deploy_application would take
-    against a real, already-onboarded infra."""
     from api.models.application import Application
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
@@ -123,16 +101,10 @@ def mock_service(monkeypatch):
 def test_stuck_primary_with_old_task_still_running_fails_the_deploy(
     ecs_app, old_deployment, mock_service, monkeypatch, settings,
 ):
-    """The exact e2e-web shape: PRIMARY never converges (failedTasks > 0) while ACTIVE
-    (the previous deployment) still has its task running. Service-wide runningCount(1) ==
-    desiredCount(1) here — the bug this guards against reported that as stable."""
     settings.PLATFORM_BASE_DOMAIN = None
     monkeypatch.setenv("ECS_SERVICE_STABLE_POLL_INTERVAL", "0")
     app, _env = ecs_app
     service, session = mock_service
-    # _rollback_ecs calls _wait_for_service_stable_with_refresh with no timeout override,
-    # so it always uses that method's own 300s default — irrelevant to what's actually
-    # being tested here (the PRIMARY-vs-service-wide check), and too slow for a unit test.
     original_wait = service._wait_for_service_stable_with_refresh
     monkeypatch.setattr(
         service, "_wait_for_service_stable_with_refresh",
@@ -163,10 +135,6 @@ def test_stuck_primary_with_old_task_still_running_fails_the_deploy(
 def test_completed_rollout_with_old_deployment_drained_marks_active(
     ecs_app, old_deployment, mock_service, settings,
 ):
-    """The healthy case: PRIMARY converged and the previous deployment has nothing left
-    running. Includes an explicit drained ACTIVE deployment (not just a lone PRIMARY, which
-    the mock's own default already looks like) so this test actually exercises the
-    old_deployments_drained check rather than passing on the mock's default shape alone."""
     settings.PLATFORM_BASE_DOMAIN = None
     app, _env = ecs_app
     service, session = mock_service
@@ -192,10 +160,6 @@ def test_completed_rollout_with_old_deployment_drained_marks_active(
 def test_stuck_primary_fails_deploy_application_before_publishing_a_host_url(
     new_app, mock_service, monkeypatch, settings,
 ):
-    """Same shape, through deploy_application (a redeploy) rather than rollback: a stuck
-    PRIMARY next to a still-running old deployment must fail the deploy, leave the app
-    FAILED, and never reach the host_forward_rule_arn/deployment_url writes that only
-    happen after this wait succeeds."""
     settings.PLATFORM_BASE_DOMAIN = None
     app, _env = new_app
     service, session = mock_service
@@ -231,19 +195,9 @@ def test_stuck_primary_fails_deploy_application_before_publishing_a_host_url(
 def test_circuit_breaker_rollback_onto_old_task_definition_fails_the_deploy(
     ecs_app, old_deployment, mock_service, settings,
 ):
-    """ECS's own deploymentCircuitBreaker (enable=True, rollback=True — see
-    ECSClient.create_service/update_service) can silently converge the service back onto
-    the PREVIOUS task definition when the new one keeps failing. That rollback is its own
-    deployment; once it converges, PRIMARY looks completely healthy (COMPLETED,
-    runningCount == desiredCount, nothing else running) — every check except the
-    expected_task_definition_arn one would call this "stable"."""
     settings.PLATFORM_BASE_DOMAIN = None
     app, _env = ecs_app
     service, session = mock_service
-    # A genuinely different task definition from whatever the mock will register for this
-    # rollback (the mock's register_task_definition is deterministic per family/revision,
-    # so it would otherwise coincidentally match app.task_definition_arn) — the point is
-    # that PRIMARY reports running something other than what this call just asked for.
     stale_task_definition_arn = (
         f"arn:aws:ecs:us-east-1:{ACCOUNT_ID}:task-definition/my-app-task:0"
     )
@@ -261,6 +215,4 @@ def test_circuit_breaker_rollback_onto_old_task_definition_fails_the_deploy(
     app.refresh_from_db()
     assert app.status == "FAILED"
     assert "ECS rolled back to the previous one" in app.error_message
-    # The rollback DID register a new task definition (task_def_arn, set before the wait
-    # ran) — it's just not the one ECS actually converged the service onto.
     assert app.task_definition_arn != stale_task_definition_arn

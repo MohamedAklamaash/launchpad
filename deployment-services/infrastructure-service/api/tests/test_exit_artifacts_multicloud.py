@@ -1,6 +1,3 @@
-"""Exit export and evidence pack for GCP and Azure infrastructures (api/services/exit_render.py):
-what was created in the customer's project/subscription, how to revoke access, the data export,
-honest Beta/demo wording, no secret in any file, and the AWS owner-only + re-auth rules."""
 import json
 import re
 import time
@@ -185,8 +182,6 @@ def test_azure_without_a_resource_group_still_exports_and_says_why_terraform_is_
     assert "terraform/main.tf" not in files
     assert "could not be rendered" in files["README.md"]
 
-
-# ── views: same owner-only + re-auth rules as AWS ────────────────────────────
 
 def _jwt(user, auth_time=None):
     return JWTUser(sub=str(user.id), **({"auth_time": auth_time} if auth_time else {}))

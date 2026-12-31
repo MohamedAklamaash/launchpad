@@ -1,27 +1,11 @@
-"""Minimal Django settings for running pytest against the application-service.
-
-Mirrors infrastructure-service/test_settings.py: in-memory SQLite, no Redis/RabbitMQ
-middleware. NOTE: a full migrate currently fails on the PRE-EXISTING Postgres-only
-migration 0005 (ALTER TABLE ... ADD COLUMN IF NOT EXISTS), unrelated to MODE=dev.
-"""
 import os
 
 os.environ.setdefault("MODE", "prod")
 os.environ.setdefault("DJANGO_SECRET", "x" * 60)
 os.environ.setdefault("JWT_SECRET", "x" * 40)
-# AppConfig.ready() would otherwise start consumer threads that retry forever through the
-# global time.sleep, so any test patching it sees them as thousands of calls.
 os.environ["AMQP_CONSUMERS_ENABLED"] = "false"
 os.environ.setdefault("DJANGO_PORT", "8003")
 os.environ.setdefault("INTERNAL_API_TOKEN", "x" * 40)
-# Deliberately unroutable (port 1 is never a broker) — defense in depth alongside the
-# root conftest.py `no_real_broker` fixture, which patches ResilientPikaProducer's
-# connect/publish for every test. If that patch is ever bypassed, a real connection
-# attempt fails fast here instead of landing on whatever broker happens to be running on
-# the developer's machine at the default port (see shared/resilience/amqp.py's connect()
-# guard for the other half of this backstop). Assigned outright, not setdefault: a
-# developer with RABBITMQ_URL exported in their shell (pointing at their real local
-# broker, exactly the failure mode this guards against) must not be able to leak it in.
 os.environ["RABBITMQ_URL"] = "amqp://guest:guest@127.0.0.1:1/"
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "test")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "test")
@@ -93,9 +77,6 @@ PUBLIC_GATEWAY_URL = "http://localhost:8000"
 
 LOGGING_CONFIG = None
 
-# Per-app ceiling for Kubernetes applications. Fargate has a fixed CPU/memory ladder
-# topping out at 4 vCPU / 30 GB; Kubernetes has no such ladder, so it gets its own
-# ceiling rather than silently inheriting Fargate's.
 EKS_MAX_APP_CPU = float(os.environ.get('EKS_MAX_APP_CPU', '64'))
 EKS_MAX_APP_MEMORY = float(os.environ.get('EKS_MAX_APP_MEMORY', '256'))
 
@@ -105,24 +86,16 @@ INFRASTRUCTURE_SERVICE_URL = "http://localhost:8002"
 ORGS_ENABLED = False
 SERVICE_NAME = "application-service"
 
-# F7 ticket 7
 PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA = int(os.environ.get('PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA', '2'))
 PLATFORM_BUILD_MAX_PER_USER_PER_HOUR = int(os.environ.get('PLATFORM_BUILD_MAX_PER_USER_PER_HOUR', '20'))
 PLATFORM_BUILD_MAX_PER_ORG_PER_HOUR = 40
 DEPLOY_QUOTA_PER_USER_PER_HOUR = 30
 DEPLOY_QUOTA_PER_ORG_PER_HOUR = 60
 
-# H1: test-only key for Application.envs encryption (api/fields.py), generated fresh each
-# test run rather than a fixed literal — a committed key-shaped string gets flagged by
-# secret scanners (and is exactly the "copy this into prod" trap load_keys guards
-# against) even when it's genuinely only ever used by pytest. See core/settings.py for the
-# real MODE=dev/prod key-loading rules, which this file bypasses entirely (test_settings is
-# not core.settings).
 from cryptography.fernet import Fernet as _Fernet
 
 APP_ENVS_ENCRYPTION_KEYS = (_Fernet.generate_key().decode(),)
 
-# Same idea for the GitHub token seal: a fresh random key per run, never a literal.
 import base64 as _base64
 
 from shared.crypto.github_token import (
@@ -140,8 +113,6 @@ PREVIEW_DEPLOYMENTS_TTL_HOURS = 72
 PREVIEW_DEPLOYS_PER_APP_PER_HOUR = 10
 PREVIEW_REAP_INTERVAL_SECONDS = 300
 
-# Providers whose Beta real runtimes (serverless containers) may run. Same variable as
-# infrastructure-service, which gates its runtime-operation broker independently. Empty: off.
 EC2_DATABASES_ENABLED = False
 BACKGROUND_JOBS_ENABLED = False
 REAL_PROVISIONING_PROVIDERS = frozenset(

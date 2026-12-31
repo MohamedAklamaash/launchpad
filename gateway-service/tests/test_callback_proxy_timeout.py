@@ -1,7 +1,3 @@
-"""The onboarding and policy-refresh callbacks are posted once by a customer-run script whose token is
-single-use. infrastructure-service proves the new cloud access synchronously (AssumeRoleWithWebIdentity
-with IAM eventual-consistency retries), which has taken just over 10 s on a real account, so the gateway
-must not answer 504 for them at the default 10 s upstream timeout."""
 import os
 
 import httpx
@@ -89,9 +85,6 @@ def test_proxy_request_passes_the_timeout_to_httpx(monkeypatch):
 
 
 def test_the_nuke_plan_dry_run_is_proxied_with_the_long_timeout(monkeypatch):
-    """A bring-your-own cluster in agent mode answers each listing call through the agent's long
-    poll; the dry run took over 10 s on a real cluster and the dialog showed a 504 for a plan that
-    finished."""
     from app.services.proxy import DEFAULT_TIMEOUT, PLAN_TIMEOUT
 
     seen = {}

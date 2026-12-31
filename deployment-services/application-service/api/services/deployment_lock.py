@@ -23,9 +23,6 @@ end
 """
 
 
-# The lock's TTL is the time an application stays blocked after the worker holding it dies (the
-# reaper re-queues the job once the key is gone). It only has to outlive a few missed heartbeats,
-# not a whole deployment: the heartbeat renews it for as long as the job runs.
 DEFAULT_LOCK_TIMEOUT_SECONDS = 90
 MIN_HEARTBEATS_PER_TTL = 3
 
@@ -35,7 +32,6 @@ def lock_timeout_seconds() -> int:
 
 
 def heartbeat_seconds(timeout: int) -> int:
-    """Renew often enough that two missed heartbeats still leave the lock standing."""
     configured = os.environ.get('DEPLOYMENT_LOCK_HEARTBEAT_SECONDS')
     interval = int(configured) if configured else timeout // MIN_HEARTBEATS_PER_TTL
     return max(1, min(interval, timeout // MIN_HEARTBEATS_PER_TTL))
@@ -83,9 +79,6 @@ class DeploymentLock:
         t.start()
 
     def _heartbeat_loop(self, app_id, worker_id, stop_event, interval=None):
-        """Renews the lock for as long as the job runs. A transient Redis error must not end the loop:
-        with a short TTL a silently dead heartbeat hands the application to a second worker mid-deploy.
-        Only a lost lock (the key is gone or owned by someone else) stops it, loudly."""
         lock_key = f"deployment:lock:{app_id}"
         while not stop_event.wait(self.heartbeat_interval if interval is None else interval):
             try:

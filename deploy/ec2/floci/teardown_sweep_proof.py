@@ -1,16 +1,3 @@
-"""Floci proof of the AWS tag sweeper: Terraform state is "lost", so only the launchpad:infra tag
-says what belongs to the infrastructure. Creates a tagged footprint (VPC, subnets, IGW, routes, NAT
-+ EIP, cross-referencing security groups, ALB + listener + target group, ECS cluster, S3 bucket with
-object versions, log group, secret, KMS key, IAM role, CodeBuild project) plus an untagged decoy and
-a protected lock table, runs api/cloud_providers/aws/teardown/sweeper.py, and checks that every
-tagged resource is gone, the decoy and the lock table are untouched.
-
-    AWS_ENDPOINT_URL=http://floci:4566 python teardown_sweep_proof.py
-
-With VERIFY_SCRIPT=<path to app_scripts/verify_cleanup.sh> (and an `aws` CLI on PATH) it also runs the
-customer verifier before the sweep (must exit 2: billable leftovers) and after it (must exit 0).
-
-Test hosts only (docs/TEARDOWN_AWS.md). Exits non-zero on any leftover."""
 import os
 import subprocess
 import sys
@@ -93,7 +80,6 @@ def create():
 
 
 def tagged_arns():
-    """What the Nuke sweep step sees: the tagging API plus the owning services' own tag lookups."""
     from api.cloud_providers.aws.teardown.scan import tagged_outside_the_tagging_index
 
     pages = client("resourcegroupstaggingapi").get_paginator("get_resources").paginate(

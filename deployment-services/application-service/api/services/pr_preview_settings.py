@@ -4,8 +4,6 @@ SETTING_KEYS = ("preview_deployments", "preview_max_concurrent", "preview_databa
 
 
 def apply_preview_settings(app, update_data: dict, validated_databases) -> list[str]:
-    """Copies the preview settings in `update_data` onto `app`; returns the fields to save.
-    `validated_databases(ids)` checks the caller may attach those databases and that they exist."""
     given = [key for key in SETTING_KEYS if key in update_data]
     if not given:
         return []

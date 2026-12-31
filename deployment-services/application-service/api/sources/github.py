@@ -1,5 +1,3 @@
-"""GitHub behind the source-provider port. The behaviour lives where it always did
-(aws/github_source.py, api/services/github_repos.py); this class only routes the port to it."""
 import hashlib
 import hmac
 import json

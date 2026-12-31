@@ -14,8 +14,6 @@ export interface HealthBadgeModel {
 
 const LIVE_STATES: AppHealthState[] = ['healthy', 'degraded', 'unhealthy'];
 
-// The status badge already says Sleeping, Deploying, Failed and Created, so a health
-// badge is only added for a running app, where the status alone ("Active") says nothing about health.
 export function healthBadge(app: HealthSubject, simulated = false): HealthBadgeModel | null {
   if (app.status !== 'ACTIVE' || app.is_sleeping) return null;
   const state = app.health_state;

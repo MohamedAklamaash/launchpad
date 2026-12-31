@@ -1,6 +1,3 @@
-"""Go-live fixes: a deploy must not write back stale fields, deterministic build
-failures are not retried, build-service config names stay internal, and the app detail
-response carries webhook status."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -129,8 +126,6 @@ def test_failed_deploy_does_not_revert_edits_made_during_the_build(new_app, serv
     assert new_app.port == 9090
 
 
-# ── worker retry policy ─────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("error", [BuildError("build failed"), SourceFetchError("repo not found")])
 def test_deterministic_build_failures_are_acked_not_retried(error, monkeypatch):
     from api.management.commands import run_worker
@@ -160,8 +155,6 @@ def test_transient_failures_are_still_retried(monkeypatch):
     ack.assert_not_called()
 
 
-# ── customer-safe build config error ────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_missing_builder_config_reaches_the_customer_as_a_fixed_message(
     new_app, service, monkeypatch, caplog,
@@ -185,8 +178,6 @@ def test_missing_builder_config_reaches_the_customer_as_a_fixed_message(
     assert "PLATFORM_BUILDER" not in new_app.error_message
     assert "is not configured" in caplog.text
 
-
-# ── app detail webhook status ───────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_app_detail_reports_webhook_state_without_the_secret(new_app):

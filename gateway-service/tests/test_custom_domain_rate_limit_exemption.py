@@ -1,6 +1,3 @@
-"""F0: custom-domain routes are not exempt from the gateway's per-IP rate limit — the F0
-per-user budget bucket is an additional, downstream bound (infrastructure-service), not a
-replacement for it."""
 from constants import is_rate_limit_exempt
 
 

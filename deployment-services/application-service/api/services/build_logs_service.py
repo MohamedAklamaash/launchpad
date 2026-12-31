@@ -72,8 +72,6 @@ class BuildStreamContext:
 
 
 def _mock_build_lines(app, build_id) -> list[str]:
-    """What a finished demo-mode build shows: the shape of a real build, built only from the
-    app's own settings, and labelled as a simulation. Nothing here is provider-specific."""
     commit = (getattr(app, "project_commit_hash", None) or "")[:7] or "HEAD"
     branch = getattr(app, "project_branch", None) or "main"
     dockerfile = getattr(app, "dockerfile_path", None) or "Dockerfile"
@@ -93,7 +91,6 @@ def _mock_build_lines(app, build_id) -> list[str]:
 
 
 def _builder_lines(app) -> list[str]:
-    """The in-account builder this infrastructure would use, from its mirrored build outputs."""
     from api.models.environment import Environment
 
     env = Environment.objects.filter(infrastructure_id=app.infrastructure_id).first()

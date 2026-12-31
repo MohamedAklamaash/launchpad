@@ -1,6 +1,3 @@
-"""VM (plain Docker host) compute: one runtime for every provider, chosen by compute kind.
-Demo deploys simulate docker pull/run plus a Caddy route and serve http://<host>/<slug>;
-real VM infrastructures are refused readably until the real runtime exists."""
 import re
 
 import pytest

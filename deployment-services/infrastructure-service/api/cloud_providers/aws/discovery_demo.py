@@ -1,9 +1,3 @@
-"""The AWS demo inventory: a realistic, deterministic, clearly simulated account for demo
-deployments and `is_mock` infrastructures. Two existing VPCs (a tidy production one and a default
-"legacy" one with the usual leaks: an idle NAT gateway, an unattached address and volume, a
-security group open to the world, a stopped instance, a public bucket) plus the rows Launchpad's
-own active environment would create. Everything derives from hashes of the full infrastructure id
-(never a UUID prefix); nothing is read from a cloud account."""
 from __future__ import annotations
 
 import hashlib
@@ -94,7 +88,6 @@ def demo_inventory(port, infra, scope: DiscoveryScope) -> Inventory:
     def tagged(name, **extra):
         return {"Name": name, "team": team, **extra}
 
-    # ── networks ────────────────────────────────────────────────────────────────
     networks = [
         InventoryItem(
             id=prod_vpc, kind="ec2:vpc", category=NETWORKS, name=f"{team}-prod", region=region, status="available",
@@ -250,7 +243,6 @@ def demo_inventory(port, infra, scope: DiscoveryScope) -> Inventory:
         ),
     ]
 
-    # ── compute ─────────────────────────────────────────────────────────────────
     compute = [
         InventoryItem(
             id=worker_1, kind="ec2:instance", category=COMPUTE, name=f"{team}-worker-1", region=region, status="running", created_at=OLD,
@@ -302,7 +294,6 @@ def demo_inventory(port, infra, scope: DiscoveryScope) -> Inventory:
         ),
     ]
 
-    # ── the four core sections, as before, now linked into the production network ──
     k8s = [InventoryItem(
         id=f"arn:aws:eks:{region}:{account}:cluster/{team}-prod", kind="eks:cluster", category=KUBERNETES,
         name=f"{team}-prod", region=region, status="ACTIVE", version="1.31", created_at=OLD,
@@ -426,7 +417,6 @@ def demo_inventory(port, infra, scope: DiscoveryScope) -> Inventory:
             flags=(d.FLAG_INTERNET_FACING,), est_monthly_usd=aws.ALB_MONTHLY, cost_note="hourly charge; capacity units extra",
         ))
 
-    # ── storage, registries, dns, cdn, identity, observability ──────────────────
     storage = [
         InventoryItem(
             id=f"arn:aws:s3:::{team}-assets-{suffix}", kind="s3:bucket", category=STORAGE, name=f"{team}-assets-{suffix}", region=region,
@@ -562,7 +552,6 @@ def demo_inventory(port, infra, scope: DiscoveryScope) -> Inventory:
         ),
     ]
 
-    # Launchpad's own network when the environment is up: tagged, linked, managed.
     if active:
         managed_vpc = hexid("vpc", "launchpad")
         managed_pub, managed_priv = hexid("subnet", "lp-pub"), hexid("subnet", "lp-priv")

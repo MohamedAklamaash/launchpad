@@ -1,6 +1,3 @@
-"""Teardown ordering, ledger survival across hard delete, and the mock/real gate —
-F1b part 1 pre-review §3 and §6 items 2/3/5.
-"""
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -30,8 +27,6 @@ def make_infra(db):
     return _make
 
 
-# ---- ledger survives a hard delete of Infrastructure ----
-
 def test_ledger_row_survives_infrastructure_hard_delete(make_infra):
     from api.models.infrastructure import Infrastructure
 
@@ -49,9 +44,6 @@ def test_ledger_row_survives_infrastructure_hard_delete(make_infra):
 
 
 def test_desired_state_is_empty_after_hard_delete_even_with_a_live_ledger_row(make_infra):
-    """After a hard delete there is no dns_label to read from Infrastructure any more —
-    desired state must resolve to empty (not error), leaving the ledger row as the only
-    thing telling a future sweep/teardown pass what still needs deleting."""
     from api.models.infrastructure import Infrastructure
     from api.services.platform_dns.desired_state import compute_desired_state
 
@@ -65,8 +57,6 @@ def test_desired_state_is_empty_after_hard_delete_even_with_a_live_ledger_row(ma
 
     assert compute_desired_state(str(infra.id)) == []
 
-
-# ---- delete_infrastructure refuses hard delete while ledger is live ----
 
 def test_delete_infrastructure_refuses_while_ledger_row_live(make_infra):
     from api.services.infrastructure import InfrastructureService
@@ -86,10 +76,6 @@ def test_delete_infrastructure_refuses_while_ledger_row_live(make_infra):
 
 
 def test_delete_infrastructure_allowed_with_empty_ledger_even_if_tls_was_ever_requested(make_infra):
-    """R7 fix: tls_requested_at is monotonic and never cleared (by design). Gating hard
-    delete on it, in addition to the ledger, would make any infra that ever requested a
-    certificate permanently undeletable — even long after its DNS records were torn down.
-    Only a live ledger row may block a hard delete."""
     from api.models.infrastructure_certificate import InfrastructureCertificate
     from api.services.infrastructure import InfrastructureService
     from django.utils import timezone
@@ -116,8 +102,6 @@ def test_delete_infrastructure_succeeds_once_ledger_is_empty(make_infra):
     from api.models.infrastructure import Infrastructure
     assert not Infrastructure.objects.filter(id=infra.id).exists()
 
-
-# ---- destroy() runs DNS teardown before AssumeRole, and stays DESTROYING if either fails ----
 
 def test_destroy_stays_destroying_when_dns_teardown_not_confirmed(make_infra):
     from api.models.environment import Environment
@@ -158,8 +142,6 @@ def test_destroy_runs_dns_teardown_before_assume_role_and_stays_destroying_on_as
     env = Environment.objects.get(infrastructure_id=infra.id)
     assert env.status == "DESTROYING"
 
-
-# ---- mock/real gate ----
 
 def test_get_route53_client_refuses_mock_infra_outside_dev_mode():
     from api.services.platform_dns.route53_client import (
@@ -267,8 +249,6 @@ def test_assert_zone_matches_base_domain_rejects_mismatched_zone():
 
 
 def test_assert_caller_identity_requires_exact_arn_not_suffix_match():
-    """R2/RECOMMENDED: exact ARN comparison, not endswith — a suffix match would also
-    accept an ARN this credential is not supposed to have."""
     from api.services.platform_dns.route53_client import (
         PlatformDnsMisconfigured,
         PlatformDnsZoneConfig,
@@ -288,7 +268,6 @@ def test_assert_caller_identity_requires_exact_arn_not_suffix_match():
         "get_caller_identity",
         {
             "Account": "111111111111",
-            # A different (but suffix-matching) user path — exact-match must reject this.
             "Arn": "arn:aws:iam::111111111111:user/path/user/launchpad-platform-dns-writer",
             "UserId": "AIDA123",
         },
@@ -299,14 +278,7 @@ def test_assert_caller_identity_requires_exact_arn_not_suffix_match():
     stubber.deactivate()
 
 
-# ---- R6: cross-tenant isolation end-to-end ----
-
 def test_forged_reconcile_for_infra_a_never_touches_infra_bs_ledger(make_infra, monkeypatch):
-    """A reconcile message naming infra A's real UUID (the only thing a forged/replayed
-    message could ever carry — there is no name/value in the message to forge) must
-    converge only infra A's own records. Proven end-to-end: two infras, two different edge
-    targets, converge one, assert the other's ledger and desired zone state are untouched.
-    """
     from api.services.platform_dns.converge import converge_platform_dns
     from api.services.platform_dns.route53_client import reset_fake_zone_for_tests
 
@@ -324,14 +296,7 @@ def test_forged_reconcile_for_infra_a_never_touches_infra_bs_ledger(make_infra, 
     reset_fake_zone_for_tests()
 
 
-# ---- R6: reaper-parked-ERROR infra can still be re-destroyed despite a live ledger row ----
-
 def test_delete_infrastructure_reenqueues_destroy_for_reaper_parked_error_despite_live_ledger(make_infra):
-    """A DESTROYING environment the reaper parks in ERROR after MAX_REAP_ATTEMPTS (e.g.
-    because DNS teardown never confirmed) still has 'once activated' history —
-    delete_infrastructure's ACTIVE/ERROR-with-history branch must re-enqueue destroy, not
-    fall into the ledger-guarded immediate-delete branch meant for PENDING/DESTROYED/
-    never-provisioned rows. The ledger guard belongs only to that other branch."""
     from api.models.environment import Environment
     from api.services.infrastructure import InfrastructureService
     from django.utils import timezone
@@ -355,8 +320,6 @@ def test_delete_infrastructure_reenqueues_destroy_for_reaper_parked_error_despit
     env = Environment.objects.get(infrastructure_id=infra.id)
     assert env.status == "DESTROYING"
 
-
-# ---- RECOMMENDED: refusing a hard delete republishes a reconcile ----
 
 def test_run_worker_refusal_republishes_reconcile(make_infra):
     from api.management.commands.run_worker import _refuse_hard_delete_for_live_dns
@@ -386,12 +349,7 @@ def test_run_worker_no_refusal_when_ledger_empty(make_infra):
     republish.assert_not_called()
 
 
-# ---- RECOMMENDED: mock/real gate runs before the irreversible teardown marker is set ----
-
 def test_mock_real_mismatch_refused_before_teardown_marker_is_set(make_infra, monkeypatch):
-    """A mock infra destroyed outside dev mode must be refused before
-    dns_teardown_requested_at (monotonic, never cleared) gets set — setting it on an infra
-    whose destroy never actually happened would be a one-way trip."""
     from api.models.infrastructure import Infrastructure
     from api.services.terraform_worker import TerraformWorker
 
@@ -406,8 +364,6 @@ def test_mock_real_mismatch_refused_before_teardown_marker_is_set(make_infra, mo
     infra.refresh_from_db()
     assert infra.dns_teardown_requested_at is None
 
-
-# ---- F1b part 2: acm:DeleteCertificate wired into destroy(), after terraform destroy ----
 
 def _destroy_success_patches(infra):
     creds = {"aws_access_key_id": "AKIA", "aws_secret_access_key": "s", "aws_session_token": "t", "account_id": infra.code}
@@ -442,9 +398,6 @@ def test_destroy_calls_delete_certificate_hook_after_terraform_destroy_succeeds(
 
 
 def test_delete_certificate_hook_failure_does_not_block_destroy_or_leave_validation_orphaned(make_infra):
-    """The ACM DeleteCertificate attempt is best-effort: it must never raise out of
-    destroy(), and the validation CNAME's removal (via request_and_await_dns_teardown,
-    already awaited earlier in destroy()) never depended on it succeeding."""
     from api.models.environment import Environment
     from api.models.infrastructure_certificate import InfrastructureCertificate
     from api.services.terraform_worker import TerraformWorker
@@ -462,8 +415,6 @@ def test_delete_certificate_hook_failure_does_not_block_destroy_or_leave_validat
     )
 
     def _teardown_deletes_ledger(infra_id, **kwargs):
-        # Simulates the writer having already converged desired state to empty —
-        # validation record gone regardless of what happens to the ACM certificate.
         PlatformDnsRecord.objects.filter(infrastructure_id=infra_id).delete()
 
     _p1, p2, p3, p4 = _destroy_success_patches(infra)
@@ -487,7 +438,6 @@ def test_delete_certificate_hook_is_a_noop_with_no_cert_row(make_infra):
     )
 
     infra = make_infra()
-    # Must not raise, must not attempt any AWS call.
     with patch("boto3.client") as client_factory:
         delete_acm_certificate_after_listener_removed(
             str(infra.id), credentials={}, region="us-east-1",
@@ -583,8 +533,6 @@ def test_delete_certificate_does_not_retry_a_non_resource_in_use_error(make_infr
 
 
 def test_delete_certificate_uses_the_mock_real_gate_not_raw_boto3(make_infra):
-    """infra_is_mock/dev_mode mismatch must be refused the same way every other ACM call
-    in this feature refuses it — not a plain unconditional boto3.client."""
     from api.models.infrastructure_certificate import InfrastructureCertificate
     from api.services.platform_dns.teardown import (
         delete_acm_certificate_after_listener_removed,
@@ -598,7 +546,6 @@ def test_delete_certificate_uses_the_mock_real_gate_not_raw_boto3(make_infra):
     )
 
     with patch("boto3.client") as client_factory:
-        # infra_is_mock=True with dev_mode=False is a mismatch _acm_client refuses.
         delete_acm_certificate_after_listener_removed(
             str(infra.id), credentials={}, region="us-east-1",
             infra_is_mock=True, dev_mode=False,

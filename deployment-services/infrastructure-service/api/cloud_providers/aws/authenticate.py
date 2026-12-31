@@ -65,8 +65,6 @@ def _assume_role_with_fallback(infrastructure: Infrastructure, mode=None) -> dic
 
 
 def authenticate_infrastructure(infrastructure: Infrastructure, mode=None) -> dict:
-    """Assume the infrastructure's role in `mode` (default: its stored trust mode) and mark it
-    authenticated. Onboarding and the trust-mode migration pass the mode being proven."""
     if infrastructure.cloud_provider != CloudProvider.AWS:
         raise ValueError("Invalid cloud provider")
 
@@ -89,7 +87,6 @@ def authenticate_infrastructure(infrastructure: Infrastructure, mode=None) -> di
         infrastructure.is_cloud_authenticated = True
         fields = ["is_cloud_authenticated", "updated_at"]
         if mode is not None:
-            # The trust mode just proven is saved with the authentication itself, never apart from it.
             infrastructure.provider_identity = trust.with_trust_mode(infrastructure.provider_identity, mode)
             fields.append("provider_identity")
         infrastructure.save(update_fields=fields)

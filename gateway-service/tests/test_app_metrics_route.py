@@ -1,7 +1,3 @@
-"""Per-app metrics at the gateway: each cache-miss call costs an AssumeRole plus a
-CloudWatch call in the customer's own account, so — like GET /logs — this route must
-never be rate-limit exempt. The gateway also never verifies JWTs, so exemption is decided
-before anything authenticates."""
 from constants import is_rate_limit_exempt
 
 
@@ -11,9 +7,6 @@ def test_get_app_metrics_is_not_exempt():
 
 
 def test_malformed_app_id_is_rejected_before_reaching_proxy_request(monkeypatch):
-    """app_id is typed as uuid.UUID (not str) on this route: a raw str would let a
-    malformed id (e.g. path/percent-encoding confusion) reach the f-string upstream URL
-    proxy_request builds."""
     from app.api.endpoints import application as application_module
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

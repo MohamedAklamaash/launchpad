@@ -4,9 +4,6 @@ import { test, expect, expectAccessible } from '../support/fixtures.ts';
 const accounts = (page: Page) => page.getByRole('list', { name: 'Connected accounts' });
 const row = (page: Page, label: string) => accounts(page).getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
 
-// The stack turns GitLab and Bitbucket OAuth on, where Connect leaves for the provider. These cases are about the
-// token path (offered as "Use an access token instead", and the only way when OAuth is off), so serve capabilities
-// without the OAuth entry and the Connect buttons open the token form directly.
 async function tokenOnly(page: Page) {
   await page.route('**/api/infrastructures/capabilities', async (route) => {
     const response = await route.fetch();

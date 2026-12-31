@@ -1,5 +1,3 @@
-"""Migration 0041 re-runs the personal-org backfill for rows created after 0039 but before
-create paths stamped the column. Idempotent, and never overwrites a stamped row."""
 import importlib
 import uuid
 

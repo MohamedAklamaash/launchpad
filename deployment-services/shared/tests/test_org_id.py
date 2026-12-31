@@ -1,8 +1,3 @@
-"""infrastructure-service, application-service, and payment-service each compute an
-owner's personal-org id with no cross-service call, by calling this one
-function independently. Pinning its output against fixed vectors locks the value in --
-a future change to ORG_NAMESPACE or the hashing scheme that silently changed the result
-would desync three already-deployed databases."""
 import uuid
 
 from shared.utils.org_id import ORG_NAMESPACE, personal_org_id
@@ -31,9 +26,6 @@ def test_personal_org_id_accepts_a_string_form():
 
 
 def test_personal_org_id_canonicalizes_before_hashing():
-    """Same id, different casing/representation, must hash to the same result --
-    rows arriving via different mirrors/consumers can't be relied on to normalize their
-    own string form before this is called."""
     assert personal_org_id(str(_VECTOR_1).upper()) == _VECTOR_1_EXPECTED
 
 

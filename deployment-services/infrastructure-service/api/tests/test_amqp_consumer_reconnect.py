@@ -1,8 +1,3 @@
-"""Production bug (2026-12): the infrastructure-service.application-events consumer connected
-once and returned on the first error, so a broker drop (CONNECTION_FORCED) left the queue with
-0 consumers until a container restart and infrastructure delete 409'd on a stale Application
-mirror. Every consumer now sits on ResilientPikaConsumer, which reconnects forever."""
-
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -41,7 +36,7 @@ class FakeChannel:
 
 
 class FakeConnection:
-    instances: list  # set per test by the broker fixture
+    instances: list
 
     def __init__(self, script):
         self.script = script
@@ -61,7 +56,6 @@ class FakeConnection:
 
 @pytest.fixture
 def broker(monkeypatch):
-    """Each pika.BlockingConnection(...) gets the next behaviour for its start_consuming()."""
     FakeConnection.instances = []
     consumer_liveness.reset()
     behaviours = []

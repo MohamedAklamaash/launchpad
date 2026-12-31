@@ -3,11 +3,6 @@ import type { FailureHint } from '../types/failure-hint.ts';
 
 const EXEC_MODE = '100755';
 
-/**
- * The proposals worth offering beside one failure: the ones that name its code, plus, for a failed
- * build, the ones that resolve a refusal the source preflight raised. `refused` is the wizard's case
- * (no deploy yet, the preflight says the repository cannot be built as it is).
- */
 export function relevantFixes(proposals: FixProposal[], context: { code?: string | null; failed?: boolean; refused?: boolean }): FixProposal[] {
   return proposals.filter(
     (p) =>
@@ -80,7 +75,6 @@ export function describeFixError(err: unknown): FixError {
   };
 }
 
-/** The number a diff row shows: the new line for additions and context, the old line for removals. */
 export function lineNumber(line: { type: string; old_no: number | null; new_no: number | null }): number | null {
   return line.type === 'del' ? line.old_no : line.new_no;
 }

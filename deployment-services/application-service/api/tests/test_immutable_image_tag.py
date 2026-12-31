@@ -1,11 +1,3 @@
-"""Every build produces an image that can still be identified later.
-
-Before this, the buildspec pushed exactly one tag — `{slug}-latest` — and the task
-definition referenced it. Every rebuild overwrote it, so there was never more than one
-addressable image per app and rollback had nothing to roll back to. The build now also
-pushes `{slug}-{sha}` and the task definition pins to that.
-"""
-
 import json
 from unittest.mock import patch
 
@@ -30,12 +22,7 @@ class _FakeSession:
         return self._client
 
 
-# ── lifecycle policy ──────────────────────────────────────────────────────────
-
 def test_latest_is_protected_before_the_count_rule_runs():
-    """Rule priority is evaluation order. A -latest image is also matched by the broad
-    count rule, so if the count rule ran first it would eventually expire the tag every
-    task definition still references."""
     rules = ECRClient._lifecycle_policy()["rules"]
     protect = next(r for r in rules if "latest" in r["selection"].get("tagPrefixList", []))
     count = next(r for r in rules if r["selection"].get("tagPatternList") == ["*"])
@@ -59,7 +46,6 @@ def test_lifecycle_policy_is_valid_json_when_sent():
 
 
 def test_lifecycle_failure_never_fails_a_deploy():
-    """Not having retention costs storage; raising here would cost the customer a deploy."""
     class _Boom:
         def put_lifecycle_policy(self, **kwargs):
             raise RuntimeError("AccessDenied")
@@ -75,11 +61,6 @@ def test_lifecycle_failure_never_fails_a_deploy():
 def test_repository_name_is_parsed_from_the_url(url, expected):
     assert ECRClient.repository_name_from_url(url) == expected
 
-
-# ── the task definition actually pins to it ───────────────────────────────────
-#
-# The whole point: the image URI baked into the task definition must name a fixed image.
-# Everything above is plumbing if this one regresses.
 
 @pytest.fixture
 def deploy_fixtures(schema_db):
@@ -126,8 +107,6 @@ def test_task_definition_pins_the_image_to_the_resolved_commit(deploy_fixtures):
 
 
 def test_task_definition_falls_back_to_latest_without_a_resolved_commit(deploy_fixtures):
-    """A CodeBuild project predating the two-tag buildspec exports no SHA. The deploy must
-    still work — it just is not rollback-addressable."""
     service, session, app, env = deploy_fixtures
 
     with patch("api.services.application_deployment_service.ECSClient") as ecs_cls:
@@ -138,8 +117,6 @@ def test_task_definition_falls_back_to_latest_without_a_resolved_commit(deploy_f
 
 
 def test_creating_a_task_definition_applies_ecr_retention(deploy_fixtures):
-    """Pushing a second tag per build grows the repository without bound otherwise, and the
-    customer pays for that storage."""
     service, session, app, env = deploy_fixtures
 
     with patch("api.services.application_deployment_service.ECSClient"), \

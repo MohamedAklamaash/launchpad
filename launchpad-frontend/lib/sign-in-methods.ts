@@ -1,12 +1,10 @@
 export interface SignInMethod {
   id: string;
   label: string;
-  /** Where the server says sign-in starts (an /api path); absent on older servers. */
   loginPath?: string;
 }
 
 export interface SignInMethods {
-  /** Provider buttons, in the order the server gave them (GitHub first on today's shape). */
   methods: SignInMethod[];
   emailSignup: boolean;
 }
@@ -28,12 +26,6 @@ function fromEntry(entry: unknown): SignInMethod | null {
   return { id: e.id, label: labelFor(e.id, e.label), ...(loginPath ? { loginPath } : {}) };
 }
 
-/**
- * Reads `GET /api/auth/methods`. Two shapes are in the wild: the original `{github, google, email_signup}`
- * booleans, and a list of `{id, label}` entries (bare array, or under `methods`/`providers`). Both give the
- * same result; a provider the page has never heard of still gets a button, labelled by the server.
- * GitHub is always offered because sign-in with it is always on.
- */
 export function normalizeSignInMethods(raw: unknown): SignInMethods {
   const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const listed = Array.isArray(raw) ? raw : (data.methods ?? data.providers);
@@ -52,7 +44,6 @@ export function normalizeSignInMethods(raw: unknown): SignInMethods {
   return { methods: [github, ...found.filter((m) => m.id !== 'github')], emailSignup };
 }
 
-/** Where a provider's sign-in starts on the gateway. Google predates the list and has its own path. */
 export function signInPath(id: string, loginPath?: string): string {
   if (loginPath) return loginPath;
   return id === 'github' ? '/api/user/login' : `/api/user/${id}/login`;
@@ -60,7 +51,6 @@ export function signInPath(id: string, loginPath?: string): string {
 
 const LAST_USED_KEY = 'launchpad.last-sign-in';
 
-/** The method the person used last on this browser: a provider id or `email`. Never throws. */
 export function readLastUsed(): string | null {
   try {
     const value = window.localStorage.getItem(LAST_USED_KEY);
@@ -74,16 +64,11 @@ export function rememberLastUsed(id: string): void {
   try {
     window.localStorage.setItem(LAST_USED_KEY, id);
   } catch {
-    // Private windows and blocked storage: the chip is a convenience.
   }
 }
 
 const SHAPE_KEY = 'launchpad.sign-in-shape';
 
-/**
- * How many provider buttons and whether sign-up showed last time, so the skeleton on the next visit
- * is the height of the real card. First visit: one button, no sign-up row.
- */
 export function readCardShape(): { providers: number; emailSignup: boolean } {
   try {
     const raw = JSON.parse(window.localStorage.getItem(SHAPE_KEY) ?? 'null') as { providers?: unknown; emailSignup?: unknown } | null;
@@ -98,14 +83,9 @@ export function rememberCardShape(methods: SignInMethods): void {
   try {
     window.localStorage.setItem(SHAPE_KEY, JSON.stringify({ providers: methods.methods.length, emailSignup: methods.emailSignup }));
   } catch {
-    // Same as the last-used chip: a convenience only.
   }
 }
 
-/**
- * The sign-up display name, derived from the address because the form asks for an email and a
- * password only. The server needs at least 3 characters; it can be renamed after sign-in.
- */
 export function nameFromEmail(email: string): string {
   const local = email.trim().split('@')[0] ?? '';
   const words = local.replace(/[._+-]+/g, ' ').replace(/[^\p{L}\p{N} ]/gu, '').trim();

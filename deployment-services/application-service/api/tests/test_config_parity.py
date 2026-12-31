@@ -1,17 +1,9 @@
-"""Requirement 8: both services' ApplicationConfig expose `mode` and agree on the
-dev/prod mapping (both derive it from shared.mode.normalize_mode).
-
-Loaded by file path because the two ApplicationConfig modules live under the same
-`api.common.envs.application` dotted name in different services; importlib avoids
-the namespace clash. Both call from_env() at import, so env is stubbed first.
-"""
 import importlib.util
 import os
 
 import pytest
 
 _HERE = os.path.dirname(__file__)
-# api/tests/ -> application-service root is two levels up.
 _APP_SVC = os.path.abspath(os.path.join(_HERE, "..", ".."))
 INFRA_APP_CFG = os.path.abspath(
     os.path.join(
@@ -22,8 +14,6 @@ APP_APP_CFG = os.path.abspath(os.path.join(_APP_SVC, "api", "common", "envs", "a
 
 
 def _load(monkeypatch, path, name, mode="prod", omit=()):
-    # Provide every env var both from_env() implementations dereference,
-    # isolated per-test via monkeypatch so nothing leaks into the suite.
     for k, v in {
         "MODE": mode,
         "DJANGO_SECRET": "x" * 60,
@@ -79,8 +69,6 @@ def test_both_configs_agree_on_dev_prod_mapping(monkeypatch, raw, expected):
 
 @pytest.mark.parametrize("path,name", [(INFRA_APP_CFG, "_infra_keyless_cfg"), (APP_APP_CFG, "_app_keyless_cfg")])
 def test_a_keyless_deployment_boots_without_platform_aws_keys(monkeypatch, path, name):
-    """deploy/ec2's env templates leave AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY out on a keyless host
-    (#354). Both services build app_config at import, so a hard lookup crash-looped them."""
     mod = _load(monkeypatch, path, name, omit=("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"))
     assert mod.app_config.aws_access_key_id == ""
     assert mod.app_config.aws_secret_access_key == ""

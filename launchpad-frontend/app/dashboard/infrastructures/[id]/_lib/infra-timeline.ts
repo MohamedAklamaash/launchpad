@@ -4,12 +4,10 @@ import type { Infrastructure } from '@/types/infrastructure';
 
 const HIDDEN = new Set(['DESTROYING', 'DESTROYED']);
 
-/** Queued or running: the account is connected and Terraform has not finished. */
 export function provisioningInFlight(infra: Pick<Infrastructure, 'status' | 'is_cloud_authenticated'>): boolean {
   return (infra.status === 'PENDING' && infra.is_cloud_authenticated) || infra.status === 'PROVISIONING' || infra.status === 'UPDATING';
 }
 
-/** One line under the current stage saying what is happening right now. */
 function detailFor(infra: Infrastructure, stage: number, failed: boolean): string | undefined {
   if (failed) return undefined;
   if (stage === 1) return 'Run the setup command in your account. This page updates on its own when it calls back.';

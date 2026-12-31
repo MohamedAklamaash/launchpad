@@ -20,7 +20,6 @@ interface CatalogState {
   databases: CatalogDatabase[];
   status: 'idle' | 'loading' | 'ready' | 'error';
   loadedAt: number;
-  /** Everything the palette can jump to, fetched once a minute at most. */
   load: (force?: boolean) => Promise<void>;
 }
 

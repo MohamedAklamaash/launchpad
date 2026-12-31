@@ -1,5 +1,3 @@
-"""Creating, editing and reading worker and cron apps through the service and the views, and the
-rule that the catalog and the runner registry agree on which computes can run them."""
 import uuid
 
 import pytest

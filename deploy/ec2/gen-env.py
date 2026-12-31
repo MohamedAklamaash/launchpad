@@ -1,33 +1,4 @@
 #!/usr/bin/env python3
-"""Generate deploy/ec2/env/*.env from the committed *.env.example templates.
-
-Every secret that must be shared or must match between files is generated once and reused:
-  - JWT_SECRET and INTERNAL_API_TOKEN are identical in every service that needs them
-  - GITHUB_TOKEN_ENCRYPTION_KEYS is one random AES-256 key, identical in auth.env and application.env
-  - PROVIDER_CREDENTIAL_ENCRYPTION_KEYS is one random AES-256 key (infrastructure.env only): it seals
-    customer cloud/cluster credentials (Azure client secret, bring-your-own Kubernetes token) and,
-    when used, Launchpad's Azure app certificate (AZURE_PLATFORM_*, optional and left commented out:
-    consent onboarding stays off until a human fills them in, see docs/ONBOARDING_AZURE.md)
-  - LAUNCHPAD_OIDC_SIGNING_KEYS is one new RSA-3072 key sealed under that PROVIDER_CREDENTIAL key
-    (needs python3-cryptography; without it the value is left to supply by hand with
-    `manage.py seal_oidc_signing_key --generate`)
-  - each service's database / RabbitMQ / Redis / Mongo password in its connection URL equals the
-    one in data.env that the init scripts create the account with
-
-Values only a human can supply (GitHub OAuth, SMTP, Docker Hub) stay as CHANGE_ME so check-env.sh
-refuses to deploy until they are filled in. No platform AWS value is needed: trust is keyless,
-images build in each customer's account and app URLs/DNS/TLS live there too. The legacy paths'
-values (external_id platform user, platform builder, platform DNS zone) are commented out in the
-templates; dns-writer.env is written only with --legacy-dns.
-
-  gen-env.py [--out DIR] [--force]          real host: generate secrets, leave CHANGE_ME for the rest
-  gen-env.py --dummy [--out DIR] [--force]  TEST HOSTS ONLY: fill the human-supplied values with
-                                            dummies, switch to MODE=dev (AWS mocked) and write
-                                            DEPLOY_ENV=demo (deploy with LAUNCHPAD_TEST_HOST=1)
-
-Writes files mode 600. Refuses to overwrite an existing file without --force. Prints a list of the
-values you still have to supply and which file each is in; never prints a secret.
-"""
 import argparse
 import base64
 import os
@@ -43,7 +14,6 @@ HEX32 = {"JWT_SECRET", "INTERNAL_API_TOKEN", "JWT_REFRESH_SECRET", "RUNTIME_LOGS
 LONG = {"DJANGO_SECRET"}
 FERNET = {"APP_ENVS_ENCRYPTION_KEYS"}
 SHARED = {"JWT_SECRET", "INTERNAL_API_TOKEN"}
-# AES-256 keys (base64 of 32 bytes): one per name, written identically wherever the name appears.
 AES_SHARED = {"GITHUB_TOKEN_ENCRYPTION_KEYS", "PROVIDER_CREDENTIAL_ENCRYPTION_KEYS"}
 
 DUMMY_AWS_ARN = "arn:aws:iam::123456789012:user/launchpad-platform"
@@ -51,7 +21,6 @@ OIDC_SIGNING_KEY_AAD = b"launchpad:oidc-signing-key:v1"
 
 
 def sealed_oidc_signing_key(aes_key_b64: str):
-    """One LAUNCHPAD_OIDC_SIGNING_KEYS entry in the enc:v1 format shared/crypto/github_token.py opens."""
     try:
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
@@ -161,8 +130,6 @@ def main() -> int:
 
     def dummy_for(key: str, value: str) -> str:
         if key == "LAUNCHPAD_OIDC_SIGNING_KEYS":
-            # Only without python3-cryptography. Fine for MODE=dev (the issuer answers 503), but a
-            # MODE=prod test host refuses to boot with it; floci/bootstrap-platform.sh drops it.
             warnings.append(
                 "LAUNCHPAD_OIDC_SIGNING_KEYS is a file: placeholder (python3-cryptography is missing): "
                 "MODE=dev is fine; for MODE=prod install it and rerun, or seal a key with "
@@ -190,7 +157,6 @@ def main() -> int:
         dest.write_text("\n".join(lines) + "\n")
         dest.chmod(stat.S_IRUSR | stat.S_IWUSR)
 
-    # Compose interpolation file
     envfile = HERE / ".env.example"
     if envfile.exists():
         dest = out.parent / ".env" if out.name == "env" else out / ".env"

@@ -1,6 +1,3 @@
-"""Every application-service consumer thread is supervised: restarted however it ends."""
-
-
 def test_application_service_supervises_every_consumer(schema_db, monkeypatch, settings):
     import sys
 

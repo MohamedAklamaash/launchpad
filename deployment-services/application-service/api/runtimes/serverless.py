@@ -1,11 +1,3 @@
-"""Real serverless-container runtime (Cloud Run, Container Apps), one class for every provider.
-
-Every provider call is an allowlisted operation run by infrastructure-service's broker
-(api/runtimes/broker.py); this side never holds a cloud credential and never builds a provider
-request. URLs, service references and revisions come from the provider's response, never
-fabricated. Beta, mock-verified, and selected only when the provider is listed in
-REAL_PROVISIONING_PROVIDERS (api/runtimes/registry.py).
-"""
 import logging
 
 from django.conf import settings
@@ -23,7 +15,6 @@ REQUIRED_ENVIRONMENT_FIELDS = ("cluster_arn", "ecr_repository_url")
 CPU_CHOICES = (0.25, 0.5, 1, 2, 4)
 LOG_LINES = 200
 REQUEST_SERIES = "request_count"
-
 
 
 def _cpu(value) -> str:

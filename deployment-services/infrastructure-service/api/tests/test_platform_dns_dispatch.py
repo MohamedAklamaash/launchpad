@@ -1,11 +1,3 @@
-"""process_reconcile_message — the testable core of run_dns_writer's on_message.
-
-Covers the two fixes the pre-review pass flagged: a hostile/wrong-region alb_dns must be a
-discard, never a requeue (a customer-writable EKS Ingress status could redeliver forever
-and, with prefetch_count=1, starve every other infra behind it); and the coalescing key
-must be cleared before converging, not left to expire, or a reconcile that arrives while an
-earlier one for the same infra is still being processed is silently dropped.
-"""
 import json
 import uuid
 
@@ -47,18 +39,12 @@ def test_malformed_body_raises_malformed_not_generic():
 
 
 def test_non_uuid_infrastructure_id_is_malformed_not_a_django_validation_error(db):
-    """Django's UUIDField raises ValidationError (not caught anywhere else in the stack) on
-    a non-UUID string — without validating the shape up front, that would escape
-    parse_reconcile_message as an unclassified exception and be requeued forever instead of
-    discarded as the poison message it is."""
     body = json.dumps({"infrastructure_id": "not-a-uuid"}).encode()
     with pytest.raises(MalformedReconcileMessage):
         process_reconcile_message(body, dev_mode=True)
 
 
 def test_permanent_botocore_error_is_classified_not_requeued_forever(make_infra, monkeypatch):
-    """InvalidChangeBatch/InvalidInput from Route53 itself will never succeed on retry —
-    must surface as PermanentReconcileError so the caller discards rather than requeues."""
     from api.services.platform_dns.dispatch import PermanentReconcileError
     from botocore.exceptions import ClientError
 
@@ -102,8 +88,6 @@ def test_transient_botocore_error_is_not_classified_as_permanent(make_infra, mon
 
 
 def test_hostile_alb_dns_raises_validation_error_not_requeued_forever(make_infra):
-    """A customer-writable EKS Ingress status pointing at a claimable/wrong-region target
-    must surface as InvalidDnsRecordError — the caller discards on this, never requeues."""
     infra = make_infra(alb_dns="attacker-bucket.s3.amazonaws.com")
     body = json.dumps({"infrastructure_id": str(infra.id)}).encode()
 

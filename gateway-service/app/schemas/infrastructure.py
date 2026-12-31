@@ -104,8 +104,6 @@ class OnboardingCallbackBody(BaseModel):
 
 
 class K8sAgentPollBody(BaseModel):
-    """What the in-cluster agent of a bring-your-own Kubernetes cluster sends on every poll; the
-    agent token travels in the Authorization header."""
     infra_id: str = Field(description="Infrastructure UUID the agent serves")
     agent_version: str | None = Field(default=None, description="Agent build")
     namespace: str | None = Field(default=None, description="Namespace the agent runs in")

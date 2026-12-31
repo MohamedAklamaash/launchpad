@@ -1,5 +1,3 @@
-"""Bootstrap tests: get-or-create idempotency, network-policy enablement (C3),
-ALB hostname poll success and timeout-to-distinct-error."""
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -62,10 +60,6 @@ def _rbac_and_admission(monkeypatch):
 
 
 def test_ensure_namespace_creator_rbac_grants_only_the_deployers_cluster_scoped_needs(monkeypatch):
-    """The deploy role's access entry is namespace-scoped to app-* (infra/aws/modules/eks/
-    main.tf). This ClusterRole covers only what that can't: its own namespace's lifecycle
-    and the quota/limit guardrails `edit` can't write. No list/update/patch, no other
-    resource."""
     rbac, _ = _rbac_and_admission(monkeypatch)
 
     eb._ensure_namespace_creator_rbac(object(), [])
@@ -94,9 +88,6 @@ def test_ensure_namespace_creator_rbac_binds_the_deployer_group(monkeypatch):
 
 
 def test_admission_guard_confines_every_granted_resource_to_app_namespaces(monkeypatch):
-    """RBAC can't scope a cluster-wide grant by name prefix; the admission policy is what
-    keeps the deploy role out of kube-system. It must cover every resource the ClusterRole
-    grants, apply only to the deployer group, and deny (not warn/audit)."""
     rbac, admission = _rbac_and_admission(monkeypatch)
 
     eb._ensure_namespace_creator_rbac(object(), [])
@@ -118,7 +109,6 @@ def test_admission_guard_confines_every_granted_resource_to_app_namespaces(monke
 
 
 def test_ensure_namespace_creator_rbac_replaces_existing_rules_on_rerun(monkeypatch):
-    """A cluster bootstrapped with older rules must pick up the current ones on reprovision."""
     rbac, admission = _rbac_and_admission(monkeypatch)
     rbac.create_cluster_role.side_effect = _conflict()
     rbac.create_cluster_role_binding.side_effect = _conflict()
@@ -153,9 +143,6 @@ def test_ensure_bootstrap_ingress_is_rerun_safe(monkeypatch):
 
 
 def test_ensure_bootstrap_ingress_never_creates_an_empty_backend_service(monkeypatch):
-    """H6: the old empty-backend Service (no pods ever behind it) is what made unmatched
-    traffic hit a target group with zero healthy targets and answer 503. The fixed-response
-    action needs no Service at all."""
     core = MagicMock()
     networking = MagicMock()
     monkeypatch.setattr(eb.k8s, "CoreV1Api", lambda api: core)
@@ -167,8 +154,6 @@ def test_ensure_bootstrap_ingress_never_creates_an_empty_backend_service(monkeyp
 
 
 def test_ensure_bootstrap_ingress_declares_a_fixed_404_default_action(monkeypatch):
-    """H6: unmatched :443/:80 traffic on the shared ALB group must get a clean 404, not the
-    503 an empty-backend Service produced — see plan/H-hardening.md's H6 section."""
     core = MagicMock()
     networking = MagicMock()
     monkeypatch.setattr(eb.k8s, "CoreV1Api", lambda api: core)
@@ -188,14 +173,6 @@ def test_ensure_bootstrap_ingress_declares_a_fixed_404_default_action(monkeypatc
 
 
 def test_ensure_bootstrap_ingress_declares_only_http_80_at_creation(monkeypatch):
-    """No certificate exists yet at bootstrap time (this runs before any infra has ever
-    requested one), and an ALB HTTPS listener cannot be created without one — a hard
-    CreateListener constraint, not a controller choice. Declaring HTTPS:443 here would make
-    the controller fail to resolve a certificate for the group and never write an ALB
-    hostname onto this Ingress's status, timing out bootstrap for every new EKS cluster
-    (a real regression caught and reverted during the B1 security review's second round).
-    HTTPS:443 is added later, only once a certificate actually exists — see
-    apply_eks_tls."""
     core = MagicMock()
     networking = MagicMock()
     monkeypatch.setattr(eb.k8s, "CoreV1Api", lambda api: core)
@@ -238,7 +215,6 @@ def test_wait_for_alb_hostname_timeout_raises_distinct_marker(monkeypatch):
 
     assert eb.ALB_TIMEOUT_MARKER in str(exc_info.value)
     assert eb.ALB_TIMEOUT_MARKER in exc_info.value.logs
-    # The marker must not trip the transient-retry substring match.
     from api.services.terraform_worker import TerraformWorker
     assert not TerraformWorker._is_transient_error(eb.ALB_TIMEOUT_MARKER)
 
@@ -253,8 +229,6 @@ def test_bootstrap_refuses_dev_or_mock(monkeypatch):
 
 
 def test_bootstrap_refuses_a_mock_infra_outside_dev_mode(monkeypatch):
-    """The dev-mode case above short-circuits before is_mock is ever read, so it cannot
-    catch a regression that lets a mock infrastructure bootstrap against real AWS."""
     monkeypatch.setattr(eb, "is_dev_mode", lambda mode: False)
     with pytest.raises(eb.EksBootstrapError, match="dev/mock"):
         eb.bootstrap_eks_environment(
@@ -262,8 +236,6 @@ def test_bootstrap_refuses_a_mock_infra_outside_dev_mode(monkeypatch):
             credentials={}, region="us-east-1", cluster_name="infra-x",
         )
 
-
-# ── F1b part 2: ALB Auto Mode group name uses dns_label, never a UUIDv7 prefix ──────────
 
 def test_ingress_group_name_uses_dns_label():
     infra = SimpleNamespace(id="11111111-2222-3333-4444-555555555555", dns_label="a1b2c3d4e5f6a7b8")
@@ -276,19 +248,12 @@ def test_ingress_group_name_falls_back_to_id_prefix_without_a_dns_label():
 
 
 def test_ingress_group_name_never_uses_the_id_prefix_when_a_label_exists():
-    """The regression this replaces: str(infra.id)[:8] repeats every ~65s platform-wide
-    (UUIDv7's leading 48 bits are a millisecond timestamp) and is forceable from the row's
-    own created_at — dns_label is independent random entropy instead (CLAUDE.md)."""
     infra = SimpleNamespace(id="11111111-2222-3333-4444-555555555555", dns_label="a1b2c3d4e5f6a7b8")
     group_name = eb._ingress_group_name(infra)
     assert str(infra.id)[:8] not in group_name
 
 
 def test_bootstrap_ensures_ingress_class_with_the_dns_label_group_name(monkeypatch):
-    """Existing clusters are unaffected: _ensure_ingress_class only creates the
-    IngressClassParams object once (_get_or_create swallows 409, never updates it), so
-    this only changes what a *first-time* bootstrap requests, never an existing cluster's
-    already-recorded group."""
     infra = SimpleNamespace(id="11111111-2222-3333-4444-555555555555", dns_label="a1b2c3d4e5f6a7b8", is_mock=False)
     monkeypatch.setattr(eb, "is_dev_mode", lambda mode: False)
 
@@ -321,8 +286,6 @@ def test_bootstrap_ensures_ingress_class_with_the_dns_label_group_name(monkeypat
 
 
 def test_bootstrap_wires_up_the_namespace_creator_rbac(monkeypatch):
-    """Without this step the deploy role can never create its own app-{slug} namespace on a
-    freshly provisioned cluster: the real bug this fix addresses."""
     infra = SimpleNamespace(id="x", dns_label="a1b2c3d4e5f6a7b8", is_mock=False)
     monkeypatch.setattr(eb, "is_dev_mode", lambda mode: False)
 
@@ -350,8 +313,6 @@ def test_bootstrap_wires_up_the_namespace_creator_rbac(monkeypatch):
     assert rbac_calls == [1]
 
 
-# ── F1b part 3a: apply_eks_tls ──────────────────────────────────────────────────────────
-
 def test_apply_eks_tls_refuses_mock_infra_outside_dev_mode():
     from api.services.platform_dns.route53_client import MockRealMismatch
 
@@ -373,8 +334,6 @@ def test_apply_eks_tls_refuses_real_infra_inside_dev_mode():
 
 
 def test_apply_eks_tls_dev_mode_skips_k8s_and_returns_true(monkeypatch):
-    """Mock end-to-end: there is no real cluster to patch (bootstrap_eks_environment already
-    refuses to run against one), so a mock/dev caller gets True with no k8s API traffic."""
     session = MagicMock()
     monkeypatch.setattr(eb, "_boto_session", lambda credentials, region: session)
 
@@ -412,27 +371,16 @@ def test_apply_eks_tls_patches_the_cert_onto_the_class_and_443_onto_the_bootstra
     )
 
     assert result is True
-    # B1 (security review, second round): listenPorts is deliberately NOT patched onto the
-    # shared class — the AWS Load Balancer Controller documents class-level
-    # IngressClassParams fields as overriding the equivalent per-Ingress annotation, so
-    # setting it here would silently widen every Ingress (including the host-only one
-    # scoped to HTTPS:443) back onto both ports.
     manager.custom.patch_cluster_custom_object.assert_called_once_with(
         "eks.amazonaws.com", "v1", "ingressclassparams", eb.INGRESS_CLASS_NAME,
         {"spec": {"certificateARNs": [cert_arn]}},
     )
-    # HTTPS:443 is added to the bootstrap Ingress here — the first point a certificate is
-    # known to exist — not at _ensure_bootstrap_ingress time (no cert exists there yet, and
-    # an ALB HTTPS listener cannot be created without one).
     manager.networking.patch_namespaced_ingress.assert_called_once_with(
         "bootstrap", eb.BOOTSTRAP_NAMESPACE,
         {"metadata": {"annotations": {
             "alb.ingress.kubernetes.io/listen-ports": '[{"HTTP": 80}, {"HTTPS": 443}]',
         }}},
     )
-    # The certificate patch must land before the Ingress patch that triggers the
-    # controller's reconcile of it, or the reconcile could run against a class with no
-    # resolvable certificate yet.
     call_order = [name for name, _args, _kwargs in manager.mock_calls]
     assert call_order.index("custom.patch_cluster_custom_object") < call_order.index(
         "networking.patch_namespaced_ingress"
@@ -440,9 +388,6 @@ def test_apply_eks_tls_patches_the_cert_onto_the_class_and_443_onto_the_bootstra
 
 
 def test_replace_on_rerun_carries_the_live_resource_version(monkeypatch):
-    """Real EKS: replacing the ValidatingAdmissionPolicy without metadata.resourceVersion
-    is a 422 ("must be specified for an update"), which failed every reprovision of an
-    existing cluster. Each replace must send the version it just read."""
     rbac, admission = _rbac_and_admission(monkeypatch)
     rbac.create_cluster_role.side_effect = _conflict()
     admission.create_validating_admission_policy.side_effect = _conflict()
@@ -460,4 +405,3 @@ def test_replace_on_rerun_carries_the_live_resource_version(monkeypatch):
     assert policy.metadata.resource_version == "101"
     assert binding.metadata.resource_version == "202"
     assert role.metadata.resource_version == "303"
-

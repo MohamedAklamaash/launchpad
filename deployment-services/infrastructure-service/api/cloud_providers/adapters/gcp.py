@@ -35,13 +35,10 @@ def _issuer_configured() -> bool:
 
 
 class GcpAdapter(IdentityCallbackAdapter):
-    """Keyless: Launchpad's OIDC issuer, a workload identity pool and one provider per infrastructure
-    in the customer's project (api/cloud_providers/gcp/federation.py). Mock-verified only."""
 
     provider_id = "gcp"
     policy_module_path = "api.cloud_providers.gcp.policy_data"
     terraform_layout = LAYOUT
-    # v5 adds launchpad-builder, the build source bucket and roles/cloudbuild.builds.editor.
     in_account_build_min_policy_version = 5
 
     def normalize_code(self, raw) -> str:
@@ -85,8 +82,6 @@ class GcpAdapter(IdentityCallbackAdapter):
         return public, None
 
     def check_binding(self, infra, public) -> None:
-        """Before the onboarding token is burned: the reported provider and bucket are the ones this
-        infrastructure's names derive to, and (real mode) Launchpad can exchange a token through them."""
         from api.cloud_providers.gcp import federation
 
         if public.get("trust_mode") != WEB_IDENTITY:
@@ -115,12 +110,9 @@ class GcpAdapter(IdentityCallbackAdapter):
         return WEB_IDENTITY if _issuer_configured() else None
 
     def real_path_configured(self) -> bool:
-        """GCP's only real trust is keyless: it needs Launchpad's OIDC issuer."""
         return _issuer_configured()
 
     def apply_policy_refresh(self, infra, data) -> None:
-        """A refresh run that set up keyless access moves an infrastructure connected before it, once
-        Launchpad has exchanged a token through the new provider (real mode)."""
         from api.cloud_providers.gcp import federation
         from api.models.infrastructure import Infrastructure
 
@@ -173,8 +165,6 @@ class GcpAdapter(IdentityCallbackAdapter):
 
         identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
         if identity.get("trust_mode") != WEB_IDENTITY or not identity.get("project_number"):
-            # Only an infrastructure the setup command once connected can be "connected before keyless
-            # access"; one whose command never ran has nothing in the project and nothing to refresh.
             if not infra.is_cloud_authenticated and not identity.get("project_number"):
                 raise ProvisioningUnavailable(GCP_NEVER_CONNECTED)
             raise ProvisioningUnavailable(GCP_NO_CREDENTIAL)
@@ -188,9 +178,6 @@ class GcpAdapter(IdentityCallbackAdapter):
 
     @contextmanager
     def terraform_session(self, infra, credentials):
-        """The google provider and the gcs backend refresh their own tokens from an external_account
-        credential whose subject token comes from a loopback endpoint, so a long apply never runs on an
-        expired token. The file names only that endpoint and the deployer; it holds no key."""
         from api.cloud_providers.gcp import federation
         from api.services.oidc_token_server import serve_tokens
 
@@ -224,8 +211,6 @@ class GcpAdapter(IdentityCallbackAdapter):
                 os.unlink(path)
 
     def ensure_state_backend(self, infra, credentials) -> None:
-        """The script creates the bucket (Launchpad's role cannot create buckets). Before every run,
-        check it exists and belongs to this project, so state never lands in a look-alike bucket."""
         from api.cloud_providers.gcp import federation
 
         try:
@@ -257,8 +242,6 @@ class GcpAdapter(IdentityCallbackAdapter):
         return self._deployer_token(infra).token
 
     def cluster_access(self, infra, environment) -> dict:
-        """Short-lived GKE API access: the cluster's endpoint and CA from the container API, and the
-        deployer's access token as the bearer (GKE accepts Google OAuth tokens)."""
         import requests
         from api.services import provisioning_messages as msg
 
@@ -321,8 +304,6 @@ class GcpAdapter(IdentityCallbackAdapter):
     BUCKET_RECHECK_SECONDS = 600
 
     def _verify_build_bucket(self, infra, bucket) -> None:
-        """A look-alike source bucket in another project would receive the customer's source, and the
-        builder would build whatever it holds: check the owner, at most every BUCKET_RECHECK_SECONDS."""
         import time
 
         from api.cloud_providers.gcp import federation
@@ -348,7 +329,6 @@ class GcpAdapter(IdentityCallbackAdapter):
         }
 
     def build_context(self, infra, environment) -> dict:
-        """Cloud Build in the customer's project, running as launchpad-builder (policy v5)."""
         from api.services import provisioning_messages as msg
 
         if not self.builds_in_account(infra) or not getattr(environment, "build_project", None):

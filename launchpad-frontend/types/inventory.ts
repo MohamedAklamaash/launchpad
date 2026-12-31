@@ -1,5 +1,3 @@
-/** Read-only inventory of what already exists in a connected account (docs/DISCOVERY.md). */
-
 export type InventoryCategory =
   | 'networks'
   | 'compute'
@@ -30,10 +28,8 @@ export const INVENTORY_CATEGORIES: InventoryCategory[] = [
 
 export type InventoryAccessStatus = 'ok' | 'denied' | 'error' | 'timeout' | 'unsupported';
 
-/** Relationship keys a row may carry: ids of other rows. */
 export type RelationKey = 'network' | 'subnet' | 'firewall' | 'parent';
 
-/** One structured, display-only table inside a row (firewall rules, routes, listeners, ...). */
 export type DetailRow = Record<string, string | number | boolean | null>;
 
 export interface InventoryItem {
@@ -57,7 +53,6 @@ export interface InventoryItem {
   relations: Partial<Record<RelationKey, string[]>>;
   details: Record<string, DetailRow[]>;
   flags: string[];
-  /** What the signed-in user's catalog offers on this row, each enabled or disabled with a reason. */
   available_actions?: ActionAvailability[];
 }
 
@@ -67,7 +62,6 @@ export interface InventoryAccess {
   region: string | null;
   actions: string[];
   message: string | null;
-  /** The provider service inside the section this row is about, when a section has several. */
   service: string | null;
 }
 
@@ -141,7 +135,6 @@ export interface Inventory {
   sections: InventorySection[];
   read_actions: string[];
   denied_actions: string[];
-  /** True for owners and admins of an infrastructure whose provider has actions. */
   can_act?: boolean;
   action_catalog?: ActionSpec[];
   filters: InventoryFiltersEcho;
@@ -179,7 +172,6 @@ export interface InventoryTopology {
 
 export interface InventoryQuery {
   refresh?: boolean;
-  /** Serve the fresh snapshot or get nothing back; never reads the account. */
   cachedOnly?: boolean;
   regions?: string[];
   category?: InventoryCategory | null;
@@ -189,7 +181,6 @@ export interface InventoryQuery {
   kind?: string | null;
   flag?: string | null;
   relatedTo?: string | null;
-  /** Column name, `-` prefix for descending. */
   sort?: string | null;
   page?: number;
   pageSize?: number;
@@ -215,12 +206,10 @@ export interface InventorySummary {
   findings: { total: number; high: number; medium: number; cost_leak_monthly_usd: number };
 }
 
-/** Safe actions on discovered resources (docs/INVENTORY_ACTIONS.md): the catalog comes from the API, per provider. */
 export interface ActionSpec {
   id: string;
   label: string;
   title: string;
-  /** Plain words; `{name}` stands for the resource's name. */
   consequence: string;
   destructive: boolean;
   typed_confirmation: boolean;

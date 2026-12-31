@@ -1,6 +1,3 @@
-"""Tag-contract lint: everything Launchpad creates in a customer account carries the infra and managed
-tags (shared/tag_contract.py), so the teardown sweeper finds it even when Terraform state is lost.
-See api/cloud_providers/tag_lint.py and docs/TEARDOWN.md."""
 import ast
 import uuid
 from pathlib import Path
@@ -19,7 +16,6 @@ from shared.tag_contract import required_keys
 DEPLOYMENT_SERVICES = Path(__file__).resolve().parents[3]
 SERVICE = Path(__file__).resolve().parents[2]
 
-# Trees whose resources take tags from var.labels; AWS takes them from the provider's default_tags.
 LABELS_FROM_VARIABLE = ("gcp", "azure")
 
 
@@ -59,8 +55,6 @@ def test_aws_layout_default_tags_carry_the_contract():
 
 @pytest.mark.parametrize("tree", LABELS_FROM_VARIABLE)
 def test_rendered_layout_roots_pass_the_contract_labels(tree):
-    """The example roots are the layout renderer's output (test_terraform_layout keeps them in sync),
-    so every module call there gets var.labels with the contract keys."""
     provider_id = tree
     roots = sorted((SERVICE / "infra" / tree / "examples").glob("*/main.tf"))
     assert roots
@@ -70,7 +64,6 @@ def test_rendered_layout_roots_pass_the_contract_labels(tree):
             assert f'"{key}"' in text, f"{root.relative_to(SERVICE)} lacks the {key} label"
 
 
-# SDK calls that create a taggable resource outside Terraform, and the keyword carrying its tags.
 SDK_CREATE_TAG_KWARG = {
     "create_security_group": "TagSpecifications",
     "create_log_group": "tags",
@@ -85,8 +78,6 @@ SDK_CREATE_TAG_KWARG = {
     "run_instances": "TagSpecifications",
 }
 
-# Call sites that are not direct SDK calls (Launchpad wrappers with their own signatures), or that
-# would be listed here with the reason. S3 buckets have no tag-on-create: tag them right after.
 SDK_CALL_ALLOWED = {
     ("infrastructure-service/api/services/custom_domain_service.py", "request_certificate"):
         "wrapper around custom_domain_cert.request_certificate, which tags",

@@ -62,7 +62,6 @@ function InfrastructureDetailPageInner() {
   const { infra, apps, loading, loadData } = useInfrastructureData(id);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const searchParams = useSearchParams();
-  // The Your cloud findings link a Launchpad-managed row straight to the teardown flow.
   const [nukeOpen, setNukeOpen] = useState(searchParams.get('action') === 'delete-everything');
   const [refreshPolicyOpen, setRefreshPolicyOpen] = useState(false);
   const [cfnRefreshOpen, setCfnRefreshOpen] = useState(false);

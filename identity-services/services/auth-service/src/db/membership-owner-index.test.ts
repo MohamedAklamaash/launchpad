@@ -1,8 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-// env.ts validates process.env at import time via zod — dummy values only, never real
-// secrets. Same preamble as account-backfill.service.test.ts.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -24,14 +22,6 @@ process.env.REDIS_PORT = '1';
 process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
-// This suite does not have a real Postgres to run migrations against (constraint for this
-// change), so the DB-level "inserting a second owner row fails" invariant is verified two
-// ways instead of by provoking a real unique-violation:
-//   1. here — the exact SQL this service applies on boot (db/index.ts's
-//      applyPendingSchemaPatches) declares a partial unique index that makes a second
-//      `owner` row per organization_id impossible at the Postgres level.
-//   2. src/service/organizations/membership-owner-guard.test.ts — the service-level guard
-//      that stops application code from ever attempting it in the first place.
 const { sequelize } = await import('@/db/sequalize');
 const {
     initModels,
@@ -45,17 +35,10 @@ test('the memberships owner partial unique index is scoped to role = owner, excl
     assert.match(sql, /CREATE UNIQUE INDEX IF NOT EXISTS/i);
     assert.match(sql, /ON memberships \(organization_id\)/i);
     assert.match(sql, /WHERE role = 'owner'/i);
-    // F9 ticket 4: a tombstoned owner row (defensive — removeMember already refuses to
-    // remove an owner, so this should never occur in practice) must not be able to block
-    // a legitimate new owner at this organization_id.
     assert.match(sql, /removed_at IS NULL/i);
 });
 
 test('the legacy ticket-2 owner index (no removed_at exclusion) is dropped, not redefined under its old name', () => {
-    // CREATE UNIQUE INDEX IF NOT EXISTS is a no-op against an index that already exists
-    // under a given name, even with a different WHERE clause — redefining the ticket-2
-    // index under its OLD name would silently never apply this change on an environment
-    // where that index already exists. The new index must have a different name.
     assert.notEqual(
         MEMBERSHIPS_ONE_OWNER_PER_ORG_LEGACY_INDEX_NAME,
         'memberships_one_owner_per_org_active',

@@ -1,6 +1,4 @@
 # ruff: noqa: F811
-"""Bitbucket Cloud webhook handling against payloads shaped as Atlassian documents them
-(api/tests/fixtures/bitbucket/README.md says which parts are documented and which are guessed)."""
 import hashlib
 import hmac
 import json

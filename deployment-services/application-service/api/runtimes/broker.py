@@ -1,5 +1,3 @@
-"""Runs one allowlisted serverless-container operation through infrastructure-service
-(POST internal/infrastructures/runtime-operation/), which alone holds the provider credential."""
 from django.conf import settings
 
 PATH = "/api/v1/internal/infrastructures/runtime-operation/"

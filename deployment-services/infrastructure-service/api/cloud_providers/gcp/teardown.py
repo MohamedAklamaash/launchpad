@@ -1,15 +1,3 @@
-"""GCP TeardownPort: everything Launchpad created in one project for one infrastructure.
-
-Found two ways, so strays show up even when Terraform state is lost: by the label contract
-(launchpad-infra=<id>) on resources that take labels, and by the infrastructure's name prefix
-lp-<hash> (terraform_layout.resource_name) on networking that cannot be labelled. A GKE Ingress load
-balancer is followed from its forwarding rule (on the network or on the reserved ingress address) to
-its proxy, URL map, backend services and health checks. Calls run as launchpad-deployer through the
-keyless token; Launchpad cannot remove its own access (pool, provider, service accounts, custom role,
-buckets), so revoke_access returns those as manual steps for delete_gcp_launchpad.sh.
-
-Mock-verified only: never run against a real project (real GCP runs are on hold).
-"""
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -113,7 +101,6 @@ class GcpTeardown(TeardownPort):
         return [Found(kind, i["name"], self._where(i), i["selfLink"], owner) for i in items]
 
     def _scanners(self):
-        """(scope, list function) in deletion order: what uses a thing comes before the thing."""
         p, r = self.project, self.region
         run = f"{_api('run', 'v2')}/projects/{p}/locations/{r}/services"
         gke = f"{_api('container', 'v1')}/projects/{p}/locations"
@@ -194,9 +181,6 @@ class GcpTeardown(TeardownPort):
             self._remember_chain(found)
         return found
 
-    # The chain behind a forwarding rule is only reachable from the rule. Its delete is asynchronous,
-    # so a proxy can still be "in use" when the rule is already gone: sweep remembers what it found
-    # (infra.metadata) so a later sweep and verify still see the rest of the chain.
     record_chain = False
     _CHAIN_KEY = "teardown_lb_chain"
 
@@ -308,9 +292,6 @@ class GcpTeardown(TeardownPort):
         return [self._resource(f) for f in self._scan(rt.Scan())] + self._access(ctx)
 
     def destroy(self, ctx):
-        """Runtime services first (they hold subnet addresses), then Terraform. A failed Terraform destroy
-        is reported as present, not failed: the label sweep that follows removes what it left, and verify
-        judges."""
         from api.models.environment import Environment
 
         services = [self._resource(f) for f in self._scan(rt.Scan(), only="run")]

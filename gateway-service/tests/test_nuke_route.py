@@ -1,5 +1,3 @@
-"""The dashboard's Nuke infrastructure button needs POST/GET /api/infrastructures/{id}/nuke
-routed to infrastructure-service — same proxy pattern as reissue-token/exit."""
 import os
 
 import pytest

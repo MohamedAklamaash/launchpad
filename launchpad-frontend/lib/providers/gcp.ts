@@ -4,7 +4,6 @@ import type { ProviderAdapter, ScriptEnvSource } from './types';
 
 const ID_VAR = 'LAUNCHPAD_GCP_PROJECT_ID';
 
-/** Keyless access (workload identity federation) whenever Launchpad runs its OIDC issuer. */
 function keylessEnv(infra: ScriptEnvSource): string[] {
   const issuer = infra.provider_trust?.issuer;
   return issuer ? [`export LAUNCHPAD_OIDC_ISSUER=${issuer}`] : [];

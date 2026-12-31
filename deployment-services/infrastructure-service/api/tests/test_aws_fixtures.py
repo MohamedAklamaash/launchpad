@@ -1,8 +1,3 @@
-"""Tests for api.mock.aws_fixtures — synthesized dev-mode AWS outputs/metadata.
-
-Validates the synthesized values satisfy the same shape/validation the real
-publish path enforces (alb_dns pattern, hex-only sg-/vpc- ids).
-"""
 import re
 import uuid
 from types import SimpleNamespace
@@ -12,7 +7,6 @@ from api.common import naming
 from api.mock import aws_fixtures
 from shared.enums.orchestrator import ComputeType
 
-# Same regex the publish path in terraform_worker._save_outputs uses.
 SG_RE = re.compile(r"^sg-[0-9a-f]{8,17}$")
 ALB_DNS_RE = re.compile(r"^lp-[0-9a-f]{8}-alb-\d{10}\.[a-z0-9-]+\.elb\.amazonaws\.com$")
 VPC_RE = re.compile(r"^vpc-[0-9a-f]{8,17}$")

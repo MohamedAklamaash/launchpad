@@ -1,6 +1,5 @@
 import { cn } from '@/lib/utils';
 
-/** Group of mutually exclusive cards. Buttons with `aria-pressed`, not radios (e2e/SELECTORS.md). */
 export function ChoiceGroup({
   label,
   labelledBy,
@@ -34,10 +33,6 @@ export function RecommendedChip({ className }: { className?: string }) {
   );
 }
 
-/**
- * One option in a ChoiceGroup. The title comes first in DOM order so the accessible name starts
- * with it; chips, eyebrow and meta follow. `description` is one plain-words line.
- */
 export function ChoiceCard({
   selected,
   onSelect,
@@ -56,12 +51,9 @@ export function ChoiceCard({
   onSelect: () => void;
   title: string;
   description?: React.ReactNode;
-  /** Small line above the title, for the kind of thing this is ("Containers"). */
   eyebrow?: string;
-  /** Right-aligned slot: a cost line, "Can't be changed later", a region id. */
   meta?: React.ReactNode;
   recommended?: boolean;
-  /** Status chip rendered after the title (Preview, Beta). */
   chip?: React.ReactNode;
   mark?: React.ReactNode;
   disabled?: boolean;

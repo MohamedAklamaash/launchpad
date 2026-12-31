@@ -50,7 +50,6 @@ def derive_health(*, status: str, is_sleeping: bool, probe_state: str = "") -> H
 
 def classify_probe(*, healthy_targets: float | None, desired_count: int,
                    requests: float | None, errors_5xx: float | None) -> str | None:
-    """None when the compute reports no load-balancer signal: health then rests on deploy status alone."""
     if healthy_targets is None:
         return None
     if healthy_targets < 1:

@@ -1,6 +1,3 @@
-"""The dashboard reads this to decide which compute targets to offer, so it must track
-EKS_ENABLED exactly — the flag is enforced at create and at provision dispatch, and an
-option the server will reject should never be selectable."""
 import pytest
 from api.views.capabilities import list_capabilities
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -55,8 +52,6 @@ def test_demo_mode_is_off_in_prod_mode(settings, user):
 
 
 def test_capabilities_is_not_auth_exempt(settings):
-    """A platform-configuration read must not be reachable anonymously the way the static
-    AWS region list is."""
     exempt = list(getattr(settings, "INTERNAL_AUTH_EXEMPT_PATHS", []))
     exempt += list(getattr(settings, "INTERNAL_AUTH_EXEMPT_PREFIXES", []))
     assert not any("capabilities" in path for path in exempt)

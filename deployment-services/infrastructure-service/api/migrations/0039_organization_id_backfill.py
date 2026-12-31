@@ -3,12 +3,6 @@ from shared.utils.org_id import personal_org_id
 
 
 def backfill_organization_id(apps, schema_editor):
-    """Personal-org backfill: every existing Infrastructure/Database row gets the
-    uuid5(ORG_NAMESPACE, legacy_owner_user_id) personal-org id computed straight off
-    the owner id each table already carries (Database has none of its own, so it goes
-    through its parent Environment -> Infrastructure) -- no call to auth-service
-    needed. Idempotent: the `organization_id__isnull=True` filter means a row already
-    stamped is never recomputed or overwritten, even by a re-run."""
     Infrastructure = apps.get_model('api', 'Infrastructure')
     Database = apps.get_model('api', 'Database')
 

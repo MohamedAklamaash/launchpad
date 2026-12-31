@@ -1,6 +1,3 @@
-"""The app security group is created outside terraform state (shared.aws.app_security_group),
-so pre-destroy must remove it or the VPC delete fails with DependencyViolation. Found by
-the Floci run in docs/LOCAL_AWS_EMULATOR.md: destroy hung until the group was deleted."""
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -60,8 +57,6 @@ def _run(infra, ec2):
 
 @pytest.mark.django_db
 def test_app_security_group_is_unreferenced_then_deleted(make_infra):
-    """DB_SG is terraform-tagged as ours, as on AWS; a nuke destroys it after this step,
-    so its rule naming the app SG must still be revoked first."""
     infra = make_infra()
     ec2 = _ec2()
     _run(infra, ec2)

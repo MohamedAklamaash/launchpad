@@ -25,7 +25,6 @@ function Row({ line }: { line: DiffLine }) {
   );
 }
 
-/** One file's change, read-only, with line numbers; a mode-only change says so instead of showing lines. */
 export function FileDiff({ file }: { file: FixFileDiff }) {
   const modeText = modeChangeText(file);
   return (

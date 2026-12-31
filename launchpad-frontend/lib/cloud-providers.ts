@@ -15,11 +15,8 @@ export interface ProviderCompute {
   kind: ComputeKind;
   status: ProviderStatus;
   enabled: boolean;
-  /** Whether this deployment lets managed databases be created here; absent when the provider registry decides. */
   databases?: boolean;
-  /** The raw `baseline_cost` (list prices per day); the wizard parses it with parseCostEstimate so other pages do not load lib/cost. Absent on deployments that do not send it. */
   baselineCost?: unknown;
-  /** App kinds this compute runs right now (web, worker, cron); web only when the platform sends none. */
   appKinds: string[];
 }
 
@@ -50,7 +47,6 @@ export interface ProviderCapability {
   databases: ProviderDatabase[];
   defaultCompute?: ComputeType;
   onboarding: { script: string; shell: string };
-  /** The provider can list what already exists in a connected account (the "Your cloud" page). */
   discovery: boolean;
   regionsFromLegacyEndpoint?: boolean;
 }
@@ -59,7 +55,6 @@ export function providerOf(infra: { cloud_provider?: string | null }): CloudProv
   return adapterFor(infra.cloud_provider).id;
 }
 
-/** A Preview compute target (the VM kinds) is Preview on any provider; otherwise the provider's status applies. */
 export function statusOf(infra: { cloud_provider?: string | null; provider_status?: string | null; compute_type?: string | null }): ProviderStatus {
   if (COMPUTE_REGISTRY[infra.compute_type as ComputeType]?.preview === true) return 'preview';
   return isProviderStatus(infra.provider_status) ? infra.provider_status : adapterFor(infra.cloud_provider).status;
@@ -78,7 +73,6 @@ export function computeEndpoint(computeType: string): { label: string; scheme: '
   return d ? { label: d.endpointLabel, scheme: d.endpointScheme } : { label: 'Endpoint', scheme: 'http' };
 }
 
-/** Names where an app URL is served from: the compute's CDN when the URL is on it, else its endpoint. */
 export function urlSourceLabel(computeType: string, url: string): string {
   const d = COMPUTE_REGISTRY[computeType as ComputeType];
   let host = '';

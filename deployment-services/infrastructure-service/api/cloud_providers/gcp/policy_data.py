@@ -53,8 +53,6 @@ def deployer_project_roles(compute_type: str) -> list[str]:
 
 
 def compute_deployer_roles(compute_type: str) -> list[str]:
-    """The deployer roles only this compute type adds: their presence marks a project already
-    serving it, for identities onboarded before the served-types record existed."""
     _check_compute_type(compute_type)
     return _roles(load()["compute_type_deployer_roles"].get(compute_type, []))
 
@@ -65,8 +63,6 @@ def _deployer_entries(compute_type: str) -> list[dict]:
 
 
 def deployer_role_conditions(compute_type: str) -> dict[str, dict]:
-    """Role -> {title, description, expression} for the roles (deployer's and runtime's) bound with a
-    condition. The script binds a role with its condition whichever account gets it."""
     _check_compute_type(compute_type)
     raw = load()
     conditions = raw.get("conditions", {})
@@ -80,7 +76,6 @@ def custom_role_id(role: str) -> str | None:
 
 
 def custom_roles(compute_type: str) -> dict[str, dict]:
-    """Project custom roles the deployer roles of this compute type refer to."""
     defined = load().get("custom_roles", {})
     ids = [custom_role_id(role) for role in deployer_project_roles(compute_type)]
     return {i: {**defined[i], "permissions": sorted(defined[i]["permissions"])} for i in ids if i}
@@ -106,7 +101,6 @@ def deployer_roles_on_runtime_sa() -> list[str]:
 
 
 def document(compute_type: str) -> dict:
-    # Only present when non-empty, so compute types without them keep their released hashes.
     extras = {
         "deployer_role_conditions": deployer_role_conditions(compute_type),
         "custom_roles": custom_roles(compute_type),
@@ -145,9 +139,6 @@ def required_version_for(compute_type: str) -> int:
 
 
 def web_identity_trust() -> dict:
-    """The keyless binding create_gcp_service_account.sh sets up and the broker relies on: the pool, one
-    provider per infrastructure (prefix + sha256 of the full infrastructure id), the exact subject the
-    provider's attribute condition pins, and the Terraform state bucket (prefix + sha256 of the project)."""
     return json.loads(json.dumps(load()["web_identity_trust"]))
 
 
@@ -178,7 +169,6 @@ def state_bucket_roles() -> list[str]:
 
 
 def build() -> dict:
-    """In-account image builds: launchpad-builder's grants and the source bucket the script creates."""
     return json.loads(json.dumps(load()["build"]))
 
 
@@ -192,6 +182,4 @@ def build_roles(key: str) -> list[str]:
 
 
 def discovery() -> dict:
-    """Read-only inventory: which list/get calls the dashboard makes in the project and the grant each
-    relies on. Data for the adapter, the docs and the /security summary; no secrets are ever read."""
     return json.loads(json.dumps(load()["discovery"]))

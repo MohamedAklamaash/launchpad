@@ -1,6 +1,3 @@
-"""Nuke infrastructure's apps step: ApplicationService.nuke_applications_for_infrastructure
-force-deletes every Application on an infra synchronously (AWS cleanup, then the row),
-unlike delete_application's async-enqueue path — and the internal view that fronts it."""
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -85,14 +82,11 @@ def test_nuke_records_errors_and_keeps_processing_other_apps(infra, make_app):
     assert len(result["errors"]) == 1
     assert result["errors"][0]["application_id"] == str(bad.id)
     assert not Application.objects.filter(id=good.id).exists()
-    assert Application.objects.filter(id=bad.id).exists()  # left in place for a nuke retry
+    assert Application.objects.filter(id=bad.id).exists()
 
 
 @pytest.mark.django_db
 def test_nuke_skips_ecs_log_group_capture_for_eks_apps(infra, make_app):
-    """EKS apps are cleaned up via delete_runtime_resources (runtime_refs), not the
-    ECS log-group-keeping path — capturing an /ecs/ log group name for them would be
-    meaningless and the leftovers step would try to delete a name that never existed."""
     from api.services.application_service import ApplicationService
 
     make_app(name="eks-app", runtime_refs={"runtime": "eks", "namespace": "app-eks-app"})
@@ -114,8 +108,6 @@ def test_nuke_is_idempotent_with_no_applications(infra):
     result = ApplicationService().nuke_applications_for_infrastructure(str(infra.id))
     assert result == {"deleted_count": 0, "errors": [], "log_groups": []}
 
-
-# ── internal view ────────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_nuke_internal_view_returns_summary(infra):
@@ -146,9 +138,6 @@ def test_nuke_internal_view_rejects_invalid_body():
 
 
 def test_nuke_internal_path_is_jwt_exempt_and_not_internal_auth_exempt():
-    """The trust boundary: no user JWT is ever sent (JWTAuthMiddleware must not demand
-    one), but X-INTERNAL-TOKEN is still required (InternalAuthMiddleware must NOT
-    exempt it) — see nuke_internal.py's module docstring."""
     from shared.middleware.authentication import EXEMPT_EXACT_PATHS
 
     assert "/api/v1/internal/applications/nuke/" in EXEMPT_EXACT_PATHS
@@ -160,8 +149,6 @@ def test_nuke_internal_path_is_jwt_exempt_and_not_internal_auth_exempt():
         for prefix in getattr(settings, "INTERNAL_AUTH_EXEMPT_PREFIXES", [])
     )
 
-
-# ── task definition delete-after-deregister ─────────────────────────────────────
 
 @pytest.mark.django_db
 def test_deregister_task_definition_also_deletes_the_revision():
@@ -183,7 +170,6 @@ def test_deregister_task_definition_delete_failure_is_non_fatal():
     ecs_client = session.client.return_value
     ecs_client.delete_task_definitions.side_effect = RuntimeError("not supported in this region")
 
-    # Must not raise — a best-effort improvement, never the thing that fails a cleanup.
     ApplicationCleanupService()._deregister_task_definition(session, "arn:x")
 
 
@@ -193,10 +179,6 @@ def test_deregister_task_definition_delete_failure_is_non_fatal():
     ("api.views.custom_domains_internal", "custom_domain_detach"),
 ])
 def test_internal_views_need_no_user_only_the_internal_token(module, view):
-    """Seen on real AWS: these calls carry X-INTERNAL-TOKEN and no user JWT, and the
-    production default IsAuthenticated answered 403 ("Authentication credentials were
-    not provided"). Test settings relax that default, so assert the views' own
-    declaration instead. The token itself is enforced by InternalAuthMiddleware."""
     import importlib
 
     from rest_framework.permissions import AllowAny
@@ -208,8 +190,6 @@ def test_internal_views_need_no_user_only_the_internal_token(module, view):
 
 @pytest.mark.django_db
 def test_nuke_treats_an_already_destroyed_cluster_as_cleaned(infra, make_app):
-    """Real AWS: a retried nuke ran after terraform had destroyed the EKS cluster, and
-    cleanup failed with ResourceNotFoundException — the app could never be removed."""
     from botocore.exceptions import ClientError
 
     from api.models.application import Application

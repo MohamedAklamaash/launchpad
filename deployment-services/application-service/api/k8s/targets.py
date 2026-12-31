@@ -1,10 +1,3 @@
-"""Kubernetes cluster targets: the only place the deploy path knows which cloud a cluster is in.
-
-A target is data (cluster_targets.json, keyed by compute type) plus one access adapter that
-knows how to reach the cluster's API server. The deployer asks its target for the ingress
-class, annotations and path patterns, how to connect, which CIDRs the app's NetworkPolicy
-admits, whether host mode is live, and where the public address comes from.
-"""
 import json
 import logging
 import os
@@ -44,9 +37,7 @@ class K8sApis:
     core: object
     apps: object
     networking: object
-    # Aggregated APIs the cluster may or may not serve (metrics.k8s.io); callers handle 404.
     custom: object = None
-    # batch/v1 Jobs: in-cluster image builds on a cluster the customer brings.
     batch: object = None
 
 
@@ -145,8 +136,6 @@ TOKEN_REFRESH_MARGIN_SECONDS = 300
 
 
 class BrokeredAccess:
-    """GKE/AKS: infrastructure-service mints short-lived API access from the provider credential
-    it holds (its adapter's cluster_access port); this side never sees that credential."""
 
     needs_platform_session = False
 
@@ -189,8 +178,6 @@ class BrokeredAccess:
 
 
 class AgentAccess(BrokeredAccess):
-    """A cluster Launchpad cannot dial: every call goes through infrastructure-service's agent relay
-    to the in-cluster agent (api/k8s/agent_relay_client.py). No endpoint, CA or token on this side."""
 
     @contextmanager
     def connect(self, prepared, config):
@@ -205,8 +192,6 @@ IDENTITY_PREFIX = "identity:"
 
 
 def resolve_choice(value, infrastructure):
-    """A target spec value is a constant, or a choice keyed by an identity value the onboarding
-    script reported: {"by": "identity:connect_mode", "default": "brokered", "agent": "agent"}."""
     if not isinstance(value, dict) or "by" not in value:
         return value
     key = value["by"].removeprefix(IDENTITY_PREFIX)
@@ -221,8 +206,6 @@ def access_name_for(spec: dict, infrastructure) -> str:
 
 
 def platform_session(infrastructure, config=None):
-    """Launchpad's AWS session for this infrastructure, or None when its runtime is reached
-    without one (brokered or kubeconfig Kubernetes targets)."""
     if not needs_platform_session(infrastructure):
         return None
     from aws.session import create_boto3_session
@@ -231,8 +214,6 @@ def platform_session(infrastructure, config=None):
 
 
 def runs_on_kubernetes_objects(application) -> bool:
-    """Apps the K8sDeployer deployed (it records runtime_refs), and any real app on Kubernetes
-    compute. Simulated demo apps on Kubernetes compute have no objects and keep the demo log path."""
     from shared.cloud_catalog import is_kubernetes
 
     infrastructure = application.infrastructure
@@ -242,8 +223,6 @@ def runs_on_kubernetes_objects(application) -> bool:
 
 
 def app_namespace(application, slug: str) -> str:
-    """Where a deployed app lives: recorded at deploy time in runtime_refs, else what its target
-    says (one shared namespace for a cluster the customer brings, app-<slug> otherwise)."""
     refs = getattr(application, "runtime_refs", None)
     recorded = refs.get("namespace") if isinstance(refs, dict) else None
     if recorded:
@@ -255,8 +234,6 @@ def app_namespace(application, slug: str) -> str:
 
 
 def needs_platform_session(infrastructure) -> bool:
-    """Whether reaching this infrastructure's runtime needs Launchpad's own AWS session: always
-    for non-Kubernetes compute (ECS), and for Kubernetes targets whose access says so (EKS)."""
     from shared.cloud_catalog import is_kubernetes
 
     if not is_kubernetes(getattr(infrastructure, "compute_type", None)):
@@ -332,15 +309,12 @@ def _address_from_ingress_status(target, apis, namespace: str, name: str) -> str
 
 
 def _address_from_service_status(target, apis, namespace: str, name: str) -> str | None:
-    """A Service of type LoadBalancer (MetalLB, a cloud LB): the address it was given."""
     return _wait_for_load_balancer(
         target, lambda: apis.core.read_namespaced_service(name, namespace).status, f"Service {namespace}/{name}",
     )
 
 
 def _address_from_node_port(target, apis, namespace: str, name: str) -> str | None:
-    """A Service of type NodePort: the node address the onboarding script reported plus the port
-    the cluster allotted. Reading nodes needs cluster-wide access the Role does not have."""
     node = target._resolve(target.spec.get("node_address", "identity:node_address"))
     if not node:
         logger.warning("NodePort Service %s/%s: the onboarding script reported no node address", namespace, name)
@@ -388,8 +362,6 @@ class ClusterTarget:
         return self.spec["runtime_ref"]
 
     def _resolve(self, value):
-        """Spec strings "identity:<key>" are read from the infrastructure's provider_identity
-        (what the onboarding script reported, validated by infrastructure-service)."""
         if not isinstance(value, str) or not value.startswith(IDENTITY_PREFIX):
             return value
         identity = getattr(self.infrastructure, "provider_identity", None)
@@ -409,8 +381,6 @@ class ClusterTarget:
 
     @property
     def service_type(self) -> str:
-        """ClusterIP behind an Ingress (default); NodePort or LoadBalancer when the customer chose to
-        expose apps without an ingress controller."""
         return resolve_choice(self.spec.get("service_type", "ClusterIP"), self.infrastructure)
 
     @property
@@ -419,13 +389,9 @@ class ClusterTarget:
 
     @property
     def app_probes(self) -> bool:
-        """TCP readiness and liveness probes on the app container (targets that opt in; the EKS
-        manifests stay byte-identical to their goldens)."""
         return bool(self.spec.get("app_probes", False))
 
     def app_hostname(self, slug: str) -> str | None:
-        """<slug>.<base domain> when the customer gave the script a base domain that points at the
-        ingress controller; apps then answer at the root of their own host as well as under /<slug>."""
         base = self._resolve(self.spec.get("base_domain")) if self.spec.get("base_domain") else None
         return f"{slug}.{base}" if base else None
 

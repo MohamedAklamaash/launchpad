@@ -1,9 +1,6 @@
 import { mock } from 'node:test';
 import { UniqueConstraintError } from 'sequelize';
 
-// In-memory stand-in for the organizations/memberships tables, mocked at the Sequelize
-// model boundary. The caller must have set the test env vars (ports pointing at
-// 127.0.0.1:1) before the first import of '@/db', as every other auth-service test does.
 export interface StoredOrg {
     id: string;
     owner_account_id: string;

@@ -1,9 +1,3 @@
-"""The in-cluster agent's two endpoints (bring-your-own Kubernetes in agent mode).
-
-Authenticated by the per-cluster agent token (Authorization: Bearer lpa_...), never a JWT; routed by
-the gateway like the onboarding callback. Poll blocks a few seconds for a command (under the
-gateway's proxy timeout); result records the answer. Bodies carry only Kubernetes REST payloads.
-"""
 from api.cloud_providers.byo import agent
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import serializers, status

@@ -1,5 +1,3 @@
-"""Trial mode API (api/services/ttl.py): set, extend or clear one infrastructure's timer, and the
-organization's default for new infrastructures."""
 from api.services import ttl
 from api.services.infrastructure import InfrastructureService
 from api.services.infrastructure_permissions import InfrastructurePermissions

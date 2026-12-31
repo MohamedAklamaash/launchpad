@@ -43,15 +43,9 @@ export function credentialsErrorMessage(serverMessage: string): string {
 
 export interface ExistingAccountNotice {
   message: string;
-  /** A provider id, or `email` for the email field: what to focus so the next click is the right one. */
   focus: string;
 }
 
-/**
- * Shown only when a provider has just proved the email and the server says an account already exists
- * (the `account_exists` redirect). `method` names the way in when the server knows it. A password
- * attempt never reaches this: it answers "wrong email or password" whether or not the address exists.
- */
 export function existingAccountMessage(error: string | null, method: string | null, providers: { id: string; label: string }[]): ExistingAccountNotice | null {
   if (error !== 'account_exists') return null;
   const named = method ? providers.find((p) => p.id === method) : undefined;

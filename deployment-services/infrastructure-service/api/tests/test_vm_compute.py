@@ -1,6 +1,3 @@
-"""VM (plain Docker host) compute kind: one catalog entry per provider, gated by VM_ENABLED
-outside demo mode, simulated in demo mode, and never provisioned for real until the
-provider's VM provisioner exists (plan/F10, "VM compute kind")."""
 import uuid
 from types import SimpleNamespace
 
@@ -155,14 +152,11 @@ def test_only_ec2_has_left_preview_among_the_vm_entries(settings):
 
 
 AWS_VM_POLICY_VERSION = 10
-# GCP's VM grants landed in v2 and were narrowed in v3; v4 (keyless trust) later changed every GCP document.
 VM_POLICY_VERSIONS = {"aws": AWS_VM_POLICY_VERSION, "gcp": 2, "azure": 2}
 
 
 @pytest.mark.parametrize("provider,compute", VM_IDS.items())
 def test_vm_policy_documents_exist_and_leave_existing_types_unflagged(provider, compute):
-    """Introducing the VM document did not change any other compute type's document. AWS's
-    VM grants landed in v10; v11 (in-account builds) later changed every AWS document."""
     adapter = adapter_for(provider)
     intro = VM_POLICY_VERSIONS[provider]
     assert adapter.required_policy_version(compute) >= intro

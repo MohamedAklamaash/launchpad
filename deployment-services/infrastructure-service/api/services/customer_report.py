@@ -1,7 +1,3 @@
-"""Customer-run verifier reports. Some leftovers only the customer can remove (a BYO namespace and its
-Retain volumes, an AWS role that cannot delete itself, a WIF pool or app registration). After the run,
-the owner asks for a run-scoped token; the provider's removal script removes them, runs its
-read-only verifier and posts the report here, and the certificate is updated from it."""
 import hashlib
 import os
 import secrets
@@ -28,8 +24,6 @@ def _hash(token: str) -> str:
 
 
 def report_url(origin: str | None) -> str:
-    """The dashboard and API share one origin: the caller's (https only, or localhost), else the
-    OIDC issuer, which is that origin by definition."""
     parsed = urlparse(origin or "")
     if parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")):
         base = f"{parsed.scheme}://{parsed.netloc}"
@@ -41,7 +35,6 @@ def report_url(origin: str | None) -> str:
 
 
 def issue_token(run: NukeRun, origin: str | None = None) -> dict:
-    """Mint (or rotate) the run's report token; the plaintext is returned once and never stored."""
     if run.status != "COMPLETED":
         raise ReportRejected(409, "the deletion run has not finished yet")
     adapter = adapter_for(run.provider)
@@ -75,7 +68,6 @@ def accept_report(infra_id, token: str, report_data) -> dict:
     certificate["customer_verify"] = {**report.to_dict(), "received_at": timezone.now().isoformat()}
     if report.ok:
         certificate["access_removed"] = True
-        # The run reached DELETED, so Launchpad's own verify passed; what was left was customer-only.
         certificate["nothing_billable_left"] = True
         certificate["manual"] = []
         certificate["usd_per_day_remaining"] = round(

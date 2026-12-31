@@ -1,11 +1,3 @@
-"""Provider-neutral pieces of a REST-driven TeardownPort (GCP, Azure): cost tables as data, one HTTP
-client that turns cloud answers into the port's outcomes, and the delete-in-passes loop.
-
-Outcomes: 404 is "already gone"; a structured "API not enabled" error means nothing of that kind can
-exist; any other 403 is AccessRequired (the customer must refresh the policy); "in use", an operation
-already running, 409 / 412 / 429 / 5xx are transient and end as Retryable.
-Never run against a real account: mock-verified only (docs/TEARDOWN.md).
-"""
 import json
 from functools import cache
 from pathlib import Path
@@ -18,7 +10,6 @@ from api.cloud_providers.teardown import (
 )
 
 HTTP_TIMEOUT_SECONDS = 30
-# Only machine-readable reasons: free text such as "is disabled" also appears in unrelated denials.
 _API_OFF = ("SERVICE_DISABLED", "accessNotConfigured", "MissingSubscriptionRegistration")
 _IN_USE = ("resourceInUseByAnotherResource", "in use", "InUse", "being used", "still using", "Conflict",
            "AnotherOperationInProgress", "operationInProgress", "ResourceNotReady", "FAILED_PRECONDITION",
@@ -45,7 +36,6 @@ class CloudError(Exception):
 
 @cache
 def costs(provider_dir: str) -> dict:
-    """{kind: usd_per_day} and the billable set, from <provider>/teardown_costs.json."""
     data = json.loads((Path(provider_dir) / "teardown_costs.json").read_text())
     return {"per_day": data["per_day"], "billable": frozenset(data["billable"])}
 
@@ -57,8 +47,6 @@ def priced(table: dict, short_kind: str, **fields) -> Resource:
 
 
 def unavailable_on_failure(token):
-    """Launchpad cannot sign in to the account at all (no keyless identity, no sealed secret, the
-    consent tag removed): the port's answer is TeardownUnavailable, not a provider exception."""
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
 
     def get():
@@ -100,7 +88,6 @@ class RestClient:
 
 
 class Scan:
-    """Read-only listing across scopes: what failed to list is unchecked, an API that is off is checked."""
 
     def __init__(self):
         self.checked, self.unchecked = [], []
@@ -119,10 +106,6 @@ class Scan:
 
 
 def delete_in_order(ctx, resources, delete):
-    """One pass over `resources` in their order; `delete(resource)` performs the call. Returns the
-    outcomes; raises Retryable when something is still in use, so the orchestrator re-queues the step.
-    A delete the cloud refuses for another reason stays `present` with the reason: verify then lists it
-    with its manual commands instead of the run stopping."""
     outcomes, waiting = [], []
     for resource in resources:
         try:
@@ -143,11 +126,6 @@ def delete_in_order(ctx, resources, delete):
 
 
 def sweep_until_empty(ctx, scan, delete, *, last=lambda resource: False):
-    """Delete everything `scan()` finds, then list again: cloud deletes are asynchronous, so while
-    anything is still listed the step raises Retryable and the orchestrator runs it again later.
-    Resources matching `last` (the Terraform state) go only once everything else is gone, so a failed
-    destroy never loses the state while something it describes still exists. A delete the cloud
-    refused stays `present` and is left for verify, which lists it with its commands."""
     found = scan()
     if not found:
         return []

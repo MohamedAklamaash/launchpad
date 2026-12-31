@@ -3,9 +3,6 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 
-// Test-only dummy values. Ports are deliberately 1: if any stub below is missed, the
-// service fails loudly with ECONNREFUSED instead of reaching a real local Redis, Postgres
-// or RabbitMQ.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'i'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -63,8 +60,6 @@ const compareOp = (actual: unknown, spec: Record<symbol, unknown>): boolean => {
     );
 };
 
-// Evaluates the subset of Sequelize where-clauses the audit query builds: equality, Op.and,
-// Op.or and the Op.lt / Op.gte / Op.lte comparisons on dates and ids.
 const matchesClause = (row: Row, clause: Row): boolean => {
     const ands = (clause as Record<symbol, Row[]>)[Op.and];
     if (ands) return ands.every((c) => matchesClause(row, c));
@@ -111,8 +106,6 @@ export const createHarness = async () => {
         outboxFailOnCall: null as number | null,
     };
 
-    // Restores every row and append-only log to its pre-transaction value if the callback
-    // throws, standing in for the ROLLBACK Postgres would issue.
     const runWithRollback = async <T>(cb: (hooks: (() => void)[]) => Promise<T>): Promise<T> => {
         const tables = [state.memberships, state.orgs, state.invitations];
         const rowCopies = tables.map((rows) => rows.map((row) => ({ row, copy: { ...row } })));
@@ -122,8 +115,6 @@ export const createHarness = async () => {
         try {
             const result = await cb(afterCommitHooks);
             afterCommitHooks.forEach((hook) => hook());
-            // Stands in for the dispatcher: outbox rows reach the publisher only once the
-            // transaction that wrote them has committed, in insertion order.
             state.outbox
                 .slice(outboxStart)
                 .forEach((row) => publishOutboxEvent(row.routing_key, row.payload, new Date()));
@@ -146,9 +137,6 @@ export const createHarness = async () => {
 
     let tail: Promise<unknown> = Promise.resolve();
     const mocks = [
-        // Serializes whole transactions: stands in for the row lock Postgres would take on the
-        // invitation (FOR UPDATE), since there is no Postgres in unit tests. It does not model
-        // rollback; the assertions below only rely on ordering.
         mock.method(sequelize, 'transaction', (cb: (t: object) => Promise<unknown>) => {
             const run = tail.then(() =>
                 runWithRollback((hooks) =>

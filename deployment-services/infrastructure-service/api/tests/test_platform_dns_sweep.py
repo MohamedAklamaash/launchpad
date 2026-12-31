@@ -1,4 +1,3 @@
-"""sweep_platform_dns — orphan cleanup capped and refusing to run wild on an empty ledger."""
 import uuid
 
 import pytest
@@ -70,8 +69,6 @@ def test_sweep_deletes_orphan_not_in_ledger(db, dns_writer_env, monkeypatch):
             },
         }]},
     )
-    # A live ledger row for a DIFFERENT record makes the ledger non-empty, so the sweep
-    # proceeds and treats the unlisted record above as the orphan to delete.
     PlatformDnsRecord.objects.create(
         infrastructure_id=uuid.uuid4(), kind="edge",
         record_name="edge.fedcba9876543210.launchpad.app", record_type="CNAME",
@@ -85,10 +82,6 @@ def test_sweep_deletes_orphan_not_in_ledger(db, dns_writer_env, monkeypatch):
 
 
 def test_sweep_is_tenant_shaped_matches_exact_kinds_only():
-    """R5: two-labels-below-apex alone is too permissive — only the exact shapes this
-    writer ever creates (edge, wildcard, ACM validation leaf) are sweep-eligible. A
-    same-shaped-but-unrelated two-label name must never be treated as an orphan candidate,
-    however it got into the zone."""
     from api.management.commands.sweep_platform_dns import Command
     from django.test import override_settings
 
@@ -98,7 +91,6 @@ def test_sweep_is_tenant_shaped_matches_exact_kinds_only():
         assert Command._is_tenant_shaped(
             "_a79865eb4cd1a6ab990a45779c92cf6f.0123456789abcdef.launchpad.app"
         ) is True
-        # Two labels below the apex, but not a shape this writer ever creates.
         assert Command._is_tenant_shaped("www.0123456789abcdef.launchpad.app") is False
         assert Command._is_tenant_shaped("foo.0123456789abcdef.launchpad.app") is False
         assert Command._is_tenant_shaped("launchpad.app") is False
@@ -107,9 +99,6 @@ def test_sweep_is_tenant_shaped_matches_exact_kinds_only():
 def test_sweep_rechecks_ledger_immediately_before_deleting_and_skips_if_now_present(
     db, dns_writer_env, monkeypatch,
 ):
-    """R5: a candidate snapshotted as an orphan can legitimately be written to the ledger
-    (by a concurrent reconcile) between the snapshot and the moment sweep gets to deleting
-    it — re-checking right before the delete must catch that and skip."""
     from api.common.envs.application import ApplicationConfig
 
     monkeypatch.setattr(
@@ -137,8 +126,6 @@ def test_sweep_rechecks_ledger_immediately_before_deleting_and_skips_if_now_pres
     from api.management.commands import sweep_platform_dns as sweep_mod
 
     def _race_insert_then_check(name, rtype):
-        # Simulate a concurrent writer reconcile inserting this exact record into the
-        # ledger between the sweep's snapshot and this recheck-before-delete.
         PlatformDnsRecord.objects.create(
             infrastructure_id=uuid.uuid4(), kind="edge",
             record_name=name, record_type=rtype,

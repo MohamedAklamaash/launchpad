@@ -1,5 +1,3 @@
-"""API token routes: only the four public ones exist, and the introspection endpoint that
-Django services call with the internal token is never reachable through the gateway."""
 from app.api.router import api_router
 from fastapi import FastAPI
 

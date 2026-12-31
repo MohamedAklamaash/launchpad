@@ -1,7 +1,3 @@
-"""Every API call the dashboard makes must hit a gateway route exactly: same method, same path,
-including the trailing slash. A slash mismatch still "works" through a 307 redirect, but doubles
-every request (the infra page polls), and a call with no route at all fails only at runtime."""
-
 import re
 from pathlib import Path
 
@@ -24,8 +20,6 @@ def _frontend_calls():
 
 
 def _route_table(app):
-    """(method, compiled path) for every operation, from the app's own OpenAPI document, so it
-    does not depend on how FastAPI stores included routers internally."""
     table = []
     for path, operations in app.openapi()["paths"].items():
         pattern = re.compile("^" + re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(path)) + "$")

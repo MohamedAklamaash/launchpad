@@ -1,6 +1,3 @@
-"""Cloud Build / ACR Tasks builds through infrastructure-service's broker: the context-rooted source
-tarball, the one-object upload, start, polling, failure summaries, cancellation on timeout and log
-reads. Mock-verified: the broker and the upload endpoint are stubbed."""
 import io
 import tarfile
 from types import SimpleNamespace

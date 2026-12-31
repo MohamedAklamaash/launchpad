@@ -6,7 +6,6 @@ export interface SourceConnection {
   base_url: string;
   account_label: string;
   created_at?: string | null;
-  /** The signed-in user's applications that deploy from this connection. */
   applications?: { id: string; name: string; auto_deploy: boolean }[];
   status?: string;
   auth?: string;

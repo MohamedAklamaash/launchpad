@@ -8,10 +8,6 @@ export interface InfraCostHints {
   idle?: IdleHint;
 }
 
-/**
- * What the infrastructure costs and whether it sat idle. Best effort: a failure shows nothing.
- * `refreshKey` refetches when something that changes the estimate (an app going to sleep) changes.
- */
 export function useCostHints(id: string, enabled: boolean, refreshKey = ''): InfraCostHints | null {
   const [hints, setHints] = useState<InfraCostHints | null>(null);
 

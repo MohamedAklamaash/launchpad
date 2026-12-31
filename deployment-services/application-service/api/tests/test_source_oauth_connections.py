@@ -1,5 +1,3 @@
-"""Source connections made by signing in with GitLab or Bitbucket: stored from the auth service's registered
-event, refreshed on use, and marked 'needs reconnect' when the provider refuses the refresh token."""
 import uuid
 from datetime import timedelta
 from types import SimpleNamespace

@@ -1,7 +1,6 @@
 import type { Tone } from '@/components/ui/status-badge';
 import type { FindingGroup, FindingSeverity, InventoryCategory, InventoryItem, InventorySummary } from '@/types/inventory';
 
-/** A cloud's own lifecycle words (ACTIVE, available, creating, ...) folded onto the dashboard's tones. */
 export function inventoryStatusTone(status?: string | null): { tone: Tone; pulse: boolean; label: string } {
   const s = (status ?? '').toLowerCase().replace(/_/g, ' ');
   if (!s) return { tone: 'muted', pulse: false, label: 'Unknown' };
@@ -78,7 +77,6 @@ export function countLabel(key: string, value: number): string {
   return `${value} ${value === 1 ? one : many}`;
 }
 
-/** Counts worth a glance in a table cell, in a stable order. */
 const CELL_COUNTS = ['nodes', 'node_groups', 'services', 'tasks', 'pods', 'members', 'subnets', 'free_ips', 'routes', 'inbound_rules',
   'instances', 'desired', 'listeners', 'healthy_targets', 'targets', 'gib', 'snapshots', 'images', 'records', 'origins', 'roles', 'users',
   'stored_mib', 'backup_days'];
@@ -173,7 +171,6 @@ export function categoryNoun(category: InventoryCategory, count: number): string
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** "3 networks, 4 clusters and 2 databases in us-east-2": the categories with rows, biggest first, at most four. */
 export function inventorySentence(counts: Partial<Record<InventoryCategory, number>>, regions: string[] = []): string {
   const clusters = (counts.kubernetes ?? 0) + (counts.containers ?? 0);
   const parts: [number, string][] = [];
@@ -190,7 +187,6 @@ export function inventorySentence(counts: Partial<Record<InventoryCategory, numb
   return `${list}${where}.`;
 }
 
-/** "You have 3 clusters and 2 databases across 2 accounts." Clusters fold Kubernetes and container services together. */
 export function summarySentence(summary: InventorySummary): string {
   const accounts = `${summary.accounts_scanned} ${summary.accounts_scanned === 1 ? 'account' : 'accounts'}`;
   const sentence = inventorySentence(summary.counts);
@@ -204,7 +200,6 @@ export const GROUP_LABEL: Record<FindingGroup, string> = {
   exposure: 'Public exposure', cost: 'Cost leak', hygiene: 'Hygiene', version: 'Versions',
 };
 
-/** Short wording for a flag chip on a row; the Findings tab carries the full sentence from the API. */
 export const FLAG_LABELS: Record<string, { label: string; severity: FindingSeverity }> = {
   open_to_world: { label: 'Open to 0.0.0.0/0', severity: 'high' },
   public_database: { label: 'Public database', severity: 'high' },
@@ -233,7 +228,6 @@ export function flagLabel(flag: string): { label: string; severity: FindingSever
   return FLAG_LABELS[flag] ?? { label: flag.replace(/_/g, ' '), severity: 'info' };
 }
 
-/** The worst severity among a row's flags, for the row chip. */
 export function worstSeverity(flags: string[]): FindingSeverity | null {
   const rank: FindingSeverity[] = ['high', 'medium', 'low', 'info'];
   let worst: FindingSeverity | null = null;
@@ -244,12 +238,10 @@ export function worstSeverity(flags: string[]): FindingSeverity | null {
   return worst;
 }
 
-/** A network row is one that other rows point at through their `network` relation. */
 export function isNetworkKind(kind: string): boolean {
   return /(^|:)(vpc|network|virtualnetwork|vnet)s?$/i.test(kind);
 }
 
-/** Plain-language kind: "ec2:security-group" -> "Security group". */
 export function kindLabel(kind: string): string {
   const tail = kind.split(/[:/.]/).pop() ?? kind;
   const words = tail.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ').toLowerCase();

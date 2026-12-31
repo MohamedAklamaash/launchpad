@@ -1,8 +1,3 @@
-"""`proxy_stream_request`: passthrough of an SSE upstream response's chunks and headers,
-and that a client disconnect (`StreamingResponse.body_iterator` being closed, same as
-Starlette does when a browser connection drops) closes the upstream connection, the
-thing that lets application-service's own generator run its `finally` and release its
-concurrency slot instead of holding it until the stream's 10-minute cap."""
 import asyncio
 from unittest.mock import patch
 
@@ -10,10 +5,6 @@ import httpx
 from app.services import proxy
 from starlette.requests import Request
 
-# Captured before any test patches `proxy.httpx.AsyncClient`, that patch replaces the
-# attribute on the single shared `httpx` module object, so a fake client built *during*
-# the patch that called `httpx.AsyncClient(...)` again would recurse into itself. Every
-# fake client below builds its real httpx client from this saved reference instead.
 _RealAsyncClient = httpx.AsyncClient
 
 
@@ -37,9 +28,6 @@ def _make_request(path="/api/applications/x/logs/stream"):
 
 
 class _TrackingStream(httpx.AsyncByteStream):
-    """A fake upstream SSE body: yields fixed chunks and records whether `aclose()` was
-    called, so a test can assert the connection was actually torn down rather than just
-    that the generator stopped."""
 
     def __init__(self, chunks):
         self._chunks = chunks
@@ -116,8 +104,6 @@ def test_client_disconnect_closes_the_upstream_connection():
     async def _pull_one_then_disconnect():
         first = await response.body_iterator.__anext__()
         assert first == b"event: message\ndata: {}\n\n"
-        # Starlette calls this on the response's body_iterator when the client
-        # disconnects mid-stream, same as it would on our generator here.
         await response.body_iterator.aclose()
 
     asyncio.run(_pull_one_then_disconnect())
@@ -125,9 +111,6 @@ def test_client_disconnect_closes_the_upstream_connection():
 
 
 def test_non_sse_upstream_response_is_returned_as_an_ordinary_response():
-    """A 429 from application-service's pre-stream budget/concurrency checks is plain
-    JSON, not text/event-stream, it must pass through with its body and headers intact
-    rather than being wrapped in a StreamingResponse."""
 
     def handler(request):
         return httpx.Response(

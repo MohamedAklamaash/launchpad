@@ -1,8 +1,3 @@
-"""The in-account AWS builder (aws/codebuild_builder.py) against stubbed boto3 clients: the
-source goes to the infrastructure's own bucket (owner-pinned), the build starts on its own
-project with every per-build value as a quoted env override, the pushed digest comes from
-ECR, logs come from the infrastructure's log group, and every failure reads as something
-the customer can act on. No call uses a Launchpad platform credential."""
 import io
 import tarfile
 import uuid

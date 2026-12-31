@@ -14,7 +14,6 @@ interface Props {
   appId: string;
   deploymentId?: string;
   onFinished?: () => void;
-  /** Once the log is complete, scroll to and mark the first error line instead of the end. */
   focusFirstError?: boolean;
 }
 

@@ -1,5 +1,3 @@
-"""api/common/host_url.py — hostname construction/validation and the infra-level host-URL
-gate (F1b part 3a)."""
 from types import SimpleNamespace
 
 import pytest
@@ -42,15 +40,10 @@ def test_build_app_hostname_rejects_slugs_that_are_not_a_single_dns_label(slug):
 
 
 def test_build_app_hostname_rejects_config_injection_via_dns_label():
-    """A dns_label carrying a config-injection payload (a hostile value that somehow reached
-    this far) must never be interpolated — this is the last check before any consumer
-    treats the string as a hostname."""
     hostile = "x" * 8 + "\r\nSet: evil"
     with pytest.raises(HostUrlNotAvailable):
         build_app_hostname(hostile, "myapp")
 
-
-# ── infra_host_ready ─────────────────────────────────────────────────────────────────────
 
 def _infra(**overrides):
     defaults = {"dns_label": "0123456789abcdef", "tls_status": "ISSUED", "dns_synced": True, "https_ready": True}

@@ -1,12 +1,3 @@
-"""Golden deploys for the GKE Autopilot and AKS cluster targets (mock-verified).
-
-The cloud-neutral K8sDeployer (#246) runs against a recording fake API server, with cluster
-access brokered by infrastructure-service (#266) and stubbed here. Pins, per target, the exact
-Kubernetes calls: ingress class and annotations from cluster_targets.json, the NetworkPolicy
-admitting that cloud's ingress source, the bearer/CA handed to the client, and the public
-address read from Ingress.status. Regenerate deliberately:
-    LAUNCHPAD_UPDATE_GOLDEN=1 python -m pytest api/tests/test_k8s_target_golden.py
-"""
 import base64
 import json
 import os

@@ -1,5 +1,3 @@
-"""project_remote_url must name a github.com repository by hostname, not by substring
-(live E2E finding B6: `http://169.254.169.254/latest/github.com` was accepted)."""
 import pytest
 
 from api.serializers.application import is_github_repo_url

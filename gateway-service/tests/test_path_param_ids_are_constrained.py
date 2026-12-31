@@ -1,23 +1,9 @@
-"""Regression guard for H5: every path parameter on the gateway is either typed
-uuid.UUID (rejecting a malformed id with a 422 before proxy_request ever fires) or
-carries an explicit character-class Path(pattern=...) constraint. A bare `str` path
-param would let a decoded '%2F', '%3F', '%23', or '..' change the upstream request
-line — see app/api/endpoints/user.py for `/users/{user_id}`, the one id that is not
-UUID-keyed upstream and is pattern-constrained instead. (notification.py's
-`/notifications/user/{user_id}` — the other non-UUID id at the time H5 landed — was
-replaced by H3 with `/notifications/me`, which has no id path param at all.)
-
-This test walks the live route table so a future route with a raw `str` id param
-fails CI rather than silently reopening the confused-deputy hole.
-"""
 import os
 import re
 import uuid
 
 import pytest
 
-# Characters a confused-deputy id must never be able to smuggle into the upstream
-# request line once it's inside a validated path segment.
 DANGEROUS_CHARS = "#?/%."
 
 
@@ -31,9 +17,6 @@ def _service_urls(monkeypatch):
 
 
 def _all_path_params():
-    """(path, name, schema) for every path parameter, read from the generated OpenAPI document.
-    The schema is version-independent, unlike FastAPI's internal route objects, which changed
-    shape between releases (included routers are no longer flat lists of APIRoute)."""
     from app.api.router import api_router
     from fastapi import FastAPI
 
@@ -51,7 +34,6 @@ def _is_uuid(schema) -> bool:
 
 
 def test_the_route_table_is_not_empty():
-    # Guards the two tests below against passing vacuously if the schema walk ever breaks.
     assert len(list(_all_path_params())) > 20
 
 
@@ -68,9 +50,6 @@ def test_every_path_param_is_uuid_or_pattern_constrained():
 
 
 def test_pattern_constraints_actually_reject_dangerous_characters():
-    """A pattern like `.*` would satisfy the check above without providing any real
-    protection. Every pattern-constrained param's regex must reject each dangerous
-    character embedded in an otherwise-plausible id."""
     weak = []
     for path, name, schema in _all_path_params():
         pattern = schema.get("pattern")
@@ -100,10 +79,6 @@ def _client():
 
 
 @pytest.mark.parametrize("method,template", REPRESENTATIVE_ROUTES)
-# Literal ".." is normalized away by the HTTP client itself (RFC 3986 dot-segment
-# removal) before the request is even sent, same as any browser or curl would do —
-# it never reaches our routing. "%2e%2e" is the encoded form an attacker actually
-# has to send to keep the dot-segment intact until the server decodes it.
 @pytest.mark.parametrize("bad_value", ["%23", "%3F", "%2F", "%2e%2e", "not-a-uuid"])
 def test_malformed_uuid_path_param_rejected_on_representative_routes(monkeypatch, method, template, bad_value):
     from app.services import proxy
@@ -117,10 +92,6 @@ def test_malformed_uuid_path_param_rejected_on_representative_routes(monkeypatch
 
     client = _client()
     resp = getattr(client, method)(template.format(value=bad_value))
-    # 422: FastAPI's own uuid.UUID validation rejected it before proxy_request ran.
-    # 404: Starlette's router normalized/decoded '..' or '%2F' before matching and
-    # never routed the request to this endpoint at all. Either way proxy_request
-    # (asserted to raise above) never fires.
     assert resp.status_code in (404, 422)
 
 
@@ -155,8 +126,6 @@ def test_non_uuid_user_id_still_rejects_path_breaking_characters(monkeypatch, ba
 
     client = _client()
     assert client.get(f"/users/{bad_value}").status_code in (404, 422)
-    # notification.py has no id path param any more (H3 replaced /user/{user_id} with
-    # /me) — nothing left here to path-break.
     assert client.get(f"/notifications/user/{bad_value}").status_code == 404
 
 

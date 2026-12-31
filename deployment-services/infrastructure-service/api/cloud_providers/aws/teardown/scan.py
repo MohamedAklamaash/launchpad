@@ -1,5 +1,3 @@
-"""Read-only scan of one infrastructure's footprint in its AWS account. inventory() and verify()
-are both this scan, run before and after the teardown. Nothing here mutates."""
 from __future__ import annotations
 
 import re
@@ -26,7 +24,6 @@ from shared.aws.cost_tags import TAG_INFRA_KEY
 if TYPE_CHECKING:
     from api.cloud_providers.aws.teardown.nuke import _NukeContext
 
-# CloudFront distributions (global) and the certificates they use are listed in us-east-1.
 GLOBAL_EDGE_REGION = "us-east-1"
 DEPLOYMENT_ROLE = "LaunchpadDeploymentRole"
 DEPLOYMENT_POLICY = "LaunchpadDeploymentPolicy"
@@ -53,13 +50,10 @@ class Scan:
         self.leftovers: list[Resource] = []
         self.checked: list[str] = []
         self.unchecked: list[str] = []
-        # scope -> plain-language reason and the command the customer can run instead
         self.unchecked_reasons: dict[str, str] = {}
         self.unchecked_commands: dict[str, str] = {}
 
     def note_unchecked(self, scope: str, error: Exception, check_yourself: str) -> None:
-        """A read that failed never aborts the run: the scope is reported as unchecked, with why and
-        how the customer can check it, and the remaining scopes still run."""
         if scope not in self.unchecked:
             self.unchecked.append(scope)
         self.unchecked_reasons[scope] = unchecked_reason(scope, error, check_yourself)
@@ -77,9 +71,6 @@ class Scan:
         ):
             arns.extend(r["ResourceARN"] for r in page.get("ResourceTagMappingList", []))
         client_for = (lambda service: self.ctx.boto_client(service, region=None if home else region))
-        # Probes outside the tagging index are each best effort: a denied one (an organization SCP
-        # denied ec2:DescribeAddresses on a real account) marks its scope unchecked instead of
-        # aborting the run, and the indexed resources are still swept and verified.
         extra = []
         try:
             extra.extend(elastic_ips_outside_the_index(client_for, region, self.ctx.account_id, self.infra_id))
@@ -248,7 +239,6 @@ class Scan:
 
 
 def unchecked_reason(scope: str, error: Exception, check_yourself: str) -> str:
-    """Plain language for a scope a read could not cover, with the one command that checks it."""
     denied = isinstance(error, PolicyRefreshRequiredForNuke) or (isinstance(error, ClientError) and is_access_denied(error))
     message = str(error.response.get("Error", {}).get("Message", "")) if isinstance(error, ClientError) else str(error)
     action = re.search(r"perform: ([A-Za-z0-9-]+:[A-Za-z0-9]+)", message)
@@ -263,9 +253,6 @@ def unchecked_reason(scope: str, error: Exception, check_yourself: str) -> str:
 
 def tagged_outside_the_tagging_index(client_for, region: str, account: str, infra_id: str, *,
                                      global_pass: bool) -> list[str]:
-    """Tagged resources the Resource Groups Tagging API can miss: Elastic IPs (Floci leaves them out
-    of its index) and IAM roles (global; asked once, on the home-region pass). Found through the
-    owning service's own tag filter or tags."""
     arns = elastic_ips_outside_the_index(client_for, region, account, infra_id)
     if not global_pass:
         return arns

@@ -1,14 +1,3 @@
-"""Fake GitLab for the e2e stack: OAuth authorization code with PKCE (S256), rotating single-use refresh
-tokens, and the few REST v4 calls Launchpad makes at sign-in. Nothing here talks to gitlab.com.
-Run: python fake-gitlab.py [--port 9097] [--client-secret-file FILE]    Self-check: --self-test
-
-  GET  /oauth/authorize   (client_id, redirect_uri, response_type=code, scope, state, code_challenge, code_challenge_method)
-  POST /oauth/authorize   builds the redirect back with code and state, or error=access_denied on Cancel
-  POST /oauth/token       grant_type authorization_code (client_secret, code_verifier) or refresh_token
-  GET  /api/v4/user, /api/v4/user/emails, /api/v4/projects   Authorization: Bearer <access token>
-  GET  /requests          authorize and token calls so far (specs assert what the app sent)
-  POST /expire            {"all": true} makes every access token answer 401 and every refresh token fail
-"""
 import argparse
 import base64
 import hashlib

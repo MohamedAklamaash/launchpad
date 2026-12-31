@@ -1,7 +1,3 @@
-"""The default app URL comes from a CDN in the customer's account: application-service stores
-its domain and origin-verify value from environment.updated, builds https://<domain>/<slug>,
-moves older http://<alb_dns>/<slug> URLs over, and makes every ALB path rule require the
-CDN's header."""
 import os
 import uuid
 from types import SimpleNamespace

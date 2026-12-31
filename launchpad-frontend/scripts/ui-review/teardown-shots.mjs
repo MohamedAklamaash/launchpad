@@ -1,6 +1,3 @@
-// Teardown, cost and trial-mode screens against fixture-gateway.mjs.
-// Usage: node teardown-shots.mjs <outDir>   Env: BASE, GATEWAY, ACCESS, REFRESH, WIDTHS (default 375,1440), THEMES, ONLY (comma list of scenario names)
-// Records axe (WCAG 2.1 AA), console errors, page and dialog horizontal overflow, and the focused element for each.
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 import fs from 'node:fs';

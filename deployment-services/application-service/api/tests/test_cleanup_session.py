@@ -1,7 +1,3 @@
-"""Real run (lp-real-e2e): deleting an app on a bring-your-own Kubernetes cluster left every object in
-the customer's namespace because the cleanup job opened an AWS session first and PlatformAwsNotConfigured
-sent the job to the DLQ three times. Cleanup takes its session the way the deployer does: none for a
-cluster Launchpad reaches without AWS."""
 from types import SimpleNamespace
 
 

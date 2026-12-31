@@ -223,7 +223,6 @@ class DeploymentQueue:
 
     @staticmethod
     def park_job(job: dict, delay: int):
-        """Put a job back for later without spending a retry (the platform kill switch is on)."""
         r = DeploymentQueue.get_redis()
         raw = job.pop('_raw', None) or json.dumps(job)
         r.zadd(DeploymentQueue.DELAYED_QUEUE, {json.dumps(job): time.time() + delay})

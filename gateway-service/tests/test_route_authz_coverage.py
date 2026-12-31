@@ -1,21 +1,3 @@
-"""Every public route must be either authz-tested or explicitly allowlisted.
-
-Walks the gateway's `/api` router and each Django service's URL confs (parsed with `ast`,
-so no Django import, database, Redis, RabbitMQ or AWS is needed) and checks them against
-the two tables below. A route added anywhere without a table entry fails CI, so a new
-endpoint cannot ship without either a named authorization test or a stated reason it
-needs none.
-
-Kinds:
-  authz     tenant resource: refs name the role-matrix test(s) that cover it
-  self      authenticated, scoped to the caller only (no tenant resource)
-  token     authenticated by a credential in the body or a header, not a JWT
-  hmac      authenticated by a request signature
-  internal  S2S only (X-INTERNAL-TOKEN); never routed by the gateway
-  public    no credential by design (login, OAuth, redirects)
-  ops       health, metrics, docs, admin; never routed by the gateway
-  gap       known untested route; listed so the gap stays visible
-"""
 import ast
 import re
 from pathlib import Path
@@ -241,7 +223,6 @@ DJANGO = {
     },
 }
 
-# Gateway routes whose upstream path is not the gateway path with /api -> /api/v1.
 GATEWAY_UPSTREAM_OVERRIDES = {
     "POST /api/payments/process": ("payment-service", "api/v1/payments/process-payment/"),
     "GET /api/infrastructures/capabilities": ("infrastructure-service", "api/v1/capabilities/"),
@@ -253,7 +234,6 @@ def ts(path, title):
 
 
 ORG = "service/organizations"
-# Gateway routes served by the identity services (no Django urlconf to match against).
 IDENTITY = {
     "POST /api/auth/register": r("token", ts("service/invited-users/legacy-invite-routes.test.ts", "flag on: re-inviting")),
     "GET /api/auth/invited-users": r(
@@ -338,7 +318,6 @@ IDENTITY = {
 
 
 def _path_calls(tree):
-    """Literal first arguments of every `path(...)` call, skipping `include(...)` mounts."""
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "path" and node.args):
             continue
@@ -364,7 +343,6 @@ def django_routes(service):
 
 
 def gateway_routes():
-    """Every operation in the gateway's OpenAPI document, mounted at /api as in main.py."""
     from app.api.router import api_router
     from fastapi import FastAPI
 
@@ -380,7 +358,6 @@ def _shape(path):
 
 
 def upstream(gw_key):
-    """(service, django route) a gateway route proxies to, or None for identity services."""
     if gw_key in GATEWAY_UPSTREAM_OVERRIDES:
         return GATEWAY_UPSTREAM_OVERRIDES[gw_key]
     shape = _shape("api/v1/" + gw_key.split(" ", 1)[1][len("/api/"):])
@@ -465,7 +442,6 @@ def _module(file):
 
 
 def _roles_definition(file, tree):
-    """Source of the ROLES list a test module uses, following one `from x import ROLES`."""
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "ROLES" for t in node.targets):
             return ast.unparse(node.value)
@@ -478,7 +454,6 @@ def _roles_definition(file, tree):
 
 
 def _runs_for_every_role(file, name):
-    """True when test `name` in `file` is parametrized over all four org roles."""
     tree = _module(file)
     roles = _roles_definition(file, tree)
     func = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name), None)

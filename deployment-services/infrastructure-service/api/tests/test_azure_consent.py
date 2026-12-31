@@ -1,5 +1,3 @@
-"""Azure consent trust: Launchpad's multi-tenant app, admin consent bound to one infrastructure by a
-single-use state, then the script's role assignment. Mock-verified: Entra and ARM are stubbed."""
 import base64
 import os
 import sys
@@ -327,7 +325,6 @@ def test_a_secret_mode_refresh_on_a_consent_infrastructure_is_refused(settings):
 
 
 class FakeArm:
-    """Entra token endpoint plus ARM resource-group reads; `tags` is what the group carries."""
 
     def __init__(self, tags):
         self.tags = tags
@@ -354,8 +351,6 @@ def _with_arm(arm):
 
 
 def test_a_forged_consent_cannot_reach_another_customers_resource_group(settings):
-    """The owner can call the consent redirect with any tenant, and Launchpad's shared app can read every
-    consented customer's group. Only the customer-written tag for this infrastructure lets it in."""
     settings.REAL_PROVISIONING_PROVIDERS = frozenset({"azure"})
     attacker = _infra()
     victim_tag = {"launchpad-infra-0193a5b2-7c41-7d3e-9f00-112233445566": "consent"}
@@ -369,7 +364,6 @@ def test_a_forged_consent_cannot_reach_another_customers_resource_group(settings
 
 
 def test_no_real_use_of_the_shared_app_without_the_tag(settings):
-    """Apply, destroy, cluster access and runtime tokens all get credentials from provisioning_credentials."""
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.models.infrastructure import Infrastructure
 

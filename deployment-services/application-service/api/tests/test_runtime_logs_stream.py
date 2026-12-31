@@ -1,11 +1,3 @@
-"""SSE runtime-logs stream (`GET .../logs/stream`): framing, heartbeat, max duration,
-`Last-Event-ID` resume, the owner-only authz ladder, the per-user rate budget, the
-per-user concurrent-stream cap, and slot release on both a normal end and a client
-disconnect (`StreamingHttpResponse.close()`).
-
-Mirrors test_runtime_logs.py's fixtures (`factory`, `make_user`, `make_stack`, the
-dev-mode/mock-session plumbing) rather than importing them, those fixtures are private
-to that module, same as this codebase's other sibling test files."""
 import json
 import uuid
 from types import SimpleNamespace
@@ -20,8 +12,6 @@ from api.views.runtime_logs import runtime_logs_stream
 ACCOUNT_ID = "000000000000"
 REGION = "us-west-2"
 
-
-# ── fake redis (mirrors test_runtime_logs.py's) ─────────────────────────────────
 
 class _FakeRedis:
     def __init__(self):
@@ -192,8 +182,6 @@ def _parse_frame(raw: bytes) -> dict:
     return out
 
 
-# ── authz ladder ──────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_stranger_gets_404(factory, make_stack, make_user):
     stack = make_stack()
@@ -230,8 +218,6 @@ def test_unknown_query_param_gets_400(factory, make_stack):
     resp = _open(factory, stack.owner, str(stack.app.id), bogus="1")
     assert resp.status_code == 400
 
-
-# ── framing ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_owner_opens_stream_with_sse_headers(factory, make_stack):
@@ -285,8 +271,6 @@ def test_event_frame_is_well_formed(factory, make_stack, settings, monkeypatch):
     resp.close()
 
 
-# ── heartbeat ────────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_heartbeat_sent_on_a_quiet_tick(factory, make_stack, settings, monkeypatch):
     settings.LOG_STREAM_TICK_SECONDS = 0
@@ -300,8 +284,6 @@ def test_heartbeat_sent_on_a_quiet_tick(factory, make_stack, settings, monkeypat
     resp = _open(factory, stack.owner, str(stack.app.id))
     frame = _parse_frame(_pull(resp))
 
-    # Carries the current watermark's id rather than a bare `: ping` comment, so a
-    # reconnect's Last-Event-ID stays fresh even on a stream with nothing to tail.
     assert frame["event"] == "heartbeat"
     assert frame["id"] is not None
     resp.close()
@@ -311,8 +293,6 @@ def test_heartbeat_sent_on_a_quiet_tick(factory, make_stack, settings, monkeypat
 def test_first_tick_emits_a_frame_without_waiting_a_heartbeat_interval(
     factory, make_stack, settings, monkeypatch,
 ):
-    """No bytes (headers included) reach the client before the first frame. Real run:
-    a quiet stream sent nothing for ~15 s, so every (re)connect looked hung."""
     settings.LOG_STREAM_TICK_SECONDS = 0
     settings.LOG_STREAM_HEARTBEAT_SECONDS = 3600
     stack = make_stack()
@@ -330,10 +310,6 @@ def test_first_tick_emits_a_frame_without_waiting_a_heartbeat_interval(
 
 @pytest.mark.django_db
 def test_heartbeat_id_advances_across_quiet_ticks(factory, make_stack, settings, monkeypatch):
-    """A resumed stream's lookback window (ECS_WATERMARK_LOOKBACK_MS) is anchored to
-    whatever `ts` the last frame's id carried. Without this, a long quiet period would
-    leave that id stuck on an old `message` frame and a reconnect would re-fetch the
-    whole gap."""
     settings.LOG_STREAM_TICK_SECONDS = 0
     settings.LOG_STREAM_HEARTBEAT_SECONDS = 0
     stack = make_stack()
@@ -351,8 +327,6 @@ def test_heartbeat_id_advances_across_quiet_ticks(factory, make_stack, settings,
     resp.close()
 
 
-# ── max duration ─────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_max_duration_ends_the_stream_and_releases_the_slot(factory, make_stack, settings, monkeypatch):
     settings.LOG_STREAM_MAX_DURATION_SECONDS = -1
@@ -369,8 +343,6 @@ def test_max_duration_ends_the_stream_and_releases_the_slot(factory, make_stack,
         next(resp.streaming_content)
     assert released, "the concurrency slot must be released once the generator finishes"
 
-
-# ── upstream error ───────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_upstream_error_emits_error_then_end(factory, make_stack, settings, monkeypatch):
@@ -395,8 +367,6 @@ def test_upstream_error_emits_error_then_end(factory, make_stack, settings, monk
     resp.close()
 
 
-# ── resume via Last-Event-ID ─────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_resume_decodes_watermark_from_last_event_id(factory, make_stack, settings, monkeypatch):
     from api.services.runtime_logs_stream_cursor import encode_watermark
@@ -415,7 +385,7 @@ def test_resume_decodes_watermark_from_last_event_id(factory, make_stack, settin
     monkeypatch.setattr(runtime_logs_view_mod.runtime_logs_service, "tail_stream", _capture)
 
     resp = _open(factory, stack.owner, str(stack.app.id), last_event_id=cursor)
-    _pull(resp)  # heartbeat or quiet tick, just need the generator to have run once
+    _pull(resp)
 
     assert seen["watermark"]["ts"] == 12345
     assert seen["watermark"]["ids"] == ["x"]
@@ -424,8 +394,6 @@ def test_resume_decodes_watermark_from_last_event_id(factory, make_stack, settin
 
 @pytest.mark.django_db
 def test_resume_with_a_foreign_cursor_falls_back_to_a_fresh_tail(factory, make_stack, make_user, settings, monkeypatch):
-    """A cursor minted for a different app/user/container must not be honored, rather
-    than 400ing the reconnect, it's treated the same as a missing one."""
     from api.services.runtime_logs_stream_cursor import encode_watermark
 
     settings.LOG_STREAM_TICK_SECONDS = 0
@@ -449,8 +417,6 @@ def test_resume_with_a_foreign_cursor_falls_back_to_a_fresh_tail(factory, make_s
     resp.close()
 
 
-# ── rate budget ──────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_budget_exhausted_returns_429(factory, make_stack, fake_redis, settings, monkeypatch):
     from shared.ratelimit.budget import customer_call_budget
@@ -468,8 +434,6 @@ def test_budget_exhausted_returns_429(factory, make_stack, fake_redis, settings,
     assert "Retry-After" in second
 
 
-# ── concurrency cap + release on close ──────────────────────────────────────
-
 @pytest.mark.django_db
 def test_concurrency_cap_rejects_a_second_stream_until_the_first_releases(
     factory, make_stack, fake_redis, settings, monkeypatch,
@@ -486,16 +450,12 @@ def test_concurrency_cap_rejects_a_second_stream_until_the_first_releases(
 
     first = _open(factory, stack.owner, str(stack.app.id))
     assert first.status_code == 200
-    # A never-iterated generator's .close() is a no-op (Python only runs `finally` once
-    # the generator has actually started), pull one frame first, exactly like the WSGI
-    # handler that starts consuming `streaming_content` as soon as it has a response to
-    # send, so the slot's eventual release below is real.
     _pull(first)
 
     second = _open(factory, stack.owner, str(stack.app.id))
     assert second.status_code == 429
 
-    first.close()  # drives the generator's finally, releasing the slot
+    first.close()
 
     third = _open(factory, stack.owner, str(stack.app.id))
     assert third.status_code == 200
@@ -504,9 +464,6 @@ def test_concurrency_cap_rejects_a_second_stream_until_the_first_releases(
 
 @pytest.mark.django_db
 def test_disconnect_releases_the_slot(factory, make_stack, fake_redis, settings, monkeypatch):
-    """`response.close()` is what Django's StreamingHttpResponse calls on the generator
-    when the client disconnects (or the test is done with it), this is the same code
-    path, exercised directly rather than through a real socket."""
     from shared.ratelimit.budget import (
         acquire_concurrency_slot,
         release_concurrency_slot,
@@ -519,7 +476,7 @@ def test_disconnect_releases_the_slot(factory, make_stack, fake_redis, settings,
 
     resp = _open(factory, stack.owner, str(stack.app.id))
     assert resp.status_code == 200
-    _pull(resp)  # advance the generator to a suspended `yield` so `.close()` can inject GeneratorExit
+    _pull(resp)
 
     resp.close()
 
@@ -528,8 +485,6 @@ def test_disconnect_releases_the_slot(factory, make_stack, fake_redis, settings,
     second.close()
 
 
-# ── EKS: the held-open k8s_apis context manager ─────────────────────────────
-
 @pytest.mark.django_db
 def test_eks_stream_opens_pulls_a_frame_and_closes_cleanly(factory, make_stack):
     stack = make_stack(compute_type="eks")
@@ -537,18 +492,12 @@ def test_eks_stream_opens_pulls_a_frame_and_closes_cleanly(factory, make_stack):
     resp = _open(factory, stack.owner, str(stack.app.id))
     assert resp.status_code == 200
 
-    _pull(resp)  # one tick through the real (mock) k8s_apis context manager
-    resp.close()  # must exit that context manager without raising
+    _pull(resp)
+    resp.close()
 
 
 @pytest.mark.django_db
 def test_eks_stream_close_exits_the_k8s_context_manager(factory, make_stack, monkeypatch):
-    """`StreamContext.close()` is patched at the class level, so a *different* test's
-    stream whose generator was never exhausted (left suspended at a `yield`, only ever
-    reclaimed later by garbage collection, which calls `.close()` on it the same way a
-    dropped client connection would) can fire this spy too, at an unpredictable moment
-    during this test's own run. Filtering to the one `StreamContext` this test itself
-    opened is what makes the assertion mean anything regardless of that GC noise."""
     from api.services import runtime_logs_service as svc_mod
 
     stack = make_stack(compute_type="eks")
@@ -579,14 +528,8 @@ def test_eks_stream_close_exits_the_k8s_context_manager(factory, make_stack, mon
     assert events == [("before", True), ("after", True)]
 
 
-# ── out-of-order events across ECS tasks (lookback + eventId dedup) ─────────
-
 @pytest.mark.django_db
 def test_late_arriving_event_from_another_task_is_not_lost(factory, make_stack, monkeypatch):
-    """CloudWatch can land one task's event after another task's later-timestamped one
-    already has. A watermark that only ever moved forward by timestamp would drop that
-    late arrival for good the moment it advanced past it; the lookback window plus
-    `ctx.ecs_seen` recovers it on the very next tick instead."""
     from api.mock.mock_session import MockClient
 
     stack = make_stack()
@@ -614,8 +557,6 @@ def test_late_arriving_event_from_another_task_is_not_lost(factory, make_stack, 
     events2, _ = runtime_logs_view_mod.runtime_logs_service.tail_stream(ctx, watermark1)
     assert [e["message"] for e in events2] == ["first, arrived late"]
 
-
-# ── periodic re-authorization and the platform-wide cap ─────────────────────
 
 def _next_end(resp, limit=6):
     for _ in range(limit):

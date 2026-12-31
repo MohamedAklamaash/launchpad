@@ -1,5 +1,3 @@
-"""First provision after onboarding races IAM propagation of LaunchpadDeploymentPolicy
-(found on real AWS): the state-bucket call is denied for ~10-60s, so it is retried."""
 from unittest.mock import patch
 
 import pytest

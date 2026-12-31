@@ -1,19 +1,3 @@
-"""Render every customer-facing copy of the deployment policy from `policy.json`.
-
-    python .../iam_policy/generate.py --check    # CI gate: fail if committed output drifted
-    python .../iam_policy/generate.py --write    # regenerate after editing policy.json
-
-The policy used to exist only as a bash heredoc, hand-duplicated twice in
-`docs/IAM_POLICIES.md`. Three copies of a security boundary is three chances to drift,
-and a drifted doc is what a customer's security reviewer reads. Now the heredoc and the
-doc blocks are generated regions, and `--check` runs in CI.
-
-`create_aws_role.sh` stays self-contained, offline-auditable bash — the policy is baked
-into the file at commit time, never fetched from an API at run time.
-
-Stdlib only, and no Django: CI runs this without a settings module.
-"""
-
 import argparse
 import json
 import re
@@ -521,7 +505,7 @@ def run(write: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--check", action="store_true", help="fail if generated output drifted")
     group.add_argument("--write", action="store_true", help="regenerate from policy.json")

@@ -1,6 +1,3 @@
-"""Fake GitLab and Bitbucket Cloud over real HTTP on 127.0.0.1. Response shapes follow the providers'
-REST docs (docs/SOURCE_PROVIDERS.md lists the pages). Every request is recorded so a test can assert
-what Launchpad sent, including that a token never travels in a URL."""
 import io
 import json
 import tarfile
@@ -27,7 +24,6 @@ def archive_bytes(top_dir: str, files: dict[str, str] | None = None) -> bytes:
 
 
 class FakeServer:
-    """Base: a threaded HTTP server whose handler calls `self.respond(method, path, query, headers, body)`."""
 
     def __init__(self):
         self.requests: list[dict] = []

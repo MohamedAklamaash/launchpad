@@ -1,4 +1,3 @@
-"""The Fargate CPU/memory matrix is an ECS constraint; Kubernetes only needs positive values."""
 import pytest
 
 from api.serializers.application import ApplicationCreateSerializer
@@ -49,8 +48,6 @@ def test_missing_context_defaults_to_the_fargate_matrix():
 
 
 def test_eks_accepts_allocations_above_the_fargate_ladder():
-    """The Fargate ceiling is 4 vCPU / 30GB. A Kubernetes app must be able to exceed it,
-    which the old field-level max_value silently prevented before validate() ever ran."""
     serializer = _serializer("eks", alloted_cpu=8.0, alloted_memory=48.0)
     assert serializer.is_valid(), serializer.errors
 

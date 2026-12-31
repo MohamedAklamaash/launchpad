@@ -1,11 +1,3 @@
-"""Runs demo/seed_demo.py against an in-process fake of the gateway routes it uses.
-
-Checks the call sequence (org, switch-org, create, mock callback, provisioning wait, database,
-app, two deploys), idempotency (a second run creates nothing), the multi-cloud path (contract
-callback shape with provider + identity) and the legacy single-cloud path (GCP/Azure skipped),
-the refusal on a non-demo stack, and --purge.  Usage: python3 deploy/ec2/tests/test_seed_demo.py
-"""
-
 import json
 import os
 import subprocess
@@ -32,8 +24,6 @@ LEGACY = {"demo_mode": True, "compute_types": [{"value": "ecs_fargate", "enabled
 class Fake:
     def __init__(self, caps, races=False):
         self.caps = caps
-        # races: the first infra create is 403 (org not propagated yet) and each app's first
-        # deploy FAILS (environment not mirrored yet), as on a real stack.
         self.races = races
         self.forbidden_once = races
         self.retries = 0

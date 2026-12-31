@@ -1,7 +1,3 @@
-"""F8 ticket 3: gateway routes for the new cfn-verify / cfn-refresh endpoints. The
-gateway is a pure proxy here — ownership, the feature flag, and AWS calls all live in
-infrastructure-service; these tests only confirm the gateway forwards to the right
-trailing-slash Django path with the right method."""
 import os
 
 import pytest

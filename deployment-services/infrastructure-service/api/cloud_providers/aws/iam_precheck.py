@@ -17,9 +17,6 @@ _CREATE_ACTIONS_BY_ENGINE = {
 
 
 def simulation_context(infra) -> list[dict]:
-    """Condition keys the real request will carry. Without aws:RequestedRegion an organization SCP
-    that allows only some regions (StringNotEquals on that key) evaluates as an explicit deny for
-    every action in the simulation, although the real call in the infrastructure's region succeeds."""
     region = str(getattr(infra, "region", "") or "").strip()
     if not region:
         return []

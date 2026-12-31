@@ -1,13 +1,3 @@
-"""Real Terraform provisioning for every provider that declares a TerraformLayout (GCP, Azure).
-
-Provider specifics come only through the adapter ports: provisioning_credentials (env vars
-for the Terraform provider), ensure_state_backend, and render_terraform. AWS keeps its own
-path in terraform_worker. Gated by settings.REAL_PROVISIONING_PROVIDERS and never run
-against a real account yet: see infra/gcp/README.md and infra/azure/README.md.
-
-Unlike the AWS path, a permanent failure does not auto-destroy: an untested provider leaves
-what it created in place and says so, rather than running an equally untested destroy.
-"""
 import fcntl
 import json
 import logging
@@ -38,8 +28,6 @@ class UnprotectStep:
         self.modules = list(modules)
 
     def targets(self, state_addresses) -> list:
-        """Exact addresses of managed resources already in the state: their dependencies exist too,
-        so the targeted apply changes only Terraform's protection flag and creates nothing."""
         prefixes = tuple(f"{module}." for module in self.modules)
         return sorted({a for a in state_addresses if a.startswith(prefixes) and ".data." not in f".{a}"})
 
@@ -47,7 +35,6 @@ class UnprotectStep:
         listed = subprocess.run(STATE_LIST, cwd=work_dir, capture_output=True, text=True, env=env, check=False)
         targets = self.targets(listed.stdout.split()) if listed.returncode == 0 else []
         if not targets:
-            # No state yet (state list fails) or no protected instance in it: nothing to switch off.
             logs.append(f"[UNPROTECT] no protected database in the state\n{listed.stderr}".rstrip())
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         cmd = [*APPLY, "-refresh=false", *(f"-target={t}" for t in targets)]
@@ -114,9 +101,6 @@ class LayoutProvisioner:
             Environment.objects.filter(id=env.id).update(status="DESTROYED", logs=result["logs"], error_message=None)
 
     def _unprotect(self, infra, databases) -> list:
-        """Deletion protection is checked against the state, so a destroy first applies the teardown
-        rendering (protection off) to each protected database that is in the state. Only those: a
-        targeted apply of one that was never created would create it."""
         from api.cloud_providers.terraform_layout import protected_addresses
 
         modules = protected_addresses(self.adapter.layout_for(infra.compute_type), databases)

@@ -15,7 +15,6 @@ export function SimulatedNotice({ accountNoun }: { accountNoun: string }) {
   );
 }
 
-/** Which read actions the connected role refused, and the one way to fix it. */
 export function NoAccessNotice({
   section,
   principal,

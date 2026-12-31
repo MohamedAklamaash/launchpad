@@ -1,6 +1,3 @@
-"""Install, build and start commands, end to end: what the API accepts, what a buildpacks build does with
-them (read from the CodeBuild start the way a deploy takes it), and how every runtime passes a Dockerfile
-image's start command to the container without a shell Launchpad wrote."""
 import io
 import shlex
 import subprocess
@@ -41,7 +38,6 @@ def buildpacks_off(monkeypatch):
 
 
 def _tarball(files):
-    """{name: text} or {name: (text, mode)}."""
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as tar:
         for name, content in files.items():
@@ -97,8 +93,6 @@ PY_PLAIN = {"requirements.txt": "gunicorn\n", "app.py": "print('no framework obj
 def _flag(buildpacks_on):
     return None
 
-
-# -- the start command on a buildpacks build ---------------------------------------------------
 
 def test_a_node_repo_with_no_start_script_deploys_once_a_start_command_is_set(monkeypatch):
     files = {"package.json": NODE_NO_START, "src/api.js": ""}
@@ -160,8 +154,6 @@ def test_no_procfile_is_written_without_a_start_command(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-# -- a start script from the repository --------------------------------------------------------
-
 def test_a_start_script_that_is_not_in_the_repository_is_refused(monkeypatch):
     message = _refused({"package.json": NODE_NO_START}, monkeypatch, start="./start.sh")
     assert "start.sh" in message and "no file" in message
@@ -189,8 +181,6 @@ def test_the_warning_reaches_the_build_log():
     )
     assert done.stdout == "[launchpad] warning: start.sh is not marked executable.\n"
 
-
-# -- the build command and the install command ------------------------------------------------
 
 def test_a_node_build_command_becomes_the_script_the_buildpack_runs(monkeypatch):
     files = {"package.json": NODE_TS, "dist/index.js": ""}
@@ -240,8 +230,6 @@ def test_stacks_that_install_and_build_on_their_own_refuse_the_commands_instead_
     assert explain_failure(message, "aws", "build")["code"].startswith("buildpacks_")
 
 
-# -- a Dockerfile build ------------------------------------------------------------------------
-
 def test_a_dockerfile_build_refuses_install_and_build_commands_and_ignores_nothing(monkeypatch):
     files = {"Dockerfile": "FROM scratch\n", "package.json": NODE_TS}
     message = _refused(files, monkeypatch, install="npm ci")
@@ -283,8 +271,6 @@ def test_a_target_whose_builder_cannot_run_buildpacks_refuses_install_and_build_
     with pytest.raises(BuildError, match="Install and Build commands need builds without a Dockerfile"):
         start(build_command="npm run build")
 
-
-# -- what the runtime passes ---------------------------------------------------------------------
 
 @pytest.mark.parametrize("command,argv", [
     ("node server.js", ["node", "server.js"]),
@@ -390,8 +376,6 @@ def test_a_completed_build_records_how_the_image_was_built(monkeypatch):
     assert runtime_command(app) is None
 
 
-# -- what the new-application wizard is told -----------------------------------------------------
-
 def _summary(files):
     from api.builds.preflight import preflight_summary
 
@@ -429,8 +413,6 @@ def test_the_no_start_entry_hint_links_to_the_start_command_field():
         assert hint["action"] == {"label": "Set a Start command in Advanced settings", "field": "start_command"}
         assert any("Start command" in step for step in hint["steps"])
 
-
-# -- the placeholder server file for a Node.js project that cannot start by itself ---------------
 
 def test_a_node_project_with_nothing_to_start_gets_a_placeholder_so_the_buildpack_runs_it(monkeypatch):
     files = {"package.json": NODE_NO_START, "src/web.js": ""}

@@ -1,8 +1,3 @@
-"""H3 critical follow-up: /auth/forgot-password no longer echoes the OTP or reveals
-account existence, and /auth/authenticate-with-otp has a POST variant so a manual OTP
-submission doesn't put the code in the URL. These tests are gateway-shape checks only —
-the gateway still just proxies; the actual enforcement is in auth-service.
-"""
 import os
 
 import pytest

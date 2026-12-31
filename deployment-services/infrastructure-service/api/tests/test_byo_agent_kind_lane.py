@@ -1,19 +1,3 @@
-"""Real-cluster lane, infrastructure-service half of bring-your-own Kubernetes in AGENT mode.
-
-Skipped unless deploy/k8s-kind/run-kind-lane.sh set LAUNCHPAD_BYO_AGENT_LANE. The Launchpad side
-here is forbidden to dial the cluster: LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS is unset, so the kind
-API server (a loopback address) would be refused by the SSRF guard, and the identity records the
-in-cluster address. Everything reaches the cluster through the real agent pod:
-
-1. this process serves the real infrastructure-service HTTP API on a port the kind pods can reach;
-2. app_scripts/create_k8s_service_account.sh --agent onboards against it and installs the agent
-   Deployment from the callback reply (the agent image was built and loaded into kind by the lane);
-3. the real provisioner waits for the agent's first poll, then probes the Role through it;
-4. the relay URL and the infrastructure id go to LAUNCHPAD_BYO_AGENT_READY_OUT for the
-   application-service half, which deploys through this server's agent relay; this test keeps
-   serving until LAUNCHPAD_BYO_AGENT_DONE appears;
-5. revocation: forget the agent; its next poll is 401, the pod exits, the transport answers 401.
-"""
 import base64
 import json
 import os
@@ -43,8 +27,6 @@ pytestmark = [
 
 @pytest.fixture
 def lane(monkeypatch, settings):
-    # The real module stays importable (api/routes.py imports its queue names when the live server
-    # resolves its first URL); only the enqueue is stubbed, since no worker runs here.
     monkeypatch.setattr("api.services.infra_queue.InfraQueue.enqueue_provision", staticmethod(lambda *a, **k: True))
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     monkeypatch.setattr("api.messaging.producer.producer.infra_producer", MagicMock())
@@ -65,12 +47,8 @@ def lane(monkeypatch, settings):
 def server(settings, transactional_db):
     from pytest_django.live_server_helper import LiveServer
 
-    # Django's live server wraps the app in a static-files handler that needs STATIC_URL to be a string.
     settings.STATIC_URL = settings.STATIC_URL or "/static/"
     settings.ROOT_URLCONF = "api.tests.lane_urls"
-    # Depends on the test database so it is torn down BEFORE the flush: the agent pod keeps polling
-    # until the namespace is gone, and a poll served from the server thread during the flush breaks
-    # the shared in-memory connection ("DatabaseWrapper objects created in a thread ...").
     live = LiveServer("0.0.0.0:0")
     finish_requests_before_stopping(live)
     yield live
@@ -78,11 +56,6 @@ def server(settings, transactional_db):
 
 
 def finish_requests_before_stopping(live) -> None:
-    """Make live.stop() wait for the requests still being served. Django's ThreadedWSGIServer runs
-    each request on a daemon thread, which socketserver neither tracks nor joins, so stop() returned
-    while an agent long-poll (up to BYO_AGENT_POLL_WAIT_SECONDS) was still on the shared in-memory
-    connection, and the flush that followed failed the lane at teardown. Non-daemon threads are
-    joined by server_close(). The agent sends Connection: close, so no handler outlives its request."""
     live.thread.httpd.daemon_threads = False
 
 
@@ -119,7 +92,6 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
         "LAUNCHPAD_ONBOARDING_TOKEN": onboarding_token, "LAUNCHPAD_CLUSTER_ID": "kind-agent",
         "LAUNCHPAD_NAMESPACE": NAMESPACE, "LAUNCHPAD_CALLBACK_URL": f"{local}/infrastructures/onboarding/callback/",
         "LAUNCHPAD_AGENT_URL": for_pods, "LAUNCHPAD_AGENT_IMAGE": AGENT_IMAGE,
-        # --discovery: the agent may also forward the ClusterRole's cluster-wide reads (nodes, namespaces).
         "LAUNCHPAD_DISCOVERY": "1",
     }
     for key in ("LAUNCHPAD_REGISTRY", "LAUNCHPAD_REGISTRY_USERNAME", "LAUNCHPAD_REGISTRY_PASSWORD"):
@@ -135,7 +107,6 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
     assert infra.provider_identity["agent_token_hash"] and infra.provider_credential.startswith("enc:v1:")
     assert not Environment.objects.get(infrastructure=infra).cluster_arn
 
-    # The provisioner waits for the agent's first poll (the pod is starting now), then checks the Role through it.
     TerraformWorker.provision(str(infra.id))
     environment = Environment.objects.get(infrastructure=infra)
     assert environment.status == "ACTIVE", environment.error_message
@@ -143,7 +114,6 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
     seen = ClusterAgent.objects.get(infrastructure=infra)
     assert seen.last_seen_at is not None and seen.namespace == NAMESPACE and seen.agent_version
 
-    # Same transport the probe used: a call the Role allows, and one the agent refuses before the API server sees it.
     with AgentTransport(infra, timeout=60) as transport:
         status, version = transport.request("GET", "/version")
         assert status == 200 and version["gitVersion"].startswith("v1.")
@@ -155,8 +125,6 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
         with pytest.raises(ProvisioningUnavailable, match="refused a command"):
             transport.request("DELETE", f"/api/v1/namespaces/{NAMESPACE}")
 
-    # Discovery (lp-disc-providers' port) over the agent: the namespace inventory and, since the
-    # script granted the discovery ClusterRole, the cluster-wide section too; nothing else widened.
     from api.cloud_providers import discovery as d
     from api.cloud_providers.registry import adapter_for
 
@@ -183,10 +151,6 @@ def test_agent_mode_connects_a_cluster_launchpad_never_dials(lane, server):
         assert time.monotonic() < deadline, "the application-service half did not finish in time"
         time.sleep(1)
 
-    # Teardown through the agent (ByoTeardown over AgentTransport): empty the namespace, then revoke.
-    # Deleting the ServiceAccount through the agent garbage-collects the agent with it (its
-    # Deployment, ConfigMap and Secret are owned by that account); revoke_access also forgets the
-    # agent's token, so the transport answers 401: the proof for a cluster Launchpad cannot dial.
     from api.cloud_providers.teardown import Retryable, TeardownContext
 
     port = adapter_for("byo").teardown(infra)

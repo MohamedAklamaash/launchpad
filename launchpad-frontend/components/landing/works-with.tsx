@@ -3,7 +3,6 @@ import { StatusChip } from '@/components/provider-mark';
 import { INTEGRATION_MARKS, MARKS, PROVIDER_ADAPTERS } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 
-/** One row of official marks at one optical size: clouds from the registry, then engines and tools. */
 export function WorksWith({ className }: { className?: string }) {
   const engines = ['postgresql', 'mysql', 'redis', 'mongodb'] as const;
   return (

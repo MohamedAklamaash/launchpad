@@ -1,5 +1,3 @@
-"""api/cloud_providers/endpoints.py: real hosts by default, one local emulator per provider on demand,
-never a stray host, and the runtime-operation templates render through the same seam."""
 import json
 
 import pytest
@@ -42,7 +40,6 @@ def test_unknown_services_are_refused():
 
 
 def test_every_runtime_operation_url_renders_from_a_context_base_not_a_literal_host():
-    """A literal googleapis.com / azure.com host in a template would bypass the seam (and any emulator)."""
     for provider in ("gcp", "azure"):
         path = endpoints.PROVIDERS_DIR / provider / "runtime_operations.json"
         for name, spec in json.loads(path.read_text()).items():

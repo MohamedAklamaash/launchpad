@@ -1,12 +1,3 @@
-"""AWS ActionPort: start, stop and reboot EC2 instances, add/change/remove tags on the resource types
-the inventory lists, and delete three kinds of leftovers that AWS itself refuses to delete while
-they are in use (an unattached EBS volume, an unused security group, an unassociated Elastic IP).
-
-Every call re-reads the resource live first: tags (a Launchpad-managed resource is refused for every
-action) and state (idempotency, and "is it really unattached"). The grants already exist under the
-policy's ec2:*, rds:*, s3:*, ecs:*, ecr:*, elasticloadbalancing:*, logs:*, elasticache:* and
-cloudfront tag statements, so this adds no permission; a role that was narrowed answers
-AccessDenied, reported as `grant_missing`."""
 from __future__ import annotations
 
 import re
@@ -42,7 +33,6 @@ TAG_KINDS = (
     "ecr:repository", "elasticloadbalancing:loadbalancer", "cloudfront:distribution", "logs:log-group",
 )
 
-# Instances that something else keeps alive: stopping one only makes its group replace it.
 GROUP_MEMBER_TAGS = ("aws:autoscaling:groupName", "eks:cluster-name", "aws:eks:cluster-name", "eks:nodegroup-name")
 
 _TAG_ACTIONS = (
@@ -140,7 +130,6 @@ class AwsActionPort(ActionPort):
     def catalog(self) -> tuple:
         return CATALOG
 
-    # ── what the drawer shows ───────────────────────────────────────────────────
 
     def availability(self, item) -> list:
         out = []
@@ -164,7 +153,6 @@ class AwsActionPort(ActionPort):
             return "It is attached. Disassociate it first."
         return None
 
-    # ── validation before a credential is opened ────────────────────────────────
 
     def check_request(self, request: ActionRequest, item) -> ActionRequest:
         spec = self.spec(request.action, request.kind)
@@ -195,7 +183,6 @@ class AwsActionPort(ActionPort):
         if not typed or typed not in {a for a in accepted if a}:
             raise ActionRefused("Type the resource's name exactly to confirm.", code="confirmation_mismatch")
 
-    # ── demo ────────────────────────────────────────────────────────────────────
 
     def demo_effect(self, item, request: ActionRequest):
         if request.action == "delete":
@@ -206,7 +193,6 @@ class AwsActionPort(ActionPort):
             return replace(item, tags=tags)
         return replace(item, status=_STATUS_TEXT[request.action])
 
-    # ── real calls ──────────────────────────────────────────────────────────────
 
     def perform(self, credentials: dict, request: ActionRequest) -> ActionResult:
         spec = self.spec(request.action, request.kind)
@@ -269,7 +255,6 @@ class AwsActionPort(ActionPort):
     def _tag_map(raw) -> dict:
         return {str(t.get("Key")): str(t.get("Value", "")) for t in (raw or [])}
 
-    # instances
 
     def _instance(self, ec2, action, request) -> ActionResult:
         reservations = ec2.describe_instances(InstanceIds=[request.resource_id])["Reservations"]
@@ -304,7 +289,6 @@ class AwsActionPort(ActionPort):
         ec2.reboot_instances(InstanceIds=ids)
         return ActionResult(OUTCOME_DONE, f"{name} is rebooting.", name, "running")
 
-    # deletes
 
     def _delete_volume(self, ec2, request) -> ActionResult:
         try:
@@ -379,7 +363,6 @@ class AwsActionPort(ActionPort):
         ec2.release_address(AllocationId=request.resource_id)
         return ActionResult(OUTCOME_DONE, f"{name} was released.", name)
 
-    # tags
 
     def _tags(self, credentials, request) -> ActionResult:
         cleaned, removals = validate_tag_edits(request.tags_set, request.tags_remove, reserved=reserved_tag)
@@ -402,7 +385,6 @@ class AwsActionPort(ActionPort):
 
 
 class _TagBackend:
-    """Read the live tags of one resource and apply a change, for one service."""
 
     service = ""
 
@@ -462,7 +444,6 @@ class _S3Tags(_TagBackend):
 
 
 class _ListTags(_TagBackend):
-    """Services with list_tags_for_resource / add / remove under varying parameter names."""
 
     def __init__(self, service, *, arg, list_key, add, remove, remove_arg, case="Key", region=None):
         self.service, self.arg, self.list_key = service, arg, list_key

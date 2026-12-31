@@ -154,7 +154,6 @@ export interface ApplicationCreate {
   build_strategy?: BuildStrategy;
   build_context?: string;
   port?: number;
-  /** Managed compute is sized by Launchpad: omit. VM targets: a machine type id. */
   machine_size?: string;
   alloted_cpu?: number;
   alloted_memory?: number;
@@ -246,7 +245,6 @@ export interface ApplicationUpdate {
   project_branch?: string;
   dockerfile_path?: string;
   build_strategy?: BuildStrategy;
-  /** Empty clears the command. */
   install_command?: string;
   build_command?: string;
   start_command?: string;

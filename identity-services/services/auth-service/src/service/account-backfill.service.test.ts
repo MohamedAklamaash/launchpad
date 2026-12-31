@@ -1,9 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-// env.ts validates process.env at import time via zod — dummy values only, never real
-// secrets, and must be set before the first (dynamic) import of anything that pulls it in.
-// Same preamble as src/service/invited-users/otp-attempt-cap.test.ts.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -31,8 +28,6 @@ const { accountIdForEmail } = await import('@/utils/account-id');
 const { Op } = await import('sequelize');
 const { sequelize } = await import('@/db/sequalize');
 
-// Ordered log of lock / holder re-check / link calls, plus a hook that runs right after the
-// lock is taken so a test can model another writer claiming the Account before the re-check.
 const events: string[] = [];
 let afterLock: (() => void) | null = null;
 
@@ -54,18 +49,11 @@ interface FakeRow {
     email_verified_at?: Date | null;
 }
 
-// A tiny in-memory stand-in for the three tables the backfill touches, driving the real
-// Sequelize model methods (mocked at the model boundary, never a live Postgres) the same
-// way otp-attempt-cap.test.ts mocks UserOTP/RefreshToken.
 const makeFakeTable = () => {
     const rows: FakeRow[] = [];
     return {
         rows,
         findAll: async () => rows.map((row) => ({ get: () => ({ ...row }) })),
-        // Handles both shapes backfillAccounts issues against this table: the
-        // group-linking call (where.id IN [...], account_id: null) and, on
-        // InvitedUser specifically, the "unlink stale pre-fix links" call (where:
-        // { email_verified_at: null, account_id: { [Op.ne]: null } }, no `id` key).
         findOne: async (opts: { where: { account_id: string } }) => {
             events.push('recheck');
             return rows.find((row) => row.account_id === opts.where.account_id) ?? null;
@@ -105,9 +93,6 @@ const makeFakeAccounts = () => {
             const ids = opts.where.id[Op.in];
             return rows.filter((row) => ids.includes(row.id)).map((row) => ({ id: row.id }));
         },
-        // The service pre-filters out already-existing ids via findAll above, so by the
-        // time bulkCreate runs here every record is genuinely new — same contract the real
-        // Sequelize/Postgres ON CONFLICT DO NOTHING insert has (skip what already exists).
         bulkCreate: async (
             records: { id: string; email: string; display_name: string | null }[],
         ) => {
@@ -130,8 +115,6 @@ test('backfillAccounts is idempotent: running it twice yields the same final sta
         { id: 'user-2', email: 'second@example.com', user_name: 'second', account_id: null },
     );
     fakeInvitedUsers.rows.push(
-        // Cross-table collision: same normalized email as user-1. Neither row may be
-        // linked: merging two credential rows into one Account is a manual decision.
         {
             id: 'invited-1',
             email: '  owner@example.com  ',
@@ -185,10 +168,6 @@ test('backfillAccounts is idempotent: running it twice yields the same final sta
         assert.equal(second.sharedAccountRowsSkipped, 2);
         assert.equal(second.staleLinksUnlinked, 0);
 
-        // Round-tripped through JSON on both sides — snapshotAfterFirst already was,
-        // and these rows now carry real Date objects (email_verified_at), which
-        // deepEqual would otherwise compare against JSON's string serialization as
-        // unequal even when the underlying values match.
         assert.deepEqual(
             JSON.parse(
                 JSON.stringify({
@@ -212,8 +191,6 @@ test('backfillAccounts is idempotent: running it twice yields the same final sta
 });
 
 test('backfillAccounts never overwrites a row already linked to a different account_id', async () => {
-    // Models a row linked by a later ticket's organic (uuidv7) Account before this script
-    // ever ran against it — the account_id: null guard must leave it untouched.
     const fakeUsers = makeFakeTable();
     const fakeInvitedUsers = makeFakeTable();
     const fakeAccounts = makeFakeAccounts();
@@ -253,9 +230,6 @@ test('backfillAccounts never overwrites a row already linked to a different acco
 });
 
 test('backfillAccounts links neither row of a case-only collision within the same table', async () => {
-    // Postgres's unique index on `email` is case-sensitive, so `Foo@x.com` and `foo@x.com`
-    // can coexist today within `users` itself (not just across tables) — the normalized-
-    // email grouping must catch this one too, and refuse to merge the two rows.
     const fakeUsers = makeFakeTable();
     const fakeInvitedUsers = makeFakeTable();
     const fakeAccounts = makeFakeAccounts();
@@ -294,11 +268,6 @@ test('backfillAccounts links neither row of a case-only collision within the sam
     }
 });
 
-// Security review H1(c): an unverified InvitedUser must never be linked to an Account —
-// especially not one a real, already-verified identity (GitHub User or a verified
-// InvitedUser) owns via a shared email. Linking it would hand the unverified row
-// (created by an inviter with an email and password of their own choosing) the victim's
-// account_id, and from there any org that account_id belongs to via switch-org.
 test("backfillAccounts never links an unverified InvitedUser, even one sharing a verified identity's email", async () => {
     const fakeUsers = makeFakeTable();
     const fakeInvitedUsers = makeFakeTable();
@@ -339,24 +308,17 @@ test("backfillAccounts never links an unverified InvitedUser, even one sharing a
     try {
         const result = await backfillAccounts();
 
-        // The victim's own User row still links normally.
         assert.equal(fakeUsers.rows[0].account_id, accountIdForEmail('victim@example.com'));
-        // The attacker's unverified row is left completely unlinked — it never shares
-        // the victim's account_id.
         assert.equal(fakeInvitedUsers.rows[0].account_id, null);
         assert.notEqual(fakeInvitedUsers.rows[0].account_id, fakeUsers.rows[0].account_id);
-        // A genuinely verified, non-colliding row still links normally.
         assert.equal(
             fakeInvitedUsers.rows[1].account_id,
             accountIdForEmail('genuinely-verified@example.com'),
         );
 
         assert.equal(result.usersLinked, 1);
-        assert.equal(result.invitedUsersLinked, 1); // only the verified row
+        assert.equal(result.invitedUsersLinked, 1);
         assert.equal(result.unverifiedRowsSkipped, 1);
-        // The collision (victim's User row vs. the attacker's unverified InvitedUser
-        // row sharing an email) is still detected and reported for manual review, even
-        // though nothing was merged.
         assert.equal(result.collisionGroups, 1);
     } finally {
         findUsersSpy.mock.restore();
@@ -370,11 +332,6 @@ test("backfillAccounts never links an unverified InvitedUser, even one sharing a
     }
 });
 
-// Security review R1 follow-up ("unlink pre-fix links"): a row linked under the OLD
-// is_authenticated-based rule, then reset to is_authenticated=false by a later infra
-// invite before the email_verified_at column/backfill ever reached it, is left holding
-// an account_id the new, stricter criterion can't vouch for. It must be unlinked so it
-// goes through authenticateWithOTP's verify hook again to get correctly relinked.
 test('backfillAccounts unlinks a stale pre-fix account_id on an unverified row', async () => {
     const fakeUsers = makeFakeTable();
     const fakeInvitedUsers = makeFakeTable();
@@ -385,10 +342,7 @@ test('backfillAccounts unlinks a stale pre-fix account_id on an unverified row',
         id: 'reinvited-row',
         email: 'reinvited@example.com',
         user_name: 'reinvited',
-        // Linked by an earlier pass, back when the only signal was is_authenticated.
         account_id: staleAccountId,
-        // Reset to false by a later infra invite before this column/backfill ever
-        // caught up with it.
         email_verified_at: null,
     });
 
@@ -406,8 +360,6 @@ test('backfillAccounts unlinks a stale pre-fix account_id on an unverified row',
 
         assert.equal(fakeInvitedUsers.rows[0].account_id, null);
         assert.equal(result.staleLinksUnlinked, 1);
-        // Never re-linked in the same pass — it's still unverified, same as any other
-        // unverified row.
         assert.equal(result.invitedUsersLinked, 0);
         assert.equal(result.unverifiedRowsSkipped, 1);
     } finally {

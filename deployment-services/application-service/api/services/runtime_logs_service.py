@@ -451,7 +451,6 @@ class RuntimeLogsService:
 
 
 def _ecs_task_filter(app, slug: str, family: str) -> dict:
-    """Which ECS tasks hold an app's logs: a service's tasks, or a cron job's one-off tasks by family."""
     return {"family": family} if app.kind == "cron" else {"serviceName": f"{slug}-service"}
 
 

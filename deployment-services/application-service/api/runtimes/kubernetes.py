@@ -1,12 +1,3 @@
-"""Real deploys to a Kubernetes cluster reached through infrastructure-service's broker (GKE, AKS, or a
-cluster the customer brings): build through api/builds (Cloud Build / ACR Tasks in the customer's account
-for GKE/AKS; a rootless BuildKit Job inside the cluster for BYO, api/builds/k8s_buildkit.py), then the
-cloud-neutral K8sDeployer. No Launchpad AWS session and no
-cloud SDK: everything cluster-specific comes from the target data (cluster_targets.json).
-
-Logs, sleep, wake and metrics run on the same Kubernetes objects: pod logs, the Deployment's replica
-count, and metrics-server (metrics.k8s.io) when the cluster has it.
-"""
 import logging
 import re
 import time
@@ -50,7 +41,6 @@ def _image(environment, application, tag: str, digest: str | None) -> str:
 
 
 def _active_environment(application):
-    """The cluster an app's objects live in: enough for logs, sleep, wake and metrics."""
     environment = Environment.objects.filter(infrastructure=application.infrastructure).first()
     if environment is None or environment.status != "ACTIVE":
         status = environment.status if environment else "MISSING"
@@ -61,7 +51,6 @@ def _active_environment(application):
 
 
 def _environment(application):
-    """What a deploy needs on top: somewhere to push the image."""
     environment = _active_environment(application)
     if not environment.ecr_repository_url:
         raise ValueError(
@@ -147,7 +136,6 @@ class BrokeredKubernetesRuntime:
         return environment, slug, app_namespace(application, slug), target
 
     def sleep(self, application) -> None:
-        """Scale the app's Deployment to zero; the Service and Ingress stay, so the URL answers again on wake."""
         _, slug, namespace, target = self._objects(application)
         with connect_target(target) as apis:
             current = apis.apps.read_namespaced_deployment(slug, namespace)
@@ -182,9 +170,6 @@ class BrokeredKubernetesRuntime:
         )
 
     def metrics(self, application, *, time_range, start, end, period):
-        """Current CPU and memory of the app's pods from metrics-server, as one point at the end of the
-        window, relative to the app's limits. Request metrics need an ingress controller's own metrics
-        and are not reported."""
         from api.services.app_metrics_service import (
             ALB_KEYS,
             CPU_MEM_KEYS,
@@ -240,4 +225,3 @@ class BrokeredKubernetesRuntime:
             "alloted_cpu", "alloted_memory", "port", "deployment_url", "status", "error_message",
         ])
         return url
-

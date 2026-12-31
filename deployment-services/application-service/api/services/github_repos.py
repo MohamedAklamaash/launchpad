@@ -1,11 +1,3 @@
-"""The user's GitHub repositories and what a repository looks like before the first deploy.
-
-Backs the repository picker in the new-application wizard: a short list of the repositories the
-signed-in user can push to, and for one repository the default branch, where its Dockerfiles are
-and which port the chosen one exposes. Read-only, through the same resilient client and token
-seam as the build's source fetch (aws/github_source.py), so tests stub one thing.
-"""
-
 import base64
 import logging
 import re
@@ -28,7 +20,7 @@ _DOCKERFILE_NAME_RE = re.compile(r"^(Dockerfile(\.[\w.-]+)?|[\w.-]+\.Dockerfile)
 
 
 class GithubLookupError(SourceLookupError):
-    """A GitHub call failed in a way the caller should show, with a stable code."""
+    pass
 
 
 def _timeout() -> float:
@@ -78,7 +70,6 @@ def _mock_repositories(user) -> list[dict]:
 
 
 def list_repositories(user, token: str | None, query: str = "") -> list[dict]:
-    """Up to MAX_REPOS repositories the user can push to, most recently pushed first, filtered by name."""
     q = (query or "").strip().lower()
     if is_dev_mode(app_config.mode):
         repos = _mock_repositories(user)
@@ -102,7 +93,6 @@ def _dockerfile_candidates(paths: list[str]) -> list[str]:
             continue
         if _DOCKERFILE_NAME_RE.match(parts[-1]):
             found.append(p)
-    # Root first, then shortest path, then alphabetical; a plain "Dockerfile" beats variants.
     return sorted(found, key=lambda p: (p.count("/"), 0 if p.rsplit("/", 1)[-1] == "Dockerfile" else 1, p))
 
 
@@ -133,7 +123,6 @@ def _mock_inspection(owner: str, repo: str, branch: str | None) -> dict:
 
 
 def inspect_repository(token: str | None, remote_url: str, branch: str | None = None) -> dict:
-    """Default branch, Dockerfile locations (root and one level down) and the chosen one's EXPOSE port."""
     owner, repo = github_source.parse_owner_repo(remote_url)
     if is_dev_mode(app_config.mode):
         return _mock_inspection(owner, repo, branch)

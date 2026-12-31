@@ -1,10 +1,3 @@
-"""Application.error_message is served over the API and rendered in the dashboard, so the
-exception that failed a deploy cannot be stored raw.
-
-Two exception types carry more than the customer asked for. Everything else is a sentence
-this service composed and is the whole reason the customer opened the page.
-"""
-
 import json
 import pathlib
 import uuid
@@ -14,9 +7,6 @@ import pytest
 from botocore.exceptions import ClientError
 from shared.errors.deploy_errors import MAX_ERROR_CHARS, sanitize_deploy_error
 
-# A synthetic account, not the real platform one: the rule scrubs any IAM user ARN, so
-# the specific digits carry nothing, and pinning a test to the live account id both trips
-# secret scanners and would need editing if it ever rotates.
 PLATFORM_USER_ARN = "arn:aws:iam::000000000000:user/launchpad-platform"
 
 
@@ -25,15 +15,12 @@ def _client_error(code, message, op="AssumeRole"):
 
 
 def _ApiException(status, reason, body=None, headers=None):
-    """The real client exception, so the isinstance dispatch is actually exercised."""
     from kubernetes.client.rest import ApiException
 
     exc = ApiException(status=status, reason=reason)
     exc.body, exc.headers = body, headers
     return exc
 
-
-# ── the platform principal ────────────────────────────────────────────────────
 
 def test_platform_iam_user_arn_is_scrubbed_from_an_aws_error():
     exc = _client_error("AccessDenied", f"User: {PLATFORM_USER_ARN} is not authorized")
@@ -44,8 +31,6 @@ def test_platform_iam_user_arn_is_scrubbed_from_an_aws_error():
 
 
 def test_the_aws_explanation_survives():
-    """The code alone says an action failed, not which parameter was wrong. Withholding
-    the message would leave a customer unable to fix their own misconfiguration."""
     exc = _client_error("InvalidParameterException",
                         "The security group 'sg-0abc' does not exist", op="CreateService")
     out = sanitize_deploy_error(exc)
@@ -55,14 +40,10 @@ def test_the_aws_explanation_survives():
 
 
 def test_customer_role_arns_are_kept():
-    """Only IAM *user* ARNs are scrubbed — the platform principal is a user, a customer's
-    own principals are roles, and their ARNs are what they cross-reference in the console."""
     role = "arn:aws:iam::123456789012:role/LaunchpadDeploymentRole"
     out = sanitize_deploy_error(_client_error("AccessDenied", f"assuming {role}"))
     assert role in out
 
-
-# ── kubernetes ────────────────────────────────────────────────────────────────
 
 def test_k8s_response_headers_and_body_are_not_stored():
     exc = _ApiException(
@@ -89,8 +70,6 @@ def test_k8s_unparseable_body_degrades_to_status_and_reason():
     assert "<html>" not in out
 
 
-# ── everything else passes through ────────────────────────────────────────────
-
 @pytest.mark.parametrize("message", [
     "Application name 'my.app' is not deployable on Kubernetes: it must be at most 59 characters",
     "Infrastructure is not active. Current status: PROVISIONING",
@@ -98,16 +77,12 @@ def test_k8s_unparseable_body_degrades_to_status_and_reason():
     "No :80 listener found on ALB arn:aws:elasticloadbalancing:::loadbalancer/app/x/1",
 ])
 def test_worker_composed_messages_survive_verbatim(message):
-    """These are the reason the customer opened the page. An allowlist would withhold
-    every one of them."""
     assert sanitize_deploy_error(ValueError(message)) == message
 
 
 def test_output_is_bounded():
     assert len(sanitize_deploy_error(ValueError("x" * (MAX_ERROR_CHARS + 5_000)))) == MAX_ERROR_CHARS
 
-
-# ── the write path ────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def failing_app(schema_db):
@@ -157,8 +132,6 @@ def test_deploy_failure_keeps_a_worker_composed_reason(failing_app):
 
 
 def test_kubernetes_is_not_imported_at_module_scope():
-    """An ECS-only deployment need not ship the client, so the import has to stay inside
-    the function that needs it."""
     import shared.errors.deploy_errors as mod
 
     head = pathlib.Path(mod.__file__).read_text().split("def _is_k8s_api_error")[0]

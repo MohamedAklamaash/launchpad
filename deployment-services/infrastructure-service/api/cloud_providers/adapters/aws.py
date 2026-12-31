@@ -7,7 +7,6 @@ from django.conf import settings
 from shared.cloud_catalog import is_vm
 from shared.enums.orchestrator import ComputeType
 
-# Recorded environment fields that are ids, not ARNs, and the teardown-catalog kind that prices them.
 RECORDED_KINDS = {
     "ecr_repository_url": "ecr:repository", "build_project": "codebuild:project",
     "build_source_bucket": "s3:bucket", "build_log_group": "logs:log-group",
@@ -40,10 +39,6 @@ class AwsAdapter(CloudProviderAdapter):
         return LegacyNukeTeardown(self.recorded_teardown_resources)
 
     def recorded_teardown_resources(self, infra) -> list:
-        """What Launchpad recorded for the environment, priced from the teardown catalog (the table the
-        sweep, verify and verify_cleanup.sh share) so the dry run shows what each row costs instead of
-        'cost unknown'. The NAT gateway and public IPs are not recorded per id; the plan's estimate
-        carries them."""
         from dataclasses import replace
 
         from api.cloud_providers.aws.teardown import catalog
@@ -145,10 +140,6 @@ class AwsAdapter(CloudProviderAdapter):
             return (resolve_region(infra),)
         return ()
 
-    # Discovery reads never go through authenticate_infrastructure: that path writes
-    # is_cloud_authenticated and metadata.error on an STS failure, and a viewer opening the
-    # inventory must not be able to flip the infrastructure to "not connected". A 15-minute
-    # session (the shortest STS allows) is plenty for one bounded read.
     DISCOVERY_SESSION_SECONDS = 900
 
     def discovery_credentials(self, infra) -> dict:
@@ -304,8 +295,6 @@ class AwsAdapter(CloudProviderAdapter):
         return reported
 
     def apply_policy_refresh(self, infra, data) -> None:
-        """A refresh run reports the trust its script installed. Moving to web_identity is the keyless
-        migration: Launchpad proves it can assume the role that way before it stops using ExternalId."""
         from api.cloud_providers.aws import trust
 
         reported, current = self.reported_trust_mode(data), trust.trust_mode(infra)

@@ -1,6 +1,3 @@
-"""AWS TeardownPort: the resource catalog, the tag sweeper (order, drain waits, skips), the read-only
-scan behind inventory()/verify() (scheduled deletions and kept snapshots are 'retained'), and the
-opt-in to keep snapshots."""
 import re
 import uuid
 from pathlib import Path
@@ -21,8 +18,6 @@ KMS = f"arn:aws:kms:us-east-1:{ACCOUNT}:key/k-1"
 def _err(code):
     return ClientError({"Error": {"Code": code, "Message": code}}, "Op")
 
-
-# ── catalog ──
 
 def test_catalog_kinds_are_unique_and_every_template_token_is_known():
     from api.cloud_providers.aws.teardown import catalog
@@ -53,8 +48,6 @@ def test_catalog_describes_arns_like_the_customer_script(arn, kind, command):
 
 
 def test_the_resources_a_database_adds_to_an_ec2_infrastructure_are_known_and_swept_in_dependency_order():
-    """RDS instance, its subnet group, the two security groups and the data subnets that
-    docs/EC2_DATABASES.md lists must be inventoried (not 'unknown') and deleted dependents first."""
     from api.cloud_providers.aws.teardown import catalog
 
     arns = [
@@ -86,10 +79,7 @@ def test_verify_script_carries_the_current_catalog():
     assert generate.render_region(generate.load_catalog()) in script
 
 
-# ── sweeper ──
-
 class FakeAws:
-    """A tiny account: NAT gateway drains for one pass, the VPC waits on the NAT's EIP."""
 
     def __init__(self):
         self.calls = []
@@ -210,8 +200,6 @@ def test_sweeper_access_denied_is_a_policy_refresh():
         Sweeper(MagicMock(return_value=ec2), sleep=lambda s: None).sweep([NAT])
 
 
-# ── scan / verify ──
-
 @pytest.fixture
 def nuke_ctx(db):
     from api.cloud_providers.aws.teardown.nuke import _NukeContext
@@ -293,8 +281,6 @@ def _denied(action):
 
 
 def test_a_denied_elastic_ip_probe_marks_that_scope_unchecked_and_keeps_the_indexed_arns(nuke_ctx):
-    """Real run (lp-real-e2e): an organization SCP denied ec2:DescribeAddresses and Delete everything
-    went FAILED at sweep; state_backend, verify and deployment_role never ran."""
     from api.cloud_providers.aws.teardown.nuke import _NukeContext
     from api.cloud_providers.aws.teardown.scan import Scan
 
@@ -379,8 +365,6 @@ def test_inventory_scan_lists_launchpads_access_last(nuke_ctx):
         inventory = Scan(nctx).run(include_access=True).leftovers
     assert [(r.kind, r.owner) for r in inventory] == [("ec2:natgateway", "terraform"), ("iam:role", "access")]
 
-
-# ── retain snapshots, steps, adapter ──
 
 def test_kept_snapshots_are_not_deleted_and_terraform_keeps_a_final_snapshot(nuke_ctx):
     from api.cloud_providers.aws.teardown.nuke import (

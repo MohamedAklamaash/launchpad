@@ -1,19 +1,3 @@
-"""One way to reach a bring-your-own Kubernetes API server, whatever the reachability mode.
-
-`transport_for(infra)` returns a ClusterTransport: raw Kubernetes REST (method, path, query, JSON
-body) in, (HTTP status, JSON body) out. 4xx answers come back as a status, never as an exception;
-only "could not reach or trust the cluster" failures raise ProvisioningUnavailable with the fixed
-messages in provisioning_messages (no token, CA or upstream body ever reaches a log or a response).
-
-- DirectTransport: Launchpad dials the API server. The address is pinned to a vetted public IP
-  (shared.k8s.endpoint), TLS is verified against the CA the onboarding script reported with the
-  original host name, redirects are never followed, and every call has connect/read timeouts.
-- AgentTransport (connect_mode "agent"): nothing dials in; the in-cluster agent long-polls
-  Launchpad and runs signed commands (api/cloud_providers/byo/agent.py).
-
-The connection probe, discovery (byo/discovery.py), teardown (byo/ops.py) and the relay that
-application-service's deploy path uses are all built on this port, so a new mode is one class.
-"""
 import contextlib
 import json
 
@@ -30,8 +14,6 @@ def connect_mode(infra) -> str:
 
 
 class ClusterTransport:
-    """Usable as a context manager to keep one connection across several requests; a bare
-    request() opens and closes what it needs."""
 
     def request(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> tuple[int, dict]:
         raise NotImplementedError

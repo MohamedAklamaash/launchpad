@@ -18,12 +18,10 @@ function tabStore(): Store | null {
   }
 }
 
-/** The webhook secret is shown once. Created with the app, it waits here (this tab only) for the app page to show it. */
 export function holdWebhook(appId: string, creds: PendingWebhook, store: Store | null = tabStore()): void {
   try {
     store?.setItem(key(appId), JSON.stringify(creds));
   } catch {
-    // The secret can be rotated from the app page.
   }
 }
 

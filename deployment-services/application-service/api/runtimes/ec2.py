@@ -1,12 +1,3 @@
-"""Real EC2 (Docker host) runtime: one instance per application, in the customer's account.
-
-infrastructure-service provisions the shared network, instance profile and registry; this runtime
-launches the application's instance (machine size from the catalog), starts the container on it
-with SSM Run Command and reads its logs from CloudWatch. The URL is the instance's public DNS name
-over HTTP on port 80: an ALB costs more than the instance it would front and an Elastic IP cannot be
-audited under the account's service control policy, so the URL changes when the instance is stopped
-and started (wake refreshes it). Everything it creates carries the launchpad:infra / launchpad:app tags.
-"""
 import json
 import logging
 import shlex
@@ -87,8 +78,6 @@ def _poll(check, seconds, what, interval=5):
 
 
 def secret_bindings(secrets) -> dict:
-    """{secret arn: {json key: env var name}} from the ECS-style `valueFrom` entries the database
-    injection builds (`<arn>:<key>::`)."""
     bindings = {}
     for entry in secrets:
         arn, key = entry["valueFrom"].removesuffix("::").rsplit(":", 1)
@@ -97,8 +86,6 @@ def secret_bindings(secrets) -> dict:
 
 
 def _database_secret_lines(region, bindings) -> list:
-    """Fetch each database secret on the instance and write it to a root-only file that only exists
-    for the `docker run`, so no secret value is ever part of the command Launchpad sends."""
     lines = ["umask 077", f"trap 'rm -f {DB_ENV_FILE}' EXIT", f": > {DB_ENV_FILE}"]
     for arn, mapping in sorted(bindings.items()):
         lines.append(
@@ -332,9 +319,6 @@ class Ec2DockerRuntime:
             ec2.modify_instance_attribute(InstanceId=instance_id, Groups=wanted)
 
     def prepare_host(self, application, environment, inbound=True) -> tuple:
-        """The application's instance, running and reachable over SSM, with its log group and security
-        group in place: everything before the container starts. Returns (session, instance_id, log_group,
-        database injections)."""
         infrastructure = application.infrastructure
         application.status = "DEPLOYING"
         application.save(update_fields=["status"])
@@ -506,8 +490,6 @@ class Ec2DockerRuntime:
                 raise
 
     def _tagged_instance_ids(self, ec2, app_id) -> list:
-        """Instances this app launched whose id never reached runtime_refs (a crash or failure between
-        RunInstances and the save), found by the launchpad:app-id tag set at launch."""
         found = ec2.describe_instances(Filters=[
             {"Name": f"tag:{TAG_APP_ID_KEY}", "Values": [str(app_id)]},
             {"Name": f"tag:{TAG_MANAGED_KEY}", "Values": ["true"]},
@@ -537,9 +519,6 @@ class Ec2DockerRuntime:
                 raise
 
     def cleanup(self, session, refs: dict) -> None:
-        """Terminate the instance(s), then the security group and log group. Idempotent. Every step runs
-        even when an earlier one fails, and the failures are raised together naming what is left, so the
-        job is retried and the leftovers are on record."""
         ec2 = session.client("ec2")
         failures = []
 

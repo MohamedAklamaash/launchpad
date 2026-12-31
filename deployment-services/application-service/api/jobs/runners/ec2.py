@@ -1,7 +1,3 @@
-"""EC2 (Docker host): the app's instance runs a worker as a container with a restart policy, and a cron
-job as a systemd timer that starts a one-shot unit running `docker run --rm`. Both are installed with SSM
-Run Command, idempotently, and live on the app's own instance, so terminating it on delete removes them.
-Sleeping stops the instance, which also pauses the timer."""
 import base64
 import logging
 import shlex
@@ -239,4 +235,3 @@ class Ec2JobRunner(JobRunner):
         except Ec2RuntimeError:
             return False
         return output.strip() == "true"
-

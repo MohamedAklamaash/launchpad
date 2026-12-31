@@ -10,7 +10,6 @@ interface Props {
   envs: EnvRow[];
   onChange: (envs: EnvRow[]) => void;
   hideTitle?: boolean;
-  /** Variable names the repository asks for; an empty one shows a "Needed" chip. */
   needed?: string[];
 }
 

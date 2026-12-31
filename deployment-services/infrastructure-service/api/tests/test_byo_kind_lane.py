@@ -1,12 +1,3 @@
-"""Real-cluster lane, infrastructure-service half of bring-your-own Kubernetes.
-
-Skipped unless deploy/k8s-kind/run-kind-lane.sh ran app_scripts/create_k8s_service_account.sh
-against kind and captured its callback body in LAUNCHPAD_BYO_CALLBACK. The captured body goes
-through the real onboarding callback view (validation, SSRF guard, sealing), then the real
-connection check asks the kind API server, with the scripted token, whether the Role covers
-every deploy call. The brokered access this service would hand application-service is written
-to LAUNCHPAD_BYO_ACCESS_OUT for the application-service half (test_byo_kind_lane.py there).
-"""
 import base64
 import json
 import os
@@ -108,7 +99,6 @@ def test_scripted_access_connects_and_covers_every_deploy_call(lane):
 
 
 def test_the_check_names_a_grant_the_role_lacks(lane, monkeypatch):
-    """The SelfSubjectAccessReviews are real: ask for one rule the Role does not have."""
     from api.cloud_providers.byo import cluster, policy_data
 
     infra, _ = _onboarded()
@@ -160,15 +150,12 @@ def test_a_wrong_ca_fails_tls_verification(lane):
 
 
 def test_discovery_reads_the_namespace_and_the_cluster_with_the_scripted_grants(lane):
-    """The real token against kind, through the production transport (pinned, TLS-verified, no
-    redirects): with the --discovery ClusterRole the inventory lists nodes, namespaces and the lane's
-    own objects, read only, and nothing secret-looking comes back."""
     from api.cloud_providers import discovery as d
     from api.cloud_providers.registry import adapter_for
 
     infra, payload = _onboarded()
     assert payload["identity"]["discovery"] is True, "the lane re-ran the script with --discovery"
-    port = adapter_for("byo").discovery_port()  # the production reader: byo/transport.py's direct dial
+    port = adapter_for("byo").discovery_port()
     inventory = port.discover(infra, {}, d.DiscoveryScope(regions=(), timeout_seconds=60))
     flat = json.dumps(inventory.to_dict())
     assert payload["credentials"]["token"] not in flat and payload["credentials"]["registry_password"] not in flat

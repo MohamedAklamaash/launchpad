@@ -27,8 +27,6 @@ class _FakeRedis:
 
 
 def test_reaper_requeues_orphans_but_skips_locked_and_claimed(monkeypatch):
-    # Regression (#5): a job actively deploying (locked) or still waiting in a live worker's
-    # in-memory infra queue (claimed) must NOT be reaped — only genuinely orphaned jobs are.
     proc = [
         json.dumps({"app_id": "locked"}),
         json.dumps({"app_id": "claimed"}),

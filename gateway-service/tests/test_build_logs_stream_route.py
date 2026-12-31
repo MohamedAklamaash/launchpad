@@ -1,6 +1,3 @@
-"""SSE build-logs stream routes at the gateway: not rate-limit exempt (same cost
-rationale as the JSON build-logs routes, see test_build_logs_route.py), malformed ids
-rejected before `proxy_stream_request`, and each route proxies to its own stream path."""
 from constants import is_rate_limit_exempt
 
 

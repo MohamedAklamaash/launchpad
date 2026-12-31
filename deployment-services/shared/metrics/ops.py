@@ -117,7 +117,6 @@ def amqp_dead_letter_depths(rabbitmq_url: str, queues: Iterable[str]) -> list[Sa
 
 
 def amqp_consumer_gauges(service: str, redis_factory: Callable) -> list[OpsGauge]:
-    """Liveness the worker containers' consumers report through Redis (consumer_supervisor)."""
     import time
 
     from shared.resilience import consumer_liveness

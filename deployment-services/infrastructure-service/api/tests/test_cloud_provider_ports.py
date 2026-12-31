@@ -1,6 +1,3 @@
-"""F10 ports: every catalog provider has exactly one adapter, provider-specific logic lives
-only in api/cloud_providers/, and the generic paths (create, onboarding, policy refresh)
-behave per provider through the adapter."""
 import re
 import uuid
 from pathlib import Path
@@ -24,9 +21,6 @@ COMPUTE_BRANCH = re.compile(
     r"|compute_type\s*(==|!=|in)\s*['\"(]"
 )
 
-# AWS-internal modules that predate the ports (terraform generation, EKS bootstrap, ECS/EKS
-# cost and TLS paths). They may keep their branches; nothing may add a new one outside
-# api/cloud_providers/. Lower a count when you move a branch behind an adapter.
 PROVIDER_BRANCH_ALLOWED = {"common/utils/enforce_rightsizing.py": 2}
 COMPUTE_BRANCH_ALLOWED = {
     "mock/aws_fixtures.py": 1, "models/infrastructure.py": 1, "services/cfn_onboarding.py": 3,
@@ -139,8 +133,6 @@ def test_beta_policy_versions_come_from_the_providers_own_policy_data():
     assert ADAPTERS["gcp"].parse_reported_policy_version(10_000) == gcp_policy.current_version()
     assert ADAPTERS["gcp"].parse_reported_policy_version("junk") is None
 
-
-# ── policy refresh (X-API-Key) for gcp/azure ─────────────────────────────────────────
 
 @pytest.fixture
 def refresh(db):

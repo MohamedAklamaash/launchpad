@@ -1,26 +1,10 @@
-"""Minimal Django settings for running pytest against the infrastructure-service.
-
-Uses an in-memory SQLite DB so model tables can be created without a live Postgres
-instance, and skips production middleware that would require Redis/RabbitMQ.
-"""
 import os
 
-# Stub the env vars validate_config() requires. These are NOT real secrets.
 os.environ.setdefault("DJANGO_SECRET", "x" * 60)
 os.environ.setdefault("JWT_SECRET", "x" * 40)
-# AppConfig.ready() would otherwise start consumer threads that retry forever through the
-# global time.sleep, so any test patching it sees them as thousands of calls.
 os.environ["AMQP_CONSUMERS_ENABLED"] = "false"
 os.environ.setdefault("DJANGO_PORT", "8002")
 os.environ.setdefault("INTERNAL_API_TOKEN", "x" * 40)
-# Deliberately unroutable (port 1 is never a broker) — ApplicationConfig.from_env()
-# defaults RABBITMQ_URL to the real local broker address when unset, which is exactly how
-# a test suite that forgets to mock the producer ends up publishing for real. Defense in
-# depth alongside the root conftest.py `no_real_broker` fixture (patches
-# ResilientPikaProducer.connect/publish for every test) and that class's own pytest guard
-# in shared/resilience/amqp.py. Assigned outright, not setdefault: a developer with
-# RABBITMQ_URL exported in their shell (pointing at their real local broker, exactly the
-# failure mode this guards against) must not be able to leak it in.
 os.environ["RABBITMQ_URL"] = "amqp://guest:guest@127.0.0.1:1/"
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "test")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "test")
@@ -53,10 +37,6 @@ DATABASES = {
         "NAME": ":memory:",
     }
 }
-# A live server in the test process (the kind lane's agent half) serves requests on several threads.
-# pytest-django hands every one of them the single in-memory connection, so two overlapping
-# transaction.atomic() blocks interleave their savepoints ("no such savepoint"). A file test database
-# gives each thread its own connection; the lane sets this, nothing else does.
 if os.environ.get("LAUNCHPAD_TEST_DB_FILE"):
     DATABASES["default"]["TEST"] = {"NAME": os.environ["LAUNCHPAD_TEST_DB_FILE"]}
     DATABASES["default"]["OPTIONS"] = {"timeout": 30}
@@ -80,8 +60,6 @@ REDIS_DB = 0
 
 EKS_ENABLED = os.environ.get("EKS_ENABLED", "False").lower() == "true"
 
-# GCP/Azure (Beta) Terraform provisioning has never run against a real account.
-# Off unless a provider id is listed here, e.g. REAL_PROVISIONING_PROVIDERS=azure.
 EC2_DATABASES_ENABLED = False
 BACKGROUND_JOBS_ENABLED = False
 REAL_PROVISIONING_PROVIDERS = frozenset(
@@ -148,7 +126,6 @@ COST_QUERY_MAX_MONTHS = 3
 COST_ESTIMATE_VCPU_HOUR_USD = 0.040478
 COST_ESTIMATE_GB_HOUR_USD = 0.004446
 COST_ESTIMATE_EKS_CONTROL_PLANE_HOUR_USD = 0.10
-# The legacy platform zone keeps its own suite; tests of the default (off) path override it.
 LEGACY_PLATFORM_DNS_ENABLED = True
 PLATFORM_BASE_DOMAIN = "launchpad.app"
 RESERVED_DOMAIN_SUFFIX = PLATFORM_BASE_DOMAIN

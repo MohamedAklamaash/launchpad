@@ -1,4 +1,3 @@
-"""Fixtures for the F9 ticket 7 authorization tests: no Redis, no broker, no AWS."""
 import pytest
 from rest_framework.test import APIRequestFactory
 
@@ -48,9 +47,6 @@ def factory():
 
 @pytest.fixture(autouse=True)
 def application_service_agrees_with_the_mirror(request, monkeypatch):
-    """Infrastructure delete reconciles the Application mirror against application-service.
-    Tests get an application-service that holds exactly the mirror's rows; mirror tests opt out
-    with @pytest.mark.real_application_mirror and patch fetch_upstream_applications themselves."""
     if request.node.get_closest_marker("real_application_mirror"):
         return
 

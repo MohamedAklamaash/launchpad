@@ -1,15 +1,3 @@
-"""Bring-your-own Kubernetes teardown: everything Launchpad deployed lives in one namespace the
-onboarding script created, so teardown empties that namespace, then revokes Launchpad's access by
-deleting its ServiceAccount (which owns its Role, RoleBinding, token and pull secret).
-
-What the namespace-scoped token cannot do is left to the customer-run
-app_scripts/delete_k8s_service_account.sh and reported as `manual`: deleting the namespace itself,
-and volumes whose reclaim policy is Retain (PersistentVolumes are cluster-scoped; the token cannot
-read them). That script's `--verify --json` report is the final certificate.
-
-Every call goes through `adapter.cluster_ops(infra)` (byo/ops.py), so the same code runs over
-direct API access and over the in-cluster agent.
-"""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -25,9 +13,6 @@ from api.cloud_providers.teardown import (
 )
 from api.services import provisioning_messages as msg
 
-# Deletion order: stop traffic, release load balancers, stop workloads, then free volumes.
-# LoadBalancer Services go before everything else so their address is released while the
-# controller that owns it still runs.
 DELETE_ORDER = (
     "ingresses",
     "services",
@@ -41,7 +26,6 @@ DELETE_ORDER = (
     "configmaps",
     "persistentvolumeclaims",
 )
-# Objects Kubernetes itself puts in every namespace; they go with it.
 BUILT_IN = {("configmaps", "kube-root-ca.crt"), ("serviceaccounts", "default")}
 LB_USD_PER_DAY = 0.60
 VOLUME_USD_PER_GB_MONTH = 0.10
@@ -71,7 +55,6 @@ class ByoTeardown(TeardownPort):
     def __init__(self, adapter):
         self.adapter = adapter
 
-    # ── helpers ──────────────────────────────────────────────────────────────
 
     def _names(self):
         return self.adapter.policy_module().names()
@@ -104,9 +87,6 @@ class ByoTeardown(TeardownPort):
         )
 
     def _contents(self, ctx, ops) -> list[ClusterObject]:
-        """Every object Launchpad must remove from the namespace, in deletion order. Objects owned
-        by Launchpad's ServiceAccount (its access, and the in-cluster agent) are left for
-        revoke_access, which removes them all with the ServiceAccount."""
         access_owner = f"ServiceAccount/{self._names()['service_account']}"
         found = []
         try:
@@ -151,16 +131,13 @@ class ByoTeardown(TeardownPort):
         ]
 
     def _image_refs(self, ctx) -> list[tuple[str, str, str]]:
-        """(app name, repository, tag) for every image the orchestrator says Launchpad pushed.
-        With a registry path (ghcr.io/acme/launchpad) every app shares that repository and is told
-        apart by its `<app>-<commit>` tag; a bare host gets one repository per app."""
         registry = ((ctx.infra.provider_identity or {}).get("registry") or "").rstrip("/")
         refs = []
         for artifact in ctx.app_artifacts or ():
             name = str(artifact.get("name") or "")
             repository = artifact.get("image_repository") or (registry if "/" in registry else f"{registry}/{name}")
             if registry and repository.split("/", 1)[0] != registry.split("/", 1)[0]:
-                continue  # only the registry the customer gave Launchpad
+                continue
             for tag in artifact.get("tags") or ():
                 refs.append((name, repository, str(tag)))
         return refs
@@ -178,7 +155,6 @@ class ByoTeardown(TeardownPort):
     def _images(self, ctx) -> list[Resource]:
         return [self._image(name, repository, tag) for name, repository, tag in self._image_refs(ctx)]
 
-    # ── TeardownPort ─────────────────────────────────────────────────────────
 
     def inventory(self, ctx):
         with self._ops(ctx) as ops:
@@ -212,9 +188,6 @@ class ByoTeardown(TeardownPort):
         return done
 
     def sweep(self, ctx):
-        """Deletes the image tags Launchpad pushed, with the registry credential sealed at
-        onboarding and through the SSRF-pinned client. A registry that refuses deletes over its
-        API leaves those tags as manual steps."""
         from api.cloud_providers.byo import cluster
         from api.cloud_providers.byo.registry_cleanup import (
             RegistryClient,
@@ -270,10 +243,6 @@ class ByoTeardown(TeardownPort):
         )
 
     def revoke_access(self, ctx):
-        """Deletes Launchpad's ServiceAccount (its Role, RoleBinding, token, pull secret and, in
-        agent mode, the agent itself go with it). In agent mode Launchpad then forgets the agent's
-        token, so the agent can never poll again and the transport answers 401: the proof
-        verify_access_revoked needs, since the agent that could have asked the cluster is gone."""
         from api.cloud_providers.byo import agent
 
         agent_mode = agent.is_agent_mode(ctx.infra)
@@ -308,12 +277,9 @@ class ByoTeardown(TeardownPort):
             ctx.emit(manual)
             return manual
         except ProvisioningUnavailable as e:
-            # A resumed run: the ServiceAccount (or the agent's token) is already gone, so the
-            # cluster or Launchpad rejects the credential.
             if str(e) != msg.BYO_TOKEN_REJECTED:
                 if not agent_mode:
                     raise
-                # The agent died with an earlier delete, or is offline: Launchpad cannot confirm.
                 manual = replace(
                     self._access_resource(ctx, "manual"),
                     reason="the in-cluster agent is not answering, so Launchpad cannot confirm its ServiceAccount is gone",
@@ -331,7 +297,6 @@ class ByoTeardown(TeardownPort):
             with self._ops(ctx) as ops:
                 accepted = ops.credential_accepted()
         except ProvisioningUnavailable as e:
-            # Unreachable, or (agent mode) no agent checked in: not yet a proof either way.
             raise Retryable(f"Could not ask the cluster whether Launchpad's token still works: {e}",
                             retry_after=WAIT_SECONDS) from None
         if accepted:

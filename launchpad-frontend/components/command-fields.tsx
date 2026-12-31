@@ -18,16 +18,13 @@ import {
 } from '@/lib/build-commands';
 
 interface Props {
-  /** `app` in the new-application wizard, `edit` in the edit sheet: the input ids are `<prefix>-start-command` and so on. */
   idPrefix: string;
   context: CommandContext;
   values: CommandValues;
   onChange: (field: CommandField, value: string) => void;
-  /** False for a worker or cron job, whose start command is asked for with its other job settings. */
   includeStart?: boolean;
 }
 
-/** Install, build and start command inputs for the builds that honour them, with a preview of what will run. */
 export function CommandFields({ idPrefix, context, values, onChange, includeStart = true }: Props) {
   const fields = visibleFields(context).filter((f) => includeStart || f !== 'start');
   const lines = whatRuns(context, values, fields);

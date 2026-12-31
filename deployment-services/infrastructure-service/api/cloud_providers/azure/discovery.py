@@ -1,15 +1,3 @@
-"""Azure DiscoveryPort: what already exists in the connected resource group, read only.
-
-AKS clusters (with their node pools), Container Apps environments and apps, Azure Database for
-PostgreSQL and MySQL flexible servers, Azure Cache for Redis, load balancers and application
-gateways, through the ARM list-by-resource-group calls policy.json declares under "discovery" (plain
-/read actions since v4). Launchpad's role is scoped to one resource group, so that resource group is
-the inventory's scope whatever region each resource lives in; scope.regions is recorded as scanned.
-Named fields only are copied: AKS profiles, a container app's template (env) and secrets, a server's
-administratorLogin and a gateway's certificates never reach the inventory.
-
-Mock-verified only: never run against a real subscription (real Azure runs are on hold).
-"""
 from __future__ import annotations
 
 import hashlib
@@ -103,7 +91,6 @@ class AzureDiscovery(d.DiscoveryPort):
         except ClusterAccessError as e:
             raise d.DiscoveryUnavailable(str(e)) from None
 
-    # ── real path ──────────────────────────────────────────────────────────────
 
     def discover(self, infra, credentials: dict, scope: d.DiscoveryScope) -> d.Inventory:
         if not credentials.get("ARM_SUBSCRIPTION_ID") or not credentials.get("ARM_TENANT_ID"):
@@ -134,8 +121,6 @@ class AzureDiscovery(d.DiscoveryPort):
         yield from reader.pages(url, "value", {"api-version": API_VERSIONS[resource_type]}, next_link="nextLink")
 
     def _networks(self, reader, base, out):
-        """Virtual networks (with their subnets as rows), network security groups (rules summarized,
-        open-to-the-world flagged) and public IP addresses (unattached flagged), in the resource group."""
 
         def read_vnets():
             for vnet in self._list(reader, base, "Microsoft.Network/virtualNetworks"):
@@ -392,7 +377,6 @@ class AzureDiscovery(d.DiscoveryPort):
                     return
         out.read(read_gateways, actions=("Microsoft.Network/applicationGateways/read",))
 
-    # ── demo ───────────────────────────────────────────────────────────────────
 
     def demo_inventory(self, infra, scope: d.DiscoveryScope) -> d.Inventory:
         from api.cloud_providers.terraform_layout import resource_name

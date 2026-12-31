@@ -1,6 +1,3 @@
-"""Custom-domain gateway routes: typed UUID path params reject a malformed id before
-proxying (rather than forwarding it to infrastructure-service on every request), and a
-well-formed request proxies to the expected infrastructure-service URL."""
 import os
 
 import pytest

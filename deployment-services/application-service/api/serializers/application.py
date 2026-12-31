@@ -107,8 +107,6 @@ class ApplicationCreateSerializer(serializers.Serializer):
         help_text='Build context path relative to repo root. Defaults to Dockerfile directory. Use for monorepos.')
     port = serializers.IntegerField(min_value=1, max_value=65535, default=8080)
     
-    # Managed compute is sized by the platform: both are optional and default to the catalog size.
-    # Callers that still send them keep them (validated below). A VM target picks `machine_size`.
     alloted_cpu = serializers.FloatField(min_value=0.25, max_value=EKS_MAX_APP_CPU, required=False)
     alloted_memory = serializers.FloatField(min_value=0.5, max_value=EKS_MAX_APP_MEMORY, required=False)
     machine_size = serializers.CharField(max_length=40, required=False, allow_blank=True)

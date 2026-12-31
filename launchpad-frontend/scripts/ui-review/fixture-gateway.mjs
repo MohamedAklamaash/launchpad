@@ -679,11 +679,6 @@ const findInfra = (id) => INFRAS.find((i) => i.id === id);
 const findApp = (id) => APPS.find((a) => a.id === id);
 const notFound = (res, req, what) => send(res, req, 404, { error: `${what} not found` });
 
-// ---- Teardown, cost and trial-mode fixtures -------------------------------------------------------
-// Nuke state per infrastructure id (none | running | failed | failed-policy | completed-clean | completed-manual).
-// Defaults: production has no run (dialog shows the plan), warehouse-edge has no run and a 409 plan (no teardown for
-// the provider), robotics-eu RUNNING, ml-research FAILED (customer action), eu-staging FAILED (policy refresh),
-// factory-floor COMPLETED with manual items. `PUT /__fixture/nuke/<id>/<state>` switches one (completed-clean for any).
 const NUKE_STATE = {
   [IDS.infra.prod]: 'none',
   [IDS.infra.pending]: 'none',

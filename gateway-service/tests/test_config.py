@@ -6,8 +6,6 @@ from pydantic import ValidationError
 
 @pytest.fixture
 def settings_cls(monkeypatch):
-    # Provide a baseline of valid env so Settings instantiation only depends on
-    # the URL we override per-test.
     baseline = {
         "AUTH_SERVICE_URL": "http://auth-service:5001",
         "USER_SERVICE_URL": "http://user-service:5002",
@@ -70,8 +68,6 @@ def test_normalize_rejects_path_on_infrastructure_service_url(settings_cls):
 
 
 def test_normalize_rejects_url_without_scheme(settings_cls):
-    # "host:port" with no scheme parses with an empty netloc — must be rejected,
-    # not silently accepted as a broken base URL.
     with pytest.raises(ValidationError) as exc_info:
         settings_cls(AUTH_SERVICE_URL="auth-service:5001")
     assert "AUTH_SERVICE_URL" in str(exc_info.value)
