@@ -1,7 +1,3 @@
-// Runs inside the auth-service container (seed-demo.sh copies it in). Signs the demo owner in
-// through the same path as a GitHub login (UserFacadeService.upsertUser: user row, personal
-// organization, auth.user.registered to every mirror) and prints its tokens as one JSON line.
-// The GitHub id is reserved for the demo user, so it never collides with a real account.
 const D = '/app/services/auth-service/dist';
 const { connectToDatabase, closeDatabase } = await import(`${D}/db/sequalize.js`);
 const { initModels } = await import(`${D}/db/index.js`);
@@ -29,7 +25,6 @@ try {
 } catch (e) {
     console.error('org outbox drain:', e.message);
 }
-// Give the mirrors (application-, infrastructure-service) a moment to consume the user event.
 await new Promise((res) => setTimeout(res, 2000));
 process.stdout.write(
     `DEMO_TOKENS ${JSON.stringify({

@@ -1,5 +1,3 @@
-"""environment.updated v3's databases[] reconciliation: v2 payloads (no key) must
-never wipe existing rows, and a v3 payload is a full-replace sync per environment."""
 import uuid
 
 import pytest
@@ -69,7 +67,6 @@ def test_reconcile_drops_rows_missing_from_payload(consumer, make_infra_env):
     consumer._reconcile_databases(env, [kept, dropped])
     assert Database.objects.filter(environment=env).count() == 2
 
-    # Second apply's payload no longer includes "dropped-db" (it was deleted upstream).
     consumer._reconcile_databases(env, [kept])
     remaining = list(Database.objects.filter(environment=env).values_list("name", flat=True))
     assert remaining == ["kept-db"]
@@ -89,8 +86,6 @@ def test_reconcile_empty_list_clears_all_rows(consumer, make_infra_env):
 
 @pytest.mark.django_db
 def test_v2_payload_without_databases_key_leaves_existing_rows_untouched(make_infra_env):
-    """A v2 producer (or a stale one during a rolling deploy) omits `databases`
-    entirely — the consumer must treat that as 'no opinion', not 'empty list'."""
     from api.messaging.consumers.environment import EnvironmentEventConsumer
     from api.models.database import Database
 
@@ -101,7 +96,6 @@ def test_v2_payload_without_databases_key_leaves_existing_rows_untouched(make_in
     payload = {
         "id": str(env.id), "environment_id": str(env.id), "infrastructure_id": str(infra.id),
         "status": "ACTIVE",
-        # no "databases" key at all — v2 shape
     }
     if "databases" in payload:
         consumer._reconcile_databases(env, payload["databases"])

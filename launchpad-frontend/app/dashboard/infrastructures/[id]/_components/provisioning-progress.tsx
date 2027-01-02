@@ -31,11 +31,6 @@ function leaveNote(infra: Infrastructure, email: string | null | undefined): str
   return `Safe to leave this page. ${email ? `We email ${email}` : 'You get an email'} when it is ready or if it fails.`;
 }
 
-/**
- * Where setup is, how long it has been running and usually takes, what to do next, and the
- * Terraform log while it matters: open under the progress while provisioning runs or after it
- * failed, folded away at the bottom of the page otherwise.
- */
 export function ProvisioningProgress({ infra, isOwner, userEmail, policyState, onRefreshPermissions, ...banners }: Props) {
   const steps = infraTimeline(infra);
   const inFlight = provisioningInFlight(infra);

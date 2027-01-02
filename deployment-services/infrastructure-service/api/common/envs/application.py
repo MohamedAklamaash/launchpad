@@ -40,9 +40,6 @@ def require_platform_aws_configured() -> None:
 
 
 def keyless_trust_default() -> bool:
-    """New AWS infrastructures use keyless (web identity) trust: Launchpad's OIDC issuer is set and
-    AWS_DEFAULT_TRUST_MODE is not the external_id rollback. Read from the environment because the
-    settings module needs it before Django is configured."""
     issuer = os.environ.get("LAUNCHPAD_OIDC_ISSUER", "").strip()
     keys = os.environ.get("LAUNCHPAD_OIDC_SIGNING_KEYS", "").strip()
     mode = os.environ.get("AWS_DEFAULT_TRUST_MODE", "web_identity").strip().lower()
@@ -50,8 +47,6 @@ def keyless_trust_default() -> bool:
 
 
 def required_platform_aws_env_vars() -> tuple:
-    """Platform AWS values this deployment cannot start without in production: none once trust is
-    keyless (existing external_id infrastructures then need them, and say so when they are missing)."""
     return () if keyless_trust_default() else PLATFORM_AWS_ENV_VARS
 
 
@@ -108,8 +103,6 @@ class ApplicationConfig:
                 os.environ.get("INTERNAL_API_TOKEN", "") if dns_writer
                 else os.environ["INTERNAL_API_TOKEN"]
             ),
-            # Legacy external_id trust only; absent on a keyless deployment. Empty counts as a
-            # placeholder, so require_platform_aws_configured() still refuses AWS work with them.
             aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
             aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
             redis_host=os.environ.get("REDIS_HOST", "localhost"),

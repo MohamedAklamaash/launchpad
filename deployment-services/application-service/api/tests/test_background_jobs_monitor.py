@@ -1,6 +1,3 @@
-"""Alerts for worker and cron apps: a failed cron run emails owners and admins once per cooldown through the
-same path as every other app alert, and a worker with no process raises the unhealthy alert after the
-usual debounce."""
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace

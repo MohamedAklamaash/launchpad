@@ -42,12 +42,10 @@ interface Props {
   autoDeploy: boolean;
   onAutoDeploy: (on: boolean) => void;
   runsOn: React.ReactNode;
-  /** Names from the repository's .env.example that no row holds a value for yet. */
   missingEnv: string[];
   onOpenEnv: () => void;
   blocker: string | null;
   loading: boolean;
-  /** The repository changed: tells the card to put itself in view. */
   cardRef: React.RefObject<HTMLElement | null>;
 }
 

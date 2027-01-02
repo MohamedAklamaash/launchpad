@@ -23,13 +23,6 @@ process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 process.env.ORGS_ENABLED = 'true';
 
-// This repo's auth-service has no migration framework and this test suite must not touch
-// a real Postgres, so "inserting a second owner row fails" is verified two ways (see
-// src/db/membership-owner-index.test.ts for the first):
-//   2. HERE — the service-level guard: no function in membership.service.ts/
-//      organization.service.ts other than createOrganization can ever write a Membership
-//      row with role 'owner', so application code has no path to even attempt the insert
-//      the DB's partial unique index would reject.
 const { sequelize } = await import('@/db/sequalize');
 const { Membership } = await import('@/db');
 const { addMember, changeMemberRole, removeMember } =

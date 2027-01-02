@@ -1,10 +1,3 @@
-"""Short-lived AKS API access for the Launchpad service principal (mock-verified, never run
-against a real subscription: see infra/azure/README.md).
-
-Two client-credentials tokens: one for ARM to read the cluster's user kubeconfig (server and
-CA only; its user section is ignored), one for the AKS AAD server app, which is the bearer
-the Kubernetes API accepts. The client secret or certificate never leaves the token request.
-"""
 import base64
 import re
 import time

@@ -1,7 +1,3 @@
-"""live_diff's trust-policy comparison for the multi-infra case (F5): more than one
-Launchpad infrastructure can share an AWS account's LaunchpadDeploymentRole, in which
-case sts:ExternalId on the wire is a list rather than a bare string. This must not be
-misread as drift — other ids in the list are legitimate siblings, reported as a count."""
 from types import SimpleNamespace
 
 from api.cloud_providers.aws.iam_policy.live_diff import _diff_trust_policy
@@ -26,7 +22,7 @@ class _FakeIam:
     def __init__(self, statements):
         self._document = {"Version": "2012-10-17", "Statement": statements}
 
-    def get_role(self, RoleName):  # matches boto3's parameter casing
+    def get_role(self, RoleName):
         return {"Role": {"AssumeRolePolicyDocument": self._document}}
 
 

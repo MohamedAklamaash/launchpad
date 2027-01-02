@@ -1,9 +1,3 @@
-"""ECS Fargate: a worker is an ECS service without a load balancer; a cron job is an EventBridge Scheduler
-schedule that runs the app's task definition with RunTask, so it fires whether or not Launchpad is up.
-
-Everything for one cron job lives under one exact name (`cron_resource_name`): the schedule, its schedule
-group and an IAM role scoped to this app's task definition family. Delete removes those three by name.
-"""
 import json
 import logging
 import time
@@ -172,8 +166,6 @@ class EcsSchedule:
 
 
 def remove_cron_resources(session, refs) -> None:
-    """Delete one cron job's tasks, schedule, schedule group, role, task definitions and log group, by the
-    exact names recorded at deploy time. Idempotent: anything already gone is skipped."""
     ecs, scheduler, iam = session.client("ecs"), session.client("scheduler"), session.client("iam")
     _stop_running_tasks(ecs, refs)
     try:

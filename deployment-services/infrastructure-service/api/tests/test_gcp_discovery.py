@@ -1,5 +1,3 @@
-"""GCP DiscoveryPort against stubbed Google APIs: normalized rows, no secret field copied, denial and
-disabled-API outcomes as data, the scope's regions, cap and deadline respected, deterministic demo."""
 import json
 import types
 
@@ -30,7 +28,6 @@ class FakeResponse:
 
 
 class FakeSession:
-    """Routes GET urls to canned bodies; records every call so the test can assert read-only GETs."""
 
     def __init__(self, routes):
         self.routes = routes
@@ -204,7 +201,7 @@ def test_networks_link_their_rows_and_raise_the_sre_flags():
     assert router.counts == {"nat_gateways": 1} and router.est_monthly_usd == 32.4
     assert rows["old-ip"].flags == (d.FLAG_UNATTACHED_IP,) and rows["old-ip"].status == "unattached"
     assert rows["prod-lb-ip"].flags == () and rows["prod-lb-ip"].attributes["attached_to"] == "payments-ilb"
-    assert inventory.section(d.COMPUTE).unsupported is False  # the port does not read compute: the service adds `unsupported`
+    assert inventory.section(d.COMPUTE).unsupported is False
     assert inventory.section(d.COMPUTE).items == () and inventory.section(d.COMPUTE).access == ()
 
 
@@ -213,7 +210,7 @@ def test_no_secret_looking_field_reaches_the_inventory():
     flat = json.dumps(inventory.to_dict())
     for marker in SECRET_MARKERS:
         assert marker not in flat, marker
-    assert "env" not in flat.lower().replace("environment", "")  # no container env anywhere
+    assert "env" not in flat.lower().replace("environment", "")
 
 
 def test_only_get_requests_with_the_deployer_token_and_only_scoped_regions():

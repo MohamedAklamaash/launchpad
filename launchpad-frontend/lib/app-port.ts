@@ -8,7 +8,6 @@ export function isValidAppPort(port: number): boolean {
 
 export const APP_PORT_ERROR = 'Use a whole number from 1 to 65535.';
 
-/** The port after a repository inspection: what the user typed for this repo, else what was detected, else the default. Never the previous repo's. */
 export function portAfterInspection(detected: number | null | undefined, touched: boolean, current: number): number {
   if (touched) return current;
   return detected && isValidAppPort(detected) ? detected : DEFAULT_APP_PORT;

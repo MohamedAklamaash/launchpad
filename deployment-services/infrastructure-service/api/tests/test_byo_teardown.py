@@ -1,4 +1,3 @@
-"""ByoTeardown (byo/teardown.py) against an in-memory namespace behind the ClusterOps port."""
 from contextlib import contextmanager
 
 import pytest
@@ -10,8 +9,6 @@ SA = "ServiceAccount/launchpad-deployer"
 
 
 class _Namespace:
-    """A namespace's objects; deletes of an object with finalizers leave it terminating until
-    `finish()` (what a controller does)."""
 
     def __init__(self, objects):
         self.objects = {(o.kind, o.name): o for o in objects}
@@ -266,7 +263,6 @@ def test_agent_mode_revoke_forgets_the_agent_so_the_transport_answers_401(setup)
     assert ctx.infra.provider_identity["connect_mode"] == "agent"
     assert ctx.infra.provider_credential, "the sealed credential is the orchestrator's purge step, not revoke's"
     assert ClusterOps(AgentTransport(ctx.infra), "launchpad").credential_accepted() is False
-    # A resumed revoke: the agent's token is gone, so every call is a 401 and revoke is a no-op.
     assert [r.status for r in port.revoke_access(ctx)] == ["deleted", "deleted"]
 
 

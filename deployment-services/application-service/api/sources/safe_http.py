@@ -1,12 +1,3 @@
-"""HTTP for source providers whose host a user can choose (self-managed GitLab) or that redirect
-downloads elsewhere (Bitbucket archives).
-
-The rules: https only, no credentials in the URL, every address the host resolves to must be public
-(no loopback, private, link-local, metadata, shared or reserved ranges), the address actually connected
-to is checked again (a DNS answer can change between lookup and connect), redirects are followed by hand
-so each hop is checked, and the Authorization header never follows a redirect to another host.
-Responses are size-capped and every call has a timeout.
-"""
 import ipaddress
 import logging
 import os
@@ -26,7 +17,7 @@ TEST_HOSTS_ENV = "CLOUD_API_ENDPOINT_URL_SOURCE_TEST_HOSTS"
 
 
 class UnsafeUrlError(Exception):
-    """The URL points somewhere Launchpad will not fetch from; the message is safe to show."""
+    pass
 
 
 def _allow_test_hosts() -> bool:
@@ -56,7 +47,6 @@ def _resolve(host: str, port: int) -> list[str]:
 
 
 def check_url(url: str) -> str:
-    """Raises UnsafeUrlError unless the URL may be fetched. Returns the URL unchanged."""
     parts = urlsplit(url)
     test_hosts = _allow_test_hosts()
     if parts.scheme != "https" and not (test_hosts and parts.scheme == "http"):
@@ -123,7 +113,6 @@ def _session() -> requests.Session:
 
 def request(method: str, url: str, *, headers=None, params=None, json=None, stream=False,
             timeout=(10, 30), data=None) -> requests.Response:
-    """One request with every redirect hop checked. Raises UnsafeUrlError or requests.RequestException."""
     session = _session()
     headers = dict(headers or {})
     current = check_url(url)

@@ -1,7 +1,3 @@
-# Per-build source tarballs, fetched by the worker (verified TLS, the customer's own
-# GitHub token) and handed to Kaniko as --context s3://..., per F7's "Source checkout"
-# section. Nothing here is customer-durable: every object is expected to live minutes, and
-# the lifecycle rule below is the backstop if a build never cleans up after itself.
 resource "aws_s3_bucket" "sources" {
   bucket        = "launchpad-platform-builder-sources-${data.aws_caller_identity.current.account_id}"
   force_destroy = false
@@ -30,9 +26,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "sources" {
   }
 }
 
-# Versioning deliberately off: a source tarball is single-use and re-fetched from GitHub
-# on the next build, so a prior version is never read and would only extend how long a
-# customer's source code sits in a platform bucket past the lifecycle expiry below.
 resource "aws_s3_bucket_versioning" "sources" {
   bucket = aws_s3_bucket.sources.id
 

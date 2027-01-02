@@ -1,5 +1,3 @@
-"""Registry tag deletion for bring-your-own teardown (byo/registry_cleanup.py): the OCI delete flow,
-the SSRF pin on the registry and on any token realm it names, and the sweep's manual fallbacks."""
 import json
 import types
 
@@ -107,8 +105,6 @@ def test_public_registry_is_dialled_at_the_vetted_address_with_sni():
     assert pool.host == "203.0.113.10" and pool.port == 443
     assert pool.conn_kw["server_hostname"] == "ghcr.io" and pool.assert_hostname == "ghcr.io"
 
-
-# ── the teardown sweep ───────────────────────────────────────────────────────────
 
 def _ctx(infra, artifacts):
     from api.cloud_providers.teardown import TeardownContext

@@ -1,17 +1,3 @@
-"""The namespace-scoped operations bring-your-own teardown needs, independent of how Launchpad
-reaches the cluster.
-
-`ClusterOps` is the port: list, get and delete objects of one kind in the infrastructure's
-namespace, and ask whether the cluster still accepts Launchpad's credential. Kinds are the plural
-resource names of byo/policy.json, so the port can never ask for more than the Role grants.
-
-It speaks raw Kubernetes REST through a transport, `request(method, path, params=None, body=None)
--> (status, json dict)`, with 4xx returned as a status and only unreachable/TLS/credential failures
-raised (as ProvisioningUnavailable with the fixed provisioning_messages). The direct transport
-reaches the API server over the vetted path of onboarding and deploys (cluster.access: an address
-pinned after the SSRF check, TLS verified against the reported CA, connect/read timeouts, no
-redirects); the in-cluster agent provides the same `request` over its command channel.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,7 +5,6 @@ from dataclasses import dataclass, field
 from api.cloud_providers.adapters.base import ProvisioningUnavailable
 from api.services import provisioning_messages as msg
 
-# plural -> (API group, version). Every kind is namespaced.
 KINDS = {
     "deployments": ("apps", "v1"),
     "statefulsets": ("apps", "v1"),
@@ -38,7 +23,6 @@ KINDS = {
 
 
 class Forbidden(Exception):
-    """The Role does not allow this call (a cluster still on an older policy version)."""
 
     def __init__(self, verb: str, kind: str):
         super().__init__(f"{verb} {kind}")
@@ -53,7 +37,7 @@ class ClusterObject:
     labels: dict = field(default_factory=dict)
     finalizers: tuple = ()
     terminating: bool = False
-    owners: tuple = ()  # ("ServiceAccount/launchpad-deployer", ...) from ownerReferences
+    owners: tuple = ()
     service_type: str = ""
     storage: str = ""
     volume_name: str = ""
@@ -117,14 +101,11 @@ class ClusterOps:
         return to_object(kind, payload) if payload is not None else None
 
     def delete(self, kind: str, name: str) -> str:
-        """'deleted' (accepted; it may still be finalizing) or 'absent'."""
         body = {"kind": "DeleteOptions", "apiVersion": "v1", "propagationPolicy": "Background"}
         result = self._request("delete", kind, "DELETE", f"{collection_path(kind, self.namespace)}/{name}", body=body)
         return "absent" if result is None else "deleted"
 
     def credential_accepted(self) -> bool:
-        """False only when the API server rejects Launchpad's credential (HTTP 401): the proof
-        that access was revoked. Any other failure raises."""
         review = {
             "kind": "SelfSubjectAccessReview", "apiVersion": "authorization.k8s.io/v1",
             "spec": {"resourceAttributes": {"namespace": self.namespace, "resource": "pods", "verb": "list"}},

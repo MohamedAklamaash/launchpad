@@ -1,6 +1,3 @@
-"""Locks the fix for the credential-disclosure bug: assumed-role STS credentials
-are stored in infrastructure.metadata for the provisioning worker, but must never
-be serialized back to API callers."""
 import uuid
 from datetime import datetime, timezone
 
@@ -35,7 +32,6 @@ def test_to_dict_strips_sts_credentials():
     assert "aws_access_key_id" not in meta
     assert "aws_session_token" not in meta
     assert "expiration" not in meta
-    # Non-sensitive config is preserved.
     assert meta["aws_region"] == "us-east-1"
     assert meta["vpc_cidr"] == "10.0.0.0/16"
 

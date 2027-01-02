@@ -1,7 +1,3 @@
-"""The AWS Nuke: the step context and every step the worker runs for an AWS infrastructure.
-
-Moved out of api/services/nuke_worker.py so provider specifics live with the provider
-(docs/ADDING_A_PROVIDER.md); nuke_worker re-exports these names."""
 import logging
 import time
 from typing import ClassVar
@@ -134,10 +130,6 @@ CUSTOM_DOMAIN_TEARDOWN_POLL_SECONDS = 30
 
 
 def _teardown_custom_domains(ctx: "_NukeContext") -> dict:
-    """Custom domains own resources Terraform does not: a CloudFront distribution, a us-east-1
-    certificate and records in the customer's zone. Their teardown is asynchronous (a distribution
-    must be disabled and deployed before it can be deleted), so this step repeats it until every
-    domain is DISABLED, and fails, before the deployment role is touched, if they are not."""
     from api.models.custom_domain import CustomDomain
     from api.services.custom_domain_service import CustomDomainService
 
@@ -292,10 +284,6 @@ def _unchecked_entry(scan: Scan, scope: str) -> dict:
 
 
 def _sweep_tagged_strays(ctx: _NukeContext) -> dict:
-    """Anything still tagged with this infrastructure after Terraform destroy: strays from lost
-    state or half-applied runs. Pending or failed ones are reported by the verify step. A region
-    whose listing is denied is reported unchecked (the verify step says so to the customer) and the
-    run goes on to the state backend, verify and the deployment role."""
     if ctx.mock:
         return {"mock": True}
     scan = Scan(ctx)
@@ -319,7 +307,6 @@ def _sweep_tagged_strays(ctx: _NukeContext) -> dict:
             "pending": result.pending, "failed": result.failed, "unchecked": unchecked}
 
 
-# CloudFront distributions (global) and the certificates they use are listed in us-east-1.
 GLOBAL_EDGE_REGION = "us-east-1"
 
 
@@ -388,13 +375,10 @@ _EC2_DESCRIBE_BY_ID = {
 
 
 _ECS_GONE_CODES = ("ClusterNotFoundException", "ServiceNotFoundException")
-# An instance that is shutting down is already gone for the purposes of "is anything left": the tag index
-# and its volumes lag the termination by minutes.
 _INSTANCE_GONE_STATES = ("terminated", "shutting-down")
 
 
 def _volume_is_going(ec2, volume: dict) -> bool:
-    """Deleting or deleted, or attached only to instances that are going away with DeleteOnTermination."""
     if volume.get("State") in ("deleting", "deleted"):
         return True
     attachments = volume.get("Attachments") or []

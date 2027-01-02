@@ -10,8 +10,6 @@ DEMO_RUNS = 3
 
 
 class SimulatedJobRunner(JobRunner):
-    """Demo deployments have no cloud behind them: a deploy only records state, and a cron app reports the
-    last few scheduled times as runs that succeeded."""
 
     label = "Demo"
     enforces: ClassVar[dict] = {"timeout": True, "retries": True}

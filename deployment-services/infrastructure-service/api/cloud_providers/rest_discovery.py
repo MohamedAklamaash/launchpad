@@ -1,11 +1,3 @@
-"""Provider-neutral pieces of a REST-driven DiscoveryPort (GCP, Azure): one bearer-token GET client
-whose outcomes are the port's SectionAccess states, page loops bounded by the scope, the optional
-per-day cost table shared with the teardown port, and the launchpad_managed check.
-
-Nothing here writes. A 401/403 is "denied" (data, not an exception), a disabled API or an unknown
-resource type is "unsupported", a timeout is "timeout", anything else is "error"; the inventory keeps
-filling the other sections. Response bodies never reach a log or an error message in full.
-"""
 from __future__ import annotations
 
 import json
@@ -36,8 +28,6 @@ class ReadFailed(Exception):
 
 
 class RestReader:
-    """GET-only client with a bearer token supplied by a callable (so a token refreshed mid-run is
-    picked up) and the time budget of one DiscoveryScope."""
 
     def __init__(self, token, scope: d.DiscoveryScope, session=None):
         import requests
@@ -75,7 +65,6 @@ class RestReader:
 
     def pages(self, url: str, key: str, params: dict | None = None, *, token_field="nextPageToken",
               token_param="pageToken", next_link=None):
-        """Yields items across pages: GCP-style (nextPageToken) or Azure-style (nextLink URL)."""
         params = dict(params or {})
         while True:
             page = self.get(url, params)
@@ -93,7 +82,6 @@ class RestReader:
 
 
 def access_for(category: str, exc: Exception, *, region=None, actions=()) -> d.SectionAccess:
-    """Turn one read failure into the SectionAccess row the dashboard renders."""
     if isinstance(exc, ReadDenied):
         status, message = d.ACCESS_DENIED, "Launchpad's role is not allowed to list these."
     elif isinstance(exc, ReadUnsupported):
@@ -110,7 +98,6 @@ def ok(category: str, *, region=None) -> d.SectionAccess:
 
 
 class Collector:
-    """Accumulates one section: items up to the scope's cap, one access row per read."""
 
     def __init__(self, category: str, label: str, scope: d.DiscoveryScope):
         self.category = category
@@ -121,7 +108,6 @@ class Collector:
         self.truncated = False
 
     def add(self, item: d.InventoryItem) -> bool:
-        """Returns False once the cap is reached (the caller stops listing)."""
         if len(self.items) >= self.scope.max_items_per_section:
             self.truncated = True
             return False
@@ -129,7 +115,6 @@ class Collector:
         return True
 
     def read(self, fn, *, region=None, actions=()) -> None:
-        """Runs one listing; a failure becomes an access row instead of propagating."""
         try:
             fn()
         except (ReadDenied, ReadUnsupported, ReadTimeout, ReadFailed) as e:
@@ -144,8 +129,6 @@ class Collector:
 
 @cache
 def cost_table(provider_dir: str) -> dict:
-    """{kind: usd_per_day} from <provider>/teardown_costs.json when the teardown port's table exists
-    next to the policy data; an empty table otherwise (no estimate shown)."""
     path = Path(provider_dir) / "teardown_costs.json"
     if not path.is_file():
         return {}
@@ -160,8 +143,6 @@ def monthly_estimate(provider_dir: str, kind: str) -> float | None:
 
 
 def managed_by(tags: dict | None, *, infra_key: str, managed_keys: tuple) -> tuple[bool, str | None]:
-    """(launchpad_managed, launchpad_infra_id) from a resource's labels or tags: the infrastructure
-    tag names the infrastructure; a managed flag alone marks a Launchpad resource of unknown origin."""
     tags = tags if isinstance(tags, dict) else {}
     infra_id = tags.get(infra_key)
     if infra_id:

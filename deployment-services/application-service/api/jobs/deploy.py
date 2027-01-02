@@ -1,5 +1,3 @@
-"""Deploy and roll back a worker or cron app. Mirrors a runtime's deploy/rollback contract
-(api/runtimes/registry.py) so ApplicationDeploymentService can hand a non-web app straight to it."""
 import logging
 
 from api.jobs.config import JobConfigError, jobs_enabled

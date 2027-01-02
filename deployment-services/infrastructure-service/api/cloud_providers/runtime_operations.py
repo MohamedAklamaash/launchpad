@@ -1,22 +1,3 @@
-"""Allowlisted serverless-container runtime operations, rendered from per-provider template data.
-
-application-service asks for an operation by name (deploy, wait, rollback, sleep, wake, logs,
-metrics, domain); infrastructure-service renders the provider's request(s) from
-`<provider>/runtime_operations.json`, executes them with the provider credential it alone
-holds, and returns only the normalized fields the template names. The templates are the
-allowlist: no other call can be made, and app-service never sees a cloud credential.
-
-Template language (data, not code):
-- a string that is exactly "{key}" becomes the context value with its type (int, list, dict);
-- any other string is str.format'ed from the context;
-- {"$each": key, "as": template} maps over a dict context value ({key}/{value} per item);
-- {"$concat": [a, b, ...]} joins rendered lists.
-Values can never carry template sequences, and every parameter is validated against PARAMS.
-
-An operation may declare "context": "build" (in-account image builds: Cloud Build, ACR Tasks), and its
-steps then render from adapter.build_context instead of adapter.runtime_context. A normalize rule
-{"path": ..., "map": {...}, "default": ...} translates a provider's status into Launchpad's words.
-"""
 import json
 import re
 import time
@@ -216,9 +197,6 @@ def _response_view(response):
 
 
 def _error_code(view):
-    """The provider's machine-readable reason, never its message: Google's ErrorInfo reason when
-    present (BILLING_DISABLED, SERVICE_DISABLED, ...), else the error code or status (Azure's
-    error.code such as SubscriptionNotFound, Google's PERMISSION_DENIED)."""
     error = view["body"].get("error")
     if isinstance(error, dict):
         details = error.get("details") if isinstance(error.get("details"), list) else []

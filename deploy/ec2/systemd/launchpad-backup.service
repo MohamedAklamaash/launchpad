@@ -1,7 +1,3 @@
-# Nightly backup.sh run. Install (root):
-#   install -m 644 /opt/launchpad/systemd/launchpad-backup.{service,timer} /etc/systemd/system/
-#   systemctl daemon-reload && systemctl enable --now launchpad-backup.timer
-# Run once by hand: systemctl start launchpad-backup.service; log: /var/log/launchpad-backup.log
 [Unit]
 Description=Launchpad backup (age-encrypted dumps of Postgres, MySQL, Mongo)
 Wants=docker.service

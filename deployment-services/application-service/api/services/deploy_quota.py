@@ -29,9 +29,6 @@ def charge_deploy_quota(*, user_id, organization_id, builds: bool) -> None:
 
 
 def charge_preview_quota(*, application_id, organization_id) -> None:
-    """A preview build counts as a build and a deploy for the organization, and against its own
-    per-application hourly limit, charged first so a chatty repo hits that limit before it
-    uses up the organization's quota for real deploys."""
     require_running()
     preview_rule = QuotaRule(
         action="preview", scope="app", limit=settings.PREVIEW_DEPLOYS_PER_APP_PER_HOUR, noun="preview deploys",

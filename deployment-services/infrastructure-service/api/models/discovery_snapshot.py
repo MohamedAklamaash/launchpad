@@ -3,8 +3,6 @@ from shared.utils.uuid import uuid7_pk
 
 
 class DiscoverySnapshot(models.Model):
-    """The last read-only inventory of a connected account for one set of regions. Served from
-    here until its TTL passes or the user asks for a refresh; the cloud is never read per page."""
 
     id = models.UUIDField(primary_key=True, default=uuid7_pk, editable=False)
     infrastructure = models.ForeignKey(

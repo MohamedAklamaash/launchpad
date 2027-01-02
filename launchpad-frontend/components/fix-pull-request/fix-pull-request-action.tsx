@@ -12,20 +12,12 @@ const FixPullRequestDialog = dynamic(() => import('./fix-dialog').then((m) => m.
 
 interface Props {
   source: FixSource;
-  /** The failure code the card is showing, when it has one. */
   code?: string | null;
-  /** The last deploy failed (a source the build refused counts). */
   failed?: boolean;
-  /** The repository was inspected and cannot be deployed as it is (the new-application wizard). */
   refused?: boolean;
-  /** False when the viewer may not deploy this application: no button, since they could not use it. */
   allowed?: boolean;
 }
 
-/**
- * The secondary button on a failure or a refusal: opens a dialog that shows the exact change before
- * anything is written. Renders nothing when the feature is off, nothing applies, or the viewer cannot use it.
- */
 export function FixPullRequestAction({ source, code, failed, refused, allowed = true }: Props) {
   const found = useFixProposals(source, allowed);
   const [openId, setOpenId] = useState<string | null>(null);

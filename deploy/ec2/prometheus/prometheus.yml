@@ -1,7 +1,3 @@
-# Scrapes Launchpad's operational gauges (launchpad_*) from application-service and
-# infrastructure-service. They are computed from Postgres, Redis and RabbitMQ on each scrape,
-# so every gunicorn worker returns the same numbers. Started by docker-compose.prometheus.yml
-# on the compose `internal` network; nothing here is published. RUNBOOK §8 has the steps.
 global:
   scrape_interval: 60s
   scrape_timeout: 15s

@@ -1,10 +1,3 @@
-"""Tenant isolation on every route, driven through the real URL table.
-
-Each route in api.routes that names an object is called, with every HTTP method its view
-accepts, by an owner of a different organization. The answer must be the same 404 a
-caller gets for an id that does not exist, and the owning organization's owner must not
-get a 404 for the same call (so the case is not vacuous). A route added without an entry
-here (or in NOT_TENANT_SCOPED) fails the completeness test."""
 import uuid
 from datetime import timedelta
 from unittest.mock import MagicMock
@@ -24,7 +17,6 @@ from django.utils import timezone
 pytestmark = pytest.mark.django_db
 
 METHODS = ("get", "post", "put", "patch", "delete")
-# Isolation for these is pinned in test_org_authz_matrix (only the caller's visible rows).
 LIST_ROUTES = {"infrastructure-list-create", "infrastructure-running-costs", "inventory-summary"}
 
 NOT_TENANT_SCOPED = {
@@ -184,8 +176,6 @@ def test_list_never_includes_a_foreign_infrastructure(factory, org):
 
 
 def test_inventory_summary_counts_only_the_callers_organization(factory, org, settings):
-    """The Overview summary aggregates cached discovery snapshots; a foreign organization's
-    snapshot never reaches it, and no snapshot is read from a cloud account to build it."""
     from api.models.discovery_snapshot import DiscoverySnapshot
     from api.views.discovery import inventory_summary
 

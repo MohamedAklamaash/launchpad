@@ -1,7 +1,3 @@
-"""Nuke infrastructure: typed-name confirmation, ownership, 409 on an in-flight run,
-step ordering/idempotent resume, the last-infra-vs-shared decision for the deployment
-role/state backend, database snapshot cleanup, verify->leftovers->failed, AccessDenied
-mapping to policy_refresh_required, and mock mode."""
 import uuid
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
@@ -68,8 +64,6 @@ def _status(factory, user, infra_id):
     return infrastructure_nuke(request, infra_id=infra_id)
 
 
-# ── start_nuke: typed-name, ownership, conflicts ────────────────────────────────
-
 def test_start_rejects_mismatched_confirm_name(factory, make_infra_env):
     owner, infra, _env = make_infra_env(name="prod-infra")
     resp = _start(factory, owner, str(infra.id), "wrong-name")
@@ -78,9 +72,6 @@ def test_start_rejects_mismatched_confirm_name(factory, make_infra_env):
 
 
 def test_start_rejects_invited_non_owner(factory, make_infra_env, make_user):
-    """An invited (view-only) member can see the infra (so get_by_id resolves it) but
-    isn't its owner — 403, not 404. A wholly unrelated user gets 404 instead (repo
-    scoping never resolves the row), matching the existing DELETE endpoint's behavior."""
     _owner, infra, _env = make_infra_env(name="prod-infra")
     other = make_user()
     infra.invited_users.add(other)
@@ -130,10 +121,6 @@ def test_start_409s_when_already_running(factory, make_infra_env):
 
 
 def test_start_resumes_a_failed_run_instead_of_creating_a_new_one(factory, make_infra_env):
-    """A real failed nuke run parks Environment at ERROR (see
-    nuke_worker._park_environment_error), not DESTROYING — this reproduces that state
-    directly rather than the unrealistic ACTIVE a failed run never actually leaves
-    behind."""
     from api.models.nuke_run import NukeRun, initial_steps
 
     owner, infra, _env = make_infra_env(name="prod-infra", env_status="ERROR")
@@ -151,7 +138,7 @@ def test_start_resumes_a_failed_run_instead_of_creating_a_new_one(factory, make_
     assert resumed.status == "PENDING"
     assert resumed.leftovers == []
 
-    assert resumed.steps[0]["status"] == "success"  # apps step's prior success is preserved
+    assert resumed.steps[0]["status"] == "success"
 
 
 def test_start_rejects_exited_infrastructure(factory, make_infra_env):
@@ -163,8 +150,6 @@ def test_start_rejects_exited_infrastructure(factory, make_infra_env):
     resp = _start(factory, owner, str(infra.id), "prod-infra")
     assert resp.status_code == 409
 
-
-# ── status endpoint ──────────────────────────────────────────────────────────────
 
 def test_status_answers_after_infrastructure_row_is_deleted(factory, make_infra_env):
     from api.models.nuke_run import NukeRun, initial_steps
@@ -197,8 +182,6 @@ def test_status_denies_a_different_user_after_the_infra_row_is_gone(factory, mak
     resp = _status(factory, other, str(infra_id))
     assert resp.status_code == 404
 
-
-# ── worker: step ordering + idempotent resume ───────────────────────────────────
 
 @pytest.fixture
 def make_nuke_run(db, make_infra_env):
@@ -251,13 +234,10 @@ def test_worker_runs_steps_in_order_and_completes(make_nuke_run, monkeypatch):
     assert run.status == "COMPLETED"
     assert all(s["status"] == "success" for s in run.steps)
     assert not Infrastructure.objects.filter(id=infra.id).exists()
-    assert NukeRun.objects.filter(id=run.id).exists()  # survives the infra row's deletion
+    assert NukeRun.objects.filter(id=run.id).exists()
 
 
 def test_worker_refuses_to_delete_rows_while_platform_dns_is_still_live(make_nuke_run, monkeypatch):
-    """Mirrors run_worker.py's run_destroy: live platform DNS state is the point past
-    which the Infrastructure row must not be deleted, or a Route53 record could be left
-    pointing at nothing."""
     from api.models.infrastructure import Infrastructure
     from api.services.nuke_worker import NukeWorker
 
@@ -277,10 +257,6 @@ def test_worker_refuses_to_delete_rows_while_platform_dns_is_still_live(make_nuk
 
 
 def test_worker_resume_skips_only_the_resumable_steps(make_nuke_run, monkeypatch):
-    """apps/databases/terraform_teardown are skipped once already "success".
-    leftovers/state_backend/verify/deployment_role always re-run, even if a prior attempt already
-    marked them "success" — the last-infra decision and the leftover scan must reflect
-    the account's current state on every attempt, not the first one."""
     from api.models.nuke_run import NukeRun
     from api.services.nuke_worker import NukeWorker
 
@@ -289,7 +265,7 @@ def test_worker_resume_skips_only_the_resumable_steps(make_nuke_run, monkeypatch
     run.set_step("databases", "success", {"snapshots_deleted": []})
     run.set_step("terraform_teardown", "success", {"status": "DESTROYED"})
     run.set_step("leftovers", "success", {})
-    run.set_step("state_backend", "success", {"action": "kept"})  # must still re-run
+    run.set_step("state_backend", "success", {"action": "kept"})
     run.save(update_fields=["steps"])
 
     calls = []
@@ -297,8 +273,6 @@ def test_worker_resume_skips_only_the_resumable_steps(make_nuke_run, monkeypatch
     with patch("api.services.nuke_worker.NotificationService"):
         NukeWorker.run(str(infra.id))
 
-    # leftovers re-runs too (real AWS, e2e-ecs): it sweeps what terraform destroy itself
-    # leaves (a final snapshot), so a retry must not skip it.
     assert calls == ["leftovers", "sweep", "state_backend", "verify", "deployment_role"]
     assert NukeRun.objects.get(id=run.id).status == "COMPLETED"
 
@@ -319,7 +293,7 @@ def test_worker_failed_step_stops_the_run_and_notifies_failure(make_nuke_run, mo
     with patch("api.services.nuke_worker.NotificationService") as notify:
         NukeWorker.run(str(infra.id))
 
-    assert calls == ["apps", "databases"]  # never reaches terraform_teardown
+    assert calls == ["apps", "databases"]
     run.refresh_from_db()
     assert run.status == "FAILED"
     assert run.step("databases")["status"] == "failed"
@@ -327,15 +301,10 @@ def test_worker_failed_step_stops_the_run_and_notifies_failure(make_nuke_run, mo
     notify.send_destroy_failure.assert_called_once()
 
     env.refresh_from_db()
-    assert env.status == "ERROR"  # not left at DESTROYING — see _park_environment_error
+    assert env.status == "ERROR"
 
 
 def test_worker_failure_parks_environment_error_so_a_retry_is_not_blocked(make_nuke_run, monkeypatch):
-    """Regression: before _park_environment_error, a step failure left Environment at
-    DESTROYING (set by start_nuke), so start_nuke's own PROVISIONING/UPDATING/DESTROYING
-    guard 409'd every retry, and the reaper's DESTROYING filter would silently re-drive
-    the stuck row as a plain destroy — no leftovers/state_backend/deployment_role, and it
-    deletes the Infrastructure row on success. ERROR sits outside both."""
     import api.services.nuke_worker as nw
     from api.services.nuke_worker import NukeWorker
 
@@ -368,8 +337,6 @@ def test_worker_leftovers_after_verify_marks_run_failed(make_nuke_run, monkeypat
     run.refresh_from_db()
     assert run.status == "FAILED"
     assert run.leftovers == [{"type": "ec2", "id": "sg-123", "reason": "still tagged"}]
-    # Real AWS: revoking access here made the retry fail with AssumeRole AccessDenied.
-    # With leftovers, the role/trust entry is kept so a retry can still clean up.
     assert "deployment_role" not in calls
     assert run.step("deployment_role")["status"] == "skipped"
 
@@ -396,8 +363,6 @@ def test_worker_access_denied_reports_policy_refresh_required(make_nuke_run, mon
 
 
 def test_worker_runs_every_step_and_certifies_scopes_it_could_not_check(make_nuke_run, monkeypatch):
-    """A denied read is not a leftover resource: state_backend, verify and deployment_role still run,
-    the run completes, and the certificate names the unchecked scope instead of claiming nothing left."""
     import api.services.nuke_worker as nw
     from api.models.nuke_run import NukeRun
     from api.services.nuke_worker import NukeWorker
@@ -452,8 +417,6 @@ def test_mock_infrastructure_run_never_touches_boto3(make_nuke_run, monkeypatch)
     assert not Infrastructure.objects.filter(id=infra.id).exists()
 
 
-# ── databases: pre-existing snapshot cleanup ─────────────────────────────────────
-
 def test_databases_step_deletes_pre_existing_snapshots_per_engine(make_nuke_run):
     from api.models.database import Database
     from api.services.nuke_worker import _cleanup_database_snapshots, _NukeContext
@@ -490,7 +453,7 @@ def test_databases_step_ignores_already_gone_snapshots(make_nuke_run):
         {"Error": {"Code": "DBSnapshotNotFound", "Message": "gone"}}, "DeleteDBSnapshot"
     )
     with patch.object(_NukeContext, "boto_client", return_value=fake_rds):
-        result = _cleanup_database_snapshots(ctx)  # must not raise
+        result = _cleanup_database_snapshots(ctx)
 
     assert result["snapshots_deleted"] == []
 
@@ -517,12 +480,7 @@ def test_databases_step_access_denied_raises_policy_refresh(make_nuke_run):
         _cleanup_database_snapshots(ctx)
 
 
-# ── terraform teardown ──────────────────────────────────────────────────────────
-
 def test_terraform_teardown_best_effort_deletes_app_sg_before_destroy(make_nuke_run):
-    """Whether AWS's DeleteVpc tolerates a leftover non-default security group is
-    unverified (see the PR notes) — deleting it before terraform runs removes the
-    question for the case it matters."""
     from api.services.nuke_worker import _NukeContext, _run_terraform_teardown
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -542,9 +500,6 @@ def test_terraform_teardown_best_effort_deletes_app_sg_before_destroy(make_nuke_
 
 
 def test_terraform_teardown_survives_app_sg_delete_failure(make_nuke_run):
-    """The pre-destroy SG delete is best-effort — a DependencyViolation or any other
-    failure must not stop terraform from running; the leftovers step's own pass is the
-    authoritative one."""
     from api.services.nuke_worker import _NukeContext, _run_terraform_teardown
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -557,12 +512,10 @@ def test_terraform_teardown_survives_app_sg_delete_failure(make_nuke_run):
             Environment.objects.filter(infrastructure_id=infra_id).update(status="DESTROYED")
         destroy.side_effect = _fake_destroy
 
-        _run_terraform_teardown(ctx)  # must not raise
+        _run_terraform_teardown(ctx)
 
     destroy.assert_called_once()
 
-
-# ── deployment role + state backend: last-infra vs shared decision ─────────────
 
 def test_deployment_role_keeps_role_and_edits_trust_when_other_infra_shares_the_account(make_nuke_run):
     from api.services.nuke_worker import _manage_deployment_role, _NukeContext
@@ -594,9 +547,6 @@ def test_deployment_role_keeps_role_and_edits_trust_when_other_infra_shares_the_
     written_doc = fake_iam.update_assume_role_policy.call_args.kwargs["PolicyDocument"]
     assert str(infra.id) not in written_doc
     assert "other-external-id" in written_doc
-    # A script-onboarded infra (onboarding_method defaults to "script") must never take
-    # the CFN branch, even though both the shared-account and last-infra decisions are
-    # otherwise identical.
     fake_cfn_client.assert_not_called()
 
 
@@ -653,8 +603,6 @@ def test_deployment_role_mock_mode_never_touches_boto3(make_nuke_run):
     assert result == {"mock": True}
 
 
-# ── deployment role: CFN-onboarded branch ───────────────────────────────────────
-
 def _cfn_describe_stacks_response(external_ids: list) -> dict:
     return {
         "Stacks": [{
@@ -669,9 +617,6 @@ def _cfn_describe_stacks_response(external_ids: list) -> dict:
 
 
 def test_deployment_role_cfn_shared_account_shrinks_external_ids(make_nuke_run):
-    """Non-last CFN infra: UpdateStack against infra.cfn_stack_name, ExternalIds read
-    from DescribeStacks (never the DB) minus this infra's id, every other parameter
-    carried forward with UsePreviousValue, polled to UPDATE_COMPLETE."""
     from api.services.nuke_worker import _manage_deployment_role, _NukeContext
 
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -709,8 +654,6 @@ def test_deployment_role_cfn_shared_account_shrinks_external_ids(make_nuke_run):
 
 
 def test_deployment_role_cfn_update_stack_no_updates_is_success(make_nuke_run):
-    """AWS's 'No updates are to be performed' ValidationError means the stack already
-    reflects the narrowed ExternalIds — a success, not a failure."""
     from api.services.nuke_worker import _manage_deployment_role, _NukeContext
 
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -740,8 +683,6 @@ def test_deployment_role_cfn_update_stack_no_updates_is_success(make_nuke_run):
 
 
 def test_deployment_role_cfn_update_stack_rollback_is_step_failure(make_nuke_run):
-    """A terminal UPDATE_ROLLBACK_COMPLETE means the update itself was rejected — a
-    step failure, not a transient error to silently retry."""
     from api.services.nuke_worker import _manage_deployment_role, _NukeContext
 
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -759,8 +700,8 @@ def test_deployment_role_cfn_update_stack_rollback_is_step_failure(make_nuke_run
     rolled_back = _cfn_describe_stacks_response([str(infra.id), "other-external-id"])
     rolled_back["Stacks"][0]["StackStatus"] = "UPDATE_ROLLBACK_COMPLETE"
     fake_cfn.describe_stacks.side_effect = [
-        _cfn_describe_stacks_response([str(infra.id), "other-external-id"]),  # parameter read
-        rolled_back,  # poll
+        _cfn_describe_stacks_response([str(infra.id), "other-external-id"]),
+        rolled_back,
     ]
     with patch.object(_NukeContext, "cfn_client", return_value=fake_cfn), \
          patch("api.cloud_providers.aws.teardown.nuke.time.sleep"), \
@@ -769,8 +710,6 @@ def test_deployment_role_cfn_update_stack_rollback_is_step_failure(make_nuke_run
 
 
 def test_deployment_role_cfn_update_stack_polls_through_in_progress(make_nuke_run):
-    """A non-terminal poll result keeps polling (sleeping in between) until a terminal
-    status is reached."""
     from api.services.nuke_worker import _manage_deployment_role, _NukeContext
 
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -789,9 +728,9 @@ def test_deployment_role_cfn_update_stack_polls_through_in_progress(make_nuke_ru
     in_progress["Stacks"][0]["StackStatus"] = "UPDATE_IN_PROGRESS"
     complete = _cfn_describe_stacks_response([str(infra.id), "other-external-id"])
     fake_cfn.describe_stacks.side_effect = [
-        _cfn_describe_stacks_response([str(infra.id), "other-external-id"]),  # parameter read
-        in_progress,  # first poll
-        complete,  # second poll
+        _cfn_describe_stacks_response([str(infra.id), "other-external-id"]),
+        in_progress,
+        complete,
     ]
     with patch.object(_NukeContext, "cfn_client", return_value=fake_cfn), \
          patch("api.cloud_providers.aws.teardown.nuke.time.sleep") as sleep:
@@ -802,8 +741,6 @@ def test_deployment_role_cfn_update_stack_polls_through_in_progress(make_nuke_ru
 
 
 def test_deployment_role_cfn_shared_account_refuses_empty_external_ids(make_nuke_run):
-    """others (DB) is non-empty but the stack's own ExternalIds parameter has no one
-    besides this infra — never attempt UpdateStack with an empty list."""
     from api.services.nuke_worker import _manage_deployment_role, _NukeContext
 
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -840,14 +777,11 @@ def test_deployment_role_cfn_last_infra_returns_customer_delete_required(make_nu
 
     assert result["action"] == "customer_delete_required"
     assert "my-renamed-stack" in result["console_url"]
-    # The platform never calls DeleteStack (or anything else) on its own last stack; it only reads the role.
     fake_cfn_client.assert_not_called()
     assert not [c for c in fake_boto_client.return_value.method_calls if c[0].startswith(("delete", "update", "detach"))]
 
 
 def test_cfn_console_url_encodes_a_tag_supplied_stack_name(make_nuke_run):
-    """cfn_stack_name comes from a role tag the customer controls; it must not be able to
-    break out of the stackId query value."""
     from api.services.nuke_worker import _cfn_console_url
 
     _owner, infra, _env, _run = make_nuke_run(name="prod-infra")
@@ -874,9 +808,6 @@ def test_deployment_role_cfn_last_infra_falls_back_to_iam_console_without_stack_
 
 
 def test_nuke_run_cfn_last_infra_notifies_success_with_manual_step_url(make_nuke_run, monkeypatch):
-    """End-to-end: the last-infra CFN detail's console_url is surfaced on the
-    destroy-success notification the same way `_notify_failure` surfaces a step's
-    error — read from the step's own persisted detail."""
     import api.services.nuke_worker as nw
     from api.models.infrastructure import Infrastructure
     from api.services.nuke_worker import NukeWorker
@@ -919,7 +850,6 @@ def test_state_backend_kept_when_other_infra_shares_the_account_and_region(make_
     with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _manage_state_backend(ctx)
 
-    # The shared bucket itself is never deleted or emptied — only this infra's own prefix.
     clients["s3"].delete_bucket.assert_not_called()
     clients["dynamodb"].delete_table.assert_not_called()
     (_, kwargs), = [c for c in clients["s3"].get_paginator.return_value.paginate.call_args_list]
@@ -929,8 +859,6 @@ def test_state_backend_kept_when_other_infra_shares_the_account_and_region(make_
 
 
 def test_state_backend_kept_when_other_infra_in_account_claims_a_different_region(make_nuke_run):
-    """A missing/stale metadata.aws_region on another infra must never let nuke empty a
-    state bucket that infra may still use: any other infra in the account keeps it."""
     from api.services.nuke_worker import _manage_state_backend, _NukeContext
 
     owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -949,7 +877,6 @@ def test_state_backend_kept_when_other_infra_in_account_claims_a_different_regio
     with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)):
         result = _manage_state_backend(ctx)
 
-    # The shared bucket itself is never deleted or emptied — only this infra's own prefix.
     clients["s3"].delete_bucket.assert_not_called()
     clients["dynamodb"].delete_table.assert_not_called()
     (_, kwargs), = [c for c in clients["s3"].get_paginator.return_value.paginate.call_args_list]
@@ -980,8 +907,6 @@ def test_state_backend_deleted_when_last_infra_in_account_and_region(make_nuke_r
     assert result["table_deleted"] is True
 
 
-# ── verify ───────────────────────────────────────────────────────────────────────
-
 def _no_role():
     iam = MagicMock()
     iam.get_role.side_effect = ClientError({"Error": {"Code": "NoSuchEntity", "Message": "x"}}, "GetRole")
@@ -1006,7 +931,6 @@ def _no_log_groups():
 
 
 def _edge_or(clients, service, region):
-    """The verifier also scans us-east-1 (CloudFront, edge certificates); these tests' leftovers are regional."""
     if region is not None and service == "resourcegroupstaggingapi":
         empty = MagicMock()
         empty.get_paginator.return_value.paginate.return_value = [{"ResourceTagMappingList": []}]
@@ -1075,8 +999,6 @@ def test_mock_verify_reports_clean_with_no_aws_calls(make_nuke_run):
 
 
 def test_apps_step_fails_when_application_service_refuses():
-    """Real AWS: a 403 from application-service parsed as a dict without "errors" and
-    the apps step reported success with nothing deleted."""
     from api.cloud_providers.aws.teardown import nuke as nuke_worker
 
     response = MagicMock(status_code=403, text='{"detail":"Authentication credentials were not provided."}')
@@ -1088,8 +1010,6 @@ def test_apps_step_fails_when_application_service_refuses():
 
 
 def test_verify_ignores_a_nat_gateway_already_in_deleted_state(make_nuke_run):
-    """Real AWS: terraform destroy had deleted the NAT gateway, but the tagging API still
-    listed it (NAT gateways stay describable as "deleted" for ~1h) and verify failed the run."""
     from api.services.nuke_worker import _NukeContext, _tagged_leftovers
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -1116,8 +1036,6 @@ def test_verify_ignores_a_nat_gateway_already_in_deleted_state(make_nuke_run):
     ("api.views.infrastructure_internal", "infrastructure_exit_status"),
 ])
 def test_internal_views_need_no_user_only_the_internal_token(module, view):
-    """Machine-to-machine views: no user JWT is ever sent, so the production default
-    IsAuthenticated would 403 every call. The internal token is the trust boundary."""
     import importlib
 
     from rest_framework.permissions import AllowAny
@@ -1128,8 +1046,6 @@ def test_internal_views_need_no_user_only_the_internal_token(module, view):
 
 
 def test_cluster_log_groups_are_deleted_and_verified(make_nuke_run):
-    """Real AWS: /aws/eks/<cluster>/cluster (created by EKS, outside Terraform) survived a
-    nuke that otherwise verified clean. Same class: ECS Container Insights."""
     from api.services.nuke_worker import (
         _delete_cluster_log_groups,
         _NukeContext,
@@ -1170,8 +1086,6 @@ def _delete_cluster_log_groups_with(ctx, logs, fn):
 
 
 def test_kept_backend_still_deletes_this_infras_own_state_and_lock_rows(make_nuke_run):
-    """Real AWS after nuking e2e-eks: the shared bucket was rightly kept, but 12 versions
-    of infra/<id>/terraform.tfstate and its -md5 lock row were left behind."""
     from api.models.infrastructure import Infrastructure
     from api.services.nuke_worker import _manage_state_backend, _NukeContext
 
@@ -1210,7 +1124,6 @@ def test_verify_flags_this_infras_state_if_still_present(make_nuke_run):
 
 
 def test_leftovers_sweeps_every_tagged_task_definition_revision(make_nuke_run):
-    """Real AWS (e2e-ecs): revisions 1-12 were still ACTIVE after the nuke."""
     from api.services.nuke_worker import _delete_tagged_task_definitions, _NukeContext
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -1232,8 +1145,6 @@ def test_leftovers_sweeps_every_tagged_task_definition_revision(make_nuke_run):
 
 
 def test_verify_ignores_deleted_vpc_resources_the_tagging_api_still_lists(make_nuke_run):
-    """Real AWS: verify failed a nuke on a subnet terraform had already destroyed; the
-    tagging API kept listing it while describe-subnets returned InvalidSubnetID.NotFound."""
     from api.services.nuke_worker import _is_deleted_tombstone, _NukeContext
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -1252,8 +1163,6 @@ def test_verify_ignores_deleted_vpc_resources_the_tagging_api_still_lists(make_n
 
 
 def test_verify_ignores_inactive_ecs_services_and_stopped_tasks(make_nuke_run):
-    """Real AWS: after a clean teardown the tagging API still listed the app's ECS service
-    (INACTIVE) and its last task (STOPPED); verify failed the nuke on them."""
     from api.services.nuke_worker import _is_deleted_tombstone, _NukeContext
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -1275,8 +1184,6 @@ def test_verify_ignores_inactive_ecs_services_and_stopped_tasks(make_nuke_run):
 
 
 def test_verify_ignores_ecs_services_and_tasks_whose_cluster_is_gone(make_nuke_run):
-    """Terraform deleted the cluster, but the tagging API still listed its service; describing
-    it raises ClusterNotFoundException, and verify failed the nuke. Found by the Floci run."""
     from api.services.nuke_worker import _is_deleted_tombstone, _NukeContext
 
     _owner, infra, _env, run = make_nuke_run(name="prod-infra")
@@ -1321,7 +1228,6 @@ def test_verify_ignores_inactive_ecs_cluster_and_deleting_task_definitions(make_
         assert _is_deleted_tombstone(ctx, "arn:aws:ecs:us-east-1:123456789012:cluster/c")
         assert _is_deleted_tombstone(ctx, "arn:aws:ecs:us-east-1:123456789012:task-definition/web:1")
         assert not _is_deleted_tombstone(ctx, "arn:aws:ecs:us-east-1:123456789012:task-definition/web:2")
-
 
 
 def test_verify_scans_the_edge_region_for_cloudfront_leftovers(make_nuke_run):
@@ -1412,15 +1318,12 @@ def test_verify_lists_custom_domains_not_yet_disabled(make_nuke_run):
 
 
 def test_legacy_certificate_marks_mock_runs_simulated(make_nuke_run):
-    """nuke_worker's own imports: a squash merge once dropped them while this function still used them."""
     from api.services.nuke_worker import _legacy_certificate
 
     _owner, infra, _env, run = make_nuke_run(name="cert-infra", is_mock=True)
     certificate = _legacy_certificate(infra, run)
     assert certificate["simulated"] is True and certificate["infrastructure_id"] == str(infra.id)
 
-
-# ── the account itself decides "last Launchpad infrastructure" (not only Launchpad's database) ─────────
 
 def _trust_role(*statements):
     iam = MagicMock()
@@ -1489,7 +1392,6 @@ def test_an_unreadable_trust_policy_never_deletes_the_role(make_nuke_run):
     iam.get_role.side_effect = ClientError({"Error": {"Code": "Throttling", "Message": "slow down"}}, "GetRole")
     ctx = _NukeContext(infra=infra, run=run)
     clients = {**_empty_state_clients(), "iam": iam}
-    # The step fails and is retried; nothing was deleted.
     with patch.object(_NukeContext, "boto_client", lambda self, service, region=None: _edge_or(clients, service, region)), \
             pytest.raises(ClientError):
         _manage_deployment_role(ctx)
@@ -1541,8 +1443,6 @@ def test_an_unreadable_state_bucket_keeps_the_backend(make_nuke_run):
     clients["s3"].delete_bucket.assert_not_called()
     assert result["action"] == "kept"
 
-
-# ── verify: a resource that is going away is not a leftover ────────────────────────────────────────────
 
 def _tombstone(ctx, arn, **clients):
     from api.cloud_providers.aws.teardown.nuke import _is_deleted_tombstone

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Renders platform-user-policy.json.template with real values and validates the result.
-#   ./render-platform-policy.sh <platform-account-id> <elastic-ip> > policy.json
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 acct="${1:?platform account id (12 digits)}"

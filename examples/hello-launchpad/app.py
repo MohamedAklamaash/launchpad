@@ -1,4 +1,3 @@
-"""A one-file web app for a first Launchpad deploy. Python standard library only."""
 import html
 import json
 import os
@@ -6,7 +5,6 @@ import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-# Change this and push to see a new deploy; roll back from the dashboard to see it return.
 VERSION = "v1"
 
 STARTED = time.time()

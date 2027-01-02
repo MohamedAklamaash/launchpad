@@ -1,5 +1,3 @@
-"""The in-account image builder joins an AWS root only once the infrastructure's applied
-policy carries the CodeBuild grants; an older role keeps its current root, unchanged."""
 from types import SimpleNamespace
 
 import pytest

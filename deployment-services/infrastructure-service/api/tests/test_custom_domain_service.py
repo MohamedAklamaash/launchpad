@@ -1,10 +1,3 @@
-"""CustomDomainService: owner-only claim/verify/delete orchestration, the cross-service
-application_id check and attach/detach calls to application-service, the EKS refusal, the
-PENDING-claim cap, and idempotent teardown — see plan/F1b-tls-activation.md's Part 3b
-design section. Exercised against the real custom_domain_cert/custom_domain_dns modules
-with infra.is_mock=True + a forced dev_mode, so the certificate/DNS state machine is
-genuinely run, not stubbed out — only the cross-service HTTP calls and AssumeRole are
-mocked."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -97,11 +90,6 @@ def test_claim_refuses_eks_infra(make_infra):
 
 
 def test_claim_refuses_invited_non_owner_member(make_infra, make_user):
-    """infra-service has no per-infra role gradation of its own (that lives only in
-    application-service's copy) — an invited member, regardless of what role they'd carry
-    there, is refused write access here the same way DatabaseService._require_owner
-    refuses one for database management. `invited_users` membership makes the infra
-    resolvable at all (get_by_id) but claim/verify/delete still demand ownership."""
     infra = make_infra()
     other_user = make_user()
     infra.invited_users.add(other_user)
@@ -235,11 +223,6 @@ def test_verify_conflict_detaches_on_lost_race(make_infra):
 
 
 def test_delete_pending_domain_disables_and_clears_cert(make_infra):
-    """R1/R2: PENDING teardown must detach too (a crash between application-service's
-    attach succeeding and mark_validated() committing can leave a PENDING row with a
-    live route) and converges on DISABLED like every other teardown, not a hard delete
-    — kept for audit history, and its hostname is already free to reclaim (the partial
-    unique index only restricts VALIDATED rows)."""
     infra = make_infra()
     service = CustomDomainService()
     domain, _token, _record = _claim(service, infra.user, infra)
@@ -280,7 +263,6 @@ def test_delete_is_idempotent_on_already_disabled(make_infra):
     with patch("api.services.custom_domain_service.CustomDomainService._detach", return_value=True):
         service.delete_domain(infra.user.id, infra.id, domain.id)
 
-    # Second delete on an already-DISABLED row must not raise or re-attempt AWS calls.
     service.delete_domain(infra.user.id, infra.id, domain.id)
 
 
@@ -297,10 +279,6 @@ def test_teardown_for_infrastructure_continues_past_a_failure(make_infra):
         service.teardown_for_infrastructure(infra)
 
     from api.models.custom_domain import CustomDomain
-    # One domain's cert-delete raised and was swallowed (order between d1/d2 is not
-    # guaranteed) — it stays DISABLING for the next sweep to retry, never hard-deleted;
-    # the other one's teardown still completed. A single failure must not abort the
-    # whole sweep, and neither row is ever silently dropped.
     statuses = sorted(CustomDomain.objects.filter(id__in=[d1.id, d2.id]).values_list("status", flat=True))
     assert statuses == ["DISABLED", "DISABLING"]
 
@@ -378,8 +356,6 @@ def test_sweep_expired_claims_continues_past_a_failure(make_infra):
 
 
 def test_sweep_stuck_disabling_retries_and_completes(make_infra):
-    """A previous attempt got as far as DISABLING (detach or cert-delete failed, or the
-    process crashed) — the periodic sweep must pick it back up and finish it."""
     infra = make_infra()
     service = CustomDomainService()
     domain, _token, _record = _claim(service, infra.user, infra)
@@ -442,20 +418,11 @@ def test_revalidate_disables_after_three_consecutive_failures(make_infra):
     detach.assert_called_once_with(infra, domain.hostname)
 
 
-
-# ── Item 6: HostnameAlreadyValidated's compensating detach must check its own outcome ──
-
 def test_verify_logs_when_compensating_detach_is_not_confirmed_after_lost_race(make_infra, caplog):
-    """Two infrastructures claim the same hostname; the winner validates first. The
-    loser's verify_domain gets as far as _attach before mark_validated's IntegrityError
-    (HostnameAlreadyValidatedError) fires — the compensating _detach must have its
-    outcome checked and logged (security review re-verification item 6), not assumed."""
     winner_infra = make_infra()
     loser_infra = make_infra()
     service = CustomDomainService()
 
-    # Both claims are PENDING when the winner validates: a claim of an already VALIDATED
-    # hostname is refused up front, so the race is only between two pending claims.
     winner_domain, winner_token, _ = _claim(service, winner_infra.user, winner_infra)
     with patch("shared.resilience.http_client.ResilientHttpClient.get", return_value=_ok_app_lookup(loser_infra.id)):
         loser_domain, loser_token, _ = service.claim_domain(
@@ -481,9 +448,6 @@ def test_verify_logs_when_compensating_detach_is_not_confirmed_after_lost_race(m
     loser_domain.refresh_from_db()
     assert loser_domain.status == "PENDING"
 
-
-# ── Item 4: DISABLING must not wedge forever when the customer's role/ALB is already
-# gone because the infra tore down or exited ────────────────────────────────────────
 
 def test_teardown_marks_disabled_when_cert_delete_denied_after_infra_exited(make_infra):
     from botocore.exceptions import ClientError
@@ -572,9 +536,6 @@ def test_revalidate_does_not_disable_after_one_or_two_failures(make_infra):
     assert domain.verification_failure_count == 2
 
 
-# ── Item 3 (fairness): stamp last_verified_at on every success, order oldest-first,
-# cap domains processed per infrastructure per tick ─────────────────────────────────
-
 def _claim_and_verify(service, infra, hostname, app_id=None):
     with patch("shared.resilience.http_client.ResilientHttpClient.get", return_value=_ok_app_lookup(infra.id)):
         domain, token, _record = service.claim_domain(infra.user.id, infra.id, app_id or uuid.uuid4(), hostname)
@@ -647,8 +608,6 @@ def test_revalidate_caps_domains_processed_per_infrastructure_per_tick(make_infr
 
     from api.models.custom_domain import CustomDomain
 
-    # All of busy_infra's domains are older (never re-checked) than quiet_infra's, so
-    # oldest-first ordering alone would starve quiet_infra without the per-infra cap.
     CustomDomain.objects.filter(pk__in=[d.pk for d in busy_domains]).update(last_verified_at=None)
     CustomDomain.objects.filter(pk=quiet_domain.pk).update(last_verified_at=timezone.now())
 
@@ -666,8 +625,6 @@ def test_revalidate_caps_domains_processed_per_infrastructure_per_tick(make_infr
     assert len(busy_calls) == MAX_DOMAINS_PER_INFRA_PER_TICK
     assert quiet_domain.hostname in call_order
 
-
-# ── R4: claim/verify refused once the infra is tearing down or has exited ──────────────
 
 @pytest.mark.parametrize("field", ["dns_teardown_requested_at", "exited_at"])
 def test_claim_refused_once_infra_is_tearing_down_or_exited(make_infra, field):
@@ -702,9 +659,6 @@ def test_verify_refused_once_infra_is_tearing_down_or_exited(make_infra, field):
 
 
 def test_claim_refused_checks_the_authoritative_locked_row_not_a_stale_read(make_infra):
-    """The fast pre-check runs on the unlocked `infra` object for an early exit; the
-    authoritative check inside the lock must still catch a marker set concurrently
-    between that pre-check and the lock being acquired."""
     from api.models.infrastructure import Infrastructure
     from django.utils import timezone
 
@@ -721,8 +675,6 @@ def test_claim_refused_checks_the_authoritative_locked_row_not_a_stale_read(make
          pytest.raises(ValueError, match="exited"):
         _claim(service, infra.user, infra)
 
-
-# ── R1: the authoritative DNS lookup runs before any row lock is taken ─────────────────
 
 def test_verify_runs_dns_lookup_before_taking_any_lock(make_infra):
     from api.models.infrastructure import Infrastructure
@@ -755,8 +707,6 @@ def test_verify_runs_dns_lookup_before_taking_any_lock(make_infra):
 
 @pytest.mark.parametrize("hostname", ["not a domain", "bad..example.com", "-x.example.com", "*.example.com", "localhost"])
 def test_claim_with_an_invalid_hostname_says_so_without_codec_details(make_infra, hostname):
-    """Live E2E finding B9: the claim used to echo the raw IDNA codec error
-    ("... contains an invalid label ... Codepoint U+0020 at position 4 ...")."""
     from api.services.custom_domain_service import INVALID_HOSTNAME_MESSAGE
 
     infra = make_infra()

@@ -1,9 +1,3 @@
-"""ACM certificate bootstrap — F1b part 2 pre-review §2 and §6 item 6.
-
-Idempotency, ISSUED poll success/timeout, policy_version gate, and shape validation on
-whatever ACM hands back — exercised against the FakeAcmClient/BotoCore Stubber, never a
-real ACM account.
-"""
 import uuid
 from unittest.mock import patch
 
@@ -51,8 +45,6 @@ def _dev_ensure(infra):
     )
 
 
-# ---- policy_version gate ----
-
 def test_policy_version_below_minimum_skips_tls_without_any_acm_call(make_infra):
     infra = make_infra(policy_version=MIN_POLICY_VERSION_FOR_TLS - 1)
 
@@ -88,8 +80,6 @@ def test_policy_stale_does_not_clobber_an_already_issued_certificate(make_infra)
     cert.refresh_from_db()
     assert cert.tls_status == InfrastructureCertificate.TLS_ISSUED
 
-
-# ---- happy path / idempotency ----
 
 def test_first_call_requests_a_certificate_and_writes_pending_row(make_infra):
     infra = make_infra()
@@ -168,8 +158,6 @@ def test_reuses_an_existing_tagged_certificate_for_the_same_domain(make_infra):
 
 
 def test_reuse_skips_a_tagged_certificate_that_is_not_amazon_issued(make_infra):
-    """An IMPORTED or PRIVATE certificate happening to carry the ManagedBy=launchpad tag
-    (Launchpad never creates either kind) must never be adopted."""
     infra = make_infra()
     from api.services.platform_dns import naming
 
@@ -212,7 +200,6 @@ def test_reuse_follows_next_token_pagination(make_infra):
     def _paginated(*args, **kwargs):
         call_count["n"] += 1
         if call_count["n"] == 1:
-            # First page: empty, but says there's more.
             return {"CertificateSummaryList": [], "NextToken": "page-2"}
         return real_list(*args, **kwargs)
 
@@ -224,11 +211,7 @@ def test_reuse_follows_next_token_pagination(make_infra):
     assert cert.cert_arn == existing
 
 
-# ---- R2: IdempotencyToken is bound to this attempt, not just infra_id ----
-
 def test_idempotency_token_changes_between_a_failed_attempt_and_its_retry(make_infra):
-    """A constant sha256(infra_id) token would hand a post-timeout retry the just-deleted
-    certificate's ARN back (ACM's IdempotencyToken dedup window is ~1h)."""
     infra = make_infra()
     tokens = []
     client = cert_bootstrap._shared_fake_acm()
@@ -240,11 +223,11 @@ def test_idempotency_token_changes_between_a_failed_attempt_and_its_retry(make_i
 
     with patch.object(client, "request_certificate", side_effect=_capture), \
             patch.object(cert_bootstrap, "_certificate_status", return_value="VALIDATION_TIMED_OUT"):
-        _dev_ensure(infra)  # first attempt
+        _dev_ensure(infra)
         InfrastructureCertificate.objects.filter(infrastructure=infra).update(
             tls_status=InfrastructureCertificate.TLS_FAILED,
         )
-        _dev_ensure(infra)  # retry
+        _dev_ensure(infra)
 
     assert len(tokens) == 2
     assert tokens[0] != tokens[1]
@@ -264,8 +247,6 @@ def test_idempotency_token_is_a_pure_function_of_infra_id_and_requested_at():
     assert len(a) <= 32
 
 
-# ---- shape validation on whatever ACM hands back ----
-
 def test_wrong_domain_name_from_acm_is_rejected(make_infra):
     infra = make_infra()
 
@@ -279,9 +260,6 @@ def test_wrong_domain_name_from_acm_is_rejected(make_infra):
         ensure_certificate(infra, credentials={}, region="us-east-1", infra_is_mock=True, dev_mode=True)
 
     cert = InfrastructureCertificate.objects.get(infrastructure=infra)
-    # ensure_certificate never raises out; a CertificateShapeError deletes the bad
-    # certificate immediately and marks FAILED rather than leaving it PENDING for 30
-    # minutes only to fail anyway (R1).
     assert cert.tls_status == InfrastructureCertificate.TLS_FAILED
     assert cert.cert_arn is None
 
@@ -297,9 +275,6 @@ def test_bad_validation_value_shape_is_rejected(make_infra):
 
     client = BadValueClient()
     with patch.object(cert_bootstrap, "_acm_client", return_value=client):
-        # _ensure_certificate no longer propagates CertificateShapeError — it handles it
-        # internally (delete + FAILED) so a caller one level up (ensure_certificate) never
-        # needs its own try/except for this specific case.
         cert_bootstrap._ensure_certificate(
             infra, credentials={}, region="us-east-1", infra_is_mock=True, dev_mode=True,
         )
@@ -307,19 +282,10 @@ def test_bad_validation_value_shape_is_rejected(make_infra):
     cert = InfrastructureCertificate.objects.get(infrastructure=infra)
     assert cert.tls_status == InfrastructureCertificate.TLS_FAILED
     assert cert.cert_arn is None
-    # The certificate was actually deleted from ACM, not just forgotten in our DB.
     assert client.list_certificates()["CertificateSummaryList"] == []
 
 
-# ---- timeout on the DescribeCertificate poll ----
-
 def test_resource_record_poll_timeout_leaves_cert_arn_set_for_the_periodic_recheck(make_infra, monkeypatch):
-    """ensure_certificate's own bounded poll only covers the initial ResourceRecord
-    appearing (seconds in practice); it is not the ISSUED timeout (run_worker.py's
-    periodic re-check owns that, per MIN policy / ISSUED_CHECK_TIMEOUT). R1: cert_arn must
-    already be persisted by the time this poll could time out, so the periodic re-check
-    (which excludes null-ARN rows) can still find and eventually time out this row instead
-    of it being orphaned forever."""
     infra = make_infra()
     monkeypatch.setattr(cert_bootstrap, "_RESOURCE_RECORD_POLL_ATTEMPTS", 1)
     monkeypatch.setattr(cert_bootstrap, "_RESOURCE_RECORD_POLL_INTERVAL_SECONDS", 0)
@@ -339,8 +305,6 @@ def test_resource_record_poll_timeout_leaves_cert_arn_set_for_the_periodic_reche
     assert cert.cert_arn is not None
 
 
-# ---- mock/real gate mirrors route53_client exactly ----
-
 def test_acm_client_refuses_mock_infra_outside_dev_mode():
     from api.services.platform_dns.route53_client import MockRealMismatch
 
@@ -355,18 +319,12 @@ def test_acm_client_refuses_real_infra_inside_dev_mode():
         cert_bootstrap._acm_client(infra_is_mock=False, dev_mode=True, credentials={}, region="us-east-1")
 
 
-# ---- never fails the caller ----
-
 def test_ensure_certificate_never_raises_even_on_internal_error(make_infra):
     infra = make_infra()
     with patch.object(cert_bootstrap, "_acm_client", side_effect=RuntimeError("boom")):
         ensure_certificate(infra, credentials={}, region="us-east-1", infra_is_mock=True, dev_mode=True)
-    # No exception propagated (would have failed the test above); nothing persisted since
-    # the failure is before any row is created.
     assert not InfrastructureCertificate.objects.filter(infrastructure=infra).exists()
 
-
-# ---- R4: maybe_reenqueue_after_policy_refresh ----
 
 def test_reenqueue_after_policy_refresh_skips_a_torn_down_infra(make_infra):
     from api.models.environment import Environment
@@ -390,7 +348,6 @@ def test_reenqueue_after_policy_refresh_is_a_noop_for_a_nonexistent_infra(db):
 
 
 def test_failed_retry_adopts_a_certificate_that_issued_after_the_timeout(make_infra):
-    """Found on real AWS: the retry deleted a certificate ACM had already issued."""
     infra = make_infra()
     client = cert_bootstrap._shared_fake_acm()
     _dev_ensure(infra)
@@ -409,8 +366,6 @@ def test_failed_retry_adopts_a_certificate_that_issued_after_the_timeout(make_in
 
 
 def test_reuse_scan_skips_a_certificate_deleted_between_list_and_tag_read():
-    """Found on real AWS: ListCertificates still returned the certificate this retry had just
-    deleted, and ListTagsForCertificate raised ResourceNotFoundException."""
     from botocore.exceptions import ClientError
 
     class _Client:

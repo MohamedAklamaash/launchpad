@@ -1,12 +1,3 @@
-"""Golden Terraform roots for every module-vocabulary provider and compute type.
-
-The committed infra/<provider>/examples/<compute>/main.tf files are exactly what the
-worker would render for a fixed infrastructure, except that modules are sourced from
-../../modules. CI runs terraform fmt -check and validate on them, which checks every
-module call the renderer makes; test_terraform_layout fails when they drift.
-
-    python -m api.cloud_providers.terraform_examples --write   (from infrastructure-service/)
-"""
 import argparse
 import sys
 from types import SimpleNamespace
@@ -51,8 +42,6 @@ def example_databases(provider_id):
 
 
 def example_infra(provider_id, compute_type):
-    # At the current policy version, so the examples (and CI's terraform validate) include every
-    # role the policy grants, the in-account build role among them.
     return SimpleNamespace(
         id=EXAMPLE_INFRA_ID, compute_type=compute_type, metadata={},
         policy_version=ADAPTERS[provider_id].current_policy_version(), **EXAMPLE_INFRAS[provider_id],

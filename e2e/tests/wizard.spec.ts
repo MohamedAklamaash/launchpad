@@ -3,8 +3,6 @@ import { escapeRe, providers } from '../support/capabilities.ts';
 import { idLike, runOnboardingCommand } from '../support/onboarding.ts';
 import { pageApi } from '../support/page-api.ts';
 
-// One case per (provider, compute type) the deployment's capabilities advertise, so a new cloud or
-// compute target is covered by data alone.
 for (const provider of providers().filter((p) => p.available)) {
   for (const compute of provider.compute.filter((c) => c.enabled)) {
     test(`${provider.label} / ${compute.label}: wizard, onboarding command, provisioned, first deploy`, async ({ page, guard }) => {
@@ -30,8 +28,6 @@ for (const provider of providers().filter((p) => p.available)) {
         const code = boxes.nth(1);
         await code.fill(idLike((await code.getAttribute('placeholder')) ?? '000000000000'));
 
-        // The region sits with the account (it is the one irreversible choice); a provider with no
-        // regions (a cluster you bring) has no region control.
         const region = provider.regions[0];
         if (region) {
           await page.getByRole('button', { name: /region/i, expanded: false }).click();
@@ -41,7 +37,6 @@ for (const provider of providers().filter((p) => p.available)) {
         await expectAccessible(page, 'wizard: account and region');
         await next.click();
 
-        // The card shows the kind ("Kubernetes") separately, so match the label without its "(…)" suffix.
         const computeName = compute.label.replace(/\s*\([^)]*\)$/, '');
         const option = page.getByRole('group', { name: /compute target/i })
           .getByRole('button', { name: new RegExp(escapeRe(computeName)) });
@@ -50,8 +45,6 @@ for (const provider of providers().filter((p) => p.available)) {
         await expectAccessible(page, 'wizard: compute');
         await page.getByRole('button', { name: /create infrastructure/i }).click();
 
-        // A provider reached more than one way (a cluster you bring: direct or agent) asks first;
-        // the e2e picks the non-recommended answer and expects the command to carry it.
         const modeQuestion = page.getByRole('group', { name: /reachable from the internet/i });
         let pickedMode: string | null = null;
         if (await modeQuestion.count()) {
@@ -69,7 +62,6 @@ for (const provider of providers().filter((p) => p.available)) {
         infraId = /LAUNCHPAD_INFRA_ID=['"]?([0-9a-f-]{36})/.exec(text)?.[1];
         expect(infraId, 'infra id in the onboarding command').toBeTruthy();
         expect(text).toMatch(/LAUNCHPAD_ONBOARDING_TOKEN=/);
-        // Keyless providers (AWS, GCP, Azure web_identity): the script must be told whose tokens to trust.
         if (provider.onboarding?.default_trust_mode === 'web_identity') {
           expect(text, `${provider.id} advertises keyless trust, so its command must name Launchpad's issuer`)
             .toMatch(/LAUNCHPAD_OIDC_ISSUER=['"]?https:\/\/[a-z0-9.-]+/);
@@ -92,8 +84,6 @@ for (const provider of providers().filter((p) => p.available)) {
         await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
         await expectAccessible(page, 'infrastructure page');
 
-        // First deploy on the new target, through the wizard: pick a repository from the signed-in
-        // GitHub account (the demo stack lists a fixed set); the plan is detected and Deploy is one click away.
         const appName = `e2e-app-${Date.now().toString(36)}`;
         await page.goto(`/dashboard/applications/new?infra=${infraId}`);
         await page.getByRole('combobox', { name: /search your repositories/i }).fill('hello');
@@ -119,7 +109,6 @@ for (const provider of providers().filter((p) => p.available)) {
       } finally {
         if (appId) await pageApi(page, `/applications/${appId}/`, { method: 'DELETE' }).catch(() => {});
         if (infraId) {
-          // App deletion finishes asynchronously; until it does, deleting the infrastructure is a 409.
           guard.allowResponse(409, new RegExp(`/api/infrastructures/${infraId}/?$`));
           await expect
             .poll(() => pageApi(page, `/infrastructures/${infraId}/`, { method: 'DELETE' }).then(() => 'deleted', (e: Error) => e.message.slice(0, 3)), {

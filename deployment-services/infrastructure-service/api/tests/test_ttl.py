@@ -1,5 +1,3 @@
-"""Trial mode: an infrastructure deletes itself (through the normal deletion run) at expires_at
-unless extended; warning emails before; per-infrastructure or organization default; off by default."""
 import uuid
 from datetime import timedelta
 from unittest.mock import MagicMock
@@ -219,7 +217,6 @@ def _expires_at(created):
 
 
 def test_ttl_hours_on_create_sets_expires_at(owner):
-    """The wizard's ttl_hours reaches the row: it is read before the create fields are filtered."""
     expires_at = _expires_at(_create(owner, ttl_hours=2))
     assert expires_at is not None
     assert timedelta(hours=1, minutes=59) < expires_at - timezone.now() <= timedelta(hours=2)

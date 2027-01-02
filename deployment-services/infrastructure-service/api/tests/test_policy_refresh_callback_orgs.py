@@ -1,8 +1,3 @@
-"""Policy-refresh callback with ORGS_ENABLED on (F9 ticket 8).
-
-The callback authenticates with a per-user script API key and has no JWT, so the key records
-the Account its issuing session named. With the flag on, the infra link is accepted only when
-that Account is the org's active owner right now, not merely the infra's creator."""
 import uuid
 
 import pytest

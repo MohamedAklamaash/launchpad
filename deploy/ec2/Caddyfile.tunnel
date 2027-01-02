@@ -1,10 +1,3 @@
-# Tunnel edge mode (EDGE_MODE=tunnel): Cloudflare terminates TLS and cloudflared, the only
-# trusted proxy, forwards plain HTTP to :80. Handlers, headers and log redaction mirror
-# ./Caddyfile; keep the two in step.
-#
-# Client IP: Caddy trusts CF-Connecting-IP / X-Forwarded-For / X-Forwarded-Proto ONLY when the
-# TCP peer is cloudflared's fixed address. Any other peer on the edge network gets its own
-# address as the client IP and its forwarded headers are replaced.
 {
 	auto_https off
 	admin 127.0.0.1:2019
@@ -41,17 +34,12 @@
 		}
 	}
 
-	# Cloudflare can still accept plain http unless "Always Use HTTPS" is on; send it to https.
-	# Only cloudflared's X-Forwarded-Proto is honoured (see trusted_proxies), so a spoofed value
-	# from another peer can at most redirect that peer.
 	@plainhttp {
 		header X-Forwarded-Proto http
 		remote_ip {$CLOUDFLARED_IP:172.30.0.3}/32
 	}
 	redir @plainhttp https://{host}{uri} 308
 
-	# Launchpad's OIDC issuer (keyless cloud trust): discovery document and public keys from
-	# infrastructure-service via the gateway. Exact paths only; other /.well-known/* stay with the frontend.
 	handle /.well-known/openid-configuration {
 		rewrite * /api/oidc/openid-configuration
 		reverse_proxy gateway:8000 {
@@ -72,12 +60,7 @@
 		}
 	}
 
-	# Caddy appends the peer (cloudflared) to a trusted X-Forwarded-For, so the gateway would see
-	# cloudflared as the last hop and every user would share one rate-limit bucket. Replace the
-	# header with the resolved client IP; RATE_LIMIT_TRUSTED_PROXY_HOPS stays 1.
 	handle /api/* {
-		# Django rejects bodies over 2.5 MiB (DATA_UPLOAD_MAX_MEMORY_SIZE), and webhook requests skip
-		# the gateway rate limit, so do not buffer more than that for them.
 		request_body /api/webhooks/* {
 			max_size 3MB
 		}

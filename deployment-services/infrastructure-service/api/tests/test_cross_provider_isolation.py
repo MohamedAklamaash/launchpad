@@ -1,11 +1,3 @@
-"""Cross-provider tenant isolation, secret handling and the production guard, end to end through
-the real URL router and middleware chain (InternalAuth + JWT with signed org tokens), for every
-provider in the catalog. No cloud account, broker or Redis: the queue, producer and role cache
-are stubbed, everything else is the service's own code.
-
-The same scenario runs live against a demo stack in scratch tooling (lp-mc-sec review); this is
-the CI-sized copy.
-"""
 import base64
 import dataclasses
 import json
@@ -40,7 +32,6 @@ PLAN = {
 }
 
 
-# The service's routes as core.urls mounts them, without the admin site test_settings omits.
 urlpatterns = [route("api/v1/", include("api.routes"))]
 
 
@@ -62,9 +53,6 @@ def test_every_catalog_provider_is_covered():
 
 
 def _production_drf_defaults(monkeypatch):
-    """core/settings.py authenticates every DRF view from the JWT middleware and requires a user;
-    test_settings empties both, and @api_view froze that into each view at import. Restore the
-    production defaults for views that declare none."""
     from rest_framework.permissions import IsAuthenticated
     from rest_framework.views import APIView
     from shared.auth.jwt_auth import MiddlewareJWTAuthentication
@@ -77,7 +65,6 @@ def _production_drf_defaults(monkeypatch):
 
 @pytest.fixture
 def mode(monkeypatch, settings):
-    """mode("dev") / mode("prod"): what MODE and DEMO_MODE would be on a demo / production stack."""
     from api.common.envs import application
 
     original = application.app_config
@@ -324,4 +311,4 @@ def test_cluster_access_is_internal_only(tenants):
     response = Client().get(path, HTTP_AUTHORIZATION=f"Bearer {a.token}")
     assert response.status_code in (401, 403)
     response = Client().get(path, HTTP_X_INTERNAL_TOKEN=INTERNAL)
-    assert response.status_code == 404  # a demo row never reaches the broker
+    assert response.status_code == 404

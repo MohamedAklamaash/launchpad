@@ -1,6 +1,3 @@
-"""Platform builder push credential per provider: AWS keeps its STS-scoped ECR credential
-(unchanged); other providers get a registry-scoped credential from infrastructure-service's
-broker, checked against the infrastructure's own registry."""
 from types import SimpleNamespace
 
 import pytest

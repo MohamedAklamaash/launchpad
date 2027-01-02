@@ -1,12 +1,3 @@
-"""SSE build-logs streams (`GET .../deployments/<id>/build-logs/stream` and
-`GET .../build-logs/current/stream`): framing, the mock-build shortcut, the in-progress
-path's own re-check of `Application.status`/`build_id` on every tick, `Last-Event-ID`
-resume, the owner-only authz ladder, the per-user rate budget, and the per-user
-concurrent-stream cap shared with runtime_logs.py's stream.
-
-Mirrors test_build_logs.py's fixtures (`harness`, `make_app`, `_record_deployment`)
-rather than importing them, private to that module, same convention as this codebase's
-other sibling test files."""
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -49,8 +40,6 @@ def _sts_response():
         }
     }
 
-
-# ── fake redis (mirrors test_runtime_logs_stream.py's) ──────────────────────────
 
 class _FakeRedis:
     def __init__(self):
@@ -249,8 +238,6 @@ def _parse_frame(raw: bytes) -> dict:
     return out
 
 
-# ── authz ladder ──────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_stranger_gets_404(factory, make_app, make_user, harness):
     stack = make_app()
@@ -288,8 +275,6 @@ def test_unknown_deployment_gets_404(factory, make_app, harness):
     resp = _open_deployment(factory, stack.owner, str(stack.app.id), str(uuid.uuid4()))
     assert resp.status_code == 404
 
-
-# ── framing / build-finished on the completed-deployment path ──────────────────
 
 @pytest.mark.django_db
 def test_owner_opens_stream_with_sse_headers(factory, make_app, harness):
@@ -356,8 +341,6 @@ def test_events_then_build_finished_once_caught_up(factory, make_app, harness):
     resp.close()
 
 
-# ── mock build ───────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_mock_build_streams_the_labelled_transcript_then_ends_without_any_aws_call(factory, make_app, harness):
     stack = make_app()
@@ -381,8 +364,6 @@ def test_mock_build_streams_the_labelled_transcript_then_ends_without_any_aws_ca
     resp.close()
 
 
-# ── in-progress path re-checks status every tick ────────────────────────────
-
 @pytest.mark.django_db
 def test_current_build_ends_once_application_leaves_building(factory, make_app, harness, settings, monkeypatch):
     settings.LOG_STREAM_TICK_SECONDS = 0
@@ -401,7 +382,7 @@ def test_current_build_ends_once_application_leaves_building(factory, make_app, 
     assert resp.status_code == 200
 
     first = _parse_frame(_pull(resp))
-    assert first["event"] == "heartbeat"  # still BUILDING, no end frame yet
+    assert first["event"] == "heartbeat"
 
     from api.models.application import Application
 
@@ -424,8 +405,6 @@ def test_current_build_404_when_not_building(factory, make_app, harness):
     resp = _open_current(factory, stack.owner, str(stack.app.id))
     assert resp.status_code == 404
 
-
-# ── resume via Last-Event-ID (reuses the JSON endpoint's own cursor) ───────────
 
 @pytest.mark.django_db
 def test_resume_passes_decoded_tokens_to_the_tail_loop(factory, make_app, harness, settings, monkeypatch):
@@ -477,8 +456,6 @@ def test_resume_with_tampered_cursor_falls_back_to_empty_tokens(factory, make_ap
     resp.close()
 
 
-# ── rate budget ──────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_budget_exhausted_returns_429(factory, make_app, harness, fake_redis, settings, monkeypatch):
     from shared.ratelimit.budget import customer_call_budget
@@ -495,8 +472,6 @@ def test_budget_exhausted_returns_429(factory, make_app, harness, fake_redis, se
     assert second.status_code == 429
     assert "Retry-After" in second
 
-
-# ── concurrency cap + release on close ──────────────────────────────────────
 
 @pytest.mark.django_db
 def test_concurrency_cap_rejects_a_second_stream_until_the_first_releases(
@@ -515,7 +490,7 @@ def test_concurrency_cap_rejects_a_second_stream_until_the_first_releases(
 
     first = _open_deployment(factory, stack.owner, str(stack.app.id), str(deployment.id))
     assert first.status_code == 200
-    _pull(first)  # starts the generator so .close() below actually runs its `finally`
+    _pull(first)
 
     second = _open_deployment(factory, stack.owner, str(stack.app.id), str(deployment.id))
     assert second.status_code == 429

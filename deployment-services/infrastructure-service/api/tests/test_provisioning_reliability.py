@@ -44,8 +44,6 @@ def make_env(make_infra):
     return _make
 
 
-# ---- #1 stuck-provision reaper ----
-
 def _reap(threshold, reap_count=1, has_lock=False):
     from api.management.commands.run_worker import reap_stuck_environments
 
@@ -74,9 +72,6 @@ def test_reaper_reenqueues_null_lock_when_dedup_key_gone(make_env):
 
 @pytest.mark.django_db
 def test_reaper_ignores_null_lock_while_dedup_key_present(make_env):
-    # Models delete_infrastructure: env set DESTROYING with no DB lock but its dedup key still set.
-    # updated_at is NOT aged here (save(update_fields=['status']) never bumps it) — the reaper must
-    # rely on the Redis key, not the timestamp, or it would duplicate this queued destroy.
     env = make_env(status="ACTIVE")
     env.status = "DESTROYING"
     env.save(update_fields=["status"])
@@ -123,8 +118,6 @@ def test_reaper_parks_poison_job_in_error_after_max_attempts(make_env):
 
 @pytest.mark.django_db
 def test_reaper_parks_previously_activated_env_back_in_active(make_env):
-    # A failed in-place update still has live resources serving traffic; parking it in
-    # ERROR would misreport a working environment as dead.
     env = make_env(
         status="UPDATING", locked_at=timezone.now() - timedelta(hours=2),
         first_activated_at=timezone.now() - timedelta(days=7),
@@ -140,8 +133,6 @@ def test_reaper_parks_previously_activated_env_back_in_active(make_env):
 
 @pytest.mark.django_db
 def test_reaper_parks_stuck_destroy_in_error_not_active(make_env):
-    # A stuck DESTROYING run may have already torn down some resources — it must never
-    # be reported ACTIVE even though the environment was live before the destroy began.
     env = make_env(
         status="DESTROYING", locked_at=timezone.now() - timedelta(hours=2),
         first_activated_at=timezone.now() - timedelta(days=7),
@@ -164,10 +155,8 @@ def test_reaper_reenqueues_stale_updating(make_env):
     Q.enqueue_destroy.assert_not_called()
 
 
-# ---- startup recovery ----
-
 class _RecoveryDone(Exception):
-    """Raised from the recovery block's finally to stop handle() before its worker loop."""
+    pass
 
 
 def _startup_recovery():
@@ -200,8 +189,6 @@ def test_startup_recovery_ignores_active(make_env):
     Q.enqueue_destroy.assert_not_called()
 
 
-# ---- DB lock ownership (heartbeat + release) ----
-
 @pytest.mark.django_db
 def test_refresh_db_lock_only_when_owner(make_env):
     from api.services.infra_queue import InfraQueue
@@ -232,8 +219,6 @@ def test_release_db_lock_is_owner_scoped(make_env):
     assert env.locked_by is None
 
 
-# ---- #3 destroy-enqueue dedup ----
-
 def test_enqueue_destroy_dedups_on_shared_lock():
     from api.services import infra_queue
 
@@ -246,8 +231,6 @@ def test_enqueue_destroy_dedups_on_shared_lock():
     assert r.rpush.call_count == 1
     r.setex.assert_called_once()
 
-
-# ---- #4 self-heal infra.created republish ----
 
 @pytest.mark.django_db
 def test_republishes_infra_created_when_authenticated(make_infra):
@@ -268,8 +251,6 @@ def test_does_not_republish_when_not_authenticated(make_infra):
         ensure_infra_created_published(infra)
     producer.publish_infra_created.assert_not_called()
 
-
-# ---- #2 onboarding-token reissue ----
 
 @pytest.mark.django_db
 def test_reissue_token_for_unonboarded_infra(make_infra):
@@ -304,8 +285,6 @@ def test_reissue_token_denied_for_non_owner(make_infra):
     with pytest.raises(PermissionError):
         InfrastructureService().reissue_onboarding_token(user_id=outsider.id, infra_id=infra.id)
 
-
-# ---- #2 reissue endpoint (HTTP layer) ----
 
 def _reissue(infra, user):
     from api.views.infrastructure import infrastructure_reissue_token
@@ -356,11 +335,7 @@ def test_reissue_endpoint_returns_404_for_non_member(make_infra):
     assert response.status_code == 404
 
 
-# ---- transient-retry counter carried through the Redis job payload ----
-
 class _FakeQueueRedis:
-    """Stand-in for the one redis-py surface InfraQueue.enqueue_provision uses — no
-    fakeredis dependency exists in this codebase (see test_rate_budget.py)."""
 
     def __init__(self):
         self.pushed = None
@@ -385,9 +360,6 @@ def test_enqueue_provision_carries_retry_count_in_job_payload():
 
 
 def test_enqueue_provision_defaults_retry_count_to_zero():
-    """Every existing caller that doesn't pass retry_count enqueues a fresh attempt —
-    and a job consumed from a queue that predates this field reads back as 0 too
-    (see dispatch_provision's `job.get('retry_count', 0)` below)."""
     from api.services.infra_queue import InfraQueue
 
     fake = _FakeQueueRedis()
@@ -397,10 +369,6 @@ def test_enqueue_provision_defaults_retry_count_to_zero():
 
 
 def test_retry_count_wired_through_dispatch_and_run_provision():
-    """dispatch_provision/run_provision are closures inside the management command and
-    cannot be driven in isolation (see test_run_worker_never_emails_a_raw_exception_string
-    in test_terraform_worker_redaction.py); hold the wiring invariant at the source so a
-    future edit can't silently drop the retry counter back to 0."""
     from api.management.commands import run_worker
 
     source = Path(run_worker.__file__).read_text()
@@ -408,6 +376,4 @@ def test_retry_count_wired_through_dispatch_and_run_provision():
     assert "provision_pool.submit(run_in_job_context, job, run_provision, infra_id, lock_token, retry_count)" in source
     assert "def run_provision(infra_id, lock_token, retry_count=0):" in source
     assert "TerraformWorker.provision(infra_id, retry_count=retry_count)" in source
-    # The lock-acquire-failure requeue must preserve the count, not reset it — it isn't
-    # a provisioning attempt at all, just a wait for the lock.
     assert "InfraQueue.enqueue_provision(infra_id, retry_count=retry_count)" in source

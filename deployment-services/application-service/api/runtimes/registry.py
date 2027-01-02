@@ -19,18 +19,11 @@ from api.runtimes.kubernetes import BrokeredKubernetesRuntime
 from api.runtimes.serverless import ServerlessRuntime
 from api.runtimes.vm import VmDemoRuntime
 
-# None means the provider's deploy, rollback, logs and metrics run on the existing
-# application-service code (ECS/EKS); anything else is a runtime chosen here.
 PROVIDER_RUNTIMES = {
     "aws": None, "gcp": GcpDemoRuntime(), "azure": AzureDemoRuntime(), "byo": ByoKubernetesDemoRuntime(),
 }
-# A compute kind that runs the same way on every provider takes precedence over the provider.
 KIND_RUNTIMES = {VM: VmDemoRuntime()}
 
-# Real (non-demo) Beta runtimes, by (compute kind, provider). Selected only for a real
-# infrastructure whose provider is listed in REAL_PROVISIONING_PROVIDERS; everything else that
-# has a demo runtime is refused with PreviewRuntimeUnavailable. AWS ECS/EKS never get here; AWS is GA, so
-# its entry sets needs_provider_opt_in = False (the VM_ENABLED gate on creating the infrastructure applies).
 REAL_RUNTIMES = {
     (VM, "aws"): Ec2DockerRuntime(),
     (CONTAINERS, "gcp"): ServerlessRuntime("Google Cloud"),
@@ -53,7 +46,6 @@ def real_runtime_for(infra):
 
 
 def runtime_by_ref(runtime_ref):
-    """The real runtime that records `runtime_ref` in an application's runtime_refs, if any."""
     if not runtime_ref:
         return None
     return next((r for r in REAL_RUNTIMES.values() if getattr(r, "runtime_ref", None) == runtime_ref), None)

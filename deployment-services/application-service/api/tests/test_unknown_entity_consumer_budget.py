@@ -1,15 +1,3 @@
-"""A message referencing an entity that never materializes (an unknown infra id, most
-often a test suite's junk id that leaked onto the real broker — see root conftest.py's
-no_real_broker fixture) must not hold a prefetch=1 queue for minutes. Every consumer with
-the "not synced yet — deferred (attempt N/MAX, delay up to Ns)" retry pattern bounds the
-total wait to MAX_RETRIES=3 short, capped-exponential attempts before discarding.
-
-test_host_readiness_consumer.py and test_infra_exited_consumer.py cover
-HostReadinessEventConsumer and InfraExitedEventConsumer directly (their own read-model
-lookups need dedicated fixtures). This file covers the remaining three consumers that
-share the same bounded-retry shape: InfraEventConsumer, InfraUpdatedEventConsumer, and
-EnvironmentEventConsumer.
-"""
 import json
 import uuid
 from types import SimpleNamespace
@@ -43,8 +31,6 @@ def _drain_budget_and_assert_discarded(consumer, event_type, payload, retry_key,
     assert retry_key not in consumer._retry_counts
 
 
-# ── InfraEventConsumer (infrastructure.created) ─────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_infra_event_consumer_discards_unknown_owner_after_short_budget_then_processes_next(schema_db):
     from api.messaging.consumers.infrastructure import InfraEventConsumer
@@ -69,8 +55,6 @@ def test_infra_event_consumer_discards_unknown_owner_after_short_budget_then_pro
     ch_next = _deliver(consumer, "infrastructure.created", {"id": next_infra_id, "user_id": str(real_user.id)})
     ch_next.basic_ack.assert_called_once_with(delivery_tag=1)
 
-
-# ── InfraUpdatedEventConsumer (infrastructure.updated) ──────────────────────────────────
 
 @pytest.mark.django_db
 def test_infra_updated_consumer_discards_unmaterialized_infra_after_short_budget_then_processes_next(schema_db):
@@ -100,8 +84,6 @@ def test_infra_updated_consumer_discards_unmaterialized_infra_after_short_budget
     infra.refresh_from_db()
     assert infra.name == "renamed-again"
 
-
-# ── EnvironmentEventConsumer (environment.updated) ──────────────────────────────────────
 
 @pytest.mark.django_db
 def test_environment_consumer_discards_unknown_infra_after_short_budget_then_processes_next(schema_db):

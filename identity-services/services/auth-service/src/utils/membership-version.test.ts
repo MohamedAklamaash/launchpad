@@ -22,11 +22,6 @@ process.env.REDIS_PORT = '1';
 process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
-// Drives the real bumpMembershipVersion against a fake single-row table, mocking only the
-// Sequelize boundary (sequelize.query) — the same approach otp-attempts.ts's tests use for
-// its own UPDATE ... RETURNING claim. A real Postgres row lock is what actually serializes
-// concurrent callers; this test proves the arithmetic/contract bumpMembershipVersion relies
-// on (always +1 off the stored value, never a client-computed guess) is correct.
 const { sequelize } = await import('@/db/sequalize');
 const { bumpMembershipVersion, bumpMembershipVersionForRemoval, reviveMembershipVersion } =
     await import('@/utils/membership-version');
@@ -98,8 +93,6 @@ test('bumpMembershipVersion throws rather than silently no-op when the row does 
     }
 });
 
-// ── bumpMembershipVersionForRemoval ──────────────────────────────────────────────────────
-
 test('bumpMembershipVersionForRemoval continues the same monotonic sequence a role change was already on', async () => {
     const row = makeFakeRow(4);
     const querySpy = mock.method(sequelize, 'query', async () => [{ version: row.apply() }]);
@@ -124,13 +117,7 @@ test('bumpMembershipVersionForRemoval throws rather than silently no-op when the
     }
 });
 
-// ── reviveMembershipVersion ───────────────────────────────────────────────────────────────
-
 test('reviveMembershipVersion continues the version sequence a tombstone left off at, never restarting at 1', async () => {
-    // The row was tombstoned at version 6 (a removal); reviving it must bump past that,
-    // not reset — this is the whole fix for the resurrection race (plan/F9-teams-and-
-    // orgs.md): a stale event from before the removal (any version <= 6) must still be
-    // rejected by the revived row.
     const row = makeFakeRow(6);
     const querySpy = mock.method(sequelize, 'query', async () => [{ version: row.apply() }]);
 

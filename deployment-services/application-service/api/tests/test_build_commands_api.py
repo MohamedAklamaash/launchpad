@@ -1,5 +1,3 @@
-"""The install, build and start commands through the create, update and detail endpoints: what is stored,
-what is refused and why, and that previews copy them."""
 import pytest
 
 from api.tests.org_authz_support import (

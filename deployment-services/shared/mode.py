@@ -3,7 +3,6 @@ import os
 DEV_MODE = "dev"
 PROD_MODE = "prod"
 PRODUCTION_DEPLOY_ENV = "production"
-# CLOUD_API_ENDPOINT_URL_<PROVIDER> points a provider adapter at a local emulator (deployment-services/fakecloud).
 CLOUD_ENDPOINT_OVERRIDE_PREFIX = "CLOUD_API_ENDPOINT_URL_"
 
 PLATFORM_AWS_NOT_CONFIGURED_MESSAGE = (

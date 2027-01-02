@@ -27,10 +27,6 @@ variable "source_prefix" {
   default     = "sources"
 }
 
-# No default: the platform worker's own IAM user ARN must be named deliberately, never
-# left to resolve to something unintended — the same "no silent default" stance
-# kaniko_image_digest below takes. This user stays assume-only (no policy attached to it
-# directly): it is granted sts:AssumeRole onto aws_iam_role.builder_launcher, nothing more.
 variable "launcher_principal_arn" {
   description = "ARN of the IAM principal (application-service's build-launcher process, typically a dedicated IAM user) that assumes into aws_iam_role.builder_launcher. Must not be the infrastructure-service provisioning worker's identity — see README 'Why this can't live in the customer tree'."
   type        = string
@@ -41,14 +37,6 @@ variable "launcher_principal_arn" {
   }
 }
 
-# No default, same reasoning as kaniko_image_digest: a digest must be deliberately
-# chosen. Pulled from the public ECR Gallery (public.ecr.aws/aws-cli/aws-cli), not Docker
-# Hub — a Docker Hub 429 on this image's pull would be a platform-side failure that the
-# build's own error path would otherwise misreport as a customer Dockerfile problem (see
-# the Docker Hub rate-limit special case this tree's README and aws/platform_builder.py
-# both carry for the *customer's* FROM line; the init container must never hit the same
-# failure mode for a platform-chosen base image). Anonymous pulls from the public gallery
-# need no IAM grant, unlike the mirrored Kaniko image.
 variable "aws_cli_image_digest" {
   description = "sha256 digest of public.ecr.aws/aws-cli/aws-cli, pinned by digest, never by tag. Used by the init container that copies docker-config.json into Kaniko's shared volume."
   type        = string
@@ -71,8 +59,6 @@ variable "task_memory" {
   default     = "2048"
 }
 
-# No default: a digest must be deliberately chosen by whoever mirrors the image (see
-# README), never a tag, so this can never silently resolve to an unpinned "latest" image.
 variable "kaniko_image_digest" {
   description = "sha256 digest of the Kaniko (Chainguard fork) image already mirrored into aws_ecr_repository.kaniko_mirror. Pinned by digest, never by tag."
   type        = string

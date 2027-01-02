@@ -152,7 +152,6 @@ class TerraformWorker(
                             CreateBucketConfiguration={"LocationConstraint": region}
                         )
                     s3.put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
-                    # Shared by every infrastructure in this account+region: managed, not one infra's.
                     s3.put_bucket_tagging(Bucket=bucket, Tagging={"TagSet": [{"Key": TAG_MANAGED_KEY, "Value": "true"}]})
                     s3.put_public_access_block(
                         Bucket=bucket,
@@ -294,9 +293,6 @@ class TerraformWorker(
         finally:
             import shutil
             shutil.rmtree(work_dir, ignore_errors=True)
-
-    
-
 
     
     @staticmethod
@@ -461,7 +457,6 @@ class TerraformWorker(
             adapter = adapter_for(infra.cloud_provider)
             if adapter.app_cdn_enabled(infra):
                 tf_vars["enable_cdn"] = True
-                # Legacy platform hostnames reach the ALB directly, so it stays public for them.
                 tf_vars["alb_public_ingress"] = adapter.uses_platform_edge_for(compute_type)
 
             logger.info(f"Running terraform apply for {infra_id}")
@@ -731,7 +726,6 @@ class TerraformWorker(
                     "databases": databases_payload,
                 }
                 def _publish_env_delayed(**kwargs):
-                    # Event.wait, not time.sleep: a test that patches time.sleep must not see this wait.
                     threading.Event().wait(3)
                     infra_producer.publish_environment_updated(**kwargs)
                 transaction.on_commit(lambda: threading.Thread(

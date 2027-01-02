@@ -1,18 +1,3 @@
-"""Version gate and generated regions for the non-AWS onboarding policies.
-
-    python .../cloud_providers/cloud_policy_generate.py --check   # CI gate
-    python .../cloud_providers/cloud_policy_generate.py --write   # after editing a policy.json
-
-Generic over providers: every folder next to this file that holds policy.json, policy_data.py
-and render.py is a provider (AWS keeps its own generator in aws/iam_policy/). The provider's
-onboarding script and compute types come from the platform catalog (shared/cloud_catalog.py),
-so a policy whose compute types drift from the catalog fails here. Each released version is
-bound to a hash of its effective grants; changing a grant without bumping "version" fails.
-Regions between BEGIN GENERATED / END GENERATED markers in the onboarding scripts, the
-onboarding docs and the frontend /security summary are rendered from the data and must not be
-hand-edited. Stdlib only, no Django: CI runs this without a settings module.
-"""
-
 import argparse
 import importlib.util
 import json
@@ -154,8 +139,6 @@ def _strings(value, path: str):
 
 
 def _check_shell_safe(provider: str, data) -> list[str]:
-    """Policy strings reach the onboarding scripts as double-quoted assignments and heredocs.
-    Refuse what bash would expand there, the way the AWS generator's _assert_invariants does."""
     return [
         f"{provider}: policy.json{path} contains {char!r}, which is unsafe to embed in a shell script"
         for path, text in _strings(data.load(), "")
@@ -238,7 +221,7 @@ def run(write: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--check", action="store_true", help="fail if a version or generated region drifted")
     group.add_argument("--write", action="store_true", help="record hashes and regenerate regions")

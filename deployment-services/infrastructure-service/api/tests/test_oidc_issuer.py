@@ -1,8 +1,3 @@
-"""Launchpad's OIDC issuer: key loading, the JWKS and discovery endpoints, and minted tokens.
-
-Verification here plays the relying party (AWS STS): it fetches the JWKS from the endpoint and
-checks the token the way STS does (signature by kid, iss, aud, exp). STS itself is a stub.
-"""
 import base64
 import importlib.util
 import json
@@ -67,7 +62,6 @@ def issuer(monkeypatch):
 
 
 def _verify(token, jwks_body, audience=AUDIENCE, now=None):
-    """What STS does with a web identity token: pick the key by kid, check signature and claims."""
     header = jwt.get_unverified_header(token)
     keys = {k["kid"]: k for k in jwks_body["keys"]}
     if header.get("kid") not in keys:
@@ -87,8 +81,6 @@ def _jwks_via_endpoint():
     assert response.status_code == 200
     return response.json()
 
-
-# --- endpoints -----------------------------------------------------------------------------
 
 def test_endpoints_are_404_when_the_issuer_is_off():
     for url in ("/api/v1/oidc/openid-configuration/", "/api/v1/oidc/jwks/"):
@@ -137,7 +129,6 @@ def test_misconfigured_issuer_answers_503_without_detail(monkeypatch):
 
 
 def test_no_public_route_returns_a_token(issuer):
-    """Minting is internal-only: neither public endpoint ever carries a signed token."""
     for url in ("/api/v1/oidc/openid-configuration/", "/api/v1/oidc/jwks/"):
         body = Client().get(url).content.decode()
         assert not re.search(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", body)
@@ -151,8 +142,6 @@ def test_endpoints_are_exempt_from_jwt_and_internal_auth():
         assert url in EXEMPT_EXACT_PATHS
         assert f'"{url}"' in settings_text.split("INTERNAL_AUTH_EXEMPT_PATHS = [", 1)[1].split("]", 1)[0]
 
-
-# --- minting and verification --------------------------------------------------------------
 
 def test_minted_token_verifies_against_the_published_jwks(issuer):
     minted = oidc_issuer.mint(SUBJECT, AUDIENCE)
@@ -211,11 +200,7 @@ def test_minted_token_is_never_in_its_repr(issuer):
     assert minted.token not in repr(minted) and minted.token not in str(minted)
 
 
-# --- rotation --------------------------------------------------------------------------------
-
 def test_rotation_publish_then_promote_then_retire(issuer):
-    """Step 1 appends B (published, not signing); step 2 moves B first (signs); a token signed by A
-    before the switch still verifies until it expires; step 3 drops A."""
     old_token = oidc_issuer.mint(SUBJECT, AUDIENCE).token
     kid_a = jwt.get_unverified_header(old_token)["kid"]
 
@@ -231,7 +216,7 @@ def test_rotation_publish_then_promote_then_retire(issuer):
     both = _jwks_via_endpoint()
     _verify(old_token, both)
     _verify(new_token, both)
-    _verify(new_token, published)  # a relying party still holding the step-1 JWKS already knows B
+    _verify(new_token, published)
 
     issuer(PEM_B)
     retired = _jwks_via_endpoint()
@@ -249,8 +234,6 @@ def test_kid_is_the_rfc7638_thumbprint_and_stable(issuer):
     expected = base64.urlsafe_b64encode(hashlib.sha256(canonical.encode()).digest()).rstrip(b"=").decode()
     assert oidc_issuer.signing_keys()[0].kid == expected
 
-
-# --- key and issuer configuration -----------------------------------------------------------
 
 def test_file_keys_must_be_owner_only(tmp_path, monkeypatch):
     key_file = tmp_path / "oidc.pem"
@@ -314,8 +297,6 @@ def test_startup_validation_wants_both_or_neither(monkeypatch):
     oidc_issuer.validate_configuration()
     assert oidc_issuer.issuer_host() == "launchpad1.aklamaash.me"
 
-
-# --- sealing tools --------------------------------------------------------------------------
 
 def test_seal_command_generates_a_usable_entry_and_prints_no_pem(monkeypatch, capsys):
     call_command("seal_oidc_signing_key", "--generate")

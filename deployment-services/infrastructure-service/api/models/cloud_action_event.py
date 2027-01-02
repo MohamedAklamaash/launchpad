@@ -3,8 +3,6 @@ from shared.utils.uuid import uuid7_pk
 
 
 class CloudActionEvent(models.Model):
-    """Who did what to which resource of a connected account, and how it went: one row per
-    attempt at an inventory action, refusals and failures included."""
 
     OUTCOMES = ('done', 'already', 'refused', 'denied', 'failed')
 

@@ -1,10 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-########################################
-# USAGE
-########################################
-
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<'USAGE'
 Usage: create_k8s_service_account.sh [--agent] [--dry-run] [--mock] [--discovery | --no-discovery]
@@ -189,14 +185,10 @@ RULES_JSON
 )
 # END GENERATED
 
-# The whole script lives in main, called on the last line, so a download cut off mid-stream
-# (`curl | bash`) fails to parse and runs nothing.
 main() {
 
 DRY_RUN="${LAUNCHPAD_DRY_RUN:-0}"
 MOCK_MODE="${LAUNCHPAD_MOCK:-0}"
-# on: create or converge the ClusterRole; off: remove it; keep: leave the cluster as it is
-# (converging a ClusterRole an earlier --discovery run created).
 case "${LAUNCHPAD_DISCOVERY:-}" in
   1|on|true) DISCOVERY=on ;;
   0|off|false) DISCOVERY=off ;;
@@ -292,9 +284,6 @@ if [ -n "${LAUNCHPAD_INFRA_ID:-}${LAUNCHPAD_CALLBACK_URL:-}${LAUNCHPAD_ONBOARDIN
   command -v curl >/dev/null 2>&1 || _fail "curl is required to report back to Launchpad."
 fi
 if [ "$CONNECT_MODE" = "agent" ]; then
-  # The agent dials the Launchpad API the callback URL belongs to (https://<launchpad>/api). A
-  # plain-http address is a test setup (the kind lane's stand-in Launchpad) and must be named
-  # explicitly with LAUNCHPAD_AGENT_URL.
   AGENT_URL="${LAUNCHPAD_AGENT_URL:-}"
   if [ -z "$AGENT_URL" ] && [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ]; then
     AGENT_URL="$(printf '%s' "$LAUNCHPAD_CALLBACK_URL" | sed -E 's#/infrastructures/onboarding/callback/?$##')"
@@ -446,10 +435,6 @@ fi
 _post_callback
 }
 
-########################################
-# HELPERS
-########################################
-
 _fail() {
   echo "" >&2
   echo "ERROR: $*" >&2
@@ -479,10 +464,6 @@ _default_ingress_class() {
   printf '%s' "$default"
 }
 
-# Where the ingress controller runs: first by the pods' well-known label (anywhere in the
-# cluster: k3s installs Traefik in kube-system, Helm installs land wherever the customer chose),
-# then by the chart's usual namespace, by IngressClass .spec.controller. App pods get a
-# default-deny NetworkPolicy that admits this namespace on the serving port.
 _ingress_controller_namespace() {
   local controller selector namespace found
   controller="$("${KUBECTL[@]}" get ingressclass "$INGRESS_CLASS" -o jsonpath='{.spec.controller}' 2>/dev/null || true)"
@@ -503,10 +484,6 @@ _ingress_controller_namespace() {
   return 0
 }
 
-# AppArmor hosts (Ubuntu, Debian, SUSE images: AKS default pools, GKE Ubuntu images, k3s on Ubuntu)
-# apply containerd's default profile to every container, which denies the mount-propagation change
-# rootless BuildKit needs, and the baseline Pod Security level forbids Unconfined; in-cluster builds
-# do not run there yet (docs/ONBOARDING_KUBERNETES.md, Builds). Say so now, not at the first build.
 _build_nodes_note() {
   local images apparmor total
   images="$("${KUBECTL[@]}" get nodes -o jsonpath='{range .items[*]}{.status.nodeInfo.osImage}{"\n"}{end}' 2>/dev/null || true)"
@@ -522,16 +499,12 @@ _build_nodes_note() {
   fi
 }
 
-# Every object carries the teardown labels, so delete_k8s_service_account.sh and
-# verify_k8s_cleanup.sh find all of them even without Launchpad.
 _labels() {
   echo "    app.kubernetes.io/managed-by: launchpad"
   echo "    launchpad.dev/managed: \"true\""
   [ -z "${LAUNCHPAD_INFRA_ID:-}" ] || echo "    launchpad.dev/infra: \"$LAUNCHPAD_INFRA_ID\""
 }
 
-# The Role, RoleBinding and both Secrets are owned by the ServiceAccount: deleting it (the one
-# RBAC delete Launchpad's Role allows) garbage-collects all of Launchpad's access at once.
 _owned_by_service_account() {
   cat <<YAML
   ownerReferences:
@@ -614,8 +587,6 @@ type: kubernetes.io/service-account-token
 YAML
 }
 
-# A ClusterRole of our name that this script did not create is never adopted or deleted. With
-# no flag, an earlier --discovery choice is kept and its rules converged to the current policy.
 _detect_discovery() {
   local managed
   if "${KUBECTL[@]}" get clusterrole "$CLUSTER_ROLE" -o name >/dev/null 2>&1; then
@@ -635,8 +606,6 @@ _detect_discovery() {
   fi
 }
 
-# Cluster-scoped objects cannot be owned by a namespaced ServiceAccount, so these two are deleted
-# by name (--no-discovery, or the undo in --help), not garbage-collected with it.
 _discovery_manifests() {
   cat <<YAML
 apiVersion: rbac.authorization.k8s.io/v1
@@ -666,13 +635,9 @@ subjects:
 YAML
 }
 
-# Agent mode: one Deployment running AS the launchpad-deployer ServiceAccount, dialling out to
-# Launchpad. Its token Secret, ConfigMap (allowlist = the Role rules) and Deployment are owned by
-# the ServiceAccount, so deleting the ServiceAccount removes the agent with the rest of the access.
 _agent_manifests() {
   local allow_http_env=""
   local AGENT_CLUSTER_RULES_JSON="[]"
-  # With --discovery the agent may also forward the ClusterRole's cluster-wide reads, nothing else.
   [ "${DISCOVERY:-off}" != on ] || AGENT_CLUSTER_RULES_JSON="$DISCOVERY_RULES_JSON"
   [ "$AGENT_ALLOW_HTTP" != "1" ] || allow_http_env='
             - name: LAUNCHPAD_AGENT_ALLOW_HTTP
@@ -934,8 +899,6 @@ _post_callback() {
   exit 1
 }
 
-# Launchpad's reply to an agent-mode connection carries the agent token (once), the public key the
-# agent verifies commands with, and the image to run. They go into the cluster, never on screen.
 _json_field() {
   printf '%s' "$1" | tr -d '\n' | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
 }

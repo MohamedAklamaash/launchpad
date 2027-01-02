@@ -1,8 +1,3 @@
-"""run_worker.py:_apply_eks_tls_for_issued_certs — the periodic EKS IngressClassParams TLS
-patch sweep, and R3's security-review fixes: a cert re-issue must trigger a re-patch even
-after eks_ingress_tls_ready was already True, a persistently failing patch must eventually
-give up rather than retry forever, and teardown must clear all of this state.
-"""
 import time as time_module
 import uuid
 from datetime import timedelta
@@ -84,8 +79,6 @@ def test_already_patched_for_the_current_cert_is_a_noop(make_eks_infra):
     apply_tls.assert_not_called()
 
 
-# ── R3: a cert re-issue must trigger a re-patch even though ready was already True ───────
-
 def test_cert_reissue_triggers_a_repatch_even_though_ready_was_true(make_eks_infra):
     infra, env = make_eks_infra(
         eks_ingress_tls_ready=True,
@@ -106,8 +99,6 @@ def test_cert_reissue_triggers_a_repatch_even_though_ready_was_true(make_eks_inf
 
 
 def test_cert_reissue_drops_ready_flag_immediately_even_before_the_patch_attempt_runs(make_eks_infra):
-    """If the patch attempt itself fails, the row must not be left claiming
-    eks_ingress_tls_ready=True for a certificate that has already been superseded."""
     infra, env = make_eks_infra(
         eks_ingress_tls_ready=True,
         eks_ingress_tls_cert_arn="arn:aws:acm:us-east-1:123456789012:certificate/old",
@@ -123,8 +114,6 @@ def test_cert_reissue_drops_ready_flag_immediately_even_before_the_patch_attempt
     assert env.eks_ingress_tls_ready is False
     assert env.eks_ingress_tls_cert_arn == "arn:aws:acm:us-east-1:123456789012:certificate/new"
 
-
-# ── R3: bounded retry against a persistently failing, stable target ─────────────────────
 
 def test_retries_on_transient_failure_within_the_timeout_window(make_eks_infra):
     infra, _env = make_eks_infra(
@@ -158,8 +147,6 @@ def test_gives_up_after_the_timeout_and_stops_calling_apply_eks_tls(make_eks_inf
 
 
 def test_giving_up_does_not_clear_the_attempted_at_marker(make_eks_infra):
-    """Giving up is a 'stop retrying this cycle' decision, not a reset — only a cert
-    change (a new target) or a successful patch should ever move the clock."""
     old_attempted_at = timezone.now() - EKS_TLS_PATCH_TIMEOUT - timedelta(minutes=1)
     infra, env = make_eks_infra(
         eks_ingress_tls_cert_arn="arn:aws:acm:us-east-1:123456789012:certificate/abc",
@@ -184,8 +171,6 @@ def test_time_budget_stops_the_sweep_before_more_rows_are_processed(make_eks_inf
 
     apply_tls.assert_not_called()
 
-
-# ── teardown clears every EKS TLS field ──────────────────────────────────────────────────
 
 def test_teardown_clears_eks_ingress_tls_state(make_eks_infra, monkeypatch):
     from api.services.terraform_worker import TerraformWorker

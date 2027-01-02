@@ -1,8 +1,5 @@
 import { test, expect } from '../support/fixtures.ts';
 
-// The demo stack lists storefront (Dockerfile, port 3000) and hello-launchpad (Dockerfile, port 8080).
-// The Port field follows the repository chosen now, never the one chosen before it, and takes a low
-// port such as 80 without a range error.
 test('the Port field follows the chosen repository and accepts port 80', async ({ page }) => {
   await page.goto('/dashboard/applications/new');
   const search = page.getByRole('combobox', { name: /search your repositories/i });

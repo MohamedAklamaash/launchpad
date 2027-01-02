@@ -1,7 +1,3 @@
-"""F9 ticket 5: gateway route for POST /auth/switch-org, proxied the same way every
-other /auth/* route is (gateway never verifies JWTs — it just forwards Authorization
-through, per CLAUDE.md's Auth model).
-"""
 import os
 
 import pytest
@@ -50,9 +46,6 @@ def test_switch_org_proxies_to_the_auth_service_upstream_route(monkeypatch):
     assert resp.status_code == 200
     assert captured["method"] == "POST"
     assert captured["url"].endswith("/api/v1/auth/switch-org")
-    # The gateway must not verify or strip the Authorization header — it is passed
-    # through unchanged for auth-service to verify (CLAUDE.md's Auth model: "Does NOT
-    # verify JWTs — passes Authorization through").
     assert captured["authorization"] == "Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig"
 
 

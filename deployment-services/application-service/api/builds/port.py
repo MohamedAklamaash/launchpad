@@ -1,6 +1,3 @@
-"""The image-build port: what the deploy pipeline and the build-logs API need from a builder,
-and nothing about which cloud runs it. Adapters live beside their cloud's clients
-(aws/codebuild_builder.py, aws/platform_builder.py) and register in api/builds/registry.py."""
 import re
 import tarfile
 from dataclasses import dataclass, field
@@ -34,8 +31,7 @@ class BuildError(Exception):
 
 
 class BuildLogsUnavailable(BuildError):
-    """The builder that ran this build can no longer be read (e.g. the legacy platform builder
-    is switched off). The logs API answers 409 rather than failing."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -62,8 +58,6 @@ class BuildResult:
 
 @dataclass(frozen=True)
 class LogSource:
-    """Where one build's log lines live: a CloudWatch-Logs-shaped client, its group, and the
-    streams to read as (label, stream name) pairs. The label is the API's `container` field."""
     logs_client: object
     log_group: str
     streams: tuple
@@ -71,12 +65,8 @@ class LogSource:
 
 class BuildBackend:
     id: str = ""
-    # build_task_id values this backend wrote start with it; the registry routes log reads by it.
     task_prefix: str = ""
-    # Whether the backend needs the environment's provisioned build outputs (a build project and a
-    # source bucket); a builder that runs inside the customer's own cluster needs none.
     needs_build_outputs: bool = True
-    # Whether the backend can build a repository that has no Dockerfile (api/builds/buildpacks.py).
     supports_buildpacks: bool = False
 
     def start(self, application, infrastructure, environment, build) -> BuildHandle:
@@ -91,8 +81,6 @@ class BuildBackend:
 
 @dataclass(frozen=True)
 class BuildRequest:
-    """One build, as every backend sees it: the commit, the tag and full image reference to push,
-    and the app's own monorepo settings."""
     build_id: str
     sha: str
     repository_name: str
@@ -117,8 +105,6 @@ def _clean_relative_path(value: str | None, what: str) -> str:
 
 
 def context_and_dockerfile(top_dir: str, build_context: str | None, dockerfile_path: str | None) -> tuple[str, str]:
-    """The build context directory (relative to the unpacked tarball) and the Dockerfile path
-    relative to that context. A Dockerfile named with the context prefix is made relative."""
     build_context = _clean_relative_path(build_context, "build_context")
     dockerfile_path = _clean_relative_path(dockerfile_path, "dockerfile_path") or "Dockerfile"
 

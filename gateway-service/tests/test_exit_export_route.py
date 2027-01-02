@@ -1,7 +1,3 @@
-"""The exit-export and complete-exit routes path-validate infra_id as a UUID at the
-gateway, and neither is exempt from the per-IP rate limiter — both cost the customer an
-internal call (export-inventory) or a platform-DNS write (complete-exit), same class of
-endpoint as evidence-pack and costs."""
 import os
 
 import pytest

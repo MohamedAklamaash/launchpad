@@ -1,7 +1,3 @@
-"""The source preflight: what a repository is is decided from its files before a build is
-spent. A Node front-end with no server builds and is served by nginx; a project that cannot run
-is refused at deploy time with the exact fix; a Dockerfile build with no Dockerfile never
-reaches CodeBuild. Driven through the CodeBuild start, the same path a deploy takes."""
 import json
 import uuid
 from types import SimpleNamespace

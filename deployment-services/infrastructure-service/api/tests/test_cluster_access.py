@@ -1,6 +1,3 @@
-"""Internal cluster-access broker: application-service gets a short-lived Kubernetes bearer for a
-GKE/AKS cluster without ever holding the provider credential. Mock-verified: ARM and AAD are
-faked; never run against a real subscription."""
 import base64
 import os
 import uuid

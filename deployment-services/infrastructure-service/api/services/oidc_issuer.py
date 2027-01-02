@@ -1,23 +1,3 @@
-"""Launchpad as an OpenID Connect issuer: the keyless trust customers' clouds federate with.
-
-A customer's cloud (AWS today: an IAM OIDC identity provider plus a role trust policy) trusts
-tokens this module signs. Launchpad then exchanges a short-lived token for that customer's
-temporary credentials (AWS: sts:AssumeRoleWithWebIdentity), so it needs no cloud account or
-key of its own. Provider-neutral: the adapter picks the audience and the subject.
-
-LAUNCHPAD_OIDC_ISSUER        https://<dashboard origin>, no path, query, port or trailing slash.
-                             The discovery document and every token's `iss` are this exact string.
-LAUNCHPAD_OIDC_SIGNING_KEYS  comma-separated RSA private keys (PEM, at least 2048 bits), each one of:
-    enc:v1:...               sealed under PROVIDER_CREDENTIAL_ENCRYPTION_KEYS
-                             (`manage.py seal_oidc_signing_key --generate`)
-    file:/path               a 0600 file on the host
-                             The FIRST key signs; every key is published in the JWKS. Rotation:
-                             append the new key, wait out the JWKS cache, move it to the front,
-                             then drop the old one after one more cache period (RUNBOOK §4g).
-
-Both unset: the issuer is off, the endpoints answer 404 and nothing is minted. Private keys are
-only ever held in memory; neither they nor minted tokens are logged or returned by a public route.
-"""
 import base64
 import hashlib
 import json
@@ -75,7 +55,6 @@ def _b64_uint(value: int) -> str:
 
 
 def jwk_thumbprint(public_key: rsa.RSAPublicKey) -> str:
-    """RFC 7638 thumbprint: a kid that is stable for the key and needs no bookkeeping."""
     numbers = public_key.public_numbers()
     canonical = json.dumps({"e": _b64_uint(numbers.e), "kty": "RSA", "n": _b64_uint(numbers.n)},
                            separators=(",", ":"), sort_keys=True)
@@ -120,7 +99,6 @@ def issuer() -> str:
 
 
 def issuer_host() -> str:
-    """The issuer without its scheme: AWS's OIDC provider name and condition-key prefix."""
     return urlsplit(issuer()).netloc
 
 
@@ -203,7 +181,6 @@ def discovery_document() -> dict:
 
 
 def validate_configuration() -> None:
-    """Startup check: a configured issuer with a bad URL or unreadable key fails the boot, not an onboarding."""
     if not (_raw_issuer() or _raw_keys()):
         return
     if not configured():
@@ -213,7 +190,6 @@ def validate_configuration() -> None:
 
 
 def mint(subject: str, audience: str, *, now: int | None = None) -> MintedToken:
-    """A token for one subject and one audience, valid TOKEN_TTL_SECONDS. Internal use only."""
     if not subject or not audience:
         raise OidcIssuerError("a token needs a subject and an audience")
     if not configured():

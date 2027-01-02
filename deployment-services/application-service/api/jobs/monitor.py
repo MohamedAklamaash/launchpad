@@ -1,8 +1,3 @@
-"""Alerts for worker and cron apps, run in the health monitor's cycle (docs/APP_HEALTH_AND_ALERTS.md).
-
-A failed cron run raises `cron_failed`; a worker with no live process raises `app_unhealthy` after the same
-debounce a web app gets and `app_recovered` once it runs again. All of it goes through send_app_alert, so the
-per-app cooldown and the per-user hourly cap apply unchanged."""
 import logging
 from datetime import datetime, timedelta
 

@@ -1,12 +1,3 @@
-"""Runs each AMQP consumer in a thread that never gives up.
-
-ResilientPikaConsumer already reconnects on broker errors, but a consumer can still end: its
-constructor raises, the DB wait times out, or a bug escapes the loop. Before this, the thread
-just logged and exited and the queue sat at 0 consumers until a restart. A supervised consumer
-is restarted with jittered exponential backoff whatever way it ends, and the process reports
-every consumer's liveness to Redis so the gunicorn /api/v1/metrics/ endpoint and doctor.sh can
-see it (consumers run in the worker containers)."""
-
 import logging
 import threading
 import time

@@ -1,4 +1,3 @@
-"""Sleep, wake and run history for worker and cron apps, through the runner of their compute."""
 import logging
 
 from api.jobs.registry import resolve_runner

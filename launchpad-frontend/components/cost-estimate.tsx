@@ -1,10 +1,5 @@
 import { formatAsOf, formatPerDay, formatPerMonth, priceRegionNote, type CostEstimate } from '@/lib/cost';
 
-/**
- * "About $X/day (~$Y/month) while it exists", the line items on expand, and the honest footnote:
- * a list-price estimate with its date. Provider-neutral; the numbers come from the backend.
- * `monthly` leads with the month instead ("About $Y/month in your account") for one application.
- */
 export function CostEstimateLine({ estimate, className, monthly }: { estimate: CostEstimate; className?: string; monthly?: boolean }) {
   const regionNote = priceRegionNote(estimate);
   return (

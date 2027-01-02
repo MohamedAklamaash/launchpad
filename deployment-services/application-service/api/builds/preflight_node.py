@@ -1,5 +1,3 @@
-"""Source preflight for a Node.js project: a server, a Next.js app, or a front-end whose build output
-a web server serves. See api/builds/preflight.py for how this is reached."""
 import json
 import re
 from collections.abc import Callable
@@ -94,8 +92,6 @@ _HTTP_SERVER = re.compile(
 
 
 def _front_end_has_server(files: set[str], scripts: dict, read: Callable[[str], str | None]) -> bool:
-    """For a project with a front-end framework: a real start script, or a root file that serves HTTP.
-    A bundler entry such as main.js or index.js does not make it a server."""
     start = scripts.get("start")
     if isinstance(start, str) and start.strip() and not _DEV_SERVER_START.search(start.strip()):
         return True
@@ -120,8 +116,6 @@ def _clean_dir(raw: str) -> str | None:
 
 
 def _declared_dir(framework: StaticFramework, files: set[str], read: Callable[[str], str | None], scripts: dict):
-    """The output folder the project declares: (folder, None), (None, None) when it declares none,
-    or (None, 'why') when it declares one that cannot be read as a plain folder name."""
     if framework.build_path_env:
         texts = [read(n) or "" for n in _CRA_ENV_FILES if n in files] + [str(scripts.get("build", ""))]
         for text in texts:

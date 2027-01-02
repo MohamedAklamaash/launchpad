@@ -1,6 +1,3 @@
-"""force_disable_custom_domain (H6): operator override that tears a custom domain down
-through the exact same DISABLING -> detach -> DISABLED path CustomDomainService.delete_domain
-uses, without the owner-only check — see plan/H-hardening.md's H6 section."""
 import uuid
 from io import StringIO
 from unittest.mock import patch
@@ -152,10 +149,6 @@ def test_audit_log_line_is_emitted(make_domain, caplog):
 
 
 def test_teardown_failure_is_audited_and_leaves_the_domain_in_disabling(make_domain, caplog):
-    """_teardown swallows a failed detach (logs, leaves DISABLING for the next sweep), but
-    a non-AccessDenied certificate-delete failure re-raises — mark_disabling() already
-    committed by that point, so this is real state that must be audited too, not silently
-    lost to an uncaught traceback."""
     from botocore.exceptions import ClientError
 
     domain = make_domain()

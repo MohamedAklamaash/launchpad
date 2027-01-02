@@ -1,17 +1,3 @@
-"""Launchpad's own multi-tenant Entra app: its client id and the certificate it signs in with.
-
-Customers grant this one app access (admin consent + a role assignment on one resource group),
-so no per-customer secret is stored. The certificate's private key is only ever held in memory.
-
-AZURE_PLATFORM_CLIENT_ID     the app's client id (a GUID)
-AZURE_PLATFORM_CERTIFICATE   where the PEM (private key + certificate) comes from, one of:
-    enc:v1:...               the PEM sealed under PROVIDER_CREDENTIAL_ENCRYPTION_KEYS
-                             (seal it with `manage.py seal_azure_platform_certificate`)
-    file:/path               a 0600 file on the host, e.g. a Key Vault certificate downloaded
-                             at deploy time (`az keyvault secret download ...`, RUNBOOK §4e)
-
-Both unset: consent onboarding is unavailable and Azure keeps the per-customer client secret.
-"""
 import os
 import stat
 import uuid

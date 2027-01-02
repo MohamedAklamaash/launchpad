@@ -5,7 +5,6 @@ import { CostEstimateLine } from '@/components/cost-estimate';
 import { APP_STATE_LABEL, formatPerDay, formatPerMonth } from '@/lib/cost';
 import type { InfraCostHints } from '@/lib/use-cost-hints';
 
-/** The always-on cost, and for a real infrastructure that has sat unused, the way to stop paying for it. */
 export function CostHints({
   hints,
   simulated,

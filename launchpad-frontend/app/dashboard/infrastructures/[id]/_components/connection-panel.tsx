@@ -32,7 +32,6 @@ function disconnectCommand(infra: Infrastructure): string | null {
 type ConnectionPanelProps = {
   infra: Infrastructure;
   isOwner: boolean;
-  /** Opens the setup command for a connected infrastructure whose provider can reconnect in place. */
   onReconnect?: () => void;
   reconnecting?: boolean;
 };

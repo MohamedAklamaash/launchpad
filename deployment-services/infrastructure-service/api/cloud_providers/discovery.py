@@ -1,19 +1,3 @@
-"""Read-only discovery of what already exists in a connected account.
-
-One DiscoveryPort per provider turns the account's own list/describe calls into this
-normalized inventory, so the dashboard can show a customer's existing networks, compute,
-clusters, databases, load balancers, storage, registries, DNS, CDN and observability resources
-without a provider branch anywhere else.
-
-Rules every port follows:
-- read-only: list/describe/get only, with the actions it needs declared in required_actions();
-- no secrets: no credential, kubeconfig, connection string or environment variable is read or
-  returned (InventoryItem refuses attribute keys that look like one);
-- bounded: scope.regions is the only set of regions scanned, and the port stops at
-  scope.deadline() and scope.max_items_per_section;
-- "no access" is data, not an exception: a SectionAccess row per service and region says what
-  could not be read and which actions would allow it.
-"""
 from __future__ import annotations
 
 import re
@@ -37,12 +21,8 @@ CATEGORIES = (
     NETWORKS, COMPUTE, KUBERNETES, CONTAINERS, DATABASES, LOAD_BALANCERS,
     STORAGE, REGISTRIES, DNS, CDN, IDENTITY, OBSERVABILITY,
 )
-# The four sections every port had before networks and the rest; a port that only knows these
-# gets the others reported as `unsupported` (data, not an error) by the service.
 CORE_CATEGORIES = (KUBERNETES, CONTAINERS, DATABASES, LOAD_BALANCERS)
 
-# Provider-neutral section titles; a port can override the wording per provider
-# (AWS: "Containers (ECS)", GCP: "Containers (Cloud Run)").
 DEFAULT_SECTION_LABELS = {
     NETWORKS: "Networks",
     COMPUTE: "Compute",
@@ -58,19 +38,14 @@ DEFAULT_SECTION_LABELS = {
     OBSERVABILITY: "Observability",
 }
 
-# Region of a resource that has none (S3 buckets, hosted zones, CloudFront, IAM).
 GLOBAL = "global"
 
-# Relationship keys an item may carry in `relations` (ids of other inventory rows), so the
-# dashboard can draw network -> subnet -> workload without knowing the provider.
 REL_NETWORK = "network"
 REL_SUBNET = "subnet"
 REL_FIREWALL = "firewall"
 REL_PARENT = "parent"
 RELATION_KEYS = (REL_NETWORK, REL_SUBNET, REL_FIREWALL, REL_PARENT)
 
-# SRE signals a port may raise on a row. The id is the contract; wording, severity and the
-# finding group live in findings.py so every provider's rows produce the same Findings tab.
 FLAG_PUBLIC_SUBNET = "public_subnet"
 FLAG_OPEN_TO_WORLD = "open_to_world"
 FLAG_OPEN_WEB = "open_web"
@@ -107,19 +82,15 @@ ACCESS_UNSUPPORTED = "unsupported"
 ACCESS_STATES = (ACCESS_OK, ACCESS_DENIED, ACCESS_ERROR, ACCESS_TIMEOUT, ACCESS_UNSUPPORTED)
 
 ITEM_ACCESS_FULL = "full"
-# Listed, but the describe call that fills in status/version/counts was refused.
 ITEM_ACCESS_LIMITED = "limited"
 
 _SECRET_KEY = re.compile(r"secret|token|password|passwd|kubeconfig|credential|private|env", re.IGNORECASE)
-# Tag keys are the customer's own words; one that looks like a secret is dropped, not an error.
 _SECRET_TAG = re.compile(r"secret|token|password|passwd|credential", re.IGNORECASE)
 MAX_TAGS = 50
 MAX_TAG_LENGTH = 256
 
 
 def clean_tags(raw) -> dict:
-    """The resource's own tags (AWS Key/Value lists or plain dicts) for display: secret-looking
-    keys dropped, values stringified and capped, at most MAX_TAGS. `aws:`-style system tags stay."""
     if isinstance(raw, dict):
         pairs = list(raw.items())
     else:
@@ -136,7 +107,7 @@ def clean_tags(raw) -> dict:
 
 
 class DiscoveryUnavailable(Exception):
-    """This provider (or this infrastructure) cannot be inventoried."""
+    pass
 
 
 def utc_now_iso() -> str:
@@ -145,8 +116,6 @@ def utc_now_iso() -> str:
 
 @dataclass(frozen=True)
 class DiscoveryScope:
-    """What one discovery run may touch. regions is the full set scanned: the infrastructure's
-    own region by default, plus the ones the user picked; never a provider's whole region list."""
 
     regions: tuple = ()
     categories: tuple = CATEGORIES
@@ -170,9 +139,6 @@ class DiscoveryScope:
 
 @dataclass(frozen=True)
 class InventoryItem:
-    """One existing resource. `kind` is the provider's own resource kind, spelled like the
-    teardown catalog does ("eks:cluster", "ecs:cluster", "rds:db", "gke:cluster",
-    "k8s:namespace"), so costs and labels can be shared with it."""
 
     id: str
     kind: str
@@ -185,21 +151,14 @@ class InventoryItem:
     launchpad_managed: bool = False
     launchpad_infra_id: str | None = None
     console_url: str | None = None
-    # Display-only integers: {"nodes": 3, "services": 2, "tasks": 5, "node_groups": 1}.
     counts: dict = field(default_factory=dict)
-    # Display-only strings: engine, instance_class, scheme, lb_type, mode, location, cidr, zone.
     attributes: dict = field(default_factory=dict)
     est_monthly_usd: float | None = None
     cost_note: str | None = None
     access: str = ITEM_ACCESS_FULL
-    # The resource's own tags, cleaned by clean_tags(); what the drawer shows under Tags.
     tags: dict = field(default_factory=dict)
-    # {RELATION_KEY: (ids of other rows,)}: network, subnet, firewall, parent. Drives the topology view.
     relations: dict = field(default_factory=dict)
-    # Structured, display-only JSON (lists of dicts of strings/ints): firewall rules, routes,
-    # listeners, target health, subnets' free addresses. Keys obey the same no-secret rule.
     details: dict = field(default_factory=dict)
-    # SRE signals from FLAGS; findings.py turns them into the Findings tab.
     flags: tuple = ()
 
     def __post_init__(self):
@@ -237,16 +196,12 @@ class InventoryItem:
 
 @dataclass(frozen=True)
 class SectionAccess:
-    """How one service read went in one region. `actions` are the provider actions that read
-    would need (what the dashboard shows under "Launchpad needs read access to ...")."""
 
     category: str
     status: str
     region: str | None = None
     actions: tuple = ()
     message: str | None = None
-    # The provider service inside the section this row is about ("ec2", "autoscaling"), when a
-    # section is fed by more than one and only some could be read.
     service: str | None = None
 
     def __post_init__(self):
@@ -263,7 +218,6 @@ class Section:
     label: str
     items: tuple = ()
     access: tuple = ()
-    # True when the port stopped at scope.max_items_per_section.
     truncated: bool = False
 
     def __post_init__(self):
@@ -291,9 +245,7 @@ class Inventory:
     regions_scanned: tuple
     sections: tuple
     fetched_at: str = field(default_factory=utc_now_iso)
-    # Demo deployments: realistic rows, nothing read from a cloud account.
     simulated: bool = False
-    # Some section or region could not be read in full (denied, error or timeout).
     partial: bool = False
 
     def __post_init__(self):
@@ -330,7 +282,6 @@ class Inventory:
 
 
 def unsupported_section(category, label, *, provider_label=None) -> Section:
-    """A section this provider has no service for: a definitive answer, shown as such."""
     where = f" on {provider_label}" if provider_label else ""
     return Section(category=category, label=label, access=(SectionAccess(
         category=category, status=ACCESS_UNSUPPORTED,
@@ -339,9 +290,6 @@ def unsupported_section(category, label, *, provider_label=None) -> Section:
 
 
 def with_unsupported(inventory: Inventory, categories, labels=None, *, provider_label=None) -> Inventory:
-    """The inventory with an `unsupported` section for every requested category the port did not
-    produce, in CATEGORIES order. The service calls this so a port that only knows the core four
-    never has to."""
     labels = {**DEFAULT_SECTION_LABELS, **(labels or {})}
     present = {s.category: s for s in inventory.sections}
     ordered = tuple(
@@ -363,12 +311,9 @@ def empty_inventory(provider, account_id, scope: DiscoveryScope, *, labels=None,
 
 
 def build_inventory(provider, account_id, scope: DiscoveryScope, sections, *, labels=None, simulated=False) -> Inventory:
-    """Assemble sections (any order, missing ones become empty) into one Inventory, marking it
-    partial when any read was not ok."""
     labels = {**DEFAULT_SECTION_LABELS, **(labels or {})}
     by_category = {s.category: s for s in sections}
     ordered = tuple(by_category.get(c) or Section(category=c, label=labels[c]) for c in scope.categories)
-    # unsupported is a definitive answer (this provider has no such service), not a failed read.
     partial = (
         any(a.status not in (ACCESS_OK, ACCESS_UNSUPPORTED) for s in ordered for a in s.access)
         or any(s.truncated for s in ordered)
@@ -380,8 +325,6 @@ def build_inventory(provider, account_id, scope: DiscoveryScope, sections, *, la
 
 
 class DiscoveryPort:
-    """What a provider implements. The service authenticates (adapter.discovery_credentials) and
-    passes the provider-neutral credentials dict in; the port never stores or logs it."""
 
     provider_id: str | None = None
 
@@ -389,24 +332,17 @@ class DiscoveryPort:
         return dict(DEFAULT_SECTION_LABELS)
 
     def supported_categories(self) -> tuple:
-        """The categories this port can read, in CATEGORIES order. Default: the ones it labels
-        (ports written before networks and the rest label only the core four)."""
         labelled = set(self.section_labels())
         return tuple(c for c in CATEGORIES if c in labelled)
 
     def required_actions(self) -> tuple:
-        """Every read action the port can issue, for the policy data and the dashboard's
-        "what Launchpad reads" list."""
         return ()
 
     def actions_for(self, category) -> tuple:
-        """The subset of required_actions() one section needs; shown beside a denied section."""
         return self.required_actions()
 
     def discover(self, infra, credentials: dict, scope: DiscoveryScope) -> Inventory:
         raise DiscoveryUnavailable(f"{self.provider_id} does not support discovery yet")
 
     def demo_inventory(self, infra, scope: DiscoveryScope) -> Inventory:
-        """Demo deployments: a realistic, clearly simulated inventory derived from hashes of the
-        full infrastructure id (never a UUID prefix). Default: nothing."""
         return empty_inventory(self.provider_id, infra.code, scope, labels=self.section_labels(), simulated=True)

@@ -14,18 +14,11 @@ variable "alb_security_group_id" {
   type = string
 }
 
-# F1b (TLS activation): default off so every ECS plan generated before this feature stays
-# byte-identical (see terraform_worker.py's _generate_config_ecs) — the listener is a
-# distinct resource gated by count, not a toggle on an always-created one, so "disabled"
-# means "does not exist" rather than "exists but inert".
 variable "enable_https" {
   type    = bool
   default = false
 }
 
-# Only read when enable_https = true. Validated at the interpolation sink
-# (terraform_worker.py's _validate_certificate_arn) before this variable is ever set to
-# anything but "".
 variable "certificate_arn" {
   type    = string
   default = ""
@@ -71,10 +64,6 @@ resource "aws_lb_target_group" "main" {
   }
 }
 
-# The default action is a fixed 404, the same as the 443 listener: every app is reached only
-# through its own path or host rule (application-service's aws/alb.py), and those rules carry the
-# CloudFront origin header. The origin-facing prefix list admits CloudFront in every AWS account, so
-# a forwarding default would be reachable from anyone's distribution without the header.
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.main.arn
   port              = "80"
@@ -90,12 +79,6 @@ resource "aws_lb_listener" "http" {
   }
 }
 
-# F1b (TLS activation): count-gated, not a toggle on an always-created resource — with
-# enable_https = false (the default) this resource does not exist, and terraform plans no
-# change to an ECS environment that has never issued a certificate. The default action is
-# a fixed 404, never a forward: every real app is reached only via its own host-header rule
-# (application-service's aws/alb.py), so an unmatched Host on 443 must not fall through to
-# some other app's target group.
 resource "aws_lb_listener" "https" {
   count             = var.enable_https ? 1 : 0
   load_balancer_arn = aws_lb.main.arn

@@ -1,12 +1,3 @@
-"""ALBClient.get_listener_arn must select by port, not by response order.
-
-Per-app path rules are attached to whatever this returns. It used to take
-describe_listeners()[0], which is correct only while an ALB has exactly one listener —
-the condition that stops holding the moment HTTPS adds a :443 listener. A wrong answer
-here does not fail loudly; it silently wires every app's routing rule onto the wrong
-listener.
-"""
-
 import pytest
 from aws.alb import ALBClient
 
@@ -44,14 +35,10 @@ def test_returns_the_only_listener_when_there_is_one():
 
 @pytest.mark.parametrize("listeners", [[HTTP, HTTPS], [HTTPS, HTTP]])
 def test_selects_port_80_regardless_of_response_order(listeners):
-    """The regression. describe_listeners does not promise an order, so with a :443
-    listener present the old [0] indexing was a coin flip."""
     assert _client(listeners).get_listener_arn("alb") == HTTP["ListenerArn"]
 
 
 def test_returns_none_rather_than_falling_back_to_another_port():
-    """No silent fallback: an ALB with only :443 has no path-rule target, and saying so
-    is what lets the caller fail with a real message instead of misrouting."""
     assert _client([HTTPS]).get_listener_arn("alb") is None
 
 
@@ -64,7 +51,6 @@ def test_port_is_selectable_for_the_https_listener():
 
 
 def test_ignores_listeners_with_no_port_key():
-    """A listener dict missing Port must not match by accident."""
     assert _client([{"ListenerArn": "arn:no-port"}]).get_listener_arn("alb") is None
 
 
@@ -77,11 +63,6 @@ def test_queries_the_requested_load_balancer():
 
 
 def test_mock_session_listener_carries_a_port():
-    """Mock-mode deploys go through the same selection path, so the stub has to model
-    Port or every mock deploy strands on 'No :80 listener found'. F1b part 3a: both :80
-    and :443 always exist in mock mode (see mock_session.py's describe_listeners) so a
-    mock end-to-end host-mode deploy can select the 443 listener the same way a real one
-    selects it once terraform has applied the conditional 443 listener."""
     from api.mock.mock_session import MockSession
 
     session = MockSession(region="us-east-1", account_id="000000000000")

@@ -13,7 +13,6 @@ logger = logging.getLogger(__name__)
 
 
 def store_source_connections(user, connections) -> None:
-    """Sign-in with a source provider hands its sealed token pair over on the registered event."""
     if not isinstance(connections, list):
         return
     for item in connections:

@@ -12,7 +12,6 @@ ROUTING_KEYS = ("application.created", "application.updated", "application.delet
 
 
 class ApplicationEventConsumer:
-    """Keeps infrastructure-service's Application mirror in step with application-service."""
 
     def __init__(self, rabbitmq_url):
         self.consumer = ResilientPikaConsumer(
@@ -72,4 +71,3 @@ class ApplicationEventConsumer:
 
     def stop(self):
         self.consumer.stop()
-

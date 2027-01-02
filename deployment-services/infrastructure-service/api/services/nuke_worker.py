@@ -83,9 +83,6 @@ _LEGACY_STEP_PHASES = {
 
 
 def _resources_remaining(run) -> list:
-    """Leftovers that are resources. A scope the verify scan could not read is listed too (type
-    'unchecked', with the reason and the command that checks it) but is not a resource: the run goes
-    on through state_backend, verify and deployment_role, and the certificate carries the scope."""
     return [left for left in run.leftovers if left.get("type") != "unchecked"]
 
 

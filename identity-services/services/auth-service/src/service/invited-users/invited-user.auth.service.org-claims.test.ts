@@ -37,8 +37,6 @@ const USER_ID = '019f2c2b-9b19-71a9-8f3e-cd81d13effb9';
 const ACCOUNT_ID = '9762168d-fbdc-5ee1-aa27-39ad30b6223f';
 const PERSONAL_ORG_ID = personalOrgId(USER_ID);
 
-// refresh() locks the RefreshToken row for the transaction's lifetime (security review
-// M2) — the mocked transaction object needs a LOCK.UPDATE token.
 const withTransactionMock = () =>
     mock.method(sequelize, 'transaction', async (cb: (t: object) => unknown) =>
         cb({ LOCK: { UPDATE: 'UPDATE' }, afterCommit: () => undefined }),
@@ -114,9 +112,6 @@ test('login (ORGS_ENABLED=true): account_id is omitted (not sent as null) when t
     }
 });
 
-// Security review H1(c): the verify hook itself links the newly-verified InvitedUser
-// row to an Account, so the very first token it ever mints with org_id/account_id is
-// already correct — no separate batch backfill required.
 test('H1(c): authenticateWithOTP links account_id at verify time when the claim has none', async () => {
     const txSpy = withTransactionMock();
     const claim = {
@@ -139,8 +134,6 @@ test('H1(c): authenticateWithOTP links account_id at verify time when the claim 
     const querySpy = mock.method(sequelize, 'query', async () => [
         { email_verified_at: verifiedAt },
     ]);
-    // linkAccountForVerifiedIdentity's collision check — no other row holds this
-    // account id yet.
     const userFindOneSpy = mock.method(User, 'findOne', async () => null);
     const invitedFindOneSpy = mock.method(InvitedUser, 'findOne', async () => null);
     const findOrCreateSpy = mock.method(Account, 'findOrCreate', async () => [{}, true]);
@@ -161,8 +154,6 @@ test('H1(c): authenticateWithOTP links account_id at verify time when the claim 
         assert.equal(payload.account_id, expectedAccountId);
         assert.equal(payload.org_id, PERSONAL_ORG_ID);
 
-        // Account.findOrCreate used the deterministic formula, and InvitedUser.update
-        // linked it guarded by account_id: null (never overwriting an existing link).
         const findOrCreateArgs = findOrCreateSpy.mock.calls[0]!.arguments[0] as {
             where: { id: string };
         };
@@ -186,9 +177,6 @@ test('H1(c): authenticateWithOTP links account_id at verify time when the claim 
     }
 });
 
-// Security review R2 (third bullet): the verify hook must NOT merge into an Account a
-// different credential row already holds — that merge is the backfill's own reviewed
-// decision, not a live-request one.
 test('R2: authenticateWithOTP declines to link when the Account is already held by a different row', async () => {
     const txSpy = withTransactionMock();
     const claim = {
@@ -211,7 +199,6 @@ test('R2: authenticateWithOTP declines to link when the Account is already held 
     const querySpy = mock.method(sequelize, 'query', async () => [
         { email_verified_at: verifiedAt },
     ]);
-    // A different InvitedUser row already holds this account id.
     const userFindOneSpy = mock.method(User, 'findOne', async () => null);
     const invitedFindOneSpy = mock.method(
         InvitedUser,
@@ -270,9 +257,6 @@ test('refresh preserves an existing active_org_id instead of resetting to the pe
         account_id: ACCOUNT_ID,
         created_at: new Date(),
     }));
-    // Security review H3(a): a non-personal active_org_id must be re-validated against
-    // the canonical Membership table on every refresh — an active row here is what
-    // allows it to survive.
     const findMembershipSpy = mock.method(Membership, 'findOne', async () => ({
         organization_id: SWITCHED_ORG_ID,
         account_id: ACCOUNT_ID,
@@ -307,10 +291,6 @@ test('refresh preserves an existing active_org_id instead of resetting to the pe
     }
 });
 
-// Security review H3(a): the actual attack this closes. A member is removed from an
-// org (tombstoned) while they're still holding a refresh token scoped to it — without
-// re-validation, they could keep refreshing a token minting access to that org for up
-// to the refresh token's own 30-day lifetime, far past the org_role cache's 60s TTL.
 test('H3(a): refresh resets active_org_id to the personal org once the backing Membership is gone (removed member)', async () => {
     const txSpy = withTransactionMock();
     const REMOVED_ORG_ID = '11111111-1111-1111-1111-111111111111';
@@ -329,8 +309,6 @@ test('H3(a): refresh resets active_org_id to the personal org once the backing M
         account_id: ACCOUNT_ID,
         created_at: new Date(),
     }));
-    // The query filters removed_at: null, so a tombstoned membership is never returned —
-    // this simulates exactly that.
     const findMembershipSpy = mock.method(Membership, 'findOne', async () => null);
     let createdAttrs: Record<string, unknown> = {};
     const createSpy = mock.method(
@@ -360,9 +338,6 @@ test('H3(a): refresh resets active_org_id to the personal org once the backing M
     }
 });
 
-// Security review M2: the refresh-token analog of switch-org.service.test.ts's
-// concurrency test — see that file's comment for what a mocked suite can and can't
-// prove about real Postgres row locking.
 test('M2: a second refresh against an already-rotated token 401s instead of minting a second chain', async () => {
     const txSpy = withTransactionMock();
     let tokenStillLive = true;
@@ -412,7 +387,7 @@ test('refresh backfills active_org_id to the personal org exactly once for a pre
     const txSpy = withTransactionMock();
     const destroySpy = mock.fn(async () => undefined);
     const findTokenSpy = mock.method(RefreshToken, 'findOne', async () => ({
-        active_org_id: null, // pre-ticket-5 row
+        active_org_id: null,
         destroy: destroySpy,
     }));
     const findUserSpy = mock.method(InvitedUser, 'findByPk', async () => ({

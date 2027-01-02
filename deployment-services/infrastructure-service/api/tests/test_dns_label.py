@@ -1,5 +1,3 @@
-"""Infrastructure.dns_label: collision-safe minting, never derived from id, and never
-reissued once the owning infrastructure is hard-deleted."""
 import uuid
 
 import pytest

@@ -1,4 +1,3 @@
-"""A container may listen on any port from 1 to 65535: validation, the ECS sidecar, the EC2 publish mapping."""
 import base64
 
 import pytest

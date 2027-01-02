@@ -13,7 +13,6 @@ interface Props {
   onDismiss: () => void;
 }
 
-/** The first time an app is live: its address as the headline, and what Launchpad already set up. */
 export function LiveHero({ app, url, placeholder, onDismiss }: Props) {
   return (
     <section aria-labelledby="live-title" className="rounded-lg border border-success/30 bg-success-soft px-5 py-5">
@@ -59,7 +58,6 @@ const NEXT_STEPS = [
   { icon: Database, title: 'Add a database', body: 'Create one on the infrastructure page, then attach it to the app.', href: '', cta: 'Open infrastructure', domain: false },
 ] as const;
 
-/** Three quiet next steps after the first success. Hidden with the hero. */
 export function FirstDeployChecklist({ app, canDomain }: { app: Application; canDomain: boolean }) {
   const steps = NEXT_STEPS.filter((s) => !s.domain || canDomain);
   return (

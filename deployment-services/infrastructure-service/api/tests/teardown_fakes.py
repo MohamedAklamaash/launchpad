@@ -1,6 +1,3 @@
-"""A fake cloud REST surface for the GCP and Azure TeardownPort tests: list endpoints (plain, paged by
-a key, or GCP aggregated), item GET/DELETE by URL, a few verbs, and failure switches. Requests are
-recorded so tests can assert order and that read-only methods never mutate."""
 import json
 from types import SimpleNamespace
 
@@ -22,7 +19,6 @@ class FakeCloud:
         self.posts = {}
         self.statuses = {}
         self.on_delete = {}
-        # Page every plain list after this many items: "gcp" answers nextPageToken, "arm" nextLink.
         self.page_size = None
         self.page_style = "gcp"
 

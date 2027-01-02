@@ -11,13 +11,10 @@ on:
   schedule:
     - cron: "17 3 * * *"
 
-# A new push cancels the older run of the same PR. Main, manual and nightly runs each get their
-# own group, so none of them is ever cancelled.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Every job only reads the repository; none needs a writable GITHUB_TOKEN.
 permissions:
   contents: read
 
@@ -32,8 +29,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The kind lanes take ~10 minutes. They always run on main, nightly and by hand; on a PR
-      # only when the diff touches something they exercise. A skipped lane counts as passing.
       - name: Could this change affect the kind lanes?
         id: paths
         env:
@@ -68,19 +63,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      # The customer-facing policy exists in three places: the heredoc in
-      # create_aws_role.sh and both JSON blocks in docs/IAM_POLICIES.md. All three are
-      # rendered from policy.json — a hand-edit to any of them fails here. Stdlib only,
-      # so no install step and no Django settings.
       - name: Policy source-of-truth check
         run: >-
           python deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/generate.py
           --check
 
-      # GCP and Azure onboarding grants: same version+hash discipline, and the generated
-      # regions in create_gcp_service_account.sh / create_azure_service_principal.sh and docs.
-      # The AWS teardown catalog (kinds, per-day prices, removal commands) is baked into
-      # app_scripts/verify_cleanup.sh, which customers run from a pinned URL.
       - name: AWS teardown catalog drift check
         run: >-
           python deployment-services/infrastructure-service/api/cloud_providers/aws/teardown/generate.py
@@ -91,8 +78,6 @@ jobs:
           python deployment-services/infrastructure-service/api/cloud_providers/cloud_policy_generate.py
           --check
 
-  # One job per script family, in parallel. `tests` run first, then shellcheck over `files`.
-  # Each test runs against a stubbed CLI (app_scripts/tests/fake_*.sh): no cloud credentials.
   test-onboarding-script:
     name: Onboarding scripts (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -100,23 +85,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # create_aws_role.sh: trust-policy ExternalId merge, compute-type union, the refusal on a
-          # CloudFormation-managed role, and the read-only account preflight.
           - name: AWS
             tests: >-
               app_scripts/tests/test_multi_infra_trust_policy.sh
               app_scripts/tests/test_aws_preflight.sh
             files: >-
               app_scripts/create_aws_role.sh app_scripts/tests/test_aws_preflight.sh
-          # GCP and Azure onboarding: exact grants, idempotent reruns, mock and dry-run, and the
-          # Azure client secret reaching only the callback body.
           - name: GCP and Azure onboarding
             tests: app_scripts/tests/test_gcp_azure_scripts.sh
             files: >-
               app_scripts/create_gcp_service_account.sh app_scripts/create_azure_service_principal.sh
               app_scripts/tests/test_gcp_azure_scripts.sh app_scripts/tests/fake_gcloud.sh app_scripts/tests/fake_az.sh
-          # delete_gcp_launchpad.sh and delete_azure_launchpad.sh: only labelled resources, dependency
-          # order, shared access kept, verifier exit codes, cost total and VerifyReport JSON.
           - name: GCP and Azure teardown
             tests: >-
               app_scripts/tests/test_gcp_teardown_script.sh
@@ -125,9 +104,6 @@ jobs:
               app_scripts/delete_gcp_launchpad.sh app_scripts/tests/test_gcp_teardown_script.sh
               app_scripts/delete_azure_launchpad.sh app_scripts/tests/test_azure_teardown_script.sh
               app_scripts/tests/fake_az.sh
-          # create_k8s_service_account.sh (Role is exactly byo/policy.json, namespace-scoped, idempotent,
-          # preflight refusals change nothing) and delete_k8s_service_account.sh (LoadBalancers before
-          # the namespace, Retain volumes only on consent, stuck namespace reported with exit 3).
           - name: Kubernetes
             tests: >-
               app_scripts/tests/test_k8s_service_account_script.sh
@@ -136,8 +112,6 @@ jobs:
               app_scripts/create_k8s_service_account.sh app_scripts/tests/test_k8s_service_account_script.sh
               app_scripts/tests/fake_kubectl.sh app_scripts/delete_k8s_service_account.sh
               app_scripts/tests/test_k8s_teardown_script.sh
-          # verify_cleanup.sh: billable leftovers exit 2, deleted ones the tagging API still lists are
-          # skipped, an SCP-denied region is skipped, read-only calls only.
           - name: Cleanup verifier
             tests: app_scripts/tests/test_verify_cleanup.sh
             files: app_scripts/verify_cleanup.sh app_scripts/tests/test_verify_cleanup.sh
@@ -172,13 +146,8 @@ jobs:
           python-version: "3.11"
 
       - name: Install cfn-lint
-        # Pinned, same discipline as check-python's ruff==0.16.5: an unpinned install
-        # means an unrelated commit can turn CI red when cfn-lint cuts a new release.
         run: pip install cfn-lint==1.57.2
 
-      # Structural validation over the generated templates' output, not a dependency of
-      # generate.py itself (stays stdlib-only). No AWS credentials, same offline posture
-      # as check-terraform's `validate`.
       - name: Lint generated CFN templates
         run: >-
           cfn-lint
@@ -205,8 +174,6 @@ jobs:
           python-version: "3.11"
 
       - name: Install ruff
-        # Pinned: an unpinned install means a new ruff release can turn CI red on a
-        # commit that changed nothing. Bump deliberately.
         run: pip install ruff==0.16.5
 
       - name: Syntax check
@@ -310,10 +277,6 @@ jobs:
       - name: Pack smoke
         run: pnpm smoke
 
-  # Sharded by a stable hash of the test id (.github/ci/pytest_shard.py), each shard parallel
-  # across the runner's cores with pytest-xdist. Django test DBs are in-memory SQLite, so every
-  # xdist worker owns its own. Parametrize ids must be deterministic or workers disagree on the
-  # collected set and xdist aborts.
   test-python:
     name: Tests (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -346,7 +309,6 @@ jobs:
           pip install -r deployment-services/requirements.txt -r payment-service/requirements.txt
           pytest==9.1.1 pytest-django==4.12.0 pytest-xdist==3.8.0
 
-      # The fakecloud-marked tests have their own job (test-fakecloud) with terraform.
       - name: Tests
         run: python -m pytest -q -m "not fakecloud" -n auto --dist worksteal -p pytest_shard --shard ${{ matrix.shard }}
         working-directory: ${{ matrix.service }}
@@ -378,7 +340,7 @@ jobs:
           cache: pip
           cache-dependency-path: deployment-services/requirements.txt
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
         with:
           terraform_version: 1.7.0
           terraform_wrapper: false
@@ -386,11 +348,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r deployment-services/requirements.txt pytest==9.1.1 pytest-django==4.12.0
 
-      # The real GCP and Azure adapters, end to end over HTTP, against deployment-services/fakecloud
-      # (STS / Entra token exchange with real signed tokens, Cloud Run and Container Apps runtime
-      # operations, in-account builds, discovery, teardown, failure hints) plus `terraform validate`
-      # of the roots LayoutProvisioner renders. No cloud account, no credential, no spend. What it
-      # cannot prove is that Google or Microsoft accept these bodies: scratchpad/lp-fakecloud-report.md.
       - name: Fake-cloud lane (infrastructure-service)
         run: python -m pytest -q -m fakecloud -rA
         working-directory: deployment-services/infrastructure-service
@@ -427,7 +384,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r deployment-services/requirements.txt pytest==9.1.1 pytest-django==4.12.0 pytest-timeout==2.4.0
 
-      # Pinned versions; kind v0.25.0 pins its own node image by digest.
       - name: Install kind and kubectl
         run: |
           mkdir -p "$HOME/bin"
@@ -439,17 +395,12 @@ jobs:
       - name: Runner is shellcheck-clean
         run: shellcheck -S warning deploy/k8s-kind/run-kind-lane.sh
 
-      # The real K8sDeployer through the generic kubeconfig target: deploy v1, roll out v2,
-      # roll back to v1 (each checked over HTTP through ingress-nginx), runtime logs, delete.
-      # Two parallel jobs on separate clusters: LANE=direct (deploy, rollout, rollback, logs, BYO
-      # onboarding, in-cluster build, host route, teardown) and LANE=agent (BYO agent mode).
       - name: Run the ${{ matrix.lane }} lane on kind
         timeout-minutes: 25
         run: deploy/k8s-kind/run-kind-lane.sh
         env:
           LANE: ${{ matrix.lane }}
 
-  # Three parallel parts of the same check, selected per step by matrix.part.
   check-deploy-config:
     name: Deploy config (deploy/ec2, ${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -504,9 +455,7 @@ jobs:
           d="$(mktemp -d)"
           python3 deploy/ec2/gen-env.py --dummy --out "$d/env"
           LAUNCHPAD_TEST_HOST=1 deploy/ec2/check-env.sh "$d/env"
-          # Dummy (MODE=dev, DEPLOY_ENV=demo) values are refused on anything but a declared test host.
           ! deploy/ec2/check-env.sh "$d/env"
-          # Tunnel mode refuses a placeholder or dummy connector token.
           ! LAUNCHPAD_TEST_HOST=1 EDGE_MODE=tunnel deploy/ec2/check-env.sh "$d/env"
 
       - name: check-env.sh rules for Beta providers in production (REAL_PROVISIONING_PROVIDERS)
@@ -541,14 +490,10 @@ jobs:
         if: matrix.part == 'scripts'
         run: bash deploy/ec2/tests/deploy-rollback.sh
 
-      # promote.sh against stub child scripts: backup before purge before flip before deploy, the
-      # demo-row gate, whole-promotion rollback (env + previous tag), doctor never rolls back.
       - name: promote.sh ordering, demo-data gate and rollback
         if: matrix.part == 'scripts'
         run: bash deploy/ec2/tests/promote.sh
 
-      # Real ssh-keygen signatures against a stub curl/docker/promote.sh: only the pinned key's pointer is
-      # applied; replayed, expired, unsigned or malformed pointers and missing images are refused.
       - name: pull-updater.sh trust rules, and deploy.sh/promote.sh never overlap
         if: matrix.part == 'scripts'
         run: bash deploy/ec2/tests/pull-updater.sh
@@ -602,8 +547,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r k8s-agent/requirements.txt pytest==9.1.1
 
-      # The in-cluster agent's own guarantees: signature, expiry, replay, infrastructure binding,
-      # the path/verb allowlist, and the loop's behaviour when Launchpad revokes its token.
       - name: Run tests
         run: python -m pytest -q k8s-agent/tests
 
@@ -666,9 +609,6 @@ jobs:
       - name: Unit tests (node --test)
         run: pnpm test:unit
 
-      # Lint + tsc don't catch build-time failures: Vercel was broken for three weeks
-      # while CI stayed green. Build through a no-op adapter, standalone output on, the
-      # same path Vercel's adapter takes (see scripts/ci-noop-adapter.mjs).
       - name: Build (adapter path, as on Vercel)
         run: pnpm run build
         env:
@@ -679,8 +619,6 @@ jobs:
         run: node scripts/bundle-budget.mjs
 
   check-e2e:
-    # The browser suite needs a whole demo stack (manual/nightly lane, see e2e/README.md). Per PR,
-    # only make sure it still compiles and every spec loads.
     name: Typecheck & list (e2e suite)
     runs-on: ubuntu-latest
     defaults:
@@ -709,8 +647,6 @@ jobs:
       - name: Specs load
         run: pnpm list-tests
 
-  # One job per tree. Providers come from a cached plugin dir, so `init` does not re-download
-  # them for each of the ~45 roots.
   check-terraform:
     name: Format & Validate (terraform, ${{ matrix.tree }})
     runs-on: ubuntu-latest
@@ -723,7 +659,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
         with:
           terraform_version: 1.7.0
 
@@ -739,10 +675,6 @@ jobs:
           key: terraform-providers-${{ matrix.tree }}-${{ hashFiles('deployment-services/infrastructure-service/infra/**/*.tf', 'infra/**/*.tf') }}
           restore-keys: terraform-providers-${{ matrix.tree }}-
 
-      # GCP and Azure (Beta) are never applied from CI: there is no cloud account. validate is the
-      # only gate they have; see infra/gcp/README.md and infra/azure/README.md. The examples are
-      # the renderer's golden roots (test_terraform_layout pins them), so this also validates every
-      # module call the GCP/Azure root generator makes.
       - name: Terraform fmt
         if: matrix.tree != 'platform'
         run: terraform fmt -check -recursive deployment-services/infrastructure-service/infra/${{ matrix.tree }}
@@ -758,10 +690,6 @@ jobs:
             echo "::endgroup::"
           done
 
-      # Platform-owned, unlike every module above. platform-dns writes DNS for all tenants,
-      # platform-builder is where every customer build runs, platform-templates is a deliberately
-      # public-readable bucket: a typo in their IAM or access wiring is not something to discover
-      # at apply time.
       - name: Terraform fmt and validate (platform-owned trees)
         if: matrix.tree == 'platform'
         run: |

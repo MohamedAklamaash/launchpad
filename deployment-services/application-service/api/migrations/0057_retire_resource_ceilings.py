@@ -2,7 +2,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    """Per-infrastructure ceilings are retired; columns stay NOT NULL for rolling deploys. Drop later."""
 
     dependencies = [("api", "0056_application_machine_size")]
 

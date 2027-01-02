@@ -1,14 +1,5 @@
 version: 0.2
 
-# Launchpad starts each build with these set per build (StartBuild environment overrides):
-#   LP_SOURCE_URI   s3:// URI of the source tarball in this module's bucket
-#   LP_CONTEXT_DIR  build context, relative to the unpacked tarball
-#   LP_DOCKERFILE   Dockerfile path, relative to the build context
-#   LP_IMAGE        full image reference to push (this infrastructure's ECR repository)
-# Every value is quoted below; none is ever evaluated as shell.
-# CodeBuild's standard images start dockerd themselves in privileged mode; a custom image
-# (var.build_image) may not, so the first step starts it when no daemon answers.
-
 env:
   shell: bash
 

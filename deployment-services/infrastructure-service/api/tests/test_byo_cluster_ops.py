@@ -1,6 +1,3 @@
-"""ClusterOps (byo/ops.py): the namespace-scoped operations bring-your-own teardown runs, over a raw
-REST transport (direct today, the in-cluster agent later), and the direct transport's vetted path
-(SSRF pin, verified TLS, timeouts)."""
 import re
 
 import pytest

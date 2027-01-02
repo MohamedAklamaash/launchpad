@@ -1,4 +1,3 @@
-# OPT-IN: install and enable only after RUNBOOK §6d. Disable with: systemctl disable --now launchpad-updater.timer
 [Unit]
 Description=Launchpad pull-based release updater, every 10 minutes
 

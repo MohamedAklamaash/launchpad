@@ -1,13 +1,3 @@
-"""F7 ticket 5 — the legacy platform builder (aws/platform_builder.py), reached through
-the build registry with LEGACY_PLATFORM_BUILDER_ENABLED on.
-
-Covers: RunTask's exact containerOverrides shape (no credential in overrides/env, only
-S3 keys), unguessable build ids, S3 cleanup on success/failure/timeout/exception, a
-timed-out build being force-stopped, exit-code-to-outcome mapping (including the init
-container's dependsOn failure showing up as "kaniko never ran"), digest capture via ECR
-rather than log parsing, the Docker Hub rate-limit special case, mock mode, and that no
-secret is ever logged or placed in a RunTask override.
-"""
 import base64
 import json
 import uuid
@@ -37,7 +27,6 @@ def wait_for_build(handle, timeout=None):
 
 @pytest.fixture(autouse=True)
 def _legacy_builder_on(settings):
-    """These tests pin the legacy platform builder, which only runs behind its flag now."""
     settings.LEGACY_PLATFORM_BUILDER_ENABLED = True
 
 ACCOUNT_ID = "123456789012"
@@ -128,7 +117,6 @@ def _mock_tarball_names():
 
 
 class _FakeTarfile:
-    """Stands in for `tarfile.open(...).getnames()` without writing a real tarball."""
 
     def __init__(self, names):
         self._names = names
@@ -145,10 +133,6 @@ class _FakeTarfile:
 
 @pytest.fixture
 def harness(monkeypatch):
-    """Patches every AWS seam `aws/platform_builder.py` touches: `boto3.client` (sts/ecr
-    only — s3/ecs/logs must come from the assumed launcher session, enforced below),
-    `boto3.Session` (the launcher session), and the GitHub source fetch (never actually
-    hits GitHub)."""
     sts_client = MagicMock()
     sts_client.assume_role.return_value = _sts_response()
 
@@ -215,8 +199,6 @@ def _stopped_task(exit_code=0, init_exit_code=0, stopped_reason=""):
     }
 
 
-# ── start_build: RunTask shape ──────────────────────────────────────────────────────
-
 def test_run_task_overrides_carry_only_s3_keys_never_a_credential(make_app, harness):
     app, infra = make_app()
 
@@ -261,7 +243,7 @@ def test_docker_config_credential_written_to_s3_not_to_run_task(make_app, harnes
     body = json.loads(put_kwargs["Body"])
     registry = f"{ACCOUNT_ID}.dkr.ecr.{REGION}.amazonaws.com"
     decoded_auth = base64.b64decode(body["auths"][registry]["auth"]).decode()
-    assert harness.ecr_password in decoded_auth  # the one place it's allowed to live
+    assert harness.ecr_password in decoded_auth
     run_task_kwargs = json.dumps(harness.ecs.run_task.call_args.kwargs)
     assert harness.ecr_password not in run_task_kwargs
 
@@ -278,14 +260,10 @@ def test_no_secret_ever_logged(make_app, harness, caplog):
 
 
 def test_only_sts_and_ecr_use_raw_platform_keys(make_app, harness):
-    """s3/ecs must come from the assumed launcher session — enforced by `harness`
-    raising if boto3.client() is called for either directly."""
     app, infra = make_app()
 
-    start_build(app, infra, SHA)  # would raise via harness's _boto3_client otherwise
+    start_build(app, infra, SHA)
 
-
-# ── unguessable build ids ───────────────────────────────────────────────────────────
 
 def test_build_ids_are_distinct_uuid4(make_app, harness):
     app, infra = make_app()
@@ -306,8 +284,6 @@ def test_source_and_docker_config_keys_are_nested_under_the_build_id(make_app, h
     assert handle.state['source_key'] == f"sources/{handle.build_id}/source.tar.gz"
     assert handle.state['docker_config_key'] == f"sources/{handle.build_id}/docker-config.json"
 
-
-# ── S3 cleanup ───────────────────────────────────────────────────────────────────────
 
 def test_cleanup_on_successful_wait(make_app, harness):
     app, infra = make_app()
@@ -376,8 +352,6 @@ def test_no_cleanup_attempted_when_nothing_was_ever_uploaded(make_app, harness, 
     harness.s3.delete_object.assert_not_called()
 
 
-# ── timeout / exit-code mapping ──────────────────────────────────────────────────────
-
 def test_timeout_force_stops_the_task(make_app, harness):
     app, infra = make_app()
     handle = start_build(app, infra, SHA)
@@ -416,8 +390,6 @@ def test_kaniko_nonzero_exit_is_failure(make_app, harness):
 
 
 def test_init_container_failure_means_kaniko_never_ran(make_app, harness):
-    """The init container's dependsOn condition SUCCESS means Kaniko never starts if init
-    fails — exitCode comes back None/missing, which must map to failure, not success."""
     app, infra = make_app()
     handle = start_build(app, infra, SHA)
     task = {
@@ -431,8 +403,6 @@ def test_init_container_failure_means_kaniko_never_ran(make_app, harness):
     with pytest.raises(BuildError):
         wait_for_build(handle)
 
-
-# ── digest capture ───────────────────────────────────────────────────────────────────
 
 def test_digest_captured_via_ecr_describe_images_not_log_parsing(make_app, harness):
     app, infra = make_app()
@@ -456,8 +426,6 @@ def test_digest_lookup_failure_is_soft(make_app, harness):
 
     assert result.image_digest is None
 
-
-# ── Docker Hub rate limit ───────────────────────────────────────────────────────────
 
 def test_docker_hub_rate_limit_message(make_app, harness):
     app, infra = make_app()
@@ -521,8 +489,6 @@ def test_failure_without_logs_falls_back_to_stopped_reason(make_app, harness):
         wait_for_build(handle)
 
 
-# ── mock mode ────────────────────────────────────────────────────────────────────────
-
 def test_mock_infra_never_touches_real_aws(make_app, harness, monkeypatch):
     app, infra = make_app(is_mock=True)
     dev = SimpleNamespace(mode="dev", aws_access_key_id="x", aws_secret_access_key="y")
@@ -563,8 +529,6 @@ def test_mock_digest_is_deterministic_for_same_app_and_build(make_app, monkeypat
     assert result1.image_digest == result2.image_digest
 
 
-# ── refusals ─────────────────────────────────────────────────────────────────────────
-
 def test_refuses_mock_infra_in_real_mode(make_app, harness):
     app, infra = make_app(is_mock=True)
 
@@ -588,8 +552,6 @@ def test_refuses_infra_with_no_ecr_repository(make_app, harness):
     with pytest.raises(BuildError, match="no provisioned container registry"):
         start_build(app, infra, SHA)
 
-
-# ── Dockerfile / build_context mapping ──────────────────────────────────────────────
 
 def test_default_build_context_uses_tarball_top_dir_only(make_app, harness):
     app, infra = make_app(dockerfile_path="Dockerfile", build_context="")

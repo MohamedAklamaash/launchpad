@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# set-demo-mode.sh flips a production-guarded host to the demo profile and set-real-mode.sh flips
-# it back; check-env.sh refuses unknown DEPLOY_ENV values and half-mocked demo hosts.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
@@ -10,7 +8,7 @@ ok() { echo "ok - $*"; }
 no() { echo "not ok - $*"; fails=$((fails + 1)); }
 
 host="$work/host"
-fresh() { # a host that already went through set-real-mode.sh (production guard, no platform AWS)
+fresh() {
     rm -rf "$host" "$work/backups"
     mkdir -p "$host" "$work/backups"
     cp "$here/check-env.sh" "$here/set-real-mode.sh" "$here/set-demo-mode.sh" "$host/"

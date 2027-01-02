@@ -27,8 +27,6 @@ const SignupSteps = lazy(() => import('./_components/signup-steps'));
 
 type CredsStep = 'login' | 'signup' | 'otp' | 'forgot' | 'verify-reset' | 'reset-done';
 
-// Not useSearchParams: that hook makes the statically rendered page bail out to client rendering,
-// so the sign-in form would only appear once the JS bundle has run. null while prerendering.
 const noSubscribe = () => () => {};
 function useQuery() {
   const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => null);

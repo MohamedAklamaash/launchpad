@@ -1,13 +1,3 @@
-"""F7 ticket 7 — abuse limits on the platform build path.
-
-The Redis-backed primitives themselves (acquire_concurrency_slot/release_concurrency_slot
-fixed-window math, fail-closed on Redis down) are covered in
-infrastructure-service/api/tests/test_rate_budget.py, alongside customer_call_budget —
-one shared module, one test file. These tests cover the wiring:
-ApplicationDeploymentService._enforce_build_budgets/_release_build_concurrency_slot
-actually gate and release around the platform build step of a real deploy_application
-call, on every exit path.
-"""
 import uuid
 from unittest.mock import patch
 
@@ -28,7 +18,7 @@ DIGEST = "sha256:" + "f" * 64
 
 @pytest.fixture
 def unlimited_build_budget():
-    """Overrides conftest's autouse no-op so these tests run the real budget gate."""
+    pass
 
 
 @pytest.fixture
@@ -117,8 +107,6 @@ def _patch_ecs(ecs_cls):
     )
 
 
-# ── caps enforced ──────────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_concurrency_cap_blocks_the_build_and_never_starts_it(new_app, mock_service, monkeypatch, settings):
     settings.PLATFORM_BUILD_MAX_CONCURRENT_PER_INFRA = 2
@@ -140,8 +128,6 @@ def test_concurrency_cap_blocks_the_build_and_never_starts_it(new_app, mock_serv
     app.refresh_from_db()
     assert app.status == "FAILED"
 
-
-# ── release on every exit path ──────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_slot_released_on_success(new_app, mock_service, monkeypatch, settings):
@@ -182,8 +168,6 @@ def test_slot_released_when_the_build_fails(new_app, mock_service, monkeypatch, 
 
 @pytest.mark.django_db
 def test_slot_released_when_the_build_times_out(new_app, mock_service, monkeypatch, settings):
-    """platform_builder.wait_for_build raises BuildError on a force-stopped timeout —
-    same exception type as any other build failure from this service's point of view."""
     app, _env = new_app
     service, _session = mock_service
     _patch_builder(monkeypatch, wait_raises=BuildError("Build timed out after 1800 seconds"))
@@ -221,8 +205,6 @@ def test_slot_released_on_an_unrelated_exception_mid_build(new_app, mock_service
     assert released == [f"builds_concurrent:{app.infrastructure_id}"]
 
 
-# ── Redis down fails closed ──────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_redis_down_on_concurrency_check_fails_closed(new_app, mock_service, monkeypatch, settings):
     app, _env = new_app
@@ -242,7 +224,6 @@ def test_redis_down_on_concurrency_check_fails_closed(new_app, mock_service, mon
 
     with pytest.raises(ValueError, match="unavailable") as excinfo:
         service.deploy_application(app)
-    # A limiter outage may be transient, so it stays retryable (not BuildLimitExceeded).
     assert not isinstance(excinfo.value, BuildLimitExceeded)
 
     app.refresh_from_db()
@@ -250,8 +231,6 @@ def test_redis_down_on_concurrency_check_fails_closed(new_app, mock_service, mon
 
 
 def test_worker_acks_a_build_limit_refusal_instead_of_retrying():
-    """A refusal is recorded once; retrying would charge the budget again and write
-    another FAILED row per attempt."""
     import inspect
 
     from api.management.commands import run_worker
@@ -261,4 +240,3 @@ def test_worker_acks_a_build_limit_refusal_instead_of_retrying():
     generic_branch = source.index("except Exception:", limit_branch - 400)
     assert limit_branch < generic_branch
     assert "DeploymentQueue.ack_job(job)" in source[limit_branch:generic_branch]
-

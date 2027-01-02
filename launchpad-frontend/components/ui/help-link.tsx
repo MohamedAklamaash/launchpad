@@ -2,7 +2,6 @@ import Link from 'next/link';
 import { ArrowUpRight, CircleHelp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-/** Quiet link to the docs page for the current step or screen. */
 export function HelpLink({ href, label = 'Help with this step', className }: { href: string; label?: string; className?: string }) {
   const external = /^https?:/.test(href);
   const cls = cn(

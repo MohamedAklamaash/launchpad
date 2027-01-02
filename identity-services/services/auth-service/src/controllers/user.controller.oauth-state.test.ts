@@ -2,9 +2,6 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 
-// env.ts validates process.env at import time via zod — every required field needs a
-// value before the first (dynamic) import of anything that pulls it in, since these are
-// test-only dummy values, never real secrets.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -26,8 +23,6 @@ process.env.REDIS_PORT = '1';
 process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
-// Importing the controller pulls in UserFacadeService, whose methods we mock below rather
-// than exercise for real (no GitHub, no DB).
 const { LoginWithGitHub, GitHubCallback } = await import('@/controllers/user.controller');
 const { UserFacadeService } = await import('@/service/user.facade.service');
 const { OAUTH_STATE_COOKIE, HOST_OAUTH_STATE_COOKIE, generateOAuthState } =
@@ -120,9 +115,6 @@ test('callback with a valid state cookie but no state query param (attacker link
         throw new Error('token exchange should not have been called');
     });
     try {
-        // Simulates the realistic login-CSRF attempt: the victim has a fresh, legitimate
-        // state cookie from their own /login, but the attacker's crafted callback link
-        // carries no state (or someone else's), since the attacker never gets that cookie.
         const jar: Jar = { value: generateOAuthState() };
         const { res, getRedirect } = fakeResponse(jar);
         await GitHubCallback(fakeRequest({ code: 'attacker-code' }, jar), res);
@@ -359,19 +351,16 @@ const validStateFlow = async () => {
 test('B5: every callback failure redirects to /login with a fixed code, never JSON or raw text', async () => {
     const { HttpError } = await import('@launchpad/common');
 
-    // Cancel on GitHub's consent screen.
     let { jar, state } = await validStateFlow();
     let r = fakeResponse(jar);
     await GitHubCallback(fakeRequest({ error: 'access_denied', state }, jar), r.res);
     assert.equal(r.getRedirect(), 'http://localhost:3000/login?error=access_denied');
 
-    // Valid state but no code.
     ({ jar, state } = await validStateFlow());
     r = fakeResponse(jar);
     await GitHubCallback(fakeRequest({ state }, jar), r.res);
     assert.equal(r.getRedirect(), 'http://localhost:3000/login?error=oauth_missing_code');
 
-    // Token exchange throws something with internal detail in its message.
     const leaky = mock.method(UserFacadeService.prototype, 'handleCallback', async () => {
         throw new Error('connect ECONNREFUSED 10.0.0.5:443 secret-ish detail');
     });
@@ -385,7 +374,6 @@ test('B5: every callback failure redirects to /login with a fixed code, never JS
         leaky.mock.restore();
     }
 
-    // The account-link conflict keeps a specific code the login page explains.
     const conflict = mock.method(UserFacadeService.prototype, 'handleCallback', async () => {
         throw new HttpError(409, 'This email is already linked to a different GitHub account.');
     });

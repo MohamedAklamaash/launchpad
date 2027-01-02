@@ -37,7 +37,6 @@ const withTransactionMock = () =>
 
 const service = new InvitedUserService();
 
-// otp-attempts.ts opens an ioredis client at import; stub eval so no test reaches a real Redis.
 const withRedisCounter = () => {
     const counts = new Map<string, number>();
     const evalSpy = mock.method(
@@ -82,10 +81,6 @@ test('register: createOTP dedupes any prior register-purpose OTP before minting 
         'add',
         async () => undefined as never,
     );
-    // PublishUserRegistered is a plain function export, not mockable in this ESM/esbuild
-    // setup (Cannot redefine property) — register() already wraps its call in a
-    // try/catch that only logs, so letting it run for real (and fail, since there's no
-    // live AMQP connection in tests) doesn't affect this test's outcome.
     const originalConsoleError = console.error;
     console.error = () => {};
 
@@ -112,7 +107,6 @@ test('register: createOTP dedupes any prior register-purpose OTP before minting 
         const createArgs = createOtpSpy.mock.calls[0]?.arguments[0] as { purpose: string };
         assert.equal(createArgs.purpose, 'register');
 
-        // R2: the plaintext-OTP job must not linger in Redis after BullMQ processes it.
         const jobOptions = queueSpy.mock.calls[0]?.arguments[2] as Record<string, unknown>;
         assert.equal(jobOptions.removeOnComplete, true);
         assert.deepEqual(jobOptions.removeOnFail, { age: 3600 });
@@ -129,13 +123,6 @@ test('register: createOTP dedupes any prior register-purpose OTP before minting 
 });
 
 test("register: inviting an already-invited-but-unverified user to a second infra invalidates the first infra's still-live code (security review R2)", async () => {
-    // R2: this used to be scoped to (user, purpose, infra_id) specifically so infra-1's
-    // still-live code would survive an infra-2 invite — but the OTP verify lookup
-    // (authenticateWithOTP) matches ANY live REGISTER code for the user, not one scoped
-    // to a specific infra, so K simultaneous invites handed an attacker K codes to guess
-    // against the same account at once. Deduped by (user, purpose) alone now: inviting
-    // to infra-2 replaces whichever REGISTER code (infra-1's) was still outstanding, so
-    // there is never more than one live code per user.
     const redis = withRedisCounter();
     const txSpy = withTransactionMock();
     const existingUser = {

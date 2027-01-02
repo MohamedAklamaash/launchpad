@@ -1,6 +1,3 @@
-"""Source-provider ports: every catalog provider has exactly one implementation, and nothing outside
-api/sources/ branches on which provider an application uses (builders, previews, webhooks and the
-create path all go through the registry). GitHub-only modules that predate the port are listed."""
 import re
 from pathlib import Path
 
@@ -22,8 +19,6 @@ BYPASS_IMPORT = re.compile(
 )
 SOURCE_ENTRY_POINTS = ("fetch_source_tarball", "resolve_commit_sha")
 
-# Modules that are the GitHub implementation or serve a GitHub-only route; nothing else may grow a
-# provider branch. Lower a count when a branch moves behind the port.
 PROVIDER_BRANCH_ALLOWED: dict[str, int] = {}
 GITHUB_ONLY_MODULES = {"aws/github_source.py", "api/services/github_repos.py", "api/views/github_repos.py"}
 

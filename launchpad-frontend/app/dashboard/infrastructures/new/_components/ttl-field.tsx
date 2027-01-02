@@ -4,10 +4,6 @@ import { describeHours, TTL_CHOICES } from '@/lib/ttl';
 const SELECT_CLASS =
   'h-8 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 py-1 text-base outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 md:text-sm dark:bg-input/20';
 
-/**
- * Trial mode at create time. `value` null is "not asked for": the server then applies the
- * organization's default if there is one. 0 is an explicit Off that overrides that default.
- */
 export function TtlField({
   value,
   orgDefaultHours,

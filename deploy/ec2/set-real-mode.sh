@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Flips an existing host from demo mode (MODE=dev, mocked AWS) to the production guard:
-#   .env                          DEPLOY_ENV=production
-#   application/infrastructure/dns-writer/payment.env   MODE=prod
-#   any of those with placeholder platform AWS values    ALLOW_NO_PLATFORM_AWS=1
-# Backs up .env and env/ first (root-only), keeps every file mode 600, then runs check-env.sh and
-# restores the backup if it fails. Prints no values. Redeploy afterwards: ./deploy.sh <sha>.
-#   usage: set-real-mode.sh [launchpad dir]   (default: the directory holding this script)
-#   BACKUP_ROOT (default /root) is where launchpad-env-backup-<timestamp>/ is written.
 set -euo pipefail
 root="$(cd "${1:-$(dirname "$0")}" && pwd)"
 env_dir="$root/env"
@@ -34,7 +26,7 @@ restore() {
     echo "restored the previous env from $backup" >&2
 }
 
-set_key() { # file key value
+set_key() {
     if grep -qE "^$2=" "$1"; then
         sed -i "s|^$2=.*|$2=$3|" "$1"
     else
@@ -43,7 +35,7 @@ set_key() { # file key value
     chmod 600 "$1"
 }
 
-has_placeholder() { # file keys...
+has_placeholder() {
     local file="$1" k v; shift
     for k in "$@"; do
         v="$(grep -E "^$k=" "$file" | head -1 | cut -d= -f2-)"
@@ -60,8 +52,6 @@ set_key "$root/.env" DEPLOY_ENV production
 for f in application.env infrastructure.env dns-writer.env payment.env; do
     [ -f "$env_dir/$f" ] && set_key "$env_dir/$f" MODE prod
 done
-# The default path (keyless trust, in-account builds, customer-account URLs) needs no platform AWS
-# value. ALLOW_NO_PLATFORM_AWS=1 is added only to a legacy path whose values are still placeholders.
 keyval() { grep -E "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2-; }
 infra_env="$env_dir/infrastructure.env"
 keyless=0

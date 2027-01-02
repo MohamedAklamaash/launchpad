@@ -1,6 +1,3 @@
-"""Workers and cron jobs end to end through the real deploy, sleep, wake and delete code, against the
-mock AWS session and the mock Kubernetes API: what gets created, that sleep pauses every piece, and that
-delete removes every piece by its exact name."""
 import json
 import uuid
 from types import SimpleNamespace
@@ -132,8 +129,6 @@ def _context_with(session):
 
     return context
 
-
-# ── ECS Fargate ──────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_ecs_worker_is_a_service_with_no_load_balancer_and_no_port(monkeypatch, calls):
@@ -293,8 +288,6 @@ def test_cron_run_history_comes_from_the_tasks_of_the_apps_family(monkeypatch, c
     assert history["runs"][0]["exit_code"] == 0 and history["runs"][0]["duration_seconds"] == 30
 
 
-# ── Kubernetes (EKS) ─────────────────────────────────────────────────────────────────────
-
 def _k8s_objects(app):
     return mock_k8s.get_mock_apis(str(app.infrastructure_id)).state.objects
 
@@ -404,8 +397,6 @@ def test_deleting_a_kubernetes_job_app_removes_its_workload_and_namespace(monkey
     assert not any(k in (object_kind, "namespace") for k, _ns, _n in _k8s_objects(app))
 
 
-# ── Demo and unsupported targets ─────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_a_demo_target_deploys_a_job_app_without_a_cloud(monkeypatch, demo_mode):
     from api.models.environment import Environment
@@ -470,8 +461,6 @@ def test_with_the_flag_off_a_web_apps_task_definition_is_unchanged(settings, mon
     assert "PORT" in {e["name"] for e in app_container["environment"]}
 
 
-# ── Rollback ─────────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_rolling_back_a_cron_app_applies_the_earlier_image_to_the_schedule(monkeypatch, calls):
     from api.models.deployment import Deployment
@@ -491,8 +480,6 @@ def test_rolling_back_a_cron_app_applies_the_earlier_image_to_the_schedule(monke
     assert image.endswith(first.image_digest) if first.image_digest else image.endswith(first.image_tag)
     assert Deployment.objects.filter(application=app, triggered_by="ROLLBACK", status="SUCCEEDED").count() == 1
 
-
-# ── Metrics on apps without a load balancer ──────────────────────────────────────────────
 
 def _metrics(app, monkeypatch):
     from datetime import datetime, timezone

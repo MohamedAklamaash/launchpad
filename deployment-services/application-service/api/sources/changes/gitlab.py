@@ -1,6 +1,3 @@
-"""Raising a merge request on GitLab (gitlab.com and self-managed): the commits API with `last_commit_id`
-so the commit only lands on the head it was built from, `chmod` actions for file modes, and a new branch
-for every fix. The author is the token's own account, which GitLab fills in when none is given."""
 import logging
 from urllib.parse import quote
 

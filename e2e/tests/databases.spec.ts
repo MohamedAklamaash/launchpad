@@ -14,8 +14,6 @@ interface Database {
   status: string;
 }
 
-// One case per provider that advertises managed databases: create with the dialog's defaults on an
-// Active infrastructure of that cloud, wait for Active, then delete through the typed confirmation.
 for (const provider of providers().filter((p) => p.available && p.databases.length > 0)) {
   test(`${provider.label}: create and delete a managed database`, async ({ page }) => {
     await page.goto('/dashboard/infrastructures');

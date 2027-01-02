@@ -11,27 +11,11 @@ resource "aws_ecs_cluster" "builder" {
   }
 }
 
-# Fargate only — no EC2 capacity to patch, matching F7's "no host patching, no capacity
-# planning beyond quota" framing for the Fargate-per-build decision.
 resource "aws_ecs_cluster_capacity_providers" "builder" {
   cluster_name       = aws_ecs_cluster.builder.name
   capacity_providers = ["FARGATE"]
 }
 
-# One task per build (ecs:RunTask, not a long-lived service) — the application code that
-# launches this is aws/platform_builder.py (ticket 5), which supplies the real per-build
-# values (build id / S3 keys / --destination) via RunTask containerOverrides; the
-# commands below are placeholders proving each container starts and exits cleanly under
-# this task definition's resource shape, nothing more.
-#
-# `docker-config` is a plain ephemeral task-scoped volume (no efs/docker volume config —
-# just an anonymous bind mount Fargate shares between containers in one task). The init
-# container copies the per-build docker-config.json into it; Kaniko mounts the same
-# volume at /kaniko/.docker, where it reads registry auth from by default. Per F7's
-# Decision section, this replaces the per-build Secrets Manager secret the original
-# design called for — ECS fixes a container's `secrets` block at task-definition
-# registration, not per RunTask, so a per-build secret would need a task-definition
-# revision per build.
 resource "aws_ecs_task_definition" "kaniko" {
   family                   = "launchpad-platform-builder-kaniko"
   requires_compatibilities = ["FARGATE"]
@@ -55,14 +39,8 @@ resource "aws_ecs_task_definition" "kaniko" {
       name  = "init"
       image = "public.ecr.aws/aws-cli/aws-cli@${var.aws_cli_image_digest}"
 
-      # Placeholder only — exits 0 without any AWS call or credential. The real
-      # invocation (`s3 cp s3://<bucket>/<key> /kaniko/.docker/config.json`) is supplied
-      # per build via RunTask's containerOverrides.command.
       command = ["--version"]
 
-      # Non-essential + Kaniko's dependsOn (below) is the documented ECS pattern for a
-      # run-to-completion init container: this container finishing (exit 0) must not by
-      # itself stop the task, but Kaniko must not start until it has.
       essential = false
 
       mountPoints = [
@@ -86,10 +64,6 @@ resource "aws_ecs_task_definition" "kaniko" {
       name  = "kaniko"
       image = "${aws_ecr_repository.kaniko_mirror.repository_url}@${var.kaniko_image_digest}"
 
-      # Placeholder only. The real invocation (--context s3://..., --context-sub-path,
-      # --dockerfile, --destination, --digest-file) is supplied per build via RunTask's
-      # containerOverrides.command — this proves the mirrored image runs and exits 0,
-      # nothing more.
       command = ["--help"]
 
       essential = true

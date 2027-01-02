@@ -165,8 +165,6 @@ class EnvironmentEventConsumer:
 
     @staticmethod
     def _move_app_urls_to_app_domain(env):
-        """Apps deployed before the CDN existed keep a stored http://<alb_dns>/<slug> URL; once the
-        environment has its app domain that URL no longer answers (the ALB admits only the CDN)."""
         if not env.app_domain or not env.alb_dns:
             return
         old_prefix = f"http://{env.alb_dns}/"

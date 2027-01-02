@@ -1,10 +1,3 @@
-"""Where a provider's control-plane APIs live, as data: `<provider>/endpoints.json` names each
-service's base URL. Production always talks to the real hosts. A test deployment may point one
-provider at a local emulator with `CLOUD_API_ENDPOINT_URL_<PROVIDER>` (e.g.
-`CLOUD_API_ENDPOINT_URL_GCP=http://127.0.0.1:8601`): every service of that provider is then served
-under `<override>/<service>`, so one fake server answers for all of them. Like `AWS_ENDPOINT_URL`,
-an override is a startup error when `DEPLOY_ENV=production` (shared/mode.py).
-"""
 import json
 import os
 from functools import cache
@@ -44,13 +37,10 @@ def overridden_providers() -> list:
 
 
 def api(provider_id: str, service: str, version: str) -> str:
-    """`url(...)` plus the API version path, e.g. https://compute.googleapis.com/compute/v1."""
     return f"{url(provider_id, service)}/{version}"
 
 
 def url(provider_id: str, service: str, **params) -> str:
-    """The base URL for one service of a provider (no trailing slash). `params` fill placeholders such
-    as `{region}` in regional hosts; an override ignores them (one local server serves every region)."""
     table = _table(provider_id)
     if service not in table:
         raise EndpointError(f"{provider_id} has no endpoint named {service!r}")

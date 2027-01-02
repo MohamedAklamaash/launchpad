@@ -1,5 +1,3 @@
-"""GitLab (gitlab.com and self-managed) behind the source-provider port, over the REST API v4 with a
-pasted access token. Docs: docs/SOURCE_PROVIDERS.md."""
 import hmac
 import logging
 import re
@@ -352,4 +350,3 @@ def _name(value) -> str | None:
 
 def _ident(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else None
-

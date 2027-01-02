@@ -1,6 +1,3 @@
-"""Admin API for the platform kill switch (shared/kill_switch.py). Off (404) until
-PLATFORM_ADMIN_TOKEN is set; bearer-authenticated; not routed by the gateway, so it is reached from
-the host only (deploy/ec2/RUNBOOK.md)."""
 import json
 import os
 

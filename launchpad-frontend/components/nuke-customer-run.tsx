@@ -9,16 +9,10 @@ import { infrastructureOpsApi } from '@/lib/api/infrastructure-ops';
 import { getOnboardingMisconfiguration, withPinnedScriptDownloads } from '@/lib/onboarding-scripts';
 import type { CustomerVerify, NukeReportToken } from '@/types/infrastructure';
 
-/** A command with the pinned download of the removal script it names in front, so it runs on a machine that has nothing. */
 export function downloadableCommand(command: string): string {
   return getOnboardingMisconfiguration() ? command : withPinnedScriptDownloads(command);
 }
 
-/**
- * After a finished run, what only the customer can remove: one command that downloads the removal
- * script, removes those items, checks the account read-only and reports back. Launchpad then
- * updates the certificate (the dialog keeps polling while it waits).
- */
 export function NukeCustomerRun({
   infraId,
   customerVerify,
@@ -34,7 +28,6 @@ export function NukeCustomerRun({
   const misconfigured = getOnboardingMisconfiguration();
   const tokenRef = useRef<HTMLDivElement>(null);
 
-  // The button that fetched the command is gone once it shows; keep focus inside the dialog, on the command.
   useEffect(() => {
     if (token) tokenRef.current?.focus();
   }, [token]);

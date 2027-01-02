@@ -1,6 +1,3 @@
-"""A second user must not be able to take over an existing app's Kubernetes objects by
-picking a name that differs only in case or punctuation. Every k8s object name derives
-from app_slug(), so 'MyApp' and 'myapp' collapse onto one namespace."""
 import uuid
 
 import pytest

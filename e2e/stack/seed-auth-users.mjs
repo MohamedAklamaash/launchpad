@@ -1,11 +1,3 @@
-// Runs inside the auth-service container (test.sh copies it in). Signs in a set of fresh, test-only
-// users the way the GitHub callback does (UserFacadeService.upsertUser: user row with a verified
-// email, personal organization, mirrors told). Real GitHub OAuth cannot run on a demo stack, so this
-// is the stand-in for "this person just signed in with GitHub".
-// The email carries E2E_RUN_ID so every run gets accounts no earlier run has touched.
-// The `legacy` user is a GitHub account from before accounts existed: its account_id is cleared again.
-// Also issues the `expired` user an invitation to the demo organization and ages it past its expiry.
-// Prints one line: E2E_AUTH_USERS {"run_id", "users": {key: {email, user_name, access_token, refresh_token}}, "expired_token"}.
 const D = '/app/services/auth-service/dist';
 const { connectToDatabase, closeDatabase } = await import(`${D}/db/sequalize.js`);
 const { initModels, Invitation, Organization, User } = await import(`${D}/db/index.js`);

@@ -1,9 +1,3 @@
-"""Single-use consent state for providers whose trust starts with an admin-consent redirect.
-
-The state sent through the provider's consent page is "<infra id>.<nonce>". Only the nonce's
-SHA-256 is stored; the redirect proves possession of it, like the onboarding token, so a tenant
-admin who has no Launchpad account can complete consent. Binding the tenant burns the nonce.
-"""
 import hashlib
 import secrets
 import uuid
@@ -52,8 +46,6 @@ def parse_state(state):
 
 
 def bind_tenant(infra_id, nonce, tenant_id, *, required_tenant=None) -> str:
-    """Burns the nonce and records the consenting tenant. required_tenant pins an already-onboarded
-    infrastructure to the tenant it was connected from."""
     from api.models.infrastructure import Infrastructure
 
     with transaction.atomic():

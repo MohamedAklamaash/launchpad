@@ -1,5 +1,3 @@
-"""The read-only preview of a proposal: per file, the lines Launchpad would commit, numbered the way
-a pull request shows them."""
 import difflib
 import re
 

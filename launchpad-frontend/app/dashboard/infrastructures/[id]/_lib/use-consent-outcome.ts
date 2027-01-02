@@ -9,7 +9,6 @@ const OUTCOMES: Record<string, { ok: boolean; message: string }> = {
   tenant_mismatch: { ok: false, message: 'Consent came from a different tenant than the one this infrastructure is connected to.' },
 };
 
-/** Reports the ?consent= outcome the provider's consent redirect lands with, then drops it from the URL. */
 export function useConsentOutcome() {
   useEffect(() => {
     const url = new URL(window.location.href);

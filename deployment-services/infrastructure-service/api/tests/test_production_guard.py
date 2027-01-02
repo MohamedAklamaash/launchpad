@@ -359,8 +359,6 @@ def test_startup_needs_platform_base_domain_with_the_legacy_zone():
 
 
 def test_startup_on_a_keyless_host_with_no_platform_aws_values_at_all(tmp_path):
-    """The default production env: keyless trust and no AWS_* / principal in the environment at all
-    (the templates leave them commented out)."""
     import base64
 
     from cryptography.hazmat.primitives import serialization

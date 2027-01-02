@@ -1,8 +1,3 @@
-"""Custom-domain teardown at infra destroy — F1b part 3b, requirement 9: every entry point
-that destroys an infrastructure must clear its custom domains' ALB rules/certs before the
-ALB itself is gone, and never let that block the destroy or the DNS teardown (H2). Runs for
-both the mock and real destroy paths since TerraformWorker.destroy() short-circuits mock
-infras well before _pre_destroy_cleanup/terraform."""
 import uuid
 from unittest.mock import patch
 
@@ -72,9 +67,6 @@ def test_real_destroy_tears_down_custom_domains_before_terraform_runs(make_infra
 
 
 def test_destroy_survives_custom_domain_teardown_raising(make_infra):
-    """teardown_for_infrastructure already swallows a single domain's failure — this test
-    is for the (should-be-unreachable) case of the call itself blowing up, e.g. a DB error
-    querying CustomDomain: destroy must still complete."""
     from api.models.environment import Environment
     from api.services.terraform_worker import TerraformWorker
 

@@ -45,7 +45,6 @@ export function ManagedChip({ managed }: { managed: boolean }) {
   );
 }
 
-/** The row's SRE signals as hairline chips, worst first, at most three plus a "+n". */
 export function FlagChips({ flags, max = 3 }: { flags: string[]; max?: number }) {
   if (flags.length === 0) return null;
   const rank = ['high', 'medium', 'low', 'info'];
@@ -82,7 +81,6 @@ export function InventoryTable({
   selectedId,
 }: {
   items: InventoryItem[];
-  /** "AWS console", "Google Cloud console", from the provider adapter. */
   consoleLabel: string;
   loading: boolean;
   sort: string | null;

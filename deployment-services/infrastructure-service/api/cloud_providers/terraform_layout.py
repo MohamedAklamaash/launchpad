@@ -1,11 +1,3 @@
-"""Provider-neutral Terraform root renderer for the module-vocabulary providers (GCP, Azure).
-
-A provider contributes only data: a TerraformLayout naming its modules per role, its
-backend and provider blocks, and the few extra inputs its modules need. The renderer
-wires every provider the same way and emits outputs named after the Environment columns
-the worker already reads (the demo simulation produces the same keys). AWS keeps its own
-generator in terraform_config.py, pinned by its golden test.
-"""
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -24,10 +16,6 @@ ENVIRONMENT_OUTPUTS = {
     "ecr_repository_url": "module.registry.registry_url",
 }
 
-# The in-account image builder's outputs, the same keys for every provider (an AWS CodeBuild
-# project; for layout providers the optional "build" role: Cloud Build, ACR Tasks). The build role
-# renders only when the adapter says the infrastructure's policy grants it (ctx["in_account_build"]);
-# without it application-service falls back or refuses.
 BUILD_OUTPUT_KEYS = ("build_project", "build_source_bucket", "build_log_group")
 
 OUTPUT_LOG_NAMES = {
@@ -79,8 +67,6 @@ class TerraformLayout:
     compute: dict
     databases: dict
     inputs: dict = field(default_factory=dict)
-    # Database engines whose instances carry Terraform-side deletion protection. A destroy first
-    # re-applies them with deletion_protection = false (ctx["deletion_protection"]), then destroys.
     protected_engines: tuple = ()
 
     @property
@@ -89,7 +75,6 @@ class TerraformLayout:
 
 
 def protected_addresses(layout: TerraformLayout, databases) -> list:
-    """The module addresses a destroy must first re-apply with deletion protection off."""
     return [f"module.{db.module_name()}" for db in databases if db.engine in layout.protected_engines]
 
 

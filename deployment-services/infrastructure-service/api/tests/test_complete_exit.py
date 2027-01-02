@@ -1,8 +1,3 @@
-"""F6 'Complete exit': the owner-only, confirmation-gated action that requests platform
-DNS teardown (F1b's real `request_and_await_dns_teardown`, not a stub — merged to main
-before this feature) and marks an infrastructure exited. Read-only export stays separate;
-this is the one action that changes anything, and only in Launchpad's own platform DNS
-zone, never the customer's AWS account."""
 import time
 import uuid
 from unittest.mock import patch
@@ -167,8 +162,6 @@ def test_dns_teardown_pending_does_not_mark_exited(mock_teardown, factory, make_
 
 @patch("api.views.exit_export.request_and_await_dns_teardown")
 def test_exited_at_is_exposed_on_the_infrastructure_response(mock_teardown, factory, make_infra):
-    """Without this, the dashboard's loadData() never sees exited_at after Complete Exit
-    and keeps showing both the Export and Complete Exit actions."""
     from api.serializers.infrastructure import InfrastructureSerializer
 
     owner, infra = make_infra()
@@ -236,9 +229,6 @@ def test_unhandled_teardown_error_is_a_500_and_is_audited(mock_teardown, factory
 
 @patch("api.views.exit_export.request_and_await_dns_teardown")
 def test_complete_exit_tears_down_custom_domains(mock_teardown, factory, make_infra):
-    """F1b part 3b: exit is not an infra destroy (the customer keeps their AWS resources),
-    but Launchpad stops managing routing for it — every custom domain must be detached and
-    have its certificate deleted too."""
     mock_teardown.return_value = None
     owner, infra = make_infra()
 
@@ -252,8 +242,6 @@ def test_complete_exit_tears_down_custom_domains(mock_teardown, factory, make_in
 
 @patch("api.views.exit_export.request_and_await_dns_teardown")
 def test_complete_exit_succeeds_even_if_custom_domain_teardown_fails(mock_teardown, factory, make_infra):
-    """Never gates exited_at — a custom-domain teardown failure must not block the
-    outcome this endpoint is actually accountable for confirming (the DNS teardown)."""
     mock_teardown.return_value = None
     owner, infra = make_infra()
 

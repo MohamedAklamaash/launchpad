@@ -1,11 +1,3 @@
-"""H3 R1: decode_jwt must reject a token carrying a `scope` claim — currently
-auth-service's 5-minute password_reset token, which still carries the holder's real
-sub/role and must never be usable as a stand-in for a full session.
-
-Pure-function tests only — jwt.py has no Django dependency, so these run under plain
-pytest without a settings module. payment-service has no other pytest suite/config yet;
-see plan/H-hardening.md H3 for why this is scoped to just this module.
-"""
 import jwt
 import pytest
 

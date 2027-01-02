@@ -1,5 +1,3 @@
-"""The issuer's public discovery and JWKS routes: proxied unauthenticated and never rate limited
-(AWS STS fetches them from many addresses), and the Caddyfiles map /.well-known/* onto them."""
 from pathlib import Path
 
 import pytest

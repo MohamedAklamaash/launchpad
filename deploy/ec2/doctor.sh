@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# Host health at a glance, read-only: one OK/WARN line per check, exit 1 if anything warns.
-# Run as root on the host (container log sizes need it): sudo /opt/launchpad/doctor.sh
-#
-# Thresholds (environment):
-#   DOCTOR_DISK_PCT=80        warn when a filesystem (/, Docker root, backups) is this full
-#   DOCTOR_MEM_MIN_PCT=10     warn when MemAvailable drops below this share of RAM
-#   DOCTOR_SWAP_PCT=50        warn when this much swap is in use
-#   DOCTOR_RESTARTS=3         warn when a container has restarted this often
-#   DOCTOR_LOGS_MB=600        warn when container json logs (rotated, 20m x 5 each) exceed this
-#   DOCTOR_FILE_LOG_MB=50     warn when /var/log/launchpad-*.log grows past this
-#   DOCTOR_CERT_DAYS=14       warn when the public certificate expires sooner
-#   DOCTOR_BACKUP_HOURS=26    warn when the newest complete backup is older
-#   DOCTOR_QUEUE_MAX=20       warn when a deploy/provision work queue holds more jobs than this
-#   DOCTOR_QUEUE_READY_MINUTES=5   warn when a RabbitMQ queue has held ready messages this long
-#   DOCTOR_CONSUMER_REPORT_MAX=180 warn when a worker's consumer liveness report is older (seconds)
-#   DOCTOR_STATE_DIR=/var/lib/launchpad-doctor  where the queue backlog timestamps are kept
 set -uo pipefail
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 # shellcheck source=lib.sh
@@ -42,7 +26,6 @@ ok() { echo "OK    $*"; }
 warn() { echo "WARN  $*"; warned=1; }
 t() { timeout "${DOCTOR_TIMEOUT:-20}" "$@"; }
 
-# ── disk ──
 docker_root="$(t docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
 seen=" "
 for path in / "${docker_root:-/var/lib/docker}" "$BACKUP_ROOT"; do
@@ -55,7 +38,6 @@ for path in / "${docker_root:-/var/lib/docker}" "$BACKUP_ROOT"; do
     if [ "$pct" -ge "$DISK_PCT" ]; then warn "disk $mount ${pct}% used (>= ${DISK_PCT}%, holds $path)"; else ok "disk $mount ${pct}% used"; fi
 done
 
-# ── memory ──
 mem() { awk -v k="$1:" '$1 == k {print $2}' /proc/meminfo; }
 total="$(mem MemTotal)"; avail="$(mem MemAvailable)"; swap_total="$(mem SwapTotal)"; swap_free="$(mem SwapFree)"
 if [ -n "$total" ] && [ -n "$avail" ]; then
@@ -69,18 +51,16 @@ else
     warn "no swap configured (RUNBOOK §3 adds 4 GB)"
 fi
 
-# ── containers ──
 ids="$(t $C ps -aq 2>/dev/null || true)"
 if [ -z "$ids" ]; then
     warn "no containers for this compose project (stack not deployed, or Docker unreachable)"
 else
     bad=0; restarts=0; log_bytes=0; logs_readable=1
-    # Only state fields and the log path: never env or config.
     while read -r name status health exit_code count policy log_path; do
         name="${name#/}"
         case "$status/$exit_code/$policy" in
             running/*) ;;
-            exited/0/no) ;;   # one-shots (restart: "no"): migrations, tf-cache-perms
+            exited/0/no) ;;
             *) warn "container $name is $status (exit $exit_code)"; bad=1 ;;
         esac
         if [ "$health" = unhealthy ]; then warn "container $name is unhealthy"; bad=1; fi
@@ -107,7 +87,6 @@ for f in /var/log/launchpad-*.log; do
     if [ "$mb" -ge "$FILE_LOG_MB" ]; then warn "$f is $mb MB (rotate or truncate it)"; else ok "$f $mb MB"; fi
 done
 
-# ── edge: certificate and, in tunnel mode, the connector ──
 if [ -z "$HOST" ]; then
     warn "no SITE_ADDRESS in .env: certificate not checked"
 else
@@ -129,7 +108,6 @@ if [ "$EDGE_MODE" = tunnel ]; then
     fi
 fi
 
-# ── operational metrics (GET /api/v1/metrics/, read inside each container with its own token) ──
 # shellcheck disable=SC2016
 read_metrics='import os, re, sys, urllib.request
 token = os.environ.get("METRICS_TOKEN", "").strip()
@@ -168,9 +146,6 @@ if [ -n "$ids" ]; then
     done
 fi
 
-# ── RabbitMQ: every queue Launchpad owns needs a consumer, and nothing may wait unconsumed ──
-# Dead-letter queues are drained by hand (inspect_dlq) and their depth is a metrics check above;
-# the legacy dns-writer queue only has a consumer while the legacy-dns profile runs.
 if [ -n "$ids" ]; then
     if ! queues="$(t $C exec -T rabbitmq rabbitmqctl list_queues --quiet --no-table-headers name consumers messages_ready 2>/dev/null)"; then
         warn "rabbitmq: could not list queues"
@@ -206,7 +181,6 @@ if [ -n "$ids" ]; then
     fi
 fi
 
-# ── backups ──
 newest=""
 while IFS= read -r d; do
     if [ -s "$d/SHA256SUMS" ] && [ -s "$d/postgres.gz.age" ] && [ -s "$d/mysql.gz.age" ] && [ -s "$d/mongo.gz.age" ]; then newest="${d%/}"; break; fi
@@ -223,7 +197,6 @@ else
     warn "no backup schedule (systemd/launchpad-backup.timer or a root cron line)"
 fi
 
-# ── last release ──
 last="$(ls -1t releases/*.json releases/*.failed 2>/dev/null | head -1)"
 case "$last" in
     *.failed) warn "the last deploy failed: $(basename "$last" .failed) ($(cat "$last")); see the deploy output for whether it rolled back" ;;

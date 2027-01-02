@@ -1,6 +1,3 @@
-"""Price data for cost hints (cloud_prices.json): the always-on baseline each compute target creates,
-database prices, app compute rates and VM machine prices. Estimates only, labelled with their `as_of`
-date and price region; the customer's bill is the truth (cost_service reads it back where it can)."""
 import json
 from dataclasses import dataclass
 from functools import cache
@@ -71,8 +68,6 @@ NOT_DEPLOYED_NOTE = "Not deployed yet: nothing is running."
 
 
 def cron_run_seconds(timeout_seconds) -> int:
-    """How long one cron run is assumed to take: the price data's typical run, never past the app's
-    own timeout, never under the minimum the provider bills."""
     rates = prices().get("cron", {})
     assumed = rates.get("assumed_run_seconds", 300)
     return max(rates.get("minimum_billed_seconds", 60), min(assumed, timeout_seconds or assumed))
@@ -128,7 +123,6 @@ def _vm_app(provider_id, compute_type, app: AppUsage) -> tuple[list, list]:
 
 
 def app_estimate(provider_id, compute_type, app: AppUsage) -> dict:
-    """What one application costs per day in the customer's account, by whether it runs, sleeps or was never deployed."""
     build = _vm_app if compute_sizing(compute_type) == MACHINE else _managed_app
     items, notes = build(provider_id, compute_type, app)
     usd_per_day = round(sum(i["usd_per_day"] for i in items), 2)
@@ -161,12 +155,10 @@ def _totals(items: list) -> dict:
 
 
 def baseline_estimate(provider_id, compute_type) -> dict:
-    """The always-on cost of a compute target before any database or app exists."""
     return _totals([dict(item) for item in compute_baseline(provider_id, compute_type)])
 
 
 def estimate(provider_id, compute_type, databases=(), apps=(), region=None) -> dict:
-    """databases: [(engine, instance_class)]; apps: [AppUsage]."""
     items = [dict(item) for item in compute_baseline(provider_id, compute_type)]
     for engine, instance_class in databases:
         usd = database_usd_per_day(provider_id, engine, instance_class)

@@ -1,12 +1,3 @@
-"""What a source tree is, decided from its file names and a few small files, before any build is
-spent. Pure: callers pass the file names and a reader, so the same rules run on a fetched tarball
-(the build path) and on a provider's file tree (the new-application wizard).
-
-A tree is one of: a Dockerfile build, a Node server, a Node front-end static site, a plain HTML
-site, another supported language, or something Launchpad cannot build (`deployable` False, with
-the exact fix in `fix`). Static sites build with the Paketo Node build and are served by the
-Paketo web-servers (nginx) buildpack, which is part of the pinned builder.
-"""
 import dataclasses
 from collections.abc import Callable, Iterable
 
@@ -78,10 +69,6 @@ def _classify_stack(names: set[str], package: dict | None, tree: set[str], read:
 
 def classify(files: Iterable[str], read: Callable[[str], str | None], tree: Iterable[str] | None = None,
              commands: BuildCommands = NO_COMMANDS, mode_of: Callable[[str], int | None] | None = None) -> Preflight:
-    """`files` are the names at the build context root; `read(name)` returns one of them as text;
-    `tree` is every path under the context (defaults to `files`) for the checks that look deeper;
-    `commands` are the application's install, build and start commands and `mode_of(path)` a file's
-    mode when it is known (api/builds/preflight_commands.py)."""
     names = set(files)
     paths = set(tree) if tree is not None else names
     package = package_json(names, read)
@@ -104,8 +91,6 @@ def _subdirectory_projects(paths: list[str]) -> list[str]:
 
 
 def monorepo_hint(paths: list[str], read_file: Callable[[str], str | None]) -> Preflight | None:
-    """The project that sits in one subfolder of a repository whose root holds none: the verdict for
-    that folder, carrying the build context to set."""
     for directory in _subdirectory_projects(paths):
         prefix = f"{directory}/"
         inner = [p[len(prefix):] for p in paths if p.startswith(prefix)]
@@ -122,9 +107,6 @@ def monorepo_hint(paths: list[str], read_file: Callable[[str], str | None]) -> P
 
 def preflight_summary(paths: list[str], dockerfiles: list[str],
                       read_file: Callable[[str], str | None]) -> dict | None:
-    """What a deploy of this repository would do, for the new-application wizard: None when
-    buildpacks are off or a Dockerfile exists, otherwise the source preflight's verdict. A project
-    that sits in one subfolder is reported with the build context to set."""
     if not buildpacks_enabled() or dockerfiles:
         return None
     result = classify([p for p in paths if "/" not in p], read_file, paths)

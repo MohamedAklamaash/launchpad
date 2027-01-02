@@ -1,17 +1,3 @@
-"""Fake GitHub for the e2e stack: the OAuth web flow and the three API calls auth-service makes.
-Nothing here talks to github.com. Run: python fake-github.py [--port 9098] [--registered-callback URL]
-Self-check: python fake-github.py --self-test
-
-  GET  /login/oauth/authorize    (client_id, redirect_uri, scope, state) renders a form; the person (or spec) picks the account
-  POST /login/oauth/authorize    redirects back with code and state, or error=access_denied on Cancel
-  POST /login/oauth/access_token code exchange, answers {access_token, token_type, scope}
-  GET  /user                     Bearer token -> {login, id, avatar_url, email}
-  GET  /user/emails              Bearer token -> [{email, primary, verified, visibility}]
-  GET  /requests                 authorizations so far, newest last (specs assert what the app sent)
-
-Like GitHub, redirect_uri must sit at or below the registered callback's path, and the token exchange must
-repeat the redirect_uri the authorization used.
-"""
 import argparse
 import hashlib
 import hmac

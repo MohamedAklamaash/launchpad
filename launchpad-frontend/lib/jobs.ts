@@ -49,7 +49,6 @@ export interface KindOption {
   disabledReason?: string;
 }
 
-/** The kind chooser's options; empty when the platform has background jobs off, so the wizard stays web only. */
 export function kindOptions(backgroundJobs: boolean, appKinds: string[]): KindOption[] {
   if (!backgroundJobs) return [];
   return APP_KINDS.map((k) => {
@@ -99,7 +98,6 @@ export function jobFieldsValid(f: JobFormFields, previewValid: boolean): boolean
   return previewValid && inRange(f.timeout_seconds, TIMEOUT_RANGE) && inRange(f.retries, RETRIES_RANGE);
 }
 
-/** Fields of the create request that depend on the app kind; web sends none of them. */
 export function jobPayload(f: JobFormFields): Partial<ApplicationCreate> {
   if (f.kind === 'web') return {};
   const command = f.start_command.trim();

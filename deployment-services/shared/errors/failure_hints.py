@@ -1,17 +1,3 @@
-"""Plain-language cause and fix for a failed provisioning, build, deploy, runtime check, source
-connection or quota refusal.
-
-The rules are data: `hints/<provider>.json` (cloud-specific errors) followed by
-`hints/common.json` (Launchpad's own provider-neutral messages). Each rule is tried in
-file order and the first whose pattern matches wins, so specific rules go before broad
-ones. A rule may name the stages it applies to; without `stages` it applies to
-`DEFAULT_STAGES`. Matching runs on the stored, already-redacted error text.
-
-Every rule carries a `reason` (the cause), `next_step` (one-line summary) and `steps` (the
-numbered fix: which screen, which setting, which command). A rule may add a `snippet`
-({title, language, code}) the UI shows in a code block with a Copy button, and an `action`
-({label, field}) that links to the application setting which fixes it.
-"""
 import json
 import re
 from functools import cache
@@ -54,7 +40,6 @@ def _rules(provider: str) -> tuple:
 
 
 def explain_failure(error_text: str | None, provider: str | None, stage: str | None = None) -> dict | None:
-    """{code, reason, next_step, steps, snippet, action} for the first matching rule, or None. stage=None: any stage."""
     if not error_text:
         return None
     for rule in _rules(provider or ""):
@@ -73,8 +58,6 @@ def first_error_line(error_text: str) -> str:
 def explain_failure_or_generic(
     error_text: str | None, provider: str | None, stage: str | None = None, deployment_id: str | None = None,
 ) -> dict | None:
-    """Like explain_failure, but an error nothing matches still gets the first real error line
-    and three generic steps, never a bare raw error. None only when there is no error at all."""
     if not error_text:
         return None
     hint = explain_failure(error_text, provider, stage)

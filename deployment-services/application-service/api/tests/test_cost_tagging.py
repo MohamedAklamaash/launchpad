@@ -1,6 +1,3 @@
-"""Per-app AWS resources carry launchpad:infra/launchpad:app tags (F4), and the
-tag_existing_app_resources backfill command applies them to resources created before
-tagging existed."""
 import uuid
 from unittest.mock import patch
 
@@ -19,16 +16,12 @@ def _tag_dict_upper(tags):
     return {t["Key"]: t["Value"] for t in tags}
 
 
-# ── helper ───────────────────────────────────────────────────────────────────────
-
 def test_app_tags_carries_both_keys():
     tags = app_tags("infra-1", "my-app")
     assert tags == {"launchpad:infra": "infra-1", "launchpad:app": "my-app"}
 
 
 def test_infra_tags_omits_the_app_key():
-    """The CodeBuild project/role are shared by every app on the infra; an app-level
-    tag there would misattribute every other app's build minutes."""
     assert infra_tags("infra-1") == {"launchpad:infra": "infra-1"}
 
 
@@ -39,8 +32,6 @@ def test_as_lower_tags_shape():
 def test_as_key_value_tags_shape():
     assert as_key_value_tags({"a": "b"}) == [{"Key": "a", "Value": "b"}]
 
-
-# ── ECS ──────────────────────────────────────────────────────────────────────────
 
 class _FakeSession:
     def __init__(self, client):
@@ -116,10 +107,6 @@ def test_create_service_sets_managed_tags_and_propagation_and_both_tag_keys():
 
 
 def test_redeploying_an_existing_service_tags_it_and_reasserts_propagation():
-    """update_service has no `tags` parameter, so propagateTags='SERVICE' alone would
-    propagate nothing from a service that predates tagging (it has no tags of its own).
-    A redeploy must tag_resource the service itself before reasserting propagation for
-    the claim "self-heals on redeploy" to actually be true."""
     fake = _FakeECSClient(existing_service={"status": "ACTIVE", "serviceArn": "arn:aws:ecs:x:service/s"})
     ecs = ECSClient(_FakeSession(fake))
 
@@ -156,8 +143,6 @@ def test_redeploying_an_existing_service_without_tags_does_not_call_tag_resource
     assert call["propagateTags"] == "SERVICE"
 
 
-# ── ALB ──────────────────────────────────────────────────────────────────────────
-
 class _FakeALBClient:
     def __init__(self):
         self.create_target_group_calls = []
@@ -169,9 +154,6 @@ class _FakeALBClient:
         return {"TargetGroups": [{"TargetGroupArn": "arn:aws:elasticloadbalancing:x:targetgroup/tg"}]}
 
     def describe_tags(self, **kwargs):
-        # H4: ALBClient.create_target_group verifies ownership by echoing back the tags
-        # it just set — this fake mirrors that (a freshly created target group is
-        # always "ours"), same as api/mock/mock_session.py's MockClient.
         tags = self.create_target_group_calls[-1].get("Tags", [])
         return {"TagDescriptions": [{"ResourceArn": kwargs["ResourceArns"][0], "Tags": tags}]}
 
@@ -208,13 +190,6 @@ def test_create_listener_rule_carries_both_tag_keys(monkeypatch):
         "launchpad:infra": "infra-1", "launchpad:app": "my-app",
     }
 
-
-# ── backfill command ─────────────────────────────────────────────────────────────
-#
-# No CodeBuildClient wrapper to test directly any more (F7 ticket 10 deleted
-# aws/codebuild.py) — _FakeCodeBuildClient below stands in for the raw boto3 codebuild
-# client tag_existing_app_resources.py talks to directly, retagging a legacy per-infra
-# project that may still exist from before that ship.
 
 class _FakeCodeBuildClient:
     def __init__(self, existing_project=False):
@@ -321,10 +296,10 @@ def test_backfill_tags_every_existing_resource(backfill_fixtures, monkeypatch):
     call_command("tag_existing_app_resources")
 
     ecs_ops = [op for op, _ in session.ecs_calls]
-    assert ecs_ops.count("tag_resource") == 2  # task definition + service
+    assert ecs_ops.count("tag_resource") == 2
     assert "update_service" in ecs_ops
     elbv2_ops = [op for op, _ in session.elbv2_calls]
-    assert elbv2_ops.count("add_tags") == 2  # target group + listener rule
+    assert elbv2_ops.count("add_tags") == 2
     assert session.iam.tag_role_calls
     assert session.codebuild.update_calls
 
@@ -389,8 +364,6 @@ def test_backfill_skips_mock_infrastructures(schema_db, monkeypatch):
 
 
 def test_backfill_skips_exited_infrastructures(schema_db, monkeypatch):
-    """H2 security review RECOMMENDED 4: an exited infra's role may already be gone —
-    this one-off backfill has no business re-touching that customer's account at all."""
     from django.utils import timezone
 
     from api.models.application import Application
@@ -419,8 +392,6 @@ def test_backfill_skips_exited_infrastructures(schema_db, monkeypatch):
 
     call_command("tag_existing_app_resources")
 
-
-# ── deploy call sites actually pass the tags (not just the wrappers accepting them) ──
 
 @pytest.fixture
 def deploy_fixtures(schema_db):
@@ -462,8 +433,6 @@ def test_create_task_definition_call_site_passes_app_tags(deploy_fixtures):
 
 
 def test_create_target_group_call_site_passes_app_tags(deploy_fixtures):
-    """Target groups additionally carry launchpad:app-id (H4 C1) — this only asserts
-    app_tags()'s own two keys are still present and correct alongside it."""
     service, session, app, env = deploy_fixtures
     with patch("api.services.application_deployment_service.ALBClient") as alb_cls:
         service._create_target_group(session, app, env)

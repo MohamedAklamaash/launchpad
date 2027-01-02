@@ -15,8 +15,6 @@ resource "azurerm_kubernetes_cluster" "this" {
   local_account_disabled    = true
   tags                      = var.labels
 
-  # Entra ID only: no static client-certificate kubeconfig, and the API server accepts the
-  # short-lived AAD bearer infrastructure-service brokers (azure/cluster_access.py).
   azure_active_directory_role_based_access_control {
     azure_rbac_enabled = true
     tenant_id          = data.azurerm_client_config.current.tenant_id
@@ -56,9 +54,6 @@ resource "azurerm_public_ip" "ingress" {
   tags                = var.labels
 }
 
-# The cluster's own identity runs nodes in the workloads subnet and binds the ingress static IP, both
-# in this resource group: Network Contributor there. Its kubelet pulls app images from the registry in
-# the same group: AcrPull. These are the only two roles Launchpad's role-assignment condition allows.
 resource "azurerm_role_assignment" "cluster_network" {
   scope                = data.azurerm_resource_group.scope.id
   role_definition_name = "Network Contributor"

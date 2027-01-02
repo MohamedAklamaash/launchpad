@@ -46,8 +46,6 @@ def actions(compute_type: str) -> list[str]:
 
 
 def compute_actions(compute_type: str) -> list[str]:
-    """The actions only this compute type adds: their presence in an existing role marks a
-    resource group already serving it, for roles created before the served-types tag existed."""
     _check_compute_type(compute_type)
     return sorted({entry["action"] for entry in load()["compute_type_actions"].get(compute_type, [])})
 
@@ -91,8 +89,6 @@ def required_version_for(compute_type: str) -> int:
 
 
 def web_identity_trust() -> dict:
-    """The federated identity credential the script puts on the customer's app: Launchpad's issuer,
-    subject <subject_prefix><infrastructure id>, this audience. Tokens and script read the same data."""
     return dict(load()["web_identity_trust"])
 
 
@@ -108,8 +104,6 @@ def assignable_roles() -> list[dict]:
 
 
 def role_assignment_condition() -> str:
-    """The ABAC condition (version 2.0) on Launchpad's own role assignment: its roleAssignments write and
-    delete are allowed only for the built-in roles in assignable_roles."""
     ids = ", ".join(role["id"] for role in assignable_roles())
     return (
         "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR "
@@ -120,8 +114,6 @@ def role_assignment_condition() -> str:
 
 
 def discovery() -> dict:
-    """Read-only inventory: which GETs the dashboard makes in the resource group and the action each
-    relies on. Data for the adapter, the docs and the /security summary; no secrets are ever read."""
     return json.loads(json.dumps(load()["discovery"]))
 
 

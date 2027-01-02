@@ -1,10 +1,6 @@
 #!/bin/bash
 set -e
 
-########################################
-# USAGE
-########################################
-
 if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
   cat <<USAGE
 Usage: $0
@@ -59,16 +55,12 @@ USAGE
   exit 0
 fi
 
-# The whole script lives in main, called on the last line. A download cut off mid-stream
-# (`curl | bash`) then fails to parse and executes nothing. The body is deliberately not
-# re-indented so the generated policy region below stays byte-identical.
 main() {
 
 REQUIRED_PERMISSIONS="sts:GetCallerIdentity
 iam:GetRole iam:CreateRole iam:UpdateAssumeRolePolicy iam:UpdateRole iam:TagRole
 iam:GetPolicy iam:GetPolicyVersion iam:ListPolicyVersions
 iam:CreatePolicy iam:CreatePolicyVersion iam:DeletePolicyVersion iam:AttachRolePolicy"
-# Keyless trust (LAUNCHPAD_TRUST_MODE=web_identity) also manages the IAM OIDC identity provider.
 OIDC_REQUIRED_PERMISSIONS="iam:GetOpenIDConnectProvider iam:CreateOpenIDConnectProvider
 iam:AddClientIDToOpenIDConnectProvider iam:TagOpenIDConnectProvider"
 
@@ -94,8 +86,6 @@ _print_expired_credentials_help() {
   echo "  aws sts get-caller-identity${AWS_PROFILE:+ --profile $AWS_PROFILE}     (should print your account)" >&2
 }
 
-# An organization SCP, a permissions boundary, or an MFA-required session can each
-# deny these calls even when the identity's own policy allows them.
 _abort_aws() {
   echo "" >&2
   echo "ERROR: AWS rejected the step '$1':" >&2
@@ -115,9 +105,6 @@ _abort_aws() {
   exit 1
 }
 
-# 0 = exists, 1 = NoSuchEntity. Any other failure (AccessDenied, throttling, expired
-# credentials) aborts: reading it as "does not exist" would make the script create or
-# overwrite things on false information.
 _iam_exists() {
   local what="$1" out
   shift
@@ -130,7 +117,6 @@ _iam_exists() {
   _abort_aws "$what" "$out"
 }
 
-# Prints its only argument when it is exactly one IAM user ARN; prints nothing otherwise.
 _single_iam_user() {
   [ "$#" = 1 ] || return 0
   case "$1" in
@@ -150,15 +136,6 @@ _on_exit() {
   fi
 }
 
-########################################
-# ACCOUNT PREFLIGHT (read-only)
-########################################
-# Checks the deployment region and account before anything is created, so problems
-# that would otherwise fail provisioning 10 minutes later (an SCP denying the region,
-# a quota at zero, leftovers from an earlier run) show up here with a fix. Every call
-# is a read. Only a FAIL stops the script, before any change; WARN and SKIP never do.
-# LAUNCHPAD_SKIP_PREFLIGHT=1 skips it, LAUNCHPAD_PREFLIGHT_ONLY=1 runs it and stops.
-# Bump PREFLIGHT_VERSION when the set of checks changes.
 PREFLIGHT_VERSION=2
 PF_FAILS=0
 PF_WARNS=0
@@ -167,8 +144,6 @@ PF_ERR=""
 _pf() {
   local level="$1"
   shift
-  # A refresh run on a working infrastructure only reports: its own VPC, IPs and load
-  # balancer already count against the quotas, and a FAIL must not block the refresh.
   [ "$level" = FAIL ] && [ "$PF_STRICT" != 1 ] && level=WARN
   case "$level" in
     FAIL) PF_FAILS=$((PF_FAILS + 1)) ;;
@@ -182,7 +157,6 @@ _pf() {
   done
 }
 
-# scp | optin | denied | other, from the stderr of the last failed probe.
 _pf_kind() {
   case "$1" in
     *"service control policy"*) echo scp ;;
@@ -192,7 +166,6 @@ _pf_kind() {
   esac
 }
 
-# Runs an AWS CLI read; the output lands in PF_OUT, stderr in PF_ERR.
 _pf_aws() {
   PF_ERR=""
   if PF_OUT=$(aws "$@" 2>"$WORK_DIR/pf.err"); then
@@ -210,7 +183,6 @@ _pf_region_reachable() {
     --output text >/dev/null 2>&1
 }
 
-# Every opted-in region this identity may use, for the "pick another region" fix.
 _pf_allowed_regions() {
   local listed="" r allowed=""
   for r in us-east-1 us-west-2 eu-west-1 ap-south-1 eu-central-1; do
@@ -225,8 +197,6 @@ _pf_allowed_regions() {
   echo "${allowed# }"
 }
 
-# One service in the deployment region. An SCP denial is a FAIL when Launchpad needs the
-# service ($1 = need) and a WARN when only an optional feature does ($1 = optional).
 _pf_service() {
   local need="$1" label="$2"
   shift 2
@@ -247,7 +217,6 @@ _pf_service() {
   esac
 }
 
-# Applied quota value, falling back to the AWS default when no applied value exists.
 _pf_quota() {
   local service="$1" code="$2" value
   value=$(aws service-quotas get-service-quota --region "$PF_REGION" --service-code "$service" --quota-code "$code" \
@@ -257,7 +226,6 @@ _pf_quota() {
   case "$value" in ""|None) echo "" ;; *) echo "${value%%.*}" ;; esac
 }
 
-# quota check: label, service, code, in-use count ("" = unknown), how many Launchpad adds.
 _pf_quota_check() {
   local label="$1" service="$2" code="$3" used="$4" adds="$5" limit
   limit=$(_pf_quota "$service" "$code")
@@ -286,15 +254,12 @@ _pf_count() {
 
 _preflight_aws() {
   PF_REGION="$LAUNCHPAD_REGION"
-  # First onboarding (or a manual run): everything is checked and a FAIL stops the script.
   PF_STRICT=0
   { [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ] || [ "$CALLBACK_CONFIGURED" != 1 ]; } && PF_STRICT=1
   PF_OPTIONAL_NOTE="Only an optional feature needs it; provisioning still works."
   echo ""
   echo "Account preflight v${PREFLIGHT_VERSION}, region ${PF_REGION} (read-only; a read your identity may not make is skipped)"
 
-  # 1. The region itself. An SCP that denies the region denies everything Launchpad does
-  #    there, for this identity and for LaunchpadDeploymentRole alike.
   if _pf_aws ec2 describe-availability-zones --region "$PF_REGION" \
       --query "length(AvailabilityZones[?State=='available'])" --output text; then
     if [ "${PF_OUT:-0}" -lt 2 ]; then
@@ -330,8 +295,6 @@ _preflight_aws() {
   fi
 
   if [ "${PF_REGION_DEAD:-0}" != 1 ]; then
-    # 2. Each service Launchpad provisions, one cheap read each. SCPs are often written per
-    #    service ("deny everything except ...") rather than per region.
     _pf_service need "VPC and networking (EC2)" ec2 describe-vpcs --region "$PF_REGION" --max-items 1
     _pf_service need "ECS" ecs list-clusters --region "$PF_REGION" --max-items 1
     _pf_service need "Load balancers (ELB)" elbv2 describe-load-balancers --region "$PF_REGION" --max-items 1
@@ -340,8 +303,6 @@ _preflight_aws() {
     _pf_service need "Logs (CloudWatch Logs)" logs describe-log-groups --region "$PF_REGION" --limit 1
     _pf_service need "Terraform lock table (DynamoDB)" dynamodb list-tables --region "$PF_REGION" --max-items 1
     [ "$COMPUTE_TYPE" = "eks" ] && _pf_service need "EKS" eks list-clusters --region "$PF_REGION" --max-items 1
-    # CloudFront's API and the certificates it serves live in us-east-1, whatever the
-    # deployment region: a region-deny SCP that exempts global services can still deny these.
     _pf_service need "App URL (CloudFront)" cloudfront list-distributions --max-items 1
     PF_OPTIONAL_NOTE="Only custom domains need ACM in us-east-1; the default CloudFront URL still works."
     _pf_service optional "Custom-domain certificates (ACM in us-east-1)" acm list-certificates --region us-east-1 --max-items 1
@@ -350,8 +311,6 @@ _preflight_aws() {
     _pf_service optional "Database encryption keys (KMS)" kms list-keys --region "$PF_REGION" --limit 1
 
     if [ "$PF_STRICT" = 1 ]; then
-    # 3. Quotas Launchpad's network, cluster and builds consume. Only a sure shortfall
-    #    fails; an unreadable quota is skipped.
     local vpcs eips igws albs dists builds
     vpcs=$(_pf_count ec2 describe-vpcs --region "$PF_REGION" --query 'length(Vpcs)' --output text)
     eips=$(_pf_count ec2 describe-addresses --region "$PF_REGION" --query 'length(Addresses)' --output text)
@@ -365,8 +324,6 @@ _preflight_aws() {
     _pf_quota_check "Application Load Balancers" elasticloadbalancing L-53DA6B97 "$albs" 1
     _pf_quota_check "Fargate On-Demand vCPUs" fargate L-3032A538 "" 1
     _pf_quota_check "CloudFront distributions" cloudfront L-24B04930 "$dists" 1
-    # The build project uses BUILD_GENERAL1_MEDIUM (infra/aws/modules/build). Documented
-    # default 1, but AWS sets it per account and new accounts can start at 0.
     builds=$(_pf_quota codebuild L-2DC20C30)
     if [ -z "$builds" ]; then
       _pf SKIP "CodeBuild concurrent-build quota: not readable. New accounts can start at 0;" \
@@ -379,7 +336,6 @@ _preflight_aws() {
       _pf PASS "CodeBuild concurrent builds (Linux/Medium): ${builds}"
     fi
 
-    # 4. Leftovers from an earlier infrastructure in this region: they still cost money.
     if _pf_aws resourcegroupstaggingapi get-resources --region "$PF_REGION" --tag-filters Key=launchpad:infra \
         --query 'ResourceTagMappingList[].Tags[?Key==`launchpad:infra`].Value[]' --output text; then
       local others="" id
@@ -398,15 +354,12 @@ _preflight_aws() {
     fi
     fi
 
-    # 5. The default VPC is not used (Launchpad builds its own 10.0.0.0/16 VPC); report an
-    #    overlap only so a later VPC peering plan is not surprised.
     if _pf_aws ec2 describe-vpcs --region "$PF_REGION" --filters Name=cidr,Values=10.0.0.0/16 \
         --query 'Vpcs[].VpcId' --output text && [ -n "$PF_OUT" ] && [ "$PF_OUT" != None ]; then
       _pf INFO "VPC(s) already using 10.0.0.0/16: ${PF_OUT}. No conflict; only matters if you peer them later."
     fi
   fi
 
-  # 6. What this costs while it runs (static, us-east-1 AWS Price List of 2026-12-16; see docs/REAL_RUN.md).
   case "$COMPUTE_TYPE" in
     eks) PF_COST="about \$6/day or more (~\$180/month): EKS control plane (\$2.40/day), nodes, NAT gateway, load balancer" ;;
     *) PF_COST="about \$2.50/day (~\$75/month) for one 0.25 vCPU app and no database: NAT gateway \$1.08, load balancer ~\$0.60, public IPs \$0.36, Fargate \$0.30, Container Insights, logs" ;;
@@ -428,17 +381,8 @@ ROLE_NAME="LaunchpadDeploymentRole"
 POLICY_NAME="LaunchpadDeploymentPolicy"
 
 MOCK_MODE="${LAUNCHPAD_MOCK:-0}"
-# Reported on both callbacks so a production Launchpad can refuse a mock run outright.
 if [ "$MOCK_MODE" = "1" ]; then MOCK_JSON=true; else MOCK_JSON=false; fi
 
-# No hardcoded default: a stale platform account/user here builds a trust policy naming
-# the wrong AWS principal, which IAM rejects at role-creation time with
-# "MalformedPolicyDocument: Invalid principal". A hardcoded value here has gone stale
-# before. The dashboard's generated command always sets both from the server's own
-# LAUNCHPAD_PLATFORM_PRINCIPAL_ARN, so it never has to guess. Mock mode still needs a
-# value to render a trust policy with (nothing real is ever created), so it falls back
-# to the same placeholder core/settings.py uses for LAUNCHPAD_PLATFORM_PRINCIPAL_ARN in
-# MODE=dev.
 TRUST_MODE="${LAUNCHPAD_TRUST_MODE:-external_id}"
 case "$TRUST_MODE" in
   external_id|web_identity) ;;
@@ -447,9 +391,6 @@ case "$TRUST_MODE" in
     exit 1
     ;;
 esac
-# Launchpad's OIDC issuer: the IAM OIDC provider is named after its host, and so are the trust
-# policy's condition keys (<host>:aud, <host>:sub). Validated strictly because it is written into
-# the trust policy document.
 OIDC_ISSUER="${LAUNCHPAD_OIDC_ISSUER:-}"
 OIDC_HOST=""
 if [ -n "$OIDC_ISSUER" ]; then
@@ -483,8 +424,6 @@ if [ "$MOCK_MODE" = "1" ]; then
   TRUSTED_ACCOUNT_ID="${LAUNCHPAD_PLATFORM_ACCOUNT_ID:-000000000000}"
   PLATFORM_USER="${LAUNCHPAD_PLATFORM_USER:-dev-placeholder}"
 elif [ "$TRUST_MODE" = "web_identity" ]; then
-  # Keyless: no Launchpad IAM user. Only an existing ExternalId statement for other
-  # infrastructures on this role is kept, with the principal it already names.
   TRUSTED_ACCOUNT_ID="${LAUNCHPAD_PLATFORM_ACCOUNT_ID:-}"
   PLATFORM_USER="${LAUNCHPAD_PLATFORM_USER:-}"
 else
@@ -506,22 +445,11 @@ else
   PLATFORM_USER="$LAUNCHPAD_PLATFORM_USER"
 fi
 
-# Default ExternalId to the infra UUID — backend uses infra.id as ExternalId on AssumeRole, so binding
-# the trust policy to it by default removes a manual setup step for customers using the dashboard flow.
 ASSUME_EXTERNAL_ID="${LAUNCHPAD_EXTERNAL_ID:-${LAUNCHPAD_INFRA_ID:-}}"
 
-# Selects which IAM statements the generated policy region below applies. Keep the
-# default in sync with policy_data.DEFAULT_COMPUTE_TYPE.
 COMPUTE_TYPE="${LAUNCHPAD_COMPUTE_TYPE:-ecs_fargate}"
 REQUESTED_COMPUTE_TYPE="$COMPUTE_TYPE"
 
-########################################
-# PRE-FLIGHT (nothing below touches AWS until all of this passes)
-########################################
-
-# A callback is wanted as soon as either id/url variable is present. Both must then be
-# there, plus a credential: a pasted command cut off at the wrong line leaves exactly
-# these gaps, and finding out after the IAM changes is too late.
 CALLBACK_CONFIGURED=0
 if [ -n "${LAUNCHPAD_INFRA_ID:-}" ] || [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ]; then
   CALLBACK_CONFIGURED=1
@@ -537,7 +465,6 @@ if [ -n "${LAUNCHPAD_INFRA_ID:-}" ] || [ -n "${LAUNCHPAD_CALLBACK_URL:-}" ]; the
     exit 1
   fi
   unset _cut_off_missing
-  # The payload carries the customer's AWS account id, so plaintext is refused.
   case "$LAUNCHPAD_CALLBACK_URL" in
     https://*) ;;
     http://localhost*|http://127.0.0.1*) ;;
@@ -563,8 +490,6 @@ if [ "$CALLBACK_CONFIGURED" = "1" ] && ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
-# The infrastructure's deployment region, which the dashboard's command sets. IAM itself
-# is global; the preflight checks this region, and the AWS CLI gets it so it never prompts.
 REGION_GIVEN="${LAUNCHPAD_REGION:-}"
 if [ -n "$REGION_GIVEN" ] && ! printf '%s' "$REGION_GIVEN" | grep -Eq '^[a-z]{2}(-gov)?-[a-z]+-[0-9]$'; then
   echo "ERROR: LAUNCHPAD_REGION '${REGION_GIVEN}' is not an AWS region name (like us-west-2)." >&2
@@ -572,27 +497,19 @@ if [ -n "$REGION_GIVEN" ] && ! printf '%s' "$REGION_GIVEN" | grep -Eq '^[a-z]{2}
   exit 1
 fi
 LAUNCHPAD_REGION="${LAUNCHPAD_REGION:-us-east-1}"
-# CloudShell's own region (it sets AWS_REGION), kept for the STS fallback below: the console
-# opened there, so STS works there even when the deployment region is denied.
 CALLER_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 export AWS_REGION="$LAUNCHPAD_REGION"
 
-# Use a temp dir + trap so policy JSON files don't pollute PWD on failure / Ctrl-C.
 WORK_DIR=$(mktemp -d)
 trap _on_exit EXIT
 
 if [ "$MOCK_MODE" = "1" ]; then
-  # Dev/mock: the platform mocks AWS server-side, so the script must not touch
-  # real AWS. The account id is injected by the dashboard (the infra's code).
   if [ -z "${LAUNCHPAD_ACCOUNT_ID:-}" ]; then
     echo "ERROR: LAUNCHPAD_MOCK=1 requires LAUNCHPAD_ACCOUNT_ID (the infra's AWS account id)." >&2
     exit 1
   fi
   ACCOUNT_ID="$LAUNCHPAD_ACCOUNT_ID"
 else
-  # Retried in CloudShell's own region, then us-east-1: STS's regional endpoint in a region
-  # that is not enabled (or that an SCP denies) fails too, and that must reach the
-  # preflight's region message, not read as "not logged in".
   if ! ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text 2>"$WORK_DIR/sts.err") &&
      ! ACCOUNT_ID=$(aws sts get-caller-identity --region "$CALLER_REGION" --query Account --output text 2>>"$WORK_DIR/sts.err") &&
      ! ACCOUNT_ID=$(aws sts get-caller-identity --region us-east-1 --query Account --output text 2>>"$WORK_DIR/sts.err"); then
@@ -624,7 +541,6 @@ fi
 [ "$COMPUTE_TYPE" = "eks" ] && echo "Compute type:     EKS"
 echo "=========================================="
 
-# Checked before any IAM call so signing in to the wrong account changes nothing.
 if [ -n "${LAUNCHPAD_EXPECTED_ACCOUNT_ID:-}" ] && [ "$LAUNCHPAD_EXPECTED_ACCOUNT_ID" != "$ACCOUNT_ID" ]; then
   echo "ERROR: you are signed in to AWS account ${ACCOUNT_ID} but this infrastructure was" >&2
   echo "       created for account ${LAUNCHPAD_EXPECTED_ACCOUNT_ID}. Switch accounts and re-run the same command." >&2
@@ -662,18 +578,6 @@ fi
 OIDC_PROVIDER_ARN=""
 [ -n "$OIDC_HOST" ] && OIDC_PROVIDER_ARN="arn:aws:iam::${ACCOUNT_ID}:oidc-provider/${OIDC_HOST}"
 
-########################################
-# EXISTING ROLE STATE
-########################################
-
-# Two Launchpad infrastructures can land in the same AWS account (Infrastructure.code
-# isn't unique) and share this one role. Overwriting the trust policy with only this
-# run's ExternalId would revoke AssumeRole for every other infra already trusted on the
-# role, forever. Read what's already there (if anything) before we build the new trust
-# policy below, so we can merge instead of replace. Same story for which compute types
-# the role already serves (`launchpad:compute-types` tag): a role also serving an EKS
-# infra must never be narrowed back to the ecs_fargate policy document just because this
-# run happens to be for an ecs_fargate infra.
 ROLE_EXISTS=0
 EXISTING_EXTERNAL_IDS=""
 EXISTING_SUBJECTS=""
@@ -686,13 +590,6 @@ KEPT_TRUST_STATEMENTS=""
 if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-name "${ROLE_NAME}"; then
   ROLE_EXISTS=1
 
-  # A CloudFormation-onboarded account owns this role's trust/policy documents through
-  # its stack; writing to them out-of-band here (update-assume-role-policy,
-  # create-policy-version, etc.) would drift the stack's own view of its resources with
-  # no warning until the customer's next stack operation fails. Refuse outright and
-  # point at the stack's Update flow instead — the mirror image of the dashboard-side
-  # method lock, for a customer who runs this script from a stale bookmark without ever
-  # touching the dashboard.
   MANAGED_BY_TAG_QUERY="Role.Tags[?Key=='launchpad:managed-by'].Value | [0]"
   EXISTING_MANAGED_BY=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$MANAGED_BY_TAG_QUERY" --output text)
   [ "$EXISTING_MANAGED_BY" = "None" ] && EXISTING_MANAGED_BY=""
@@ -705,21 +602,6 @@ if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-
     exit 1
   fi
 
-  # --output text flattens whatever shape "sts:ExternalId" is on the wire (a bare
-  # string, or a list from a previous multi-infra run) into whitespace-separated
-  # tokens. A UUID never contains whitespace, so word-splitting on IFS below recovers
-  # the individual ids either way, without jq.
-  #
-  # Deliberately NOT suppressing errors or falling back to "" here: the role was just
-  # confirmed to exist above, so a failure on this read is a real problem (a malformed
-  # query, a permissions issue, a throttle) — not evidence of "no existing ExternalIds".
-  # Treating it as the latter is exactly the bug this script exists to fix: it would
-  # silently proceed to overwrite the trust policy with only this run's id.
-  # Keyless runs carry no platform user: the ExternalId statement other infrastructures may
-  # still rely on keeps the principal it already names.
-  # Only an unambiguous match is trusted: exactly one principal, an IAM user, across the
-  # AssumeRole statements that carry an ExternalId condition. Anything else (another team's
-  # statement, several principals) stays foreign: warned about below, never rebuilt as Launchpad's.
   if [ -z "$PLATFORM_PRINCIPAL_ARN" ]; then
     PRINCIPAL_QUERY="Role.AssumeRolePolicyDocument.Statement[?Effect=='Allow' && Action=='sts:AssumeRole' && Condition.StringEquals.\"sts:ExternalId\"].Principal.AWS"
     _principals=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$PRINCIPAL_QUERY" --output text)
@@ -738,28 +620,18 @@ if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-
     [ "$EXISTING_EXTERNAL_IDS" = "None" ] && EXISTING_EXTERNAL_IDS=""
   fi
 
-  # The keyless statement's subjects (infra:<id>, one per infrastructure on this role), read the
-  # same way and for the same reason as the ExternalIds above.
   if [ -n "$OIDC_PROVIDER_ARN" ]; then
     SUBJECT_QUERY="Role.AssumeRolePolicyDocument.Statement[?Principal.Federated=='${OIDC_PROVIDER_ARN}' && Effect=='Allow'].Condition.StringEquals.\"${OIDC_HOST}:sub\""
     EXISTING_SUBJECTS=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$SUBJECT_QUERY" --output text)
     [ "$EXISTING_SUBJECTS" = "None" ] && EXISTING_SUBJECTS=""
   fi
 
-  # Statements naming any other principal are replaced by the update below. Only used for
-  # a warning, so a failed or non-numeric read (e.g. a Statement stored as a single object
-  # rather than a list) falls back to 0 instead of aborting the run.
   FOREIGN_TRUST_QUERY="length(Role.AssumeRolePolicyDocument.Statement[?Principal.AWS!='${PLATFORM_PRINCIPAL_ARN}' && Principal.Federated!='${OIDC_PROVIDER_ARN}'])"
   FOREIGN_TRUST_STATEMENTS=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$FOREIGN_TRUST_QUERY" --output text 2>/dev/null) || FOREIGN_TRUST_STATEMENTS=0
   case "$FOREIGN_TRUST_STATEMENTS" in
     ''|*[!0-9]*) FOREIGN_TRUST_STATEMENTS=0 ;;
   esac
 
-  # Keyless statements of OTHER Launchpad installs on this role (another issuer, subjects all
-  # "infra:<id>", the audience Launchpad mints) are not ours to rewrite: they are carried over
-  # unchanged into the new trust policy. Only statements that are neither this run's nor one of
-  # these stay "foreign" and are replaced (with the warning below). "infra:" is
-  # web_identity_trust.subject_prefix in policy.json (a test pins the equality).
   KEPT_TRUST_STATEMENTS=""
   KEPT_TRUST_COUNT=0
   _other_issuers=$(aws iam get-role --role-name "${ROLE_NAME}" \
@@ -797,30 +669,15 @@ if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-
     echo "Keeping ${KEPT_TRUST_COUNT} trust statement(s) of other Launchpad installs on ${ROLE_NAME} unchanged."
   fi
 
-  # A "+" separator, not "," — IAM tag values only allow letters, digits, spaces, and
-  # `_ . : / = + - @` (see the tag-write below); a comma-joined value is rejected by
-  # TagRole outright.
   COMPUTE_TYPES_TAG_QUERY="Role.Tags[?Key=='launchpad:compute-types'].Value | [0]"
   EXISTING_COMPUTE_TYPES=$(aws iam get-role --role-name "${ROLE_NAME}" --query "$COMPUTE_TYPES_TAG_QUERY" --output text)
   [ "$EXISTING_COMPUTE_TYPES" = "None" ] && EXISTING_COMPUTE_TYPES=""
 
-  # A role created before this tag existed carries no record of which compute types it
-  # already serves — trusting only the tag would let this run's ecs_fargate policy
-  # silently replace an already-installed EKS document. Detect EKS independently from
-  # the role's live state: the EKS statements in policy.json are the only ones that
-  # ever grant an "eks:" action, so finding one in the currently attached policy (or
-  # finding the 2h max session duration only an EKS run ever sets) is proof enough on
-  # its own, with no dependence on the tag.
   EXISTING_MAX_SESSION=$(aws iam get-role --role-name "${ROLE_NAME}" --query 'Role.MaxSessionDuration' --output text)
   if [ "${EXISTING_MAX_SESSION:-0}" -ge 7200 ] 2>/dev/null; then
     LEGACY_EKS_DETECTED="eks"
   fi
   if [ -z "$LEGACY_EKS_DETECTED" ] && _iam_exists "iam:GetPolicy" aws iam get-policy --policy-arn "${POLICY_ARN}"; then
-    # Errors past this point are NOT suppressed: the policy was just confirmed to
-    # exist, so a failure reading its document is a real problem (permissions,
-    # throttling), not evidence the EKS grant is absent. Assuming "not EKS" on a read
-    # failure would silently strip an already-granted infra's EKS access exactly the
-    # way the comma-tag and single-ExternalId bugs did.
     CURRENT_DEFAULT_VERSION=$(aws iam get-policy --policy-arn "${POLICY_ARN}" --query 'Policy.DefaultVersionId' --output text)
     CURRENT_POLICY_DOCUMENT=$(aws iam get-policy-version --policy-arn "${POLICY_ARN}" \
       --version-id "${CURRENT_DEFAULT_VERSION}" --query 'PolicyVersion.Document' --output json)
@@ -830,8 +687,6 @@ if [ "$MOCK_MODE" != "1" ] && _iam_exists "iam:GetRole" aws iam get-role --role-
   fi
 fi
 
-# Prints each non-empty argument exactly once, in first-seen order — used below to
-# merge ExternalIds and compute-type tags without a jq dependency.
 _dedupe_tokens() {
   local seen=" " token
   for token in "$@"; do
@@ -844,14 +699,8 @@ _dedupe_tokens() {
   done
 }
 
-# Word-splitting is intentional here: _dedupe_tokens wants each existing compute type
-# as its own positional argument, and none of them ever contain whitespace.
 # shellcheck disable=SC2046,SC2086
 MERGED_COMPUTE_TYPES=$(_dedupe_tokens $(printf '%s' "$EXISTING_COMPUTE_TYPES" | tr '+' ' ') "$LEGACY_EKS_DETECTED" "$COMPUTE_TYPE")
-# Never downgrade: if any infra this role already serves (or this run requests) is EKS,
-# install the EKS policy document (a strict superset) and keep the 2h max session — see
-# the APPLY IAM section below. A role that only ever serves ecs_fargate infras is
-# unaffected.
 EFFECTIVE_COMPUTE_TYPE="$COMPUTE_TYPE"
 for _served in $MERGED_COMPUTE_TYPES; do
   [ "$_served" = "eks" ] && EFFECTIVE_COMPUTE_TYPE="eks"
@@ -865,28 +714,9 @@ COMPUTE_TYPE="$EFFECTIVE_COMPUTE_TYPE"
 MERGED_COMPUTE_TYPES_TAG_VALUE=$(printf '%s+' $MERGED_COMPUTE_TYPES)
 MERGED_COMPUTE_TYPES_TAG_VALUE="${MERGED_COMPUTE_TYPES_TAG_VALUE%+}"
 
-########################################
-# POLICY DOCUMENTS
-########################################
-
-# Trust policy statements. Both kinds can sit on one role, because several Launchpad
-# infrastructures can share it and each may use a different trust mode:
-#   - AssumeRole by the Launchpad platform IAM user, bound by ExternalId (one per infra);
-#   - AssumeRoleWithWebIdentity from Launchpad's OIDC issuer (keyless), bound by the token's
-#     subject, infra:<id> (one per infra). The subject plays the ExternalId's part.
-# The document is written after the generated region below, which defines the keyless binding
-# (WEB_IDENTITY_AUDIENCE, WEB_IDENTITY_SUBJECT_PREFIX, WEB_IDENTITY_ACTION) from policy.json.
-#
-# ExternalId is mandatory by default — without it, anyone in the Launchpad
-# platform account who can call sts:AssumeRole could assume this role against
-# any customer who reused the same role name. The escape hatch
-# (LAUNCHPAD_ALLOW_NO_EXTERNAL_ID=1) exists only for advanced/manual setups
-# that wire their own ExternalId out-of-band.
 NO_EXTERNAL_ID=0
 TRUST_EXTERNAL_IDS=""
 if [ "$TRUST_MODE" = "web_identity" ]; then
-  # This infrastructure's own ExternalId stays until Launchpad confirms the keyless trust works
-  # (the callback below); it is removed right after. Other infrastructures' ids are untouched.
   TRUST_EXTERNAL_IDS="$EXISTING_EXTERNAL_IDS"
 elif [ -n "$ASSUME_EXTERNAL_ID" ]; then
   # shellcheck disable=SC2086
@@ -909,8 +739,6 @@ else
   exit 1
 fi
 
-# Always a JSON list ("any-of"), even for a single value: a customer with one infra sees the
-# same shape a second infra grows into, so a later refresh never switches representations.
 _json_list() {
   local out="" token
   for token in "$@"; do
@@ -919,7 +747,6 @@ _json_list() {
   printf '[%s]' "${out%,}"
 }
 
-# $1: ExternalIds to trust, $2: keyless subjects to trust (whitespace separated).
 _write_trust_policy() {
   local statements="" external_ids subjects
   # shellcheck disable=SC2086
@@ -963,10 +790,6 @@ _write_trust_policy() {
   printf '{\n  "Version": "2012-10-17",\n  "Statement": [\n    %s\n  ]\n}\n' "$statements" > "$WORK_DIR/trust-policy.json"
 }
 
-# Everything between the markers below is generated — edit the source file, then run
-#   python deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/generate.py --write
-# A hand-edit here fails CI, because a policy that disagrees with the one documented to
-# the customer's security reviewer is worse than either copy alone.
 # BEGIN GENERATED: deployment policy — source: deployment-services/infrastructure-service/api/cloud_providers/aws/iam_policy/policy.json
 # Permissions granted to Launchpad in YOUR account:
 # - ec2/ecs/elb/ecr/logs: deploy and manage container infrastructure
@@ -1658,16 +1481,10 @@ if [ "$TRUST_MODE" = "web_identity" ]; then
 fi
 _write_trust_policy "$TRUST_EXTERNAL_IDS" "$TRUST_SUBJECTS"
 
-########################################
-# APPLY IAM (idempotent; skipped in mock mode)
-########################################
-
 if [ "$MOCK_MODE" = "1" ]; then
   echo "Mock mode: skipping IAM role/policy changes."
 else
   if [ "$TRUST_MODE" = "web_identity" ]; then
-    # The role's trust names this provider, so it must exist first. No thumbprint: IAM verifies
-    # the issuer's TLS certificate against its trusted root CAs and fetches a thumbprint itself.
     echo "Ensuring IAM OIDC identity provider for ${OIDC_ISSUER}..."
     if _iam_exists "iam:GetOpenIDConnectProvider" aws iam get-open-id-connect-provider \
         --open-id-connect-provider-arn "${OIDC_PROVIDER_ARN}"; then
@@ -1685,9 +1502,6 @@ else
   fi
   echo "Ensuring IAM role..."
   if [ "$ROLE_EXISTS" = "1" ]; then
-    # A re-run with a new/merged ExternalId list (or a rotated platform principal) must
-    # land on the existing role, otherwise the backend's AssumeRole (which always sends
-    # ExternalId) fails with AccessDenied for every infra trusted on it.
     echo "Role exists; refreshing trust policy..."
     if [ "$FOREIGN_TRUST_STATEMENTS" -gt 0 ]; then
       echo "WARNING: the existing trust policy has ${FOREIGN_TRUST_STATEMENTS} statement(s) that do not name the Launchpad platform" >&2
@@ -1698,9 +1512,6 @@ else
       --role-name "${ROLE_NAME}" \
       --policy-document file://"$WORK_DIR/trust-policy.json"
     if [ "$COMPUTE_TYPE" = "eks" ]; then
-      # An EKS cluster apply can outlive a 1h STS session; ECS-only roles keep the
-      # default. Only ever raised, never lowered back down on a later ecs_fargate-only
-      # run — see EFFECTIVE_COMPUTE_TYPE above.
       echo "Raising role max session duration to 2h (EKS)..."
       aws iam update-role \
         --role-name "${ROLE_NAME}" \
@@ -1720,16 +1531,6 @@ else
     fi
   fi
 
-  # Records which compute types this role serves so a later run for a different infra
-  # (possibly a different compute type) can compute the same union again next time.
-  # Two IAM constraints, both hard failures if violated:
-  #   - --tags must be given as JSON, not the `Key=...,Value=...` shorthand: the
-  #     shorthand parser splits on every comma, so a union value would be misread as a
-  #     second key/value pair (or rejected outright) instead of one tag value.
-  #   - the tag VALUE itself may only contain letters, digits, spaces, and
-  #     `_ . : / = + - @` — a comma is rejected by TagRole with ValidationError even
-  #     inside a syntactically valid JSON string, which is why the value is "+"-joined
-  #     above, not comma-joined.
   echo "Tagging role with served compute types (${MERGED_COMPUTE_TYPES_TAG_VALUE})..."
   aws iam tag-role \
     --role-name "${ROLE_NAME}" \
@@ -1739,8 +1540,6 @@ else
   if _iam_exists "iam:GetPolicy" aws iam get-policy --policy-arn "${POLICY_ARN}"; then
     DEFAULT_VERSION=$(aws iam get-policy --policy-arn "${POLICY_ARN}" --query 'Policy.DefaultVersionId' --output text)
 
-    # IAM allows at most 5 versions per managed policy. Prune oldest non-default
-    # versions down to 4 before creating so a re-run never fails at the limit.
     VERSION_COUNT=$(aws iam list-policy-versions --policy-arn "${POLICY_ARN}" \
       --query 'length(Versions)' --output text)
     if [ "${VERSION_COUNT}" -ge 5 ]; then
@@ -1772,9 +1571,6 @@ else
   fi
 
   echo "Attaching policy to role..."
-  # attach-role-policy is already idempotent in IAM (re-attaching succeeds silently), so
-  # any error here is real: most often AccessDenied, which would leave a role with no
-  # permissions at all.
   if ! ATTACH_OUT=$(aws iam attach-role-policy \
       --role-name "${ROLE_NAME}" \
       --policy-arn "${POLICY_ARN}" 2>&1); then
@@ -1791,10 +1587,6 @@ if [ "$MOCK_MODE" = "1" ]; then
 else
     echo "IAM role and policy are in place in AWS account ${ACCOUNT_ID}."
 fi
-
-########################################
-# CALLBACK
-########################################
 
 _print_success_banner() {
   echo ""
@@ -1872,15 +1664,9 @@ _explain_callback_failure() {
   esac
 }
 
-# Launchpad has now assumed the role with the keyless trust (it refuses the callback otherwise),
-# so this infrastructure's old ExternalId is no longer needed. A failure here only leaves the old
-# trust in place: the keyless trust already works, so it warns instead of failing the run.
 _drop_migrated_external_id() {
   local remaining="" id
   [ "$TRUST_MODE" = "web_identity" ] && [ "$MOCK_MODE" != "1" ] || return 0
-  # Only when Launchpad says this infrastructure now uses keyless trust. A 2xx without it (an older
-  # Launchpad, or a refresh that was recorded but not applied to this infrastructure) keeps the
-  # ExternalId, which is only extra trust and is tidied up by a later run.
   if ! printf '%s' "$CALLBACK_BODY" | grep -Eq '"trust_mode"[[:space:]]*:[[:space:]]*"web_identity"'; then
     echo "Launchpad did not confirm keyless trust for this infrastructure; keeping its ExternalId trust for now."
     return 0
@@ -1903,7 +1689,6 @@ _drop_migrated_external_id() {
   fi
 }
 
-# Manual runs (no dashboard-generated variables) just configure IAM.
 if [ "$CALLBACK_CONFIGURED" != "1" ]; then
   _print_success_banner
   echo ""
@@ -1914,8 +1699,6 @@ fi
 
 RESP_FILE="$WORK_DIR/callback_resp"
 
-# curl -w prints 000 itself when it cannot connect, so a failing curl must not also
-# echo one. -f is left off: it would drop the response body we show on a 4xx.
 if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
   CALLBACK_KIND="onboarding"
   echo "Notifying Launchpad (onboarding) at ${LAUNCHPAD_CALLBACK_URL}..."
@@ -1924,7 +1707,6 @@ if [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ]; then
     -X POST "${LAUNCHPAD_CALLBACK_URL}" \
     -H 'Content-Type: application/json' \
     -d "{\"infra_id\":\"${LAUNCHPAD_INFRA_ID}\",\"account_id\":\"${ACCOUNT_ID}\",\"onboarding_token\":\"${LAUNCHPAD_ONBOARDING_TOKEN}\",\"policy_version\":${POLICY_VERSION},\"trust_mode\":\"${TRUST_MODE}\",\"mock\":${MOCK_JSON}}") || true
-  # 202 = provisioning enqueued, 200 = already queued (idempotent re-run).
   CALLBACK_OK_PATTERN="200|202"
 else
   CALLBACK_KIND="policy-refresh"

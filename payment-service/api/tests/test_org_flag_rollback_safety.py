@@ -1,6 +1,3 @@
-"""Turning ORGS_ENABLED back off after org members exist is unsupported: the legacy billing
-gate treats Infrastructure.user_id as the owner, which is the creating admin for org-era
-rows. The startup guard refuses to boot, and exempts non-serving management commands."""
 import uuid
 
 import pytest

@@ -1,9 +1,3 @@
-"""H1/H4 guards for the EKS teardown reap.
-
-The boto3 fallback must fire only on a positive cluster-gone signal, never on a k8s
-API failure; deletion requires the non-forgeable VpcId predicate; and the reap runs
-from the destroy dispatch and the inline rollback path.
-"""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -178,8 +172,6 @@ def test_security_group_reap_requires_zero_enis():
     ec2.delete_security_group.assert_called_once_with(GroupId="sg-free")
 
 
-# --- entry points ----------------------------------------------------------
-
 @pytest.mark.django_db
 def test_rollback_destroy_runs_eks_reap(make_eks_infra):
     infra, env = make_eks_infra(env_status="PROVISIONING")
@@ -217,11 +209,8 @@ def test_destroy_dispatch_runs_eks_reap_before_terraform(make_eks_infra):
 
 
 def test_owned_by_cluster_controller_recognises_both_controllers():
-    """Real AWS (2026-10-16): EKS Auto Mode tags its ALBs/SGs with eks:eks-cluster-name +
-    ingress.eks.amazonaws.com/*, never elbv2.k8s.aws/cluster — the reaper matched nothing."""
     assert et._owned_by_cluster_controller(CLUSTER_TAG, CLUSTER)
     assert et._owned_by_cluster_controller(AUTO_MODE_TAGS, CLUSTER)
-    # The cluster key alone is on other EKS-managed resources: never reap on it alone.
     assert not et._owned_by_cluster_controller([{"Key": "eks:eks-cluster-name", "Value": CLUSTER}], CLUSTER)
     other = [{"Key": "eks:eks-cluster-name", "Value": "someone-else"}, AUTO_MODE_TAGS[1]]
     assert not et._owned_by_cluster_controller(other, CLUSTER)
@@ -238,4 +227,3 @@ def test_security_group_reap_finds_auto_mode_groups_only():
     session.client.return_value = ec2
     et._reap_orphaned_security_groups(session, CLUSTER, "vpc-ours", [])
     ec2.delete_security_group.assert_called_once_with(GroupId="sg-auto-mode")
-

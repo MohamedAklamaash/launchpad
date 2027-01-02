@@ -1,14 +1,3 @@
-"""#43 moved ALB routing to after the ECS service is confirmed healthy — no traffic until
-healthy, zero 502 window. On real AWS this breaks a brand-new target group: ECS
-CreateService raises InvalidParameterException for a target group with no associated load
-balancer yet, and an unattached target group is never health-checked either way. Every
-first deploy failed this way; redeploys worked only because their target group was already
-attached from a prior deploy.
-
-ApplicationDeploymentService._create_ecs_service_with_routing picks the order based on
-whether the target group is already attached — these tests exercise both orders end to end
-against a mock strict enough to reject the old, broken one.
-"""
 import uuid
 
 import pytest
@@ -23,9 +12,6 @@ ACCOUNT_ID = "123456789012"
 
 @pytest.fixture
 def new_app(schema_db, platform_builder_mock_mode):
-    """A genuinely first-time app: no target group, service, or task definition has ever
-    been created for it — unlike test_rollback.py's ecs_app, which simulates an app
-    already past its first deploy."""
     from api.models.application import Application
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
@@ -63,8 +49,6 @@ def mock_service(monkeypatch):
 
 
 def _spy_call_order(monkeypatch, service):
-    """Wraps _configure_alb_routing and _create_ecs_service with spies that record which
-    one actually ran first, while still calling through to the real implementation."""
     order = []
     original_route = service._configure_alb_routing
     original_create = service._create_ecs_service
@@ -81,8 +65,6 @@ def _spy_call_order(monkeypatch, service):
     monkeypatch.setattr(service, "_create_ecs_service", _create_spy)
     return order
 
-
-# ── the mock enforces the AWS rule this bug hinges on ────────────────────────────────
 
 def test_mock_rejects_create_service_for_a_target_group_with_no_load_balancer():
     session = MockSession(region="us-east-1", account_id=ACCOUNT_ID)
@@ -116,8 +98,6 @@ def test_mock_describe_target_groups_reports_attachment_once_a_rule_forwards_to_
     assert after["LoadBalancerArns"] != []
 
 
-# ── first deploy: a brand-new target group must be routed before the service exists ──
-
 @pytest.mark.django_db
 def test_first_deploy_routes_the_new_target_group_before_creating_the_ecs_service(
     new_app, mock_service, monkeypatch, settings,
@@ -126,13 +106,6 @@ def test_first_deploy_routes_the_new_target_group_before_creating_the_ecs_servic
     monkeypatch.setenv("ALB_RULE_PROPAGATION_DELAY", "0")
     app, _env = new_app
     service, session = mock_service
-    # The mock's DescribeServices otherwise reports any never-deleted name as already
-    # ACTIVE (see MockClient.describe_services), which would route this deploy through
-    # UpdateService — real AWS's actual first-deploy path is CreateService, since the
-    # service genuinely doesn't exist yet. Marking it deleted up front (same technique
-    # test_rollback.py uses for the F3 recreate path) forces the mock down that same
-    # real-CreateService branch, so this test actually exercises the InvalidParameterException
-    # guard the fix is protecting against.
     session.client("ecs").delete_service(service=f"{_slug(app.name)}-service")
     order = _spy_call_order(monkeypatch, service)
 
@@ -148,9 +121,6 @@ def test_first_deploy_routes_the_new_target_group_before_creating_the_ecs_servic
 
 @pytest.mark.django_db
 def test_first_deploy_old_order_would_have_failed_against_the_stricter_mock(new_app, mock_service):
-    """Regression guard: calling _create_ecs_service before the target group is routed —
-    the pre-fix order — must raise, proving the fix (and not just a lenient mock) is what
-    makes the deploy above succeed."""
     app, env = new_app
     service, session = mock_service
 
@@ -163,17 +133,10 @@ def test_first_deploy_old_order_would_have_failed_against_the_stricter_mock(new_
         service._create_ecs_service(session, app, env)
 
 
-# ── H2: exit must still abort before the route-first order's own AWS mutations ──────
-
 @pytest.mark.django_db
 def test_first_deploy_aborts_before_reserving_host_redirect_priority_if_infra_exits_first(
     new_app, mock_service, monkeypatch, settings,
 ):
-    """A first deploy's new target group is routed BEFORE the service is created — the
-    exit check must still catch an exit landing between target-group creation and that
-    routing, not just inside _create_ecs_service. dns_label + a real platform domain are
-    required, or _reserve_host_redirect_priority is a no-op and this would pass for the
-    wrong reason."""
     from aws.alb import ALBClient
     from django.utils import timezone
 
@@ -208,8 +171,6 @@ def test_first_deploy_aborts_before_reserving_host_redirect_priority_if_infra_ex
     assert app.service_arn is None
 
 
-# ── redeploy: an already-attached target group keeps the healthy-first order ────────
-
 @pytest.mark.django_db
 def test_redeploy_creates_and_waits_healthy_before_routing_when_target_group_already_attached(
     new_app, mock_service, monkeypatch, settings,
@@ -219,7 +180,7 @@ def test_redeploy_creates_and_waits_healthy_before_routing_when_target_group_alr
     app, _env = new_app
     service, _session = mock_service
 
-    service.deploy_application(app)  # first deploy attaches the target group to the ALB
+    service.deploy_application(app)
     app.refresh_from_db()
 
     order = _spy_call_order(monkeypatch, service)
@@ -230,8 +191,6 @@ def test_redeploy_creates_and_waits_healthy_before_routing_when_target_group_alr
     assert app.status == "ACTIVE"
     assert url
 
-
-# ── rollback recreate: a fresh target group must be routed before the service exists ─
 
 @pytest.mark.django_db
 def test_rollback_recreate_with_a_new_target_group_routes_before_creating_the_service(
@@ -257,11 +216,6 @@ def test_rollback_recreate_with_a_new_target_group_routes_before_creating_the_se
         status=Deployment.STATUS_SUCCEEDED, triggered_by=Deployment.TRIGGERED_BY_DEPLOY,
     )
 
-    # Mirror ApplicationRetryDeployView's cleanup job: the ECS service, target group and
-    # listener rule are all gone — the rollback must recreate every one of them. The
-    # target group's name is a deterministic hash of infra+app id, so it must actually be
-    # deleted from the mock's AWS state (not just unlinked on the row) or CreateTargetGroup
-    # would just hand back the same, already-attached target group from the first deploy.
     session.client("ecs").delete_service(service=f"{_slug(app.name)}-service")
     elbv2 = session.client("elbv2")
     elbv2.delete_target_group(TargetGroupArn=app.target_group_arn)

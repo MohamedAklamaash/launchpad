@@ -1,5 +1,3 @@
-"""The costs route path-validates infra_id as a UUID at the gateway, rather than
-forwarding a malformed id to infrastructure-service on every request."""
 import os
 
 import pytest

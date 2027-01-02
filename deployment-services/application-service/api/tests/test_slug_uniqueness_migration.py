@@ -1,5 +1,3 @@
-"""Migration 0026 scopes app names to the infrastructure. Two rows whose names derive the
-same slug would collapse onto one namespace, so the migration must refuse to run."""
 import importlib
 
 import pytest
@@ -51,10 +49,6 @@ def test_the_migration_is_a_noop_when_slugs_are_unique():
 
 
 def test_the_slug_transformation_is_frozen_in_the_migration():
-    """The migration must reproduce the collision set as of when it was written, so it
-    carries its own copy rather than importing the live helper. This asserts the copy is
-    real (not a re-export) and still agrees with today's helper — if app_slug ever changes
-    deliberately, this test is the reminder that the frozen copy stays as it is."""
     from api.common import naming
 
     assert migration._slug_at_0027 is not naming.app_slug

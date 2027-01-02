@@ -1,5 +1,3 @@
-"""Shared per-user budget helper (F0): fixed-window limit/Retry-After, independent
-buckets and users, fail-closed on a Redis error, and the DRF decorator wiring."""
 from types import SimpleNamespace
 
 import pytest
@@ -17,11 +15,6 @@ from shared.ratelimit.budget import (
 
 
 class _FakeRedis:
-    """In-memory stand-in for the one redis-py surface customer_call_budget/
-    acquire_concurrency_slot use (pipelined INCR+TTL for the fixed window, plain
-    INCR/EXPIRE/DECR/DELETE for the semaphore) — no fakeredis dependency exists in this
-    codebase, so tests mock the client the same way api/tests/test_database_api.py
-    mocks InfraQueue."""
 
     def __init__(self):
         self.counts = {}
@@ -83,8 +76,6 @@ def fake_redis(monkeypatch):
     return fake
 
 
-# ── customer_call_budget ─────────────────────────────────────────────────────────
-
 def test_under_limit_is_allowed(fake_redis):
     for _ in range(3):
         assert customer_call_budget("user-1", "databases", limit=3, window=60) is None
@@ -121,8 +112,6 @@ def test_redis_unavailable_raises_503(monkeypatch):
     assert exc_info.value.status_code == 503
 
 
-# ── rate_limited decorator ───────────────────────────────────────────────────────
-
 @api_view(['GET'])
 @rate_limited('test-bucket', limit=1, window=60)
 def _dummy_view(request):
@@ -153,21 +142,16 @@ def test_decorator_returns_503_when_redis_down(monkeypatch):
     assert resp.status_code == 503
 
 
-# ── acquire_concurrency_slot / release_concurrency_slot (F7 ticket 7) ────────────
-
 def test_concurrency_slot_acquired_under_limit(fake_redis):
     assert acquire_concurrency_slot("builds:infra-1", limit=2, ttl=60) is True
     assert acquire_concurrency_slot("builds:infra-1", limit=2, ttl=60) is True
 
 
 def test_concurrency_slot_ttl_refreshes_on_every_successful_acquire(fake_redis):
-    """A semaphore's holders overlap and release at different times — a one-time EXPIRE
-    set only when the key is first created would let the backstop fire while a slot
-    acquired later is still legitimately running."""
     acquire_concurrency_slot("builds:infra-1", limit=2, ttl=60)
     assert fake_redis.expiry["concurrency:builds:infra-1"] == 60
 
-    fake_redis.expiry["concurrency:builds:infra-1"] = 1  # simulate time passing
+    fake_redis.expiry["concurrency:builds:infra-1"] = 1
     acquire_concurrency_slot("builds:infra-1", limit=2, ttl=60)
     assert fake_redis.expiry["concurrency:builds:infra-1"] == 60
 
@@ -176,8 +160,6 @@ def test_concurrency_slot_refused_at_limit_and_nothing_left_incremented(fake_red
     acquire_concurrency_slot("builds:infra-1", limit=1, ttl=60)
 
     assert acquire_concurrency_slot("builds:infra-1", limit=1, ttl=60) is False
-    # The refused attempt must not have left a dangling increment behind — a slot it
-    # never actually got must not count against the next caller either.
     assert fake_redis.counts["concurrency:builds:infra-1"] == 1
 
 
@@ -205,8 +187,6 @@ def test_release_deletes_the_key_once_the_count_reaches_zero(fake_redis):
 
 
 def test_release_is_safe_to_call_without_a_matching_acquire(fake_redis):
-    """The acquire-side backstop TTL can already have expired the key — a release
-    arriving after that must not leave the count negative forever."""
     release_concurrency_slot("builds:infra-1")
 
     assert "concurrency:builds:infra-1" not in fake_redis.counts
@@ -227,4 +207,4 @@ def test_release_never_raises_when_redis_down(monkeypatch):
         raise redis.exceptions.ConnectionError("no route to redis")
 
     monkeypatch.setattr("shared.ratelimit.budget._redis", _boom)
-    release_concurrency_slot("builds:infra-1")  # must not raise
+    release_concurrency_slot("builds:infra-1")

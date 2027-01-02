@@ -1,8 +1,3 @@
-"""ALB wiring for VALIDATED custom domains: attach (SNI cap, host-forward/redirect rules,
-idempotency, cross-tenant conflict, cert_arn/hostname validation, reservation-first with
-compensation on failure) and detach (idempotent, scoped by (infrastructure_id, hostname),
-only drops the local row once the AWS side is confirmed clean) — see
-plan/F1b-tls-activation.md's Part 3b design."""
 import uuid
 from unittest.mock import patch
 
@@ -101,7 +96,7 @@ def test_attach_rejects_cert_arn_from_a_different_aws_account(fixtures):
     with pytest.raises(routing.CustomDomainAttachError):
         routing.attach_custom_domain(
             infrastructure_id=infra.id, application_id=app.id,
-            hostname="app.example.com", cert_arn=CERT_ARN_A,  # account 123456789012
+            hostname="app.example.com", cert_arn=CERT_ARN_A,
         )
 
 
@@ -181,7 +176,6 @@ def test_attach_raises_not_ready_without_alb(fixtures):
             hostname="app.example.com", cert_arn=CERT_ARN_A,
         )
 
-    # Compensated: no reservation left behind for a failed attach.
     from api.models.custom_domain_route import CustomDomainRoute
     assert not CustomDomainRoute.objects.filter(hostname="app.example.com").exists()
 
@@ -234,7 +228,7 @@ def test_detach_removes_route_and_no_ops_when_missing(fixtures):
     )
 
     assert routing.detach_custom_domain(infra.id, "app.example.com") is True
-    assert routing.detach_custom_domain(infra.id, "app.example.com") is True  # already gone — still success
+    assert routing.detach_custom_domain(infra.id, "app.example.com") is True
 
     from api.models.custom_domain_route import CustomDomainRoute
     assert not CustomDomainRoute.objects.filter(hostname="app.example.com").exists()
@@ -242,9 +236,6 @@ def test_detach_removes_route_and_no_ops_when_missing(fixtures):
 
 @pytest.mark.django_db
 def test_detach_is_scoped_by_infrastructure_id_not_hostname_alone(fixtures):
-    """A stale/retried detach for the OLD owner of a hostname must never touch a
-    different infrastructure's current attachment of the same hostname (security review
-    R2)."""
     infra, app, _session = fixtures
     routing.attach_custom_domain(
         infrastructure_id=infra.id, application_id=app.id,
@@ -253,18 +244,13 @@ def test_detach_is_scoped_by_infrastructure_id_not_hostname_alone(fixtures):
 
     result = routing.detach_custom_domain(uuid.uuid4(), "app.example.com")
 
-    assert result is True  # nothing found for THAT infra — a clean no-op, not an error
+    assert result is True
     from api.models.custom_domain_route import CustomDomainRoute
-    assert CustomDomainRoute.objects.filter(hostname="app.example.com").exists()  # untouched
+    assert CustomDomainRoute.objects.filter(hostname="app.example.com").exists()
 
 
 @pytest.mark.django_db
 def test_detach_keeps_the_route_row_when_aws_side_fails(fixtures):
-    """Security review R2: the old behavior always deleted the row even when the AWS
-    calls failed, silently orphaning a still-attached SNI cert/rule and permanently
-    blocking that hostname from ever being re-attached (the route row itself, unique on
-    hostname, would make a future attach 409 forever). The row must survive a failed
-    detach so the next sweep can retry it."""
     infra, app, _session = fixtures
     routing.attach_custom_domain(
         infrastructure_id=infra.id, application_id=app.id,
@@ -280,9 +266,6 @@ def test_detach_keeps_the_route_row_when_aws_side_fails(fixtures):
 
 @pytest.mark.django_db
 def test_detach_treats_missing_load_balancer_as_already_detached(fixtures):
-    """Security review re-verification item 4: the ALB itself being gone means there is
-    nothing left to detach from, regardless of infra_tearing_down — must not wedge the
-    caller's CustomDomain row in DISABLING forever."""
     from botocore.exceptions import ClientError
 
     infra, app, _session = fixtures
@@ -323,9 +306,6 @@ def test_detach_treats_access_denied_as_already_detached_when_infra_is_tearing_d
 
 @pytest.mark.django_db
 def test_detach_keeps_retrying_access_denied_when_infra_is_not_tearing_down(fixtures):
-    """An AssumeRole AccessDenied while the infra is NOT known to be tearing down is a
-    real problem (e.g. the customer revoked the role early) — must not be silently
-    treated as success."""
     from botocore.exceptions import ClientError
 
     infra, app, _session = fixtures
@@ -382,5 +362,4 @@ def test_detach_custom_domains_for_application_excludes_failed_detaches(fixtures
 @pytest.mark.django_db
 def test_notify_infrastructure_service_is_best_effort_on_failure():
     with patch("shared.resilience.http_client.ResilientHttpClient.post", side_effect=RuntimeError("down")):
-        # Must not raise.
         routing.notify_infrastructure_service_of_deleted_application(uuid.uuid4(), uuid.uuid4())

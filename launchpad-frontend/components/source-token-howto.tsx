@@ -2,7 +2,6 @@ import { ExternalLink } from 'lucide-react';
 import { howToFor } from '@/lib/source-howto';
 import type { SourceConnect } from '@/lib/source-providers';
 
-/** The numbered steps to create a token at one source, from the how-to registry; the server address typed so far picks the link. */
 export function SourceTokenHowTo({ id, label, connect, baseUrl }: { id: string; label: string; connect: SourceConnect; baseUrl: string }) {
   const how = howToFor(id, label, connect, baseUrl);
   return (

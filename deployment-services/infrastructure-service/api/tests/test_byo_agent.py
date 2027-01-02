@@ -1,11 +1,3 @@
-"""Agent mode for a bring-your-own Kubernetes cluster Launchpad cannot dial (byo/agent.py).
-
-Onboarding in agent mode stores no ServiceAccount token: it mints a per-cluster agent token (hash
-kept) and an Ed25519 signing key (sealed), and returns the token and the public key once. The
-agent's poll and result endpoints are token-authenticated; a command is signed here and verified
-by the agent's own code (k8s-agent/agent.py, tested in k8s-agent/tests); AgentTransport is the
-ClusterTransport over that channel, with the fixed offline/timeout/revoked semantics teardown relies on.
-"""
 import base64
 import json
 import os
@@ -109,8 +101,6 @@ def fast(settings):
     settings.BYO_AGENT_COMMAND_TIMEOUT_SECONDS = 5
 
 
-# ── onboarding ─────────────────────────────────────────────────────────────────────
-
 def test_agent_mode_onboarding_stores_no_token_and_returns_the_agent_material_once():
     from api.cloud_providers.byo import agent, cluster
     from api.cloud_providers.byo.agent import AgentTransport
@@ -134,7 +124,6 @@ def test_agent_mode_onboarding_stores_no_token_and_returns_the_agent_material_on
 
 
 def test_agent_cluster_rules_follow_the_discovery_grant():
-    """Cluster-wide reads are forwarded only when the script created the discovery ClusterRole."""
     _infra, response = _onboard(_agent_identity(discovery=True))
     assert response.status_code == 202, response.data
     cluster_rules = response.data["agent"]["rules"]["cluster_rules"]
@@ -143,7 +132,6 @@ def test_agent_cluster_rules_follow_the_discovery_grant():
 
 
 def test_agent_mode_accepts_a_private_api_server_but_never_dials_it(monkeypatch):
-    """The whole point: the API server may be private. pin() is not consulted in agent mode."""
     monkeypatch.setattr("api.cloud_providers.adapters.byo.pin", lambda *a, **k: pytest.fail("pin() must not run in agent mode"))
     _infra, response = _onboard(_agent_identity(server="https://192.168.1.10:6443"))
     assert response.status_code == 202, response.data
@@ -178,8 +166,6 @@ def test_cluster_access_is_refused_in_agent_mode():
         adapter_for("byo").cluster_access(infra, None)
 
 
-# ── poll / result ──────────────────────────────────────────────────────────────────
-
 def test_poll_needs_the_live_agent_token(fast):
     from api.cloud_providers.byo import agent
 
@@ -195,7 +181,7 @@ def test_poll_needs_the_live_agent_token(fast):
 
 def test_poll_hands_out_a_signed_command_and_result_completes_it(fast, monkeypatch):
     from agent import (
-        Verifier,  # the real agent's verifier, against the key Launchpad issued
+        Verifier,
     )
     from api.cloud_providers.byo import agent
     from api.models.cluster_agent import ClusterAgentCommand
@@ -231,10 +217,7 @@ def test_result_for_another_infrastructures_command_is_not_found(fast):
     assert ClusterAgentCommand.objects.get(id=command.id).status == "PENDING"
 
 
-# ── transport ──────────────────────────────────────────────────────────────────────
-
 def _answering_agent(infra, token, answer):
-    """A fake agent: on each wait tick, poll Launchpad and answer the command with `answer`."""
     def tick(_seconds):
         polled = _poll(infra, token)
         if polled.status_code == 200:
@@ -287,7 +270,6 @@ def test_agent_transport_times_out_and_expires_the_command(fast):
 
 
 def test_agent_transport_returns_401_once_the_agent_is_forgotten(fast):
-    """Teardown's revocation proof: after forget(), the transport answers 401 and the agent's next poll is 401."""
     from api.cloud_providers.byo import agent
     from api.cloud_providers.byo.agent import AgentTransport
     from api.models.cluster_agent import ClusterAgent
@@ -335,8 +317,6 @@ def test_signed_commands_bind_infrastructure_method_path_query_and_body():
         Verifier(other_response.data["agent"]["public_key"], str(infra.id)).verify(command)
 
 
-# ── provisioning ───────────────────────────────────────────────────────────────────
-
 def test_provision_waits_for_the_agent_then_probes_through_it(fast, monkeypatch):
     from api.cloud_providers.byo import agent
     from api.models.environment import Environment
@@ -352,7 +332,6 @@ def test_provision_waits_for_the_agent_then_probes_through_it(fast, monkeypatch)
         return 201, {"status": {"allowed": True}}
 
     tick = _answering_agent(infra, token, answer)
-    # The worker waits for the first poll (the script applies the Deployment after the callback).
     monkeypatch.setattr(agent, "wait_for_agent", lambda i, **k: (tick(0), True)[1])
     monkeypatch.setattr("api.cloud_providers.byo.agent.AgentTransport.__init__",
                         lambda self, infra, timeout=None, sleep=None, clock=None: _init(self, infra, tick))
@@ -394,8 +373,6 @@ def test_destroy_forgets_the_agent_too(fast):
     assert infra.provider_credential is None and "agent_token_hash" not in infra.provider_identity
     assert not ClusterAgent.objects.filter(infrastructure=infra).exists()
 
-
-# ── internal relay ─────────────────────────────────────────────────────────────────
 
 def test_relay_runs_one_call_over_the_agent_transport(fast, monkeypatch):
     from api.views.infrastructure_internal import infrastructure_agent_relay
@@ -445,8 +422,6 @@ def test_relay_rejects_an_unsafe_path_or_method(fast):
         assert infrastructure_agent_relay(request).status_code == 400
 
 
-# ── rotation ───────────────────────────────────────────────────────────────────────
-
 def test_refresh_with_rotate_rekeys_the_agent_and_the_old_token_stops_at_once(fast):
     from agent import Refused, Verifier
     from api.cloud_providers.byo import agent
@@ -483,8 +458,6 @@ def test_rotation_is_refused_for_direct_mode_and_demo_infrastructures(fast):
 
 
 def test_registry_login_works_in_agent_mode_without_a_cluster_token():
-    """Teardown deletes pushed image tags with the registry credential; an agent-mode infrastructure
-    has no ServiceAccount token or CA to require."""
     from api.cloud_providers.byo import cluster
 
     infra, response = _onboard(_agent_identity(registry="ghcr.io/acme/launchpad"),

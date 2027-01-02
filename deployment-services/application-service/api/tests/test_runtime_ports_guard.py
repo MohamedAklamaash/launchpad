@@ -1,7 +1,3 @@
-"""F10: provider-specific runtime decisions live in api/runtimes/ (one entry per catalog
-provider). Nothing outside it may add a cloud_provider branch, and the existing ECS/EKS
-compute branches (AWS internals) may not grow; lower a count when you move one behind a
-runtime."""
 import re
 from pathlib import Path
 

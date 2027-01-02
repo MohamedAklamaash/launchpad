@@ -21,10 +21,6 @@ function read(key: string): boolean {
   }
 }
 
-/**
- * A per-viewer boolean kept in localStorage (a dismissed panel, a seen notice). Renders false on
- * the server and on the first client paint, then the stored value, without a setState-in-effect.
- */
 export function useLocalFlag(key: string): [boolean, (value: boolean) => void] {
   const value = useSyncExternalStore(subscribe, () => read(key), () => false);
   const set = useCallback(

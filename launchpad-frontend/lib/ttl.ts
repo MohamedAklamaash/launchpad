@@ -14,7 +14,6 @@ export function describeHours(hours: number): string {
   return `${hours} hour${hours === 1 ? '' : 's'}`;
 }
 
-/** "3 days 4 hours", "5 hours", "12 minutes"; null once the time has passed. */
 export function remainingLabel(expiresAt: string, now: number): string | null {
   const ms = Date.parse(expiresAt) - now;
   if (Number.isNaN(ms) || ms <= 0) return null;

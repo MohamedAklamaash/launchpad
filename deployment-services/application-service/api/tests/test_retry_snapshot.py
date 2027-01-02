@@ -1,5 +1,3 @@
-"""Retry and delete must snapshot runtime_refs the way they snapshot ARNs, or the k8s
-objects of the previous attempt are orphaned the moment the column is nulled."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -87,8 +85,6 @@ def test_ecs_application_still_enqueues_the_legacy_shape(application, enqueued, 
     application.runtime_refs = None
     application.target_group_arn = "arn:aws:elasticloadbalancing:::targetgroup/t/1"
     application.save()
-    # The shared fixture builds an EKS infrastructure. Clearing runtime_refs alone would
-    # leave compute_type as "eks", so an ECS-path regression could pass unnoticed here.
     application.infrastructure.compute_type = ComputeType.ECS_FARGATE
     application.infrastructure.save(update_fields=["compute_type"])
     monkeypatch.setattr(
@@ -106,8 +102,6 @@ def test_ecs_application_still_enqueues_the_legacy_shape(application, enqueued, 
     assert enqueued.call_args.kwargs["runtime"] is None
     assert enqueued.call_args.kwargs["target_group_arn"].endswith("targetgroup/t/1")
 
-
-# ── a retry must never schedule the deletion of a service that has served a successful deployment ──
 
 @pytest.fixture
 def live_application(application):
@@ -127,8 +121,6 @@ def live_application(application):
 
 @pytest.mark.django_db
 def test_retry_of_a_previously_live_app_keeps_its_resources_and_schedules_no_cleanup(live_application, enqueued, monkeypatch):
-    """Real run (lp-real-e2e): a deploy failed at source fetch, Retry queued a cleanup carrying the LIVE
-    service's ARN, and once the retried deploy had succeeded the cleanup deleted that service."""
     from api.services.deployment_queue import DeploymentQueue
     from api.views.application import ApplicationRetryDeployView
 
@@ -150,16 +142,15 @@ def test_retry_of_a_previously_live_app_keeps_its_resources_and_schedules_no_cle
 
 @pytest.mark.django_db
 def test_cleanup_job_skips_resources_a_newer_deployment_owns(live_application):
-    """The worker re-reads the application before deleting: an ARN the row holds again is live."""
     from api.management.commands.run_worker import live_refs, without_live_refs
 
     job = {
         "app_id": str(live_application.id), "action": "cleanup",
         "infrastructure_id": str(live_application.infrastructure_id),
-        "service_arn": live_application.service_arn,                 # live again: must be kept
+        "service_arn": live_application.service_arn,
         "listener_rule_arn": "arn:aws:elasticloadbalancing:us-east-2:000000000000:listener-rule/app/x/1/2/OLD",
-        "target_group_arn": live_application.target_group_arn,       # live: kept
-        "task_definition_arn": "arn:aws:ecs:us-east-2:000000000000:task-definition/myapp:6",  # old: removed
+        "target_group_arn": live_application.target_group_arn,
+        "task_definition_arn": "arn:aws:ecs:us-east-2:000000000000:task-definition/myapp:6",
         "retry_count": 0,
     }
     live = live_refs(live_application.id)

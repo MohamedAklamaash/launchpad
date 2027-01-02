@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Restore drill: decrypt a backup.sh directory into THROWAWAY Postgres/MySQL/Mongo containers
-# and compare every table/collection count with the counts recorded at backup time.
-# It never uses docker compose and never touches the live project: everything it creates is
-# named <RESTORE_PROJECT>-*, labelled, and removed on exit (KEEP=1 keeps it for inspection).
-#
-#   restore.sh <backup dir> <age identity file>
-#
-#   RESTORE_PROJECT  name prefix for the throwaway containers/volumes/network (default lprestore)
-#   RESTORE_ONLY     subset of "postgres mysql mongo" to restore (default: all three)
-#   KEEP=1           leave the throwaway containers running; remove them later with
-#                    docker rm -f <P>-postgres <P>-mysql <P>-mongo; docker volume rm <P>-pg <P>-mysql <P>-mongo; docker network rm <P>-net
-#
-# Exit 0: every count matches. Exit 1: a restore error or a count mismatch (diff printed).
-# The identity file is the age PRIVATE key from the owner's password manager; it is read in
-# place and never copied. Prefer running this off the host (scp the backup dir to a laptop).
 set -euo pipefail
 
 BACKUP="${1:?usage: restore.sh <backup dir> <age identity file>}"
@@ -77,7 +62,7 @@ else
     : > "$work/expected.tsv"
 fi
 
-image_of() { # the image the live stack uses for a service, so the drill matches production
+image_of() {
     awk -v svc="  $1:" '$0 == svc {f = 1; next} f && /^[[:space:]]+image:/ {print $2; exit}' "$here/docker-compose.prod.yml"
 }
 secret() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -98,7 +83,7 @@ fi
 echo "== start throwaway datastores ($P-*)"
 docker network create --internal --label "$LABEL" "$P-net" >/dev/null
 created+=("network:$P-net")
-start() { # engine, volume mount point, memory, image args...
+start() {
     local e="$1" mount="$2" mem="$3"; shift 3
     docker volume create --label "$LABEL" "$P-$e" >/dev/null
     created+=("volume:$P-$e")
@@ -110,10 +95,8 @@ wants postgres && start postgres /var/lib/postgresql/data 1g \
     -e POSTGRES_USER=postgres -e "POSTGRES_PASSWORD=$(secret)" "$(image_of postgres)"
 wants mysql && start mysql /var/lib/mysql 768m \
     -e "MYSQL_ROOT_PASSWORD=$(secret)" "$(image_of mysql)" --innodb-buffer-pool-size=128M
-# No MONGO_INITDB_ROOT_*: no auth and no init restart, and the dump's own users are skipped.
 wants mongo && start mongo /data/db 768m "$(image_of mongo)" --wiredTigerCacheSizeGB 0.25
 
-# TCP probes on purpose: each image's init runs a temporary socket-only server first.
 ready() {
     case "$1" in
         postgres) docker exec "$P-postgres" pg_isready -q -h 127.0.0.1 -U postgres ;;
@@ -132,7 +115,6 @@ echo "== restore"
 if wants postgres; then
     decrypt postgres | docker exec -i "$P-postgres" psql -U postgres -d postgres -q -v ON_ERROR_STOP=0 \
         > /dev/null 2> "$work/postgres.err" || true
-    # pg_dumpall re-creates the bootstrap superuser; "already exists" for it is expected noise.
     unexpected="$(grep -E '^(psql:.*)?ERROR' "$work/postgres.err" | grep -vc 'already exists' || true)"
     if [ "$unexpected" != 0 ]; then
         echo "FAIL  postgres: $unexpected unexpected errors, first ones:"; grep -E 'ERROR' "$work/postgres.err" | grep -v 'already exists' | head -5
@@ -142,8 +124,6 @@ if wants postgres; then
     fi
 fi
 if wants mysql; then
-    # The dump replaces mysql.user; without FLUSH PRIVILEGES the running server keeps the
-    # throwaway root password, so the counts below must run before any restart.
     # shellcheck disable=SC2016
     if decrypt mysql | docker exec -i "$P-mysql" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' 2> "$work/mysql.err"; then
         echo "ok    mysql restored"

@@ -1,9 +1,4 @@
 #!/bin/bash
-# Exercises create_k8s_service_account.sh against a stubbed `kubectl` (fake_kubectl.sh) and
-# `curl` (fake_curl.sh): the Role is exactly the policy data and namespace-scoped, reruns apply
-# the same manifests, preflight failures change nothing, mock and dry-run make no cluster
-# changes, the callback payload is the contract shape, and the token and registry password reach
-# only the callback body (never stdout, kubectl argv or curl argv).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -376,7 +371,6 @@ assert_contains "$(applied)" 'value: "cHVibGljLWtleQ=="' "public key from Launch
 assert_contains "$(applied)" '"namespace_rules":[{"apiGroups":["apps"]' "allowlist in the ConfigMap is the Role's rules"
 assert_contains "$(applied)" "readOnlyRootFilesystem: true" "agent container is locked down"
 assert_not_contains "$(applied)" "LAUNCHPAD_AGENT_ALLOW_HTTP" "no plain-http switch for an https Launchpad"
-# Every applied document must be valid YAML with the expected top-level keys (kubectl would refuse otherwise).
 yaml_check="$(applied | python3 -c '
 import sys
 try:

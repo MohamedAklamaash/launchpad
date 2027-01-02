@@ -3,7 +3,6 @@ from django.db.models import F, Q
 
 
 def backfill_first_activated_at(apps, schema_editor):
-    """Stamp environments that ever produced real outputs as activated."""
     Environment = apps.get_model('api', 'Environment')
     Environment.objects.filter(first_activated_at__isnull=True).filter(
         Q(status='ACTIVE') | Q(vpc_id__isnull=False) | Q(cluster_arn__isnull=False)

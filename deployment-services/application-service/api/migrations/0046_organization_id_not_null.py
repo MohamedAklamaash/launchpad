@@ -3,8 +3,6 @@ from shared.utils.org_id import personal_org_id
 
 
 def backfill_organization_id(apps, schema_editor):
-    """Last stamp before NOT NULL. An Infrastructure mirror gets its owner's personal org,
-    an Application its Infrastructure's. Stamped rows are untouched."""
     Infrastructure = apps.get_model('api', 'Infrastructure')
     Application = apps.get_model('api', 'Application')
 

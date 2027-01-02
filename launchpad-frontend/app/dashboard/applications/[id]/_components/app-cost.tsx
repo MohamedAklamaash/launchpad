@@ -2,7 +2,6 @@ import { CostEstimateLine } from '@/components/cost-estimate';
 import type { AppCost } from '@/lib/cost';
 import { Panel } from './panel';
 
-/** What this one application costs per month in the customer's own cloud account: an estimate, never a bill. */
 export function AppCostPanel({ cost, simulated }: { cost: AppCost | undefined; simulated: boolean }) {
   if (!cost) return null;
   return (

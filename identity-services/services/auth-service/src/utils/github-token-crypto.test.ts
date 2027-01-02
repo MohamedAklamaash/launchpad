@@ -14,8 +14,6 @@ const b64 = (k: Buffer) => k.toString('base64');
 const newKey = () => b64(randomBytes(32));
 const TOKEN = 'gho_example_token_value';
 
-// Same vector as deployment-services/application-service/api/tests/test_github_token_crypto.py:
-// both languages must produce and read these exact bytes.
 const VECTOR_KEY = b64(Buffer.from([...Array(32).keys()]));
 const VECTOR_NONCE = Buffer.from([...Array(12).keys()]);
 const VECTOR_SEALED =
@@ -96,7 +94,6 @@ test('key policy: required in production, dev fallback only for development/test
     assert.throws(() => parseGithubTokenKeys('', 'production'), GithubTokenCryptoError);
     assert.throws(() => parseGithubTokenKeys(undefined, 'staging'), GithubTokenCryptoError);
     assert.ok(parseGithubTokenKeys('', 'test')[0].key.equals(DEV_FALLBACK_KEY));
-    // Pinned in test_github_token_crypto.py too: both languages share one dev key.
     assert.equal(parseGithubTokenKeys('', 'test')[0].id, 'ebcfc52f');
     assert.ok(parseGithubTokenKeys(undefined, 'development')[0].key.equals(DEV_FALLBACK_KEY));
     assert.throws(

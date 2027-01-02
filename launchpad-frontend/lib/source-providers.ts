@@ -50,7 +50,6 @@ function isConnect(value: unknown): value is SourceConnect {
   return !!v && typeof v === 'object' && typeof v.token_url === 'string' && Array.isArray(v.scopes);
 }
 
-/** Capabilities without a usable list (older server, flag off, load failed) mean GitHub only. */
 export function normalizeSourceProviders(raw: unknown): SourceProviderCap[] {
   if (!Array.isArray(raw)) return GITHUB_ONLY;
   const list = raw

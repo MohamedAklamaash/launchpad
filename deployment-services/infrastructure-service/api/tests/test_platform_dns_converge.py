@@ -1,10 +1,3 @@
-"""converge_platform_dns against a stubbed Route53 client.
-
-Using botocore's Stubber rather than mocks means an unstubbed call — in particular a
-change_resource_record_sets the test never expected — raises instead of silently
-succeeding, which is exactly the proof needed for "a no-op reconcile calls Route53 zero
-times" and "a hostile value never reaches the API" (see StubberError assertions below).
-"""
 import uuid
 
 import pytest
@@ -62,9 +55,8 @@ def stubbed_client(monkeypatch):
 def test_noop_reconcile_calls_route53_zero_times(make_infra, stubbed_client):
     from api.services.platform_dns.converge import converge_platform_dns
 
-    infra = make_infra()  # no alb_dns -> desired state is empty, ledger is empty too
+    infra = make_infra()
     _client, stubber = stubbed_client
-    # No responses queued at all: any API call raises StubberError.
     converge_platform_dns(str(infra.id), infra_is_mock=False, dev_mode=False)
     stubber.assert_no_pending_responses()
 
@@ -119,10 +111,6 @@ def test_upsert_writes_ledger_before_route53_call(make_infra, monkeypatch):
 
     converge_platform_dns(str(infra.id), infra_is_mock=False, dev_mode=False)
 
-    # RECOMMENDED item 1 (security review): converge_platform_dns never polls GetChange
-    # inline — a PENDING response leaves the ledger unsynced with its change_id recorded,
-    # confirmed later by _stamp_pending_syncs (next reconcile) or the periodic
-    # sync_platform_dns_changes sweep, never by blocking this call.
     stubber.assert_no_pending_responses()
     ledger = PlatformDnsRecord.objects.filter(infrastructure_id=infra.id)
     assert {row.record_name for row in ledger} == {edge_name, wildcard_name}
@@ -132,9 +120,6 @@ def test_upsert_writes_ledger_before_route53_call(make_infra, monkeypatch):
 
 
 def test_upsert_stamps_synced_at_immediately_when_change_batch_is_already_insync(make_infra, monkeypatch):
-    """The mock zone (and occasionally real Route53, for a change requiring no propagation)
-    can report INSYNC on the change_resource_record_sets response itself — no GetChange poll
-    should be needed at all in that case."""
     import boto3
     from api.services.platform_dns.converge import converge_platform_dns
 
@@ -179,17 +164,13 @@ def test_upsert_stamps_synced_at_immediately_when_change_batch_is_already_insync
 
     converge_platform_dns(str(infra.id), infra_is_mock=False, dev_mode=False)
 
-    stubber.assert_no_pending_responses()  # get_change never called
+    stubber.assert_no_pending_responses()
     ledger = PlatformDnsRecord.objects.filter(infrastructure_id=infra.id)
     assert all(row.synced_at is not None and row.change_id is None for row in ledger)
     stubber.deactivate()
 
 
 def test_pending_change_is_caught_up_on_a_later_reconcile(make_infra, monkeypatch):
-    """A row left PENDING (change_id set, synced_at null) by a previous convergence — e.g.
-    its bounded poll gave up, or the process crashed between the change call and the poll —
-    gets a single GetChange catch-up check on the next reconcile, even one that itself has
-    nothing new to upsert or delete."""
     import boto3
     from api.services.platform_dns.converge import converge_platform_dns
 
@@ -235,11 +216,6 @@ def test_pending_change_is_caught_up_on_a_later_reconcile(make_infra, monkeypatc
 
 
 def test_converge_never_calls_get_change_inline_regardless_of_change_batch_size(make_infra, monkeypatch):
-    """RECOMMENDED item 1 (security review): converge_platform_dns must never poll — a
-    PENDING change_resource_record_sets response is the end of this call's own Route53
-    traffic, whether the batch has one record or several. Confirming INSYNC later is
-    _stamp_pending_syncs's (next reconcile) or sync_platform_dns_changes's (periodic
-    sweep) job, never this call's."""
     import boto3
     from api.services.platform_dns.converge import converge_platform_dns
 
@@ -276,7 +252,6 @@ def test_converge_never_calls_get_change_inline_regardless_of_change_batch_size(
             },
         },
     )
-    # No get_change response queued at all — any call to it raises StubberError.
     stubber.activate()
     monkeypatch.setattr(
         "api.services.platform_dns.converge.get_route53_client",
@@ -291,8 +266,6 @@ def test_converge_never_calls_get_change_inline_regardless_of_change_batch_size(
     assert all(row.change_id == "/change/slow" for row in ledger)
     stubber.deactivate()
 
-
-# ── sweep_pending_dns_syncs: the periodic out-of-process catch-up ───────────────────────
 
 def test_sweep_confirms_pending_rows_sharing_one_change_id_with_a_single_get_change_call(make_infra):
     from api.services.platform_dns.converge import sweep_pending_dns_syncs
@@ -362,7 +335,7 @@ def test_sweep_swallows_get_change_errors_per_change_id(make_infra):
 
     client = type("C", (), {"get_change": staticmethod(_boom)})()
 
-    confirmed = sweep_pending_dns_syncs(client)  # must not raise
+    confirmed = sweep_pending_dns_syncs(client)
 
     assert confirmed == 0
     row.refresh_from_db()
@@ -392,7 +365,7 @@ def test_orphaned_ledger_row_is_deleted_when_no_longer_desired(make_infra, monke
     import boto3
     from api.services.platform_dns.converge import converge_platform_dns
 
-    infra = make_infra()  # no alb_dns -> nothing desired
+    infra = make_infra()
     PlatformDnsRecord.objects.create(
         infrastructure_id=infra.id, kind="edge",
         record_name=f"edge.{infra.dns_label}.launchpad.app", record_type="CNAME",
@@ -410,8 +383,6 @@ def test_orphaned_ledger_row_is_deleted_when_no_longer_desired(make_infra, monke
         "ResourceRecords": [{"Value": "stale-alb.us-east-1.elb.amazonaws.com"}],
     }
     stubber = Stubber(client)
-    # R3: the delete path reads the live record first (DELETE requires exact live
-    # TTL/values) before issuing the actual delete.
     stubber.add_response(
         "list_resource_record_sets",
         {"ResourceRecordSets": [live_record], "IsTruncated": False, "MaxItems": "1"},
@@ -444,9 +415,6 @@ def test_orphaned_ledger_row_is_deleted_when_no_longer_desired(make_infra, monke
 
 
 def test_delete_drops_stale_ledger_row_without_calling_route53_when_record_already_gone(make_infra, monkeypatch):
-    """The zone no longer has the record (deleted out of band, or a previous partial
-    reconcile already removed it) — the ledger row is simply stale and should be dropped
-    without issuing a DELETE Route53 would reject for not matching anything live."""
     import boto3
     from api.services.platform_dns.converge import converge_platform_dns
 
@@ -480,15 +448,12 @@ def test_delete_drops_stale_ledger_row_without_calling_route53_when_record_alrea
 
     converge_platform_dns(str(infra.id), infra_is_mock=False, dev_mode=False)
 
-    stubber.assert_no_pending_responses()  # change_resource_record_sets was never called
+    stubber.assert_no_pending_responses()
     assert not PlatformDnsRecord.objects.filter(infrastructure_id=infra.id).exists()
     stubber.deactivate()
 
 
 def test_ledger_row_not_removed_if_route53_call_fails(make_infra, monkeypatch):
-    """Delete happens only after a confirmed Route53 delete — a failed call must leave the
-    ledger row in place so the next reconcile retries rather than silently forgetting a
-    record that might still be live."""
     import boto3
     from api.services.platform_dns.converge import converge_platform_dns
     from botocore.exceptions import ClientError
@@ -537,18 +502,12 @@ def test_ledger_row_not_removed_if_route53_call_fails(make_infra, monkeypatch):
     stubber.deactivate()
 
 
-# ---- R4: per-infra advisory lock ----
-
 def test_advisory_lock_is_noop_on_sqlite(make_infra):
-    """The test backend is sqlite — pg_advisory_xact_lock has no sqlite equivalent, and
-    _acquire_infra_lock must not attempt to run postgres-only SQL against it. If this
-    raises, converge_platform_dns itself (already exercised by every other test in this
-    file) would fail on every test run, so this mostly documents the guard explicitly."""
     from api.services.platform_dns.converge import _acquire_infra_lock
     from django.db import connection
 
     assert connection.vendor != "postgresql"
-    _acquire_infra_lock("00000000-0000-0000-0000-000000000000")  # must not raise
+    _acquire_infra_lock("00000000-0000-0000-0000-000000000000")
 
 
 def test_advisory_lock_issues_pg_advisory_xact_lock_on_postgres(monkeypatch):

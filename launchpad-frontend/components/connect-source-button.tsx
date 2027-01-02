@@ -12,11 +12,6 @@ import { connectKind, type SourceProviderCap } from '@/lib/source-providers';
 
 const ConnectSourceDialog = dynamic(() => import('@/components/connect-source-dialog').then((m) => m.ConnectSourceDialog), { ssr: false });
 
-/**
- * Connect (or reconnect) one source the way its catalog entry says: an OAuth round trip, or the token
- * dialog. Renders nothing for a provider that offers neither. `onConnected` runs after a pasted token
- * is accepted; an OAuth connect leaves the page and comes back with the result in the URL.
- */
 export function ConnectSourceButton({
   provider,
   reconnect = false,
@@ -31,7 +26,6 @@ export function ConnectSourceButton({
   variant?: 'default' | 'outline';
   size?: 'sm' | 'default';
   showMark?: boolean;
-  /** Replaces the default "Connect GitHub" / "Reconnect GitHub" text. */
   label?: string;
   onConnected?: () => void;
 }) {

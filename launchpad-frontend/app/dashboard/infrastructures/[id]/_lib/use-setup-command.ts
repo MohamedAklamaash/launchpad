@@ -12,7 +12,6 @@ export type SetupCommand = {
   script: ResolvedScript | null;
   consent?: ProviderConsentLink | null;
   consentStatus?: ProviderConsentStatus | null;
-  /** The connect mode the command was rendered for, when the provider offers a choice. */
   connectMode?: string;
 };
 
@@ -65,7 +64,6 @@ export function useSetupCommand(id: string) {
     setSetupCommandCopied(false);
   };
 
-  /** Re-renders the same one-time token's command for another connect mode; no new token. */
   const setConnectMode = (mode: string) => {
     if (reissued) setSetupCommand(render(reissued, mode));
   };

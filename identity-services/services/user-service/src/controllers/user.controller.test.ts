@@ -2,8 +2,6 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NextFunction, Request, Response } from 'express';
 
-// env.ts validates process.env at import time via zod — dummy values only, never real
-// secrets, and must be set before the first import of anything that pulls it in.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.USER_DB_URL = 'mysql://test:test@localhost:3306/test';
@@ -256,7 +254,6 @@ test('SearchUsers: results are scoped to users who share an infra with the calle
         const body = getBody() as Array<Record<string, unknown>>;
         assert.equal(body.length, 1);
         assert.equal(body[0].user_id, 'user-b');
-        // Minimal fields only — no infra_id, role, invited_by, or metadata.
         assert.deepEqual(
             Object.keys(body[0]).sort(),
             ['email', 'profile_url', 'user_id', 'user_name'].sort(),

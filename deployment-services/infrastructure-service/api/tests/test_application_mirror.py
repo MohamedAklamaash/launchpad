@@ -1,8 +1,3 @@
-"""Production bug (2026-12): a dead application-events consumer missed application.deleted, so
-the stale Application mirror made infrastructure delete answer 409 "applications still exist"
-forever. Delete now reconciles the mirror against application-service, and fails closed when it
-cannot."""
-
 import sys
 import types
 import uuid
@@ -46,7 +41,6 @@ def infra(db):
 
 @pytest.fixture
 def upstream(monkeypatch):
-    """application-service's answer: a list of application rows, or an exception to raise."""
     state = SimpleNamespace(rows=[], error=None, calls=[])
 
     def fetch(infrastructure_id=None):

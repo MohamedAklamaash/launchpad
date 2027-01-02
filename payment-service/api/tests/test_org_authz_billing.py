@@ -1,6 +1,3 @@
-"""F9 ticket 7: billing is owner-only under ORGS_ENABLED (plan matrix row 15). Driven at the
-HTTP view layer; Stripe is stubbed at PaymentService, the Redis role cache with a dict.
-Flag off, the views behave as before: no ownership check on the infrastructure."""
 import logging
 import sys
 import uuid
@@ -16,8 +13,6 @@ from shared.utils.jwt import JWTUser
 try:
     import stripe  # noqa: F401
 except ImportError:
-    # The SDK is only needed so api.services.payment_service can be imported; every Stripe
-    # call is patched out below. CI installs the real package and never takes this branch.
     _stub = ModuleType("stripe")
     _stub.checkout = SimpleNamespace(Session=SimpleNamespace(create=None, retrieve=None))
     _stub.PaymentIntent = SimpleNamespace(create=None)

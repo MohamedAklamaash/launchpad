@@ -1,7 +1,3 @@
-"""Every AMQP consumer thread is supervised (restarted however it ends) and reports liveness
-through Redis, where the gunicorn /api/v1/metrics/ endpoint reads it: consumers run in the
-worker containers, which serve no HTTP."""
-
 import json
 
 import pytest
@@ -52,7 +48,7 @@ def test_a_crashing_consumer_is_restarted_with_backoff():
         if len(calls) == 1:
             raise RuntimeError("constructor blew up")
         if len(calls) == 2:
-            return False  # e.g. the DB wait timed out
+            return False
 
     consumer_supervisor.run_supervised("x", run, should_stop=lambda: len(calls) >= 3, sleep=sleeps.append)
 

@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
-# Release the stack at a given image tag. Idempotent: re-running the same tag is a no-op
-# pull and a no-op migrate. Manual rollback is `deploy.sh <previous-tag>`.
-#
-#   sudo /opt/launchpad/deploy.sh <release-sha>
-#
-# If the new release fails after its services were recreated (unhealthy stack, dns grants or
-# smoke), every service goes back to the previous tag and smoke runs again, so the stack is
-# never left half on each release. This relies on the migrations rule: migrations stay
-# backward-compatible, so the previous release runs on the schema the new one migrated to (an
-# older `manage.py migrate` ignores migrations it does not know). ROLLBACK_ON_FAILURE=0 leaves
-# the failed release in place for debugging.
-#
-# Layout on the host: /opt/launchpad/{docker-compose.prod.yml,Caddyfile,init/,env/,.env,
-# deploy.sh,backup.sh,smoke.sh,check-env.sh,releases/}
 set -euo pipefail
 
 TAG_NEW="${1:?usage: deploy.sh <release-sha>}"
-# LAUNCHPAD_TEST_HOST=1 relaxes the production guards (SHA-only tag, root) for a throwaway test
-# host. Never set it on the real host.
 if [ "${LAUNCHPAD_TEST_HOST:-0}" = 1 ]; then
     echo "WARNING: LAUNCHPAD_TEST_HOST=1, production guards relaxed (mutable tag, non-root). Test hosts only." >&2
 else
@@ -32,9 +16,6 @@ take_deploy_lock
 mkdir -p releases
 
 echo "== 1/7 config checks"
-# Containers run as their own users (postgres uid 999, mongod ...) and must be able to read the
-# mounted init scripts and configs regardless of the umask the files were copied with. env/ keeps
-# its own 600 modes and is never touched here.
 chmod -R a+rX init Caddyfile Caddyfile.tunnel docker-compose.prod.yml docker-compose.tunnel.yml
 echo "edge mode: $EDGE_MODE"
 ./check-env.sh ./env
@@ -51,8 +32,6 @@ echo "== 3/7 pull $TAG_NEW"
 prev="$(grep -E '^TAG=' .env | cut -d= -f2- || true)"
 case "$prev" in CHANGE_ME*|latest|"$TAG_NEW") prev_ok=0 ;; *) prev_ok=1 ;; esac
 [ -n "$prev" ] || prev_ok=0
-# The shell value wins over .env for compose interpolation; .env moves only once the images
-# are here, so a failed pull leaves .env naming what actually runs.
 TAG="$TAG_NEW" $C pull --quiet
 
 if [ "${VERIFY_ATTESTATION:-0}" = 1 ]; then
@@ -70,7 +49,7 @@ $C exec -T postgres bash /opt/launchpad/postgres-roles.sh
 $C exec -T rabbitmq sh /opt/launchpad/rabbitmq-init.sh
 $C exec -T mongo sh /opt/launchpad/mongo-user.sh
 
-failed_release() { # reason
+failed_release() {
     local reason="$1"
     echo "!! release $TAG_NEW FAILED: $reason" >&2
     printf '%s %s\n' "$(date -u +%FT%TZ)" "$reason" > "releases/$TAG_NEW.failed"

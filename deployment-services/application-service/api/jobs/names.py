@@ -10,7 +10,6 @@ def _digest(application) -> str:
 
 
 def cron_resource_name(application) -> str:
-    """Name of the schedule, its schedule group and its IAM role: one exact name per cron app."""
     return f"lp-cron-{app_slug(application.name)[:MAX_SLUG]}-{_digest(application)}"
 
 

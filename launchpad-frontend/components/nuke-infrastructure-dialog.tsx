@@ -158,7 +158,6 @@ export function NukeInfrastructureDialog({ open, onOpenChange, infraId, infraNam
     try {
       setStatus(await infrastructureApi.getNukeStatus(infraId));
     } catch {
-      // keep the last known status; the next tick retries
     }
   }, [infraId]);
 

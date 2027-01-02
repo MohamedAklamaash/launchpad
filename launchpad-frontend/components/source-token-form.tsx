@@ -18,7 +18,6 @@ interface Props {
   onCancel: () => void;
 }
 
-/** Paste an access token for one source: scopes to grant, a self-managed address when the source has one, a live check. */
 export function SourceTokenForm({ providerId, label, connect, onConnected, onCancel }: Props) {
   const [token, setToken] = useState('');
   const [baseUrl, setBaseUrl] = useState('');

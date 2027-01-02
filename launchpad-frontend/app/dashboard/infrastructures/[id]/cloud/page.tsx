@@ -75,7 +75,6 @@ function YourCloud() {
   const [optimistic, setOptimistic] = useState<{ id: string; status: string } | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  // The URL mirrors the view, category and flag so Cmd-K and the Overview can deep-link here.
   useEffect(() => {
     const next = new URLSearchParams();
     if (filters.view !== 'inventory') next.set('view', filters.view);
@@ -87,11 +86,9 @@ function YourCloud() {
   }, [filters.view, filters.category, filters.flag]);
 
   const isSuperAdmin = user?.role === 'super_admin';
-  // The same gate the infrastructure page uses for Delete everything: owners and admins.
   const canManage = orgRole.allow('manage_infrastructure', isSuperAdmin && infra?.user_id === user?.id);
   const canRefreshPolicy = canManage;
 
-  // The drawer shows the new state at once; the reload that follows replaces it with what the account says.
   const actionDone = useCallback(
     (result: InventoryActionResult, item: InventoryItem) => {
       if (result.action === 'delete') {
@@ -109,7 +106,6 @@ function YourCloud() {
       setSelected(null);
       setFilters({ view: 'inventory', relatedTo: relatedId, category: filters.category, kind: null, flag: null, q: '' });
       if (data) {
-        // Jump to the section that holds the most rows pointing at it, when it is not the current one.
         void infrastructureApi.getInventory(id, { relatedTo: relatedId, pageSize: 200, regions: filters.extraRegions }).then((all) => {
           if (!all) return;
           const counts = new Map<InventoryCategory, number>();

@@ -1,6 +1,3 @@
-"""ApplicationDeploymentService.backfill_host_routing — migrating an already-deployed ECS
-app into host mode once its infra becomes TLS-ready, without a new code push (F1b part 3a).
-"""
 import uuid
 from typing import ClassVar
 from unittest.mock import patch
@@ -126,9 +123,6 @@ def test_backfill_skips_without_deployment_history(backfill_fixtures):
     assert (migrated, reason) == (False, "no_deployment_history")
 
 
-# ── RECOMMENDED item 4: rollback if _configure_host_routing fails after the ECS service ──
-# ── has already been moved to the new task definition ────────────────────────────────────
-
 @pytest.mark.django_db
 def test_backfill_rolls_back_the_ecs_service_if_configure_host_routing_fails(backfill_fixtures):
     service, app, _env, _infra = backfill_fixtures
@@ -145,14 +139,9 @@ def test_backfill_rolls_back_the_ecs_service_if_configure_host_routing_fails(bac
 
 @pytest.mark.django_db
 def test_backfill_rollback_failure_is_logged_not_raised(backfill_fixtures):
-    """Even if the rollback's own update_service call fails, backfill_host_routing must
-    still return cleanly rather than propagating — the original failure is already the
-    actionable signal."""
     from api.mock.mock_session import MockClient
 
     service, app, _env, _infra = backfill_fixtures
-    # First update_service call is the migration's own (must succeed); the second is the
-    # rollback's, which this test forces to fail.
     with patch.object(service, "_configure_host_routing", side_effect=RuntimeError("ALB API down")), \
             patch.object(MockClient, "update_service", side_effect=[
                 {"service": {"serviceArn": "arn:x", "serviceName": "my-app-service"}},
@@ -172,7 +161,6 @@ def test_evaluate_backfill_eligibility_is_read_only_and_matches_backfill_host_ro
     assert eligible is True
     assert reason == "eligible"
     assert ctx["app_hostname"] == "my-app.0123456789abcdef.launchpad.aklamaash.me"
-    # No mutation happened — the app is unchanged.
     app.refresh_from_db()
     assert app.host_forward_rule_arn is None
     assert app.task_definition_arn == "arn:aws:ecs:us-east-1:123456789012:task-definition/my-app-task:1"
@@ -189,11 +177,7 @@ def test_evaluate_backfill_eligibility_reports_the_same_skip_reason(backfill_fix
     assert (eligible, reason, ctx) == (False, "tls_not_issued", None)
 
 
-# ── management command: lock + real dry-run ──────────────────────────────────────────────
-
 class _InMemoryDeploymentLock:
-    """Stands in for the Redis-backed DeploymentLock so these tests need no Redis server.
-    Holders are shared across instances, like keys in a real Redis."""
 
     _holders: ClassVar[dict] = {}
 
@@ -213,9 +197,6 @@ class _InMemoryDeploymentLock:
 
 @pytest.fixture
 def command_session_patch(backfill_fixtures, monkeypatch):
-    """The management command constructs its own ApplicationDeploymentService instance,
-    so the fixture's per-instance _create_aws_session patch doesn't reach it — patch at
-    the class level instead for these command-level tests."""
     from api.services import deployment_lock
     from api.services.application_deployment_service import ApplicationDeploymentService
 
@@ -302,11 +283,6 @@ def test_command_migrates_and_releases_the_lock(command_session_patch):
 
 @pytest.mark.django_db
 def test_command_skips_a_later_app_whose_infra_exited_mid_run(command_session_patch, monkeypatch):
-    """H2 security review RECOMMENDED 4: `apps` (select_related('infrastructure')) is
-    evaluated once at the top of Command.handle. Two apps on the SAME infra share that one
-    evaluation, so without a per-iteration refresh, an infra that exits while the first app
-    is being processed would still look not-exited (stale in-memory FK) by the time the
-    loop reaches the second."""
     from django.core.management import call_command
     from django.utils import timezone
 
@@ -317,8 +293,6 @@ def test_command_skips_a_later_app_whose_infra_exited_mid_run(command_session_pa
 
     app1, _env, infra = command_session_patch
     app2 = Application.objects.create(
-        # Guaranteed to sort after app1's id (a random uuid4 from backfill_fixtures) in the
-        # command's `.order_by('id')` — the test needs app1 processed strictly first.
         id=uuid.UUID(int=(2**128 - 1)), user=app1.user, infrastructure=infra, name="my-app-2",
         project_remote_url="https://github.com/x/y2", project_branch="main",
         project_commit_hash="", envs={}, port=8080,
@@ -350,5 +324,5 @@ def test_command_skips_a_later_app_whose_infra_exited_mid_run(command_session_pa
 
     app1.refresh_from_db()
     app2.refresh_from_db()
-    assert app1.host_forward_rule_arn is not None  # migrated before the infra exited
-    assert app2.host_forward_rule_arn is None      # refresh_from_db caught the exit first
+    assert app1.host_forward_rule_arn is not None
+    assert app2.host_forward_rule_arn is None

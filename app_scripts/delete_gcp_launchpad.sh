@@ -55,7 +55,6 @@ USAGE
   exit 0
 fi
 
-# Everything lives in main, called on the last line, so a truncated download runs nothing.
 main() {
 
 MODE=delete
@@ -89,7 +88,6 @@ PROJECT_ID="${LAUNCHPAD_GCP_PROJECT_ID:-${LAUNCHPAD_PROJECT_ID:-$(gcloud config 
 PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)' 2>/dev/null || true)"
 [ -n "$PROJECT_NUMBER" ] || _fail "Cannot read project '$PROJECT_ID'. Check the id and that you can see it: gcloud projects list"
 
-# Names derived exactly as create_gcp_service_account.sh and the Terraform layout derive them.
 NAME="lp-$(_sha256 "$INFRA_ID" | cut -c1-12)"
 NETWORK="${NAME}-vpc"
 PROVIDER_ID="lp-$(_sha256 "$INFRA_ID" | cut -c1-24)"
@@ -181,14 +179,11 @@ _billable() {
 }
 # END GENERATED COSTS
 
-# One leftover per line: kind <TAB> name <TAB> location <TAB> owner.
 _add() {
   INVENTORY="${INVENTORY}$1	$2	$3	$4
 "
 }
 
-# Runs one read into LIST_OUT; on failure records the scope as unchecked, unless the API is off
-# (then nothing of that kind can exist).
 _list() {
   local scope="$1" out
   shift
@@ -205,7 +200,6 @@ _list() {
   return 1
 }
 
-# kind, scope, owner, location to use when the listing prints none, then the list command.
 _collect() {
   local kind="$1" scope="$2" owner="$3" where="$4" name loc
   shift 4
@@ -256,9 +250,6 @@ _inventory() {
   [ "$KEEP_ACCESS" = 1 ] || _access_inventory
 }
 
-# Forwarding rules on this network or on its reserved ingress address, and the chain behind each
-# (target proxy, URL map, backend services, health checks): what a GKE Ingress leaves behind when
-# the cluster goes before the Ingress.
 _ingress_chain() {
   local p=(--project "$PROJECT_ID") ip rules name loc target
   ip="$(gcloud compute addresses describe "${NAME}-ingress" --global "${p[@]}" --format='value(address)' 2>/dev/null || true)"
@@ -416,8 +407,6 @@ _confirm() {
   [ "$typed" = "$PROJECT_ID" ] || _fail "Confirmation did not match. Nothing was deleted."
 }
 
-# Deletion order: the inventory is already in dependency order. Passes repeat the failures, since
-# a subnet or address can stay "in use" for minutes after what used it is gone.
 _delete_all() {
   local pending="$INVENTORY" failed pass=1 kind name loc owner out
   while [ -n "$pending" ] && [ "$pass" -le 5 ]; do

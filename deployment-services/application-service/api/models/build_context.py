@@ -7,10 +7,6 @@ from shared.utils.uuid import uuid7_pk
 
 
 class BuildContext(models.Model):
-    """One build's source context (a tarball), held for the in-cluster builder to fetch once over a
-    single-use URL (api/views/build_context.py). The worker that fetched the GitHub source stores it;
-    the API container serves it, so no shared disk is needed between them. Rows are short-lived:
-    deleted when fetched or expired."""
 
     MAX_BYTES = 64 * 1024 * 1024
     TTL_SECONDS = 15 * 60
@@ -31,7 +27,6 @@ class BuildContext(models.Model):
 
     @classmethod
     def store(cls, application, build_id: str, content: bytes) -> tuple["BuildContext", str]:
-        """Keeps the tarball and returns the row with the one-shot token, shown to nobody but the build pod."""
         if len(content) > cls.MAX_BYTES:
             raise ValueError(f"build context is {len(content)} bytes; the limit is {cls.MAX_BYTES}")
         token = secrets.token_urlsafe(32)
@@ -43,7 +38,6 @@ class BuildContext(models.Model):
 
     @classmethod
     def take(cls, token: str):
-        """The context for a live token, exactly once; expired rows are swept on the way."""
         now = timezone.now()
         cls.objects.filter(expires_at__lte=now).delete()
         if not token or len(token) > 128:

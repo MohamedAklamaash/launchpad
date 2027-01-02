@@ -1,7 +1,3 @@
-"""Pasted source tokens: sealed at rest with the GitHub token scheme and key list
-(shared/crypto/github_token.py, GITHUB_TOKEN_ENCRYPTION_KEYS), a different AAD per provider so a
-sealed value cannot be replayed as another provider's. Nothing here returns or logs a token except
-`open_secret`, whose only callers build an Authorization header."""
 import logging
 from datetime import datetime, timedelta
 
@@ -34,8 +30,6 @@ def save(user, provider: str, base_url: str, secret: str, account_label: str) ->
 
 def save_oauth(user, provider: str, base_url: str, account_label: str, sealed_token: str,
                sealed_refresh_token: str | None, expires_at: datetime | None) -> SourceCredential | None:
-    """Store a token pair the auth service already sealed for this provider. A pair that does not open
-    with our keys is dropped rather than stored."""
     try:
         open_token(sealed_token, settings.GITHUB_TOKEN_ENCRYPTION_KEYS, aad=_aad(provider))
         if sealed_refresh_token:
@@ -59,7 +53,6 @@ def find(user, provider: str, base_url: str) -> SourceCredential | None:
 
 
 def pick(user, provider: str, base_url: str | None = None) -> SourceCredential | None:
-    """The credential to browse with: the named host's, else the user's first for the provider."""
     if base_url:
         return find(user, provider, base_url)
     return SourceCredential.objects.filter(user=user, provider=provider).order_by("created_at").first()
@@ -87,7 +80,6 @@ def _expiring(credential: SourceCredential) -> bool:
 
 
 def _call_refresh(provider: str, refresh_token: str):
-    """('ok', body) | ('rejected', None) | ('unavailable', None)"""
     base = getattr(settings, "AUTH_SERVICE_URL", "").rstrip("/")
     try:
         response = requests.post(
@@ -131,8 +123,6 @@ def _open_refresh_token(credential: SourceCredential) -> str | None:
 
 
 def _refresh(credential: SourceCredential) -> SourceCredential | None:
-    """The credential with a fresh token, or None when it cannot be used now. Rotating refresh tokens are
-    single-use, so the row is locked and re-read: a second caller finds the first one's result."""
     with transaction.atomic():
         locked = SourceCredential.objects.select_for_update().get(pk=credential.pk)
         if locked.status != SourceCredential.ACTIVE:
@@ -152,8 +142,6 @@ def _refresh(credential: SourceCredential) -> SourceCredential | None:
 
 
 def open_secret(credential: SourceCredential | None) -> str | None:
-    """The unsealed token, or None when there is no credential, it needs reconnecting, or it cannot be
-    opened. An expiring sign-in token is refreshed first."""
     if credential is None or credential.status != SourceCredential.ACTIVE:
         return None
     if credential.token_kind == SourceCredential.OAUTH and _expiring(credential):

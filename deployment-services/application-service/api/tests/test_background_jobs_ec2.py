@@ -1,4 +1,3 @@
-"""EC2 (Docker host) workers and cron jobs: what Launchpad sends to the instance over SSM Run Command."""
 import base64
 import re
 import uuid

@@ -1,4 +1,3 @@
-"""Fixtures for the F9 ticket 7 authorization tests: no Redis, no broker, no AWS."""
 from unittest.mock import MagicMock
 
 import pytest
@@ -28,7 +27,6 @@ def fake_role_cache(monkeypatch):
 
 @pytest.fixture
 def no_side_effects(monkeypatch):
-    """Budget, concurrency slots, queue and lock: nothing here may touch Redis."""
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
     for module in ("runtime_logs", "build_logs", "app_metrics"):
         monkeypatch.setattr(f"api.views.{module}.customer_call_budget", lambda *a, **k: None)

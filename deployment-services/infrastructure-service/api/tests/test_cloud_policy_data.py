@@ -35,7 +35,6 @@ def test_gcp_deployer_cannot_grant_itself_more_or_impersonate_other_accounts():
         assert not {"roles/owner", "roles/editor", "roles/resourcemanager.projectIamAdmin",
                     "roles/iam.securityAdmin", "roles/iam.serviceAccountTokenCreator",
                     "roles/secretmanager.secretAccessor"} & set(roles)
-        # Secret Manager only for the lp-* secrets Terraform creates, never unconditioned.
         conditions = gcp.deployer_role_conditions(compute_type)
         for secret_role in ("roles/secretmanager.admin", "roles/secretmanager.secretAccessor"):
             if secret_role in roles or secret_role in gcp.runtime_project_roles(compute_type):
@@ -69,9 +68,6 @@ def test_gcp_gce_narrowing_flags_only_gce_infrastructures():
 
 
 def test_gcp_keyless_trust_flags_every_gcp_infrastructure():
-    """v4 adds the trust check's role, the federation APIs and the state bucket to every document, and
-    v5 the in-account builder, v7 the discovery viewer roles, v8 the VPC reads: each infrastructure must re-run the setup
-    command to get them."""
     for compute_type in gcp.COMPUTE_TYPES:
         assert gcp.required_version_for(compute_type) == gcp.current_version() == 8
         assert "roles/cloudbuild.builds.editor" in gcp.deployer_project_roles(compute_type)
@@ -82,9 +78,6 @@ def test_gcp_keyless_trust_flags_every_gcp_infrastructure():
 
 
 def test_gcp_v7_discovery_uses_predefined_viewer_roles_on_every_compute_type():
-    """The inventory must list GKE clusters and Cloud Run services whatever the infrastructure's own
-    compute type is, through read-only predefined roles; every declared read names a role the deployer
-    holds, and no read relies on a role that is not granted."""
     discovery = gcp.discovery()
     assert discovery["scope"] == "project"
     viewer_roles = {"roles/container.clusterViewer", "roles/run.viewer"}
@@ -133,9 +126,6 @@ def test_azure_role_can_assign_only_acrpull_and_network_contributor_and_reads_no
 
 
 def test_azure_v4_discovery_reads_are_plain_read_actions_in_every_compute_type():
-    """The inventory lists AKS clusters, Container Apps, databases and load balancers in the resource
-    group whatever the infrastructure's own compute type is, through /read actions only: no credential
-    listing, no secret listing, nothing at subscription scope."""
     discovery = azure.discovery()
     assert discovery["scope"] == "resource_group"
     reads = {
@@ -188,9 +178,6 @@ def test_changing_a_released_grant_without_a_bump_fails(tmp_path, monkeypatch, p
 
 
 def test_byo_v3_discovery_cluster_role_is_read_only_optional_and_outside_the_probed_rules():
-    """The optional launchpad-discovery ClusterRole may only get and list, never touches Secrets,
-    ConfigMaps, exec or logs, and is not part of rules(): cluster.probe() checks rules() against the
-    namespace Role and must not report cluster-wide reads as missing for customers who never opted in."""
     from api.cloud_providers.byo import cluster
 
     rules = byo.discovery_rules()

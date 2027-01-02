@@ -1,6 +1,3 @@
-"""Each gunicorn worker refuses a new SSE log stream once it holds
-LOG_STREAM_MAX_PER_PROCESS of them, so streams can never occupy every pool thread and
-starve ordinary requests (including the healthcheck)."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock

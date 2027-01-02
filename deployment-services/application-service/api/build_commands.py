@@ -1,14 +1,3 @@
-"""The three commands an application may set: install, build and start.
-
-They are optional single lines. How each one is honoured depends on how the image is built, and
-that decision lives with the builders (api/builds/preflight_commands.py for buildpacks, the
-runtime registry for a Dockerfile image):
-
-- buildpacks: the start command becomes the `web` entry of a Procfile written into the build
-  input; install and build map to the Node buildpack's own settings or are refused.
-- Dockerfile: the start command replaces the image's CMD (the ENTRYPOINT is kept) as an argument
-  vector, never through a shell Launchpad writes; install and build do not apply.
-"""
 import shlex
 from dataclasses import dataclass
 
@@ -29,7 +18,6 @@ class CommandError(ValueError):
 
 
 def clean_command(field: str, value) -> str | None:
-    """The trimmed command, or None to clear it. Raises CommandError with a plain-language reason."""
     if value is None:
         return None
     if not isinstance(value, str):
@@ -47,7 +35,6 @@ def clean_command(field: str, value) -> str | None:
 
 
 def cleaned_commands(data) -> dict:
-    """{column: cleaned value} for each command field present in `data`."""
     return {field: clean_command(field, data[field]) for field in COMMAND_FIELDS if field in data}
 
 
@@ -74,7 +61,6 @@ NO_COMMANDS = BuildCommands()
 
 
 def argv(command: str | None) -> list[str] | None:
-    """The command as an argument vector. No shell is involved, so quoting is only shlex's."""
     return shlex.split(command or "") or None
 
 
@@ -83,8 +69,6 @@ def built_with_buildpacks(application) -> bool:
 
 
 def runtime_command(application) -> list[str] | None:
-    """What the runtime passes as the container's command. None when the image already starts the
-    app itself (a buildpacks image carries the start command in its Procfile)."""
     if built_with_buildpacks(application):
         return None
     return argv(application.start_command)
@@ -101,7 +85,6 @@ NO_BUILD_STEPS_WITHOUT_BUILDPACKS = (
 
 
 def check_fits_strategy(strategy: str | None, commands: BuildCommands) -> None:
-    """Refuse install and build commands that could never run: a Dockerfile build ignores them."""
     from shared.buildpacks import STRATEGY_DOCKERFILE, buildpacks_enabled
 
     if not commands.any_build_step:

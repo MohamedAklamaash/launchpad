@@ -11,10 +11,6 @@ import type { Infrastructure } from '@/types/infrastructure';
 import type { Inventory } from '@/types/inventory';
 import { inventorySentence } from '@/lib/inventory';
 
-/**
- * One line on the infrastructure page: what already exists in the connected account, from the
- * cached inventory, with the way to the full page. Hidden when the provider cannot list anything.
- */
 export function YourCloudCard({ infra }: { infra: Infrastructure }) {
   const [inventory, setInventory] = useState<Inventory | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'unread' | 'hidden' | 'failed'>(infra.is_cloud_authenticated ? 'loading' : 'hidden');
@@ -23,7 +19,6 @@ export function YourCloudCard({ infra }: { infra: Infrastructure }) {
     if (!infra.is_cloud_authenticated) return;
     let live = true;
     infrastructureApi
-      // Cached only: the card never reads the account itself; the full page does, on purpose.
       .getInventory(infra.id, { pageSize: 1, cachedOnly: true })
       .then((data) => {
         if (!live) return;

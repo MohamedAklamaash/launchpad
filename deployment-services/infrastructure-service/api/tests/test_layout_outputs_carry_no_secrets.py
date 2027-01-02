@@ -1,7 +1,3 @@
-"""The GCP/Azure provisioner reads `terraform output -json`, which prints even sensitive outputs
-in clear, and saves every value onto the Environment. So no output of a GCP/Azure module or
-rendered root may carry a credential: database passwords and cache keys belong in Key Vault /
-Secret Manager, and outputs only reference them (secret_ref)."""
 import re
 from pathlib import Path
 

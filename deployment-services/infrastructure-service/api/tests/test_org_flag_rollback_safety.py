@@ -1,7 +1,3 @@
-"""Turning ORGS_ENABLED back off after flag-on creates by an org admin is unsupported: the
-startup guard refuses to boot, and the marker is only set for a non-owner creator. Also:
-the legacy invite list is hidden under the flag, and a Database row takes its
-infrastructure's org in the re-backfill."""
 import importlib
 from unittest.mock import patch
 

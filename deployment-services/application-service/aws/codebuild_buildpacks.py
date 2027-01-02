@@ -1,30 +1,3 @@
-"""The CodeBuild buildspec for a build without a Dockerfile.
-
-Sent per build as `buildspecOverride`, so the customer's build project (and its Terraform) is
-untouched: a Dockerfile build keeps the project's own buildspec. The `pack` CLI is downloaded
-at a pinned version and checked against a pinned SHA-256 before it runs; the Paketo builder
-and run images are pulled by digest. No application environment variable reaches the build:
-only the LP_* values below, and pack is given nothing else, so nothing secret can land in the
-build log. The build's daemon is new for every build and pack runs with --clear-cache, so no
-layer of another app is readable.
-
-Values Launchpad sets per build (StartBuild environment overrides):
-  LP_SOURCE_URI   s3:// URI of the source tarball
-  LP_CONTEXT_DIR  build context, relative to the unpacked tarball
-  LP_IMAGE        full image reference to push (the infrastructure's ECR repository)
-  LP_PORT         the app's configured port, baked in as the default PORT
-  LP_DETECTED     the languages Launchpad detected, for the build log
-  LP_BP_ENV       space-separated KEY=VALUE buildpack settings chosen by the source preflight
-                  (api/builds/preflight.py: fixed names and folder names, never repository text)
-  LP_BP_ORDER     space-separated buildpack ids that replace the builder's detection order
-  LP_PROCFILE     start command written to a Procfile when the repository has none: the generated one
-                  (Flask, FastAPI, Django) or the application's own Start command
-  LP_PLACEHOLDER_ENTRY  file name of an empty server file created when the Node.js project has no start script and
-                  no server file, because the Node.js buildpack only runs a project it can start; the Procfile still
-                  starts the app
-  LP_WARNINGS     sentences printed to the build log before the build (for example a start script that is
-                  not executable)
-"""
 from shared.buildpacks import (
     BUILDER_IMAGE,
     PACK_SHA256,

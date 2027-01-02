@@ -1,6 +1,3 @@
-"""Fix proposals: the files Launchpad would add or change in a repository to make it deployable, and the
-pull request that proposes them. Session sign-in only for the write: an API token is refused before the view
-runs (shared/auth/api_token.py has no route for it) and again here. Behind FIX_PULL_REQUESTS_ENABLED."""
 import logging
 
 from django.conf import settings

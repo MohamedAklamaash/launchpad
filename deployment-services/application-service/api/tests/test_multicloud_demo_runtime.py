@@ -1,6 +1,3 @@
-"""F10 demo: deploy and rollback for gcp/azure demo applications go through the provider
-runtime chosen by api/runtimes/registry.py; AWS keeps the existing ECS/EKS code (the
-registry returns None for it). Real (non-demo) gcp/azure are refused readably."""
 import re
 import uuid
 

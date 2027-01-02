@@ -1,6 +1,3 @@
-"""Raising a pull request on GitHub: the git-data API (blobs inline in a tree, a commit, a ref) so a file
-mode can change, branch refs created and moved forward only, never forced. The author is the
-authenticated account, which GitHub fills in when the commit names none."""
 import base64
 import logging
 from urllib.parse import quote

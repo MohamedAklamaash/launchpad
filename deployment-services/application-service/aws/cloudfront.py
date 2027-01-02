@@ -1,15 +1,3 @@
-"""Per-domain CloudFront distributions in the customer's account, for custom domains.
-
-The environment's default distribution (infrastructure-service's cdn Terraform module) serves
-d<id>.cloudfront.net; a custom domain needs its own distribution because a distribution holds
-exactly one viewer certificate. Each one mirrors the module: the same ALB origin over HTTP with
-the same origin-verify header, caching off, every viewer header forwarded (so the ALB's
-host-header rule sees the custom hostname), plus the alias and its us-east-1 ACM certificate.
-
-Deleting a distribution is asynchronous on AWS: disable it, wait until the change is deployed
-(minutes), then delete it. `teardown` does one step per call and reports whether it is gone;
-callers retry (infrastructure-service's DISABLING sweep).
-"""
 import hashlib
 import logging
 
@@ -19,7 +7,6 @@ from aws.alb import ORIGIN_VERIFY_HEADER
 
 logger = logging.getLogger(__name__)
 
-# AWS-managed policies; their ids are fixed and global.
 MANAGED_CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
 MANAGED_ALL_VIEWER = "216adef6-5c7f-47e4-b989-5492eafa07d3"
 _ORIGIN_ID = "alb"

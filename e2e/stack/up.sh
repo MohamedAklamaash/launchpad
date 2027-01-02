@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Bring up (or top up) the demo stack ($E2E_PROJECT, default lp-e2e) on a test host and mint one sign-in per worker.
-# Run from a checkout on the host: e2e/stack/up.sh   (run-remote.sh does this for you)
-#   E2E_WORKERS (default 2)  sessions to mint, one per Playwright worker
-#   E2E_MIN_FREE_GB (default 6)  refuse to pull/build below this much free disk
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=env.sh
 . "$(dirname "$(readlink -f "$0")")/env.sh"
@@ -13,7 +9,7 @@ free_gb="$(df -BG --output=avail / | tail -1 | tr -dc 0-9)"
 cd "$deploy"
 echo "== env (demo mode, site $site)"
 [ -f env/gateway.env ] || ./gen-env.py --dummy >/dev/null
-set_kv() { # file key value
+set_kv() {
     if grep -qE "^$2=" "$1"; then sed -i "s|^$2=.*|$2=$3|" "$1"; else echo "$2=$3" >> "$1"; fi
 }
 set_kv .env SITE_ADDRESS "$site"

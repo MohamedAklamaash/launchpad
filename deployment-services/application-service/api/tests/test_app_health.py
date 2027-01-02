@@ -1,6 +1,3 @@
-"""Application health state and the alerts built on it: the derivation table, the probe
-classification, the monitor's state machine, and per-app and per-user alert dedupe. Redis and the
-notification queue are faked; recipients come from real Membership and User rows."""
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace

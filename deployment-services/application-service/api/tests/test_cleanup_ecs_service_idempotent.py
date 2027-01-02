@@ -1,5 +1,3 @@
-"""_delete_ecs_service must finish a delete an earlier attempt started (real AWS: attempt 1
-timed out while the service was DRAINING, attempt 2 hit ServiceNotActiveException)."""
 from unittest.mock import MagicMock
 
 import pytest
@@ -57,8 +55,6 @@ def test_wait_outlasts_the_default_alb_deregistration_delay():
 
 
 def test_delete_skips_connection_draining_on_the_services_target_groups():
-    """Real AWS: with the default 300s deregistration delay the deleted service stayed
-    DRAINING ~8 min and the nuke's apps step timed out."""
     session, ecs = _client(["ACTIVE", "INACTIVE"])
     ecs.describe_services.side_effect = None
     statuses = iter(["ACTIVE", "INACTIVE"])

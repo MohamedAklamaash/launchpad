@@ -1,4 +1,3 @@
-"""Reads resources.json: what each AWS resource kind costs, how to delete it by hand, and in what order."""
 import json
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -34,12 +33,10 @@ def kinds() -> tuple[Kind, ...]:
 
 
 def by_kind(name: str) -> Kind | None:
-    """The catalog row for a kind name ('ec2:vpc'), for resources Launchpad knows by id, not by ARN."""
     return next((k for k in kinds() if k.kind == name), None)
 
 
 def describe(arn: str) -> Kind:
-    """The first catalog row whose arn_pattern matches, the same rule as verify_cleanup.sh's case."""
     known, unknown = _catalog()
     return next((k for k in known if fnmatchcase(arn, k.arn_pattern)), unknown)
 
@@ -50,8 +47,6 @@ def arn_region(arn: str) -> str:
 
 
 def arn_path(arn: str) -> tuple[str, list[str]]:
-    """(resource type, path segments) for an ARN: 'service/<cluster>/<name>' -> ('service',
-    [cluster, name]); 'db:<name>' -> ('db', [name]); S3 'arn:aws:s3:::<bucket>' -> ('', [bucket])."""
     resource = arn.split(":", 5)[5] if arn.count(":") >= 5 else arn
     if arn.split(":")[2:3] == ["s3"]:
         return "", [resource]

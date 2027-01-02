@@ -15,13 +15,6 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<-EOSQL
     GRANT ALL PRIVILEGES ON DATABASE application_db TO "$POSTGRES_USER";
 EOSQL
 
-# Platform DNS writer role (F1b) — created here (init runs once, before any table exists)
-# so the role is available for local dev; the actual per-table GRANTs from
-# deployment-services/infrastructure-service/api/services/platform_dns/sql/dns_writer_grants.sql
-# have to wait until after migrations create those tables — run
-# `manage.py apply_dns_writer_grants` once infrastructure-service's migrations have run.
-# Skipped entirely if DNS_WRITER_DB_PASSWORD isn't set, so a dev who hasn't opted into
-# testing the isolation locally doesn't get an extra role with a guessable password.
 if [ -n "${DNS_WRITER_DB_PASSWORD:-}" ]; then
     echo "Creating launchpad_dns_writer role for the platform DNS writer..."
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname infrastructure_db <<-EOSQL

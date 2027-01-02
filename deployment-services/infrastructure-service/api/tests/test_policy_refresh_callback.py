@@ -59,8 +59,6 @@ def _post_callback(factory, view, *, api_key=None, **payload):
     return view(request)
 
 
-# ── script_api_key_issue ──────────────────────────────────────────────────────
-
 def test_issue_returns_plaintext_once_and_stores_only_hash(factory, issue_view, make_user):
     from api.models.script_api_key import ScriptApiKey
 
@@ -92,8 +90,6 @@ def test_issue_rotates_previous_keys(factory, issue_view, make_user):
     active = ScriptApiKey.authenticate(new_plaintext)
     assert active is not None and active.user_id == user.id
 
-
-# ── infrastructure_policy_refresh_callback ────────────────────────────────────
 
 def test_callback_returns_401_without_api_key(factory, callback_view, db):
     response = _post_callback(factory, callback_view)

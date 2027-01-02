@@ -1,9 +1,3 @@
-"""Temporary AWS credentials for keyless (web identity) infrastructures.
-
-Only infrastructure-service holds Launchpad's OIDC signing key, so it alone can call
-sts:AssumeRoleWithWebIdentity. This client asks its internal session-credentials broker
-(X-INTERNAL-TOKEN, never routed by the gateway) and never sees the signing key or a token.
-"""
 import logging
 
 from django.conf import settings
@@ -28,9 +22,6 @@ def uses_keyless_trust(infrastructure) -> bool:
 
 
 def needs_platform_aws_keys(infrastructure) -> bool:
-    """Only an AWS infrastructure still on external_id trust is reached with Launchpad's own IAM
-    user keys. Keyless AWS goes through the session broker, and every other provider (Google
-    Cloud, Azure, bring-your-own Kubernetes) never touches platform AWS at all."""
     provider = str(getattr(infrastructure, "cloud_provider", "") or "").lower()
     return provider == "aws" and not uses_keyless_trust(infrastructure)
 

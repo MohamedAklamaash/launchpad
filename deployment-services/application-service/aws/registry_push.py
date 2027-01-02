@@ -1,9 +1,3 @@
-"""Push credential for the platform builder, per provider.
-
-AWS keeps its STS-scoped ECR credential (platform_builder_credentials.mint_push_credential).
-Every other provider gets a short-lived, registry-scoped credential from infrastructure-service's
-runtime-operation broker (registry_login), which alone holds the provider credential.
-"""
 import re
 from datetime import UTC, datetime, timedelta
 

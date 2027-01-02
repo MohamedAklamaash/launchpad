@@ -1,18 +1,4 @@
 #!/bin/bash
-# Exercises create_aws_role.sh's trust-policy / compute-type merge logic against a
-# stubbed `aws` CLI (fake_aws.sh) instead of a real AWS account.
-#
-# Covers:
-#   1. single ExternalId -> list merge when a second infra onboards onto the same role
-#   2. dedupe: re-running for the same infra never duplicates its own id
-#   3. compute-type union: an eks run after an ecs_fargate run installs the eks policy
-#      document and never downgrades a later ecs_fargate-only run back off it
-#   4. cross-path exclusivity (F8): the script refuses outright against a role tagged
-#      launchpad:managed-by=cloudformation, without touching the trust policy
-#   5. onboarding UX: wrong-account abort before any IAM write, callback outcome
-#      (banner only on success, specific guidance, non-zero exit), pre-flight checks,
-#      loud AccessDenied, foreign-trust warning, truncated download, and
-#      delete_aws_role.sh (ordering, idempotence, refusals)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,8 +7,6 @@ CREATE_ROLE_SH="$REPO_ROOT/app_scripts/create_aws_role.sh"
 
 FAILURES=0
 
-# Fake platform principal for the whole file. create_aws_role.sh now requires these to
-# be set explicitly (no hardcoded default) outside LAUNCHPAD_MOCK=1.
 PLATFORM_ACCOUNT_ID="210987654321"
 PLATFORM_USER="launchpad-platform"
 
@@ -46,9 +30,6 @@ assert_not_contains() {
 }
 
 run_create_role() {
-  # Runs create_aws_role.sh against the stubbed aws, with LAUNCHPAD_MOCK unset so it
-  # actually exercises the AWS-call path via fake_aws.sh. No LAUNCHPAD_INFRA_ID /
-  # LAUNCHPAD_CALLBACK_URL is set, so the script skips the network callback entirely.
   (
     PATH="$TMP_BIN:$PATH"
     FAKE_AWS_STATE="$STATE_DIR"
@@ -76,8 +57,6 @@ teardown() {
   rm -rf "$TMP_ROOT"
 }
 
-# ── Test 1: single -> list merge, and principal/action stay exactly right ──────────
-
 test_single_to_list_merge() {
   setup
   run_create_role "infra-aaaa" "ecs_fargate"
@@ -103,8 +82,6 @@ PYEOF
   teardown
 }
 
-# ── Test 2: re-running for the same infra does not duplicate its own id ────────────
-
 test_dedupe_same_infra() {
   setup
   run_create_role "infra-aaaa" "ecs_fargate"
@@ -121,8 +98,6 @@ PYEOF
 
   teardown
 }
-
-# ── Test 3: compute-type union, and never-downgrade ────────────────────────────────
 
 test_compute_type_union_never_downgrades() {
   setup
@@ -149,16 +124,7 @@ test_compute_type_union_never_downgrades() {
   teardown
 }
 
-# ── Test 4: a legacy, untagged role that already serves EKS ────────────────────────
-# (created by a script version from before the launchpad:compute-types tag existed)
-# must not be downgraded just because the tag is missing. The script infers this two
-# independent ways (an "eks:" action in the live policy document, OR a 2h max session)
-# — each seed below isolates one signal by deliberately leaving the other one absent,
-# so a regression that breaks just one detection path still fails a test.
-
 _seed_legacy_role() {
-  # $1: MaxSessionDuration to seed. $2: "with_eks_actions" or "ecs_only" for the seeded
-  # policy document.
   cat > "$STATE_DIR/role.json" <<JSON
 {
   "Role": {
@@ -202,9 +168,6 @@ JSON
 }
 
 test_legacy_role_detected_via_policy_document_alone() {
-  # MaxSessionDuration is left at the ecs_fargate default (3600): if detection relied
-  # on the max-session signal, this would wrongly look like an ecs_fargate-only role.
-  # Only the policy document's own "eks:" actions can catch it here.
   setup
   _seed_legacy_role 3600 with_eks_actions
 
@@ -225,9 +188,6 @@ test_legacy_role_detected_via_policy_document_alone() {
 }
 
 test_legacy_role_detected_via_max_session_alone() {
-  # The policy document has no "eks:" action at all: if detection relied on the
-  # document, this would wrongly look like an ecs_fargate-only role. Only the existing
-  # 2h max session duration can catch it here.
   setup
   _seed_legacy_role 7200 ecs_only
 
@@ -243,11 +203,6 @@ test_legacy_role_detected_via_max_session_alone() {
 
   teardown
 }
-
-# ── Test 5: LAUNCHPAD_PLATFORM_ACCOUNT_ID / _USER have no hardcoded default ────────
-# A stale hardcoded default here previously built a trust policy naming the wrong AWS
-# principal, which IAM rejects with "MalformedPolicyDocument: Invalid principal". See
-# app_scripts/create_aws_role.sh. Outside LAUNCHPAD_MOCK=1 both must be required.
 
 test_missing_platform_account_id_fails_outside_mock() {
   setup
@@ -295,9 +250,6 @@ test_missing_platform_user_fails_outside_mock() {
   teardown
 }
 
-# ── Test 6: cross-path exclusivity — refuse a CloudFormation-managed role ──────────
-# (F8 ticket 2) create_aws_role.sh must never write to a role a CFN stack owns.
-
 _seed_cfn_managed_role() {
   cat > "$STATE_DIR/role.json" <<JSON
 {
@@ -342,9 +294,6 @@ test_refuses_cloudformation_managed_role() {
 }
 
 test_mock_mode_falls_back_to_dev_placeholder_principal() {
-  # Mirrors core/settings.py's own MODE=dev placeholder
-  # (arn:aws:iam::000000000000:user/dev-placeholder) so mock mode stays self-consistent
-  # without requiring the platform vars.
   setup
   set +e
   (
@@ -368,16 +317,10 @@ test_mock_mode_falls_back_to_dev_placeholder_principal() {
   teardown
 }
 
-# ── Onboarding UX scenarios ────────────────────────────────────────────────────────
-# What the customer sees: fail before mutating, say what is wrong, never claim success
-# after a failed callback, and undo cleanly.
-
 BASH_BIN=$(command -v bash)
 DELETE_ROLE_SH="$REPO_ROOT/app_scripts/delete_aws_role.sh"
 CALLBACK_URL="https://launchpad.example/api/infrastructures/onboarding/callback"
 
-# Runs a script (arg 1) with the stub aws/curl first on PATH. Remaining args are
-# KEY=VALUE env assignments. Sets LAST_EXIT and LAST_LOG.
 run_script() {
   local script="$1"
   shift
@@ -422,8 +365,6 @@ assert_no_call() {
   fi
 }
 
-# ── wrong account: abort before any IAM write ──
-
 test_wrong_account_aborts_before_any_iam_call() {
   setup
   run_dashboard_command FAKE_AWS_ACCOUNT_ID=111111111111 LAUNCHPAD_EXPECTED_ACCOUNT_ID=222222222222
@@ -446,8 +387,6 @@ test_matching_expected_account_proceeds_and_banner_shows_it() {
   assert_not_contains "$LAST_LOG" "us-east-1" "banner no longer prints a region the wizard choice does not control"
   teardown
 }
-
-# ── callback outcome: banner only on success, specific guidance, non-zero exit ──
 
 test_callback_success_prints_banner_and_next_steps() {
   setup
@@ -562,8 +501,6 @@ test_policy_refresh_callback_failure_is_not_silent() {
   teardown
 }
 
-# ── pre-flight: everything checkable runs before any AWS call ──
-
 test_cut_off_command_is_caught_before_aws() {
   setup
   run_script "$CREATE_ROLE_SH" LAUNCHPAD_INFRA_ID=infra-aaaa LAUNCHPAD_EXTERNAL_ID=infra-aaaa \
@@ -606,8 +543,6 @@ test_required_permissions_are_listed() {
   assert_contains "$LAST_LOG" "iam:CreatePolicyVersion" "list covers policy versioning"
   teardown
 }
-
-# ── swallowed errors are loud ──
 
 test_attach_access_denied_fails_loudly() {
   setup
@@ -679,8 +614,6 @@ JSON
   teardown
 }
 
-# ── truncated download executes nothing ──
-
 test_truncated_download_executes_nothing() {
   setup
   head -n 700 "$CREATE_ROLE_SH" > "$STATE_DIR/truncated.sh"
@@ -704,8 +637,6 @@ test_truncated_download_executes_nothing() {
   assert_exit_zero "the full script piped into bash (curl | bash) runs"
   teardown
 }
-
-# ── delete_aws_role.sh ──
 
 _install_launchpad_role() {
   run_dashboard_command
@@ -845,7 +776,6 @@ test_without_remove_all_state_backend_is_kept() {
 }
 
 _add_trust_statement() {
-  # $1: principal Federated ARN, $2: the :sub condition key, $3: the sub value. Adds another install's statement.
   python3 - "$STATE_DIR/role.json" "$1" "$2" "$3" <<'PYEOF'
 import json, sys
 path, arn, key, sub = sys.argv[1:]
@@ -1003,7 +933,6 @@ test_delete_keeps_a_role_whose_trust_policy_cannot_be_read
 test_delete_removes_a_role_only_this_infrastructure_trusts
 
 echo ""
-# ── Keyless trust (LAUNCHPAD_TRUST_MODE=web_identity) ───────────────────────────────
 
 ISSUER="https://launchpad.example.test"
 OIDC_ARN="arn:aws:iam::111111111111:oidc-provider/launchpad.example.test"
@@ -1281,8 +1210,6 @@ test_delete_keeps_the_oidc_provider_when_asked
 test_delete_keeps_a_provider_another_role_trusts
 test_delete_never_touches_a_provider_the_script_did_not_create
 test_delete_finds_the_provider_from_the_issuer_when_the_role_is_gone
-
-# ── Another Launchpad install on the same role ──────────────────────────────────────
 
 OTHER_ARN="arn:aws:iam::111111111111:oidc-provider/other.launchpad.example"
 

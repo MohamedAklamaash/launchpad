@@ -1,4 +1,3 @@
-"""Python fixes: the server a Flask, FastAPI or Django app starts with, a Procfile, a runtime version."""
 import re
 
 from shared.buildpacks import PYTHON_VERSIONS

@@ -151,7 +151,6 @@ def infrastructure_inventory(request: HttpRequest, infra_id):
             request.user, infra_id, regions=regions, refresh=refresh, cached_only=cached_only,
         )
         if inventory is None:
-            # cached=1 and nothing fresh: the caller decides whether to trigger a read.
             return Response(status=status.HTTP_204_NO_CONTENT)
         port = meta["port"]
         if view == 'findings':

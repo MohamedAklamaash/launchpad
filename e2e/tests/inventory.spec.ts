@@ -24,11 +24,6 @@ interface Findings {
 
 const CORE = ['kubernetes', 'containers', 'databases', 'load_balancers'];
 
-// One case per provider whose capabilities say it can list what already exists in a connected
-// account (`discovery: true`), on a connected infrastructure of that cloud. The demo stack serves
-// a simulated inventory, so the page must say so; the rows, filters, drawer and console links are
-// the same as against a real account. Sections a provider does not read yet come back as
-// `unsupported` and the tab says so instead of showing an empty table.
 for (const provider of providers().filter((p) => p.available && p.discovery)) {
   test(`${provider.label}: Your cloud lists what already exists in the connected account`, async ({ page }) => {
     await page.goto('/dashboard/infrastructures');
@@ -62,9 +57,6 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
     await page.waitForLoadState('networkidle');
     await expectAccessible(page, 'your cloud');
 
-    // The section with the most rows shows a sortable table whose console links name the resource
-    // and the provider's console; a row opens the drawer with its attributes and tags; the
-    // Managed-by filter narrows it to Launchpad's own rows.
     const fullest = [...inventory.sections].filter((s) => !s.unsupported).sort((a, b) => b.count - a.count)[0];
     if (fullest && fullest.count > 0 && !fullest.denied) {
       await tabs.getByRole('tab', { name: new RegExp(`^${escapeRe(fullest.label)}`) }).click();
@@ -88,21 +80,18 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
       await page.getByRole('group', { name: 'Managed by' }).getByRole('button', { name: 'All' }).click();
     }
 
-    // A section the role may not read says so with the actions to grant, never an error page.
     const denied = inventory.sections.find((s) => s.denied);
     if (denied) {
       await tabs.getByRole('tab', { name: new RegExp(`^${escapeRe(denied.label)}`) }).click();
       await expect(page.getByRole('status').filter({ hasText: /^No access to/ })).toBeVisible();
     }
 
-    // A section this provider does not read yet is a definitive answer, not an empty table.
     const unsupported = inventory.sections.find((s) => s.unsupported);
     if (unsupported) {
       await tabs.getByRole('tab', { name: new RegExp(`^${escapeRe(unsupported.label)}`) }).click();
       await expect(page.getByRole('status').filter({ hasText: /are not listed for .+ yet/ })).toBeVisible();
     }
 
-    // Networks: rows link to their network, and the topology view draws one network with its subnets.
     const networks = inventory.sections.find((s) => s.category === 'networks');
     if (networks && networks.count > 0 && !networks.denied) {
       const subnet = inventory.items.find((i) => i.kind.endsWith(':subnet') && i.relations.network?.length);
@@ -112,13 +101,11 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
       await expect(topology).toBeVisible();
       await expect(topology.getByRole('combobox', { name: 'Network' })).toBeVisible();
       await expect(topology.getByText(/\d+ subnets · \d+ resources/)).toBeVisible();
-      // A network with fewer subnets than grid columns must not leave a filled, empty panel beside them.
       const grid = topology.getByTestId('topology-subnets');
       await expect(grid).toBeVisible();
       await expect(grid).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
 
-    // Findings: every flag on every row, most severe first, with a console link or the teardown flow.
     const findings = await pageApi<Findings>(page, `/infrastructures/${infra!.id}/inventory/?view=findings&page_size=200`);
     expect(findings.summary.total).toBe(inventory.findings_summary.total);
     await tabs.getByRole('tab', { name: /^Findings/ }).click();
@@ -136,7 +123,6 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
     }
     await expectAccessible(page, 'your cloud findings');
 
-    // Phone: no horizontal scroll, the tabs scroll inside their strip.
     await page.setViewportSize({ width: 375, height: 812 });
     await tabs.getByRole('tab', { name: new RegExp(`^${escapeRe(inventory.sections[0]!.label)}`) }).click();
     await page.waitForLoadState('networkidle');
@@ -152,7 +138,6 @@ test('Overview summarises what already exists across connected accounts', async 
   const connected = infras.filter((i) => i.is_cloud_authenticated && discoverable.has(i.cloud_provider));
   test.skip(connected.length === 0, 'no connected infrastructure of a provider with discovery (run the demo seed)');
 
-  // Reading one account puts a snapshot in the cache; the Overview card counts cached snapshots only.
   await pageApi<Inventory>(page, `/infrastructures/${connected[0]!.id}/inventory/`);
   await page.goto('/dashboard');
   const panel = page.getByRole('region', { name: 'Your cloud' });

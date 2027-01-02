@@ -1,6 +1,3 @@
-"""Google Cloud keyless trust (Workload Identity Federation): golden STS and impersonation requests,
-the pool trust check, onboarding, Terraform sessions and GKE access. Mock-verified: Google's endpoints
-are stubbed; the tokens Launchpad signs are real and verified the way STS would."""
 import base64
 import json
 import os
@@ -108,7 +105,6 @@ def _provider(infra_id, *, condition=None, audiences=None, issuer=ISSUER, **extr
 
 
 class FakeGoogle:
-    """STS, IAM Credentials and the IAM pool listing, recording every request."""
 
     RequestException = requests.RequestException
 
@@ -275,9 +271,6 @@ def test_every_gcp_message_survives_log_redaction(message):
 
 
 def test_a_never_connected_infrastructure_is_not_told_to_refresh():
-    """Real run (lp-real-e2e): the Delete-everything dry run on a GCP infrastructure whose setup command
-    never ran answered 'connected before keyless access ... run the Refresh policy command'. Nothing was
-    ever connected, so there is nothing to refresh."""
     infra = _infra()
     assert not infra.is_cloud_authenticated
     with pytest.raises(ProvisioningUnavailable, match="never connected") as failed:
@@ -402,8 +395,6 @@ def test_the_state_bucket_is_checked_not_created(monkeypatch):
 
 @pytest.mark.parametrize("owner", ["999999999999", None])
 def test_a_look_alike_state_bucket_in_another_project_is_refused(monkeypatch, owner):
-    """Bucket names are global and derived from the project id: an attacker can create one with the
-    right name in their own project. State must never be written there."""
     from api.services.provisioning_messages import GCP_NO_STATE_BUCKET
 
     infra = _infra(keyless=True)

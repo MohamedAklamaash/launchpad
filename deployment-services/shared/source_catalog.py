@@ -1,10 +1,3 @@
-"""Where an application's source can live: the providers Launchpad can read a repository from.
-
-One module so application-service (the registry of implementations), infrastructure-service
-(`/capabilities`) and the dashboard read the same display data. GitLab and Bitbucket sit behind
-`SOURCE_PROVIDERS_ENABLED` (off by default, read by both Django services); GitHub is always on.
-Nothing here talks to a provider.
-"""
 import os
 from dataclasses import dataclass
 
@@ -15,7 +8,6 @@ BITBUCKET = "bitbucket"
 
 @dataclass(frozen=True)
 class TokenHelp:
-    """What a user pastes to connect a provider, shown beside the token field."""
     token_label: str
     token_url: str
     scopes: tuple[str, ...]
@@ -27,8 +19,6 @@ class TokenHelp:
 
 @dataclass(frozen=True)
 class OAuthConnect:
-    """A provider connected through an OAuth round trip the platform already runs, not a pasted token.
-    `path` is the dashboard-facing endpoint: POST starts the round trip, DELETE disconnects."""
     path: str
 
 
@@ -82,8 +72,6 @@ def enabled_source_provider_ids(flag: bool) -> tuple[str, ...]:
 
 
 def _oauth_connect(info: SourceProviderInfo) -> OAuthConnect | None:
-    """GitLab and Bitbucket gain a sign-in connection when the platform turns their sign-in on
-    (the same `<PROVIDER>_SIGNIN_ENABLED` flag as auth-service); the pasted token stays beside it."""
     if info.oauth is not None:
         return info.oauth
     if info.signin_flag and os.environ.get(info.signin_flag, "").strip().lower() == "true":

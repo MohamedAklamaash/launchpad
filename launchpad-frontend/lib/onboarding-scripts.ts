@@ -158,7 +158,6 @@ export function resolveScriptCommand(file: string, envExports: string[]): { invo
   return { invocation: buildScriptInvocation(envExports, file), location: `${base}/${file}`, locationIsUrl: !local };
 }
 
-/** Puts a download of the pinned removal script(s) a command names in front of it. Throws when the script ref is unset (see getOnboardingMisconfiguration). */
 export function withPinnedScriptDownloads(command: string): string {
   return withScriptDownloads(command, isLocalEnvironment() ? null : resolveRemoteBaseUrl());
 }

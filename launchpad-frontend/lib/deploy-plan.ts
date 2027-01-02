@@ -8,7 +8,6 @@ export function isValidAppName(name: string): boolean {
   return name.length <= NAME_MAX && NAME.test(name);
 }
 
-/** The repository's own name as an app name: lowercase, hyphens, at most 63 characters. */
 export function defaultAppName(repoUrl: string, suggested?: string | null): string {
   const slug = (suggested || repoUrl.trim().replace(/\/+$/, '').replace(/\.git$/i, '').split('/').pop() || '')
     .toLowerCase()
@@ -27,14 +26,10 @@ export interface PlanInfo {
 }
 
 export interface BuildPlan {
-  /** One line: what Launchpad will build with. */
   label: string;
-  /** Why it picked that, or what is wrong. */
   detail: string;
   tone: 'ok' | 'info' | 'warning';
-  /** False when the build is known to fail; the plan card then holds Deploy back. */
   deployable: boolean;
-  /** Sentences to read before deploying, from the source check. */
   warnings: string[];
 }
 
@@ -66,7 +61,6 @@ export interface InfraChoice {
   id: string;
 }
 
-/** The target to preselect: the one in the link, else the one used last, else the first. */
 export function pickInfra<T extends InfraChoice>(eligible: T[], requested: string | null, last: string | null): T | undefined {
   return eligible.find((i) => i.id === requested) ?? eligible.find((i) => i.id === last) ?? eligible[0];
 }
@@ -83,17 +77,14 @@ export function rememberLastInfra(id: string): void {
   try {
     window.localStorage.setItem(LAST_INFRA_KEY, id);
   } catch {
-    // A convenience: without storage the first target is preselected.
   }
 }
 
-/** A return target from a query string: a dashboard path only, never another origin. */
 export function safeReturnPath(raw: string | null | undefined): string | null {
   if (!raw || !raw.startsWith('/dashboard/') || raw.startsWith('//') || raw.includes('\\') || /[\r\n]/.test(raw)) return null;
   return raw;
 }
 
-/** The infrastructure wizard's link back here, carrying the repository so nothing is picked twice. */
 export function connectInfraHref(repoUrl: string, branch: string): string {
   const back = `/dashboard/applications/new?${new URLSearchParams({ ...(repoUrl ? { repo: repoUrl } : {}), ...(branch ? { branch } : {}) }).toString()}`;
   return `/dashboard/infrastructures/new?${new URLSearchParams({ return: back }).toString()}`;
@@ -117,7 +108,6 @@ export type Waiting = { id: string; reason: 'run-setup' | 'provisioning' | 'erro
 
 export const isDeployTarget = (i: InfraLike): boolean => i.status === 'ACTIVE' && !i.exited_at;
 
-/** The account that is not a target yet but will be: waiting for the setup command, or provisioning. Null when there is none. */
 export function waitingInfra(all: InfraLike[], requested: string | null): Waiting | null {
   const live = all.filter((i) => !i.exited_at && !isDeployTarget(i));
   const pick = live.find((i) => i.id === requested) ?? live.find((i) => i.status === 'PENDING' || i.status === 'PROVISIONING' || i.status === 'UPDATING') ?? live.find((i) => i.status === 'ERROR');

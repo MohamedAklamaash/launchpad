@@ -1,7 +1,3 @@
-"""Legacy builder: Kaniko on Launchpad's own Fargate cluster, pushing with a minted per-build
-registry credential. Off unless LEGACY_PLATFORM_BUILDER_ENABLED; in-account builders
-(aws/codebuild_builder.py) replace it, and it needs platform AWS credentials that a default
-production host no longer has."""
 import json
 import logging
 import os

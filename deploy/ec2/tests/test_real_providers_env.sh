@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# check-env.sh rules for REAL_PROVISIONING_PROVIDERS (Beta providers for real): known ids, the same
-# list in infrastructure.env and application.env, gcp only with Launchpad's OIDC issuer.
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"

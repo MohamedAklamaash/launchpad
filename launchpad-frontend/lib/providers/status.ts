@@ -1,4 +1,3 @@
-/** GA; Beta: live and real-capable, not yet verified on a real account; Preview: not usable for real yet (the VM targets). */
 export type ProviderStatus = 'ga' | 'beta' | 'preview';
 
 export const STATUS_NOTES: Record<Exclude<ProviderStatus, 'ga'>, string> = {

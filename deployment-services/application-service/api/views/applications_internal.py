@@ -21,7 +21,6 @@ MIRROR_FIELDS = (
 
 
 def _job_usage(row) -> dict:
-    """What a cost estimate needs of a cron app: runs a day and the per-run time limit."""
     config = row.get("job_config") or {}
     if row.get("kind") != "cron" or not config.get("schedule"):
         return {}
@@ -37,9 +36,6 @@ def _job_usage(row) -> dict:
 @authentication_classes([])
 @permission_classes([AllowAny])
 def applications_for_mirror(request):
-    """The source of truth infrastructure-service reconciles its Application mirror against.
-    Reached only with X-INTERNAL-TOKEN (no gateway route); optional ?infrastructure_id= or
-    ?infrastructure_ids=a,b filter."""
     rows = Application.objects.order_by("id")
     infrastructure_id = request.query_params.get("infrastructure_id")
     infrastructure_ids = request.query_params.get("infrastructure_ids")

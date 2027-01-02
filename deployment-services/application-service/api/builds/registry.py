@@ -1,6 +1,3 @@
-"""Which builder builds an infrastructure's images, chosen from data: the provider's
-`build_service` in shared/cloud_catalog.py, whether the infrastructure's environment carries
-that service's build outputs, and the legacy platform-builder flag. No caller names a cloud."""
 import re
 import uuid
 
@@ -44,8 +41,6 @@ def _backends() -> dict[str, BuildBackend]:
 
     backends = {b.id: b for b in (SimulatedBuilder(), CodeBuildBuilder(), PlatformKanikoBuilder(),
                                   InClusterBuildKitBuilder())}
-    # Every other build service in the catalog runs in the customer's account through
-    # infrastructure-service's broker (Cloud Build, ACR Tasks).
     for provider in PROVIDERS.values():
         if provider.build_service:
             backends.setdefault(provider.build_service, BrokeredBuilder(provider.build_service))

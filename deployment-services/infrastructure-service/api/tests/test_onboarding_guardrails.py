@@ -60,8 +60,6 @@ def _reprovision(infra):
     return infrastructure_reprovision(req, infra_id=str(infra.id))
 
 
-# ---- reprovision onboarding gate ----
-
 def test_reprovision_blocked_when_not_onboarded(make_infra, _stub_infra_queue):
     infra = make_infra(is_cloud_authenticated=False)
     resp = _reprovision(infra)
@@ -75,8 +73,6 @@ def test_reprovision_allowed_when_onboarded(make_infra, _stub_infra_queue):
     assert resp.status_code == 202
     _stub_infra_queue.enqueue_provision.assert_called_once()
 
-
-# ---- account id validation ----
 
 @pytest.mark.parametrize("bad", ["abc", "123", "1234567890123", "111-111-1111", " 12345678901", "١٢٣٤٥٦٧٨٩٠١٢"])
 def test_create_rejects_malformed_account_id(make_user, bad):
@@ -101,8 +97,6 @@ def test_create_accepts_and_normalizes_12_digit(make_user):
     assert result["code"] == "123456789012"
 
 
-# ---- code echoed in the response ----
-
 def test_response_includes_code(make_infra):
     from api.serializers.infrastructure import InfrastructureSerializer
 
@@ -110,8 +104,6 @@ def test_response_includes_code(make_infra):
     data = InfrastructureSerializer.serialize_instance(infra)
     assert data["code"] == "123456789012"
 
-
-# ---- code correctable only before onboarding ----
 
 def test_code_correctable_before_onboarding(make_infra):
     from api.services.infrastructure import InfrastructureService
@@ -165,8 +157,6 @@ def test_non_owner_cannot_change_code(make_infra, make_user):
         )
 
 
-# ---- terraform-var metadata validated at creation ----
-
 def _create(user, metadata):
     from api.services.infrastructure import InfrastructureService
 
@@ -194,7 +184,7 @@ def test_create_accepts_well_formed_aws_region(make_user, region):
 @pytest.mark.parametrize("cidr", [
     '10.0.0.0/16"\n}\nresource "null_resource" "x" {',
     "not-a-cidr",
-    "10.0.0.1/16",  # host bits set — strict=True rejects
+    "10.0.0.1/16",
     "10.0.0.0/16 ",
     "",
 ])
@@ -230,8 +220,6 @@ def test_rejected_metadata_leaves_no_infrastructure_row(make_user):
     assert not Infrastructure.objects.filter(user_id=user.id).exists()
 
 
-# ---- delete routes live AWS state through the async destroy ----
-
 def _delete(infra, status):
     from api.models.environment import Environment
     from api.services.infrastructure import InfrastructureService
@@ -260,7 +248,6 @@ def test_delete_active_enqueues_destroy_and_keeps_rows(make_infra):
 
 @pytest.mark.parametrize("onboarded,stamp_activated", [(True, False), (False, True)])
 def test_delete_error_after_real_apply_enqueues_destroy(make_infra, onboarded, stamp_activated):
-    """ERROR after onboarding or a prior activation must async-destroy, not orphan resources."""
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
     from django.utils import timezone
@@ -278,7 +265,6 @@ def test_delete_error_after_real_apply_enqueues_destroy(make_infra, onboarded, s
 
 
 def test_delete_error_before_any_apply_deletes_immediately(make_infra):
-    """A never-onboarded, never-activated ERROR row has nothing in AWS to destroy."""
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
 

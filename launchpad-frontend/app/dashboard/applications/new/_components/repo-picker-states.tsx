@@ -6,7 +6,6 @@ import { SourceMark } from '@/components/source-mark';
 import type { SourceListingError } from '@/lib/api/sources';
 import { RECONNECT_CODES, type SourceProviderCap } from '@/lib/source-providers';
 
-/** One source that failed to list: what it said, and the one next click. The other sources still list. */
 export function SourceErrorRow({
   error,
   provider,
@@ -36,7 +35,6 @@ export function SourceErrorRow({
   );
 }
 
-/** No source is connected: say what the picker needs, and offer each way in. */
 export function NoSourcesState({ providers, onConnected }: { providers: SourceProviderCap[]; onConnected: () => void }) {
   return (
     <div className="space-y-3 rounded-md border border-dashed border-border px-4 py-5">

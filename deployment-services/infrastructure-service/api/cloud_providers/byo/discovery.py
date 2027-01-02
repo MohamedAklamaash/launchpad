@@ -1,20 +1,3 @@
-"""BYO Kubernetes DiscoveryPort: what runs in a cluster the customer connected, read only.
-
-Honest about scope. The launchpad-deployer token sees its own namespace (the Role's get/list
-verbs cover workloads, services, ingresses, volume claims and pods), and nothing else unless
-the customer ran create_k8s_service_account.sh --discovery, which adds the launchpad-discovery
-ClusterRole (nodes, namespaces, workloads, services, ingresses, volumes, storage classes; get
-and list only). The port does not trust provider_identity.discovery_scope: every cluster-wide
-read is simply attempted and a 403 becomes a SectionAccess(denied) naming the grant.
-
-Transport. Every read is one `GET path` through a ClusterReader built on
-api.cloud_providers.byo.transport (direct dial with the pinned, TLS-verified, no-redirect
-client, or the in-cluster agent's command channel); the port never touches a socket itself.
-
-No secrets. Workload specs carry environment variables and the last-applied annotation
-embeds the whole manifest; normalizers copy names, images, replica counts and status only.
-Secrets and ConfigMaps are never requested, and the Role cannot read them anyway.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -39,7 +22,6 @@ LABELS = {
 WORKLOADS = (("deployments", "k8s:deployment"), ("statefulsets", "k8s:statefulset"), ("daemonsets", "k8s:daemonset"))
 DISCOVERED_NAMESPACE_RESOURCES = ("deployments", "statefulsets", "daemonsets", "services", "ingresses", "persistentvolumeclaims")
 CLUSTER_WIDE = "[cluster-wide]"
-# Cluster-wide, only the Services that expose something outside the cluster are worth a row.
 EXPOSED_SERVICE_TYPES = ("LoadBalancer", "NodePort")
 
 
@@ -61,7 +43,6 @@ class ReadFailed(rd.ReadFailed):
 
 
 class ClusterReader:
-    """One GET of a Kubernetes API path. The only thing the port needs from a transport."""
 
     def __init__(self, transport, scope: d.DiscoveryScope):
         self.transport = transport
@@ -80,7 +61,6 @@ class ClusterReader:
         return body if isinstance(body, dict) else {}
 
     def items(self, path: str, limit: int):
-        """Items across `continue` pages, at most `limit` of them."""
         params = {"limit": str(min(limit, 500))}
         seen = 0
         while True:
@@ -137,8 +117,6 @@ class ByoDiscovery(d.DiscoveryPort):
         return dict(LABELS)
 
     def required_actions(self) -> tuple:
-        """Kubernetes verbs as "<verb> <group>/<resource>" (core group spelled core); the cluster-wide
-        ones need the optional ClusterRole and say so."""
         namespace = tuple(action(verb, rule["apiGroups"][0], resource) for rule in policy_data.rules()
                           for resource in rule["resources"] for verb in rule["verbs"]
                           if verb == "list" and resource in DISCOVERED_NAMESPACE_RESOURCES)
@@ -159,7 +137,6 @@ class ByoDiscovery(d.DiscoveryPort):
                     action("list", "networking.k8s.io", "ingresses", cluster_wide=True))
         return ()
 
-    # ── real path ──────────────────────────────────────────────────────────────
 
     def discover(self, infra, credentials: dict, scope: d.DiscoveryScope) -> d.Inventory:
         identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}
@@ -188,7 +165,6 @@ class ByoDiscovery(d.DiscoveryPort):
                     readers[category](reader, namespace, account, collector)
                     sections.append(collector.section())
         except ProvisioningUnavailable as e:
-            # The transport's messages are the fixed, customer-safe ones (no token, CA or body).
             raise d.DiscoveryUnavailable(str(e)) from None
         return d.build_inventory(self.provider_id, account, scope, sections, labels=LABELS)
 
@@ -332,7 +308,6 @@ class ByoDiscovery(d.DiscoveryPort):
                     category=d.LOAD_BALANCERS, status=d.ACCESS_DENIED, actions=access.actions,
                     message=f"Only Launchpad's namespace is visible; the rest of the cluster needs {CLUSTER_ROLE_GRANT}.")
 
-    # ── demo ───────────────────────────────────────────────────────────────────
 
     def demo_inventory(self, infra, scope: d.DiscoveryScope) -> d.Inventory:
         identity = infra.provider_identity if isinstance(infra.provider_identity, dict) else {}

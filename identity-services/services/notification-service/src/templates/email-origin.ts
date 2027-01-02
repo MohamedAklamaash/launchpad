@@ -16,7 +16,7 @@ export const publicOrigin = (source: string | undefined = process.env.DASHBOARD_
         const url = new URL(source ?? '');
         if (isPublicOrigin(url)) return url.origin;
     } catch {
-        // fall through to the default
+        return DEFAULT_PUBLIC_ORIGIN;
     }
     return DEFAULT_PUBLIC_ORIGIN;
 };

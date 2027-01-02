@@ -13,12 +13,10 @@ export interface AmqpConsumerOptions {
     queue: string;
     routingKey: string;
     prefetchCount?: number;
-    /** 0 (the default) retries forever. */
     maxRetries?: number;
     retryDelay?: number;
     heartbeatSeconds?: number;
     name?: string;
-    /** Test seam; amqplib's connect by default. */
     connectFn?: (url: string) => Promise<ChannelModel>;
 }
 
@@ -29,12 +27,6 @@ export function withHeartbeat(url: string, seconds: number): string {
     return `${url}${url.includes('?') ? '&' : '?'}heartbeat=${seconds}`;
 }
 
-/**
- * Consumes one queue for the life of the process. A closed connection, a closed or errored
- * channel, and a broker-side cancel (the queue was deleted, a node failed over) all tear the
- * connection down and reconnect with jittered exponential backoff. Before, only a closed
- * connection reconnected: a channel-level close left the consumer silently dead.
- */
 export class ResilientAmqpConsumer {
     private channel: Channel | null = null;
     private connection: ChannelModel | null = null;

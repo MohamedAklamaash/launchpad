@@ -1,5 +1,3 @@
-"""GET /logs is the largest response body in the product and the limiter runs before any
-JWT is verified, so it must stay throttled — unlike the database status GETs."""
 from constants import is_rate_limit_exempt
 
 

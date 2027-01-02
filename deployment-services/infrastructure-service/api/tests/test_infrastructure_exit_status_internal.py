@@ -1,5 +1,3 @@
-"""Internal exit-status lookup — H2 (hardening) RECOMMENDED 2. Pure machine-to-machine,
-no user JWT context (see api/views/infrastructure_internal.py's docstring)."""
 import uuid
 
 import pytest

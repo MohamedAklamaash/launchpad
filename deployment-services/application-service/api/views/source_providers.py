@@ -1,6 +1,3 @@
-"""Repository browsing and token connections for every source provider, behind SOURCE_PROVIDERS_ENABLED
-(GitHub's own routes in github_repos.py stay as they were)."""
-
 import logging
 import re
 

@@ -43,11 +43,6 @@ class ClusterAccessQuerySerializer(serializers.Serializer):
 @permission_classes([AllowAny])
 @csrf_exempt
 def infrastructure_cluster_access(request):
-    """Short-lived Kubernetes API access (endpoint, CA, bearer) for application-service.
-
-    Internal only: X-INTERNAL-TOKEN, never routed by the gateway. The provider credential stays
-    in this service; the response carries only the cluster bearer and when it expires.
-    """
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.registry import adapter_for
     from api.models.environment import Environment
@@ -94,11 +89,6 @@ class AgentRelaySerializer(serializers.Serializer):
 @permission_classes([AllowAny])
 @csrf_exempt
 def infrastructure_agent_relay(request):
-    """One Kubernetes REST call for application-service, over whichever transport the infrastructure's
-    connect mode selects (byo/transport.py): the in-cluster agent for a cluster Launchpad cannot dial.
-    Internal only: X-INTERNAL-TOKEN, never routed by the gateway. The answer is the cluster's status
-    and JSON body; a transport failure is a 409 with the fixed message.
-    """
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.byo.transport import connect_mode, transport_for
     from api.cloud_providers.registry import adapter_for
@@ -141,10 +131,6 @@ class RuntimeOperationSerializer(serializers.Serializer):
 @permission_classes([AllowAny])
 @csrf_exempt
 def infrastructure_runtime_operation(request):
-    """Runs one allowlisted serverless-container operation (Cloud Run, Container Apps) for
-    application-service. Internal only: X-INTERNAL-TOKEN, never routed by the gateway. The
-    provider credential stays here; the response carries only the operation's normalized fields.
-    """
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
     from api.cloud_providers.registry import adapter_for
     from api.cloud_providers.runtime_operations import RuntimeOperationError
@@ -189,10 +175,6 @@ class SessionCredentialsSerializer(serializers.Serializer):
 @permission_classes([AllowAny])
 @csrf_exempt
 def infrastructure_session_credentials(request):
-    """Temporary cloud credentials for application-service, for infrastructures whose trust only this
-    service can exercise (keyless: it alone holds the issuer's signing key). Internal only:
-    X-INTERNAL-TOKEN plus SESSION_BROKER_TOKEN, never routed by the gateway. An optional session policy can only narrow them.
-    """
     import hmac
 
     from api.cloud_providers.adapters.base import ProvisioningUnavailable
@@ -201,8 +183,6 @@ def infrastructure_session_credentials(request):
     from api.services.oidc_issuer import OidcIssuerError
     from django.conf import settings
 
-    # A second secret on top of X-INTERNAL-TOKEN (which every service holds): only
-    # application-service has this one, so another compromised service cannot mint sessions.
     expected = settings.SESSION_BROKER_TOKEN
     presented = request.headers.get("X-Session-Broker-Token", "")
     if not expected or not hmac.compare_digest(presented.encode(), expected.encode()):

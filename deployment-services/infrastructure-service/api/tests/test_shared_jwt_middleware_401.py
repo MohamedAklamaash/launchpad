@@ -1,8 +1,3 @@
-"""H7: shared.middleware.authentication.JWTAuthMiddleware used to let any
-jwt.PyJWTError (expired, malformed, ScopedTokenRejected) fall through its bare
-`except Exception` branch, returning a 500 with the exception text in `details`.
-Any such error must instead be a 401 with a fixed, generic body.
-"""
 import json
 import time
 

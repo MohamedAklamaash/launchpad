@@ -1,10 +1,3 @@
-"""ApplicationSleepService wake completion (F-wake): `wake_application` only restores ECS
-desiredCount and leaves the app DEPLOYING — nothing used to finish the job, so a woken app
-stayed DEPLOYING forever and never showed its host_url (gated on ACTIVE). `wake_application`
-now enqueues a job that waits for the restored service to actually become healthy
-(`complete_wake`) before flipping it to ACTIVE, or FAILED with a sanitized message if it
-never does.
-"""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -57,8 +50,6 @@ def mock_boto_session(sleeping_app):
     return MockSession(region="us-east-1", account_id=ACCOUNT_ID, infra_id=str(infra.id))
 
 
-# ── wake_application: enqueues the completion job ────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_wake_enqueues_completion_job(sleeping_app, mock_boto_session, monkeypatch):
     from api.services import application_sleep_service as sleep_module
@@ -75,8 +66,6 @@ def test_wake_enqueues_completion_job(sleeping_app, mock_boto_session, monkeypat
     assert app.is_sleeping is False
     enqueue.assert_called_once_with(app.id, app.infrastructure_id)
 
-
-# ── complete_wake: the background job itself ─────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_complete_wake_marks_active_when_stable(sleeping_app, mock_boto_session, monkeypatch):
@@ -139,9 +128,6 @@ def test_complete_wake_refuses_on_exited_infra(sleeping_app):
 
 @pytest.mark.django_db
 def test_complete_wake_refuses_when_infra_exits_mid_wait(sleeping_app, mock_boto_session, monkeypatch):
-    """Regression: the exit re-check right before the final ACTIVE write must read the
-    infrastructure fresh from the DB, not the in-memory object fetched before the wait —
-    otherwise an exit that lands while the wait is running is invisible to it."""
     from django.utils import timezone
 
     from api.models.infrastructure import Infrastructure
@@ -164,8 +150,6 @@ def test_complete_wake_refuses_when_infra_exits_mid_wait(sleeping_app, mock_boto
     assert app.status == "FAILED"
     assert "exited" in app.error_message
 
-
-# ── run_worker: exited infra dequeued for wake is refused, not run ───────────────────────
 
 @pytest.mark.django_db
 def test_execute_wake_job_refuses_exited_infra_and_acks(sleeping_app, monkeypatch):
@@ -190,8 +174,6 @@ def test_execute_wake_job_refuses_exited_infra_and_acks(sleeping_app, monkeypatc
     app.refresh_from_db()
     assert app.status == "FAILED"
 
-
-# ── view: response status matches the stored status, not a hardcoded 'ACTIVE' ────────────
 
 @pytest.mark.django_db
 def test_wake_view_returns_the_stored_status(sleeping_app, monkeypatch):

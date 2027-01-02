@@ -1,6 +1,3 @@
-"""ApplicationCreateSerializer declares alloted_cpu=0.25 and alloted_memory=0.5 defaults, so
-a create that omits them must use those, not fail the shape check as zero. Found by the
-Floci run in docs/LOCAL_AWS_EMULATOR.md."""
 import uuid
 
 import pytest

@@ -1,9 +1,3 @@
-"""Workers and cron jobs on Kubernetes: a Deployment with no Service or Ingress, or a CronJob, in the
-same namespace, labels and container name the web deployer uses so logs, metrics and delete find them.
-
-The BYO ServiceAccount may create, get, list and delete CronJobs but not patch them (byo/policy.json), so
-a CronJob is never updated in place: it is deleted and created again, and a sleeping cron app is a deleted
-CronJob that wake applies again."""
 import logging
 
 from kubernetes import client as k8s
@@ -162,4 +156,3 @@ class K8sBackgroundDeployer(K8sDeployer):
         with self._apis() as apis:
             deployment = apis.apps.read_namespaced_deployment(self.slug, self.namespace)
         return bool(deployment.status and (deployment.status.available_replicas or 0) > 0)
-

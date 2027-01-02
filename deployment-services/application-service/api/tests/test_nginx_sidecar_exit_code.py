@@ -1,14 +1,3 @@
-"""ECS nginx sidecar command — real-AWS incident (e2e-web): `nginx -t` failed
-('server_names_hash_bucket_size') but the sidecar's shell command backgrounded the whole
-test-then-start chain (`nginx -t && nginx -g "daemon off;" &`), so the failure never
-reached the foreground script's exit code — ECS reported a clean exit 0 for a task that
-never served anything. See test_container_config.py for the config-content half of the
-same incident (server_names_hash_bucket_size).
-
-These are black-box checks of the actual command's exit-code contract, run inside the
-exact nginx image the sidecar runs (aws.ecs.NGINX_SIDECAR_IMAGE), not of its literal
-text — a passing test here proves the fix, not just that the string changed.
-"""
 import base64
 import shutil
 import subprocess
@@ -34,9 +23,6 @@ pytestmark = pytest.mark.skipif(not _docker_available(), reason="docker not avai
 
 @pytest.fixture(scope="module", autouse=True)
 def _nginx_image_pulled():
-    """Pull once up front so a registry problem (public ECR rate-limits CI runners:
-    "toomanyrequests: Data limit exceeded") skips these tests instead of reading as a
-    sidecar behaviour failure."""
     pull = subprocess.run(["docker", "pull", "-q", NGINX_SIDECAR_IMAGE], capture_output=True, text=True,
                           timeout=120, check=False)
     if pull.returncode != 0:
@@ -46,9 +32,6 @@ BROKEN_CONF = "events {} http { this is not valid nginx config {{{ }"
 
 
 def _nginx_sidecar_shell(container_port: int) -> str:
-    """The exact shell script ECSClient.create_task_definition ships as the nginx
-    container's command — not a hand-copy, extracted the same way
-    test_host_mode_deploy_wiring.py does for the same container definition."""
     ecs = ECSClient.__new__(ECSClient)
     ecs.client = MagicMock()
     ecs.client.meta.region_name = "us-east-1"
@@ -82,15 +65,8 @@ def test_nginx_sidecar_exits_nonzero_when_nginx_t_fails():
 
 
 def test_nginx_sidecar_keeps_running_when_nginx_t_passes():
-    """Regression guard: the fix above must not change behavior for a valid config —
-    nginx starts, the sidecar finds the app port, and keeps running (it does not exit)."""
     container_port = 9000
     shell = _nginx_sidecar_shell(container_port=container_port)
-    # Fake the app with a second real listener nginx itself opens on the "app" port —
-    # a busybox `nc -l` accepts exactly one connection and exits, and the sidecar's own
-    # `nc -z` probes are themselves connections, so a one-shot (or naively respawned)
-    # nc listener races the sidecar's own health checks and is flaky. A real persistent
-    # listener has no such race.
     app_stand_in_conf = (
         "events {} http { "
         "server { listen 80; location / { return 200; } } "
@@ -111,7 +87,7 @@ def test_nginx_sidecar_keeps_running_when_nginx_t_passes():
             f"sidecar exited early with rc={proc.returncode}: {proc.stdout.read()}"
         )
     except subprocess.TimeoutExpired:
-        pass  # still running after 6s, as expected — nginx never exited
+        pass
     finally:
         subprocess.run(["docker", "kill", name], capture_output=True, check=False)
         try:

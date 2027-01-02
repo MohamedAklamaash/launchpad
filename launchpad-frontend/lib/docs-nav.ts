@@ -12,7 +12,6 @@ export const SECURITY_LINK = { href: '/security', title: 'Security & permissions
 
 export type RouteHelp = { href: string; title: string };
 
-/** Docs page for a dashboard route, most specific prefix first. Used by the shell's help affordance. */
 const ROUTE_HELP: readonly { test: RegExp; help: RouteHelp }[] = [
   { test: /^\/dashboard\/infrastructures\/new/, help: { href: '/docs/quickstart#add-account', title: 'Connecting a cloud account' } },
   { test: /^\/dashboard\/applications\/new/, help: { href: '/docs/quickstart#deploy', title: 'Deploying an application' } },

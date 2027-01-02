@@ -1,5 +1,3 @@
-"""What the builders and the deploy path call to get an application's source: the commit a ref
-points at, and an archive of it. Routed to the application's provider."""
 from api.sources.registry import provider_for_application
 
 

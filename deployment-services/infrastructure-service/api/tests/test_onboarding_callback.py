@@ -10,10 +10,6 @@ from shared.mode import DEMO_INFRASTRUCTURE_MESSAGE
 
 @pytest.fixture(autouse=True)
 def _stub_infra_queue():
-    """Stub the InfraQueue module the view imports lazily — the real module opens
-    Redis connection pools at import time. Installed per-test and restored on
-    teardown so it doesn't leak the fake into other test modules in the same run.
-    """
     previous = sys.modules.get("api.services.infra_queue")
     fake = types.ModuleType("api.services.infra_queue")
     fake.InfraQueue = MagicMock()
@@ -284,8 +280,6 @@ def test_happy_path_records_the_policy_version_the_script_applied(
 def test_happy_path_still_onboards_when_the_script_reports_no_policy_version(
     factory, view, make_infra
 ):
-    """A script copy pinned before versioning omits the field; onboarding must not break,
-    and the infra is left flagged as needing a refresh."""
     infra = make_infra(code="123456789012")
     token = infra.issue_onboarding_token()
     with patch(
@@ -315,7 +309,6 @@ def test_returns_403_and_releases_token_when_authenticate_raises_generic_excepti
     assert response.data["error"] == "AssumeRole failed"
     assert response.data["details"] == "RuntimeError"
     assert response.data["retry_after_seconds"] == 30
-    # Claim must be released so the customer can re-run the script.
     infra.refresh_from_db()
     assert infra.onboarding_token_used_at is None
 

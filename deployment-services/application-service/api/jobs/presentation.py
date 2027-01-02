@@ -6,8 +6,6 @@ NEXT_RUNS = 3
 
 
 def job_summary(application) -> dict | None:
-    """The cron schedule as the API shows it: the stored configuration, a plain-language description, the
-    next runs (none while the app sleeps) and what the target enforces. None for every other kind."""
     if application.kind != CRON or not application.job_config:
         return None
     config = application.job_config

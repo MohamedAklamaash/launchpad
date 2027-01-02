@@ -54,11 +54,6 @@ const githubData = {
     email: 'octocat@example.com',
 };
 
-// Security review follow-up ("organic GitHub signups after the backfill have no
-// Account-linking hook"): GitHub OAuth is itself the proof of email ownership, so a
-// brand-new User row must be linked to its deterministic Account immediately, not
-// left to wait on a batch backfill that denies it every role under ticket 7 in the
-// meantime.
 test('upsertUser links a newly-created GitHub User to its deterministic Account', async () => {
     const txSpy = withTransactionMock();
     const lockSpy = withAdvisoryLockMock();
@@ -74,8 +69,6 @@ test('upsertUser links a newly-created GitHub User to its deterministic Account'
         metadata: {},
     };
     const createUserSpy = mock.method(User, 'create', async () => createdUser);
-    // `findUserSpy` above already covers linkAccountForVerifiedIdentity's own
-    // collision-check call to User.findOne (also returns null — no conflict).
     const invitedFindOneSpy = mock.method(InvitedUser, 'findOne', async () => null);
     const findOrCreateSpy = mock.method(Account, 'findOrCreate', async () => [{}, true]);
     const accountUpdateSpy = mock.method(User, 'update', async () => [1]);
@@ -131,8 +124,6 @@ test('upsertUser leaves an already-linked GitHub User alone (no re-link attempt)
     };
     const findUserSpy = mock.method(User, 'findOne', async () => existingUser);
     const invitedFindOneSpy = mock.method(InvitedUser, 'findOne', async () => null);
-    // If the already-linked case ever started calling the link flow by mistake, this
-    // would throw — proving it never does.
     const findOrCreateSpy = mock.method(Account, 'findOrCreate', async () => {
         throw new Error('must not run the link flow when already linked');
     });
@@ -154,9 +145,6 @@ test('upsertUser leaves an already-linked GitHub User alone (no re-link attempt)
     }
 });
 
-// Security review R2's collision rule applies here too: never merge into an Account a
-// different credential row already holds, even for GitHub's own "verified by
-// construction" rows.
 test('upsertUser declines to link when the Account is already held by a different row', async () => {
     const txSpy = withTransactionMock();
     const lockSpy = withAdvisoryLockMock();
@@ -171,11 +159,6 @@ test('upsertUser declines to link when the Account is already held by a differen
         metadata: {},
     };
     const createUserSpy = mock.method(User, 'create', async () => createdUser);
-    // One mock covers both calls this test exercises: upsertUser's own "does a User
-    // row already exist for this github id/email" lookups (plain object where clauses
-    // without an `account_id` key — both answered `null`, so upsertUser takes the
-    // create path) and linkAccountForVerifiedIdentity's collision check (where:
-    // {account_id: ...}, answered with a conflicting row).
     const findUserSpy = mock.method(User, 'findOne', async (opts: { where?: object }) =>
         opts?.where && 'account_id' in opts.where ? { id: 'some-other-user-row' } : null,
     );

@@ -6,7 +6,6 @@ SUCCEEDED, FAILED, RUNNING, UNKNOWN = "succeeded", "failed", "running", "unknown
 
 @dataclass(frozen=True)
 class BuiltImage:
-    """What a build produced, or what a rollback target recorded: enough for a runner to name the image."""
     tag: str
     resolved_sha: str | None = None
     digest: str | None = None

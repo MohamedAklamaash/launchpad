@@ -4,11 +4,6 @@ import { test, expect } from '../support/fixtures.ts';
 import { env } from '../support/env.ts';
 import { pageApi } from '../support/page-api.ts';
 
-// GitHub push webhooks through the real edge: Caddy -> gateway -> application-service, on a
-// disposable app this spec creates and deletes. Every delivery is signed the way GitHub signs it.
-// The gateway rate-limit probe runs only when E2E_GATEWAY_LIMIT names the stack's MAX_USER_REQUESTS:
-// it spends this client's whole window, so run it alone (e2e/README.md, "Webhook suite").
-
 interface Infra {
   id: string;
   cloud_provider: string;
@@ -65,7 +60,6 @@ function deliver(
   const key = opts.secret === undefined ? secret : opts.secret;
   if (opts.signature !== undefined) headers['X-Hub-Signature-256'] = opts.signature;
   else if (key !== null) headers['X-Hub-Signature-256'] = sign(key, body);
-  // A Buffer goes out byte for byte; a string that is not valid JSON would be JSON-encoded first.
   return edge.post(`/api/webhooks/github/${id}`, { headers, data: Buffer.from(body), failOnStatusCode: false });
 }
 

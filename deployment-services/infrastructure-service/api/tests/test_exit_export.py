@@ -1,8 +1,3 @@
-"""F6 exit export: the owner-only authz ladder, re-authentication, the two throttles, the
-audit trail, and the credential scan the plan requires — a seeded secret in every content
-type this archive can carry (ECS task-def env, k8s Secret.data, k8s Deployment env, the
-buildspec's GitHub token, and anything from a terraform output) must never appear in the
-zip bytes."""
 import json
 import time
 import uuid
@@ -22,8 +17,6 @@ SEEDED_BUILDSPEC_TOKEN = "SEEDED-BUILDSPEC-GITHUB-TOKEN"
 
 @pytest.fixture(autouse=True)
 def _fake_redis(monkeypatch):
-    """No fakeredis dependency in this codebase — mock the bound name, matching
-    test_evidence_pack.py / test_rate_budget.py's convention."""
     class _Pipe:
         def __init__(self, store):
             self.store, self.ops = store, []
@@ -169,8 +162,6 @@ def _read_all(zip_bytes: bytes) -> str:
         return "\n".join(zf.read(n).decode(errors="replace") for n in zf.namelist())
 
 
-# ── authz ladder ─────────────────────────────────────────────────────────────
-
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_owner_gets_the_archive(mock_fetch, factory, make_infra):
     owner, infra = make_infra()
@@ -190,10 +181,6 @@ def test_owner_gets_the_archive(mock_fetch, factory, make_infra):
 
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_revocation_instructions_check_for_sibling_infras_before_deleting_the_role(mock_fetch, factory, make_infra, settings):
-    """This AWS account's LaunchpadDeploymentRole may be shared with a second Launchpad
-    infrastructure (Infrastructure.code isn't unique) — REVOCATION.md must tell the
-    customer to check for sibling ExternalIds and, if any are found, remove only this
-    infra's id instead of deleting the shared role."""
     settings.LAUNCHPAD_PLATFORM_PRINCIPAL_ARN = "arn:aws:iam::221082203366:user/aklamaash-terraform"
     owner, infra = make_infra()
     mock_fetch.return_value = _fake_inventory()
@@ -230,11 +217,9 @@ def test_malformed_infra_id_gets_404_not_500(factory, make_user):
     assert resp.status_code == 404
 
 
-# ── re-authentication ────────────────────────────────────────────────────────
-
 def test_stale_auth_time_gets_401_reauth_required(factory, make_infra):
     owner, infra = make_infra()
-    stale_auth_time = int(time.time()) - 900  # 15 minutes old, over the 600s default
+    stale_auth_time = int(time.time()) - 900
     resp = _get(factory, _jwt_user(owner, auth_time=stale_auth_time), str(infra.id))
     assert resp.status_code == 401
     assert resp.data["code"] == "reauth_required"
@@ -248,10 +233,8 @@ def test_missing_auth_time_gets_401_reauth_required(factory, make_infra):
 
 
 def test_fresh_iat_alone_does_not_satisfy_reauth(factory, make_infra):
-    """The whole point of auth_time: a token with a brand-new `iat` (as a refreshed
-    access token always has) but a stale or absent `auth_time` must still be refused."""
     owner, infra = make_infra()
-    user = JWTUser(sub=str(owner.id), iat=int(time.time()))  # fresh iat, no auth_time at all
+    user = JWTUser(sub=str(owner.id), iat=int(time.time()))
     resp = _get(factory, user, str(infra.id))
     assert resp.status_code == 401
     assert resp.data["code"] == "reauth_required"
@@ -264,8 +247,6 @@ def test_fresh_auth_time_passes_reauth(mock_fetch, factory, make_infra):
     resp = _get(factory, _jwt_user(owner, auth_time=_fresh_auth_time()), str(infra.id))
     assert resp.status_code == 200
 
-
-# ── throttling ───────────────────────────────────────────────────────────────
 
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_per_user_budget_returns_429(mock_fetch, factory, make_infra, settings):
@@ -305,8 +286,6 @@ def test_redis_unavailable_fails_closed(factory, make_infra, monkeypatch):
     assert resp.status_code == 503
 
 
-# ── audit ────────────────────────────────────────────────────────────────────
-
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_audit_row_written_on_success(mock_fetch, factory, make_infra):
     from api.models.exit_export_access import ExitExportAccess
@@ -331,16 +310,8 @@ def test_audit_row_written_on_denial(factory, make_infra, make_user):
     assert row is not None
 
 
-# ── credential scan (H6) ─────────────────────────────────────────────────────
-
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_upstream_content_types_pass_through_only_when_already_redacted(mock_fetch, factory, make_infra):
-    """application-service is the layer responsible for redacting task-def env / k8s
-    Secret.data / k8s Deployment env / the buildspec token before this module ever sees
-    them (see test_exit_inventory.py's own credential scan there). This confirms
-    exit_export.py's assembly step is a faithful pass-through in the normal case — the
-    already-redacted placeholder survives into the zip unchanged, proving nothing here
-    re-expands or re-derives a value application-service withheld."""
     mock_fetch.return_value = _fake_inventory(with_secrets=False)
     owner, infra = make_infra()
 
@@ -352,11 +323,6 @@ def test_upstream_content_types_pass_through_only_when_already_redacted(mock_fet
 
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_infra_services_own_secret_bearing_fields_never_reach_the_archive(mock_fetch, factory, make_infra):
-    """The credential scan for this module's own responsibility boundary: seed a secret
-    into every infrastructure-service model field this code touches or is adjacent to
-    (Environment.logs/error_message, Infrastructure.metadata, onboarding_token_hash) and
-    assert none of them appear — this module must describe ARNs and Terraform shape only,
-    never provisioning-log or credential-metadata content."""
     from api.models.environment import Environment
 
     seeded_log = "SEEDED-ENVIRONMENT-LOGS-SECRET"
@@ -390,8 +356,6 @@ def test_infra_services_own_secret_bearing_fields_never_reach_the_archive(mock_f
 @patch("api.services.terraform_worker.TerraformWorker._exec_tf")
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_never_calls_terraform_or_reads_remote_state(mock_fetch, mock_exec_tf, factory, make_infra):
-    """The archive's terraform/main.tf is generated text, never `terraform output` or a
-    read of the state object — no AWS call happens at all building this archive."""
     mock_fetch.return_value = _fake_inventory()
     owner, infra = make_infra()
 
@@ -400,13 +364,8 @@ def test_never_calls_terraform_or_reads_remote_state(mock_fetch, mock_exec_tf, f
     mock_exec_tf.assert_not_called()
 
 
-# ── path safety ──────────────────────────────────────────────────────────────
-
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_no_request_supplied_path_component_reaches_the_archive(mock_fetch, factory, make_infra):
-    """A malicious app name/slug in the upstream payload (application-service already
-    sanitizes this, but exit_export must not trust it either) never becomes a zip path —
-    only the app's UUID does."""
     evil_id = str(uuid.uuid4())
     inventory = _fake_inventory(app_id=evil_id)
     inventory["apps"][0]["name"] = "../../etc/passwd"
@@ -434,13 +393,8 @@ def test_non_uuid_app_id_from_upstream_is_rejected(mock_fetch, factory, make_inf
     assert resp.status_code == 500
 
 
-# ── temp-file hygiene ────────────────────────────────────────────────────────
-
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_archive_is_built_without_ever_opening_a_temp_file(mock_fetch, factory, make_infra):
-    """The whole archive is assembled in an in-memory BytesIO — never a temp file to
-    leave behind on either a success or a failure path. Patching tempfile's constructors
-    to explode proves nothing in the build path depends on them."""
     mock_fetch.return_value = _fake_inventory()
     owner, infra = make_infra()
 
@@ -460,8 +414,6 @@ def test_upstream_failure_leaves_nothing_behind(mock_fetch, factory, make_infra)
     resp = _get(factory, _jwt_user(owner, auth_time=_fresh_auth_time()), str(infra.id))
     assert resp.status_code == 502
 
-
-# ── terraform bundle ─────────────────────────────────────────────────────────
 
 @patch("api.services.exit_export.ExitExportService.fetch_app_inventory")
 def test_terraform_modules_are_bundled(mock_fetch, factory, make_infra):
@@ -489,8 +441,6 @@ def test_backend_hcl_matches_main_tf_backend_block(mock_fetch, factory, make_inf
     assert "launchpad-tf-state-123456789012-us-east-1" in backend_hcl
     assert f"infra/{infra.id}/terraform.tfstate" in backend_hcl
 
-
-# ── module copy safety (R2) ──────────────────────────────────────────────────
 
 def test_module_copy_follows_neither_symlinks_nor_non_tf_files(tmp_path, monkeypatch):
     from api.services import exit_export
@@ -523,8 +473,6 @@ def test_module_copy_follows_neither_symlinks_nor_non_tf_files(tmp_path, monkeyp
     assert "SEEDED-SYMLINK-SECRET" not in blob
     assert "SEEDED-SYMLINKED-DIR-SECRET" not in blob
 
-
-# ── internal call hardening ──────────────────────────────────────────────────
 
 def _fake_response(*, status_code=200, json_data=None, content=b"{}"):
     resp = MagicMock()

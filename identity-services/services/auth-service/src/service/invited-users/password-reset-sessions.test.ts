@@ -1,8 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-// env.ts validates process.env at import time via zod — dummy values only, never real
-// secrets, and must be set before the first (dynamic) import of anything that pulls it in.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';

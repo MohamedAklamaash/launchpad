@@ -1,6 +1,3 @@
-"""Inventory actions: the role gate, the audit row, the demo effect on the cached rows, and the AWS
-port against a stateful fake of the few EC2 calls it makes (managed and group-member refusals,
-idempotency by state, typed confirmation, AccessDenied as `grant_missing`)."""
 import fnmatch
 import json
 from pathlib import Path
@@ -31,7 +28,6 @@ def _err(code, message="x"):
 
 
 class FakeEc2:
-    """Just the EC2 calls the port makes, over mutable dicts."""
 
     def __init__(self):
         self.instances = {}
@@ -140,8 +136,6 @@ SG = "sg-0abc1234def567890"
 EIP = "eipalloc-0abc1234def56789"
 
 
-# ── instances ─────────────────────────────────────────────────────────────────────
-
 def test_stop_then_stop_again_is_idempotent(ec2):
     ec2.instances[I] = _instance(Name="web")
     first = PORT.perform(CREDS, _req("stop", "ec2:instance", I))
@@ -200,8 +194,6 @@ def test_a_vanished_resource_is_refused_as_not_found(ec2):
     assert e.value.code == "not_found"
 
 
-# ── tags ──────────────────────────────────────────────────────────────────────────
-
 def test_tags_set_and_remove_and_no_change_is_already(ec2):
     ec2.tags[VOL] = {"team": "a", "old": "1"}
     first = PORT.perform(CREDS, _req("tags", "ec2:volume", VOL, tags_set={"team": "b", "env": "dev"}, tags_remove=("old",)))
@@ -231,8 +223,6 @@ def test_tag_edits_are_bounded(ec2, sets, removes):
     with pytest.raises(a.ActionInvalid):
         PORT.perform(CREDS, _req("tags", "ec2:volume", VOL, tags_set=sets, tags_remove=removes))
 
-
-# ── deletes ───────────────────────────────────────────────────────────────────────
 
 def test_volume_delete_needs_the_typed_name_and_an_unattached_volume(ec2):
     ec2.volumes[VOL] = {"State": "available", "Attachments": [], "Tags": [{"Key": "Name", "Value": "scratch"}]}
@@ -288,11 +278,7 @@ def test_elastic_ip_release_needs_it_unassociated(ec2):
     assert PORT.perform(CREDS, _req("delete", "ec2:elastic-ip", EIP, confirm_name="203.0.113.9")).outcome == "done"
 
 
-# ── catalog ───────────────────────────────────────────────────────────────────────
-
 def test_every_needed_action_is_already_allowed_by_the_policy():
-    """The grants exist under the policy's service wildcards, which is why this feature adds none.
-    If a statement is narrowed so one of these is lost, this fails and the policy needs a bump."""
     document = json.loads(POLICY.read_text())
     allowed = []
     for statement in document["statements"]:
@@ -300,7 +286,7 @@ def test_every_needed_action_is_already_allowed_by_the_policy():
             actions = statement["Action"]
             allowed += [actions] if isinstance(actions, str) else actions
     missing = [n for n in AwsActionPort().needed_actions() if not any(fnmatch.fnmatchcase(n, g) for g in allowed)]
-    wildcards_only = {"cloudfront:UntagResource"}  # granted on distribution/* (the only resource it has)
+    wildcards_only = {"cloudfront:UntagResource"}
     assert set(missing) <= wildcards_only, missing
 
 
@@ -317,8 +303,6 @@ def test_resource_ids_must_match_the_kind(ec2, rid, kind):
     with pytest.raises(a.ActionInvalid):
         PORT.perform(CREDS, _req("tags", kind, rid, tags_set={"k": "v"}))
 
-
-# ── the service, over HTTP-level views, on a demo stack ───────────────────────────────────────
 
 @pytest.fixture
 def demo(orgs_on, settings, monkeypatch):

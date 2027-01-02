@@ -1,11 +1,3 @@
-"""`Infrastructure.policy_version` — what the customer's account actually has applied.
-
-Without it, widening LaunchpadDeploymentPolicy is a silent failure: nothing tells an
-existing customer to re-run the refresh script, and the first symptom is a deploy dying
-on AccessDenied. These tests cover the two callbacks that report it and the staleness
-signal the dashboard reads.
-"""
-
 import uuid
 
 import pytest
@@ -60,27 +52,19 @@ def _post_refresh(factory, view, api_key, **payload):
     return view(request)
 
 
-# ── parsing what the script reports ───────────────────────────────────────────
-
 @pytest.mark.parametrize("raw", [None, "", "abc", "1.5", 0, -3, [], {}])
 def test_unusable_reported_versions_are_dropped_not_raised(db, raw):
-    """The callbacks carry no JWT and the version is advisory. A malformed value must
-    never be the reason an otherwise-valid onboarding fails."""
     from api.models.infrastructure import Infrastructure
 
     assert Infrastructure.parse_reported_policy_version(raw) is None
 
 
 def test_reported_version_is_clamped_to_what_launchpad_published(db):
-    """A caller claiming a future version would otherwise mark itself current and never
-    see the refresh prompt it needs."""
     from api.models.infrastructure import Infrastructure
 
     assert Infrastructure.parse_reported_policy_version(9999) == iam_policy.version()
     assert Infrastructure.parse_reported_policy_version(str(iam_policy.version())) == iam_policy.version()
 
-
-# ── staleness signal ──────────────────────────────────────────────────────────
 
 def test_null_policy_version_counts_as_stale(make_infra):
     infra = make_infra()
@@ -93,14 +77,7 @@ def test_current_policy_version_is_not_stale(make_infra):
     assert infra.policy_refresh_required() is False
 
 
-# ── staleness is per compute_type ─────────────────────────────────────────────
-
 def test_ecs_infra_on_v1_is_not_flagged_by_an_eks_only_bump(make_infra, monkeypatch):
-    """The entire point of this fix: an EKS-only policy bump must not tell every ECS
-    customer their identical, already-applied policy is out of date. Pins
-    required_version_for to a synthetic v1(ecs)/v2(eks) state so this stays true
-    regardless of what the live policy has bumped to since (e.g. F4's v3, which — unlike
-    v2 — does change the base statements and so does move ecs_fargate's requirement)."""
     monkeypatch.setattr(
         iam_policy, "required_version_for", lambda compute_type: {"ecs_fargate": 1, "eks": 2}[compute_type]
     )
@@ -109,8 +86,6 @@ def test_ecs_infra_on_v1_is_not_flagged_by_an_eks_only_bump(make_infra, monkeypa
 
 
 def test_eks_infra_on_v1_is_flagged(make_infra, monkeypatch):
-    """EKS didn't exist at v1, so an EKS infra reporting v1 cannot hold the EKS grants
-    added at v2 — it must be flagged."""
     monkeypatch.setattr(
         iam_policy, "required_version_for", lambda compute_type: {"ecs_fargate": 1, "eks": 2}[compute_type]
     )
@@ -137,8 +112,6 @@ def test_serializer_exposes_the_version_gap(make_infra):
 
 
 def test_serializer_required_policy_version_is_per_compute_type(make_infra, monkeypatch):
-    """Pins required_version_for to a synthetic v1(ecs)/v2(eks) state — see the
-    matching note on test_ecs_infra_on_v1_is_not_flagged_by_an_eks_only_bump."""
     from api.serializers.infrastructure import InfrastructureSerializer
 
     monkeypatch.setattr(
@@ -155,8 +128,6 @@ def test_serializer_required_policy_version_is_per_compute_type(make_infra, monk
     assert eks_data["required_policy_version"] == 2
     assert eks_data["policy_refresh_required"] is True
 
-
-# ── policy-refresh callback ───────────────────────────────────────────────────
 
 def test_refresh_callback_records_the_version_on_infra_and_event(
     factory, refresh_view, make_user, make_infra
@@ -183,8 +154,6 @@ def test_refresh_callback_records_the_version_on_infra_and_event(
 def test_refresh_callback_from_an_older_script_still_succeeds(
     factory, refresh_view, make_user, make_infra
 ):
-    """Scripts are pinned per-deploy, so a customer can be running a copy predating
-    versioning. It must record the refresh, just without a version."""
     from api.models.script_api_key import ScriptApiKey
 
     user = make_user()
@@ -200,8 +169,6 @@ def test_refresh_callback_from_an_older_script_still_succeeds(
 def test_refresh_callback_never_rewinds_a_recorded_version(
     factory, refresh_view, make_user, make_infra, monkeypatch
 ):
-    """An old pinned copy re-run against an already-current account must not reopen the
-    refresh prompt."""
     from api.models.script_api_key import ScriptApiKey
 
     monkeypatch.setattr(iam_policy, "version", lambda: 5)
@@ -220,9 +187,6 @@ def test_refresh_callback_never_rewinds_a_recorded_version(
 def test_refresh_callback_reenqueues_provision_when_crossing_the_tls_threshold(
     factory, refresh_view, make_user, make_infra
 ):
-    """R4: a POLICY_STALE certificate never re-evaluates itself on a timer — the refresh
-    callback must re-enqueue provisioning once the reported version crosses
-    MIN_POLICY_VERSION_FOR_TLS, but only when the environment is already ACTIVE."""
     from unittest.mock import patch
 
     from api.models.environment import Environment

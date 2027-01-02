@@ -20,7 +20,6 @@ interface Props {
   infraId: string;
   status: InfrastructureStatus;
   connected: boolean;
-  /** Start open and load at once: used while provisioning runs or after it failed. */
   defaultOpen?: boolean;
 }
 

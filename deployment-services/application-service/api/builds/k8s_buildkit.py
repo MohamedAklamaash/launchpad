@@ -1,21 +1,3 @@
-"""Image builds inside a Kubernetes cluster the customer brings: a rootless BuildKit Job in the
-Launchpad namespace. No cloud builder, no Launchpad-side build.
-
-How one build runs:
-1. this side fetches the GitHub source with the user's sealed token, repackages it so the build
-   context is the tarball root (api/builds/brokered.context_tarball), and parks it as a BuildContext
-   row behind a single-use URL (api/views/build_context.py);
-2. a batch/v1 Job in the app namespace: an init container fetches that URL once, then
-   `buildctl-daemonless.sh` (moby/buildkit rootless) builds the Dockerfile and pushes the image to
-   the customer's registry with the existing `launchpad-registry` pull secret mounted as its
-   Docker config (no Secrets API access needed: a pod may mount a Secret of its namespace);
-3. the image digest is read from BuildKit's own log line (`pushing manifest for <image>@sha256:...`),
-   or from the container's termination message when a cluster lets the builder write it; build logs
-   are the Job pod's logs, served by the same build-logs API as every other builder.
-
-Works in both reachability modes, because every Kubernetes call goes through the infrastructure's
-target (direct access or the in-cluster agent). Needs `batch/jobs` create in the Role (BYO policy v4).
-"""
 import json
 import logging
 import os
@@ -63,7 +45,6 @@ def _setting(name):
 
 def context_public_url(token: str) -> str:
     base = (getattr(settings, "BUILD_CONTEXT_PUBLIC_URL", "") or f"{settings.PUBLIC_GATEWAY_URL}/api").rstrip("/")
-    # Trailing slash: the service route has one, and the fetcher must not depend on a redirect.
     return f"{base}/builds/context/{token}/"
 
 
@@ -113,9 +94,6 @@ def job_manifest(*, name: str, namespace: str, infra_id: str, build_id: str, con
         ],
         resources=k8s.V1ResourceRequirements(requests={"cpu": "250m", "memory": "512Mi"},
                                              limits={"cpu": "2", "memory": "4Gi"}),
-        # Rootless BuildKit maps a user namespace through the setuid newuidmap/newgidmap helpers,
-        # which need the default capability bounding set and privilege escalation left allowed
-        # (both within Pod Security "baseline"). Dropping ALL here breaks it ("operation not permitted").
         security_context=k8s.V1SecurityContext(run_as_non_root=True, run_as_user=1000, run_as_group=1000),
     )
     volumes = [
@@ -127,7 +105,6 @@ def job_manifest(*, name: str, namespace: str, infra_id: str, build_id: str, con
             secret_name=pull_secret, items=[k8s.V1KeyToPath(key=".dockerconfigjson", path="config.json")])))
     pod = k8s.V1PodSpec(
         restart_policy="Never", automount_service_account_token=False,
-        # The builder images may live in the customer's own registry (a mirror); pull them like app images.
         image_pull_secrets=[k8s.V1LocalObjectReference(name=pull_secret)] if pull_secret else None,
         security_context=k8s.V1PodSecurityContext(run_as_non_root=True, run_as_user=1000, run_as_group=1000,
                                                   fs_group=1000),
@@ -143,17 +120,13 @@ def job_manifest(*, name: str, namespace: str, infra_id: str, build_id: str, con
 
 
 def _container_security() -> k8s.V1SecurityContext:
-    # Rootless BuildKit needs user namespaces; the default (unset) seccomp profile allows them on
-    # most clusters. Pod Security "baseline" forbids an explicit Unconfined, so none is set.
     return k8s.V1SecurityContext(allow_privilege_escalation=False, run_as_non_root=True,
                                  capabilities=k8s.V1Capabilities(drop=["ALL"]))
 
 
 class PodLogs:
-    """A CloudWatch-Logs-shaped reader over the Job pod's containers (streams = container names), so
-    the build-logs API reads these builds like any other: the token is the number of lines returned."""
 
-    class exceptions:  # mirrors boto3 client.exceptions
+    class exceptions:
         class ResourceNotFoundException(Exception):
             pass
 
@@ -174,7 +147,7 @@ class PodLogs:
                     tail_lines=MAX_LOG_LINES, _request_timeout=(2, 20),
                 )
         except ApiException as e:
-            if e.status in (400, 404):  # container not started yet, or pod gone
+            if e.status in (400, 404):
                 return []
             raise self.exceptions.ResourceNotFoundException() from None
         events = []
@@ -287,8 +260,6 @@ class InClusterBuildKitBuilder(BuildBackend):
             sleep(POLL_SECONDS)
 
     def _digest(self, apis, namespace: str, name: str, target=None) -> str | None:
-        """The pushed image's digest: from the termination message when the builder could write
-        one, else from BuildKit's "pushing manifest for <image>@sha256:..." log line."""
         for pod in apis.core.list_namespaced_pod(namespace, label_selector=f"job-name={name}").items:
             for container in pod.status.container_statuses or []:
                 terminated = container.state.terminated if container.state else None

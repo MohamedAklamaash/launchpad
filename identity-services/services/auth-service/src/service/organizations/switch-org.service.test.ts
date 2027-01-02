@@ -29,18 +29,11 @@ const { SwitchOrgService } = await import('@/service/organizations/switch-org.se
 const { signRefreshToken, verifyAccessToken } = await import('@/utils/handle-token');
 const { HttpError } = await import('@launchpad/common');
 
-// Security-review follow-up (L1): switch-org now canonicalizes `organization_id` as a
-// UUID before doing anything else with it, so every org id used in these tests must be
-// well-formed — a bare slug like the previous `'org-target'` fixtures used would now
-// 400 before ever reaching the behavior under test.
 const CALLER_ID = '11111111-1111-1111-1111-111111111111';
 const ACCOUNT_ID = '22222222-2222-2222-2222-222222222222';
 const TARGET_ORG_ID = '33333333-3333-3333-3333-333333333333';
 const OTHER_ORG_ID = '44444444-4444-4444-4444-444444444444';
 
-// switchOrg locks the RefreshToken row for the transaction's lifetime (security review
-// M2) — the mocked transaction object needs a LOCK.UPDATE token the same way
-// membership.service.test.ts's withLockingTransactionMock does.
 const withTransactionMock = () =>
     mock.method(sequelize, 'transaction', async (cb: (t: object) => unknown) =>
         cb({ LOCK: { UPDATE: 'UPDATE' }, afterCommit: () => undefined }),
@@ -49,9 +42,6 @@ const withTransactionMock = () =>
 const service = new SwitchOrgService();
 
 const stubUserLookup = (overrides: { emailVerifiedAt?: Date | null } = {}) => {
-    // `??` would treat an explicitly-passed `null` the same as "not provided" — use
-    // `in` so a test asserting the unverified case (emailVerifiedAt: null) actually
-    // gets null, not silently falls back to verified.
     const emailVerifiedAt = 'emailVerifiedAt' in overrides ? overrides.emailVerifiedAt : new Date();
     const userFindSpy = mock.method(User, 'findByPk', async () => null);
     const invitedFindSpy = mock.method(InvitedUser, 'findByPk', async () => ({
@@ -189,8 +179,6 @@ test('switch-org rejects a target org the caller is not an active member of (404
                 }),
             (error: unknown) => error instanceof HttpError && error.statusCode === 404,
         );
-        // Membership.findOne must only ever be asked about an ACTIVE row — the query
-        // itself excludes a tombstone, never a post-hoc filter in application code.
         const [{ where }] = findMembershipSpy.mock.calls[0]!.arguments as [{ where: object }];
         assert.deepEqual(where, {
             organization_id: OTHER_ORG_ID,
@@ -212,8 +200,6 @@ test('switch-org rejects a removed (tombstoned) member the same way as a non-mem
     const findTokenSpy = mock.method(RefreshToken, 'findOne', async () => ({
         destroy: mock.fn(async () => undefined),
     }));
-    // The query filters removed_at: null, so a tombstoned row is never returned by the
-    // DB in the first place — this simulates exactly that (findOne returns null).
     const findMembershipSpy = mock.method(Membership, 'findOne', async () => null);
 
     const refreshTokenValue = signRefreshToken({ sub: CALLER_ID, tokenId: 'tok-old' });
@@ -237,10 +223,6 @@ test('switch-org rejects a removed (tombstoned) member the same way as a non-mem
     }
 });
 
-// Security review H1(b): even if an unverified InvitedUser row's account_id happens to
-// be set (e.g. a pre-fix backfill-era email collision, or the row somehow being linked
-// through some other path) and that account genuinely has an active Membership, an
-// unverified identity must never be authorized into it.
 test('H1(b): switch-org never authorizes an unverified InvitedUser into a Membership, even one its account_id points at', async () => {
     const txSpy = withTransactionMock();
     const { userFindSpy, invitedFindSpy } = stubUserLookup({ emailVerifiedAt: null });
@@ -266,8 +248,6 @@ test('H1(b): switch-org never authorizes an unverified InvitedUser into a Member
                 }),
             (error: unknown) => error instanceof HttpError && error.statusCode === 404,
         );
-        // The Membership table must never even be queried with this account's real
-        // account_id — an unverified identity's account_id is treated as absent.
         assert.equal(findMembershipSpy.mock.callCount(), 0);
     } finally {
         txSpy.mock.restore();
@@ -292,9 +272,6 @@ test('switch-org rejects when the refresh token belongs to a different caller th
     );
 });
 
-// Security review L2: an invalid/expired refresh token must 401, not fall through to a
-// generic 500 — verifyRefreshToken (handle-token.ts) now wraps jwt.verify itself, which
-// fixes this at the one shared primitive both switch-org and /auth/refresh call.
 test('switch-org rejects an unparseable refresh token with 401, not an uncaught exception', async () => {
     await assert.rejects(
         () =>
@@ -307,12 +284,6 @@ test('switch-org rejects an unparseable refresh token with 401, not an uncaught 
     );
 });
 
-// Security review M2: two concurrent switch-org calls against the same refresh token
-// must leave exactly one live chain. Row locking is a real-Postgres property this
-// mocked suite can't exercise directly, so this proves the application-level half of
-// the invariant instead: once the first call's transaction has destroyed the row, a
-// second call that only now gets to look it up must see nothing and 401 — never destroy
-// (or mint from) a row that's already gone, and never silently succeed twice.
 test('M2: a second switch-org call against an already-rotated refresh token 401s instead of minting a second chain', async () => {
     const txSpy = withTransactionMock();
     const { userFindSpy, invitedFindSpy } = stubUserLookup();
@@ -364,9 +335,6 @@ test('switch-org rejects outright while ORGS_ENABLED is off', async () => {
     const original = process.env.ORGS_ENABLED;
     process.env.ORGS_ENABLED = 'false';
     const { env } = await import('@/config/env');
-    // env is validated/frozen at import time (zod), so this test flips the live object's
-    // field rather than re-importing the module — matching the flag-off test pattern used
-    // across the organizations/*.test.ts suite's env checks.
     (env as { ORGS_ENABLED: boolean }).ORGS_ENABLED = false;
 
     const refreshTokenValue = signRefreshToken({ sub: CALLER_ID, tokenId: 'tok-old' });

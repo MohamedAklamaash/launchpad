@@ -6,14 +6,12 @@ type Heading = { id: string; text: string };
 
 const SEP = '\u0000';
 const noSubscribe = () => () => {};
-// A string snapshot keeps useSyncExternalStore stable; the array is derived below.
 function readHeadings() {
   return Array.from(document.querySelectorAll<HTMLHeadingElement>('article h2[id]'))
     .map((n) => `${n.id}${SEP}${n.textContent?.trim() ?? n.id}`)
     .join('\n');
 }
 
-/** Right-hand rail listing the article's h2 headings; read from the DOM so pages need no manifest. */
 export function OnThisPage() {
   const snapshot = useSyncExternalStore(noSubscribe, readHeadings, () => '');
   const headings = useMemo<Heading[]>(

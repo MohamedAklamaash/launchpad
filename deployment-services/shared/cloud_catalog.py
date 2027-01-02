@@ -5,9 +5,7 @@ CONTAINERS = "containers"
 VM = "vm"
 
 GA = "ga"
-# Live and real-capable (the operator turns the real path on), but not yet verified on a real account.
 BETA = "beta"
-# Not usable for real yet: no real runtime (the "Docker host" VM kinds).
 PREVIEW = "preview"
 STATUS_LABELS = {GA: "GA", BETA: "Beta", PREVIEW: "Preview"}
 
@@ -43,25 +41,17 @@ AWS_REGIONS = [
     {"value": "sa-east-1",      "label": "South America (São Paulo)"},
 ]
 
-# How the exit export describes one app on this compute type: an ECS task definition, the
-# Kubernetes manifest the cluster target renders, or a provider-neutral container spec.
 ECS_TASK_DEFINITION = "ecs_task_definition"
 K8S_MANIFEST = "k8s_manifest"
 CONTAINER_SPEC = "container_spec"
 
 
-# What a managed (serverless) compute kind runs an app at when the caller gives no size. Fargate
-# task definitions require a cpu/memory pair and pods want requests/limits, so the field stays; the
-# customer is simply not asked. Existing apps and API callers that send values keep them.
 MANAGED_DEFAULT_CPU = 0.25
 MANAGED_DEFAULT_MEMORY = 0.5
 
 MANAGED = "managed"
 MACHINE = "machine"
 
-# What an application is: a web service (URL, port, health), a long-running background worker (no port or
-# URL), or a scheduled cron job. A compute lists the kinds it can run; background kinds are also gated by
-# BACKGROUND_JOBS_ENABLED (docs/BACKGROUND_JOBS.md).
 WEB = "web"
 WORKER = "worker"
 CRON = "cron"
@@ -83,13 +73,11 @@ class Compute:
     kind: str
     export_format: str = ""
     status: str = GA
-    # Machine types a VM target offers, smallest-sensible first; the first is the default.
     machine_sizes: tuple = ()
     app_kinds: tuple = (WEB,)
 
     @property
     def sizing(self):
-        """"machine": the customer picks a machine type (VM kinds). "managed": the platform sizes it."""
         return MACHINE if self.kind == VM else MANAGED
 
     @property
@@ -112,13 +100,8 @@ class Provider:
     default_compute: str
     metadata: dict = field(default_factory=dict)
     database_options: dict = field(default_factory=dict)
-    # How the customer grants access, when there is more than one way. The adapter picks the default.
     trust_modes: tuple = ()
-    # The managed build service that builds images inside the customer's own account
-    # (application-service's api/builds registry maps it to an adapter). Empty: none.
     build_service: str = ""
-    # How the tag/label contract (shared/tag_contract.py) is spelled on this cloud: "colon"
-    # (launchpad:infra), "dash" (launchpad-infra: GCP label charset) or "k8s" (launchpad.dev/infra).
     tag_style: str = "colon"
 
     def compute_ids(self):
@@ -222,9 +205,6 @@ PROVIDERS = {
         },
     ),
     "byo": Provider(
-        # GA since 2026-12-29: agent mode proven on a real cluster (connect, in-cluster build, deploy, URL,
-        # logs, redeploy, rollback, delete, Delete everything, verifier certificate); direct mode on kind in CI.
-        # Real clusters stay operator opt-in (`byo` in REAL_PROVISIONING_PROVIDERS): ByoKubernetesAdapter.
         id="byo", label="Your Kubernetes cluster", status=GA, regions=[],
         compute=(Compute("byo_k8s", "Kubernetes (your cluster)", KUBERNETES, app_kinds=APP_KINDS),),
         databases=(),
@@ -270,7 +250,6 @@ def _compute(compute_type):
 
 
 def compute_sizing(compute_type):
-    """MACHINE when the customer picks a machine type for this compute, else MANAGED."""
     compute = _compute(compute_type)
     return compute.sizing if compute else MANAGED
 
@@ -281,7 +260,6 @@ def machine_sizes(compute_type):
 
 
 def machine_size(compute_type, size_id):
-    """The catalog entry for a machine type of this compute, or None."""
     return next((m for m in machine_sizes(compute_type) if m.id == size_id), None)
 
 
@@ -291,13 +269,11 @@ def default_machine_size(compute_type):
 
 
 def app_kinds(compute_type):
-    """The kinds this compute can run, whether or not background jobs are switched on."""
     compute = _compute(compute_type)
     return compute.app_kinds if compute else (WEB,)
 
 
 def status_of(compute_type):
-    """The status that applies to one compute target: its own when it is Preview or Beta, else its provider's."""
     provider = provider_of_compute(compute_type)
     if provider is None:
         return None
@@ -340,7 +316,6 @@ def capabilities(*, available, compute_enabled, database_options=None, default_t
                 _database_entry(p.id, engine, label, database_options) for engine, label in p.databases
             ],
             "default_compute": p.default_compute,
-            # Read-only inventory of what already exists in a connected account (docs/DISCOVERY.md).
             "discovery": bool(discovers(p.id)) if discovers else False,
             "onboarding": {
                 "script": p.onboarding_script,

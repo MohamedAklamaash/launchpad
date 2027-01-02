@@ -1,15 +1,5 @@
-"""Minimal Django settings for running pytest against payment-service.
-
-Mirrors deployment-services/infrastructure-service/test_settings.py: in-memory SQLite
-so model tables can be created without a live Postgres instance, and a minimal
-INSTALLED_APPS/MIDDLEWARE that skips everything requiring Stripe/Redis/RabbitMQ.
-payment-service had no pytest/Django test suite before this (see
-api/common/utils/test_jwt.py's own note) -- this is the first one that needs the ORM.
-"""
 import os
 
-# Stub the env vars ApplicationConfig.from_env()/DatabaseConfig.from_env() would
-# require if anything on the import path reaches them. These are NOT real secrets.
 os.environ.setdefault("DJANGO_SECRET", "x" * 60)
 os.environ.setdefault("JWT_SECRET", "x" * 40)
 os.environ.setdefault("DJANGO_PORT", "8004")
@@ -60,7 +50,6 @@ INTERNAL_AUTH_EXEMPT_PATHS = []
 INTERNAL_AUTH_HEADER_NAME = "X-INTERNAL-TOKEN"
 INTERNAL_AUTH_TOKEN = "x" * 40
 
-# F9 ticket 5: backs OrgPermissions's role cache (shared.services.org_role_cache).
 REDIS_HOST = "localhost"
 REDIS_PORT = 6379
 REDIS_PASSWORD = ""

@@ -7,7 +7,6 @@ import { getAuthEmailTemplate } from './auth-email.template';
 import { getForgotPasswordTemplate, getGithubOnlyPasswordEmail } from './forgot-password.template';
 import { getSignupExistingAccountEmail, getSignupVerificationEmail } from './signup.template';
 
-// A realistic raw terraform/boto3 failure — every token here is sensitive and must never reach an inbox.
 const RAW_LEAKY_ERROR = `Error: error configuring Terraform AWS Provider: operation error STS: GetCallerIdentity,
 https response error StatusCode: 403, api error AccessDenied: User: arn:aws:iam::123456789012:role/LaunchpadDeploymentRole
 is not authorized to perform: ec2:CreateVpc on resource arn:aws:ec2:us-east-1:123456789012:vpc/*
@@ -49,8 +48,6 @@ test('summarizeInfraError classifies known failure categories', () => {
     assert.match(summarizeInfraError('something totally unexpected happened')!, /full log/i);
 });
 
-// Realistic raw EKS failures — the cluster ARN, account id, OIDC issuer, node role names and the
-// cluster API endpoint are all directly sensitive and must never reach an inbox.
 const RAW_EKS_ERRORS: Record<string, string> = {
     access_entry: `Error: creating EKS Access Entry (infra-019ccc43): operation error EKS: CreateAccessEntry,
 StatusCode: 403, api error AccessDeniedException: User: arn:aws:iam::123456789012:role/LaunchpadDeploymentRole
@@ -103,9 +100,6 @@ test('an unmatched EKS error falls through to the generic fallback', () => {
 });
 
 test('a non-EKS cluster timeout does not get Kubernetes guidance', () => {
-    // The ECS/RDS/DocDB paths also say "cluster". Before the EKS buckets required an
-    // `eks` token, this matched the Kubernetes cluster-creation bucket and told the
-    // customer to wait 20 minutes for a control plane they never asked for.
     const raw =
         'Error: creating RDS DocDB Cluster: operation timed out waiting for cluster creation';
     const summary = summarizeInfraError(raw);
@@ -197,9 +191,6 @@ test('clean subjects read naturally', () => {
     );
 });
 
-// InfraEvent's Record<InfraEvent, ...> declarations (EVENT_LABELS, CLEAN_SUBJECTS) enforce
-// exhaustiveness at compile time — this locks in that ALL_INFRA_EVENTS itself stays in sync,
-// and that every event renders without throwing.
 test('every InfraEvent renders a template and a subject without throwing', () => {
     assert.equal(ALL_INFRA_EVENTS.length, 13);
     for (const event of ALL_INFRA_EVENTS) {

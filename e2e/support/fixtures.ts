@@ -23,19 +23,12 @@ interface AllowedResponse {
   url: RegExp;
 }
 
-// API answers that are part of a documented protocol, not failures. Keep this list short and specific.
 const ALWAYS_ALLOWED_RESPONSES: AllowedResponse[] = [
-  // An expired access token is answered 401 and the client refreshes it.
   { status: 401, url: /\/api\// },
-  // The live build log of an in-progress build is 404 once the build ends (documented on the view):
-  // the panel can still be polling for a moment after the app moves on to DEPLOYING.
   { status: 404, url: /\/api\/applications\/[^/]+\/build-logs\/current(\/stream)?\/?(\?|$)/ },
-  // Metrics before the first deploy finishes are 409 not_deployed; the panel says so.
   { status: 409, url: /\/api\/applications\/[^/]+\/metrics\/?(\?|$)/ },
 ];
 
-// Failed requests are judged by status and URL in the response listener; the browser's own
-// "Failed to load resource" console line carries no URL, so it is not used.
 const NETWORK_CONSOLE_LINE = /^Failed to load resource: /;
 
 function newGuard(): Guarded {
@@ -74,8 +67,6 @@ async function assertClean(page: Page, guard: Guarded) {
   expect(all, 'console errors, uncaught exceptions and CSP violations').toEqual([]);
 }
 
-// Contexts run with prefers-reduced-motion: reduce. The site honours it by rendering every animated
-// element in its final state, so axe never measures text halfway through a scroll-driven fade-in.
 async function saveRotated(context: BrowserContext, file: string) {
   const stored = (await context.storageState()).origins
     .flatMap((o) => o.localStorage)
@@ -186,8 +177,6 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 export { expect };
 
 export async function expectAccessible(page: Page, label: string) {
-  // The site's rule is that every animated element is fully visible without its animation, so turn
-  // animations off before measuring: axe must never sample a frame of a scroll-driven fade-in.
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const summary = results.violations.map(

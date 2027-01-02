@@ -1,12 +1,3 @@
-"""F8 ticket 3 — cfn-verify / cfn-refresh.
-
-Covers: success, role-not-tagged-cloudformation (400), token-already-claimed (403), the
-IAM-propagation retry, never-downgrade template selection, the sibling-wide write,
-flag-off (404), and the owner-only authz ladder (non-owner 403, stranger 404).
-
-boto3 is never called for real: `_iam_client_for` / `_cloudformation_client_for` are
-monkeypatched to return a MagicMock per test.
-"""
 import sys
 import types
 import uuid
@@ -20,16 +11,11 @@ from shared.enums.orchestrator import OnboardingMethod
 
 @pytest.fixture(autouse=True)
 def _stub_rate_budget(monkeypatch):
-    """CI has no Redis; the F0 budget itself is covered by test_rate_budget.py."""
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
 
 
 @pytest.fixture(autouse=True)
 def _stub_infra_queue():
-    """Same trick as test_onboarding_callback.py: InfraQueue opens real Redis
-    connections at import time, and api.services.onboarding imports it lazily inside
-    finish_onboarding specifically so this swap is honored regardless of which module
-    performs that import."""
     previous = sys.modules.get("api.services.infra_queue")
     fake = types.ModuleType("api.services.infra_queue")
     fake.InfraQueue = MagicMock()
@@ -124,8 +110,6 @@ def _refresh(factory, user, infra_id, *, enabled=True):
         return infrastructure_cfn_refresh(request, infra_id=infra_id)
 
 
-# ── flag gate ───────────────────────────────────────────────────────────────────────
-
 def test_verify_404_when_flag_off(factory, make_infra):
     infra = make_infra()
     resp = _verify(factory, infra.user, str(infra.id), enabled=False)
@@ -137,8 +121,6 @@ def test_refresh_404_when_flag_off(factory, make_infra):
     resp = _refresh(factory, infra.user, str(infra.id), enabled=False)
     assert resp.status_code == 404
 
-
-# ── owner-only authz ladder ──────────────────────────────────────────────────────────
 
 def test_verify_stranger_gets_404(factory, make_infra, make_user):
     infra = make_infra()
@@ -167,8 +149,6 @@ def test_refresh_invited_non_owner_gets_403(factory, make_infra, make_user):
     resp = _refresh(factory, invited, str(infra.id))
     assert resp.status_code == 403
 
-
-# ── verify: success ──────────────────────────────────────────────────────────────
 
 def test_verify_success_sets_onboarding_method_policy_version_and_stack_name(factory, make_infra):
     from api.models.infrastructure import Infrastructure
@@ -225,8 +205,6 @@ def test_verify_mock_infrastructure_is_rejected(factory, make_infra):
     assert resp.status_code == 400
 
 
-# ── role not tagged cloudformation → 400 ────────────────────────────────────────────
-
 def test_verify_role_not_tagged_cloudformation_returns_400_and_releases_claim(factory, make_infra):
     infra = make_infra()
     infra.issue_onboarding_token()
@@ -246,8 +224,6 @@ def test_verify_role_not_tagged_cloudformation_returns_400_and_releases_claim(fa
 
 
 def test_verify_role_tagged_for_script_path_returns_400(factory, make_infra):
-    """The exact scenario the tag check exists for: AssumeRole succeeds against a
-    perfectly valid script-created role, but it never went through CFN."""
     infra = make_infra()
     infra.issue_onboarding_token()
     iam_client = MagicMock()
@@ -262,8 +238,6 @@ def test_verify_role_tagged_for_script_path_returns_400(factory, make_infra):
     assert resp.status_code == 400
 
 
-# ── token already claimed → 403 ─────────────────────────────────────────────────────
-
 def test_verify_token_already_claimed_returns_403(factory, make_infra):
     from django.utils import timezone
 
@@ -275,8 +249,6 @@ def test_verify_token_already_claimed_returns_403(factory, make_infra):
     resp = _verify(factory, infra.user, str(infra.id))
     assert resp.status_code == 403
 
-
-# ── IAM-propagation retry ───────────────────────────────────────────────────────────
 
 def test_verify_retries_assume_role_until_iam_propagates(factory, make_infra):
     infra = make_infra()
@@ -323,8 +295,6 @@ def test_verify_retry_exhaustion_returns_403_with_retry_after_and_releases_claim
     assert infra.onboarding_token_used_at is None
 
 
-# ── sibling-wide write ───────────────────────────────────────────────────────────────
-
 def test_verify_writes_policy_version_and_stack_name_onto_cloudformation_siblings_only(
     factory, make_infra, make_user,
 ):
@@ -363,15 +333,10 @@ def test_verify_writes_policy_version_and_stack_name_onto_cloudformation_sibling
     assert sibling_cfn.policy_version == 9
     assert sibling_cfn.cfn_stack_name == "shared-stack"
 
-    # A script-onboarded sibling in the same AWS account must never be touched: it has
-    # a different onboarding method and this write is scoped to CFN-managed rows only.
     sibling_script.refresh_from_db()
     assert sibling_script.policy_version == 5
     assert sibling_script.cfn_stack_name is None
 
-    # A CFN sibling in a *different* AWS account must never be touched, even though it
-    # shares nothing with this call except being owned by the same user — proves the
-    # sibling scope is the verified AssumeRole'd account, not "this user's other infras".
     other_account.refresh_from_db()
     assert other_account.policy_version == 5
 
@@ -383,14 +348,6 @@ def test_verify_writes_policy_version_and_stack_name_onto_cloudformation_sibling
 def test_verify_does_not_write_a_different_tenants_infra_even_if_they_share_an_aws_account(
     factory, make_infra, make_user,
 ):
-    """Two different owners whose infras happen to name the same AWS account `code`
-    (e.g. both typed the same account id before either one onboarded) share nothing
-    unless the account's own CFN stack actually trusts both — modeled here by both
-    rows being is_cloud_authenticated + onboarding_method=cloudformation already,
-    which only happens after each independently completed verify against that real
-    account. The write must still reach that row: this is the intentional,
-    pre-existing account-is-the-sharing-boundary design, not a new tenant isolation
-    hole introduced by this endpoint."""
     shared_account = "123456789012"
     tenant_a = make_user()
     tenant_b = make_user()
@@ -413,14 +370,8 @@ def test_verify_does_not_write_a_different_tenants_infra_even_if_they_share_an_a
 
     assert resp.status_code == 202
     other_tenant_infra.refresh_from_db()
-    # This is the pre-existing, intentional account-sharing design (nuke_worker.py's
-    # _other_infras_same_account filters by code alone too) — the write reaches it
-    # because that AWS account's own role already trusts both infras' ExternalIds,
-    # which only happens with the account owner's consent. Document, not merely assert.
     assert other_tenant_infra.policy_version == 9
 
-
-# ── refresh: never-downgrade template selection ─────────────────────────────────────
 
 def test_refresh_selects_eks_template_when_any_authenticated_sibling_is_eks(factory, make_infra, make_user):
     shared_account = "123456789012"
@@ -488,9 +439,6 @@ def test_refresh_against_a_script_onboarded_infra_returns_400(factory, make_infr
 def test_refresh_writes_sibling_policy_version_from_the_live_tag_not_the_proposed_template(
     factory, make_infra, make_user,
 ):
-    """The sibling write at refresh time must reflect what's actually live (the role
-    tag), never the version of the template being proposed in the unreviewed change
-    set — CreateChangeSet applies nothing until the customer executes it."""
     shared_account = "123456789012"
     owner = make_user()
     sibling = make_infra(
@@ -514,12 +462,8 @@ def test_refresh_writes_sibling_policy_version_from_the_live_tag_not_the_propose
 
     assert resp.status_code == 200
     sibling.refresh_from_db()
-    # Still 5 — the live tag hasn't advanced, even though a v9-widening change set was
-    # just proposed to the customer. Nothing was executed yet.
     assert sibling.policy_version == 5
 
-
-# ── the role-not-tagged check also applies to refresh ───────────────────────────────
 
 def test_refresh_role_not_tagged_cloudformation_returns_400(factory, make_infra):
     infra = make_infra(

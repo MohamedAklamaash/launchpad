@@ -1,15 +1,3 @@
-"""Fake Google OIDC provider for the e2e stack. Authorization-code flow with PKCE (S256) and RS256 ID tokens.
-Nothing here talks to Google. Run: python fake-google.py [--port 9099] [--issuer http://fake-google:9099]
-Self-check: python fake-google.py --self-test
-
-  GET  /.well-known/openid-configuration
-  GET  /jwks
-  GET  /authorize   (client_id, redirect_uri, response_type=code, scope, state, nonce, code_challenge, code_challenge_method)
-                    renders a sign-in form; the person (or spec) picks the identity
-  POST /authorize   builds the redirect back with code and state, or error=access_denied on Cancel
-  POST /token       code exchange, answers {access_token, id_token, token_type, expires_in}
-  GET  /requests    codes issued so far, newest last (specs use it to assert what the app sent)
-"""
 import argparse
 import base64
 import hashlib

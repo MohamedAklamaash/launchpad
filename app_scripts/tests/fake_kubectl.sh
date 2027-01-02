@@ -1,19 +1,4 @@
 #!/bin/bash
-# Stand-in `kubectl` for test_k8s_service_account_script.sh. Not shipped to customers.
-#
-# FAKE_KUBECTL_STATE            directory: calls.log (argv per call), applied.yaml (every apply's stdin)
-# FAKE_KUBECTL_DENY             substring of an `auth can-i` check to answer "no" to
-# FAKE_KUBECTL_INGRESS_CLASSES  `name default-flag` lines for `get ingressclass` (default: "nginx true")
-# FAKE_KUBECTL_INGRESS_CONTROLLER  .spec.controller of a named IngressClass (default k8s.io/ingress-nginx)
-# FAKE_KUBECTL_INGRESS_POD_NAMESPACE  namespace of the pods a `get pods -A -l <label>` finds (default: none)
-# FAKE_KUBECTL_SERVER           kubeconfig server (default https://k8s.acme.example:6443)
-# FAKE_KUBECTL_NODE_OS          .status.nodeInfo.osImage lines for `get nodes` (default: Amazon Linux)
-# FAKE_KUBECTL_UNREACHABLE=1    every cluster call fails
-# FAKE_KUBECTL_NO_TOKEN=1       the token Secret never gets a token
-# FAKE_KUBECTL_FOREIGN_NAMESPACE  a namespace that exists without the launchpad managed-by label
-# FAKE_KUBECTL_FOREIGN_CLUSTERROLE=1  a launchpad-discovery ClusterRole exists without the launchpad.dev/managed label
-# FAKE_KUBECTL_EXISTING_CLUSTERROLE=1 a launchpad-discovery ClusterRole this script created exists already
-# deleted.log records every `delete`
 set -e
 state="${FAKE_KUBECTL_STATE:?}"
 printf '%s\n' "$*" >> "$state/calls.log"

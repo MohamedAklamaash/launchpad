@@ -1,5 +1,3 @@
-"""Fixtures shared by the F9 ticket 7 authorization tests. No Redis, no broker: the role
-cache and the F0 budget are stubbed here."""
 import time
 import uuid
 
@@ -17,7 +15,6 @@ def make_org(org_id=None):
 
 
 def add_member(org, role, *, removed=False):
-    """A Membership row for a fresh account; returns that account id."""
     from api.models.membership import Membership
     from django.utils import timezone
 
@@ -54,7 +51,6 @@ def make_infra(*, owner=None, organization=None, name=None, status="ACTIVE", **e
 
 
 def token_user(*, org, account_id, sub=None, fresh_auth=False):
-    """What JWTAuthMiddleware leaves on request.user with ORGS_ENABLED on."""
     claims = {
         "sub": str(sub or uuid.uuid4()),
         "org_id": str(org.id) if org is not None else None,

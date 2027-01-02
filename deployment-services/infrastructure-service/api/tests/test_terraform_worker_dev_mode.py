@@ -1,10 +1,3 @@
-"""SEAM 2 + H3 guard tests for TerraformWorker dev-mode provisioning.
-
-Dev mode drives Environment status PENDING -> PROVISIONING -> ACTIVE, writes all
-8 output fields, synthesizes a publish-valid alb_dns / sg / vpc, and never shells
-out to terraform (_exec_tf). H3 guard: mock infra refused in prod, real infra
-refused in dev.
-"""
 import re
 import uuid
 from unittest.mock import patch
@@ -21,7 +14,6 @@ VPC_RE = re.compile(r"^vpc-[0-9a-f]{8,17}$")
 
 @pytest.fixture(autouse=True)
 def _fast_sleep(monkeypatch):
-    # Keep the ~4s mock-provision delay out of the test.
     monkeypatch.setattr(tw_mod.time, "sleep", lambda *_a, **_k: None)
 
 
@@ -62,7 +54,6 @@ def make_infra_env(db, make_user):
 
 
 class _force_mode:
-    """Patch is_dev_mode in both the worker and the authenticate seam it calls."""
 
     def __init__(self, dev: bool):
         self._dev = dev
@@ -103,13 +94,11 @@ def test_dev_provision_drives_status_and_writes_all_outputs(make_infra_env):
 
     env.refresh_from_db()
     assert env.status == "ACTIVE"
-    # PROVISIONING must have been an intermediate state before ACTIVE.
     assert "PROVISIONING" in seen_status
     assert seen_status.index("PROVISIONING") < (
         len(seen_status) - 1 - seen_status[::-1].index("ACTIVE")
     )
 
-    # All 8 output fields populated.
     assert env.vpc_id and VPC_RE.match(env.vpc_id)
     assert env.cluster_arn
     assert env.alb_arn
@@ -129,13 +118,10 @@ def test_dev_provision_never_calls_exec_tf(make_infra_env):
     exec_tf.assert_not_called()
 
 
-# --- H3 promotion guard ----------------------------------------------------
-
 def test_provision_refuses_mock_infra_in_prod(make_infra_env):
     infra, env = make_infra_env(is_mock=True)
     with _force_mode(False), \
             patch.object(TerraformWorker, "_exec_tf") as exec_tf:
-        # provision() swallows exceptions into Environment.status=ERROR.
         TerraformWorker.provision(str(infra.id))
     exec_tf.assert_not_called()
     env.refresh_from_db()
@@ -187,12 +173,7 @@ def test_destroy_outside_dev_removes_demo_infra_rows_without_touching_aws(make_i
     assert not PlatformDnsRecord.objects.filter(infrastructure_id=infra.id).exists()
 
 
-# --- F1b part 3a: mock end-to-end for the ISSUED-cert -> https_listener_arn gate ---------
-
 def test_dev_provision_sets_https_listener_arn_when_cert_is_issued(make_infra_env):
-    """Mirrors the real provision()'s enable_https gate: _mock_provision must not set
-    https_listener_arn until a certificate is actually ISSUED, and must set it (without any
-    real terraform apply) once one is."""
     from api.models.infrastructure_certificate import InfrastructureCertificate
 
     infra, env = make_infra_env(is_mock=True)
@@ -210,10 +191,6 @@ def test_dev_provision_sets_https_listener_arn_when_cert_is_issued(make_infra_en
     assert env.https_listener_arn is not None
     assert env.https_listener_arn.startswith("arn:aws:elasticloadbalancing:")
 
-    # host_readiness.https_ready_for reads this exact field back for ECS — see
-    # api/tests/test_host_readiness.py for that computation's own direct coverage
-    # (transaction.on_commit callbacks, including publish_host_readiness, do not fire
-    # inside this test's wrapping transaction, so publishing itself is asserted there).
     from api.services.host_readiness import https_ready_for
     assert https_ready_for(infra, env) is True
 

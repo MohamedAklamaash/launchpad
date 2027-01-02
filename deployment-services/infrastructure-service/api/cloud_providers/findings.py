@@ -1,11 +1,3 @@
-"""Findings: the SRE signals a DiscoveryPort raised on inventory rows (InventoryItem.flags),
-turned into one provider-neutral list for the dashboard's Findings tab.
-
-A port only decides *that* a row is, say, open to the world; the wording, severity, group and
-cost attribution live here, so AWS, GCP, Azure and a cluster you bring all produce the same tab.
-Costs are the row's own list-price estimate (the price tables of the provider's teardown
-catalog), never a second price table.
-"""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -25,7 +17,6 @@ SEVERITY_INFO = "info"
 SEVERITIES = (SEVERITY_HIGH, SEVERITY_MEDIUM, SEVERITY_LOW, SEVERITY_INFO)
 _RANK = {s: i for i, s in enumerate(SEVERITIES)}
 
-# flag -> (group, severity, title, what to do). {name} is the row's name.
 RULES = {
     d.FLAG_OPEN_TO_WORLD: (GROUP_EXPOSURE, SEVERITY_HIGH, "{name} allows inbound traffic from anywhere",
                            "Narrow the source to your own addresses, or limit it to ports 80 and 443 behind a load balancer."),
@@ -89,9 +80,7 @@ class Finding:
     launchpad_managed: bool
     launchpad_infra_id: str | None
     console_url: str | None
-    # The row's own list-price estimate, carried for cost findings only.
     est_monthly_usd: float | None
-    # A short provider fact behind the finding (the open rule, the version, the state).
     evidence: str | None = None
 
     def to_dict(self) -> dict:
@@ -123,7 +112,6 @@ def _evidence(item: d.InventoryItem, flag: str) -> str | None:
 
 
 def build_findings(inventory: d.Inventory) -> list[Finding]:
-    """Every flag on every row, as a Finding, most severe (then most expensive) first."""
     findings = []
     for section in inventory.sections:
         for item in section.items:
@@ -143,7 +131,6 @@ def build_findings(inventory: d.Inventory) -> list[Finding]:
 
 
 def findings_summary(findings) -> dict:
-    """Counts per severity and group, plus the monthly list price of every cost finding."""
     by_severity = dict.fromkeys(SEVERITIES, 0)
     by_group = dict.fromkeys(GROUPS, 0)
     leak = 0.0

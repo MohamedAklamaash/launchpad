@@ -1,12 +1,3 @@
-"""F8 — `Infrastructure.onboarding_method` / `Infrastructure.cfn_stack_name`.
-
-Both fields are additive: every pre-existing row (and any row created without passing
-them) must read as the script path, since that was the only onboarding method before
-this ticket. Also guards that the model and the committed migration (0038) stay in sync,
-since a drifted migration is exactly the kind of thing `makemigrations --check` catches
-in CI but a reviewer skimming a diff can miss.
-"""
-
 import uuid
 
 import pytest
@@ -65,9 +56,6 @@ def test_cloudformation_onboarding_method_round_trips(make_infra):
 
 
 def test_no_missing_migrations(db):
-    """Guards against a model field drifting from the committed migration (0038) — the
-    same check CI's `makemigrations --check` would fail on, run directly so a missing
-    migration is caught locally before relying on CI."""
     call_command("makemigrations", "api", "--check", "--dry-run")
 
 
@@ -90,8 +78,6 @@ def test_migration_0038_adds_exactly_the_two_additive_fields():
 
 
 def test_serializer_exposes_onboarding_method_and_stack_name(make_infra):
-    """The dashboard branches its refresh/verify UI on these (F8 ticket 5); without them
-    every infra reads as script-onboarded and the CFN UI is unreachable."""
     from api.serializers.infrastructure import InfrastructureSerializer
 
     script = InfrastructureSerializer.serialize_instance(make_infra())

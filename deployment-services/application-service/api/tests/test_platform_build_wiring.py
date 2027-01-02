@@ -1,11 +1,3 @@
-"""F7 ticket 6/10 — aws/platform_builder.py is the only build path
-application_deployment_service.py has (F7 ticket 10 retired the customer-account
-CodeBuild fallback this used to be gated behind).
-
-Every deploy builds on platform Fargate capacity, captures a digest from BuildResult,
-pins the task definition to it, and transitions through BUILDING -> PUSHING_IMAGE ->
-DEPLOYING. Rollback must never call the builder.
-"""
 import uuid
 from unittest.mock import patch
 
@@ -23,8 +15,6 @@ DIGEST = "sha256:" + "d" * 64
 
 @pytest.fixture
 def new_app(schema_db):
-    """A brand-new ECS app — no target group/service/task definition has ever been
-    created for it, matching test_first_deploy_target_group_order.py's fixture shape."""
     from api.models.application import Application
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
@@ -74,8 +64,6 @@ def _fake_result(handle):
     return BuildResult(image_tag=handle.image_tag, resolved_sha=handle.sha, image_digest=DIGEST)
 
 
-# ── happy path ─────────────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_platform_build_happy_path_pins_digest_and_sets_pushing_image(
     new_app, mock_service, monkeypatch, settings,
@@ -88,7 +76,6 @@ def test_platform_build_happy_path_pins_digest_and_sets_pushing_image(
     statuses = []
     errors_at_building = []
     original_save = app.save
-    # Real AWS (ticket 9): a new deploy kept showing the previous attempt's error.
     app.error_message = "stale failure from the previous attempt"
 
     def _save_spy(*args, **kwargs):
@@ -144,9 +131,6 @@ def test_platform_build_happy_path_pins_digest_and_sets_pushing_image(
     assert deployment.image_digest == DIGEST
     assert deployment.commit_sha == SHA
 
-    # build_task_id (the builder's own reference, which locates the build's log streams and
-    # names the builder that ran it) is threaded onto both the Application and the
-    # Deployment history row.
     expected_task_id = handle_holder["handle"].task_ref
     assert app.build_task_id == expected_task_id
     assert deployment.build_task_id == expected_task_id
@@ -158,11 +142,6 @@ def test_platform_build_happy_path_pins_digest_and_sets_pushing_image(
 def test_platform_build_uses_the_webhook_sha_as_the_resolve_ref(
     new_app, mock_service, monkeypatch, settings,
 ):
-    """A webhook deploy already set project_commit_hash to a full sha — the platform
-    path must pass it as the resolve ref (which, for an already-resolved sha, GitHub
-    just confirms) rather than falling back to the branch HEAD. resolve_commit_sha is
-    still called in both cases (there's no "skip" branch) — this only exercises which
-    ref it's called with."""
     settings.PLATFORM_BASE_DOMAIN = None
     app, _env = new_app
     app.project_commit_hash = SHA
@@ -197,8 +176,6 @@ def test_platform_build_uses_the_webhook_sha_as_the_resolve_ref(
     assert seen_refs == [SHA]
 
 
-# ── failure path ───────────────────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_platform_build_failure_is_sanitized_and_recorded(new_app, mock_service, monkeypatch, settings):
     app, _env = new_app
@@ -230,23 +207,13 @@ def test_platform_build_failure_is_sanitized_and_recorded(new_app, mock_service,
     deployment = Deployment.objects.get(application=app)
     assert deployment.status == Deployment.STATUS_FAILED
     assert deployment.build_id == app.build_id
-    # The platform path resolves the sha before the build even starts — a build that
-    # fails during the wait must still record the real commit, not _image_tag's
-    # random-suffix placeholder (image_tag is only computed as a pre-build bound for
-    # the except block's "was a build attempted" check, never actually built against).
     assert deployment.commit_sha == SHA
     assert deployment.image_tag == f"my-app-{SHA}"
     assert deployment.tag_source == Deployment.TAG_SOURCE_RESOLVED_SHA
 
 
-# ── no other build path exists ──────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_deploy_never_constructs_a_codebuild_client(new_app, mock_service, monkeypatch, settings):
-    """F7 ticket 10: there is no flag, no fallback, no CodeBuild client anywhere on the
-    deploy path — recorded here as a regression guard against reintroducing one, on top
-    of the fact that application_deployment_service.py no longer imports the name at
-    all (a reintroduction would be a NameError before this test could even run)."""
     settings.PLATFORM_BASE_DOMAIN = None
     monkeypatch.setenv("ALB_RULE_PROPAGATION_DELAY", "0")
     app, _env = new_app
@@ -284,8 +251,6 @@ def test_deploy_never_constructs_a_codebuild_client(new_app, mock_service, monke
     assert "codebuild" not in seen_services
 
 
-# ── rollback: never calls the builder ─────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_rollback_never_calls_the_platform_builder(new_app, mock_service, monkeypatch, settings):
     from api.services.deployment_snapshot import snapshot_env
@@ -308,8 +273,6 @@ def test_rollback_never_calls_the_platform_builder(new_app, mock_service, monkey
         lambda handle: _fake_result(handle),
     )
 
-    # Set up a prior successful deploy to roll back to — this one is allowed to use the
-    # (faked) platform builder; only the rollback call below must not.
     with patch("api.services.application_deployment_service.ECSClient") as ecs_cls:
         ecs_cls.return_value.create_task_definition.return_value = "arn:task-def:1"
         ecs_cls.return_value.create_service.return_value = (
@@ -344,15 +307,8 @@ def test_rollback_never_calls_the_platform_builder(new_app, mock_service, monkey
     assert app.status == "ACTIVE"
 
 
-# ── mock/dev mode works end to end, no python-level mocking of the builder itself ─────
-
 @pytest.mark.django_db
 def test_mock_builder_end_to_end(new_app, mock_service, monkeypatch, settings, platform_builder_mock_mode):
-    """No patching of resolve_commit_sha/start_build/wait_for_build at all — only the
-    established is_mock + dev-mode app_config swap (conftest.py's
-    platform_builder_mock_mode fixture) so aws/github_source.py's own mock branch runs
-    instead of hitting GitHub, proving the real (not test-faked) platform builder mock
-    path works end to end."""
     settings.PLATFORM_BASE_DOMAIN = None
     monkeypatch.setenv("ALB_RULE_PROPAGATION_DELAY", "0")
     app, _env = new_app

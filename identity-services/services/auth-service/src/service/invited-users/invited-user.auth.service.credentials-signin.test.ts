@@ -35,11 +35,6 @@ const withTransactionMock = () =>
         cb({ afterCommit: () => undefined }),
     );
 
-// This whole file pins ORGS_ENABLED off — login()'s
-// email_verified_at gate is NOT behind that flag (it's a security fix, not an org
-// feature; see R1), so every test here also demonstrates "flag off: behavior matches
-// main for a verified account, and the deliberate never-verified-after-OTP-expiry
-// closure still applies."
 const service = new InvitedUserAuthService();
 
 test('credentials sign-in: a verified account can log in (UserOTP is never consulted)', async () => {
@@ -56,9 +51,6 @@ test('credentials sign-in: a verified account can log in (UserOTP is never consu
         created_at: new Date(),
         email_verified_at: new Date(),
     }));
-    // R1: login() no longer queries UserOTP at all — the old pending-OTP check is gone
-    // (it was the SAME lockout bug from the other direction, see below). Throwing from
-    // this mock proves login() never touches it.
     const findOtpSpy = mock.method(UserOTP, 'findOne', async () => {
         throw new Error('login() must never query UserOTP');
     });
@@ -79,11 +71,6 @@ test('credentials sign-in: a verified account can log in (UserOTP is never consu
     }
 });
 
-// Security review R1: register() resets is_authenticated to false on every subsequent
-// infra invite (unchanged semantics) — but email_verified_at, set once at the first
-// OTP verification, is never cleared again. A verified person invited to a second
-// infra (with no OTP-resend route if that new invite's code is ever lost/expired) must
-// still be able to log in with their existing password.
 test('R1: a verified user invited to a second infra (is_authenticated reset to false) can still log in', async () => {
     const txSpy = withTransactionMock();
     const passwordHash = await hashPassword('secret123');
@@ -96,11 +83,7 @@ test('R1: a verified user invited to a second infra (is_authenticated reset to f
         infra_id: ['infra-1', 'infra-2'],
         password_hash: passwordHash,
         created_at: new Date(),
-        // Reset by register() for the infra-2 invite — unchanged, pre-existing
-        // behavior this fix must not disturb.
         is_authenticated: false,
-        // Set once, the first time this email was proven (verifying infra-1's invite)
-        // — never cleared by the infra-2 invite above.
         email_verified_at: new Date('2024-01-01T00:00:00Z'),
     }));
     const findOtpSpy = mock.method(UserOTP, 'findOne', async () => {
@@ -123,11 +106,6 @@ test('R1: a verified user invited to a second infra (is_authenticated reset to f
     }
 });
 
-// Security review H1(a): the ONLY thing that used to block this login was the pending,
-// non-expired register-purpose OTP row. Once that row's 10-minute TTL passes (or it's
-// otherwise gone), `UserOTP.findOne` with `expires_at: {[Op.gt]: now}` finds nothing —
-// so before this fix, login would have proceeded for an account that never completed
-// verification. is_authenticated: false must block regardless of OTP state.
 test('H1(a): login is blocked for an unverified account even once its registration OTP has expired/is gone', async () => {
     const txSpy = withTransactionMock();
     const passwordHash = await hashPassword('secret123');
@@ -138,7 +116,6 @@ test('H1(a): login is blocked for an unverified account even once its registrati
         password_hash: passwordHash,
         is_authenticated: false,
     }));
-    // No pending OTP at all — simulates the 10-minute TTL having already passed.
     const findOtpSpy = mock.method(UserOTP, 'findOne', async () => null);
     const refreshSpy = mock.method(RefreshToken, 'create', async () => {
         throw new Error('must never mint a token for an unverified account');

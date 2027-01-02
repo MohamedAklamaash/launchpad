@@ -1,5 +1,3 @@
-"""What a fix proposal is: files to add or change in the user's repository, with the exact content
-Launchpad would commit. Paths are relative to the application's build context."""
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -9,7 +7,6 @@ MODE_EXEC = "100755"
 
 @dataclass(frozen=True)
 class FixFile:
-    """`content` None keeps the file's text and only changes its mode. `original` None means a new file."""
     path: str
     mode: str
     content: str | None
@@ -43,8 +40,6 @@ class FixProposal:
 
 @dataclass(frozen=True)
 class SourceTree:
-    """A repository (or one folder of it) at one commit: file paths, file modes where the provider
-    reports them, and a reader for file text. Modes are empty when the provider has none."""
     paths: frozenset[str]
     read: Callable[[str], str | None]
     modes: dict[str, str] = field(default_factory=dict)

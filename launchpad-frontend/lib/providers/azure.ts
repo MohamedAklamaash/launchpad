@@ -14,8 +14,6 @@ function keylessEnv(infra: ScriptEnvSource): string[] {
   return ['export LAUNCHPAD_AZURE_TRUST_MODE=web_identity', `export LAUNCHPAD_OIDC_ISSUER=${infra.provider_trust?.issuer ?? ''}`];
 }
 
-/** Keyless (federated credential) for new connections when Launchpad offers it, and for a refresh that
- * moves a client-secret connection to it. A consent connection keeps Launchpad's app. */
 function usesKeyless(infra: ScriptEnvSource, refresh: boolean): boolean {
   const trust = infra.provider_trust;
   if (!trust?.issuer) return false;

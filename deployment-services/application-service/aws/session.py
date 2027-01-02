@@ -110,9 +110,6 @@ def _keyless_credentials(infrastructure) -> dict:
 
 
 def _assume_role_raw(infrastructure, config=None) -> dict:
-    """Keyless infrastructures go through infrastructure-service. The rest assume the role with
-    ExternalId; if that is refused (or platform keys are gone) the infrastructure may have switched
-    to keyless trust before its mirrored identity caught up, so the broker is tried once."""
     if uses_keyless_trust(infrastructure):
         return _keyless_credentials(infrastructure)
     try:

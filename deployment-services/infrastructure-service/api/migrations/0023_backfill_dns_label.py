@@ -6,13 +6,6 @@ MAX_ATTEMPTS = 5
 
 
 def backfill(apps, schema_editor):
-    """Give every pre-existing infrastructure a dns_label.
-
-    New rows get one at create. Without this, every infrastructure onboarded before this
-    migration keeps dns_label=NULL, and the gap only surfaces when HTTPS activation tries
-    to build a hostname for them — at which point it is a production incident rather than
-    a migration.
-    """
     Infrastructure = apps.get_model('api', 'Infrastructure')
     ReservedDnsLabel = apps.get_model('api', 'ReservedDnsLabel')
 
@@ -35,12 +28,7 @@ def backfill(apps, schema_editor):
 
 
 def unbackfill(apps, schema_editor):
-    """Deliberately a no-op.
-
-    Labels are never reused, so dropping the reservations on reverse would let a later mint
-    hand a retired label to a different tenant — exactly the collision this whole column
-    exists to prevent. Reversing the schema change is enough; the tombstones stay.
-    """
+    pass
 
 
 class Migration(migrations.Migration):

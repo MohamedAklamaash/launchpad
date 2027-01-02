@@ -5,7 +5,6 @@ export interface PrPreviewSettings {
 
 export const PREVIEW_CAP_CHOICES = [1, 2, 3, 5, 10];
 
-/** Plain statement of what turning previews on can cost; shown next to the toggle. */
 export function previewCostCopy(maxConcurrent: number): string {
   const n = Math.max(1, Math.floor(maxConcurrent));
   return (
@@ -16,7 +15,6 @@ export function previewCostCopy(maxConcurrent: number): string {
   );
 }
 
-/** `remaining` is the time left from remainingLabel in lib/ttl.ts, null once it has passed. */
 export function previewExpiryText(remaining: string | null): string {
   return remaining ? `Removed in ${remaining} without new commits` : 'Removal due';
 }

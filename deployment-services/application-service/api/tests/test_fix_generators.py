@@ -1,5 +1,3 @@
-"""Fix proposals generated from fixture source trees: what each one writes, that it is deterministic, and
-that a tree it cannot edit safely gets no proposal."""
 import json
 
 from api.fixes.diff import proposal_dict

@@ -22,7 +22,6 @@ interface Props {
   onUrlChange: (url: string) => void;
 }
 
-/** Step one and only: the merged repository list, with a pasted URL as the way around it. */
 export function SourcePicker({ url, urlInvalid, sourceProviders, sourceProvider, onSourceProviderChange, onPickRepo, onUrlChange }: Props) {
   const [reason, setReason] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);

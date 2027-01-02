@@ -1,5 +1,3 @@
-"""Run both fakes standalone: `python -m fakecloud --issuer https://launchpad.example.test --jwks jwks.json`.
-Prints the two base URLs to export as CLOUD_API_ENDPOINT_URL_GCP / _AZURE."""
 import argparse
 import json
 import signal
@@ -10,7 +8,7 @@ from fakecloud.gcp import FakeGcp
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--issuer", required=True)
     parser.add_argument("--jwks", required=True, help="path to the issuer's JWKS document")
     parser.add_argument("--project", default="acme-prod-123")

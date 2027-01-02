@@ -1,16 +1,3 @@
-"""A loopback endpoint that hands one Terraform run fresh Launchpad OIDC tokens for one subject.
-
-Minted tokens live TOKEN_TTL_SECONDS (5 minutes), but a Terraform apply can run for most of an
-hour and its cloud provider exchanges a token whenever it needs a new access token. Instead of
-minting a long-lived token, the worker serves fresh ones on 127.0.0.1 for the length of the run:
-
-- azurerm reads ARM_OIDC_REQUEST_URL / ARM_OIDC_REQUEST_TOKEN (the GitHub Actions protocol);
-- Google's external_account credential reads a `url` credential source.
-
-Both send `Authorization: Bearer <run token>` and read the JWT from the `value` field. The run
-token is random per run and compared in constant time; the subject and audience are fixed when
-the server starts, so a caller cannot ask for any other token. The server stops when the run ends.
-"""
 import hmac
 import json
 import secrets
@@ -62,14 +49,13 @@ def _handler(subject: str, audience: str, bearer: str):
             self.wfile.write(data)
 
         def log_message(self, format, *args):
-            return  # requests carry the run bearer: never logged
+            return
 
     return Handler
 
 
 @contextmanager
 def serve_tokens(subject: str, audience: str):
-    """Yields a TokenEndpoint on 127.0.0.1 serving tokens for exactly this subject and audience."""
     if not subject or not audience:
         raise ValueError("a token endpoint needs a subject and an audience")
     bearer = secrets.token_urlsafe(32)

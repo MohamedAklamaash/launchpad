@@ -134,14 +134,15 @@ export class LaunchpadClient {
     private toApiError(res: Response, text: string): ApiError {
         let message = `HTTP ${res.status}`;
         let code: string | undefined;
+        let body: Record<string, unknown>;
         try {
-            const body = JSON.parse(text) as Record<string, unknown>;
-            if (typeof body.message === 'string') message = body.message;
-            else if (typeof body.error === 'string') message = body.error;
-            if (typeof body.code === 'string') code = body.code;
+            body = (JSON.parse(text) ?? {}) as Record<string, unknown>;
         } catch {
-            // non-JSON error body: keep the status line
+            body = {};
         }
+        if (typeof body.message === 'string') message = body.message;
+        else if (typeof body.error === 'string') message = body.error;
+        if (typeof body.code === 'string') code = body.code;
         const header = res.headers.get('retry-after');
         const retryAfter = header !== null && /^\d+$/.test(header) ? Number(header) : undefined;
         return new ApiError(res.status, redact(message, this.token), code, retryAfter);
@@ -167,7 +168,6 @@ export class LaunchpadClient {
         return this.request('GET', `/api/applications/${id}`);
     }
 
-    /** The fixes Launchpad could propose as a pull request. Read only: the diff lines are dropped, and a token cannot open the request. */
     async fixProposals(id: string): Promise<FixProposalList> {
         const body = await this.request<FixProposalList>(
             'GET',

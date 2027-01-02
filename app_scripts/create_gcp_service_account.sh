@@ -1,10 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-########################################
-# USAGE
-########################################
-
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<'USAGE'
 Usage: create_gcp_service_account.sh [--dry-run] [--mock] [--undo [--all]]
@@ -84,8 +80,6 @@ USAGE
   exit 0
 fi
 
-# The whole script lives in main, called on the last line, so a download cut off mid-stream
-# (`curl | bash`) fails to parse and runs nothing.
 main() {
 
 DRY_RUN="${LAUNCHPAD_DRY_RUN:-0}"
@@ -299,9 +293,6 @@ if [ "$MOCK_MODE" != "1" ]; then
   _ensure_service_account "$RUNTIME_SA_ID" "$RUNTIME_SA_NAME"
   _ensure_service_account "$BUILDER_SA_ID" "$BUILDER_SA_NAME"
 
-  # Every infrastructure in this project shares launchpad-deployer, so it holds the grants of
-  # every compute type the project serves. Granting only this run's type would strip the
-  # roles another infrastructure here still needs.
   _step "Compute types served by $DEPLOYER_SA_ID"
   DEPLOYER_CURRENT_ROLES="$(_current_project_roles "$DEPLOYER_EMAIL")"
   SERVED_COMPUTE_TYPES="$(_served_compute_types)"
@@ -367,10 +358,6 @@ fi
 _post_callback
 }
 
-########################################
-# HELPERS
-########################################
-
 _fail() {
   echo "" >&2
   echo "ERROR: $*" >&2
@@ -428,7 +415,6 @@ _resolve() {
   printf '%s' "${1//$PROJECT_PLACEHOLDER/$PROJECT_ID}"
 }
 
-# One line per binding: "role", or "role|condition title" for a conditional binding.
 _current_bindings() {
   gcloud projects get-iam-policy "$PROJECT_ID" --flatten='bindings[].members' \
     --filter="bindings.members:serviceAccount:$1" \
@@ -472,8 +458,6 @@ _ensure_custom_role() {
     --description "${!description}" --permissions "${!permissions}" --stage GA --quiet
 }
 
-# This run's compute type, the types recorded on the deployer's description by earlier runs,
-# and (for a deployer onboarded before that record existed) every type whose own roles it holds.
 _served_compute_types() {
   local recorded type var role served="$COMPUTE_TYPE"
   recorded="$(gcloud iam service-accounts describe "$DEPLOYER_EMAIL" --project "$PROJECT_ID" \
@@ -543,8 +527,6 @@ _sha256() {
   fi
 }
 
-# Pools and providers are soft-deleted for 30 days: a deleted one is restored, not recreated
-# (a create with the same id fails until it is purged).
 _wif_state() {
   "$@" --format='value(state)' 2>/dev/null || echo MISSING
 }
@@ -560,7 +542,6 @@ _ensure_pool() {
   esac
 }
 
-# Created or converged on every run: issuer, audience, mapping and the exact-subject condition.
 _ensure_provider() {
   local state verb flags
   state="$(_wif_state gcloud iam workload-identity-pools providers describe "$PROVIDER_ID" --project "$PROJECT_ID" \
@@ -591,9 +572,6 @@ _ensure_state_bucket() {
 _ensure_bucket() {
   local bucket="$1" out owner
   if out="$(gcloud storage buckets describe "gs://$bucket" --format='value(name)' 2>&1)"; then
-    # Bucket names are global and these are derived from the project id, so anyone could create one
-    # first in their own project and receive this project's Terraform state or source code. Use it
-    # only if it is ours.
     owner="$(gcloud storage buckets describe "gs://$bucket" --raw --format='value(projectNumber)' 2>/dev/null || true)"
     [ "$owner" = "$PROJECT_NUMBER" ] \
       || _fail "The bucket $bucket exists but does not belong to project $PROJECT_ID. Launchpad will not use it. Tell Launchpad support."
@@ -638,14 +616,12 @@ _pf() {
   while [ $# -gt 0 ]; do printf '         %s\n' "$1"; shift; done
 }
 
-# The effective organization policy for one constraint, as gcloud's YAML; empty when unreadable.
 _pf_org_policy() {
   gcloud resource-manager org-policies describe "$1" --project "$PROJECT_ID" --effective 2>/dev/null || true
 }
 
 _preflight_gcp() {
   local billing policy enabled missing api
-  # A first onboarding (or a manual run) stops on FAIL; a refresh of a working project only warns.
   PF_STRICT=0
   { [ -n "${LAUNCHPAD_ONBOARDING_TOKEN:-}" ] || [ "$CALLBACK_CONFIGURED" != 1 ]; } && PF_STRICT=1
   echo ""
@@ -740,8 +716,6 @@ _undo() {
   others=""
   if [ "$UNDO_ALL" != 1 ]; then
     local listing
-    # Shared objects go only when the pool is known to have no other provider: a listing that fails
-    # (API off, missing permission, a transient error) must not look like an empty pool.
     if ! listing="$(gcloud iam workload-identity-pools providers list --project "$PROJECT_ID" --location global \
         --workload-identity-pool "$WIF_POOL_ID" --format='value(name.basename())' 2>&1)"; then
       case "$listing" in

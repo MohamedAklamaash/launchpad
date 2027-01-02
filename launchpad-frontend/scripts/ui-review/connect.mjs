@@ -1,5 +1,3 @@
-// node connect.mjs <outDir>  (env ACCESS_TOKEN, REFRESH_TOKEN; frontend built with NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF set)
-// Runs the new-infrastructure wizard to the post-create onboarding screen for each provider.
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 const BASE = 'http://localhost:3301'; const out = process.argv[2];

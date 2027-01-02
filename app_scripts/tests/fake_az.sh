@@ -1,21 +1,4 @@
 #!/bin/bash
-# Stand-in `az` for test_gcp_azure_scripts.sh. Not shipped to customers.
-# State lives in $FAKE_AZ_STATE; every call's arguments are appended to calls.log.
-#   FAKE_AZ_LOGGED_OUT=1          `az account show` fails
-#   FAKE_AZ_SUBSCRIPTION          active subscription (default 11111111-2222-3333-4444-555555555555)
-#   FAKE_AZ_PROPAGATION_FAILS=N   first N role assignment creates fail with RoleDefinitionDoesNotExist
-#   FAKE_AZ_DENY=<text>           fail calls whose args contain <text> with AuthorizationFailed
-#   FAKE_AZ_FOREIGN_APP=1         an app with the script's display name exists, owned by someone else
-#   FAKE_AZ_DUPLICATE_APP=1       two apps share the script's display name
-#   FAKE_AZ_CONSENTED=1           admin consent already created the service principal
-#   Teardown state (all under $FAKE_AZ_STATE; the test seeds them):
-#     group (resource group name), rg-tags (key=value lines), hidden-groups, managed-by, resources.tsv
-#     (id, type, name, location, resource group, tag), aks-node-groups, vaults, deleted-vaults.tsv,
-#     storage-accounts, blobs, env-infra-group
-#   FAKE_AZ_GROUP_DELETE_FAILS=N  first N `group delete` calls fail with a transient error
-#   FAKE_AZ_PURGE_PROTECTED=1     vaults soft-deleted from now on have purge protection
-#   FAKE_AZ_LIST_FAILS=<text>     fail calls whose args contain <text> with ServiceUnavailable
-#   federated credentials: the last one written is kept in fic.json; `list` prints issuer<TAB>subject<TAB>audiences
 set -u
 S="$FAKE_AZ_STATE"
 mkdir -p "$S/creds"
@@ -85,7 +68,6 @@ case "$1 $2" in
     fi ;;
   "group create") touch "$S/group" ;;
   "group list")
-    # name <TAB> managedBy; managed-by holds "group<TAB>resource id" lines for hidden groups.
     if [ -s "$S/group" ]; then printf '%s\t\n' "$(cat "$S/group")"; fi
     while IFS= read -r h; do
       [ -n "$h" ] && printf '%s\t%s\n' "$h" "$(awk -F'\t' -v n="$h" '$1 == n { print $2 }' "$S/managed-by" 2>/dev/null)"

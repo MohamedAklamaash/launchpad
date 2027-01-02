@@ -1,6 +1,3 @@
-"""Source preflight for a Python project. The Paketo Python buildpacks install requirements.txt but
-start nothing without a Procfile, so a Flask, FastAPI or Django project that has none gets one
-generated from what the repository itself says (the app object and the server it already lists)."""
 import re
 from collections.abc import Callable
 
@@ -66,7 +63,6 @@ def _django_wsgi(tree: set[str]) -> str | None:
 
 
 def _procfile_command(packages: set[str], tree: set[str], read: Callable[[str], str | None]):
-    """(command, framework label) or a Preflight refusal."""
     if "django" in packages and (package := _django_wsgi(tree)):
         return ("gunicorn", f"gunicorn {package}.wsgi --bind 0.0.0.0:$PORT", "Django")
     if "fastapi" in packages and (app := _find_app(_FASTAPI_APP, tree, read, _FASTAPI_NESTED)):
@@ -115,15 +111,12 @@ def classify_python(files: set[str], tree: set[str], read: Callable[[str], str |
 
 
 def start_plan(tree: set[str], read: Callable[[str], str | None]):
-    """(server, command, framework, requirement names) for an app Launchpad can start, or None."""
     packages = _requirement_names(read("requirements.txt") or "")
     found = _procfile_command(packages, tree, read)
     return None if found is None else (*found, packages)
 
 
 def python_project_manager(files: set[str]) -> Preflight | None:
-    """pyproject.toml or Pipfile without requirements.txt: the builder can install them, but Launchpad
-    has not run that path, so it says so instead of failing in a build."""
     if "requirements.txt" in files or not any(name in files for name in _PY_PROJECT_FILES):
         return None
     return refuse(

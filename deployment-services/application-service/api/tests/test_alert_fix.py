@@ -1,4 +1,3 @@
-"""A deploy-failure alert email carries the same cause and numbered fix as the dashboard."""
 from unittest.mock import MagicMock, patch
 
 import pytest

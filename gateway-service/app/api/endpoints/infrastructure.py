@@ -207,8 +207,6 @@ async def infrastructure_onboarding_callback(body: OnboardingCallbackBody, reque
     )
 
 
-# The agent posts with a trailing slash (the same path it uses against infrastructure-service
-# directly in the kind lane) and never follows a redirect, so both spellings are served.
 @router.post("/agents/k8s/poll/", include_in_schema=False)
 @router.post("/agents/k8s/poll", summary="Bring-your-own Kubernetes agent: wait for the next signed command",
              status_code=200)

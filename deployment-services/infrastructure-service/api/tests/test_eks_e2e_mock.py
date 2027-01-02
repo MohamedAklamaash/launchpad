@@ -1,7 +1,3 @@
-"""Mock-mode E2E for an EKS infrastructure: create -> onboarding callback -> provision
--> ACTIVE with alb_dns -> destroy. Covers the stretch the per-stage EKS tests skip,
-namely that compute_type survives the create/onboard boundary and that a mock EKS
-infra tears down without ever reaching terraform or a real cluster."""
 import uuid
 from unittest.mock import patch
 
@@ -68,7 +64,6 @@ def test_eks_infra_survives_create_onboard_provision_destroy(user, monkeypatch):
     assert enqueued.called
     infra = Infrastructure.objects.get(id=infra_id)
     assert infra.is_cloud_authenticated is True
-    # The onboarding token is single-use (burned via used_at) and creds are never persisted.
     assert infra.onboarding_token_used_at is not None
     assert not {"aws_access_key_id", "aws_secret_access_key", "aws_session_token"} & (infra.metadata or {}).keys()
 

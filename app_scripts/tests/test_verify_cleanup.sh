@@ -1,10 +1,5 @@
 #!/bin/bash
 # shellcheck disable=SC2016  # the grep patterns match a literal "$" in the output
-# verify_cleanup.sh against a stubbed AWS CLI: it must report billable leftovers (exit 2) with a
-# per-day price and the exact command that removes each, skip resources the tagging API still
-# lists after deletion, treat KMS keys / secrets pending deletion as free, find untagged
-# leftovers (final DB snapshots, CodeBuild, cluster log groups, DNS records we wrote), emit a
-# JSON report, survive an SCP-denied region, and make no mutating call.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,6 +1,5 @@
 import type { Page } from '@playwright/test';
 
-// Calls the API from inside the signed-in page, so it always uses the session's current token.
 export async function pageApi<T>(page: Page, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const r = await page.evaluate(
     async ({ path, init }) => {

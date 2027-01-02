@@ -17,7 +17,6 @@ function Unset() {
   return <span className="text-faint">Not set</span>;
 }
 
-/** The two things worth reading before pressing Create: what it costs, and what happens next. */
 export function BeforeYouCreate({ provider, computeType, className }: { provider: CloudProvider; computeType: ComputeType; className?: string }) {
   const adapter = adapterFor(provider);
   const compute = COMPUTE_REGISTRY[computeType];

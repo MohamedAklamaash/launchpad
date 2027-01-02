@@ -1,10 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-########################################
-# USAGE
-########################################
-
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<'USAGE'
 Usage: create_azure_service_principal.sh [--dry-run] [--mock]
@@ -82,8 +78,6 @@ USAGE
   exit 0
 fi
 
-# The whole script lives in main, called on the last line, so a download cut off mid-stream
-# (`curl | bash`) fails to parse and runs nothing.
 main() {
 
 { set +x; } 2>/dev/null
@@ -242,9 +236,6 @@ else
     _run az group create --name "$RESOURCE_GROUP" --location "$LOCATION" --tags app=launchpad
   fi
 
-  # Infrastructures that share an explicit resource group share this custom role, so it holds
-  # the actions of every compute type the group serves. Writing only this run's type would
-  # strip the actions another infrastructure in the group still needs.
   _step "Compute types served by $RESOURCE_GROUP"
   SERVED_COMPUTE_TYPES="$(_served_compute_types)"
   echo "    ${SERVED_COMPUTE_TYPES// /, }"
@@ -274,8 +265,6 @@ else
       || _fail "More than one app registration is named $APP_NAME. Delete the ones you did not create with this script, then re-run."
     CLIENT_ID="$APP_MATCHES"
     if [ -n "$CLIENT_ID" ]; then
-      # Display names are not unique and any tenant member can register an app: only adopt one
-      # the signed-in user owns, or its credential and role assignment would go to someone else.
       ME="$(az ad signed-in-user show --query id -o tsv 2>/dev/null || true)"
       [ -n "$ME" ] && [ -n "$(az ad app owner list --id "$CLIENT_ID" --query "[?id=='$ME'].id" -o tsv 2>/dev/null || true)" ] \
         || _fail "An app registration named $APP_NAME ($CLIENT_ID) already exists and you are not one of its owners. Delete it or ask its owner to add you, then re-run."
@@ -327,10 +316,6 @@ fi
 
 _post_callback
 }
-
-########################################
-# HELPERS
-########################################
 
 _fail() {
   echo "" >&2
@@ -392,8 +377,6 @@ _upper() {
   printf '%s' "$1" | tr '[:lower:]' '[:upper:]'
 }
 
-# Words of the named per-compute-type lists, merged over the given compute types, one per line.
-# Actions hold "*", so the lists are never word-split unquoted.
 _lists_for() {
   local kind="$1" type var
   for type in $2; do
@@ -402,8 +385,6 @@ _lists_for() {
   done | grep -v '^$' | sort -u
 }
 
-# This run's compute type, the types the resource group's tag records from earlier runs, and
-# (for a role created before that tag existed) every type whose own actions the role holds.
 _served_compute_types() {
   local recorded existing type var missing action served="$COMPUTE_TYPE"
   recorded="$(az group show --name "$RESOURCE_GROUP" --query "tags.\"${SERVED_TYPES_TAG}\"" -o tsv 2>/dev/null || true)"
@@ -446,17 +427,12 @@ ${data_actions}
 JSON
 }
 
-# A stable, made-up app id for mock runs, so the demo terminal never shows the infrastructure id
-# where a client id belongs.
 _mock_uuid() {
   local hex="" i
   for i in 1 2 3 4; do hex="$hex$(printf '%08x' "$(printf '%s' "$1.$i" | cksum | cut -d' ' -f1)")"; done
   printf '%s-%s-4%s-8%s-%s' "${hex:0:8}" "${hex:8:4}" "${hex:13:3}" "${hex:17:3}" "${hex:20:12}"
 }
 
-# Launchpad's assignment always carries ROLE_ASSIGNMENT_CONDITION, which limits the role's own
-# roleAssignments write/delete to AcrPull and Network Contributor. An assignment made by an older
-# script (no condition, or a different one) is replaced.
 _converge_role_assignment() {
   local current id condition
   current="$(az role assignment list --assignee "$SP_OBJECT_ID" --role "$ROLE_NAME" --scope "$SCOPE" \
@@ -497,8 +473,6 @@ _assign_role_with_retry() {
   _fail "Azure did not finish propagating the role or service principal in time. Run the same command again in a minute."
 }
 
-# Consent mode: Launchpad's multi-tenant app needs a service principal in this tenant. Admin consent
-# normally created it; create it only if it is missing (an unconditional create fails when it exists).
 _ensure_platform_service_principal() {
   _step "Service principal for Launchpad's app ($PLATFORM_CLIENT_ID)"
   CLIENT_ID="$PLATFORM_CLIENT_ID"
@@ -513,9 +487,6 @@ _ensure_platform_service_principal() {
   fi
 }
 
-# Keyless mode: one federated identity credential per infrastructure on the app, matching exactly
-# Launchpad's issuer, this infrastructure's subject and the token-exchange audience. Re-runs leave a
-# matching credential alone and correct one that drifted.
 _ensure_federated_credential() {
   local current params="$WORK_DIR/federated-credential.json"
   _step "Federated credential $FIC_NAME (trusts $OIDC_ISSUER for $FIC_SUBJECT only)"
@@ -545,7 +516,6 @@ JSON
   fi
 }
 
-# After Launchpad accepted a keyless connection, the client secret an earlier run sent it is unused.
 _delete_launchpad_secrets() {
   local old
   [ "$MOCK_MODE" = "1" ] && return 0
@@ -573,8 +543,6 @@ _print_done() {
   echo ""
 }
 
-# After switching an existing connection to Launchpad's app, the old per-customer app registration
-# (and its secret) is no longer used. Point at it; never delete it on the customer's behalf.
 _note_previous_app_registration() {
   local old
   [ "$MOCK_MODE" = "1" ] && return 0
@@ -588,9 +556,6 @@ _json_escape() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
-# Writes a fresh client secret into the payload file. The secret goes from az's stdout straight
-# into a 0600 file in a 0700 directory; it is never echoed, never on a command line, and the
-# directory is removed at exit. Older Launchpad secrets for this infrastructure are revoked.
 _write_onboarding_payload() {
   local payload="$1" secret_file="$WORK_DIR/secret" mock_json="$2" old
   if [ "$TRUST_MODE" = "consent" ] || [ "$TRUST_MODE" = "web_identity" ]; then
@@ -654,7 +619,6 @@ _post_callback() {
   echo "Callback HTTP status: $code"
   case "$code" in
     200|201|202)
-      # Only once Launchpad says it now signs in keylessly: a refresh that changed nothing still answers 2xx.
       if [ "$TRUST_MODE" = "web_identity" ] && { [ "$kind" = "onboarding" ] || grep -q '"trust_mode"[[:space:]]*:[[:space:]]*"web_identity"' <<<"$body"; }; then
         _delete_launchpad_secrets
       fi

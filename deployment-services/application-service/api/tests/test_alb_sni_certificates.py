@@ -1,8 +1,3 @@
-"""SNI certificate attach/detach and rule deletion on the shared 443 listener — F1b part
-3b custom domains. A custom domain's certificate is attached to the listener directly via
-boto3 (never Terraform, which doesn't track a resource set that changes on every claim),
-counted against the ALB's own SNI cap, and idempotent on both attach and detach so
-teardown never wedges on a resource that's already gone."""
 import pytest
 from aws.alb import ALBClient, SniCertificateCapExceeded
 from botocore.exceptions import ClientError as _ClientErrorBase

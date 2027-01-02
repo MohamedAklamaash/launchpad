@@ -1,5 +1,3 @@
-"""GitHub OAuth token sealing (shared/crypto/github_token.py) and its one reader,
-aws/github_source.get_github_token_for_application."""
 import base64
 import logging
 import os
@@ -17,7 +15,6 @@ from shared.crypto.github_token import (
 
 TOKEN = "gho_secret_value_never_leaks"
 
-# Same vector as identity-services/services/auth-service/src/utils/github-token-crypto.test.ts.
 VECTOR_KEY = base64.b64encode(bytes(range(32))).decode()
 VECTOR_SEALED = "enc:v1:630dcd29:AAECAwQFBgcICQoLIGq5RLOAoW_iM8j_3oIdA9zntQfETmlLAF7VDs3F6XfHbbyoXGQhwEYFyA"
 
@@ -68,7 +65,7 @@ def test_key_policy():
     with pytest.raises(GithubTokenCryptoError):
         load_keys("", is_dev=False)
     assert load_keys("", is_dev=True)[0].key == DEV_FALLBACK_KEY
-    assert load_keys("", is_dev=True)[0].id == "ebcfc52f"  # same dev key as auth-service
+    assert load_keys("", is_dev=True)[0].id == "ebcfc52f"
     with pytest.raises(GithubTokenCryptoError):
         load_keys(base64.b64encode(DEV_FALLBACK_KEY).decode(), is_dev=False)
     for bad in ("CHANGE_ME", base64.b64encode(os.urandom(16)).decode()):

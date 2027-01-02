@@ -133,8 +133,6 @@ class TrustPolicyDiff:
     extra_statements: list[dict] = field(default_factory=list)
     identical: bool = False
     sibling_external_ids: int = 0
-    # web_identity: the binding is the token subject (infra:<id>) instead of the ExternalId; the
-    # external_id_* fields then describe the subject condition, and problems says what is wrong.
     trust_mode: str = "external_id"
     problems: list[str] = field(default_factory=list)
 
@@ -308,8 +306,6 @@ def _launchpad_keyless_host():
 
 
 def _is_launchpad_keyless_statement(statement: dict, host) -> bool:
-    """A statement trusting Launchpad's own issuer, pinned to exact infra subjects: Launchpad's
-    keyless binding for this or a sibling infrastructure, so never drift."""
     if not host or "NotAction" in statement or "NotPrincipal" in statement:
         return False
     principal = statement.get("Principal")

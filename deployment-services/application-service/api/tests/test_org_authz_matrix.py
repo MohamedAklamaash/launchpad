@@ -1,8 +1,3 @@
-"""F9 ticket 7: application-service view authorization under ORGS_ENABLED, driven at the
-HTTP view layer. Every matrix cell that has a site in this service, for all four roles,
-plus cross-org / tombstone / NULL-org / org-disagreement / legacy-grant failure paths.
-Role resolution runs against real Membership rows; only the Redis role cache, the F0
-budget, the deploy queue and the deploy lock are stubbed."""
 import hashlib
 import hmac
 import json
@@ -40,8 +35,6 @@ def _allowed(role, capability):
     return role in MATRIX[capability]
 
 
-# ── VIEW ─────────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("role", ROLES)
 def test_application_detail_is_visible_to_every_role(factory, org, role):
     from api.views.application import ApplicationDetailDeleteView
@@ -76,7 +69,7 @@ def test_application_list_is_scoped_to_the_infra_org(factory, org, role):
     stray.name = "stray"
     stray.save()
     resp = call_class_view(factory, ApplicationListCreateView, _as(org, role), "get")
-    assert resp.status_code == 400  # infrastructure_id is required
+    assert resp.status_code == 400
     request_user = _as(org, role)
     from rest_framework.test import force_authenticate
     request = factory.get("/x/", {"infrastructure_id": str(infra.id)})
@@ -87,8 +80,6 @@ def test_application_list_is_scoped_to_the_infra_org(factory, org, role):
 
 
 def test_application_list_items_carry_status_for_the_dashboard(factory, org):
-    """The dashboard counts Running/Building/Sleeping apps from the list response, so each
-    item must carry status, is_sleeping and updated_at (live E2E finding B4)."""
     from rest_framework.test import force_authenticate
 
     from api.views.application import ApplicationListCreateView
@@ -123,8 +114,6 @@ def test_infrastructure_validation_is_a_view_level_read(factory, org, role):
     assert call(factory, infrastructure_validation, _as(org, role), infra_id=infra.id).status_code == 200
 
 
-# ── DEPLOY: create, update, deploy, retry, sleep, wake, webhook secret ───────────────
-
 @pytest.mark.parametrize("role", ROLES)
 def test_deploy_and_retry_matrix(factory, org, role):
     from api.views.application import ApplicationDeployView, ApplicationRetryDeployView
@@ -149,7 +138,6 @@ def test_sleep_and_wake_matrix(factory, org, role):
 
 @pytest.mark.parametrize("role", ROLES)
 def test_sleep_by_a_member_who_did_not_create_the_app(factory, org, role):
-    """The legacy gate compared app.user_id to the caller. The org gate does not."""
     from api.views.application import ApplicationSleepView
 
     _, app = make_stack(organization=org, creator=make_db_user())
@@ -311,8 +299,6 @@ def test_database_injection_ignores_an_id_from_another_infra(org):
     assert plain_env["PRIMARY_DB_HOST"] == "db.example.com"
 
 
-# ── pull request previews: listed under VIEW, deleted under DEPLOY ───────────────────
-
 def _pr_preview(parent):
     from datetime import timedelta
 
@@ -360,8 +346,6 @@ def test_pr_preview_delete_matrix(factory, org, role):
         assert Application.objects.filter(id=child.id).exists()
 
 
-# ── DELETE_APPLICATION (carry-forward owner+admin) ───────────────────────────────────
-
 @pytest.mark.parametrize("role", ROLES)
 def test_delete_application_matrix(factory, org, role):
     from api.models.application import Application
@@ -376,8 +360,6 @@ def test_delete_application_matrix(factory, org, role):
         assert resp.status_code == 403
         assert Application.objects.filter(id=app.id).exists()
 
-
-# ── ROLLBACK ─────────────────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def deployment(org):
@@ -414,8 +396,6 @@ def test_rollback_family_matrix(factory, org, role, deployment):
     rolled = call_class_view(factory, ApplicationRollbackView, user, "post", pk=app.id, deployment_id=target.id)
     assert rolled.status_code == (202 if _allowed(role, Capability.ROLLBACK) else 403)
 
-
-# ── LOGS_METRICS: runtime logs, SSE, build logs, metrics ─────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)
 def test_runtime_logs_and_stream_matrix(factory, org, role):
@@ -468,8 +448,6 @@ def test_runs_matrix(factory, org, role):
     assert resp.status_code == (200 if _allowed(role, Capability.LOGS_METRICS) else 403)
 
 
-# ── EXIT inventory and the custom-domain application lookup ──────────────────────────
-
 @pytest.mark.parametrize("role", ROLES)
 def test_export_inventory_matrix(factory, org, role):
     from api.views.exit_inventory import export_inventory
@@ -488,8 +466,6 @@ def test_application_summary_for_custom_domains_matrix(factory, org, role):
     resp = call(factory, application_summary_for_custom_domains, _as(org, role), app_id=app.id)
     assert resp.status_code == (200 if _allowed(role, Capability.CUSTOM_DOMAINS) else 403)
 
-
-# ── failure paths that apply to every converted site ─────────────────────────────────
 
 def _detail(factory, user, app, infra):
     from api.views.application import ApplicationDetailDeleteView
@@ -597,8 +573,6 @@ def test_flag_on_without_actor_fails_closed(org):
     assert ApplicationService().get_application_details(app.user_id, app.id) is None
 
 
-# ── the GitHub webhook stays HMAC-authenticated and ignores org roles ────────────────
-
 def _signed(secret, body):
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
@@ -620,8 +594,6 @@ def test_webhook_needs_a_valid_signature_not_an_org_role(factory, org):
     assert post("sha256=" + "0" * 64).status_code == 401
     assert post(_signed(hook_key, body)).status_code == 202
 
-
-# ── mirror propagation ───────────────────────────────────────────────────────────────
 
 def test_infra_mirror_upsert_stores_organization_id_write_once(org):
     from api.models.infrastructure import Infrastructure
@@ -657,8 +629,6 @@ def test_infra_mirror_garbage_organization_id_falls_back_to_the_personal_org(org
         repo.upsert_infrastructure(row)
         assert Infrastructure.objects.get(id=row["id"]).organization_id == personal_org_id(owner.id)
 
-
-# ── FIX PULL REQUESTS (Capability.DEPLOY) ────────────────────────────────────────────
 
 @pytest.mark.parametrize("role", ROLES)
 def test_fix_proposals_matrix(factory, org, role, settings):

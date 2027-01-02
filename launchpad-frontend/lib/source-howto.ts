@@ -7,19 +7,13 @@ type StepKey = 'open' | 'name' | 'scopes' | 'copy' | 'paste' | 'plain';
 
 interface HowToData {
   linkLabel: string;
-  /** Appended to the server address (self-managed). Null: the catalog's own token page is used as is. */
   pagePath: string | null;
-  /** `{link}` becomes the link to the token page. */
   steps: { key: StepKey; text: string }[];
   scopes: { name: string; why: string }[];
   readOnly: string;
   also: string;
 }
 
-// Written from the providers' own documentation, fetched 2026-12-30:
-// GitLab: docs.gitlab.com/user/profile/personal_access_tokens and /security/tokens/access_token_scopes.
-// Bitbucket Cloud: support.atlassian.com/bitbucket-cloud/docs/create-an-api-token, /api-token-permissions, /using-api-tokens.
-// A provider with no entry here gets generic steps built from what the catalog says (`connect`).
 const HOWTO: Record<string, HowToData> = {
   gitlab: {
     linkLabel: 'your GitLab access tokens page',
@@ -69,7 +63,6 @@ export interface HowTo {
   stepOf: (key: StepKey) => number | null;
 }
 
-/** https origin of what the person typed, or null while it is blank or not an https address. */
 export function serverOrigin(typed: string): string | null {
   try {
     const url = new URL(typed.trim());
@@ -96,7 +89,6 @@ function genericData(connect: SourceConnect): HowToData {
   };
 }
 
-/** The numbered how-to for one source, resolved against the server address typed in the form. */
 export function howToFor(id: string, label: string, connect: SourceConnect, typedBase: string): HowTo {
   const data = HOWTO[id] ?? genericData(connect);
   const origin = connect.supports_base_url ? (serverOrigin(typedBase) ?? connect.default_base_url) : null;
@@ -116,10 +108,6 @@ export function howToFor(id: string, label: string, connect: SourceConnect, type
   };
 }
 
-/**
- * What to show when connecting fails: the step to go back to, from the server's error code. The
- * server's own sentence follows when it adds something the person needs (the scopes the token has).
- */
 export function connectFailure(id: string, label: string, connect: SourceConnect, code: string | undefined, serverMessage: string): string {
   const how = howToFor(id, label, connect, '');
   const at = (key: StepKey) => {

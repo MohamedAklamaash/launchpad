@@ -1,9 +1,3 @@
-"""The repository picker's backend (api/services/github_repos.py, api/views/github_repos.py).
-
-Real path: the GitHub calls go through the same client seam as the build's source fetch, stubbed
-here. Dev/demo path: a fixed list and a fixed inspection, so the demo stack and the browser suite
-get a working picker without GitHub.
-"""
 import base64
 import uuid
 from types import SimpleNamespace
@@ -35,7 +29,6 @@ class _Resp:
 
 
 class _Client:
-    """Answers GET by path prefix; records calls so the test can check the token travels in a header."""
 
     def __init__(self, routes):
         self.routes = routes
@@ -67,8 +60,6 @@ def _use(monkeypatch, client):
 def _dockerfile(port):
     return base64.b64encode(f"FROM python:3.12\nEXPOSE {port}\nCMD [\"app\"]\n".encode()).decode()
 
-
-# ── listing ───────────────────────────────────────────────────────────────────
 
 def test_list_filters_by_name_and_keeps_github_order(monkeypatch):
     client = _use(monkeypatch, _Client([("/user/repos", _Resp(200, [
@@ -110,8 +101,6 @@ def test_list_in_dev_mode_needs_no_token_and_uses_the_github_login(dev_mode):
     assert list_repositories(user, None, "orders")[0]["full_name"] == "aklamaash/orders-api"
 
 
-# ── inspection ────────────────────────────────────────────────────────────────
-
 def test_inspect_finds_root_dockerfile_and_port(monkeypatch):
     client = _use(monkeypatch, _Client([
         ("/repos/acme/widgets/git/trees/main", _Resp(200, {"tree": [
@@ -124,7 +113,7 @@ def test_inspect_finds_root_dockerfile_and_port(monkeypatch):
     ]))
     info = inspect_repository(TOKEN, "https://github.com/acme/widgets")
     assert info["default_branch"] == "main" and info["branch"] == "main"
-    assert info["dockerfiles"] == ["Dockerfile", "services/api/Dockerfile"]  # depth 3 is ignored
+    assert info["dockerfiles"] == ["Dockerfile", "services/api/Dockerfile"]
     assert info["dockerfile_path"] == "Dockerfile" and info["port"] == 3000
     assert info["suggested_name"] == "widgets"
     assert all(kwargs["headers"]["Authorization"] == f"token {TOKEN}" for _, kwargs in client.calls)
@@ -254,8 +243,6 @@ def test_inspect_in_dev_mode_is_deterministic(dev_mode):
 def test_parse_exposed_port(text, port):
     assert parse_exposed_port(text) == port
 
-
-# ── views ─────────────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def user_row(schema_db):

@@ -1,11 +1,3 @@
-"""A fake Google Cloud control plane: STS token exchange and IAM Credentials impersonation (tokens
-verified against Launchpad's JWKS), the IAM workload identity pool, Cloud Storage buckets and objects,
-Cloud Run Admin v2 with long-running operations, Cloud Logging, Cloud Monitoring, Cloud Build, GKE,
-Compute, Cloud SQL, Memorystore, Artifact Registry, Secret Manager, Resource Manager and Service Usage
-reads. Every service lives under `<url>/<name>` as `gcp/endpoints.json` names it.
-
-Failure switches (`fake.failures`): "billing_disabled", "service_disabled", "quota", "permission_denied"
-make the write APIs answer the way Google does, with an ErrorInfo reason in `error.details`."""
 import hashlib
 import json
 import re
@@ -42,31 +34,29 @@ class FakeGcp(FakeHttpServer):
                              "secretmanager.googleapis.com", "cloudbuild.googleapis.com", "logging.googleapis.com",
                              "monitoring.googleapis.com", "iam.googleapis.com", "sts.googleapis.com",
                              "iamcredentials.googleapis.com", "storage.googleapis.com"}
-        self.failures = set()            # billing_disabled | service_disabled | quota | permission_denied
-        self.providers = []              # workload identity pool providers, Google's shape
-        self.service_accounts = set()    # emails that may be impersonated by a federated principal
-        self.buckets = {}                # name -> projectNumber
-        self.objects = {}                # (bucket, name) -> {"generation": int, "data": bytes}
-        self.run_services = {}           # full name -> service dict
-        self.operations = {}             # full name -> operation dict
-        self.log_entries = []            # {"timestamp", "textPayload", "resource": {...}}
-        self.time_series = []            # points for monitoring
-        self.builds = {}                 # id -> build dict
-        self.collections = {}            # list URL path -> {"key": str, "items": [dict]}
-        self.items = {}                  # item URL path -> dict (compute, gke, sql, ...)
-        self.federated_tokens = {}       # token -> principal subject
-        self.access_tokens = {}          # token -> service account email
-        self.deleted = []                # (kind, path) in order
+        self.failures = set()
+        self.providers = []
+        self.service_accounts = set()
+        self.buckets = {}
+        self.objects = {}
+        self.run_services = {}
+        self.operations = {}
+        self.log_entries = []
+        self.time_series = []
+        self.builds = {}
+        self.collections = {}
+        self.items = {}
+        self.federated_tokens = {}
+        self.access_tokens = {}
+        self.deleted = []
         self.issued = 0
         self._routes()
 
-    # ── helpers ───────────────────────────────────────────────────────────────
 
     def jwks(self):
         return self._jwks if self._jwks is not None else self._jwks_provider()
 
     def pool_provider(self, infra_id, *, condition=None, issuer=None, audiences=None, **extra):
-        """Register what create_gcp_service_account.sh creates for one infrastructure."""
         digest = hashlib.sha256(str(infra_id).encode()).hexdigest()[:24]
         name = (f"projects/{self.project_number}/locations/global/workloadIdentityPools/launchpad/providers/lp-{digest}")
         provider = {
@@ -112,7 +102,6 @@ class FakeGcp(FakeHttpServer):
         self.operations[name] = {"name": name, "done": True, "response": response}
         return self.operations[name]
 
-    # ── routes ────────────────────────────────────────────────────────────────
 
     def _routes(self):
         s = self
@@ -141,7 +130,6 @@ class FakeGcp(FakeHttpServer):
                 s.federated_tokens[token] = claims["sub"]
                 return 200, {"access_token": token, "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
                              "token_type": "Bearer", "expires_in": 3599}
-            # Downscoping with a Credential Access Boundary (the build upload token).
             subject = body.get("subject_token") or body.get("subjectToken")
             if subject not in s.access_tokens:
                 return 400, {"error": "invalid_grant", "error_description": "Invalid subject token."}
@@ -288,7 +276,6 @@ class FakeGcp(FakeHttpServer):
             if (denied := s._check_deployer(request)):
                 return denied
             body = request.json or {}
-            # resource.type="..." AND resource.labels.<key>="..." (the only filter shapes Launchpad renders).
             wanted = re.findall(r'([\w.]+)="([^"]+)"', body.get("filter", ""))
             entries = [e for e in s.log_entries
                        if all(e.get("labels", {}).get(k.rsplit(".", 1)[-1]) == v for k, v in wanted if not k.endswith("type"))]
@@ -390,11 +377,9 @@ class FakeGcp(FakeHttpServer):
                 if start + size < len(live):
                     page["nextPageToken"] = str(start + size)
                 return 200, page
-            # GKE lists across all locations with "-".
             if path.endswith("/locations/-/clusters"):
                 prefix = path[: -len("/-/clusters")]
                 return 200, {"clusters": [item for p, item in s.items.items() if p.startswith(prefix) and "/clusters/" in p]}
-            # An empty collection is an empty page, as on Google; only a missing item is NOT_FOUND.
             if path.rsplit("/", 1)[-1] in COLLECTIONS:
                 return 200, {}
             return google_error(404, "NOT_FOUND", f"{path} not found")

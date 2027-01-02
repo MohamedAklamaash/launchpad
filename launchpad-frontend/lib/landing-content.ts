@@ -26,7 +26,6 @@ function join(items: string[], word: 'or' | 'and'): string {
 
 const GA = PROVIDER_ADAPTERS.filter((a) => a.status === 'ga');
 const BETA = PROVIDER_ADAPTERS.filter((a) => a.status === 'beta');
-// The GA clouds that bill the customer for what Launchpad creates; a cluster the customer brings has no such bill.
 const GA_BILLING = GA.filter((a) => Object.values(a.compute).some((c) => c.costs !== 'estimate'));
 
 export const GA_ACCOUNT_NOUNS = join(GA_BILLING.map((a) => a.accountNoun), 'or');
@@ -72,7 +71,6 @@ export const STEPS = [
   },
 ] as const;
 
-/** The three doors under the hero: what you do, what you get, where to read more. */
 export const DOORS = [
   {
     title: 'Connect',
@@ -94,7 +92,6 @@ export const DOORS = [
   },
 ] as const;
 
-/** What the customer pays, line by line, with the trigger for each charge. Launchpad itself is free. */
 export const COST_LINES = [
   { item: 'Launchpad', when: 'Always', cost: '$0', note: 'No plans, no card. We give notice before any charge is introduced.' },
   { item: 'NAT gateway and load balancer', when: 'From the moment an infrastructure is provisioned', cost: 'about $2.60 a day', note: 'Billed by AWS whether or not anything is deployed. Deleting the infrastructure stops it.' },

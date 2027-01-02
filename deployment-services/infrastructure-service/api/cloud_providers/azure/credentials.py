@@ -1,11 +1,3 @@
-"""Client-credentials token requests for both Azure trust modes.
-
-A credentials dict carries either ARM_CLIENT_SECRET (the per-customer app, legacy) or
-ARM_OIDC_TOKEN: a client assertion for Launchpad's multi-tenant app, signed with the platform
-certificate for one customer tenant (aud) and short-lived. The private key never leaves this
-process: Terraform's azurerm provider receives only the signed assertion (ARM_USE_OIDC), which
-is useless against any other tenant. Mock-verified only.
-"""
 import base64
 import hashlib
 import time
@@ -17,7 +9,6 @@ from api.cloud_providers.azure.platform_identity import PlatformCertificate
 
 ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 ASSERTION_LIFETIME_SECONDS = 300
-# Terraform exchanges the same assertion whenever azurerm needs a token during one run.
 TERRAFORM_ASSERTION_LIFETIME_SECONDS = 3600
 
 

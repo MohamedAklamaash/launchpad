@@ -1,12 +1,6 @@
 import type { Application } from '../types/application';
 import type { Infrastructure } from '../types/infrastructure';
 
-/**
- * Where a first-time user is on the way to a live application, derived from what exists.
- * Pure (the registry lookup is injected), so the overview, the onboarding screens and the
- * tests all agree on it. Returns null once nothing is outstanding, or once the user has
- * dismissed the final step.
- */
 export type FirstRunKey =
   | 'connect'
   | 'run-script'
@@ -30,27 +24,20 @@ export interface FirstRunStep {
   body: string;
   href: string;
   cta: string;
-  /** "Usually 5 to 10 minutes" */
   etaText?: string;
   tone: 'brand' | 'warning' | 'destructive' | 'success';
-  /** The whole journey, with this step marked current (or error). */
   stages: FirstRunStage[];
-  /** Zero-based index of the current stage in `stages`. */
   stage: number;
-  /** Extra links shown with the final step. */
   also?: { label: string; href: string }[];
 }
 
 export interface FirstRunInput {
   infrastructures: Pick<Infrastructure, 'id' | 'name' | 'status' | 'is_cloud_authenticated' | 'compute_type'>[];
-  /** null while the application list is still loading. */
   apps: Pick<Application, 'id' | 'name' | 'status' | 'is_sleeping' | 'infrastructure_id' | 'deployment_url' | 'host_url'>[] | null;
   canCreateInfra: boolean;
   canDeploy: boolean;
   membersHref?: string;
-  /** The final step was dismissed by this viewer. */
   dismissed?: boolean;
-  /** From the registry: compute id -> usual provisioning time ("5 to 10"). */
   provisionMinutes: (computeType: string) => string | undefined;
 }
 
@@ -69,7 +56,6 @@ function isLive(a: NonNullable<FirstRunInput['apps']>[number]): boolean {
   return a.status === 'ACTIVE' && !a.is_sleeping;
 }
 
-/** True once the organization is clearly past its first run: a second app beside a live one. */
 export function firstRunComplete(apps: FirstRunInput['apps']): boolean {
   return apps !== null && apps.length > 1 && apps.some(isLive);
 }

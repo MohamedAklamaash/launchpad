@@ -36,7 +36,6 @@ interface Props {
   urlInvalid: boolean;
   portInvalid: boolean;
   showPort?: boolean;
-  /** False when the picker and the detected summary live elsewhere (the one-screen deploy keeps only the build fields here). */
   showPicker?: boolean;
   inspection: Inspection;
   buildpacks: BuildpacksCapability;

@@ -1,12 +1,3 @@
-"""Golden test for the real (non-mock) EKS deploy path of api/k8s/deployer.py.
-
-Records everything the deployer does at its outer boundaries: every AWS call made through the
-customer session (with arguments), the Kubernetes API client configuration, every Kubernetes
-API call in order with its fully serialized body, and the persisted side effects. The
-recording must stay byte-identical to the committed golden files while the deploy path is
-made cloud-neutral. Regenerate only for an intended AWS behaviour change:
-    LAUNCHPAD_UPDATE_GOLDEN=1 python -m pytest api/tests/test_k8s_deployer_golden.py
-"""
 import base64
 import json
 import os

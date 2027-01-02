@@ -1,11 +1,3 @@
-"""A provision that fails on EKS_PUBLIC_ACCESS_CIDRS must record an actionable,
-non-secret error_message, not the redactor's "(N lines withheld)" placeholder.
-
-core/settings.py's startup check (see test_eks_public_access_cidrs_startup.py) keeps this
-misconfiguration from ever reaching a real deployment's provisioning worker; this test
-covers the worker's own defense (MODE=dev skips the startup check, so a dev worker can
-still reach this path) and proves the fix for the redaction bug directly.
-"""
 import uuid
 from unittest.mock import patch
 
@@ -59,9 +51,6 @@ def test_provision_with_bad_eks_cidrs_records_actionable_error_message(settings,
 
 @pytest.mark.django_db
 def test_reprovision_with_bad_eks_cidrs_also_records_actionable_error_message(settings, real_eks_infra):
-    """An already-activated environment takes the other branch in provision()'s except
-    handler ("Update failed: <e>", status restored to ACTIVE); the guidance message
-    must survive that template's redaction too, not just the first-provision branch."""
     infra, env = real_eks_infra
     env.first_activated_at = timezone.now()
     env.save(update_fields=["first_activated_at"])

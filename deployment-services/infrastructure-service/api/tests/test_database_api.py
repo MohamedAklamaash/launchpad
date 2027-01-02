@@ -1,5 +1,3 @@
-"""Managed-database CRUD API: validation, cross-tenant isolation, precheck denial,
-and the no-credential-shaped-field invariant on serialized rows."""
 import uuid
 from unittest.mock import MagicMock
 
@@ -9,10 +7,6 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 @pytest.fixture(autouse=True)
 def _stub_infra_queue(monkeypatch):
-    """database_service/infrastructure import InfraQueue at module load time, so
-    patching sys.modules after that first import is a no-op — patch the
-    already-bound names directly instead. The real InfraQueue opens Redis
-    connection pools, which isn't available in the test environment."""
     fake = MagicMock()
     monkeypatch.setattr("api.services.database_service.InfraQueue", fake)
     monkeypatch.setattr("api.services.infrastructure.InfraQueue", fake)
@@ -21,15 +15,11 @@ def _stub_infra_queue(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _skip_iam_precheck(monkeypatch):
-    """Most tests aren't about the IAM precheck itself — short-circuit it so create
-    doesn't need a live/mocked boto3 IAM client."""
     monkeypatch.setattr("api.services.database_service.precheck_database_create", lambda infra, engine: None)
 
 
 @pytest.fixture(autouse=True)
 def _stub_rate_budget(monkeypatch):
-    """These views are budget-limited (F0). Most tests aren't about the budget itself,
-    and no Redis is available in the test environment — default to "always allowed"."""
     monkeypatch.setattr("shared.ratelimit.budget.customer_call_budget", lambda *a, **k: None)
 
 
@@ -102,8 +92,6 @@ VALID_CREATE = {
     "allocated_storage": 20,
 }
 
-
-# ── create validation ───────────────────────────────────────────────────────────
 
 def test_create_requires_active_environment(factory, make_infra_env):
     from api.views.database import database_list_create
@@ -223,8 +211,6 @@ def test_create_returns_422_on_policy_refresh_required(factory, make_infra_env, 
     assert "rds:CreateDBInstance" in resp.data["denied_actions"]
 
 
-# ── tenant isolation ─────────────────────────────────────────────────────────────
-
 def test_create_is_owner_only(factory, make_infra_env, make_user):
     from api.views.database import database_list_create
 
@@ -260,7 +246,7 @@ def test_cross_tenant_get_returns_404(factory, make_infra_env, make_user):
     create_resp = _create(factory, database_list_create, owner, str(infra.id), **VALID_CREATE)
     db_id = create_resp.data["id"]
 
-    stranger = make_user()  # not owner, not invited
+    stranger = make_user()
     resp = _get(factory, database_detail, stranger, str(infra.id), db_id)
     assert resp.status_code == 404
 
@@ -276,8 +262,6 @@ def test_cross_tenant_delete_returns_404(factory, make_infra_env, make_user):
     resp = _delete(factory, database_detail, stranger, str(infra.id), db_id, confirm_name="primary-db")
     assert resp.status_code == 404
 
-
-# ── delete ────────────────────────────────────────────────────────────────────
 
 def test_delete_requires_matching_confirm_name(factory, make_infra_env):
     from api.views.database import database_detail, database_list_create
@@ -317,8 +301,6 @@ def test_delete_already_in_progress_rejected(factory, make_infra_env):
     assert resp.status_code == 400
 
 
-# ── credential-shape invariant (goal 2 of the plan) ─────────────────────────────
-
 _CREDENTIAL_KEY_MARKERS = ("password", "secret_value", "access_key", "session_token", "auth_token")
 
 
@@ -330,7 +312,6 @@ def test_serialized_database_has_no_credential_shaped_field(factory, make_infra_
     assert resp.status_code == 202
     for key in resp.data:
         assert not any(marker in key.lower() for marker in _CREDENTIAL_KEY_MARKERS), key
-    # secret_arn is the one allowed pointer field, and it must be an ARN shape or null.
     assert resp.data["secret_arn"] is None or str(resp.data["secret_arn"]).startswith("arn:")
 
 
@@ -347,9 +328,6 @@ def test_destroy_infra_refused_with_live_database(factory, make_infra_env, djang
 
 
 def test_create_rejects_eks_infrastructure(factory, make_infra_env):
-    """Managed databases are ECS- and EC2-only: the EKS config builder emits no database module
-    and EKS apps have no path to a Secrets Manager credential, so a database row on an
-    EKS infra could never reconcile. Refuse at create rather than stranding the row."""
     from api.views.database import database_list_create
 
     owner, infra, _env = make_infra_env()
@@ -376,10 +354,6 @@ def test_create_is_queued_on_an_ec2_infrastructure(factory, make_infra_env, sett
     assert resp.status_code == 202
     assert Database.objects.get(environment=env, name="primary-db").status == "PENDING"
 
-
-# ── malformed UUID (F0) ──────────────────────────────────────────────────────────
-# A malformed id reaching Django's UUIDField raises ValidationError, not ValueError,
-# and would otherwise escape the view's error mapping as a 500.
 
 def test_malformed_infra_id_on_list_returns_404(factory, make_user):
     from api.views.database import database_list_create
@@ -425,11 +399,6 @@ def test_malformed_database_id_on_delete_returns_404(factory, make_infra_env):
     assert resp.status_code == 404
 
 
-# ── rate budget wiring (F0) ──────────────────────────────────────────────────────
-# The fixtures above stub customer_call_budget to always-allow so the CRUD tests aren't
-# coupled to it. These override that stub to prove @rate_limited is actually applied to
-# the real views, not just exercised in isolation against a dummy view.
-
 def test_list_over_budget_returns_429_before_touching_the_service(factory, make_infra_env, monkeypatch):
     from api.views.database import database_list_create
 
@@ -458,8 +427,6 @@ def test_detail_returns_503_when_limiter_unavailable(factory, make_infra_env, mo
     resp = _get(factory, database_detail, owner, str(infra.id), str(uuid.uuid4()))
     assert resp.status_code == 503
 
-
-# ── H6: tighter `databases_write` budget on create/delete only ───────────────────
 
 def _budget_calls(monkeypatch):
     calls = []

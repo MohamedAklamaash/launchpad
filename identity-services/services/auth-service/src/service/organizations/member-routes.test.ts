@@ -20,8 +20,6 @@ interface Fixture {
     targetRow: ReturnType<Harness['addMembership']>;
 }
 
-// One org with an owner; the caller and target hold the requested roles. A role of `owner`
-// means that party IS the owner, so caller === target when both are owners (a self action).
 const fixture = async (callerRole: Role, targetRole: Role): Promise<Fixture> => {
     const h = await createHarness();
     const owner = h.addCredential('users');

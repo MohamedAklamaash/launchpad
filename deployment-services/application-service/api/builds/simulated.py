@@ -1,5 +1,3 @@
-"""Demo-mode builds: the same handle and result shape as a real build, with nothing fetched
-from GitHub, uploaded or pushed. The build-logs API renders this build's lines itself."""
 import hashlib
 import logging
 import os

@@ -1,9 +1,3 @@
-"""HostReadinessEventConsumer — F1b part 3a's cross-service read-model mirror.
-
-Exercises the callback directly (bypassing the real ResilientPikaConsumer, which needs a
-live broker) with a fake channel/method/properties, the same pattern the rest of this
-codebase's consumer tests use.
-"""
 import json
 import uuid
 from types import SimpleNamespace
@@ -53,8 +47,6 @@ def test_missing_infra_id_is_discarded(consumer):
     ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=False)
 
 
-# ── RECOMMENDED item 2: host_readiness_version is required ──────────────────────────────
-
 @pytest.mark.django_db
 def test_missing_host_readiness_version_is_discarded(consumer, make_infra):
     infra = make_infra()
@@ -84,9 +76,6 @@ def test_unmaterialized_infra_is_requeued_then_ackable_once_it_exists(consumer, 
     payload = {"infra_id": infra_id, "host_readiness_version": 1, "dns_synced": True, "https_ready": True}
     ch = _deliver(consumer, payload)
     ch.basic_nack.assert_called_once_with(delivery_tag=1, requeue=True)
-    # H6 (hardening): the retry delay must use ch.connection.sleep, never a bare
-    # time.sleep — this callback runs on the pika BlockingConnection's own I/O thread,
-    # and a bare sleep there starves the heartbeat and can drop the connection.
     ch.connection.sleep.assert_called_once_with(1)
 
     infra = make_infra(id=infra_id)
@@ -100,10 +89,6 @@ def test_unmaterialized_infra_is_requeued_then_ackable_once_it_exists(consumer, 
 
 @pytest.mark.django_db
 def test_unknown_infra_is_discarded_after_a_short_budget_and_the_queue_moves_on(consumer, make_infra):
-    """A junk infra id (e.g. published by a test suite that leaked onto the real broker —
-    see conftest.py's no_real_broker fixture) must not hold this prefetch=1 queue for
-    minutes: MAX_RETRIES=3 with a capped exponential delay bounds the total wait to a few
-    seconds before the event is discarded, and the next message is processed normally."""
     from api.messaging.consumers.infrastructure import HostReadinessEventConsumer
 
     unknown_infra_id = str(uuid.uuid4())
@@ -119,13 +104,11 @@ def test_unknown_infra_is_discarded_after_a_short_budget_and_the_queue_moves_on(
 
     assert total_delay <= 10, "unknown-infra retries must total only a few seconds, not minutes"
 
-    # One more delivery past the budget: discarded outright, not requeued again.
     ch_final = _deliver(consumer, payload)
     ch_final.basic_nack.assert_called_once_with(delivery_tag=1, requeue=False)
     ch_final.connection.sleep.assert_not_called()
     assert unknown_infra_id not in consumer._retry_counts
 
-    # The queue is not stalled: the very next message, for a real infra, is processed.
     infra = make_infra()
     ch_next = _deliver(consumer, {
         "infra_id": str(infra.id), "host_readiness_version": 1, "dns_synced": True, "https_ready": True,
@@ -178,8 +161,6 @@ def test_stale_event_does_not_overwrite_a_fresher_snapshot(consumer, make_infra)
     assert infra.tls_status == "FAILED"
     assert infra.host_readiness_version == 5
 
-    # A lower version (e.g. redelivered, or published by a publisher that read a stale
-    # in-memory counter) must not clobber the newer FAILED with an older ISSUED.
     ch = _deliver(consumer, {
         "infra_id": str(infra.id), "host_readiness_version": 2,
         "tls_status": "ISSUED", "dns_synced": True, "https_ready": True,
@@ -194,8 +175,6 @@ def test_stale_event_does_not_overwrite_a_fresher_snapshot(consumer, make_infra)
 
 @pytest.mark.django_db
 def test_equal_version_is_treated_as_stale_and_not_reapplied(consumer, make_infra):
-    """Redelivery of the exact same message must not re-run the update — equal version
-    means 'already applied', not 'apply again'."""
     infra = make_infra()
     consumer._retry_counts = {}
     payload = {

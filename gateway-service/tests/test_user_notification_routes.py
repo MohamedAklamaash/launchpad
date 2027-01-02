@@ -1,9 +1,3 @@
-"""The gateway does not verify JWTs (CLAUDE.md) — user-service and notification-service
-enforce caller identity themselves. These tests confirm the gateway stays a transparent
-proxy for these routes: it never blocks or rewrites an unauthenticated call itself, it
-passes a downstream 401/403 straight through, and its documented response models match
-what the (now-scoped) downstream endpoints actually return.
-"""
 import os
 
 import pytest
@@ -73,12 +67,8 @@ def test_user_search_forwards_query_and_scoped_minimal_result(monkeypatch):
     assert resp.status_code == 200
     assert captured["q"] == "john"
     assert captured["url"].endswith("/api/v1/users/")
-    # proxy_request returns a raw Response, so FastAPI's response_model is documentation
-    # only here (not runtime validation) — the gateway must not alter the payload.
     assert resp.json() == downstream_payload
 
-    # The response_model itself still needs to accept the minimal shape user-service now
-    # returns — this is the actual regression check for "gateway models updated to match".
     from app.api.endpoints.user import UserSearchResult
 
     assert UserSearchResult(**downstream_payload[0]).user_id == "u1"
@@ -108,6 +98,5 @@ def test_notification_me_has_no_target_user_path_param(monkeypatch):
     assert resp.status_code == 200
     assert captured["url"].endswith("/api/v1/notifications/me")
 
-    # The old caller-chosen-id route is gone entirely.
     stale = _client().get("/notifications/user/some-user-id")
     assert stale.status_code == 404

@@ -1,4 +1,3 @@
-"""What the three providers' change calls share: how a refused write is named, and the cap on file reads."""
 from api.sources import safe_http
 from api.sources.port import SourceLookupError
 
@@ -11,7 +10,6 @@ def fix_branch(fix_id: str) -> str:
 
 
 def refused_write(label: str, status: int, what: str) -> SourceLookupError:
-    """A write the provider answered with an error status: no access, or a rule such as a protected branch."""
     if status in (401, 403, 404):
         return SourceLookupError(
             "fix_no_push_access", f"{label} refused to {what}: this account cannot push to the repository.", 403,
@@ -32,7 +30,6 @@ def read_text(response) -> str | None:
 
 
 def expect(label: str, response, ok: tuple[int, ...], what: str):
-    """The response when its status is one of `ok`; otherwise a SourceLookupError naming what failed."""
     if response.status_code in ok:
         return response
     status = response.status_code

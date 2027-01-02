@@ -5,7 +5,6 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-// The palette (and the catalog store behind it) loads the first time it is opened, not with every page.
 const CommandPalette = dynamic(() => import('@/components/layout/command-palette').then((m) => m.CommandPalette), { ssr: false });
 
 const noSubscribe = () => () => {};
@@ -13,7 +12,6 @@ function useIsMac() {
   return useSyncExternalStore(noSubscribe, () => /Mac|iPhone|iPad/.test(navigator.platform), () => true);
 }
 
-/** Header trigger: a bordered search field look on desktop, an icon on phones. Opens on ⌘K / Ctrl+K too. */
 export function CommandPaletteTrigger({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   const [opens, setOpens] = useState(0);

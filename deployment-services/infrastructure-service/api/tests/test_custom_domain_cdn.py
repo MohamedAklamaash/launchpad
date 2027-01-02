@@ -1,8 +1,3 @@
-"""Custom domains on an infrastructure with its CloudFront URL (cdn mode), with the legacy
-platform zone off: the certificate is requested in us-east-1, the ownership TXT and ACM
-validation CNAME go into the customer's own Route53 zone when one covers the hostname (or are
-shown to add), verification asks application-service for the domain's distribution and
-aliases the hostname to it, and every teardown path removes exactly what was written."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -201,9 +196,6 @@ def _second_infra_in_the_same_account(infra):
 
 
 def test_a_hostname_validated_elsewhere_cannot_be_claimed_over_its_records(infra):
-    """Two infrastructures (two tenants) on one AWS account reach the same Route53 zone. A second claim
-    of a live hostname would UPSERT its ownership TXT over the live one, and the live domain would
-    then fail revalidation and lose its alias to the claimant."""
     from api.services.custom_domain_service import CustomDomainConflictError
 
     domain, _token, _validation = _claim(infra)
@@ -230,8 +222,6 @@ def test_a_pending_claim_does_not_block_another_claim(infra):
 
 
 def test_a_hostname_still_being_torn_down_cannot_be_claimed_yet(infra):
-    """The live domain's teardown deletes the ACM validation CNAME, which a new claim in the same
-    account shares, so the claim waits until the teardown has finished."""
     from api.services.custom_domain_service import CustomDomainConflictError
 
     domain, _token, _validation = _claim(infra)
@@ -260,7 +250,6 @@ def test_verify_never_overwrites_a_record_the_customer_already_has(infra):
         domain.dns_zone_id, [{"name": "app.sub.example.com", "type": "A", "alias": "their-lb.example.net"}],
         "app.sub.example.com",
     )
-    # That record is the customer's own, not in domain.dns_records.
     verified = _verify(infra, domain)
     verified.refresh_from_db()
     assert not any(r["type"] in ("A", "AAAA") for r in verified.dns_records)

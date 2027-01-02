@@ -1,6 +1,3 @@
-"""Registering an application's push webhook with its source provider, where the API allows it.
-The hook id lives in `Application.metadata["source_webhook_id"]`. Every call is best effort: a
-failure leaves the user adding the webhook by hand, and never blocks a rotate or a delete."""
 import logging
 
 from api.sources.registry import provider_for_application
@@ -15,7 +12,6 @@ def webhook_url(public_base: str, app) -> str:
 
 
 def replace_registered_webhook(app, url: str, secret: str) -> bool:
-    """Drops the previous registered hook and registers one for the new secret. True when registered."""
     remove_registered_webhook(app)
     try:
         hook_id = provider_for_application(app).register_webhook(app, url, secret)

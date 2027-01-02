@@ -1,10 +1,4 @@
 #!/bin/bash
-# Exercises delete_k8s_service_account.sh against a stand-in kubectl with a small cluster model
-# (fake_kubectl_cluster.py): --verify and --dry-run make no change, the namespace goes with
-# LoadBalancer Services first, Retain volumes are deleted only on consent and through their
-# storage driver, a foreign namespace is refused, a stuck namespace is reported (never
-# force-finalized) with exit 3, --keep-apps revokes access only, and the JSON report has the
-# VerifyReport shape.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,8 +18,6 @@ assert_not_contains() {
 }
 assert_eq() { if [ "$1" = "$2" ]; then pass "$3"; else fail "$3 (expected '$2', got '$1')"; echo "$LAST_LOG"; fi; }
 
-# A namespace with an app, a LoadBalancer Service, a claim on a Delete volume and a claim on a
-# Retain volume, plus Launchpad's access objects.
 STATE_DIR=""
 trap 'rm -rf "$STATE_DIR"' EXIT
 seed() {

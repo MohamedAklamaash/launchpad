@@ -1,6 +1,3 @@
-"""Internal-only attach/detach HTTP views: request validation, error-code mapping, and
-that no user-auth context is required (these are pure machine-to-machine calls — see
-api/views/custom_domains_internal.py's docstring)."""
 import uuid
 from unittest.mock import patch
 
@@ -107,8 +104,6 @@ def test_detach_forwards_infra_tearing_down_flag():
 
 
 def test_detach_returns_502_when_aws_side_not_confirmed():
-    """Security review R2: infrastructure-service must treat anything but 200 as "not
-    confirmed, retry" — a genuine AWS-side failure must not look like success."""
     infra_id = uuid.uuid4()
     request = factory.post(
         "/api/v1/internal/custom-domains/detach/",
@@ -124,9 +119,6 @@ def test_detach_returns_502_when_aws_side_not_confirmed():
 
 @pytest.mark.django_db
 def test_attach_view_does_not_require_request_user():
-    """These are pure machine-to-machine calls — no forwarded JWT, no request.user set by
-    any auth middleware (none runs in this direct-call test, matching production where
-    these paths are JWT-exempt — see shared/middleware/authentication.py)."""
     body = {
         "infrastructure_id": str(uuid.uuid4()), "application_id": str(uuid.uuid4()),
         "hostname": "app.example.com", "cert_arn": "arn:a",

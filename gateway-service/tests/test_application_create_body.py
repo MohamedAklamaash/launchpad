@@ -1,5 +1,3 @@
-"""The create body must not advertise CPU/memory defaults the proxy never applies: it forwards
-the raw body, and application-service rejects a missing value."""
 import json
 import os
 

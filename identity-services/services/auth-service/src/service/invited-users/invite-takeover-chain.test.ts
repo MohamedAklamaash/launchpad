@@ -24,10 +24,6 @@ process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 process.env.ORGS_ENABLED = 'true';
 
-// The whole attack, driven through the real services against an in-memory stand-in for
-// users / invited_users / user_otps (mocked at the model + raw-query boundary):
-// an inviter registers a victim's email with a password of their choosing, the victim
-// verifies the code, the account backfill runs, and the victim's personal org is ensured.
 const Redis = (await import('ioredis')).default;
 const { Op } = await import('sequelize');
 const { HttpError } = await import('@launchpad/common');

@@ -1,6 +1,3 @@
-"""The evidence-pack endpoint costs an AssumeRole plus IAM calls in the customer's
-account, same class of call as provisioning logs — it must stay under the gateway's
-per-IP limiter, not get exempted."""
 from constants import is_rate_limit_exempt
 
 

@@ -1,8 +1,3 @@
-"""The rollback routes' path parameters are typed uuid.UUID so a malformed id is rejected
-by FastAPI's own validation (422) before proxy_request ever fires a request at the
-upstream service — a bare `str` parameter would forward a value like `#` or `?` straight
-through, which could reinterpret the rest of the path or query string at the upstream.
-"""
 import os
 import uuid
 
@@ -53,10 +48,6 @@ def test_malformed_app_id_on_resume_is_rejected():
 
 
 def test_well_formed_uuids_pass_validation_and_reach_the_proxy(monkeypatch):
-    """Confirms the 422s above are about validation, not the routes being broken. Patches
-    the endpoint module's own `proxy_request` reference (not settings.APPLICATION_SERVICE_URL,
-    which is a module-level singleton other test files may have already imported with a
-    different value) so this doesn't depend on test collection order."""
     calls = []
 
     async def _fake_proxy(url, request):

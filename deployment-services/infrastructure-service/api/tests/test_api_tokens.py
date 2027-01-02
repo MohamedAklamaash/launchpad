@@ -1,5 +1,3 @@
-"""API tokens through the real middleware chain of infrastructure-service. Only the call to
-auth-service is replaced; routing, role resolution and the views are production code."""
 import re
 import uuid
 

@@ -22,7 +22,6 @@ const SourceErrorRow = dynamic(() => import('./repo-picker-states').then((m) => 
 interface Props {
   selected: string | null;
   onSelect: (repo: GithubRepository) => void;
-  /** Called with the reason when the list cannot be loaded at all (not for one failing source). */
   onUnavailable: (reason: string, code?: string) => void;
 }
 
@@ -33,11 +32,6 @@ const tag = (repos: GithubRepository[], id: string, label: string): GithubReposi
 
 type SearchState = 'searching' | 'failed';
 
-/**
- * One combobox over every connected source: the first fetch is searched on the client as you type;
- * a source that filled the 100-repository cap is also searched on its own side, so the rest of a
- * large account stays reachable. A source that fails is one row with its own next click.
- */
 export function RepoPicker({ selected, onSelect, onUnavailable }: Props) {
   const providers = useSourceProviders();
   const [repos, setRepos] = useState<GithubRepository[] | null>(null);

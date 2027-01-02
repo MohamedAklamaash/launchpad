@@ -1,6 +1,3 @@
-"""Azure keyless trust: the customer's app registration holds a federated identity credential for
-Launchpad's OIDC issuer (subject infra:<id>, audience api://AzureADTokenExchange). Nothing is stored.
-Mock-verified: Entra and ARM are stubbed, the tokens are real and verified here."""
 import base64
 import json
 import os
@@ -165,7 +162,6 @@ def test_real_mode_proves_the_federated_credential_before_burning_the_token(sett
 
 
 class FakeEntra:
-    """Entra's token endpoint: records the client assertion it was given."""
 
     def __init__(self):
         self.forms = []

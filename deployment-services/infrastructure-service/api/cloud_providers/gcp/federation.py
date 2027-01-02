@@ -1,22 +1,3 @@
-"""Keyless access to a customer's Google Cloud project (Workload Identity Federation).
-
-The onboarding script creates, in the customer's project:
-- a workload identity pool `launchpad`;
-- one OIDC provider per infrastructure (policy_data.provider_id), trusting Launchpad's issuer,
-  mapping google.subject = assertion.sub, with the attribute condition
-  assertion.sub == 'infra:<id>';
-- roles/iam.workloadIdentityUser on launchpad-deployer for exactly principal://.../subject/infra:<id>.
-
-Launchpad then:
-1. signs a 5-minute token (sub infra:<id>, aud = the provider's full resource name);
-2. exchanges it at sts.googleapis.com for a federated access token;
-3. impersonates launchpad-deployer (iamcredentials generateAccessToken) for a 1-hour token.
-
-No service account key exists and nothing is stored. The provider's condition is the per-infra
-binding, so verify_trust refuses a pool where any provider trusting Launchpad's issuer does not pin
-exactly one infrastructure (the parity of AWS's TrustTooBroad check). Mock-verified only: never
-run against a real Google Cloud project.
-"""
 import re
 import threading
 import time
@@ -37,7 +18,7 @@ _CONDITION = re.compile(r"assertion\.sub == '(infra:[0-9a-f-]{36})'")
 
 
 class FederationError(Exception):
-    """A failure whose message is safe to show the customer (no token, no provider response body)."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -71,7 +52,6 @@ def provider_name(project_number: str, infra_id) -> str:
 
 
 def audience(project_number: str, infra_id) -> str:
-    """The token's aud: the provider's full resource name, which is also its allowed audience."""
     return f"//iam.googleapis.com/{provider_name(project_number, infra_id)}"
 
 
@@ -95,7 +75,6 @@ def _post_json(session, url, body, *, bearer=None, what):
 
 
 def exchange(infra_id, project_number: str, *, session=None) -> str:
-    """Launchpad's signed token for this infrastructure, exchanged for a federated access token."""
     from api.services import oidc_issuer
 
     try:
@@ -130,17 +109,11 @@ def impersonate(federated_token: str, service_account: str, *, session=None, clo
 
 
 def _mapping_ok(provider) -> bool:
-    """google.subject must come from assertion.sub and nothing else, or a condition pinned to one
-    infrastructure could still hand out another infrastructure's principal."""
     key, _, value = policy_data.web_identity_trust()["attribute_mapping"].partition("=")
     return (provider.get("attributeMapping") or {}) == {key: value}
 
 
 def trust_problems(providers: list, infra_id, issuer: str) -> list:
-    """Why this pool lets more than one exact infrastructure in, or []. Every enabled provider that
-    trusts Launchpad's issuer must pin assertion.sub to one infra:<uuid>, map google.subject from
-    assertion.sub only, and accept only its own name as audience; this infrastructure's provider must
-    pin this infrastructure."""
     problems = []
     ours = policy_data.provider_id(infra_id)
     found = False
@@ -174,7 +147,6 @@ MAX_PROVIDER_PAGES = 20
 
 
 def list_providers(project_number: str, token: str, *, session=None) -> list:
-    """Every provider in the pool, following pagination (a partial list would miss a broad provider)."""
     session = session or requests
     providers, page_token = [], None
     for _ in range(MAX_PROVIDER_PAGES):
@@ -198,8 +170,6 @@ def list_providers(project_number: str, token: str, *, session=None) -> list:
 
 
 def verify_bucket_owner(bucket: str, project_number: str, token: str, *, session=None) -> None:
-    """Bucket names are global and Launchpad's are derived from the project id: a bucket with the
-    right name in someone else's project would receive this project's Terraform state. Refuse it."""
     from api.services.provisioning_messages import GCP_NO_STATE_BUCKET
 
     session = session or requests
@@ -218,14 +188,11 @@ def verify_trust(infra_id, project_number: str, token: str, *, session=None) -> 
 
     problems = trust_problems(list_providers(project_number, token, session=session), infra_id, oidc_issuer.issuer())
     if problems:
-        # Only which rule failed, never the pool's contents: the project may not be the caller's.
         raise FederationError("Launchpad refuses this workload identity pool: " + "; ".join(problems)
                               + ". Re-run the setup command from the dashboard.")
 
 
 class TokenCache:
-    """Deployer tokens per infrastructure, reused until REFRESH_MARGIN_SECONDS before they expire.
-    Every fresh token re-checks the pool's trust first."""
 
     def __init__(self, clock=time.time):
         self._clock = clock
@@ -250,7 +217,6 @@ class TokenCache:
             self._tokens.clear()
 
     def forget(self, infra_id) -> None:
-        """Drop one infrastructure's tokens (its teardown revoked access)."""
         with self._lock:
             for key in [k for k in self._tokens if k[0] == str(infra_id)]:
                 del self._tokens[key]

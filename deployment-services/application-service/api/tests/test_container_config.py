@@ -1,12 +1,3 @@
-"""nginx sidecar config generation — F1b part 2 pre-review §5/§6 item 6.
-
-Path mode (host_mode=False, the default) must stay byte-identical to what shipped before
-F1b — GOLDEN_PATH_MODE is main's own output (verified byte-identical at write time), not a
-hand-transcribed copy, so a stray character here fails the same way a real regression
-would. Its one deliberate change since is `absolute_redirect off;` (the EKS sidecar-port
-leak). Host mode drops the 301/rewrite/X-Forwarded-Prefix/ROOT_PATH machinery and adds the
-dedicated health path in lockstep with aws/alb.py and the k8s readiness probe.
-"""
 import shutil
 import subprocess
 
@@ -101,8 +92,6 @@ def test_path_mode_nginx_config_is_byte_identical_to_golden():
 
 
 def test_path_mode_redirects_are_relative_so_the_sidecar_port_never_leaks():
-    """EKS e2e-kube incident: /e2e-kube 301'd to http://<alb>:18080/e2e-kube/, the sidecar's
-    own listen port, which the ALB never exposes."""
     assert "absolute_redirect off;" in generate_nginx_config("myapp", 8000, listen_port=18080)
 
 
@@ -135,12 +124,10 @@ def test_host_mode_health_check_is_a_dedicated_path_not_root():
     config = generate_nginx_config("myapp", 8000, host_mode=True, app_hostname="myapp.abc123.launchpad.app")
     assert f"location = {HOST_MODE_HEALTH_CHECK_PATH} {{" in config
     assert "location = / {" not in config
-    assert "location / {" in config  # root now proxies straight to the app
+    assert "location / {" in config
 
 
 def test_host_mode_health_check_answers_regardless_of_which_server_block(app_hostname="myapp.abc123.launchpad.app"):
-    """ALB target-group health checks may not carry the app's own Host header, so both
-    the app's own server block and the default/legacy one must answer the health path."""
     config = generate_nginx_config("myapp", 8000, host_mode=True, app_hostname=app_hostname)
     assert config.count(f"location = {HOST_MODE_HEALTH_CHECK_PATH} {{") == 2
 
@@ -152,11 +139,6 @@ def test_host_mode_redirects_the_old_path_url_to_the_host_url():
 
 
 def test_host_mode_uses_two_server_blocks_dispatched_by_host_header():
-    """The redirect location lives in a server block scoped to any Host other than the
-    app's own — never in the block that actually proxies to the backend — so a real app
-    route that happens to start with the app's own name (e.g. /api/users on an app named
-    "api") can never be misrouted as an old path-mode artifact: it is only ever reached
-    through the block matched by the app's own hostname, which has no such location at all."""
     config = generate_nginx_config("myapp", 8000, host_mode=True, app_hostname="myapp.abc123.launchpad.app")
     assert "server_name myapp.abc123.launchpad.app;" in config
     assert "server_name _;" in config
@@ -181,13 +163,9 @@ def test_host_mode_rejects_a_malicious_app_hostname():
 
 
 def test_host_mode_escapes_regex_metacharacters_in_app_name():
-    """app_name is interpolated into a `location ~ regex` — a name containing regex
-    metacharacters must not change what the pattern matches."""
     config = generate_nginx_config("my.app", 8000, host_mode=True, app_hostname="myapp.abc123.launchpad.app")
     assert r"^/my\.app(/[^\r\n]*)?$" in config
 
-
-# ── inject_routing_envs ──────────────────────────────────────────────────────────────
 
 def test_inject_routing_envs_path_mode_sets_root_path():
     envs = inject_routing_envs([], "myapp")
@@ -212,14 +190,7 @@ def test_inject_routing_envs_never_clobbers_a_user_set_host():
     assert by_name["HOST"] == "custom"
 
 
-# ── server_names_hash_bucket_size (real-AWS incident: e2e-web) ──────────────────────────
-
 def _max_length_host_mode_hostname() -> tuple[str, str]:
-    """A realistic worst case for build_app_hostname (api/common/host_url.py): a 63-char
-    DNS-label-shaped app slug, a 16-hex dns_label (secrets.token_hex(8)), and a real
-    platform base domain — the exact shape that produced
-    `e2e-web.1e922243bb3654a8.launchpad.aklamaash.me` on real AWS, just at the slug's
-    length ceiling instead of a short one."""
     slug = "a" + "b" * 61 + "c"
     assert len(slug) == 63
     dns_label = "1e922243bb3654a8"
@@ -228,10 +199,6 @@ def _max_length_host_mode_hostname() -> tuple[str, str]:
 
 
 def test_host_mode_sets_a_large_enough_server_names_hash_bucket_size():
-    """Default nginx bucket sizes (32/64 bytes) are too small for a 100+ byte server_name
-    — nginx then fails `nginx -t` outright ('could not build server_names_hash'), the
-    sidecar exits, and the task never comes up. See test_host_mode_nginx_config_is_valid_
-    per_nginx_t below for the same check run through a real nginx binary."""
     slug, hostname = _max_length_host_mode_hostname()
     assert len(hostname) > 64
     config = generate_nginx_config(slug, 8000, host_mode=True, app_hostname=hostname)
@@ -243,10 +210,6 @@ def test_path_mode_does_not_set_server_names_hash_bucket_size():
 
 
 def test_host_mode_nginx_config_is_valid_per_nginx_t(tmp_path):
-    """Renders host mode with the realistic max-length hostname above and validates it
-    with the actual nginx binary from the exact image the ECS sidecar runs
-    (aws.ecs.NGINX_SIDECAR_IMAGE) via `docker run ... nginx -t`. Skipped when docker
-    isn't available (e.g. CI has no docker-in-docker for this repo)."""
     if shutil.which("docker") is None:
         pytest.skip("docker not available")
     try:
@@ -254,9 +217,6 @@ def test_host_mode_nginx_config_is_valid_per_nginx_t(tmp_path):
     except Exception:
         pytest.skip("docker daemon not reachable")
 
-    # Pull separately so a registry problem (public ECR rate-limits CI runners:
-    # "toomanyrequests: Data limit exceeded") skips instead of failing as if the
-    # config were invalid. Only `nginx -t` itself decides pass/fail.
     pull = subprocess.run(["docker", "pull", "-q", NGINX_SIDECAR_IMAGE], capture_output=True, text=True,
                           timeout=120, check=False)
     if pull.returncode != 0:

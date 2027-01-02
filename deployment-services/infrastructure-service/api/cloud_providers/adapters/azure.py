@@ -44,7 +44,6 @@ def _uuid(value, field):
 
 
 class _ClientSecretTrust:
-    """The customer's own app registration; its client secret is sealed on the infrastructure."""
 
     def client_credentials(self, infra, tenant_id) -> dict:
         from api.services.provider_onboarding import open_provider_credential
@@ -59,9 +58,6 @@ class _ClientSecretTrust:
 
 
 class _ConsentTrust:
-    """Launchpad's multi-tenant app, consented in the customer's tenant; signs in with the platform
-    certificate, so nothing customer-specific is stored. Only a signed assertion for this tenant
-    leaves the process; the private key does not."""
 
     def client_credentials(self, infra, tenant_id) -> dict:
         from api.cloud_providers.azure import platform_identity
@@ -91,11 +87,6 @@ def web_identity_subject(infra) -> str:
 
 
 class _WebIdentityTrust:
-    """The customer's own app registration with a federated identity credential that trusts
-    Launchpad's OIDC issuer for exactly subject infra:<id> and audience api://AzureADTokenExchange.
-    Nothing is stored: each use mints a 5-minute token, and a Terraform run reads fresh ones from a
-    loopback endpoint (ARM_OIDC_REQUEST_URL). Another infrastructure's token carries another subject,
-    which the credential does not match, so no tag check is needed. Mock-verified only."""
 
     def client_credentials(self, infra, tenant_id) -> dict:
         from api.services import oidc_issuer
@@ -117,7 +108,6 @@ class _WebIdentityTrust:
 
         with serve_tokens(web_identity_subject(infra), _web_identity_trust()["audience"]) as endpoint:
             env = {k: v for k, v in credentials.items() if k != "ARM_OIDC_TOKEN"}
-            # azurerm appends "&audience=..." to the request URL, so it must already carry a query.
             env.update(ARM_OIDC_REQUEST_URL=f"{endpoint.url}?run=launchpad", ARM_OIDC_REQUEST_TOKEN=endpoint.bearer)
             yield env
 
@@ -138,8 +128,6 @@ class AzureAdapter(IdentityCallbackAdapter):
     provider_id = "azure"
     policy_module_path = "api.cloud_providers.azure.policy_data"
     terraform_layout = LAYOUT
-    # ACR Tasks (scheduleRun, listBuildSourceUploadUrl, runs) sit under Microsoft.ContainerRegistry/registries/*,
-    # granted since v1, so every Azure infrastructure can build in its own registry.
     in_account_build_min_policy_version = 1
     engine_ports: ClassVar[dict] = {"postgres": 5432, "mysql": 3306, "redis": 6380}
     non_secret_env: ClassVar[frozenset] = frozenset({"ARM_USE_OIDC", "ARM_OIDC_REQUEST_URL"})
@@ -205,8 +193,6 @@ class AzureAdapter(IdentityCallbackAdapter):
         return {**public, "trust_mode": WEB_IDENTITY}
 
     def real_path_configured(self) -> bool:
-        """Every Azure trust mode can run for real; keyless needs the issuer, consent the platform app,
-        and the client secret nothing (default_trust_mode picks the best one configured)."""
         return True
 
     def _consent_available(self) -> bool:
@@ -215,8 +201,6 @@ class AzureAdapter(IdentityCallbackAdapter):
         return bool(_redirect_uri()) and platform_identity.configured()
 
     def default_trust_mode(self):
-        """web_identity once Launchpad's OIDC issuer is configured (keyless, nothing stored), unless
-        AZURE_DEFAULT_TRUST_MODE names consent or client_secret; consent needs Launchpad's app."""
         wanted = getattr(settings, "AZURE_DEFAULT_TRUST_MODE", WEB_IDENTITY)
         if wanted == WEB_IDENTITY and _issuer_configured():
             return WEB_IDENTITY
@@ -305,8 +289,6 @@ class AzureAdapter(IdentityCallbackAdapter):
         self._verify_consent_access(infra, public["tenant_id"], public["resource_group"])
 
     def _verify_consent_access(self, infra, tenant_id, resource_group, *, error=None):
-        """Real mode only: Launchpad's app reads the resource group in that tenant and finds this
-        infrastructure's tag, which only the customer's own script can write."""
         from api.cloud_providers.azure.state_backend import (
             StateBackendError,
             verify_resource_group_access,
@@ -325,9 +307,6 @@ class AzureAdapter(IdentityCallbackAdapter):
                                            "retry_after_seconds": 30}) from None
 
     def _verify_federation(self, infra, public, *, error=None):
-        """Real mode only: exchange a Launchpad token through the app's federated credential and read
-        the resource group, before the onboarding token is burned. A new credential can take a minute
-        or two to propagate in Entra, so a failure asks the script to retry."""
         from api.cloud_providers.azure.state_backend import (
             StateBackendError,
             verify_resource_group_access,
@@ -479,9 +458,6 @@ class AzureAdapter(IdentityCallbackAdapter):
         return {**base, **TRUST_MODES[mode].client_credentials(infra, base["ARM_TENANT_ID"])}
 
     def _ensure_tag_verified(self, infra, tenant_id):
-        """Every real use of Launchpad's shared app for this infrastructure (Terraform apply and destroy,
-        cluster access, runtime tokens) first proves the customer's tag is still on the resource group,
-        at most TAG_RECHECK_SECONDS ago, so removing the tag revokes Launchpad promptly."""
         from api.models.infrastructure import Infrastructure
         from api.services.provider_consent import consent_record
         from django.utils import timezone
@@ -558,7 +534,6 @@ class AzureAdapter(IdentityCallbackAdapter):
         }
 
     def build_context(self, infra, environment) -> dict:
-        """ACR Tasks quick runs on the infrastructure's own registry."""
         from api.services import provisioning_messages as msg
 
         registry = str(environment.ecr_repository_url or "")

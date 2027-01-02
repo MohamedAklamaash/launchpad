@@ -1,7 +1,3 @@
-"""The real middleware chain (JWTAuthMiddleware then UserVerificationMiddleware) must hand
-views a request.user that OrgPermissions.get_role can resolve a role from. In this service
-UserVerificationMiddleware swaps the JWT user for the DB row; before the fix it dropped the
-org_id / account_id claims and every org check resolved to no role."""
 import time
 import uuid
 

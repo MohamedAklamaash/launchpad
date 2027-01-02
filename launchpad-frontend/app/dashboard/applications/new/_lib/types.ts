@@ -13,7 +13,6 @@ export interface NewApplicationForm {
   build_command: string;
   start_command: string;
   port: number;
-  /** VM targets only: a machine type id from the compute's catalog. Empty on managed compute. */
   machine_size: string;
 }
 

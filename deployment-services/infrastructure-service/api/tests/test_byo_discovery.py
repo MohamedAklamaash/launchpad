@@ -1,6 +1,3 @@
-"""BYO DiscoveryPort over a fake transport: namespace reads with the Role alone, cluster-wide reads
-only when the optional ClusterRole answers, denials as data naming the grant, no env or annotation
-copied, bounded pages, and a deterministic simulated inventory in both scopes."""
 import json
 import types
 
@@ -72,8 +69,6 @@ ROUTES_CLUSTER = {
 
 
 class FakeTransport:
-    """Answers GETs from a route table; a path with no route is 403 (what RBAC says to a
-    namespace-scoped token asking for a cluster-wide list)."""
 
     def __init__(self, routes, *, status_for_unknown=403):
         self.routes = routes

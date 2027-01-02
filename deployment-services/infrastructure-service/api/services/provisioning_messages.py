@@ -1,5 +1,3 @@
-"""User-facing messages of the GCP/Azure provisioning path. log_redaction allowlists exactly
-these, so keep every message that reaches Environment.error_message here."""
 import re
 
 GCP_NEVER_CONNECTED = (

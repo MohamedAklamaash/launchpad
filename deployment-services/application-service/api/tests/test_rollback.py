@@ -1,10 +1,3 @@
-"""Append-only deploy history + rollback.
-
-`Application.envs` is plaintext, so the Deployment snapshot stores the env's SHAPE (key
-names + a keyed hash of the values), never the values themselves. A rollback always
-re-reads the application's current env values — rolling back code must not roll back a
-rotated credential — and skips the build entirely by pinning to an image already in ECR.
-"""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -25,8 +18,6 @@ from api.services.rollback_service import RollbackService
 ACCOUNT_ID = "123456789012"
 SECRET_VALUE = "sk-live-REDACTME-" + uuid.uuid4().hex
 
-
-# ── fixtures ──────────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def ecs_app(schema_db):
@@ -65,7 +56,6 @@ def ecs_app(schema_db):
 
 @pytest.fixture
 def old_deployment(ecs_app):
-    """An earlier, smaller deploy with a different env shape — the rollback target."""
     app, _env = ecs_app
     keys, digest = snapshot_env(app.id, {"NODE_ENV": "staging"})
     return Deployment.objects.create(
@@ -89,17 +79,15 @@ def _req(user_id):
     return SimpleNamespace(user=SimpleNamespace(id=user_id))
 
 
-# ── snapshot the shape, not the values ──────────────────────────────────────────
-
 _DUMMY_APP_ID = uuid.uuid4()
 _OTHER_APP_ID = uuid.uuid4()
 
 
 def test_snapshot_env_returns_keys_and_a_keyed_hash_not_values():
     keys, digest = snapshot_env(_DUMMY_APP_ID, {"B": "1", "A": SECRET_VALUE})
-    assert keys == ["A", "B"]  # sorted, so key order never leaks insertion order
+    assert keys == ["A", "B"]
     assert SECRET_VALUE not in digest
-    assert len(digest) == 64  # hex sha256
+    assert len(digest) == 64
 
 
 def test_snapshot_hash_is_stable_regardless_of_dict_order():
@@ -115,9 +103,6 @@ def test_snapshot_hash_changes_when_a_value_changes():
 
 
 def test_snapshot_hash_is_domain_separated_per_app():
-    """Two different apps with byte-identical envs must never compare equal — otherwise the
-    'values changed' indicator on one app's rollback preview would leak information about
-    an unrelated app's env values matching or not."""
     _, d1 = snapshot_env(_DUMMY_APP_ID, {"A": "1"})
     _, d2 = snapshot_env(_OTHER_APP_ID, {"A": "1"})
     assert d1 != d2
@@ -136,8 +121,6 @@ def test_deployment_row_never_stores_the_secret_value(ecs_app, mock_service):
     assert row.env_values_hash != ""
 
 
-# ── ECR is tag-MUTABLE: pin by content digest when one is known ─────────────
-
 @pytest.mark.django_db
 def test_record_deployment_resolves_and_stores_the_image_digest(ecs_app, mock_service):
     import hashlib
@@ -154,7 +137,6 @@ def test_record_deployment_resolves_and_stores_the_image_digest(ecs_app, mock_se
 
 @pytest.fixture
 def old_deployment_with_digest(ecs_app):
-    """A rollback target recorded with a digest — the tag-mutation-proof pinning path."""
     app, _env = ecs_app
     keys, digest = snapshot_env(app.id, {"NODE_ENV": "staging"})
     return Deployment.objects.create(
@@ -181,8 +163,6 @@ def test_rollback_pins_by_digest_when_the_target_row_has_one(ecs_app, old_deploy
 
 @pytest.mark.django_db
 def test_rollback_falls_back_to_tag_when_no_digest_is_recorded(ecs_app, old_deployment, mock_service):
-    """Rows written before digest tracking existed have no image_digest and must still be
-    addressable — pinned by tag, same as before this feature."""
     app, _env = ecs_app
     assert old_deployment.image_digest is None
 
@@ -222,19 +202,11 @@ def test_secret_value_absent_from_preview_and_list_responses(ecs_app, old_deploy
     assert SECRET_VALUE not in str([d.__dict__ for d in deployments])
     assert SECRET_VALUE not in str(preview)
     assert preview["values_changed"] is True
-    assert preview["added_keys"] == ["API_KEY"]  # current has it, the old snapshot did not
+    assert preview["added_keys"] == ["API_KEY"]
 
-
-# ── EKS tag pinning ──────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_eks_deploy_pins_to_the_resolved_sha_not_the_requested_commit(monkeypatch):
-    """Before this fix, EKS pinned to the *requested* commit (chosen pre-build) while ECS
-    pinned to what the build actually resolved. Both must agree so Deployment.commit_sha
-    means the same thing on either compute type. The platform builder resolves the sha
-    up front via resolve_commit_sha (GitHub API in real life) — faked here, same as
-    test_platform_build_wiring.py's wiring tests, rather than relying on a build to
-    actually check anything out."""
     from types import SimpleNamespace as NS
 
     from api.builds.port import BuildHandle, BuildResult
@@ -298,11 +270,8 @@ def test_eks_deploy_pins_to_the_resolved_sha_not_the_requested_commit(monkeypatc
     assert row.commit_sha == resolved_sha
     assert row.tag_source == Deployment.TAG_SOURCE_RESOLVED_SHA
     assert row.image_tag == f"myapp-{resolved_sha}"
-    # The requested (pre-build) commit must NOT be what got pinned.
     assert "abcdef012345" not in row.image_tag
 
-
-# ── rollback: restores the old image, re-reads current env, no build call ──────
 
 @pytest.mark.django_db
 def test_rollback_pins_old_image_restores_resources_and_never_touches_the_builder(
@@ -334,8 +303,6 @@ def test_rollback_pins_old_image_restores_resources_and_never_touches_the_builde
     assert new_row.status == Deployment.STATUS_SUCCEEDED
     assert new_row.image_tag == old_deployment.image_tag
     assert new_row.rolled_back_from_id == old_deployment.id
-    # The row recorded by *this* rollback reflects envs re-read at rollback time
-    # (current app.envs), not the target's stale snapshot.
     current_keys, current_hash = snapshot_env(app.id, app.envs)
     assert set(new_row.env_keys) == set(current_keys)
     assert new_row.env_values_hash == current_hash
@@ -343,8 +310,6 @@ def test_rollback_pins_old_image_restores_resources_and_never_touches_the_builde
 
 @pytest.mark.django_db
 def test_rollback_reads_current_env_values_at_rollback_time(ecs_app, old_deployment, mock_service):
-    """Rolling back code must not roll back a rotated credential: the deployed task
-    definition uses whatever is in Application.envs right now, not the target's snapshot."""
     app, _env = ecs_app
     rotated = "sk-live-ROTATED-" + uuid.uuid4().hex
     app.envs = {"NODE_ENV": "production", "API_KEY": rotated}
@@ -356,11 +321,9 @@ def test_rollback_reads_current_env_values_at_rollback_time(ecs_app, old_deploym
 
     sent_envs = create_td.call_args.kwargs["envs"]
     assert sent_envs["API_KEY"] == rotated
-    assert sent_envs["PORT"] == str(old_deployment.port)  # PORT reflects the restored config
+    assert sent_envs["PORT"] == str(old_deployment.port)
     assert create_td.call_args.kwargs["image"].endswith(f":{old_deployment.image_tag}")
 
-
-# ── all-or-nothing on config ─────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_rollback_is_all_or_nothing_on_config_failure(ecs_app, old_deployment, mock_service):
@@ -377,21 +340,12 @@ def test_rollback_is_all_or_nothing_on_config_failure(ecs_app, old_deployment, m
     assert app.alloted_memory == original_memory
     assert app.port == original_port
     assert app.task_definition_arn == original_task_def
-    assert app.status == "FAILED"  # the outer failure handler still records the attempt
+    assert app.status == "FAILED"
     assert Deployment.objects.filter(application=app, status=Deployment.STATUS_FAILED).exists()
 
 
-# ── rollback recreates a service that no longer exists (F3 gap) ────────────────
-#
-# ApplicationRetryDeployView's cleanup job (ApplicationCleanupService._delete_ecs_service)
-# can delete the ECS service, target group and listener rule for an app that previously
-# deployed successfully — a rollback triggered after that (or before the retry's own
-# redeploy completes) must not assume update_service has anything to pin.
-
 @pytest.mark.django_db
 def test_rollback_updates_existing_service_without_recreating(ecs_app, old_deployment, mock_service):
-    """Service exists — the update_service path must stay exactly as it was, never
-    falling through to the create-service steps."""
     app, _env = ecs_app
 
     with patch("aws.ecs.ECSClient.create_service") as create_service:
@@ -400,7 +354,6 @@ def test_rollback_updates_existing_service_without_recreating(ecs_app, old_deplo
     create_service.assert_not_called()
     app.refresh_from_db()
     assert app.status == "ACTIVE"
-    # The pre-existing target group / listener rule are untouched — no new ones minted.
     assert app.target_group_arn == (
         f"arn:aws:elasticloadbalancing:us-east-1:{ACCOUNT_ID}:targetgroup/my-app-tg/abc"
     )
@@ -408,15 +361,12 @@ def test_rollback_updates_existing_service_without_recreating(ecs_app, old_deplo
 
 @pytest.mark.django_db
 def test_rollback_recreates_the_service_when_it_no_longer_exists(ecs_app, old_deployment, monkeypatch, settings):
-    settings.PLATFORM_BASE_DOMAIN = None  # infra has no dns_label — host mode is out of scope here
+    settings.PLATFORM_BASE_DOMAIN = None
     app, env = ecs_app
     session = MockSession(region="us-east-1", account_id=ACCOUNT_ID)
     service = ApplicationDeploymentService()
     monkeypatch.setattr(service, "_create_aws_session", lambda _infra: session)
 
-    # Mirror what ApplicationRetryDeployView's cleanup job actually does: delete the ECS
-    # service in AWS and null out the app's stored ARNs (target group and listener rule
-    # included — the cleanup job removes those too).
     session.client("ecs").delete_service(service="my-app-service")
     app.service_arn = None
     app.target_group_arn = None
@@ -468,11 +418,6 @@ def test_rollback_recreates_the_service_when_it_no_longer_exists(ecs_app, old_de
 def test_rollback_recreates_the_service_when_it_is_inactive_not_missing(
     ecs_app, old_deployment, monkeypatch, settings,
 ):
-    """ApplicationCleanupService._delete_ecs_service polls until the deleted service
-    reaches INACTIVE rather than until its record disappears outright — real ECS keeps an
-    INACTIVE service describable for a while. UpdateService against an INACTIVE service
-    raises ServiceNotActiveException, not ServiceNotFoundException; the recreate fallback
-    must trigger on either."""
     settings.PLATFORM_BASE_DOMAIN = None
     app, env = ecs_app
     session = MockSession(region="us-east-1", account_id=ACCOUNT_ID)
@@ -501,12 +446,9 @@ def test_rollback_recreates_the_service_when_it_is_inactive_not_missing(
 def test_rollback_recreate_aborts_if_infra_exits_before_creating_the_service(
     ecs_app, old_deployment, monkeypatch, settings,
 ):
-    """Exit lands right after the recreate path's target group is created, before the ECS
-    service itself is created (_create_ecs_service's own _abort_if_exited call). Must
-    abort there rather than finish recreating."""
     from api.services.exit_enforcement import InfrastructureExitedError
 
-    settings.PLATFORM_BASE_DOMAIN = None  # infra has no dns_label — host mode is out of scope here
+    settings.PLATFORM_BASE_DOMAIN = None
     app, _env = ecs_app
     infra = app.infrastructure
     session = MockSession(region="us-east-1", account_id=ACCOUNT_ID)
@@ -538,11 +480,9 @@ def test_rollback_recreate_aborts_if_infra_exits_before_creating_the_service(
     create_service.assert_not_called()
     app.refresh_from_db()
     assert app.status == "FAILED"
-    assert app.target_group_arn is not None  # created before exit landed
-    assert app.service_arn is None  # never reached
+    assert app.target_group_arn is not None
+    assert app.service_arn is None
 
-
-# ── expired ECR tag ──────────────────────────────────────────────────────────
 
 class _FakeEcrClient:
     def __init__(self, found: bool):
@@ -631,8 +571,6 @@ def test_rollback_on_an_expired_tag_fails_with_a_usable_message_before_touching_
     assert "no longer available" in app.error_message
 
 
-# ── 409 while a deploy is in flight ──────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_trigger_rollback_rejects_409_while_locked(ecs_app, old_deployment, monkeypatch):
     app, _env = ecs_app
@@ -690,8 +628,6 @@ def test_trigger_rollback_does_not_pause_when_enqueue_fails(ecs_app, old_deploym
     assert app.auto_deploy_paused is False
 
 
-# ── cross-tenant authz: 404 stranger / 403 invited ──────────────────────────
-
 @pytest.mark.django_db
 def test_stranger_gets_404_not_403(ecs_app, old_deployment):
     from api.models.user import User
@@ -748,8 +684,6 @@ def test_owner_can_list_and_preview(ecs_app, old_deployment):
 
 @pytest.mark.django_db
 def test_list_flags_a_latest_tagged_row_as_not_addressable(ecs_app):
-    """A `latest`-tag row (a CodeBuild project predating the two-tag buildspec) shows up in
-    history but the frontend must be able to tell it apart from a real rollback target."""
     from api.views.application import ApplicationDeploymentsView
 
     app, _env = ecs_app
@@ -777,8 +711,6 @@ def test_malformed_uuid_is_404_not_500(ecs_app):
     response = ApplicationDeploymentsView().get(_req(app.user_id), pk="not-a-uuid")
     assert response.status_code == 404
 
-
-# ── webhook: paused apps ignore pushes but still track the pointer ──────────
 
 @pytest.mark.django_db
 def test_webhook_ignores_push_while_paused_but_advances_commit(ecs_app, monkeypatch):
@@ -812,13 +744,11 @@ def test_webhook_ignores_push_while_paused_but_advances_commit(ecs_app, monkeypa
     assert response.data["reason"] == "auto-deploy paused"
     enqueue.assert_not_called()
     app.refresh_from_db()
-    assert app.project_commit_hash == sha  # pointer still advances so resume deploys the latest push
+    assert app.project_commit_hash == sha
 
 
 @pytest.mark.django_db
 def test_webhook_deploy_is_tagged_with_its_source(ecs_app, monkeypatch):
-    """The worker re-checks the pause at dequeue time for webhook jobs only — it has to be
-    able to tell a webhook-triggered job apart from a manual one."""
     import hashlib
     import hmac
     import json
@@ -847,13 +777,8 @@ def test_webhook_deploy_is_tagged_with_its_source(ecs_app, monkeypatch):
     enqueue.assert_called_once_with(str(app.id), str(app.infrastructure_id), source="webhook")
 
 
-# ── worker: closing the race between a queued webhook deploy and a rollback pin ─
-
 @pytest.mark.django_db
 def test_worker_skips_a_webhook_job_when_the_app_is_paused_at_dequeue_time(ecs_app, monkeypatch):
-    """The webhook already checks auto_deploy_paused before enqueueing, but a job already
-    sitting in the queue when a rollback pins the app must not still run once the worker
-    picks it up — the worker re-reads the row and checks again."""
     from api.management.commands.run_worker import execute_deploy_job
 
     app, _env = ecs_app
@@ -875,8 +800,6 @@ def test_worker_skips_a_webhook_job_when_the_app_is_paused_at_dequeue_time(ecs_a
 
 @pytest.mark.django_db
 def test_worker_still_deploys_a_manual_job_even_if_somehow_paused(ecs_app, monkeypatch):
-    """The source tag is what gates the re-check — a manual deploy job (no `source`) must
-    never be silently skipped, since the view that enqueues it already cleared the pause."""
     from api.management.commands.run_worker import execute_deploy_job
 
     app, _env = ecs_app
@@ -927,8 +850,6 @@ def test_resume_auto_deploy_clears_the_pause_without_deploying(ecs_app):
     app.refresh_from_db()
     assert app.auto_deploy_paused is False
 
-
-# ── EKS rollback: patch image + env, restore resources ──────────────────────
 
 @pytest.fixture
 def eks_app(schema_db):
@@ -1018,8 +939,8 @@ def test_eks_rollback_patches_image_and_env_and_restores_resources(
     image = deployment.spec.template.spec.containers[0].image
     assert image.endswith(f":{eks_old_deployment.image_tag}")
     env_dict = {e.name: e.value for e in deployment.spec.template.spec.containers[0].env}
-    assert env_dict["FOO"] == "bar"  # current env value, never the target snapshot's
-    assert env_dict["PORT"] == "3000"  # restored port
+    assert env_dict["FOO"] == "bar"
+    assert env_dict["PORT"] == "3000"
 
     new_row = Deployment.objects.exclude(id=eks_old_deployment.id).get(application=app)
     assert new_row.triggered_by == Deployment.TRIGGERED_BY_ROLLBACK

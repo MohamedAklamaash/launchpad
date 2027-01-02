@@ -23,10 +23,6 @@ interface Inventory {
   items: Row[];
 }
 
-// One case per provider that lists what exists in a connected account. The actions come from the
-// API's own catalog, so a provider with none is skipped and one that adds some is covered without
-// touching this file. Only a non-destructive, non-tag action runs, on a row Launchpad does not
-// manage, and only against a simulated inventory: the demo stack never reaches a cloud account.
 for (const provider of providers().filter((p) => p.available && p.discovery)) {
   test(`${provider.label}: Your cloud changes an existing resource and refuses a managed one`, async ({ page, guard }) => {
     guard.allowResponse(409, /\/inventory\/actions/);
@@ -63,12 +59,10 @@ for (const provider of providers().filter((p) => p.available && p.discovery)) {
     await expect(page.getByText(/simulated|starting|stopping|rebooting|already/i).first()).toBeVisible();
     await expect(confirm).toBeHidden();
 
-    // The audit trail and the refreshed inventory both show it.
     const after = await pageApi<Inventory>(page, `/infrastructures/${infra!.id}/inventory/?page_size=200`);
     const changed = after.items.find((r) => r.id === target!.id)!;
     if (spec.id !== 'reboot') expect(changed.status).not.toBe(target!.status);
 
-    // Launchpad's own rows say why they cannot be changed, and the server refuses them too.
     const managed = inventory.items.find((r) => r.launchpad_managed && (r.available_actions?.length ?? 0) > 0);
     if (managed) {
       expect(managed.available_actions!.every((a) => !a.enabled && a.reason)).toBe(true);

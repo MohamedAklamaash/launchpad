@@ -1,6 +1,3 @@
-"""Real serverless-container runtime (Cloud Run, Container Apps), mock-verified: the broker in
-infrastructure-service is faked. URLs come from the provider's response, and they have the same
-shape as the demo simulation's (parity), so demo and real look alike in the dashboard."""
 import re
 import uuid
 

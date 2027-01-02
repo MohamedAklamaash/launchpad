@@ -1,5 +1,3 @@
-"""The health and alert fields on the application list and detail responses, the alerts toggle on
-PATCH, and EC2 (Docker host) metrics: CloudWatch AWS/EC2 series, with memory reported unavailable."""
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace

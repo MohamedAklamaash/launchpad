@@ -3,12 +3,6 @@ from shared.utils.org_id import personal_org_id
 
 
 def backfill_organization_id(apps, schema_editor):
-    """Stamps rows created after 0006 ran but before create paths wrote the column. With
-    ORGS_ENABLED on, a NULL organization_id is inaccessible, so this runs once more before
-    any flag flip. Infrastructure rows get the personal-org formula 0006 used. A Billing row
-    takes the organization_id of the infrastructure named in its metadata, falling back to
-    the payer's personal org. Rows already stamped are untouched, which makes a re-run a
-    no-op."""
     Infrastructure = apps.get_model('api', 'Infrastructure')
     Billing = apps.get_model('api', 'Billing')
 

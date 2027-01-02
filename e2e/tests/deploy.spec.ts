@@ -29,7 +29,6 @@ async function activeAppOn(page: Page, providerId: string): Promise<App | undefi
   return undefined;
 }
 
-// Another journey may have a deploy in flight; give it time to settle before giving up.
 async function appOn(page: Page, providerId: string): Promise<App | undefined> {
   const deadline = Date.now() + 60_000;
   for (;;) {
@@ -45,7 +44,6 @@ async function waitForActive(page: Page, appId: string) {
     .toBe('ACTIVE');
 }
 
-// DEMO.md 6:00-8:00 on one seeded app per cloud: redeploy, build logs, live runtime logs, rollback.
 for (const provider of providers().filter((p) => p.available)) {
   test.describe(`${provider.label} app`, () => {
     test.describe.configure({ mode: 'serial', timeout: 300_000 });

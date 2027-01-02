@@ -1,10 +1,3 @@
-"""R4 (security review): dns_label is write-once in the application-service read-model.
-
-It feeds directly into every hostname this service builds (api/common/host_url.py), so
-neither ingestion path (infrastructure.created's upsert_infrastructure, or
-infrastructure.host_readiness_updated's own consumer) may let a later event with a
-DIFFERENT value silently repoint an infra's hostname namespace once one is already stored.
-"""
 import json
 import uuid
 from types import SimpleNamespace
@@ -39,8 +32,6 @@ def _base_payload(user_id, infra_id, **overrides):
     payload.update(overrides)
     return payload
 
-
-# ── upsert_infrastructure (infrastructure.created) ──────────────────────────────────────
 
 @pytest.mark.django_db
 def test_dns_label_is_set_on_first_write(repo, make_user):
@@ -93,8 +84,6 @@ def test_malformed_dns_label_is_rejected_on_first_write(repo, make_user):
     assert infra.dns_label is None
 
 
-# ── HostReadinessEventConsumer (infrastructure.host_readiness_updated) ──────────────────
-
 @pytest.fixture
 def consumer():
     from api.messaging.consumers.infrastructure import HostReadinessEventConsumer
@@ -143,7 +132,6 @@ def test_host_readiness_event_cannot_overwrite_an_existing_dns_label(consumer, m
     ch.basic_ack.assert_called_once_with(delivery_tag=1)
     infra.refresh_from_db()
     assert infra.dns_label == "0123456789abcdef"
-    # The rest of the snapshot still applies — only dns_label is refused.
     assert infra.dns_synced is True
     assert infra.https_ready is True
 

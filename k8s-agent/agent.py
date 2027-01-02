@@ -1,20 +1,3 @@
-"""Launchpad in-cluster agent for a bring-your-own Kubernetes cluster that Launchpad cannot dial.
-
-Runs as one Deployment in the Launchpad namespace, as the launchpad-deployer ServiceAccount.
-It opens no port. It long-polls Launchpad over outbound HTTPS with a per-cluster agent token,
-receives one signed command at a time, verifies the Ed25519 signature with the public key it was
-installed with, checks the command against an allowlist derived from the Launchpad policy (its own
-namespace only, the verbs the Role grants, nothing else), runs it against the in-cluster API
-server with its projected ServiceAccount token, and posts the status and JSON body back.
-
-Security properties it enforces on its own, independent of RBAC:
-- unsigned, mis-signed, expired, replayed, or foreign-infrastructure commands are refused;
-- a command may only touch this namespace (from the downward API), with a verb the policy grants
-  for that resource; cluster-wide reads are allowed only when the installed rules say so;
-- it never follows redirects, never prints a token, and exits when Launchpad says its token is gone.
-
-Standard library plus `cryptography` (Ed25519); no Kubernetes client, no shell.
-"""
 import base64
 import hashlib
 import json
@@ -33,7 +16,6 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 VERSION = "1"
-# Relative to LAUNCHPAD_URL, the Launchpad API base (https://<launchpad>/api through the gateway).
 POLL_PATH = "/infrastructures/agents/k8s/poll/"
 RESULT_PATH = "/infrastructures/agents/k8s/result/"
 API_SERVER = os.environ.get("LAUNCHPAD_AGENT_API_SERVER", "https://kubernetes.default.svc")
@@ -68,12 +50,11 @@ def _opener(cafile=None, insecure_http=False):
         context = ssl.create_default_context()
     handlers.append(urllib.request.HTTPSHandler(context=context))
     if not insecure_http:
-        handlers.append(urllib.request.HTTPHandler())  # present, but refused by _check_scheme
+        handlers.append(urllib.request.HTTPHandler())
     return urllib.request.build_opener(*handlers)
 
 
 def canonical(command: dict) -> bytes:
-    """The bytes Launchpad signed: a fixed subset of fields, sorted keys, no whitespace."""
     fields = {k: command[k] for k in ("id", "infra_id", "method", "path", "query", "body_sha256", "iat", "exp")}
     return json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
 
@@ -124,8 +105,6 @@ class Verifier:
 
 
 class Allowlist:
-    """(method, path) -> allowed, from the policy's Role rules (namespaced) and optional cluster-wide
-    read rules. Rules are plain data: [{apiGroups, resources, verbs, resourceNames?}]."""
 
     def __init__(self, namespace: str, namespace_rules: list, cluster_rules: list | None = None):
         if not _SAFE_SEGMENT.match(namespace or ""):
@@ -165,8 +144,6 @@ class Allowlist:
 
     @staticmethod
     def _verb(method: str, name: str | None, query: list) -> str:
-        # Long-lived streams never fit a request/response command; the clients send
-        # watch=false / follow=false routinely, so only a true value is refused.
         if any(k in _WATCH_PARAMS and str(v).lower() in ("1", "true", "yes") for k, v in query):
             raise Refused("watch and follow are not allowed")
         if method == "GET":
@@ -224,8 +201,6 @@ class Agent:
         self.sa_token_path = config.get("sa_token_path", f"{SA_DIR}/token")
         self.sa_ca_path = config.get("sa_ca_path", f"{SA_DIR}/ca.crt")
         self.api_server = config.get("api_server", API_SERVER).rstrip("/")
-        # LAUNCHPAD_AGENT_ALLOW_HTTP=1 is a test-only switch (the kind lane's stand-in Launchpad and
-        # API server speak plain HTTP on loopback); a real install always uses https for both.
         self.allow_http = bool(config.get("allow_http", False))
         _check_scheme(self.url, self.allow_http)
         _check_scheme(self.api_server, self.allow_http)
@@ -240,7 +215,6 @@ class Agent:
         return self._cluster
 
     def poll_once(self) -> bool:
-        """One poll. Returns False when Launchpad has revoked this agent (401)."""
         request = urllib.request.Request(
             f"{self.url}{POLL_PATH}", method="POST",
             data=json.dumps({"infra_id": self.infra_id, "agent_version": VERSION, "namespace": self.namespace}).encode(),

@@ -1,6 +1,3 @@
-"""EKS provision composition: apply -> outputs -> bootstrap -> EKS field map -> ACTIVE,
-and the trap case: bootstrap timeout -> inline rollback destroy -> ERROR with the
-distinct marker."""
 import json
 import uuid
 from unittest.mock import patch

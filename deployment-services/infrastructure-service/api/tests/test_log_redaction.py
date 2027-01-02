@@ -1,13 +1,3 @@
-"""The provisioning-log redactor.
-
-Terraform stdout/stderr is persisted to Environment.logs and error_message and emailed on
-failure. It carries the STS credentials terraform ran with (provider diagnostics), the
-ElastiCache auth token (plan diffs, state errors), and — on an AssumeRole failure — the
-platform's own account id and IAM user ARN. These tests seed each of those shapes into
-every place terraform can print it and assert nothing survives, then guard the other
-direction: a realistic failed apply must still tell the customer what failed.
-"""
-
 import random
 
 import pytest
@@ -21,11 +11,6 @@ from api.services.log_redaction import (
 from api.services.terraform_worker import MAX_LOG_CHARS, _capped_logs
 from api.validators import EKS_PUBLIC_ACCESS_CIDRS_GUIDANCE
 
-# Assembled from parts rather than written as literals. These have to match the exact
-# AWS key and secret shapes, because those shapes are what the redactor keys on — and a
-# literal of the exact shape is, to a secret scanner, indistinguishable from a real
-# credential. api/tests/test_mode.py sidesteps the same detector by using a deliberately
-# over-length key; this suite cannot, since the length is the thing under test.
 ACCESS_KEY = "ASIA" + "NOTAREALKEY00000"
 SECRET_KEY = ("notarealsecret" * 3)[:40]
 SESSION_TOKEN = ("notarealsessiontoken" * 50)[:900]
@@ -80,8 +65,6 @@ PLACEMENTS = {
 @pytest.mark.parametrize("placement", PLACEMENTS)
 @pytest.mark.parametrize("seed", SEEDS, ids=[s[:12] for s in SEEDS])
 def test_seeded_secrets_never_survive(seed, placement):
-    """Checked against the dewrapped output as well: a wrapped token that leaks in two
-    halves is absent from `out` as a substring and present in the log all the same."""
     text = PROGRESS_LINE + PLACEMENTS[placement](seed) + PROGRESS_LINE
     out = redact_provisioning_text(text, secrets=CREDENTIALS).text
     for fragment in _must_not_survive(seed):
@@ -91,8 +74,6 @@ def test_seeded_secrets_never_survive(seed, placement):
 
 @pytest.mark.parametrize("seed", SEEDS, ids=[s[:12] for s in SEEDS])
 def test_seeded_secrets_never_survive_at_the_log_cap_boundary(seed):
-    """Redaction must run before the tail-slice: if the cut lands inside a secret the
-    slice keeps its second half."""
     block = f"Error: provider setup: {seed}\n"
     filler_len = MAX_LOG_CHARS - len(block) + len(seed) // 2
     raw = PROGRESS_LINE * (filler_len // len(PROGRESS_LINE) + 1) + block
@@ -101,8 +82,6 @@ def test_seeded_secrets_never_survive_at_the_log_cap_boundary(seed):
         assert fragment not in out
 
 
-# Every shape terraform or the worker can emit, plus the shapes the redactor itself
-# emits. Multi-line entries are wrapped values and stay together as one unit.
 LINE_SHAPES = [
     "module.vpc.aws_vpc.main: Creating...",
     "module.vpc.aws_vpc.main: Still creating... [10s elapsed]",
@@ -155,11 +134,6 @@ LINE_SHAPES = [
 
 
 def test_redaction_is_idempotent():
-    """The fixed-point claim in the module docstring, held against random orderings of
-    every line shape rather than one fixture that happens to sit in terminator order.
-    `_capped_logs` re-redacts already-redacted text on every append, so a shape that
-    classifies differently on a second pass drifts on every write. First pass with the
-    STS secrets as `_tf_result` runs it, second pass without as `_capped_logs` does."""
     rng = random.Random(0xC0FFEE)
     for _ in range(3000):
         text = "\n".join(rng.choices(LINE_SHAPES, k=rng.randint(1, 20)))
@@ -168,11 +142,6 @@ def test_redaction_is_idempotent():
 
 
 def test_keeps_resource_lifecycle_lines_and_masks_ids():
-    """`[id=…]` is masked for every resource type rather than allowlisted per type: the
-    id slot is a free-form provider value, and for `aws_iam_access_key` it is the access
-    key id, for `aws_secretsmanager_secret_version` the versioned secret ARN. There is no
-    closed list of which types put a credential there, and nothing actionable is lost —
-    the address survives, and the id is on the customer's own console."""
     text = (
         "module.vpc.aws_vpc.main: Creating...\n"
         "module.vpc.aws_vpc.main: Still creating... [10s elapsed]\n"
@@ -210,11 +179,6 @@ def test_keeps_diagnostic_block_with_box_drawing_and_wrapped_continuation():
 
 
 def test_wrapped_access_key_withholds_the_whole_block():
-    """Terraform wraps at 80 columns, so a value arrives as `TOK\\n│ EN`; the block is
-    dewrapped before the scrub patterns are re-checked and withheld whole if one still
-    matches. This case passes even without boundary-safe dewrapping because the access
-    key pattern has no boundary assertions — the bare-token test below is the one that
-    generalises."""
     out = redact_provisioning_text(_wrapped(ACCESS_KEY)).text
     assert out == WITHHELD_DIAGNOSTIC
 
@@ -224,11 +188,6 @@ def test_wrapped_access_key_withholds_the_whole_block():
     "module.vpc.aws_vpc.main",
 ], ids=["withheld-by-resource-word", "withheld-by-dewrapped-shape"])
 def test_bare_wrapped_auth_token_never_survives(address):
-    """The HIGH finding: an unquoted 32-alnum token split by a wrap seam. Each half is
-    under 32 chars, so the per-line scrub cannot see it, and the old whitespace-collapse
-    glued the halves to the neighbouring words so the boundary assertions failed too.
-    The neutral address exercises the dewrap path on its own; `random_password` is the
-    resource that actually holds the token and is caught by the keyword gate as well."""
     block = (
         "╷\n│ Error: updating replication group: something went wrong\n"
         f"│ generated value {AUTH_TOKEN[:18]}\n│ {AUTH_TOKEN[18:]} was not accepted\n"
@@ -244,10 +203,6 @@ def test_bare_wrapped_auth_token_never_survives(address):
     "module.pg.aws_secretsmanager_secret_version.master",
 ])
 def test_elasticache_diagnostic_block_is_withheld_whole(address):
-    """A block that mentions a credential-holding resource anywhere in its text is
-    withheld whole regardless of what the scrub patterns find: the token's shape is a
-    contract with a terraform module, not something this module can prove. Only the
-    AWS error code survives."""
     block = (
         "╷\n│ Error: updating replication group: InvalidParameterValue: bad token abc\n"
         f"│ \n│   with {address},\n│   on modules/x/main.tf line 60:\n╵\n"
@@ -258,10 +213,6 @@ def test_elasticache_diagnostic_block_is_withheld_whole(address):
 
 
 def test_withheld_elasticache_failure_keeps_the_error_code():
-    """Anti-over-aggression guard, the ElastiCache counterpart of
-    `test_keeps_progress_and_error_code`: the most common ElastiCache failures carry no
-    token at all (node type unavailable, missing subnet group), and a bare marker would
-    leave the customer nothing to act on."""
     block = (
         "╷\n│ Error: creating ElastiCache Replication Group (infra-abc-redis): operation error ElastiCache:\n"
         "│ CreateReplicationGroup, https response error StatusCode: 400, RequestID: 6f1c2e3d-1111-2222-3333-444455556666,\n"
@@ -305,8 +256,6 @@ def test_oversized_diagnostic_block_is_withheld():
 
 
 def test_keeps_progress_and_error_code():
-    """Anti-over-aggression guard: a failed apply must still say which resource failed
-    and why, or the customer has nothing to act on."""
     out = redact_provisioning_text(FAILED_APPLY)
     assert "module.ecs.aws_ecs_cluster.main: Creating..." in out.text
     assert "AccessDeniedException" in out.text
@@ -328,9 +277,6 @@ def test_keeps_progress_and_error_code():
     EKS_PUBLIC_ACCESS_CIDRS_GUIDANCE,
 ])
 def test_platform_composed_messages_survive_verbatim(message):
-    """Drop-by-default means every worker-composed sentence that reaches error_message
-    needs a template here; a wording change in the worker without one silently stores
-    `… (1 lines withheld)` instead."""
     assert redact_provisioning_text(message).text == message
 
 
@@ -340,11 +286,6 @@ def test_none_and_empty_are_safe():
 
 
 def test_customer_owned_state_bucket_survives():
-    """The state bucket lives in the customer's own account and this text is same-tenant
-    (the owner and anyone they invited), so the name discloses nothing they cannot already
-    read off their own dashboard. It is also the only actionable fact in a backend failure
-    — withholding it was over-redaction that made the diagnostic useless to the people
-    allowed to see it."""
     bucket = "launchpad-tf-state-123456789012-us-east-1"
     text = (
         "╷\n"
@@ -356,8 +297,6 @@ def test_customer_owned_state_bucket_survives():
 
 
 def test_platform_iam_principal_is_still_scrubbed():
-    """The counterpart: the platform's own IAM user is cross-tenant disclosure and must
-    never survive, however the diagnostic is shaped."""
     text = (
         "╷\n"
         "│ Error: error configuring S3 Backend: AccessDenied for "

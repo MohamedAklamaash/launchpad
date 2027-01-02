@@ -1,6 +1,3 @@
-"""Which way one build runs, Dockerfile or buildpacks, decided from the app's choice, the
-platform flag and what the source tarball holds. Provider-neutral: a backend that cannot run
-buildpacks says so through `BuildBackend.supports_buildpacks`, not through a cloud name."""
 import tarfile
 from dataclasses import dataclass
 
@@ -23,7 +20,6 @@ UNAVAILABLE_MESSAGE = (
 
 
 def missing_dockerfile_note() -> str:
-    """Appended where a backend without buildpacks support finds no Dockerfile."""
     return " Builds without a Dockerfile (buildpacks) are not available on this target yet." if buildpacks_enabled() else ""
 
 
@@ -42,7 +38,6 @@ class BuildPlan:
 
 
 def effective_strategy(strategy: str | None) -> str:
-    """With the platform flag off every build is a Dockerfile build, whatever the app stored."""
     if not buildpacks_enabled():
         return STRATEGY_DOCKERFILE
     return strategy or STRATEGY_AUTO
@@ -98,9 +93,6 @@ DOCKERFILE_BUILD_STEPS_FIX = (
 
 def plan_build(strategy: str | None, tarball_path, context_dir: str, dockerfile: str,
                commands: BuildCommands = NO_COMMANDS) -> BuildPlan:
-    """`context_dir` and `dockerfile` as in port.context_and_dockerfile. Raises BuildError, before
-    anything is uploaded or started, when the source cannot be built: the Dockerfile is missing or
-    buildpacks are wanted and the tree is not something they can build (api/builds/preflight.py)."""
     chosen = effective_strategy(strategy)
     names = tarball_file_names(tarball_path)
     has_dockerfile = f"{context_dir}/{dockerfile}" in names

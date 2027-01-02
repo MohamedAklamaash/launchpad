@@ -63,19 +63,13 @@ USAGE
 fi
 
 SERVICE_ACCOUNT="launchpad-deployer"
-# Optional cluster-wide read-only access (create_k8s_service_account.sh --discovery). Cluster-scoped,
-# so the namespaced ServiceAccount cannot own it: it is removed by name, and only when its binding
-# names this namespace's ServiceAccount (another connection on the same cluster may share the name).
 DISCOVERY_ROLE="launchpad-discovery"
 DEFAULT_NAMESPACE="launchpad"
 LB_USD_PER_DAY="0.60"
 VOLUME_USD_PER_GB_MONTH="0.10"
-# Namespaced kinds listed when the namespace still exists, and when looking for labelled strays.
 NAMESPACED_KINDS="deployments.apps,statefulsets.apps,daemonsets.apps,cronjobs.batch,jobs.batch,horizontalpodautoscalers.autoscaling,ingresses.networking.k8s.io,networkpolicies.networking.k8s.io,services,persistentvolumeclaims,configmaps,secrets,serviceaccounts,roles.rbac.authorization.k8s.io,rolebindings.rbac.authorization.k8s.io,pods"
 CLUSTER_KINDS="persistentvolumes,clusterroles.rbac.authorization.k8s.io,clusterrolebindings.rbac.authorization.k8s.io,customresourcedefinitions.apiextensions.k8s.io,storageclasses.storage.k8s.io,ingressclasses.networking.k8s.io,priorityclasses.scheduling.k8s.io,mutatingwebhookconfigurations.admissionregistration.k8s.io,validatingwebhookconfigurations.admissionregistration.k8s.io"
 
-# The whole script lives in main, called on the last line, so a download cut off mid-stream
-# (`curl | bash`) fails to parse and runs nothing.
 main() {
 
 MODE="delete"
@@ -192,10 +186,6 @@ _post_report
 _finish
 }
 
-########################################
-# HELPERS
-########################################
-
 _fail() {
   echo "" >&2
   echo "ERROR: $*" >&2
@@ -219,8 +209,6 @@ _report_url_ok() {
   return 1
 }
 
-# Sends the final check to Launchpad, which stores it as this infrastructure's certificate. The
-# token goes in a header read from a mode-0600 file, never on curl's command line.
 _post_report() {
   local code body message
   [ -n "$REPORT_URL" ] || return 0
@@ -259,8 +247,6 @@ _sleep() {
   sleep "${LAUNCHPAD_RETRY_SLEEP:-2}"
 }
 
-# Reads a value; prints "ERR" (and returns 1) when the API call failed for any reason other than
-# NotFound, which prints nothing.
 _read() {
   local out err
   err="$(mktemp)"
@@ -287,7 +273,6 @@ _selector() {
 }
 
 _gb() {
-  # Kubernetes quantity -> GB (decimal), e.g. 10Gi -> 10.74, 500Mi -> 0.52.
   awk -v q="$1" 'BEGIN {
     n = q + 0; u = q; sub(/^[0-9.]+/, "", u)
     m["Ki"]=1024; m["Mi"]=1024^2; m["Gi"]=1024^3; m["Ti"]=1024^4
@@ -305,15 +290,10 @@ _reset_report() {
   CHECKED_SCOPES=(); UNCHECKED_SCOPES=()
 }
 
-# _left KIND NAME LOCATION BILLABLE(true|false) USD|null STATUS REASON COMMAND
 _left() {
   L_KIND+=("$1"); L_NAME+=("$2"); L_LOC+=("$3"); L_BILLABLE+=("$4"); L_USD+=("$5")
   L_STATUS+=("$6"); L_REASON+=("$7"); L_CMD+=("$8")
 }
-
-########################################
-# PLAN AND CONFIRMATION
-########################################
 
 _check_namespace_is_ours() {
   local managed infra phase
@@ -387,10 +367,6 @@ _confirm() {
   [ "$answer" = "$NAMESPACE" ] || _fail "Confirmation did not match. Nothing was changed."
 }
 
-########################################
-# QUERIES (read-only)
-########################################
-
 _load_balancers() {
   _k -n "$NAMESPACE" get services \
     -o jsonpath='{range .items[?(@.spec.type=="LoadBalancer")]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true
@@ -401,13 +377,11 @@ _claims() {
     -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.resources.requests.storage}{" "}{.spec.volumeName}{"\n"}{end}' 2>/dev/null || true
 }
 
-# Volumes whose claim is (or was) in the namespace: "name capacity reclaimPolicy phase".
 _bound_volumes() {
   _k get persistentvolumes \
     -o jsonpath="{range .items[?(@.spec.claimRef.namespace==\"$NAMESPACE\")]}{.metadata.name}{\" \"}{.spec.capacity.storage}{\" \"}{.spec.persistentVolumeReclaimPolicy}{\" \"}{.status.phase}{\"\\n\"}{end}" 2>/dev/null || true
 }
 
-# True when the launchpad-discovery binding grants this namespace's ServiceAccount.
 _discovery_here() {
   local subjects
   subjects="$(_k get clusterrolebinding "$DISCOVERY_ROLE" \
@@ -425,14 +399,9 @@ _labelled_cluster_objects() {
   _k get "$CLUSTER_KINDS" -l "$(_selector)" -o name 2>/dev/null || true
 }
 
-########################################
-# DELETION
-########################################
-
 _revoke_access() {
   _step "Delete ServiceAccount $NAMESPACE/$SERVICE_ACCOUNT (owns the Role, RoleBinding, token and pull secret)"
   _k -n "$NAMESPACE" delete serviceaccount "$SERVICE_ACCOUNT" --ignore-not-found --wait=true | sed 's/^/    /'
-  # Clusters onboarded with policy v1 have no owner references; delete those objects by name.
   _k -n "$NAMESPACE" delete rolebinding,role "$SERVICE_ACCOUNT" --ignore-not-found | sed 's/^/    /'
   _k -n "$NAMESPACE" delete secret launchpad-deployer-token launchpad-registry --ignore-not-found | sed 's/^/    /'
   _delete_discovery
@@ -462,7 +431,6 @@ _delete_load_balancers() {
 
 _delete_namespace() {
   local deadline phase
-  # Recorded now: once the claims are gone, only the volumes' claimRef points back here.
   BOUND_BEFORE="$(_bound_volumes)"
   _step "Delete namespace $NAMESPACE and everything in it"
   if [ "$NS_STATE" = "Terminating" ]; then
@@ -481,8 +449,6 @@ _delete_namespace() {
   _report_stuck_namespace
 }
 
-# Never removes finalizers itself: a finalizer means a controller still has cleanup to do (for
-# a LoadBalancer Service, releasing the cloud load balancer), and skipping it leaks the resource.
 _report_stuck_namespace() {
   local conditions holders
   echo ""
@@ -539,8 +505,6 @@ _delete_retained_volumes() {
       *) echo "    kept volume $name (reclaim policy Retain); the final check lists it"; continue ;;
     esac
     _step "Delete retained volume $name ($size)"
-    # Switching the policy to Delete makes the storage driver delete the disk as well; deleting
-    # only the PersistentVolume object would leave the disk in your cloud account.
     _k patch persistentvolume "$name" --type=merge -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}' | sed 's/^/    /'
     deadline=$((SECONDS + TIMEOUT))
     while [ -n "$(_read get persistentvolume "$name" -o name || true)" ] && [ "$SECONDS" -lt "$deadline" ]; do
@@ -567,10 +531,6 @@ _delete_labelled_cluster_objects() {
     _k delete "$object" --ignore-not-found | sed 's/^/    /'
   done <<<"$objects"
 }
-
-########################################
-# VERIFY (read-only)
-########################################
 
 _verify() {
   local phase objects line name size policy usd handle
@@ -730,13 +690,9 @@ _json_list() {
   printf ']'
 }
 
-# The same shape as Launchpad's VerifyReport.to_dict, so the dashboard can store it as the
-# certificate.
 _write_json() {
   local i first=1 ok=false
   [ -n "$JSON_OUT" ] || return 0
-  # As VerifyReport.ok: a volume kept on purpose (status retained) is listed with its cost but
-  # does not block the certificate; anything else left, or anything unchecked, does.
   ok=true
   [ "${#UNCHECKED_SCOPES[@]}" = 0 ] || ok=false
   for i in "${!L_KIND[@]}"; do

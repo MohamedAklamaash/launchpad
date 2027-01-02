@@ -1,6 +1,3 @@
-"""Real run (lp-real-e2e): after a worker restart the dead worker's deployment lock blocked the app for the
-full lock TTL. The TTL only has to outlive a few missed heartbeats; the heartbeat keeps the lock alive while
-a job runs, and must survive a transient Redis error, or a short TTL would hand the app to a second worker."""
 import threading
 from unittest.mock import MagicMock
 

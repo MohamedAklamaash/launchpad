@@ -1,6 +1,3 @@
-"""Platform kill switch (shared/kill_switch.py): env or admin API pauses new provisioning and
-databases with a 503 `platform_paused`; teardown stays allowed; the admin API is off without
-PLATFORM_ADMIN_TOKEN and bearer-authenticated; a Redis outage reads as off."""
 import json
 import uuid
 

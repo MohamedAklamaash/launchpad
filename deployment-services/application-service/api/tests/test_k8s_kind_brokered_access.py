@@ -1,12 +1,3 @@
-"""Real-cluster lane for the GKE/AKS access path: BrokeredAccess against a live kind API server.
-
-infrastructure-service's broker is replaced by a localhost HTTP stub that answers exactly what
-the real one returns (endpoint, ca_data, bearer, expires_at), using a kind ServiceAccount token
-that deploy/k8s-kind/run-kind-lane.sh mints. Proves the application-service half end to end:
-the internal call and its token header, CA pinning, bearer auth, and a write. It does not prove
-Azure/Google issue that bearer (no account), and it stops at connect: kind has no GKE/AKS
-ingress class, so a full rollout would fail for a reason unrelated to access.
-"""
 import json
 import os
 import threading

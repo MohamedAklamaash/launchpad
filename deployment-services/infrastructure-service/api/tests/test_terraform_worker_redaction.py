@@ -1,10 +1,3 @@
-"""Redaction is applied at the worker boundary, not left to each write site.
-
-Two live leaks closed here: `error_message` used to receive raw terraform stderr, and the
-worker's generic exception handler stored `str(e)` — for a boto3 ClientError from
-AssumeRole that string carries the platform's own account id and IAM user ARN.
-"""
-
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,14 +13,6 @@ from api.services.terraform_worker import (
 from botocore.exceptions import ClientError
 from django.utils import timezone
 
-# Assembled from parts rather than written as literals. These have to match the exact
-# AWS key and secret shapes, because those shapes are what the redactor keys on — and a
-# literal of the exact shape is, to a secret scanner, indistinguishable from a real
-# credential. api/tests/test_mode.py sidesteps the same detector by using a deliberately
-# over-length key; this suite cannot, since the length is the thing under test.
-# authenticate_infrastructure returns the STS credentials now — they are no longer
-# persisted on the infrastructure row. A bare MagicMock flows into the redactor as a
-# non-string secret and raises inside it, which surfaces as an unrelated ERROR state.
 CREDENTIALS = {
     "aws_access_key_id": "ASIA" + "NOTAREALKEY00000",
     "aws_secret_access_key": ("notarealsecret" * 3)[:40],
@@ -89,8 +74,6 @@ def _handle_failure(infra, result, retry_count=0):
     )
 
 
-# ── _exec_tf never returns raw terraform text ─────────────────────────────────
-
 def test_exec_tf_scrubs_credential_values_from_logs_and_error():
     stderr = "Error: configuring provider: " + " ".join(CREDENTIALS.values()) + "\n"
     result = _exec_tf_with(INIT_OK, _failed(stderr))
@@ -131,8 +114,6 @@ def test_transient_retry_still_fires_after_redaction(make_infra_env):
     assert env.error_message.startswith("Retry 1:")
 
 
-# ── the live leaks ────────────────────────────────────────────────────────────
-
 def test_database_error_message_is_redacted(make_infra_env):
     from api.models.database import Database
 
@@ -168,9 +149,6 @@ def test_error_message_is_capped_and_keeps_cleanup_suffix(make_infra_env):
 
 
 def test_capped_error_is_a_fixed_point_of_the_redactor():
-    """Same property as `test_capped_logs_is_a_fixed_point_of_the_redactor`, for the
-    head clip: the cut lands inside one of many small diagnostic blocks, and the
-    trailing partial line is dropped rather than stored."""
     block = ("╷\n│ Error: creating ECS Cluster: AccessDeniedException: not authorized\n"
              "│   with module.ecs.aws_ecs_cluster.main,\n╵\n")
     huge = block * (MAX_ERROR_CHARS // len(block) + 5)
@@ -192,9 +170,6 @@ def test_generic_exception_error_message_reduces_client_error(make_infra_env, fi
 
 
 def test_run_worker_never_emails_a_raw_exception_string():
-    """`run_provision`/`run_destroy` are closures inside the management command and
-    cannot be driven in isolation; hold the invariant at the source instead, the same
-    way `test_cap_is_applied_in_exactly_one_place` does."""
     from api.management.commands import run_worker
 
     source = Path(run_worker.__file__).read_text()

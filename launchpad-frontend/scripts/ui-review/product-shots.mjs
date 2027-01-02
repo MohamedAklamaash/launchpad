@@ -1,5 +1,3 @@
-// Real product frames for the landing. usage: ACCESS= REFRESH= node product-shots.mjs <outDir>
-// 2x captures, light theme, reduced motion, after networkidle; crops are done by the caller.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 const out = process.argv[2]; fs.mkdirSync(out, { recursive: true });

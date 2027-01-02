@@ -2,9 +2,6 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 
-// env.ts validates process.env at import time via zod — every required field needs a
-// value before the first (dynamic) import of anything that pulls it in, since these are
-// test-only dummy values, never real secrets.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -26,12 +23,6 @@ process.env.REDIS_PORT = '1';
 process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 
-// Importing the controller pulls in InvitedUserFacade -> InvitedUserService, which
-// constructs a BullMQ Queue and an AMQP publisher at module load. Neither is awaited or
-// exercised by these tests (the facade method itself is mocked below), but the process
-// they open handles for is why the auth-service `test` script runs with
-// --test-force-exit — otherwise this file alone keeps the runner alive after every test
-// has already passed.
 const { signAccessToken, signRefreshToken } = await import('@/utils/handle-token');
 const { InvitedUserFacade } = await import('@/service/invited-user.facade.service');
 const { RevokeRefreshToken } = await import('@/controllers/invited-user.controller');
@@ -115,8 +106,6 @@ test("a token for user A cannot revoke user B's sessions", async () => {
     );
     try {
         const { res, getStatus } = fakeResponse();
-        // Body claims user-b, but the caller only holds user-a's access token — there is
-        // no code path that reads a target user out of the body.
         await RevokeRefreshToken(
             fakeRequest(`Bearer ${accessTokenFor('user-a')}`, { userId: 'user-b' }),
             res,

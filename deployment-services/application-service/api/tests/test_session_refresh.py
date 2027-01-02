@@ -27,8 +27,6 @@ def test_assume_role_raw_returns_without_persisting(monkeypatch):
     out = S._assume_role_raw(infra)
 
     assert out == {"access_key": "AK_NEW", "secret_key": "SK", "token": "TK", "expiry_time": future.isoformat()}
-    # STS credentials must never reach the DB row (they survive into backups and replicas,
-    # where _redact_metadata does not protect them).
     assert infra.metadata == {}
     infra.save.assert_not_called()
 
@@ -50,7 +48,6 @@ def test_stored_seed_credentials_are_ignored(monkeypatch):
     )
     frozen = S._build_real_session(infra).get_credentials().get_frozen_credentials()
 
-    # Leftover credentials on a row written before the purge migration must not be trusted.
     assert frozen.access_key == "AK_REFRESHED"
     sts.assume_role.assert_called()
 

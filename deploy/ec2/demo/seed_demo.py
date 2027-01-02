@@ -1,21 +1,3 @@
-"""Seed a believable demo organization through Launchpad's own public API.
-
-Runs inside the gateway container (seed-demo.sh pipes it in): stdlib only, talks to the gateway
-on 127.0.0.1:8000, so it exercises exactly the routes the dashboard uses. Needs a demo-mode stack
-(DEPLOY_ENV=demo, MODE=dev): every cloud call is simulated and nothing touches a real account.
-
-For each cloud the deployment offers it creates one infrastructure, connects it the way the
-onboarding script does in mock mode (same callback, `mock: true`), waits for the simulated
-provisioning, then adds a database and apps and deploys each app once, storefront twice (so there
-is history to roll back to). Every build counts toward PLATFORM_BUILD_MAX_PER_USER_PER_HOUR (default
-20) for the demo owner, so the seed spends as few as it can. Re-running is safe: existing rows are found by name and reused.
-
-Input (environment): DEMO_ACCESS_TOKEN, DEMO_REFRESH_TOKEN (from seed-user.mjs),
-DEMO_ORG_NAME (default "Acme Robotics"), DEMO_PURGE=1 to delete the seeded infrastructures.
-Output: progress lines, then `DEMO_SESSION {"access_token", "refresh_token"}` for the org-scoped
-session (seed-demo.sh turns it into a sign-in link). Exit 1 if any step failed.
-"""
-
 import hashlib
 import json
 import os
@@ -28,13 +10,9 @@ import uuid
 API = os.environ.get("DEMO_API", "http://127.0.0.1:8000/api")
 ORG_NAME = os.environ.get("DEMO_ORG_NAME", "Acme Robotics")
 PROVISION_TIMEOUT = int(os.environ.get("DEMO_PROVISION_TIMEOUT", "240"))
-# A new organization and a just-provisioned environment reach the other services through
-# events, a few seconds after the API that created them answers.
 SETTLE_SECONDS = float(os.environ.get("DEMO_SETTLE_SECONDS", "8"))
 PROPAGATION_TIMEOUT = float(os.environ.get("DEMO_PROPAGATION_TIMEOUT", "60"))
 
-# One infrastructure per cloud. compute is a preference list: the first one the deployment
-# offers wins, so the seed works before and after the multi-cloud capabilities land.
 PLAN = [
     {
         "provider": "aws",
@@ -90,7 +68,6 @@ def log(msg):
 
 
 def _scrub(body):
-    """Validation errors echo the request (`input`), which can hold an onboarding token."""
     try:
         data = json.loads(body)
     except ValueError:
@@ -172,7 +149,6 @@ def use_org(c):
 
 
 def offered(c):
-    """{provider: [compute ids]} this deployment accepts, from /infrastructures/capabilities."""
     caps = c.call("GET", "/infrastructures/capabilities") or {}
     if isinstance(caps.get("providers"), list):
         return {
@@ -201,8 +177,6 @@ def _azure_identity(seed):
                           "resource_group": f"launchpad-{seed[:12]}"}
 
 
-# Demo fixtures only: what each provider's onboarding script would report. Returns
-# (code, identity): code is the infrastructure's unique account/project/subscription id.
 IDENTITY_FIXTURES = {"aws": _aws_identity, "gcp": _gcp_identity, "azure": _azure_identity}
 
 
@@ -216,8 +190,6 @@ def find_infra(c, name):
 
 
 def connect(c, infra, plan, code, identity):
-    # The same body every onboarding script posts in mock mode: account_id is the binding value
-    # (the infrastructure's code) for every provider, identity the provider's own fields.
     body = {"infra_id": infra["id"], "onboarding_token": infra["onboarding_token"],
             "provider": plan["provider"], "account_id": code, "identity": identity,
             "policy_version": infra.get("current_policy_version"), "mock": True}
@@ -258,7 +230,6 @@ def ensure_infra(c, plan, org_id, compute):
             created = c.call("POST", "/infrastructures/", body)
             break
         except ApiError as e:
-            # 403 until the services have consumed the new organization's events.
             if e.status != 403 or time.time() > deadline:
                 raise
             time.sleep(3)
@@ -269,8 +240,6 @@ def ensure_infra(c, plan, org_id, compute):
 
 
 def database_spec(caps, provider, spec):
-    """Keep the seed's preferred version and instance class when the deployment publishes them
-    for this provider/engine; otherwise fall back to the first one it publishes."""
     for p in caps.get("providers") or []:
         if p.get("id") != provider:
             continue
@@ -309,7 +278,7 @@ def ensure_app(c, infra_id, infra_name, spec):
     wanted = spec.get("deploys", 1)
     done = len(deployments_of(c, app["id"]))
     if done < wanted and (c.call("GET", f"/applications/{app['id']}") or {}).get("status") == "FAILED":
-        c.call("POST", f"/applications/{app['id']}/retry")   # a failed deploy from an earlier run
+        c.call("POST", f"/applications/{app['id']}/retry")
         log(f"ok    {label}: retried the earlier failed deploy")
         done = wait_deployment(c, app["id"], done, label)
     while done < wanted:
@@ -319,13 +288,10 @@ def ensure_app(c, infra_id, infra_name, spec):
 
 
 def deployments_of(c, app_id):
-    # Only successful deploys become deployment records.
     return as_list(c.call("GET", f"/applications/{app_id}/deployments"))
 
 
 def wait_deployment(c, app_id, before, label):
-    """Wait until one more successful deployment exists. A deploy queued before the new
-    environment reached application-service fails; it is retried once after SETTLE_SECONDS."""
     started = time.time()
     retried = False
     while time.time() < started + PROVISION_TIMEOUT:
@@ -372,7 +338,6 @@ def purge(c):
             if db.get("status") not in ("DELETING", "DELETED"):
                 step(f"delete database {db.get('name')}", lambda d=db: c.call(
                     "DELETE", f"{dbs_path}{d['id']}", {"confirm_name": d["name"]}))
-        # Database deletion is asynchronous; the infrastructure refuses deletion until it is done.
         deadline = time.time() + PROVISION_TIMEOUT
         while [d for d in as_list(c.call("GET", dbs_path)) if d.get("status") != "DELETED"] and time.time() < deadline:
             time.sleep(3)

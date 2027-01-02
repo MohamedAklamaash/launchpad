@@ -139,8 +139,6 @@ CLEANUP_REF_KEYS = ('service_arn', 'listener_rule_arn', 'host_forward_rule_arn',
 
 
 def live_refs(app_id) -> set:
-    """The AWS resources the application row points at right now: whatever a newer deployment has
-    registered since a cleanup job was queued is live again and must not be deleted by that job."""
     from api.models.application import Application
 
     row = Application.objects.filter(id=app_id).values(*CLEANUP_REF_KEYS).first()
@@ -152,9 +150,6 @@ def without_live_refs(job: dict, live: set) -> dict:
 
 
 def cleanup_session(infrastructure):
-    """Launchpad's AWS session for the resources a cleanup job deletes, or None for a cluster
-    Launchpad reaches without one (a bring-your-own cluster, a brokered GKE/AKS target): asking AWS
-    for a session there raised PlatformAwsNotConfigured and left the customer's namespace full."""
     from api.k8s.targets import platform_session
 
     return platform_session(infrastructure)
@@ -278,9 +273,6 @@ class Command(BaseCommand):
                     remove_preview_leftovers()
                     DeploymentQueue.ack_job(job)
                     return
-                # A cleanup job carries the ARNs as they were when it was queued. If a newer deployment
-                # has since registered the same resource on the application row, that resource is live
-                # again and belongs to it: skip it instead of deleting a running service.
                 job = without_live_refs(job, live_refs(app_id))
                 if job.get('job_refs'):
                     from api.jobs.cleanup import cleanup_job_resources
@@ -367,10 +359,6 @@ class Command(BaseCommand):
                     infra_queues[infra_id].put(job)
                     logger.info(f"Queued job for existing infra worker {infra_id}")
 
-        # A job whose lock was held by a dead worker waits in the processing queue until the reaper
-        # sees the lock gone (the lock expires within DEPLOYMENT_LOCK_TIMEOUT), so this interval is
-        # the other half of how long a dead worker blocks an application. One LRANGE plus one
-        # EXISTS per job: cheap enough to run often.
         reap_interval = int(os.environ.get('DEPLOYMENT_REAP_INTERVAL', '30'))
 
         def _reaper_loop():

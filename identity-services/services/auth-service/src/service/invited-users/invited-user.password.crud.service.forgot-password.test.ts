@@ -34,8 +34,6 @@ const withTransactionMock = () =>
         cb({ afterCommit: () => undefined }),
     );
 
-// Every test below is exercising something past the throttle gate, so it's stubbed open
-// by default; the two throttle-specific tests override it.
 const withThrottleAllowed = () =>
     mock.method(otpAttempts, 'shouldThrottleForgotPassword', async () => false);
 
@@ -113,11 +111,8 @@ test('requestPasswordReset never returns the OTP for a known email — the queue
         const result = await passwordService.requestPasswordReset({ email: 'known@example.com' });
         assert.equal(result, undefined);
         assert.equal(queueSpy.mock.callCount(), 1);
-        // The OTP exists (it was queued for email delivery) but the method's return
-        // value — what the HTTP layer could ever see — never carries it.
         assert.equal(typeof queuedOtp, 'string');
 
-        // B3: createOTP must dedupe by purpose before minting the new code.
         assert.equal(destroyOtpSpy.mock.callCount(), 1);
         const destroyArgs = destroyOtpSpy.mock.calls[0]?.arguments[0] as { where: unknown };
         assert.deepEqual(destroyArgs.where, {
@@ -147,8 +142,6 @@ test('requestPasswordReset fails open (proceeds) if the throttle check itself er
     console.error = () => {};
 
     try {
-        // Must resolve, not reject — a downstream Redis outage would otherwise take
-        // down every password-reset request, not just throttled ones.
         await passwordService.requestPasswordReset({ email: 'a@example.com' });
     } finally {
         console.error = originalConsoleError;

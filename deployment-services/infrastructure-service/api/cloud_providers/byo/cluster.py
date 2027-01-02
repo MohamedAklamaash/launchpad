@@ -1,11 +1,3 @@
-"""Reaching a customer-run Kubernetes API server with the ServiceAccount token sealed at onboarding.
-
-Only this service opens the sealed credential. Every dial is pinned to an address that passed
-shared.k8s.endpoint (no private, loopback, link-local or metadata targets), TLS is verified
-against the CA the onboarding script reported, and every call has connect/read timeouts
-(shared.k8s.client). Errors are mapped to the fixed messages in provisioning_messages, so no
-token, CA or upstream body reaches a log line or an API response.
-"""
 import base64
 import binascii
 import json
@@ -20,7 +12,6 @@ from shared.k8s.endpoint import UnsafeEndpoint, pin
 ACCESS_TTL_SECONDS = 3600
 MAX_CA_BYTES = 64 * 1024
 MAX_TOKEN_CHARS = 8192
-# Amazon ECR authorization tokens are about 4.3 KB; GitHub, GitLab and Docker Hub tokens are far shorter.
 MAX_REGISTRY_SECRET_CHARS = 8192
 _TOKEN = re.compile(rf"[A-Za-z0-9._-]{{20,{MAX_TOKEN_CHARS}}}")
 _PEM_CERT = re.compile(rb"-----BEGIN CERTIFICATE-----")
@@ -106,8 +97,6 @@ def access(infra, *, clock=time.time) -> dict:
 
 
 def registry_login(infra) -> dict:
-    """The sealed registry push credential (teardown deletes pushed tags with it). Agent-mode
-    infrastructures hold no ServiceAccount token or CA, only the registry credential."""
     identity = _identity(infra, require_ca=identity_requires_ca(infra))
     registry = str(identity.get("registry") or "")
     credential = open_credential(infra, require_token=identity_requires_ca(infra))
@@ -133,8 +122,6 @@ def required_checks(policy_data) -> list[tuple[str, str, str, str | None, str | 
 
 
 def translate_error(error) -> ProvisioningUnavailable:
-    """One fixed message per failure class, so a customer can tell DNS, TLS, firewall, auth and RBAC
-    apart from the dashboard. Never carries the upstream text, which could hold the token."""
     from kubernetes.client.rest import ApiException
     from urllib3.exceptions import (
         MaxRetryError,
@@ -164,13 +151,8 @@ def translate_error(error) -> ProvisioningUnavailable:
 
 
 def probe(infra, policy_data) -> tuple[str, list[str]]:
-    """Connects with the sealed token and asks the API server what it may do in the namespace.
-
-    Returns the server's version and every (verb resource) the Role is missing.
-    """
     from api.cloud_providers.byo.transport import transport_for
 
-    # Agent mode never dials the API server, so it needs no CA here; the agent trusts the in-cluster one.
     identity = _identity(infra, require_ca=identity_requires_ca(infra))
     namespace = identity["namespace"]
     with transport_for(infra) as transport:

@@ -249,9 +249,6 @@ def test_changes_to_a_keyless_infra_need_no_platform_keys(production, monkeypatc
     ("azure", {"trust_mode": "web_identity"}),
 ])
 def test_changes_to_a_non_aws_infra_never_need_platform_aws_keys(production, monkeypatch, provider, identity):
-    """Real run (lp-real-e2e): on a keyless production host (no platform AWS keys, by design) creating an
-    app on a bring-your-own Kubernetes infrastructure answered 409 platform_aws_not_configured, because
-    the guard asked every non-keyless infrastructure for the AWS keys. Only AWS on external_id needs them."""
     from api.common.envs import application as envs_mod
     from api.services.exit_enforcement import require_accepts_changes
 
@@ -262,8 +259,6 @@ def test_changes_to_a_non_aws_infra_never_need_platform_aws_keys(production, mon
 
 
 def test_startup_on_a_keyless_host_with_no_platform_aws_values_at_all():
-    """The default production env (keyless trust, in-account builds): the templates leave every
-    platform AWS key commented out, so none is in the environment."""
     import base64
 
     from cryptography.fernet import Fernet

@@ -1,5 +1,3 @@
-"""Repeated upstream response headers (two Set-Cookie when auth-service clears the OAuth
-state cookie) must reach the browser as separate headers, not one ", "-joined value."""
 import asyncio
 from unittest.mock import patch
 

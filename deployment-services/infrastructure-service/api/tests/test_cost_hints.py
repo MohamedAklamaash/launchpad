@@ -1,7 +1,3 @@
-"""Cost safety nets from price data: every catalog compute target and database engine is priced,
-/capabilities carries the pre-create estimate, the per-infrastructure estimate counts baseline +
-databases + apps, idle detection by last deploy, and the Overview summary leaves demo out of the
-total."""
 import uuid
 from datetime import timedelta
 from types import SimpleNamespace

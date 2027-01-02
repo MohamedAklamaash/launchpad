@@ -1,10 +1,3 @@
-"""Tenant isolation on every route, driven through the real URL table.
-
-Each route in api.urls that names an object is called, with every HTTP method its view
-accepts, by an owner of a different organization. The answer must be the same 404 a
-caller gets for an id that does not exist, so a foreign object is neither reachable nor
-detectable. A route added without an entry here (or in NOT_TENANT_SCOPED) fails the
-completeness test."""
 import uuid
 
 import pytest

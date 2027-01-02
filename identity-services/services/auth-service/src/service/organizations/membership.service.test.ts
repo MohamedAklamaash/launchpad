@@ -36,9 +36,6 @@ const { orgEventsPublisher } = await import('@/messaging/producer/org-events.mes
 const { stubOutbox } = await import('@/test-support/outbox-stub');
 await stubOutbox();
 
-// removeMember now also revokes the removed account's refresh tokens (security review
-// H3(b)) — every removeMember test needs these mocked so it never falls through to a
-// real (nonexistent) Postgres connection.
 const stubNoLinkedCredentials = () => {
     const userFindAllSpy = mock.method(User, 'findAll', async () => []);
     const invitedFindAllSpy = mock.method(InvitedUser, 'findAll', async () => []);
@@ -92,9 +89,6 @@ test('changeMemberRole bumps the version, writes old_role/new_role to the audit 
         role: 'developer',
         version: 1,
     }));
-    // changeMemberRole delegates the actual increment to bumpMembershipVersion, which is a
-    // raw UPDATE ... RETURNING — mocking sequelize.query directly (rather than the
-    // imported function binding, which ESM makes read-only) exercises the real call path.
     const querySpy = mock.method(sequelize, 'query', async () => [{ version: 2 }]);
     const auditSpy = mock.method(MembershipAuditEvent, 'create', async (attrs: object) => attrs);
     const publishSpy = mock.method(orgEventsPublisher, 'publish', () => {});
@@ -137,8 +131,6 @@ test('removeMember tombstones (never deletes) a non-owner Membership, bumps its 
         version: 3,
         destroy: destroySpy,
     }));
-    // removeMember delegates the tombstone + increment to bumpMembershipVersionForRemoval,
-    // a raw UPDATE ... RETURNING, same reasoning as changeMemberRole's test above.
     const querySpy = mock.method(sequelize, 'query', async () => [{ version: 4 }]);
     const auditSpy = mock.method(MembershipAuditEvent, 'create', async (attrs: object) => attrs);
     const publishSpy = mock.method(orgEventsPublisher, 'publish', () => {});
@@ -156,23 +148,16 @@ test('removeMember tombstones (never deletes) a non-owner Membership, bumps its 
             actorAccountId: 'account-1',
         });
 
-        // The row is tombstoned (removed_at set via the raw UPDATE), never destroy()ed —
-        // a hard delete would leave nothing for a stale redelivered event to be rejected
-        // against, which is exactly the resurrection race this fix closes.
         assert.equal(destroySpy.mock.callCount(), 0);
         assert.equal(auditSpy.mock.callCount(), 1);
         assert.equal(publishSpy.mock.callCount(), 1);
         assert.equal(publishSpy.mock.calls[0]!.arguments[0], 'org.membership.removed');
-        // publish() receives the JSON-serialized envelope as a Buffer, not the plain
-        // payload object — parse it back out to assert on the bumped version.
         const publishedBody = publishSpy.mock.calls[0]!.arguments[1] as Buffer;
         const publishedEvent = JSON.parse(publishedBody.toString()) as {
             payload: { version: number };
         };
         assert.equal(publishedEvent.payload.version, 4);
 
-        // Security review H3(b): the removed account's refresh tokens are revoked,
-        // mapped from account_id through to the credential row(s) it's linked to.
         assert.equal(refreshDestroySpy.mock.callCount(), 1);
         const [{ where }] = refreshDestroySpy.mock.calls[0]!.arguments as [
             { where: { user_id: { [Op.in]: string[] } } },
@@ -190,8 +175,6 @@ test('removeMember tombstones (never deletes) a non-owner Membership, bumps its 
     }
 });
 
-// Security review H3(b): the removed account could be a GitHub OAuth owner (`User`),
-// not just a password account — the mapping must check both credential tables.
 test('removeMember revokes refresh tokens through the User table too, and is a no-op when nothing is linked', async () => {
     const txSpy = withLockingTransactionMock();
     const findSpy = mock.method(Membership, 'findOne', async () => ({

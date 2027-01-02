@@ -24,10 +24,8 @@ import { ComputeStep } from './_components/compute-step';
 import { TtlField } from './_components/ttl-field';
 import { BeforeYouCreate, WizardSummary } from './_components/wizard-summary';
 
-// Only needed once the infrastructure exists; keeps the onboarding command builders out of the wizard's first load.
 const ConnectAccountView = dynamic(() => import('./_components/connect-account-view').then((m) => m.ConnectAccountView));
 
-/** The compute to preselect: the deployment's default, else the registry's recommended one, else the first enabled. */
 function defaultComputeFor(provider: CloudProvider, caps: ProviderCapability | undefined): ComputeType {
   const adapter = adapterFor(provider);
   const enabled = caps?.compute.filter((c) => c.enabled) ?? [];
@@ -73,8 +71,6 @@ export default function NewInfrastructurePage() {
     infrastructureOpsApi.getTtlDefault().then((d) => setOrgDefaultTtl(d.default_ttl_hours ?? null)).catch(() => { });
   }, []);
 
-  // Capabilities arrive after first paint: once they do, make sure the preselected compute is one
-  // this deployment offers (it is registry-driven, never a literal compute id here).
   useEffect(() => {
     if (!provider) return;
     const enabled = provider.compute.filter((c) => c.enabled).map((c) => c.id);

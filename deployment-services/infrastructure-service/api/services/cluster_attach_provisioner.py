@@ -1,10 +1,3 @@
-"""Provisioning for a cluster the customer already runs: there is nothing to create.
-
-"Provision" connects with the sealed ServiceAccount token, checks that the Role still covers
-every call a deploy makes, and records the cluster as the environment. "Destroy" forgets the
-token; what is in the customer's namespace stays theirs (the onboarding script's --help and
-docs/ONBOARDING_KUBERNETES.md say how to remove it).
-"""
 import logging
 
 from api.cloud_providers.adapters.base import ProvisioningUnavailable
@@ -66,9 +59,6 @@ class ClusterAttachProvisioner(LayoutProvisioner):
         )
 
     def _fail(self, env, error, logs) -> None:
-        """A failed connection check is ERROR even after the cluster was once reachable: unlike a
-        failed Terraform update, nothing keeps working when Launchpad cannot reach the cluster, and
-        ACTIVE in the list would hide it. Reprovision (or Reconnect) retries from ERROR."""
         from api.services.terraform_worker import _capped_error, _capped_logs
 
         if env.first_activated_at is not None:

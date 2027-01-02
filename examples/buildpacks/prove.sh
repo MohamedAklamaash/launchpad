@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Builds each fixture with the exact pull and `pack build` commands the CodeBuild buildspec
-# runs (read from aws/codebuild_buildpacks.py), starts the image and checks that it answers
-# on the default port Launchpad bakes in and on an explicit PORT. Needs docker, curl, python3
-# and the pack binary from shared/buildpacks.py's PACK_URL (pass its path as PACK_BIN).
-# Removes only the lp-bp-* images and containers it created.
-#   PACK_BIN=/path/to/pack examples/buildpacks/prove.sh [fixture ...]
-# A fixture may carry lp-commands.json ({"install", "build", "start"}): the application's commands, which the
-# preflight turns into pack settings and a Procfile the same way a deploy does.
-# The static-* fixtures also check that a client-side route falls back to index.html (single-page
-# apps) or answers 404 (plain HTML), and take their buildpack settings from the source preflight.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

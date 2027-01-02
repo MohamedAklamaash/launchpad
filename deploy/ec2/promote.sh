@@ -1,40 +1,4 @@
 #!/usr/bin/env bash
-# Promote the stack to a release, optionally flipping demo <-> production, with one rollback
-# path for the whole promotion. It orchestrates the existing scripts; it does not repeat them.
-#
-#   sudo ./promote.sh <sha> --mode production --purge-demo   demo host -> production (RUNBOOK §6c)
-#   sudo ./promote.sh <sha> --mode production                production host, new release
-#   sudo LAUNCHPAD_TEST_HOST=1 ./promote.sh <sha> --mode demo [--keep-demo] [--seed]
-#
-# Phases (each timed; the summary prints at the end):
-#   1 preflight   current tag and mode from .env; the flags must fit the move (below)
-#   2 snapshot    .env, env/ and the Caddyfiles into $PROMOTE_BACKUP_ROOT/launchpad-promote-<ts>/
-#   3 backup      backup.sh --prepromote, before anything is deleted (a purge is only undone by
-#                 restoring this dump: restore.sh, RUNBOOK §6b)
-#   4 demo data   --purge-demo: demo/seed-demo.sh --purge while the stack is still in demo mode,
-#                 then, for --mode production, a gate: zero demo (is_mock) infrastructures left
-#   5 mode        set-real-mode.sh / set-demo-mode.sh when the mode changes
-#   6 deploy      deploy.sh <sha>: check-env, pre-deploy backup, pull at one tag, migrate, up,
-#                 dns grants, smoke, and its own tag rollback
-#   7 edge        recreate caddy when a bind-mounted Caddyfile changed (`up -d` does not)
-#   8 seed        demo/seed-demo.sh, with --seed in demo mode; reported only (it is idempotent:
-#                 re-run it), a seed failure does not undo a release that passed smoke
-#   9 doctor      doctor.sh, reported only: a warning (disk, backup age) never undoes a release
-#
-# Data rules, so a demo seed never lingers in production:
-#   demo -> production   needs --purge-demo; --keep-demo is refused while any demo
-#                        infrastructure exists (production refuses those rows on every action)
-#   production -> demo   --purge-demo is refused (nothing to purge; demo mode refuses real rows too)
-#   same mode            --keep-demo is the default; --purge-demo is allowed in demo
-#
-# On a failure after the mode flip (phase 5 onwards, before doctor) the whole promotion rolls
-# back: the snapshot's .env and env/ come back and deploy.sh <previous tag> runs, so the stack
-# returns to the previous release in the previous mode. deploy.sh's own rollback only reverts
-# the tag, which under a flipped env would be neither the old nor the new state.
-# ROLLBACK_ON_FAILURE=0 leaves the failed state in place.
-#
-# Environment: LAUNCHPAD_TEST_HOST=1 (test hosts; passed on to the child scripts),
-# PROMOTE_BACKUP_ROOT and BACKUP_ROOT (default /root), PROMOTE_GATE_SECONDS (default 120).
 set -euo pipefail
 
 usage() { echo "usage: promote.sh <sha> --mode production|demo [--purge-demo|--keep-demo] [--seed]" >&2; exit 2; }
@@ -131,7 +95,7 @@ if [ "$target" = production ] && [ "$current" = demo ]; then
 fi
 phase_done
 
-rollback() { # reason
+rollback() {
     local reason="$1"
     echo "!! promotion to $TAG_NEW ($target) FAILED: $reason" >&2
     if [ "${ROLLBACK_ON_FAILURE:-1}" != 1 ]; then
@@ -172,10 +136,6 @@ ROLLBACK_ON_FAILURE=0 ./deploy.sh "$TAG_NEW" || rollback "deploy.sh $TAG_NEW fai
 phase_done
 
 phase edge
-# caddy bind-mounts ./Caddyfile. `up -d` recreates a container only when its compose config
-# changes, never because a mounted file did: an edit that replaces the file (rsync, sed -i, an
-# editor's save) leaves caddy serving the old inode, and even an in-place edit is not reloaded.
-# So promote records the hash caddy was last started with and recreates caddy when it differs.
 caddy_hash() { cat Caddyfile Caddyfile.tunnel 2>/dev/null | sha256sum | cut -c1-64; }
 if [ "$(caddy_hash)" != "$(cat releases/caddy-config.sha256 2>/dev/null || true)" ]; then
     echo "Caddyfile differs from the one caddy was started with: recreating caddy"

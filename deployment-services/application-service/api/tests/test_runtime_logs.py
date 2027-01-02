@@ -1,7 +1,3 @@
-"""F2 runtime log tailing: the owner-only authz ladder, B1 stream isolation (derived from
-THIS app's own ECS service/EKS namespace, never a request parameter, and clamped to the
-app's own created_at), strict query params, the signed cursor, bounded output, the
-metadata-only audit trail, the per-user budget, and the no-store/unredacted posture."""
 import logging
 import time
 import uuid
@@ -24,8 +20,6 @@ from api.views.runtime_logs import runtime_logs
 ACCOUNT_ID = "000000000000"
 REGION = "us-west-2"
 
-
-# ── fake redis (mirrors api/tests/test_rate_budget.py's stand-in) ──────────────
 
 class _FakeRedis:
     def __init__(self):
@@ -78,14 +72,8 @@ def fake_redis(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _default_allow_budget(monkeypatch):
-    """Most tests here aren't about the budget itself, and no Redis is available in the
-    test environment — default to "always allowed", matching
-    infrastructure-service/api/tests/test_database_api.py's _stub_rate_budget. The two
-    budget-specific tests below restore the real function against a fake Redis."""
     monkeypatch.setattr("api.views.runtime_logs.customer_call_budget", lambda *a, **k: None)
 
-
-# ── dev-mode / mock-session plumbing ────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
 def dev_mode(monkeypatch):
@@ -123,7 +111,6 @@ def make_user(schema_db):
 
 @pytest.fixture
 def make_stack(make_user):
-    """A fully-wired, deployed ECS or EKS application on a mock infrastructure."""
     from api.models.application import Application
     from api.models.environment import Environment
     from api.models.infrastructure import Infrastructure
@@ -165,8 +152,6 @@ def _get(factory, user, app_id, **query):
     force_authenticate(request, user=user)
     return runtime_logs(request, app_id=app_id)
 
-
-# ── 1: owner-only authz ladder ───────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_stranger_gets_404(factory, make_stack, make_user):
@@ -243,8 +228,6 @@ def test_eks_pod_log_read_is_bounded(factory, make_stack, monkeypatch):
         assert kwargs["since_seconds"] <= 3600
 
 
-# ── 2: B1 stream isolation — derived from THIS app, never a request param ───
-
 @pytest.mark.django_db
 def test_two_infras_same_account_same_app_name_read_only_own_streams(factory, make_stack, monkeypatch):
     calls = []
@@ -257,7 +240,7 @@ def test_two_infras_same_account_same_app_name_read_only_own_streams(factory, ma
     monkeypatch.setattr(MockClient, "filter_log_events", spy)
 
     stack_a = make_stack(name="api")
-    stack_b = make_stack(name="api")  # different infra, same account, same app name
+    stack_b = make_stack(name="api")
 
     resp_a = _get(factory, stack_a.owner, str(stack_a.app.id))
     assert resp_a.status_code == 200
@@ -269,8 +252,6 @@ def test_two_infras_same_account_same_app_name_read_only_own_streams(factory, ma
     assert resp_b.status_code == 200
     streams_b = calls[-1]["logStreamNames"]
 
-    # Same log group (account+region scoped, per B1) — isolation comes from the stream
-    # names, not from the group, so this asserts the harder case rather than a trivial one.
     assert log_group_a == calls[-1]["logGroupName"]
     assert streams_a, "app A must resolve at least one of its own streams"
     assert streams_b, "app B must resolve at least one of its own streams"
@@ -279,10 +260,6 @@ def test_two_infras_same_account_same_app_name_read_only_own_streams(factory, ma
 
 @pytest.mark.django_db
 def test_uses_the_stored_log_group_name_when_present(factory, make_stack, monkeypatch):
-    """H4: an app deployed under the new per-infra+per-app hashed log group scheme
-    (application.log_group_name persisted at its first deploy) must be tailed from
-    that stored name, not the legacy per-slug one — this is what actually stops two
-    infras from sharing a log group at all, on top of B1's stream-level isolation."""
     calls = []
     original = MockClient.filter_log_events
 
@@ -305,10 +282,6 @@ def test_uses_the_stored_log_group_name_when_present(factory, make_stack, monkey
 
 @pytest.mark.django_db
 def test_recreated_app_window_is_clamped_to_its_own_created_at(make_stack):
-    """A deleted-then-recreated app of the same name gets a fresh created_at. Even if a
-    stale task briefly reappeared in list_tasks (ECS's ~1h STOPPED visibility window),
-    the request window must never reach further back than this Application row's own
-    creation — that's the actual isolation backstop, independent of stream identity."""
     from datetime import datetime, timedelta, timezone
 
     from api.models.application import Application
@@ -319,7 +292,6 @@ def test_recreated_app_window_is_clamped_to_its_own_created_at(make_stack):
     Application.objects.filter(pk=stack.app.pk).update(created_at=old_created_at)
     stack.app.refresh_from_db()
 
-    # Recreate: bump created_at to "just now", as a fresh row would have.
     recent_created_at = datetime.now(timezone.utc)
     Application.objects.filter(pk=stack.app.pk).update(created_at=recent_created_at)
     stack.app.refresh_from_db()
@@ -330,10 +302,8 @@ def test_recreated_app_window_is_clamped_to_its_own_created_at(make_stack):
     )
     created_ms = int(recent_created_at.timestamp() * 1000)
     assert result.window_start_ms >= created_ms
-    assert result.window_start_ms >= _now_ms() - 61_000  # nowhere near the 60m-ago naive window
+    assert result.window_start_ms >= _now_ms() - 61_000
 
-
-# ── 3: strict params — never reach AWS/k8s mocks ────────────────────────────
 
 @pytest.mark.django_db
 def test_unknown_query_param_rejected_before_touching_mocks(factory, make_stack, monkeypatch):
@@ -355,8 +325,6 @@ def test_invalid_container_choice_rejected_before_touching_mocks(factory, make_s
     assert resp.status_code == 400
 
 
-# ── 4: forced exception never leaks content ─────────────────────────────────
-
 @pytest.mark.django_db
 def test_forced_exception_returns_generic_body_and_caplog_has_no_secret(factory, make_stack, monkeypatch, caplog):
     stack = make_stack()
@@ -373,8 +341,6 @@ def test_forced_exception_returns_generic_body_and_caplog_has_no_secret(factory,
     assert leaked not in str(resp.data)
     assert leaked not in caplog.text
 
-
-# ── 5: cursor tamper / cross-app / cross-user / expired / oversized ─────────
 
 def _cursor(app_id="app-1", user_id="user-1", container="app"):
     return encode_cursor(app_id=app_id, user_id=user_id, container=container, start_ms=0, end_ms=1000, aws_token="tok")
@@ -416,7 +382,7 @@ def test_cursor_expired_is_rejected(monkeypatch):
     monkeypatch.setattr(cursor_mod, "MAX_CURSOR_AGE_SECONDS", -1)
     with pytest.raises(ValueError):
         decode_cursor(c, app_id="app-1", user_id="user-1", container="app")
-    assert MAX_CURSOR_AGE_SECONDS == 900  # module default untouched outside this test
+    assert MAX_CURSOR_AGE_SECONDS == 900
 
 
 def test_cursor_oversized_is_rejected():
@@ -433,8 +399,6 @@ def test_cursor_and_minutes_combined_is_rejected(factory, make_stack):
 
 @pytest.mark.django_db
 def test_eks_cursor_rejected_before_any_aws_session_is_created(factory, make_stack, monkeypatch):
-    """Validated ahead of create_boto3_session: for a real infra that call performs the
-    AssumeRole immediately, so a request that's going to 400 anyway must not spend one."""
     monkeypatch.setattr(
         "api.services.runtime_logs_service.create_boto3_session",
         MagicMock(side_effect=AssertionError("must not be called")),
@@ -448,9 +412,6 @@ def test_eks_cursor_rejected_before_any_aws_session_is_created(factory, make_sta
 
 @pytest.mark.django_db
 def test_ecs_previous_rejected_before_any_aws_session_is_created(factory, make_stack, monkeypatch):
-    """previous (EKS-only: "previous container instance") on an ECS app is a request
-    that can never be satisfied — reject it like any other invalid param, before the
-    session (and, on a real infra, the AssumeRole) is created."""
     monkeypatch.setattr(
         "api.services.runtime_logs_service.create_boto3_session",
         MagicMock(side_effect=AssertionError("must not be called")),
@@ -464,8 +425,6 @@ def test_ecs_previous_rejected_before_any_aws_session_is_created(factory, make_s
 
 @pytest.mark.django_db
 def test_next_cursor_round_trips_the_pinned_window_not_a_fresh_one(factory, make_stack, monkeypatch):
-    """The point of the cursor is to pin start/end to the first request's window — a
-    second page must never widen it by recomputing from "now"."""
     calls = []
     original = MockClient.filter_log_events
 
@@ -490,8 +449,6 @@ def test_next_cursor_round_trips_the_pinned_window_not_a_fresh_one(factory, make
     assert calls[-1]["startTime"] == calls[0]["startTime"]
     assert calls[-1]["endTime"] == calls[0]["endTime"]
 
-
-# ── 6: no platform secret ever reaches a container's env ────────────────────
 
 def test_ecs_container_env_carries_no_platform_setting(monkeypatch):
     from aws.ecs import ECSClient
@@ -539,8 +496,6 @@ def test_eks_deployment_manifest_env_carries_no_platform_setting(make_stack):
     assert "JWT_SECRET" not in env_names
     assert "AWS_ACCESS_KEY_ID" not in env_names
 
-
-# ── 7: bounds ────────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_minutes_clamped_to_60_max(make_stack):
@@ -595,8 +550,6 @@ def test_per_message_and_total_bytes_are_capped(make_stack, monkeypatch):
         assert len(event["message"].encode()) <= MAX_MESSAGE_BYTES + len("...[truncated]")
 
 
-# ── 8: audit row on success and denial, no content fields ───────────────────
-
 @pytest.mark.django_db
 def test_audit_row_written_on_success(factory, make_stack):
     from api.models.runtime_log_access import RuntimeLogAccess
@@ -625,8 +578,6 @@ def test_audit_row_written_on_denial(factory, make_stack, make_user):
     row = RuntimeLogAccess.objects.filter(user_id=stranger.id).latest("created_at")
     assert row.status_code == 404
 
-
-# ── 9: budget 429 / redis-down 503 ───────────────────────────────────────────
 
 @pytest.mark.django_db
 def test_budget_exhausted_returns_429(factory, make_stack, fake_redis, settings, monkeypatch):
@@ -666,8 +617,6 @@ def test_redis_down_returns_503_not_open(factory, make_stack, monkeypatch):
     assert resp.status_code == 503
 
 
-# ── 10: unredacted posture + no-store ────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_seeded_secret_returned_unredacted_with_no_store_headers(factory, make_stack):
     stack = make_stack()
@@ -680,12 +629,8 @@ def test_seeded_secret_returned_unredacted_with_no_store_headers(factory, make_s
     assert resp["X-Content-Type-Options"] == "nosniff"
 
 
-# ── 11: mock/real gate ───────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_real_infra_in_dev_mode_is_refused(factory, make_stack):
-    """A mock/real mismatch is a platform misconfiguration, not something the client did
-    wrong — 503 with a generic body, not a 400."""
     stack = make_stack()
     stack.infra.is_mock = False
     stack.infra.save(update_fields=["is_mock"])
@@ -698,9 +643,6 @@ def test_real_infra_in_dev_mode_is_refused(factory, make_stack):
 
 @pytest.mark.django_db
 def test_infrastructure_not_authenticated_gets_409(factory, make_stack, monkeypatch):
-    """Distinct from the mock/real mismatch above: a real, non-mock infra that never
-    finished onboarding (no AWS account code yet) has nothing to tail — same class of
-    outcome as NotDeployedError, not a platform misconfiguration."""
     import aws.session as aws_session_mod
 
     monkeypatch.setattr(aws_session_mod, "app_config", SimpleNamespace(mode="prod"))
@@ -713,8 +655,6 @@ def test_infrastructure_not_authenticated_gets_409(factory, make_stack, monkeypa
 
     assert resp.status_code == 409
 
-
-# ── R1: end-to-end deadline enforcement ──────────────────────────────────────
 
 @pytest.mark.django_db
 def test_slow_filter_log_events_maps_to_502_timeout_under_8s(factory, make_stack, monkeypatch):
@@ -775,8 +715,6 @@ def test_budget_config_shrinks_as_deadline_approaches():
 
 
 def test_running_tasks_come_first_then_newest_stopped(monkeypatch):
-    """RUNNING tasks always win a slot; STOPPED tasks fill the rest newest-first (by
-    describe_tasks' stoppedAt), not list_tasks' arbitrary order."""
     from api.services.runtime_logs_service import RuntimeLogsService
 
     def list_tasks(self, **kwargs):
@@ -811,14 +749,12 @@ def test_running_tasks_come_first_then_newest_stopped(monkeypatch):
     assert task_ids == ["running-1", "stopped-newest", "stopped-oldest"]
 
 
-# ── R2: control characters and ANSI escapes stripped ─────────────────────────
-
 def test_ansi_and_control_chars_are_stripped():
     from api.services.runtime_logs_service import _truncate_message
 
     esc = chr(0x1B)
-    rlo = chr(0x202E)  # RIGHT-TO-LEFT OVERRIDE
-    pdf = chr(0x202C)  # POP DIRECTIONAL FORMATTING
+    rlo = chr(0x202E)
+    pdf = chr(0x202C)
     bell = chr(0x07)
     replacement_char = chr(0xFFFD)
 
@@ -833,8 +769,6 @@ def test_ansi_and_control_chars_are_stripped():
     assert "evil" in message
 
 
-# ── cursor: no SECRET_KEY_FALLBACKS acceptance ───────────────────────────────
-
 def test_cursor_does_not_accept_secret_key_fallbacks(settings):
     from django.core import signing
 
@@ -848,12 +782,8 @@ def test_cursor_does_not_accept_secret_key_fallbacks(settings):
         decode_cursor(forged, app_id="app-1", user_id="user-1", container="app")
 
 
-# ── budget checked ahead of param validation ─────────────────────────────────
-
 @pytest.mark.django_db
 def test_budget_is_checked_before_param_validation(factory, make_stack, fake_redis, settings, monkeypatch):
-    """A flood of malformed requests must not bypass the budget just because they'd 400
-    anyway — otherwise that path alone could grow the audit table without bound."""
     from shared.ratelimit.budget import customer_call_budget
 
     monkeypatch.setattr("api.views.runtime_logs.customer_call_budget", customer_call_budget)

@@ -1,6 +1,3 @@
-"""F9 ticket 9: gateway routes for organization and member management, proxied to
-auth-service with Authorization passed through. Every path id is a UUID and every body is
-validated here before anything is forwarded."""
 import os
 
 import pytest

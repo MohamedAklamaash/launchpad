@@ -1,6 +1,3 @@
-"""Real GCP/Azure provisioning through the generic LayoutProvisioner (never run against a real
-account: terraform and ARM are faked here). Off unless REAL_PROVISIONING_PROVIDERS lists the
-provider; no AWS call on either path; no auto-destroy on failure; secrets never reach logs."""
 import base64
 import json
 import os

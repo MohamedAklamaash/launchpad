@@ -9,7 +9,6 @@ variable "db_secret_arns" {
   default     = []
 }
 
-# 1. EC2 Execution Role
 data "aws_iam_policy_document" "ec2_assume_role" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -30,7 +29,6 @@ resource "aws_iam_role_policy_attachment" "ec2_ssm_core" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-# 2. ECS Task Execution Role
 data "aws_iam_policy_document" "ecs_assume_role" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -51,9 +49,6 @@ resource "aws_iam_role_policy_attachment" "ecs_task_execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-# Scoped to the exact secret ARNs of this environment's live managed databases — never a
-# wildcard like `secret:rds!*`, which would read every RDS/Aurora master secret in the
-# customer's account, including ones unrelated to Launchpad.
 data "aws_iam_policy_document" "db_secrets_access" {
   count = length(var.db_secret_arns) > 0 ? 1 : 0
 
@@ -84,7 +79,6 @@ resource "aws_iam_role_policy" "db_secrets_access" {
   policy = data.aws_iam_policy_document.db_secrets_access[0].json
 }
 
-# 3. Lambda Execution Role
 data "aws_iam_policy_document" "lambda_assume_role" {
   statement {
     actions = ["sts:AssumeRole"]

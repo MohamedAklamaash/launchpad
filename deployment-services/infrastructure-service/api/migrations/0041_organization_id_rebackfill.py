@@ -3,11 +3,6 @@ from shared.utils.org_id import personal_org_id
 
 
 def backfill_organization_id(apps, schema_editor):
-    """Stamps rows created after 0039 ran but before create paths wrote the column. With
-    ORGS_ENABLED on, a NULL organization_id is inaccessible, so this runs once more before
-    any flag flip. Infrastructure rows get the personal-org formula 0039 used. A Database takes
-    its Infrastructure's organization_id, so the two always agree. Rows already stamped are
-    untouched, which makes a re-run a no-op."""
     Infrastructure = apps.get_model('api', 'Infrastructure')
     Database = apps.get_model('api', 'Database')
 

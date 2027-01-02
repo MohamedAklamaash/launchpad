@@ -1,11 +1,3 @@
-"""DNS records for a custom domain, written into the customer's own Route53 hosted zone.
-
-Everything goes through the customer's assumed role, into a zone in the customer's own account,
-and only for names at or under the claimed hostname (its ownership TXT, its ACM validation
-CNAME and its alias to CloudFront). The policy limits record writes to CNAME/TXT/A/AAAA.
-Without a public zone that covers the hostname, nothing is written and the dashboard shows the
-records for the customer to add.
-"""
 import logging
 
 from botocore.exceptions import ClientError
@@ -13,7 +5,6 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-# The fixed hosted zone id every CloudFront alias target uses.
 CLOUDFRONT_ALIAS_ZONE_ID = "Z2FDTNDATAQYW2"
 
 
@@ -47,7 +38,6 @@ class CustomerDns:
             marker = page.get("NextMarker")
 
     def records_at(self, zone_id: str, name: str, types) -> list[str]:
-        """The record types present at exactly `name` (among `types`)."""
         target = _fqdn(name)
         page = self.client.list_resource_record_sets(HostedZoneId=zone_id, StartRecordName=target, MaxItems="10")
         return sorted({
@@ -94,8 +84,6 @@ class CustomerDns:
 
 
 class FakeCustomerRoute53:
-    """Demo stand-in: public zones named by DEMO_CUSTOMER_DNS_ZONES. A TXT it writes is also
-    published to the fake authoritative resolver, so a demo domain verifies end to end."""
 
     def __init__(self, zones):
         self.zones = {z: [] for z in zones}

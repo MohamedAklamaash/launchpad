@@ -1,7 +1,3 @@
-"""F6 exit export: application-service's inventory endpoint. Owner-only authz ladder,
-and the credential scan the plan requires — a seeded secret in every content type this
-service can leak (Application.envs values, github_webhook_secret, User.metadata's GitHub
-token) must never appear in the response."""
 import json
 import uuid
 from types import SimpleNamespace
@@ -110,8 +106,6 @@ def test_invited_admin_gets_403(owner):
 
 @pytest.mark.django_db
 def test_repo_url_userinfo_is_scrubbed(owner):
-    """A private repo pasted as https://user:TOKEN@github.com/org/repo must never carry
-    the embedded token into the README, build/env.example, or this response."""
     seeded_url_token = "SEEDED-URL-TOKEN"
     infra = _make_infra(owner)
     _make_app(owner, infra, project_remote_url=f"https://x:{seeded_url_token}@github.com/acme/my-app")
@@ -125,8 +119,6 @@ def test_repo_url_userinfo_is_scrubbed(owner):
 
 @pytest.mark.django_db
 def test_repo_url_query_token_is_scrubbed(owner):
-    """Some hosts accept a token as a query parameter instead of userinfo — same leak,
-    different shape, must be scrubbed the same way."""
     seeded_url_token = "SEEDED-QUERY-TOKEN"
     infra = _make_infra(owner)
     _make_app(owner, infra, project_remote_url=f"https://github.com/acme/my-app?access_token={seeded_url_token}")

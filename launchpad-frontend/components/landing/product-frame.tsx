@@ -1,11 +1,6 @@
 import Image, { type StaticImageData } from 'next/image';
 import { cn } from '@/lib/utils';
 
-/**
- * A real screenshot of the dashboard (docs/UI_STANDARDS.md, "Product screenshots"): captured at 2×
- * from the fixture build, light theme, in a hairline frame. `crop` shows the top of the frame and
- * cuts it at the fold, the way a hero should. Width and height are the CSS size (half the file).
- */
 export function ProductFrame({
   src,
   alt,
@@ -22,7 +17,6 @@ export function ProductFrame({
   height: number;
   caption?: string;
   priority?: boolean;
-  /** Visible height in px when cropping at the fold. */
   crop?: number;
   className?: string;
 }) {

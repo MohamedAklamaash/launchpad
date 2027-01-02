@@ -1,6 +1,3 @@
-"""Internal disable-for-application endpoint: request validation and that it delegates
-to CustomDomainService.disable_for_application without requiring a user JWT (pure
-machine-to-machine, called by application-service's app-delete cleanup)."""
 import uuid
 from unittest.mock import patch
 

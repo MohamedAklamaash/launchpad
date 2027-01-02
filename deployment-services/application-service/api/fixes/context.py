@@ -6,7 +6,6 @@ from api.fixes.model import FixFile, SourceTree
 
 @dataclass(frozen=True)
 class FixContext:
-    """What a generator sees: the tree under the build context and what the source preflight says of it."""
     tree: SourceTree
     preflight: Preflight
 

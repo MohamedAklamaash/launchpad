@@ -22,9 +22,6 @@ process.env.REDIS_PORT = '1';
 process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 process.env.ORGS_ENABLED = 'false';
-// Deliberately left unset (default false, scope item 4) — tokens/refresh must be
-// byte-for-byte unchanged, including tolerating a non-UUID legacy id, which a real
-// deployment never has but this suite's fixtures (and plenty of pre-F9 tests) do.
 
 const { sequelize } = await import('@/db/sequalize');
 const { InvitedUser, RefreshToken } = await import('@/db');
@@ -32,9 +29,6 @@ const { InvitedUserAuthService } =
     await import('@/service/invited-users/invited-user.auth.service');
 const { verifyAccessToken, signRefreshToken } = await import('@/utils/handle-token');
 
-// refresh() locks the RefreshToken row for the transaction's lifetime (security review
-// M2, unconditional on ORGS_ENABLED) — the mocked transaction object needs a
-// LOCK.UPDATE token.
 const withTransactionMock = () =>
     mock.method(sequelize, 'transaction', async (cb: (t: object) => unknown) =>
         cb({ LOCK: { UPDATE: 'UPDATE' }, afterCommit: () => undefined }),
@@ -73,8 +67,6 @@ test('flag off: a minted access token carries no org_id or account_id claim, eve
         const refreshTokenValue = signRefreshToken({ sub: 'legacy-non-uuid-id', tokenId: 'tok-1' });
         const result = await service.refresh(refreshTokenValue);
 
-        // No UUID validation ever ran against the non-UUID ids above — proof that
-        // createRefreshToken/refresh never call personalOrgId while the flag is off.
         assert.equal(createdAttrs.active_org_id, null);
 
         const payload = verifyAccessToken(result.accessToken);

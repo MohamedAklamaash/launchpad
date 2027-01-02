@@ -1,13 +1,3 @@
-"""Render the AWS teardown resource catalog into the customer-run verifier.
-
-    python .../aws/teardown/generate.py --check    # CI gate: fail if the script drifted
-    python .../aws/teardown/generate.py --write    # regenerate after editing resources.json
-
-`app_scripts/verify_cleanup.sh` runs in a customer's CloudShell from a pinned URL, so it
-cannot read resources.json at run time: the catalog is baked into a generated region.
-Stdlib only, no Django.
-"""
-
 import argparse
 import json
 import sys
@@ -69,7 +59,7 @@ def render_script(current: str, catalog: dict) -> str:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--write", action="store_true")

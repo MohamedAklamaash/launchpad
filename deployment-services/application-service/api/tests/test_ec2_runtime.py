@@ -1,5 +1,3 @@
-"""Real EC2 (Docker host) runtime, mock-verified: the AWS session is faked. The real run is recorded
-in docs/REAL_RUN.md; these pin the container command, naming, tagging and cleanup order."""
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 

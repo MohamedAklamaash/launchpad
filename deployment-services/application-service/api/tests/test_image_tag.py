@@ -1,4 +1,3 @@
-"""Per-deploy image tags: EKS needs a new image reference or the Deployment never rolls."""
 import re
 from types import SimpleNamespace
 

@@ -1,5 +1,3 @@
-"""F9 ticket 11: gateway route for the organization audit log. The path id is a UUID and every
-query parameter is typed here before anything is forwarded; auth-service owns authorization."""
 import os
 
 import pytest

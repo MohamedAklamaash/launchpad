@@ -1,7 +1,3 @@
-"""RECOMMENDED: core.wsgi/core.asgi refuse to start under LAUNCHPAD_PROCESS_ROLE=dns_writer
-— that role must run only via manage.py run_dns_writer / sweep_platform_dns, never as a
-web server process.
-"""
 import importlib
 import sys
 

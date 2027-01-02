@@ -1,6 +1,3 @@
-"""Application create/update run their payload through the serializers, a caller outside the
-app's org cannot tell "exists elsewhere" from "does not exist", and retry is only for
-failed deployments."""
 import uuid
 
 import pytest

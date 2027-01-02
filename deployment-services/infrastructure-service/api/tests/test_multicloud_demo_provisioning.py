@@ -1,6 +1,3 @@
-"""F10 demo: gcp and azure demo infrastructures provision through the same mock worker path
-as AWS, with provider-shaped outputs and staged logs from their adapter; no AWS call, no
-platform DNS/TLS (their URLs are the provider's own hosts); databases per provider engines."""
 import re
 import uuid
 from unittest.mock import MagicMock, patch
@@ -271,9 +268,6 @@ def test_capabilities_list_database_options_per_provider(settings):
 
 
 def test_capabilities_keep_authored_option_order_so_the_default_is_the_smallest(settings):
-    """The dashboard preselects the first version and instance class. Sorting them put
-    db.r6g.large / cache.r6g.large / db-custom-1-3840 first, so switching engine in the
-    create dialog defaulted to the largest class. Found by the mc-regress Floci run."""
     from api.cloud_providers.registry import provider_capabilities
 
     settings.DEMO_MODE = True

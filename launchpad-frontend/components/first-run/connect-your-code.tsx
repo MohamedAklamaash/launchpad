@@ -12,10 +12,6 @@ import { cn } from '@/lib/utils';
 
 const SKIPPED_KEY = 'launchpad.connect-code-skipped';
 
-/**
- * The step after "Connect a cloud account": where the code lives. It never blocks the checklist above
- * it; skipping hides it for this browser, and pasting a repository URL still works without any source.
- */
 export function ConnectYourCode() {
   const providers = useSourceProviders();
   const { connections, reload } = useSourceConnections();

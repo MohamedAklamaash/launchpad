@@ -1,6 +1,3 @@
-"""Real run (lp-real-e2e): deleting an ECS application left its CloudWatch log group /ecs/<app>-task
-behind; the cleanup job logged 'Keeping log group ... for debugging'. Nothing else deletes it (it is
-created by the deployer, outside Terraform and untagged), so the app delete removes it."""
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 

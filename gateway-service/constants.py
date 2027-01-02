@@ -7,7 +7,6 @@ EXEMPT_PATHS = [
 ]
 
 
-# STS and other clouds fetch the issuer's discovery document and keys from many addresses.
 EXEMPT_PATH_PREFIXES = ("/api/webhooks/github/", "/api/webhooks/gitlab/", "/api/webhooks/bitbucket/", "/api/oidc/")
 
 

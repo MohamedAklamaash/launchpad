@@ -1,4 +1,3 @@
-"""Kubernetes (EKS and a cluster the customer brings): the cloud-neutral deployer in api/k8s/ does the work."""
 from typing import ClassVar
 
 from api.jobs.runners.base import JobRunner

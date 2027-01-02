@@ -1,12 +1,3 @@
-"""In-account image builds that infrastructure-service brokers: Cloud Build (GCP) and ACR Tasks (Azure).
-
-One class for every such provider. Each step is an allowlisted build operation
-(`build_upload`, `build_start`, `build_status`, `build_logs`, `build_cancel` in the provider's
-runtime_operations.json), so this side never holds a cloud credential and never builds a provider
-request. The upload target it receives is good for one object only: a token downscoped to creating
-that object (GCP), or a SAS URL for one blob (Azure). Mock-verified only: never run against a real
-Google Cloud project or Azure subscription.
-"""
 import logging
 import math
 import os
@@ -39,9 +30,6 @@ LOG_LINES = 1000
 
 
 def context_tarball(source_path, dest_path, build_context, dockerfile_path) -> str:
-    """Repackages a GitHub source tarball so the build context is its root, which is what both Cloud
-    Build (`docker build .`) and ACR Tasks (the source location is the context) expect. Returns the
-    Dockerfile path relative to that root. Links and anything that would leave the context are dropped."""
     top_dir = tarball_top_dir(source_path)
     context_dir, dockerfile = context_and_dockerfile(top_dir, build_context, dockerfile_path)
     prefix = f"{context_dir}/"
@@ -76,7 +64,6 @@ def _upload(target: dict, path) -> None:
 
 
 def _image_name(destination: str) -> str:
-    """The image reference without its registry host (ACR Tasks names images inside its own registry)."""
     return destination.split("/", 1)[1] if "/" in destination else destination
 
 
@@ -88,10 +75,8 @@ def _operation(infrastructure_id, name, params) -> dict:
 
 
 class BrokeredLogs:
-    """A CloudWatch-Logs-shaped reader over the build_logs operation, so the build-logs API reads these
-    builds like any other: the forward token is the number of lines already returned."""
 
-    class exceptions:  # mirrors boto3 client.exceptions
+    class exceptions:
         class ResourceNotFoundException(Exception):
             pass
 

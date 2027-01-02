@@ -52,8 +52,6 @@ const user = {
 
 type Row = { token_id: string; user_id: string; active_org_id: string | null };
 
-// An in-memory refresh_tokens table: the service code under test runs unmodified; only the
-// database edge is replaced, and it keeps state across calls so revocation is observable.
 const rows = new Map<string, Row>();
 let memberships = new Set<string>();
 const spies: { mock: { restore: () => void } }[] = [];

@@ -1,17 +1,5 @@
-# Production stack for a single EC2 host. See RUNBOOK.md.
-#
-# Only Caddy publishes ports (80/443), and in tunnel mode (docker-compose.tunnel.yml) nothing
-# does. Every other service is reachable solely on the Docker networks below; never add
-# `ports:` to anything but caddy. Docker bypasses ufw,
-# so the AWS Security Group is the real perimeter (80/443 open, SSH from the owner only).
-#
-# Interpolated variables (DOCKER_USERNAME, TAG, SITE_ADDRESS, ACME_EMAIL, WORKER_UID, and the
-# optional *_GUNICORN_* pool sizes)
-# come from /opt/launchpad/.env. Per-service secrets come from ./env/*.env.
-
 name: launchpad
 
-# Log rotation lives here, per service, so the host Docker daemon never needs reconfiguring.
 x-logging: &logging
   logging:
     driver: json-file
@@ -21,9 +9,6 @@ x-restart: &restart
   <<: *logging
   restart: unless-stopped
 
-# Every process that reads MODE. DEPLOY_ENV=production makes MODE=dev (mocked AWS) a startup
-# error; only a test host may override it, via DEPLOY_ENV in /opt/launchpad/.env (check-env.sh
-# refuses that without LAUNCHPAD_TEST_HOST=1).
 x-deploy-env: &deploy-env
   DEPLOY_ENV: ${DEPLOY_ENV:-production}
 
@@ -35,7 +20,6 @@ x-django-web: &django-web
     redis: { condition: service_healthy }
 
 services:
-  # ───────────────────────── edge ─────────────────────────
   caddy:
     <<: *restart
     image: caddy:2.8
@@ -74,11 +58,6 @@ services:
     image: ${DOCKER_USERNAME}/launchpad-gateway-service:${TAG}
     env_file: ./env/gateway.env
     environment:
-      # Caddy's fixed address. uvicorn trusts X-Forwarded-* only from this peer, so a
-      # container that reaches gateway:8000 directly cannot spoof client IP or scheme.
-      # Never add trusted_proxies to Caddy or put a CDN in front without revisiting this
-      # and RATE_LIMIT_TRUSTED_PROXY_HOPS (tunnel mode does both: Caddyfile.tunnel rewrites
-      # X-Forwarded-For to the single resolved client IP, so one hop stays correct).
       FORWARDED_ALLOW_IPS: ${CADDY_IP:-172.30.0.2}
       RATE_LIMIT_TRUSTED_PROXY_HOPS: "1"
     networks: [edge, internal]
@@ -92,7 +71,6 @@ services:
       start_period: 15s
     mem_limit: 256m
 
-  # ───────────────────────── identity ─────────────────────────
   auth-service:
     <<: *restart
     image: ${DOCKER_USERNAME}/launchpad-auth-service:${TAG}
@@ -144,8 +122,6 @@ services:
       start_period: 30s
     mem_limit: 256m
 
-  # ───────────────────────── migrations (one-shot) ─────────────────────────
-  # Web services below override the image CMD, which would migrate again on every start.
   application-migrate:
     <<: *logging
     image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
@@ -178,13 +154,6 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  # ───────────────────────── deployment services ─────────────────────────
-  # Web services run gunicorn (gthread). Each open SSE log stream holds one thread, so each
-  # service serves at most workers x threads requests at once; tune with the *_GUNICORN_*
-  # variables in /opt/launchpad/.env. AMQP consumers run only in the *-worker containers,
-  # because every gunicorn worker process would otherwise start its own set (api/apps.py).
-  # stop_grace_period outlasts gunicorn's 30s graceful_timeout, so in-flight requests drain
-  # before Docker sends SIGKILL.
   application-service:
     <<: *django-web
     image: ${DOCKER_USERNAME}/launchpad-application-service:${TAG}
@@ -245,9 +214,6 @@ services:
       start_period: 40s
     mem_limit: 768m
 
-  # Terraform runs here with assumed customer-role credentials. shm_size gives the worker
-  # its own private /dev/shm (terraform workdirs live in /dev/shm/tf-<id>); the host's
-  # /dev/shm is never mounted.
   infrastructure-worker:
     <<: *restart
     image: ${DOCKER_USERNAME}/launchpad-infrastructure-worker:${TAG}
@@ -264,8 +230,6 @@ services:
       tf-cache-perms: { condition: service_completed_successfully }
     mem_limit: 2560m
 
-  # Makes the plugin-cache volume writable by the worker's user (WORKER_UID is 0 until the
-  # worker image runs non-root; set it in /opt/launchpad/.env to the image's UID then).
   tf-cache-perms:
     <<: *logging
     image: busybox:1.36
@@ -275,11 +239,6 @@ services:
     restart: "no"
     networks: [internal]
 
-  # LEGACY platform DNS writer (the platform-owned Route53 zone). Off by default: app URLs,
-  # DNS and TLS live in the customer's account. Runs only with `--profile legacy-dns` and
-  # LEGACY_PLATFORM_DNS_ENABLED=true (RUNBOOK §4f). Its own env file only, never the shared
-  # infrastructure.env: it must not hold JWT_SECRET, INTERNAL_API_TOKEN or any AWS_*
-  # variable, and no other process may hold PLATFORM_DNS_*.
   dns-writer:
     <<: *restart
     profiles: ["legacy-dns"]
@@ -313,7 +272,6 @@ services:
       rabbitmq: { condition: service_healthy }
       redis: { condition: service_healthy }
     healthcheck:
-      # payment-service's health route is behind the internal-token check, so send the token.
       test: ["CMD-SHELL", "python -c \"import os, urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8004/api/v1/healthz/', headers={'X-INTERNAL-TOKEN': os.environ['INTERNAL_API_TOKEN']}), timeout=5)\""]
       interval: 15s
       timeout: 10s
@@ -321,7 +279,6 @@ services:
       start_period: 40s
     mem_limit: 256m
 
-  # ───────────────────────── data tier ─────────────────────────
   postgres:
     <<: *restart
     image: postgres:17
@@ -392,8 +349,6 @@ services:
       retries: 10
     mem_limit: 256m
 
-  # Management plugin is deliberately absent: no HTTP admin surface in prod. Per-service
-  # users are created by deploy.sh running init/rabbitmq-init.sh inside this container.
   rabbitmq:
     <<: *restart
     image: rabbitmq:4
@@ -415,9 +370,6 @@ networks:
     driver: bridge
     ipam:
       config:
-        # ip_range is where Docker hands out addresses to containers that do not ask for one.
-        # Caddy's fixed address sits outside it, otherwise whichever service starts first (the
-        # gateway and frontend start before Caddy) can be given that address and Caddy fails to start.
         - subnet: ${EDGE_SUBNET:-172.30.0.0/24}
           ip_range: ${EDGE_IP_RANGE:-172.30.0.128/25}
   internal:

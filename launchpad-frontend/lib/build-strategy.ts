@@ -27,7 +27,6 @@ export interface StrategyOption {
   label: string;
 }
 
-/** The choices offered for an app's build: none unless the platform has buildpacks on. */
 export function strategyOptions(capability: BuildpacksCapability): StrategyOption[] {
   if (!capability.enabled) return [];
   return [
@@ -44,12 +43,10 @@ export function strategyHint(capability: BuildpacksCapability, strategy: BuildSt
   return `Build the Dockerfile when the repository has one, otherwise use buildpacks (${languages}).`;
 }
 
-/** Whether the Dockerfile path field applies to this choice. */
 export function usesDockerfilePath(capability: BuildpacksCapability, strategy: BuildStrategy): boolean {
   return !(capability.enabled && strategy === 'buildpacks');
 }
 
-/** With buildpacks on, a repository without a Dockerfile is not a dead end. */
 export function missingDockerfileFallsBack(capability: BuildpacksCapability, strategy: BuildStrategy): boolean {
   return capability.enabled && strategy !== 'dockerfile';
 }

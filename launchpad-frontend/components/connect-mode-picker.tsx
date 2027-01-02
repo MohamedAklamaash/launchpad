@@ -2,10 +2,6 @@ import { ChoiceCard, ChoiceGroup } from '@/components/ui/choice-card';
 import { CONNECT_MODE_COPY } from '@/lib/connect-mode-copy';
 import type { ConnectModes } from '@/lib/providers/types';
 
-/**
- * How Launchpad reaches the customer's account or cluster, when the provider offers more than one
- * way (ids on the provider adapter, wording in lib/connect-mode-copy.ts). Changes the connect command.
- */
 export function ConnectModePicker({
   providerId,
   modes,

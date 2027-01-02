@@ -1,7 +1,3 @@
-"""F10: one onboarding callback URL for gcp and azure. Same token burn, throttle and uniform
-account-mismatch answer as AWS; the provider identity is the ExternalId-equivalent binding
-(identity's project/subscription must equal Infrastructure.code); an Azure client secret is
-sealed with its own AAD and never echoed or logged."""
 import base64
 import logging
 import os

@@ -6,7 +6,6 @@ dist/
 venv/
 .DS_Store
 playground/
-# app_scripts/
 .vscode/
 volumes/
 *.log
@@ -19,15 +18,12 @@ volumes/
 logs/
 .ruff_cache/
 .claude/
-# terraform working state (platform-dns is applied from a workstation, not CI)
 infra/platform-dns/.terraform/
 infra/platform-dns/.terraform.lock.hcl
 infra/platform-dns/*.tfstate*
 
-# pytest scratch
 .cache/
 
-# deploy/ec2 real secrets (only the *.example templates are committed)
 deploy/ec2/.env
 deploy/ec2/env/*.env
 deploy/ec2/prometheus/metrics-token

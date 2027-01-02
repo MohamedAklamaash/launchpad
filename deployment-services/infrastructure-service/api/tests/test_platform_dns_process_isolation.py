@@ -1,11 +1,3 @@
-"""Process-role isolation — F1b part 1 pre-review §1 BLOCK item.
-
-The dns_writer role must never hold the platform's cross-account keys (JWT_SECRET,
-INTERNAL_API_TOKEN, AWS_ACCESS_KEY_ID/SECRET); every other process must never hold the
-platform DNS writer's credential. Both directions are asserted at startup, not merely
-documented, because a silent misconfiguration here concentrates exactly the blast radius
-this design exists to avoid.
-"""
 from unittest.mock import MagicMock, patch
 
 import pytest

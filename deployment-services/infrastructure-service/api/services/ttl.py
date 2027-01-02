@@ -1,6 +1,3 @@
-"""Trial mode: an infrastructure that deletes itself (every trace, through the normal deletion run)
-after N hours unless someone extends it. Off by default; set per infrastructure at create or later,
-or per organization as the default for new ones. Warning emails go out before it fires."""
 import logging
 from datetime import timedelta
 
@@ -49,7 +46,6 @@ def set_org_default(organization_id, hours: int | None, by) -> dict:
 
 
 def set_ttl(infra: Infrastructure, hours: int | None) -> dict:
-    """Enable, extend (from now) or clear the trial timer. Warnings start over."""
     infra.expires_at = timezone.now() + timedelta(hours=hours) if hours else None
     infra.ttl_warnings_sent = []
     infra.save(update_fields=["expires_at", "ttl_warnings_sent"])
@@ -61,7 +57,6 @@ OFF = 0
 
 
 def parse_create_hours(value) -> int | None:
-    """On create: absent/null = the organization's default, 0 = explicitly off, else 1-720."""
     if value in (0, "0"):
         return OFF
     return parse_hours(value)
@@ -76,7 +71,6 @@ def apply_on_create(infra: Infrastructure, requested_hours: int | None) -> None:
 
 
 def extend_ttl(infra: Infrastructure, hours: int) -> dict:
-    """Add hours to the remaining time (capped at MAX_TTL_HOURS from now). Warnings start over."""
     now = timezone.now()
     start = max(infra.expires_at or now, now)
     infra.expires_at = min(start + timedelta(hours=hours), now + timedelta(hours=MAX_TTL_HOURS))
@@ -111,7 +105,6 @@ def _never_onboarded(infra) -> bool:
 
 
 def _delete_never_onboarded(infra) -> None:
-    """Nothing reached the cloud: drop the rows, as DELETE /infrastructures/{id} does."""
     from api.models.environment import Environment
     from api.services.platform_dns.teardown import has_live_dns_state
 
@@ -129,9 +122,6 @@ def _delete_never_onboarded(infra) -> None:
 
 
 def _retry_blocked(infra, now) -> str | None:
-    """A failed TTL run is not restarted every tick: never while it waits on a person (policy refresh,
-    the customer's removal script), otherwise only after TTL_RETRY_AFTER_HOURS. Each failure
-    already emailed the owner."""
     from api.models.nuke_run import NukeRun
 
     run = NukeRun.objects.filter(infrastructure_id=infra.id).order_by("-created_at").first()
@@ -146,7 +136,6 @@ def _retry_blocked(infra, now) -> str | None:
 
 
 def sweep(now=None) -> dict:
-    """Run by the infrastructure worker on an interval (one worker at a time, Redis lock)."""
     from api.services.nuke_service import NukeService
 
     now = now or timezone.now()
@@ -172,8 +161,6 @@ def sweep(now=None) -> dict:
                 started.append(str(infra.id))
                 audit_logger.warning("ttl expired: deletion started", extra={"infrastructure_id": str(infra.id)})
             except ValueError as e:
-                # Already deleting, an operation in flight, or no real teardown for this provider:
-                # tried again next tick; the run (or its refusal) is visible on the dashboard.
                 logger.info("ttl expired for %s but deletion not started: %s", infra.id, e)
             continue
         hours = _due_warning(infra, now)

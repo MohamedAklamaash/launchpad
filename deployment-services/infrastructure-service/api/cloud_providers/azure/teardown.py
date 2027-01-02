@@ -1,13 +1,3 @@
-"""Azure TeardownPort: everything Launchpad created for one infrastructure lives in its resource group.
-
-Launchpad's custom role is scoped to that group, so it can delete what is inside (resources tagged
-launchpad-infra=<id>, the runtime's Container Apps, the untagged Terraform state account) but not the
-group itself, the AKS node group (MC_...), the app registration, the custom role or its assignment, and
-it cannot purge a soft-deleted Key Vault (a subscription-scope action). Those come back as manual or
-retained steps for delete_azure_launchpad.sh, which the customer runs with their own identity.
-
-Mock-verified only: never run against a real subscription (real Azure runs are on hold).
-"""
 from pathlib import Path
 
 from api.cloud_providers import rest_teardown as rt
@@ -21,7 +11,6 @@ SCRIPT = "delete_azure_launchpad.sh"
 GROUP_API = "2021-04-01"
 SOFT_DELETE_DAYS = 7
 
-# ARM needs an api-version per resource type. Lower-case type -> (api-version, extra query).
 API_VERSIONS = {
     "microsoft.app/containerapps": ("2024-03-01", {}),
     "microsoft.app/managedenvironments": ("2024-03-01", {}),
@@ -48,7 +37,6 @@ API_VERSIONS = {
     "microsoft.storage/storageaccounts": ("2023-05-01", {}),
 }
 
-# Deletion order: what uses a thing comes before the thing. Unlisted types go in the middle.
 ORDER = [
     "microsoft.app/containerapps", "microsoft.containerservice/managedclusters", "microsoft.app/managedenvironments",
     "microsoft.compute/virtualmachines", "microsoft.compute/disks", "microsoft.network/networkinterfaces",
@@ -118,7 +106,6 @@ class AzureTeardown(TeardownPort):
         return groups
 
     def _scan(self, scan, ctx):
-        """The state account is shared by every infrastructure in the group: it goes only with the last one."""
         resources = scan.run("resource group", self._tagged)
         if not ctx.scope_siblings:
             known = {r["id"].lower() for r in resources}
@@ -148,8 +135,6 @@ class AzureTeardown(TeardownPort):
         self.client.call("DELETE", f"{arm_url()}{resource.id}", params={"api-version": version, **extra})
 
     def _soft_deleted(self, live=()) -> list:
-        """The Key Vault goes to soft delete for SOFT_DELETE_DAYS (free; the name stays reserved).
-        Purging needs a subscription-scope action Launchpad does not have, so it is retained, not blocking."""
         live_names = {r.get("name") for r in live}
         record = [e for e in (self.infra.metadata or {}).get("teardown_soft_deleted") or [] if e["name"] not in live_names]
         return [Resource(
@@ -199,7 +184,6 @@ class AzureTeardown(TeardownPort):
 
             def read(url=url):
                 body = self.client.call("GET", url, params={"api-version": GROUP_API})
-                # A group Azure is still deleting goes on its own; it is not a leftover.
                 deleting = (body.get("properties") or {}).get("provisioningState") == "Deleting"
                 return [] if deleting else [body]
 
@@ -218,8 +202,6 @@ class AzureTeardown(TeardownPort):
         return [*(self._resource(r) for r in found), *self._soft_deleted(found), *self._access(ctx)]
 
     def destroy(self, ctx):
-        """Runtime Container Apps first (they keep the environment alive), then Terraform. A failed
-        Terraform destroy is reported, not raised: the tag sweep that follows removes what it left."""
         from api.models.environment import Environment
 
         scan = rt.Scan()
@@ -264,8 +246,6 @@ class AzureTeardown(TeardownPort):
             items.append(("Microsoft.Resources/tags", f"launchpad-infra-{self.infra_id}",
                           f"az tag update --resource-id {scope} --operation Delete --tags launchpad-infra-{self.infra_id}"))
         if not ctx.scope_siblings:
-            # The role, its assignment, the app registration and the group serve every infrastructure in
-            # the group, so they go only with the last one.
             items += [
                 ("Microsoft.Authorization/roleAssignments", f"{role} on {self.group}",
                  f'az role assignment delete --role "{role}" --scope {scope}'),

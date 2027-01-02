@@ -1,5 +1,3 @@
-"""Keyless infrastructures in the evidence pack's live trust diff, the exit export's revocation steps
-and nuke's trust clean-up: the binding is the token subject (infra:<id>), not the ExternalId."""
 import base64
 import json
 import os
@@ -61,8 +59,6 @@ class FakeIam:
         self.updated = json.loads(PolicyDocument)
 
 
-# --- live diff -------------------------------------------------------------------------------
-
 def test_exact_keyless_trust_is_identical_and_counts_sibling_subjects():
     diff = live_diff._diff_web_identity_trust(FakeIam(_keyless(B, A)), _infra())
     assert diff.available and diff.identical and diff.trust_mode == "web_identity"
@@ -100,8 +96,6 @@ def test_diff_dispatches_on_the_infrastructure_trust_mode(monkeypatch):
     assert report.trust_policy.to_dict()["trust_mode"] == "web_identity"
 
 
-# --- exit export and evidence pack -----------------------------------------------------------
-
 def test_keyless_revocation_names_the_subject_and_provider_not_an_external_id(monkeypatch):
     monkeypatch.setattr(exit_export, "_account_role_arns",
                         lambda infra: {"policy_name": "LaunchpadDeploymentPolicy", "role_arn": "arn:role"})
@@ -116,8 +110,6 @@ def test_evidence_pack_expects_the_keyless_trust_document():
     (statement,) = _expected_trust_policy_document(_infra())["Statement"]
     assert statement == _keyless(A)
 
-
-# --- nuke --------------------------------------------------------------------------------------
 
 def _remove(iam, infra):
     ctx = SimpleNamespace(boto_client=lambda name: iam)
@@ -143,8 +135,6 @@ def test_nuke_leaves_an_unrelated_role_alone():
     assert _remove(iam, _infra(A))["trust_updated"] is False
     assert iam.updated is None
 
-
-# --- nuke: the IAM OIDC provider after the last role is gone -------------------------------------
 
 class ProviderIam:
     def __init__(self, provider_tags=None, roles=()):

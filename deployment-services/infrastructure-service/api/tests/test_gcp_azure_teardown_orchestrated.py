@@ -1,6 +1,3 @@
-"""The GCP and Azure TeardownPorts driven by the real orchestrator (NukeWorker -> TeardownOrchestrator)
-against the fake clouds: the run completes, the certificate says nothing billable is left, Launchpad's
-own access stays a manual customer step with the script command, and nothing that is not ours goes."""
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 

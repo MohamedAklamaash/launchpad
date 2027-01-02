@@ -1,10 +1,3 @@
-"""SEAM 3: MockSession drives the real deploy/sleep/cleanup state machine with no boto3.
-
-Exercises the actual ECSClient / ALBClient wrappers and the cleanup service against a
-MockSession, asserting every wait loop (service-stable, target-healthy, INACTIVE
-transition) terminates successfully and client.exceptions.* are real Exception
-subclasses.
-"""
 import re
 
 import pytest
@@ -23,15 +16,11 @@ def session():
     return MockSession(region="us-east-1", account_id="000000000000")
 
 
-# --- exceptions are real Exception subclasses ------------------------------
-
 def test_client_exceptions_are_exception_subclasses(session):
     c = session.client("ecs")
     for name in ("ResourceInUseException", "ResourceNotFoundException", "AnythingException"):
         exc_cls = getattr(c.exceptions, name)
         assert issubclass(exc_cls, Exception)
-        # The mock caches by name so repeated access yields the same class
-        # (so `except client.exceptions.X` matches a raised instance).
         assert getattr(c.exceptions, name) is exc_cls
         with pytest.raises(exc_cls):
             raise exc_cls("boom")
@@ -41,11 +30,8 @@ def test_meta_region_name_present(session):
     assert session.client("ecs").meta.region_name == "us-east-1"
 
 
-# --- service-stable wait (ECS) ---------------------------------------------
-
 def test_ecs_wait_for_service_stable_returns_immediately(session):
     ecs = ECSClient(session)
-    # MockClient reports runningCount==desiredCount==1, PRIMARY/COMPLETED.
     assert ecs.wait_for_service_stable("arn:cluster", "svc", timeout=5) is True
 
 
@@ -63,8 +49,6 @@ def test_ecs_register_task_definition_returns_arn(session):
     assert "task-definition" in arn
 
 
-# --- target-healthy wait (ALB) ---------------------------------------------
-
 def test_alb_describe_target_health_reports_healthy(session):
     alb = ALBClient(session)
     resp = alb.client.describe_target_health(TargetGroupArn="arn:tg")
@@ -74,25 +58,17 @@ def test_alb_describe_target_health_reports_healthy(session):
     assert healthy >= 1
 
 
-# --- cleanup INACTIVE transition -------------------------------------------
-
 def test_cleanup_delete_service_reaches_inactive(session, monkeypatch):
     import time as _time
 
     from api.services import application_cleanup_service as cleanup_mod
 
-    # The cleanup service imports `time` locally inside the function; patch the
-    # global time.sleep so the INACTIVE poll loop doesn't actually sleep.
     monkeypatch.setattr(_time, "sleep", lambda *_a, **_k: None)
     svc = cleanup_mod.ApplicationCleanupService()
     cluster = "arn:aws:ecs:us-east-1:000000000000:cluster/c"
     service_arn = "arn:aws:ecs:us-east-1:000000000000:service/c/my-svc"
-    # delete_service marks it deleted; the subsequent describe_services returns INACTIVE.
-    # Should return cleanly (no RuntimeError raised).
     svc._delete_ecs_service(session, cluster, service_arn)
 
-
-# --- describe_subnets / security groups shapes used during deploy ----------
 
 def test_ec2_describe_subnets_and_create_sg_shapes(session):
     ec2 = session.client("ec2")
@@ -104,12 +80,7 @@ def test_ec2_describe_subnets_and_create_sg_shapes(session):
     assert SG_RE.match(sg), sg
 
 
-# --- listener rule state (ALB) ---------------------------------------------
-
 def test_alb_listener_rule_reflected_in_describe_and_verify(session, monkeypatch):
-    # Regression: a stateless mock returned describe_rules with empty Actions forever,
-    # so verify_target_group_attached looped to exhaustion and the deploy hung in
-    # DEPLOYING. create_rule must be reflected in describe_rules so verify passes.
     monkeypatch.setenv("ALB_RULE_PROPAGATION_DELAY", "0")
     alb = ALBClient(session)
     listener = "arn:aws:elasticloadbalancing:us-east-1:000000000000:listener/app/x/80/l1"
@@ -134,9 +105,6 @@ def test_alb_delete_rule_removes_it_from_describe(session, monkeypatch):
 
 
 def test_mock_vpc_id_matches_infra_service_scheme(monkeypatch):
-    # Regression (#8): the VpcId the deploy reads back for a target group must equal the
-    # environment.vpc_id the provisioner (infrastructure-service _hex_id) recorded, else every
-    # redeploy sees a VPC mismatch and needlessly deletes + recreates the target group.
     import hashlib
 
     from api.mock.mock_session import MockSession

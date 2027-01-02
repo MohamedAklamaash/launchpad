@@ -1,5 +1,3 @@
-"""sync_platform_dns_changes — the periodic out-of-process GetChange catch-up command
-(RECOMMENDED item 1, security review)."""
 import uuid
 
 import pytest
@@ -53,4 +51,4 @@ def test_is_a_noop_with_no_pending_rows(db, dns_writer_env, monkeypatch):
 
     monkeypatch.setattr("api.common.envs.application.app_config", ApplicationConfig.from_env())
 
-    call_command("sync_platform_dns_changes")  # must not raise
+    call_command("sync_platform_dns_changes")

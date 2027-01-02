@@ -1,6 +1,3 @@
-"""Inventory API: viewer-and-up role gate and tenant isolation through org capabilities, the
-snapshot cache (TTL, refresh), region scoping, filters and pagination, the demo inventory, and
-how a denied section reaches the response."""
 import uuid
 from datetime import timedelta
 
@@ -45,8 +42,6 @@ def _member(org, role):
     return token_user(org=org, account_id=add_member(org, role))
 
 
-# ── authz ────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("role", ["owner", "admin", "developer", "viewer"])
 def test_every_org_role_can_read_the_inventory(factory, demo, role):
     org, infra = demo
@@ -77,8 +72,6 @@ def test_removed_member_gets_404(factory, demo):
     assert call(factory, _view(), removed, infra_id=str(infra.id)).status_code == 404
 
 
-# ── states ───────────────────────────────────────────────────────────────────────
-
 def test_unconnected_infrastructure_is_409(factory, demo):
     org, infra = demo
     infra.is_cloud_authenticated = False
@@ -100,8 +93,6 @@ def test_provider_without_a_port_is_409(factory, demo, monkeypatch):
     resp = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id))
     assert resp.status_code == 409 and resp.data["code"] == "discovery_unavailable"
 
-
-# ── demo inventory, filters, pagination ──────────────────────────────────────────
 
 def test_demo_inventory_is_realistic_deterministic_and_marked_simulated(factory, demo):
     org, infra = demo
@@ -126,11 +117,10 @@ def test_demo_inventory_is_realistic_deterministic_and_marked_simulated(factory,
     assert "EKS" in labels[d.KUBERNETES] and "ECS" in labels[d.CONTAINERS] and "VPC" in labels[d.NETWORKS]
     for section in first["sections"]:
         assert section["access"][0]["status"] == "ok" and section["actions"] and section["unsupported"] is False
-    # the multi-VPC fixture: two existing networks, their subnets linked to them, the legacy leaks flagged
     networks = call(factory, _view(), _member(org, "viewer"), infra_id=str(infra.id), path="/x/?category=networks&page_size=200").data
     vpcs = [i for i in networks["items"] if i["kind"] == "ec2:vpc"]
     subnets = [i for i in networks["items"] if i["kind"] == "ec2:subnet"]
-    assert len(vpcs) >= 2 and len(subnets) >= 5  # plus Launchpad's own network when the environment is active
+    assert len(vpcs) >= 2 and len(subnets) >= 5
     assert all(s["relations"]["network"][0] in {v["id"] for v in vpcs} for s in subnets)
     assert {"open_to_world", "idle_nat", "unattached_ip", "no_flow_logs", "public_subnet"} <= {f for i in networks["items"] for f in i["flags"]}
     assert first["findings_summary"]["total"] > 10 and first["findings_summary"]["by_severity"]["high"] >= 3
@@ -276,8 +266,6 @@ def test_port_that_knows_only_the_core_sections_gets_the_rest_as_unsupported(fac
     assert resp.data["partial"] is False and resp.data["denied_actions"] == []
 
 
-# ── regions ──────────────────────────────────────────────────────────────────────
-
 def test_regions_are_the_infrastructures_plus_the_users_from_the_catalog_and_capped(factory, demo, settings):
     org, infra = demo
     user = _member(org, "viewer")
@@ -297,8 +285,6 @@ def test_each_region_set_has_its_own_snapshot(factory, demo):
     keys = sorted(DiscoverySnapshot.objects.filter(infrastructure=infra).values_list("regions_key", flat=True))
     assert keys == ["us-east-1", "us-east-1,eu-west-1"]
 
-
-# ── cache and refresh ────────────────────────────────────────────────────────────
 
 def test_snapshot_is_served_until_its_ttl_then_reread(factory, demo, settings, monkeypatch):
     org, infra = demo
@@ -331,8 +317,6 @@ def test_refresh_rereads_under_its_own_budget(factory, demo, monkeypatch):
     assert resp.status_code == 429 and resp.data["code"] == "refresh_too_soon" and resp["Retry-After"] == "42"
 
 
-# ── denied reads reach the response as data ──────────────────────────────────────
-
 def test_denied_section_is_reported_with_the_actions_to_grant(factory, demo, monkeypatch):
     org, infra = demo
     port = ADAPTERS["aws"].discovery_port()
@@ -362,8 +346,6 @@ def test_real_read_failures_are_502_and_never_cached(factory, orgs_on, settings,
     assert resp.status_code == 502 and resp.data["code"] == "discovery_failed"
     assert not DiscoverySnapshot.objects.filter(infrastructure=infra).exists()
 
-
-# ── organization summary ─────────────────────────────────────────────────────────
 
 def test_org_summary_counts_cached_snapshots_only(factory, demo):
     org, infra = demo
@@ -433,8 +415,6 @@ def test_cached_only_answers_204_until_a_read_happened(factory, demo):
 
 
 def test_a_failed_read_never_marks_the_infrastructure_disconnected(factory, orgs_on, settings, monkeypatch):
-    """Discovery sessions bypass authenticate_infrastructure, which records STS failures on the
-    row; a viewer opening the inventory during an STS blip must not flip the connection state."""
     from botocore.exceptions import ClientError
 
     settings.DEMO_MODE = False

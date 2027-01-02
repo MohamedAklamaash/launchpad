@@ -1,12 +1,3 @@
-"""H7 residual from H4: `ECSClient.create_task_definition`'s family (`{slug}-task`) was
-still shared across infras with the same app slug — not a truncated-UUID issue, but the
-same class of collision H4 already fixed for target groups and log groups. Mirrors that
-fix exactly: a new app gets a hashed family (`new_ecs_task_family`), persisted to
-`Application.task_family`, with a legacy fallback (`ecs_task_family_for`) for apps that
-deployed before this field existed. Every reader — deploy, rollback (via
-`_create_task_definition`), the ECS service's container name, runtime-log tailing, and
-the exit-export inventory — must read the stored value back rather than recomputing it.
-"""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -25,8 +16,6 @@ def _fake_app(*, infrastructure_id, application_id, name="my-app", task_family=N
         task_family=task_family,
     )
 
-
-# ── naming helpers ───────────────────────────────────────────────────────────────────
 
 def test_new_ecs_task_family_distinct_for_two_infras_sharing_a_uuid_prefix():
     app_id = uuid.uuid4()
@@ -48,8 +37,6 @@ def test_ecs_task_family_for_prefers_the_stored_name():
     )
     assert ecs_task_family_for(app) == stored
 
-
-# ── _create_task_definition call site ───────────────────────────────────────────────
 
 @pytest.fixture
 def deploy_fixtures(schema_db):
@@ -142,8 +129,6 @@ def test_subsequent_deploy_reuses_the_already_stored_task_family(deploy_fixtures
     assert ecs_cls.return_value.create_task_definition.call_args.kwargs["family"] == stored
 
 
-# ── _create_ecs_service call site: container_name must match the stored family ──────
-
 class _FakeEC2:
     def describe_subnets(self, **kwargs):
         return {"Subnets": [{"SubnetId": "subnet-1"}]}
@@ -196,8 +181,6 @@ def test_create_ecs_service_container_name_falls_back_to_legacy_when_nothing_is_
     assert container_name == "my-app-task"
 
 
-# ── exit_inventory + runtime_logs: read the stored family, never recompute it ───────
-
 def test_exit_inventory_uses_the_stored_task_family():
     from api.services.exit_inventory import _task_definition_json
 
@@ -226,8 +209,6 @@ def test_exit_inventory_falls_back_to_legacy_family_when_nothing_is_stored():
     })
     assert '"family": "my-app-task"' in rendered
 
-
-# ── migration 0039: backfill legacy task_family for pre-existing rows ──────────────
 
 @pytest.mark.django_db
 def test_migration_0039_backfills_only_rows_with_deploy_evidence():
@@ -284,4 +265,4 @@ def test_migration_0039_backfills_only_rows_with_deploy_evidence():
     assert with_deployment_url_only.task_family == "with-deployment-url-only-task"
     assert with_deployment_only.task_family == "with-deployment-only-task"
     assert never_deployed.task_family is None
-    assert already_stored.task_family == "already-stored-deadbeef-task"  # untouched
+    assert already_stored.task_family == "already-stored-deadbeef-task"

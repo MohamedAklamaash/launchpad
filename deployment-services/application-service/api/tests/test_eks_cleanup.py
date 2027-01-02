@@ -1,4 +1,3 @@
-"""Cleanup routes on the job's runtime; jobs enqueued before this release still route to ECS."""
 import json
 import uuid
 from types import SimpleNamespace

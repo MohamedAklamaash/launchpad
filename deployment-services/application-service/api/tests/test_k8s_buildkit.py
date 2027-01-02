@@ -1,7 +1,3 @@
-"""In-cluster image builds for a cluster the customer brings (api/builds/k8s_buildkit.py): the
-registry picks this builder for byo with no provisioned build outputs; a build parks its context
-behind a single-use URL and runs a rootless BuildKit Job in the app namespace; the digest comes
-from the container's termination message; logs are the pod's; failures are summarized."""
 import io
 import json
 import tarfile

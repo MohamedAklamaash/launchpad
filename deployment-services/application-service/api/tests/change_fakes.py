@@ -1,7 +1,3 @@
-"""Fake GitHub, GitLab and Bitbucket Cloud with a small in-memory git behind them: branches, commits with
-file modes, pull (merge) requests. Enough of each REST API for Launchpad's fix pull request flow, over
-real HTTP on 127.0.0.1. Every request is recorded (api/tests/source_fakes.py), so a test can assert what
-was sent: that no force was used, the default branch was never written, no author was named."""
 import base64
 import hashlib
 import json
@@ -14,7 +10,6 @@ PLAIN, EXEC = "100644", "100755"
 
 
 class FakeGit(FakeServer):
-    """Repository acme/shop: `commits` maps an id to {path: (mode, text)}, `branches` a name to its head."""
 
     def __init__(self, files: dict[str, str] | None = None, modes: dict[str, str] | None = None):
         super().__init__()
@@ -47,7 +42,6 @@ class FakeGit(FakeServer):
         return new
 
     def written(self, branch: str = "main") -> list[dict]:
-        """Requests that wrote to `branch`, by the paths each provider uses for a write."""
         return [r for r in self.requests if r["method"] in ("POST", "PATCH", "PUT", "DELETE") and branch in r["raw_path"]]
 
     def open_pr(self, number_key: str, **fields) -> dict:

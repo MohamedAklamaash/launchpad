@@ -1,14 +1,3 @@
-"""Which customer-supplied Kubernetes API server addresses Launchpad may dial, and how.
-
-A bring-your-own cluster's API server URL comes from the customer, so it is an SSRF vector into
-the platform's own network. Every dial goes through pin(): https only, every resolved address
-must be public, and the connection is made to the vetted IP with TLS verified against the
-original hostname (tls_server_name), so a later DNS change cannot re-point a vetted name.
-
-Cloud metadata, link-local, multicast and unspecified addresses are refused always. Loopback
-and private ranges are refused unless LAUNCHPAD_K8S_ALLOW_PRIVATE_ENDPOINTS=true, a test-only
-switch (the kind lane's API server is 127.0.0.1) that is refused in production.
-"""
 import ipaddress
 import os
 import socket

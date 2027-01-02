@@ -1,11 +1,3 @@
-"""Real-cluster lane: the generic Kubernetes deploy path against a live kind cluster.
-
-Skipped unless LAUNCHPAD_KIND_KUBECONFIG points at a cluster prepared by
-deploy/k8s-kind/run-kind-lane.sh (kind + ingress-nginx + the two sample images loaded).
-Drives the real K8sDeployer through the generic 'kubeconfig' target: deploy v1, roll out v2,
-roll back to v1 (each checked over HTTP through the Ingress), read the app's logs through
-RuntimeLogsService, then delete every runtime resource.
-"""
 import os
 import time
 import urllib.request

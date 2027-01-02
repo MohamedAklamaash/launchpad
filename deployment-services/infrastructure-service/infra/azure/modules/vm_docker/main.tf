@@ -2,8 +2,6 @@ data "azurerm_resource_group" "scope" {
   name = var.scope
 }
 
-# Azure requires an admin key on Linux VMs. Nothing ever uses it: port 22 is closed, password
-# login is off, and operators sign in with Entra ID (AADSSHLoginForLinux) or use Run Command.
 resource "tls_private_key" "unused_admin" {
   algorithm = "ED25519"
 }

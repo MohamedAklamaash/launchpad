@@ -1,5 +1,3 @@
-/** Wording for the connect-mode picker, keyed by provider id. Imported only by the picker (a page-level
- * component), so it stays out of the chunk every route shares. Mode ids come from the adapter. */
 export interface ConnectModeCopy {
   question: string;
   options: Record<string, { label: string; description: string; needs?: string }>;

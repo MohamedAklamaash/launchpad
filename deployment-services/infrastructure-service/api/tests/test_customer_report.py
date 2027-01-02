@@ -1,6 +1,3 @@
-"""Customer-run verifier report: the owner mints a run-scoped token after a completed run whose
-leftovers only the customer can remove; the provider's removal script posts its --verify report
-with it; the certificate is updated. Wrong, rotated or expired tokens are rejected."""
 import uuid
 from datetime import timedelta
 from unittest.mock import MagicMock

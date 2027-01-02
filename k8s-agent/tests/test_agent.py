@@ -1,6 +1,3 @@
-"""The agent's own guarantees, tested without a cluster: signature, expiry, replay, infrastructure
-binding, body digest, the allowlist (namespace, verbs, cluster scope, subresources), and the loop's
-behaviour on a revoked token. Run: pytest k8s-agent/tests (needs cryptography)."""
 import base64
 import hashlib
 import json
@@ -105,8 +102,6 @@ def test_a_command_signed_by_another_key_or_tampered_after_signing_is_refused(si
 
 
 def test_a_stolen_agent_token_alone_cannot_issue_commands(signer, verifier):
-    """Holding the poll token lets an attacker *receive* commands; issuing one needs the signing key
-    Launchpad never sends anywhere. An unsigned or self-signed command is refused."""
     unsigned = signer.command()
     unsigned["signature"] = base64.b64encode(b"\0" * 64).decode()
     with pytest.raises(Refused):
@@ -250,7 +245,7 @@ def test_the_loop_executes_a_signed_command_with_its_own_sa_token_and_reports(si
     agent = _agent(signer, servers, monkeypatch)
     _Launchpad.commands.append(signer.command("GET", "/version"))
     _Launchpad.commands.append(signer.command("POST", "/api/v1/namespaces/launchpad/services", body={"kind": "Service"}))
-    assert agent.poll_once() and agent.poll_once() and agent.poll_once()  # two commands, then a 204
+    assert agent.poll_once() and agent.poll_once() and agent.poll_once()
     assert _ApiServer.seen[0] == ("GET", "/version", "Bearer sa-token-value")
     assert _ApiServer.seen[1] == ("POST", "/api/v1/namespaces/launchpad/services", {"kind": "Service"})
     assert [r["status"] for r in _Launchpad.results] == [200, 201]

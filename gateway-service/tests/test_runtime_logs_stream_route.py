@@ -1,7 +1,3 @@
-"""SSE runtime-logs stream route at the gateway: not rate-limit exempt (same cost
-rationale as GET /logs, see test_runtime_logs_route.py), malformed app_id rejected
-before `proxy_stream_request`, and the route proxies to the stream path, not the JSON
-one."""
 from constants import is_rate_limit_exempt
 
 

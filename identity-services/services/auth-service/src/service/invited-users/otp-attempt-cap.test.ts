@@ -1,8 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-// env.ts validates process.env at import time via zod — dummy values only, never real
-// secrets, and must be set before the first (dynamic) import of anything that pulls it in.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -25,11 +23,6 @@ process.env.REDIS_PASSWORD = 'test';
 process.env.RABBITMQ_URL = 'amqp://guest:guest@127.0.0.1:1/';
 process.env.ORGS_ENABLED = 'false';
 
-// This test drives the real service layer (not the facade) so it exercises the actual
-// attempt-cap wiring around the OTP lookup, mocking only the Sequelize boundary
-// (transaction + otpAttempts.claimAttempt's underlying query) — never a live Postgres.
-// The concurrency test near the bottom mocks sequelize.query directly instead of
-// otpAttempts, to exercise the real atomic-claim logic under Promise.all.
 const { sequelize } = await import('@/db/sequalize');
 const { UserOTP, RefreshToken, InvitedUser } = await import('@/db');
 const { otpAttempts, MAX_OTP_ATTEMPTS, NIL_INVITED_USER_ID } = await import('@/utils/otp-attempts');
@@ -48,10 +41,6 @@ const fakeClaim = {
     infra_id: ['infra-1'],
     created_at: new Date(),
     attempts: 1,
-    // Already linked — these tests aren't about F9's verify-time Account-linking (see
-    // account-backfill.service.test.ts and the H1(c) regression test there), so this
-    // sidesteps authenticateWithOTP's `Account.findOrCreate` branch, which only runs
-    // when accountId is falsy.
     accountId: 'existing-account-1',
 };
 
@@ -82,9 +71,6 @@ test('authenticateWithOTP: cap already exhausted invalidates the OTP (outside an
         assert.equal(claimSpy.mock.callCount(), 1);
         assert.equal(findOtpSpy.mock.callCount(), 0);
 
-        // B2: the invalidating destroy must not be part of the transaction that the 429
-        // (thrown right after, in the same code path) would otherwise roll back — that
-        // only holds if this call never received a `transaction` option at all.
         assert.equal(destroySpy.mock.callCount(), 1);
         const destroyArgs = destroySpy.mock.calls[0].arguments[0] as Record<string, unknown>;
         assert.equal('transaction' in destroyArgs, false);
@@ -121,8 +107,6 @@ test('authenticateWithOTP: an unknown email still claims an attempt and gets the
         );
         assert.equal(claimSpy.mock.callCount(), 1);
         assert.equal(claimedEmail, 'ghost@example.com');
-        // H7 (R3 follow-up): still runs the OTP lookup, bound to a row that can never
-        // exist, rather than short-circuiting before ever touching UserOTP.
         assert.equal(findOtpSpy.mock.callCount(), 1);
         assert.equal(otpLookupUserId, NIL_INVITED_USER_ID);
     } finally {
@@ -133,10 +117,6 @@ test('authenticateWithOTP: an unknown email still claims an attempt and gets the
 });
 
 test('authenticateWithOTP: an unknown email and a known-email wrong guess run identical DB operations', async () => {
-    // H7 item 3: response timing must not reveal account existence. This asserts the
-    // observable proxy for that — the same sequence of DB calls (claimAttempt, then one
-    // transaction, then one UserOTP.findOne) runs either way, not one short-circuiting
-    // before the other.
     const calls: string[] = [];
 
     const runWith = async (claimReturn: typeof fakeClaim | null) => {
@@ -204,9 +184,6 @@ test('authenticateWithOTP: a correct guess clears the attempt counter, sets emai
     const resetSpy = mock.method(otpAttempts, 'resetAttempts', async () => undefined);
     const otpRecord = { async destroy() {} };
     const findOtpSpy = mock.method(UserOTP, 'findOne', async () => otpRecord);
-    // R1: is_authenticated=true and email_verified_at=COALESCE(email_verified_at, NOW())
-    // are set together via one raw UPDATE ... RETURNING (so a second verification call
-    // never resets the timestamp) — see InvitedUserAuthService.authenticateWithOTP.
     const verifiedAt = new Date();
     const querySpy = mock.method(sequelize, 'query', async () => [
         { email_verified_at: verifiedAt },
@@ -248,9 +225,6 @@ test('authenticateWithOTP: a correct guess clears the attempt counter, sets emai
 });
 
 test('authenticateWithOTP: only MAX_OTP_ATTEMPTS of 6 concurrent guesses ever reach the OTP lookup (B1 — no check-then-act race)', async () => {
-    // Models the real atomic UPDATE ... RETURNING against an in-memory row instead of
-    // Postgres — exercises otpAttempts's real claimAttempt logic (not a mock of it)
-    // under concurrent calls, the same way the pre-H7 version drove Redis's INCR script.
     const row = { ...fakeClaim, attempts: 0 };
     const querySpy = mock.method(sequelize, 'query', async (sql: string) => {
         if (sql.includes('RETURNING')) {
@@ -264,7 +238,7 @@ test('authenticateWithOTP: only MAX_OTP_ATTEMPTS of 6 concurrent guesses ever re
     let otpLookups = 0;
     const findOtpSpy = mock.method(UserOTP, 'findOne', async () => {
         otpLookups += 1;
-        return null; // every guess is wrong — only the count of attempts reaching here matters
+        return null;
     });
     const destroySpy = mock.method(UserOTP, 'destroy', async () => 1);
 
@@ -370,8 +344,6 @@ test('verifyResetOTP: a wrong guess is rejected and only matches the password-re
 });
 
 test('verifyResetOTP: a register-purpose OTP cannot be redeemed through this endpoint', async () => {
-    // B3's cross-purpose bug: without a purpose filter, any live code for this user —
-    // regardless of which flow minted it — would match here.
     const txSpy = withTransactionMock();
     const claimSpy = mock.method(otpAttempts, 'claimAttempt', async () => ({ ...fakeClaim }));
     const findOtpSpy = mock.method(

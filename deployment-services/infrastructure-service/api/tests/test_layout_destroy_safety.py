@@ -1,8 +1,3 @@
-"""What a GCP or Azure destroy needs so it removes everything: Cloud SQL deletion protection is
-switched off in the state first (only for instances that exist), the service-networking peering
-does not block the destroy, the Log Analytics workspace is deleted for good, and resources the
-runtime creates outside Terraform carry the infrastructure's labels so a sweep finds them.
-Terraform and the clouds are faked; nothing here has run against a real account."""
 import contextlib
 import re
 import uuid
@@ -84,7 +79,7 @@ def test_azure_layout_has_no_protected_engines_and_deletes_the_workspace_for_goo
 
 def test_module_destroy_blockers_are_off():
     gcp = INFRA_ROOT / "gcp" / "modules"
-    assert 'deletion_policy = "ABANDON"' in (gcp / "vpc" / "main.tf").read_text()
+    assert re.search(r'deletion_policy\s*=\s*"ABANDON"', (gcp / "vpc" / "main.tf").read_text())
     assert re.search(r"deletion_protection\s*=\s*false", (gcp / "gke_autopilot" / "main.tf").read_text())
     vault = (INFRA_ROOT / "azure" / "modules" / "keyvault" / "main.tf").read_text()
     assert re.search(r"purge_protection_enabled\s*=\s*false", vault)

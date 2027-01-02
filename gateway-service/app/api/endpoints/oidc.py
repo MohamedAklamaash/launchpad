@@ -1,5 +1,3 @@
-"""Launchpad's OIDC issuer, public: Caddy rewrites {issuer}/.well-known/openid-configuration and
-{issuer}/.well-known/jwks.json here. Only public keys and metadata; no credential is accepted."""
 from fastapi import APIRouter, Request
 
 from app.core.config import settings

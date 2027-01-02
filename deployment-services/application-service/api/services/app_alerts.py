@@ -96,7 +96,6 @@ def _fix_for(app: Application, event: str, error: str | None) -> dict | None:
 
 
 def send_app_alert(app: Application, event: str, error: str | None = None) -> bool:
-    """True when at least one email was queued. Never raises: an alert must not break a deploy or a probe."""
     if not app.alerts_enabled:
         return False
     try:

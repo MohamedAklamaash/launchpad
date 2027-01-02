@@ -9,11 +9,9 @@ export interface FixCard {
   steps: string[];
   snippet: FailureSnippet | null;
   reportHref: string | null;
-  /** A link to the setting that fixes it, when the hint names one. */
   action: { label: string; href: string } | null;
 }
 
-/** The report link carries the failure code and the reference to quote, never the raw error. */
 export function reportHref(hint: FailureHint, title: string): string | null {
   if (!hint.deployment_id) return null;
   const query = new URLSearchParams({
@@ -23,7 +21,6 @@ export function reportHref(hint: FailureHint, title: string): string | null {
   return `${ISSUE_URL}?${query.toString()}`;
 }
 
-/** What the dashboard shows first for a failure: the cause, then numbered steps, then a copy-ready snippet. */
 export function fixCard(hint: FailureHint, title: string): FixCard {
   const steps = hint.steps && hint.steps.length > 0 ? hint.steps : [hint.next_step || FALLBACK_STEP];
   return {

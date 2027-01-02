@@ -1,9 +1,3 @@
-"""Name/value validation the writer runs before any Route53 call — F1b part 1 pre-review §1.
-
-Worst case per the pre-review: a CNAME inside the tenant's own label. These tests assert
-the narrow allow-list shape, not a denylist: anything that isn't exactly the expected shape
-is refused, not merely "obviously bad" input.
-"""
 import pytest
 from api.services.platform_dns import naming
 
@@ -38,11 +32,11 @@ def test_assert_owned_record_name_rejects_apex_and_single_label():
 
 
 @pytest.mark.parametrize("hostile_name", [
-    f"evil.{LABEL}.{BASE}",             # not the exact edge leaf
-    f"edge.{LABEL}.{BASE}.evil.com",    # suffix trick
-    f"edge.{OTHER_LABEL}.{BASE}",       # another tenant's label — the cross-tenant case
-    BASE,                                # apex
-    f"www.{BASE}",                       # single label under apex
+    f"evil.{LABEL}.{BASE}",
+    f"edge.{LABEL}.{BASE}.evil.com",
+    f"edge.{OTHER_LABEL}.{BASE}",
+    BASE,
+    f"www.{BASE}",
 ])
 def test_edge_rejects_every_hostile_name(hostile_name):
     with pytest.raises(naming.InvalidDnsRecordError):
@@ -55,9 +49,9 @@ def test_validation_leaf_accepts_acm_shape():
 
 
 @pytest.mark.parametrize("hostile_validation_name", [
-    f"_a79865eb4cd1a6ab990a45779c92cf6f.{OTHER_LABEL}.{BASE}",  # another tenant's label
+    f"_a79865eb4cd1a6ab990a45779c92cf6f.{OTHER_LABEL}.{BASE}",
     f"not-underscore-prefixed.{LABEL}.{BASE}",
-    f"_{LABEL}.{BASE}",  # one label short — not under this label at all
+    f"_{LABEL}.{BASE}",
     BASE,
 ])
 def test_validation_rejects_hostile_names(hostile_validation_name):
@@ -77,8 +71,8 @@ def test_edge_target_accepts_elb_hostname_in_region(value):
 
 
 @pytest.mark.parametrize("hostile_value", [
-    "attacker-bucket.s3.amazonaws.com",              # claimable S3, not an ELB at all
-    "internal-abc123.us-west-2.elb.amazonaws.com",   # right shape, wrong region
+    "attacker-bucket.s3.amazonaws.com",
+    "internal-abc123.us-west-2.elb.amazonaws.com",
     "internal-abc123.us-east-1.elb.amazonaws.com.evil.com",
     "not-an-elb-hostname",
     "",
@@ -91,7 +85,7 @@ def test_edge_target_rejects_hostile_values(hostile_value):
 def test_validation_value_requires_acm_suffix():
     naming.assert_valid_validation_value("_a79865eb4cd1a6ab990a45779c92cf6f.xlfgrmvvlj.acm-validations.aws.")
     with pytest.raises(naming.InvalidDnsRecordError):
-        naming.assert_valid_validation_value("abc123.acm-validations.aws")  # no trailing dot
+        naming.assert_valid_validation_value("abc123.acm-validations.aws")
     with pytest.raises(naming.InvalidDnsRecordError):
         naming.assert_valid_validation_value("attacker.controlled.value.")
 

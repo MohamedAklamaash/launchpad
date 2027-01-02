@@ -4,7 +4,6 @@ import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-/** A log that can be folded away. Open while a build runs or after a failure; the log keeps streaming while folded. */
 export function LogDisclosure({ title, defaultOpen = true, children }: { title: string; defaultOpen?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   const regionId = useId();

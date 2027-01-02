@@ -1,4 +1,3 @@
-"""Node.js fixes: a start script in package.json, and a runtime version the builder has."""
 import json
 import re
 

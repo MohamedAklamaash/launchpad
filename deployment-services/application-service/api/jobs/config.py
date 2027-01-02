@@ -76,8 +76,6 @@ def command_columns(data) -> dict:
 
 
 def job_fields_from(data, compute_type) -> dict:
-    """The Application columns a create payload sets: `kind`, the install, build and start commands
-    and `job_config`."""
     kind = str(data.get("kind") or WEB).lower()
     if kind != WEB and kind not in BACKGROUND_KINDS:
         raise JobConfigError("kind must be one of: web, worker, cron")
@@ -91,8 +89,6 @@ JOB_UPDATE_FIELDS = ("schedule", "timezone", "concurrency_policy", "timeout_seco
 
 
 def job_update_from(application, data) -> dict:
-    """Column changes a PATCH makes: the commands on any app, the schedule settings on a cron app.
-    They apply at the next deploy, like every other setting."""
     changes = command_columns(data)
     if application.kind == CRON and any(k in data for k in JOB_UPDATE_FIELDS):
         merged = {**application.job_config, **{k: data[k] for k in JOB_UPDATE_FIELDS if k in data}}

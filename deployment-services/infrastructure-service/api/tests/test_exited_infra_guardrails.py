@@ -1,7 +1,3 @@
-"""F6: an infrastructure that completed the exit flow (Infrastructure.exited_at set) must
-refuse the mutating actions infrastructure-service itself owns — reprovision (re-runs
-Terraform) and config update. Deploy/app-create in application-service are not gated here;
-see plan/F6-exit-export.md for that follow-up."""
 import uuid
 from unittest.mock import MagicMock
 

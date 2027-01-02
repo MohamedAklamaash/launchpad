@@ -1,9 +1,3 @@
-"""SEAM 1 + H3 guard tests for authenticate_infrastructure.
-
-Dev mode: writes synthesized fake creds to infra.metadata, marks authenticated,
-and never touches boto3. Prod mode: still calls the real STS seam. H3 promotion
-guard: mismatched is_mock / mode raises before any AWS work.
-"""
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -40,7 +34,6 @@ def make_infra(db, make_user):
             compute_type=compute_type,
         )
         if is_mock:
-            # is_mock is editable=False; set directly and persist.
             type(infra).objects.filter(id=infra.id).update(is_mock=True)
             infra.refresh_from_db()
         return infra
@@ -49,16 +42,11 @@ def make_infra(db, make_user):
 
 
 def _force_mode(dev: bool):
-    """Patch the is_dev_mode used inside the authenticate module."""
     return patch.object(auth_mod, "is_dev_mode", return_value=dev)
 
 
-# Credentials are returned to the caller and never persisted: metadata is redacted only at
-# the API boundary, so a stored copy would still reach DB backups and replicas.
 _CRED_KEYS = {"aws_access_key_id", "aws_secret_access_key", "aws_session_token"}
 
-
-# --- SEAM 1: dev mode mock path -------------------------------------------
 
 def test_dev_mode_synthesizes_creds_and_never_calls_boto3(make_infra):
     infra = make_infra(is_mock=True, metadata={"aws_region": "us-east-1"})
@@ -114,8 +102,6 @@ def test_prod_mode_calls_real_sts_assume_role(make_infra, compute_type, duration
     assert infra.is_cloud_authenticated is True
     assert not _CRED_KEYS & infra.metadata.keys()
 
-
-# --- H3 promotion guard ----------------------------------------------------
 
 def test_real_seam_refuses_mock_infra_in_prod(make_infra):
     infra = make_infra(is_mock=True, metadata={})

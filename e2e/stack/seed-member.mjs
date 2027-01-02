@@ -1,8 +1,3 @@
-// Runs inside the auth-service container (test.sh copies it in). Signs in a second, test-only user
-// the way a GitHub login does, and issues them an invitation to the demo organization with E2E_ROLE.
-// Prints one line: E2E_MEMBER {"access_token","refresh_token","invitation_token","role"}.
-// The suite accepts the invitation through the public API, so acceptance itself is exercised.
-// On a re-run the user is already a member: issueInvitation answers 409 and invitation_token is null.
 const D = '/app/services/auth-service/dist';
 const { connectToDatabase, closeDatabase } = await import(`${D}/db/sequalize.js`);
 const { initModels, Organization } = await import(`${D}/db/index.js`);

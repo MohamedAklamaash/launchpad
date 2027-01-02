@@ -11,7 +11,6 @@ import { roleCan } from "@/lib/org-matrix";
 import { describeHours, MAX_TTL_HOURS } from "@/lib/ttl";
 import type { OrgRole } from "@/types/organization";
 
-/** New infrastructures delete themselves after this many hours unless it is left empty (off). */
 export function OrgTtlDefault({ myRole }: { myRole: OrgRole }) {
   const [saved, setSaved] = useState<number | null | undefined>(undefined);
   const [hours, setHours] = useState("");

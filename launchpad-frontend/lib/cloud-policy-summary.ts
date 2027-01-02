@@ -1,5 +1,3 @@
-// What the GCP and Azure onboarding scripts grant Launchpad, for the /security page.
-// Generated from the policy data by cloud_policy_generate.py --write; CI fails if it drifts.
 // BEGIN GENERATED: cloud-policy-summary — source: deployment-services/infrastructure-service/api/cloud_providers/{azure,byo,gcp}/policy.json
 export const AZURE_POLICY = {
   "version": 5,

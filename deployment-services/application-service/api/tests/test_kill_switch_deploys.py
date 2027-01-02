@@ -1,5 +1,3 @@
-"""Kill switch on the deploy path: every entry point goes through charge_deploy_quota, which refuses
-with 503 `platform_paused`; the worker parks queued deploys without spending a retry."""
 import json
 
 import pytest

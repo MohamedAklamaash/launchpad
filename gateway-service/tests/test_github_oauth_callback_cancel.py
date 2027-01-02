@@ -1,5 +1,3 @@
-"""A user who clicks Cancel at GitHub comes back with ?error=access_denied and no code;
-that must land on the dashboard login page, not a bare 422."""
 import os
 
 import pytest

@@ -26,8 +26,6 @@ async function firstApp(page: Page): Promise<App> {
   return app;
 }
 
-// Each gate is a control the UI must show exactly when the role's capability allows it. The
-// expected answer comes from the dashboard's own role matrix, so the suite follows matrix changes.
 const GATES: { capability: Capability; where: string; open: (p: Page) => Promise<unknown>; control: (p: Page) => ReturnType<Page['getByRole']> }[] = [
   {
     capability: 'create_infrastructure',

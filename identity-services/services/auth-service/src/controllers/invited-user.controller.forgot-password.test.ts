@@ -2,8 +2,6 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 
-// env.ts validates process.env at import time via zod — dummy values only, never real
-// secrets, and must be set before the first (dynamic) import of anything that pulls it in.
 process.env.NODE_ENV = 'test';
 process.env.INTERNAL_API_TOKEN = 'x'.repeat(32);
 process.env.DATABASE_USER_NAME = 'test';
@@ -114,9 +112,6 @@ test('the response does not wait for the background password-reset work to finis
     try {
         const { res, getStatus } = fakeResponse();
         await ForgotPassword(fakeRequest({ email: 'slow@example.com' }), res);
-        // The controller already responded even though the facade call it kicked off is
-        // still pending — proves this isn't awaited, so response timing can't leak
-        // whether `email` triggered real work.
         assert.equal(getStatus(), 202);
         assert.equal(typeof resolveFacadeCall, 'function');
     } finally {

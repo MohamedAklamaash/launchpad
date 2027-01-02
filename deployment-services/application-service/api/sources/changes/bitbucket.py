@@ -1,6 +1,3 @@
-"""Raising a pull request on Bitbucket Cloud: a branch ref, then the `src` endpoint with the new parent so
-the commit only lands on the head it was built from. Bitbucket's `src` has no file-mode field, so fixes
-that change a mode are not offered here. The author is the token's own account."""
 import logging
 from urllib.parse import quote
 

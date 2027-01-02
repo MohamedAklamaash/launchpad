@@ -88,7 +88,6 @@ def get_github_token_for_application(application) -> str | None:
 
 
 def get_github_token_for_user(user) -> str | None:
-    """The user's GitHub OAuth token, unsealed; None when there is none or it cannot be opened."""
     metadata = getattr(user, "metadata", None)
     github = metadata.get("github") if isinstance(metadata, dict) else None
     stored = github.get("token") if isinstance(github, dict) else None
@@ -138,9 +137,6 @@ def _http_error_message(e: requests.exceptions.HTTPError, detail: str) -> str:
 
 
 def _retry_without_token(response, token, owner, repo) -> bool:
-    """A stored GitHub token the user has since revoked or that expired makes GitHub answer 401 even
-    for a public repository. Fall back to an anonymous request once: a public repository then works,
-    a private one answers 404 and the caller reports "not found or no access"."""
     if token is None or response is None or response.status_code != 401:
         return False
     logger.warning(

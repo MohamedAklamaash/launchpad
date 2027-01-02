@@ -6,7 +6,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     wget unzip libpq-dev gcc \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Terraform
 RUN wget -q https://releases.hashicorp.com/terraform/1.7.0/terraform_1.7.0_linux_amd64.zip && \
     echo "2bac080244845ebd434baf5e8557bd06d53b3c8bc01b7e496b390a56cb40ac5c  terraform_1.7.0_linux_amd64.zip" | sha256sum -c - && \
     unzip terraform_1.7.0_linux_amd64.zip && \

@@ -1,5 +1,3 @@
-"""Cron expressions: what is accepted, what the plain-language preview says, when the next runs fall,
-and how the same schedule is spelled for EventBridge Scheduler and systemd."""
 from datetime import datetime, timezone
 
 import pytest

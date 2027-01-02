@@ -1,9 +1,6 @@
 import { MARKS } from './marks';
 import type { ProviderAdapter, ScriptEnvSource } from './types';
 
-// The script's read-only account preflight checks this region (SCP access, quotas, leftovers)
-// before it changes anything; without it the preflight is skipped. Only a well-formed region
-// name is ever pasted into the shell command.
 function regionEnv(infra: ScriptEnvSource): string[] {
   const region = infra.region ?? '';
   return /^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(region) ? [`export LAUNCHPAD_REGION=${region}`] : [];
@@ -12,8 +9,6 @@ function regionEnv(infra: ScriptEnvSource): string[] {
 function trustEnv(infra: ScriptEnvSource): string[] {
   const trust = infra.provider_trust;
   if (trust?.default_mode === 'web_identity') {
-    // The platform user, when this deployment still has one, names the ExternalId statement the script
-    // must keep for infrastructures on the same role that have not switched yet.
     const legacyPrincipal =
       infra.platform_account_id && infra.platform_user
         ? [`export LAUNCHPAD_PLATFORM_ACCOUNT_ID=${infra.platform_account_id}`, `export LAUNCHPAD_PLATFORM_USER=${infra.platform_user}`]

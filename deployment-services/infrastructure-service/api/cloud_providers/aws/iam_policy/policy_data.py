@@ -34,8 +34,6 @@ def compute_type_statements() -> dict[str, list[dict]]:
 
 
 def web_identity_trust() -> dict[str, str]:
-    """The keyless trust binding: Launchpad mints tokens with exactly this audience and subject
-    prefix, and the script's trust policy conditions require exactly them."""
     return dict(load()["web_identity_trust"])
 
 

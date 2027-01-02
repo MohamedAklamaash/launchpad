@@ -5,22 +5,14 @@ export type ConnectState = 'waiting' | 'timeout' | 'connected' | 'failed';
 
 export interface ConnectPoll {
   state: ConnectState;
-  /** Seconds since this page started waiting. */
   elapsedSec: number;
-  /** Set when the infrastructure left PENDING without ever authenticating. */
   failedStatus?: string;
 }
 
 const POLL_MS = 5_000;
 const TICK_MS = 15_000;
-/** After this long with no callback, the page stops saying "any moment now" and offers help. */
 export const TIMEOUT_SEC = 5 * 60;
 
-/**
- * Watches a just-created infrastructure for the onboarding callback. Connected means the
- * account authenticated; a non-PENDING status that never authenticated is a failure, not a
- * success. Keeps polling after the timeout, because the script may still be running.
- */
 export function useConnectedPoll(createdId: string | undefined): ConnectPoll {
   const [startedAt] = useState(() => Date.now());
   const [now, setNow] = useState(startedAt);

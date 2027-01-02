@@ -2,8 +2,6 @@ import { test, expect, expectAccessible } from '../support/fixtures.ts';
 import { pageApi } from '../support/page-api.ts';
 import type { Page } from '@playwright/test';
 
-// The demo stack lists hello-launchpad (Dockerfile, port 8080) and storefront (Dockerfile, port 3000,
-// .env.example naming DATABASE_URL and SESSION_SECRET).
 const DEPLOY = { name: 'Deploy', exact: true } as const;
 
 async function pickRepo(page: Page, query: string) {
@@ -13,7 +11,6 @@ async function pickRepo(page: Page, query: string) {
   await expect(page.getByRole('heading', { name: 'Detected plan' })).toBeVisible();
 }
 
-// A deploy in flight refuses deletion (409) until it settles.
 async function removeApp(page: Page, appId: string | undefined) {
   if (!appId) return;
   await expect
@@ -36,7 +33,6 @@ test('a repository and one click deploy it: the plan is detected, nothing else i
     await expect(page.getByRole('button', { name: 'Deploy', exact: true })).toBeEnabled();
     await expectAccessible(page, 'one-screen deploy');
 
-    // Only the name changes, so the run cannot collide with an app the seed already made.
     await plan.getByLabel('App name').fill(`e2e-one-${Date.now().toString(36)}`);
     await page.getByRole('button', DEPLOY).click();
     await expect(page).toHaveURL(/\/dashboard\/applications\/[0-9a-f-]{36}$/, { timeout: 30_000 });

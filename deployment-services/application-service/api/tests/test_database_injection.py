@@ -1,5 +1,3 @@
-"""ECS `secrets` builder for attached databases, and attach-time validation in
-update_application: same-infra ACTIVE only, injected names win over application.envs."""
 import uuid
 
 import pytest
@@ -57,8 +55,6 @@ def deployment_service():
     return ApplicationDeploymentService()
 
 
-# ── ECS secrets/env builder ─────────────────────────────────────────────────────
-
 @pytest.mark.django_db
 def test_postgres_injection_builds_secrets_and_plain_env(deployment_service, make_infra_env, make_db_row, make_app):
     user, infra, env = make_infra_env()
@@ -69,7 +65,6 @@ def test_postgres_injection_builds_secrets_and_plain_env(deployment_service, mak
 
     assert plain_env["PRIMARY_DB_HOST"] == "db.example.com"
     assert plain_env["PRIMARY_DB_PORT"] == "5432"
-    # The database RDS actually creates (infra/aws/modules/rds: replace(db_name, "-", "_")).
     assert plain_env["PRIMARY_DB_DB"] == "primary_db"
     names = {s["name"] for s in secrets}
     assert names == {"PRIMARY_DB_USERNAME", "PRIMARY_DB_PASSWORD"}
@@ -110,8 +105,6 @@ def test_injected_names_are_computed_from_database_name_prefix(deployment_servic
     plain_env, _ = deployment_service._build_database_injections(app)
     assert "MY_APP_DB_HOST" in plain_env
 
-
-# ── attach validation (application_service.update_application) ─────────────────
 
 @pytest.mark.django_db
 def test_attach_rejects_database_from_another_infra(make_infra_env, make_db_row, make_app):

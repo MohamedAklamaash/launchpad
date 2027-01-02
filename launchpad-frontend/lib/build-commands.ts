@@ -41,7 +41,6 @@ export function commandHelp(field: CommandField, method: CommandMethod): string 
   return HELP[field];
 }
 
-/** Why a command cannot be saved, in words that say how to fix it; null when it is fine (or empty). */
 export function commandProblem(value: string): string | null {
   if (/[\u0000-\u001f\u007f]/.test(value.trim())) return NOT_ONE_LINE;
   if (value.trim().length > MAX_COMMAND_LENGTH) return TOO_LONG;
@@ -61,7 +60,6 @@ export interface CommandContext extends DetectedCommands {
   method: CommandMethod;
 }
 
-/** Whether a repository build will use a Dockerfile, from what the wizard or the settings know. */
 export function methodFor(hasDockerfile: boolean | null, buildpacksEnabled: boolean, strategy: BuildStrategy): CommandMethod {
   if (!buildpacksEnabled || strategy === 'dockerfile') return 'dockerfile';
   if (strategy === 'buildpacks') return 'buildpacks';
@@ -69,7 +67,6 @@ export function methodFor(hasDockerfile: boolean | null, buildpacksEnabled: bool
   return hasDockerfile ? 'dockerfile' : 'buildpacks';
 }
 
-/** The fields that apply: a Dockerfile build takes only a start command; buildpacks take what the detected stack honours. */
 export function visibleFields(ctx: CommandContext): CommandField[] {
   if (ctx.method === 'dockerfile') return ['start'];
   const all: CommandField[] = ['install', 'build', 'start'];
@@ -90,7 +87,6 @@ export interface RunLine {
 
 export const DOCKERFILE_NOTE = 'Install and Build commands apply to builds without a Dockerfile. Your Dockerfile does those steps.';
 
-/** The "What runs" preview: one line per step, saying whether it is yours, detected, or the default. */
 export function whatRuns(ctx: CommandContext, values: CommandValues, fields: CommandField[] = visibleFields(ctx)): RunLine[] {
   return fields.map((field): RunLine => {
     const label = COMMAND_LABELS[field].replace(' command', '');
@@ -112,7 +108,6 @@ export function runLineText(line: RunLine): string {
 
 type CommandPayload = Partial<Record<CommandKey, string>>;
 
-/** The request fields for the commands a person typed: only non-empty values on create. */
 export function createCommandPayload(values: CommandValues, fields: CommandField[]): CommandPayload {
   const out: CommandPayload = {};
   for (const f of fields) {
@@ -122,7 +117,6 @@ export function createCommandPayload(values: CommandValues, fields: CommandField
   return out;
 }
 
-/** The request fields for an edit: every field that changed, an empty value clearing it. */
 export function updateCommandPayload(before: CommandValues, after: CommandValues): CommandPayload {
   const out: CommandPayload = {};
   for (const f of Object.keys(COMMAND_KEYS) as CommandField[]) {
@@ -135,7 +129,6 @@ export function commandsOf(app: { install_command?: string | null; build_command
   return { install: app.install_command ?? '', build: app.build_command ?? '', start: app.start_command ?? '' };
 }
 
-/** `start_command`, `start` or `edit-start-command` (a link's query or hash) as a field. */
 export function editField(raw: string | null | undefined): CommandField | null {
   const key = (raw ?? '').replace(/^#?edit-/, '').replace(/-/g, '_').replace(/_command$/, '');
   return key === 'install' || key === 'build' || key === 'start' ? key : null;

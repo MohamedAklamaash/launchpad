@@ -24,9 +24,6 @@ echo "Starting Launchpad Microservices..."
 echo "Root directory: $ROOT_DIR"
 echo ""
 
-########################################
-# Identity Service
-########################################
 echo "Starting Identity Services..."
 (
   cd "$ROOT_DIR/identity-services" || exit 1
@@ -35,18 +32,12 @@ echo "Starting Identity Services..."
 
 sleep 10
 
-########################################
-# Gateway Service
-########################################
 echo "Starting Gateway Service..."
 (
   cd "$ROOT_DIR/gateway-service" || exit 1
   "$ROOT_DIR/gateway-service/venv/bin/python" main.py
 ) &
 
-########################################
-# Shared Python for Deployment Services
-########################################
 DEPLOY_PYTHON="$ROOT_DIR/deployment-services/venv/bin/python"
 
 run_django_service() {
@@ -82,20 +73,11 @@ run_django_service() {
   ) &
 }
 
-########################################
-# Deployment Services
-########################################
 run_django_service "deployment-services/application-service" 8001 "$DEPLOY_PYTHON"
 run_django_service "deployment-services/infrastructure-service" 8002 "$DEPLOY_PYTHON"
 
-########################################
-# Payment Service
-########################################
 run_django_service "payment-service" 8003 "$ROOT_DIR/payment-service/venv/bin/python"
 
-########################################
-# Frontend (Next.js dashboard)
-########################################
 echo "Starting Frontend (http://localhost:3000)..."
 (
   cd "$ROOT_DIR/launchpad-frontend" || exit 1

@@ -1,5 +1,3 @@
-"""GitHub delivers from a small IP pool and never retries a 429; the per-app HMAC is the
-control on the webhook route, so the per-IP limiter must skip it."""
 from constants import is_rate_limit_exempt
 
 

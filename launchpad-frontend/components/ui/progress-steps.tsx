@@ -12,11 +12,6 @@ function elapsedLabel(startedAt: string, now: number): string | null {
   return `${mins} min elapsed`;
 }
 
-/**
- * StatusTimeline plus the two things people actually want to know about a long operation: how
- * long it has been running and how long it usually takes. `etaMinutes` is the registry string
- * ("5 to 10"). The elapsed line updates every 30 seconds and is a live region.
- */
 export function ProgressSteps({
   steps,
   label,

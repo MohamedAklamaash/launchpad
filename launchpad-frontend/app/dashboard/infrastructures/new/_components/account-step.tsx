@@ -17,7 +17,6 @@ export function AccountStep({
   name: string;
   code: string;
   codeInvalid: boolean;
-  /** Absent for providers without regions (a cluster you bring). */
   region?: { dropdown: RegionDropdown; selected: string; selectedLabel: string };
   set: (k: string, v: string | number) => void;
 }) {

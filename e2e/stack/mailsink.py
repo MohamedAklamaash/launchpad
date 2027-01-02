@@ -1,10 +1,3 @@
-"""Mail sink for the e2e stack: an SMTP server (implicit TLS, any login accepted) that keeps what it
-receives, and a small HTTP API the suite reads. Nothing is ever relayed.
-
-  SMTP   :465   (the notification service always connects with implicit TLS)
-  GET    :8025/messages[?to=addr]   -> [{id, to, subject, text, html, date}]
-  DELETE :8025/messages             -> clears everything
-"""
 import asyncio
 import json
 import ssl

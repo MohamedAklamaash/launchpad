@@ -35,7 +35,6 @@ function readValue(first: string, rest: string[]): { value: string; used: number
   }
 }
 
-/** KEY=VALUE lines of a .env file: `export` prefixes, comments, single and double quotes (multi-line too) and blank lines. */
 export function parseEnvText(text: string): EnvRow[] {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
   const rows: EnvRow[] = [];
@@ -53,7 +52,6 @@ export function parseEnvText(text: string): EnvRow[] {
   return rows;
 }
 
-/** New values replace old ones for the same key; order is kept, new keys go last. */
 export function mergeEnvRows(current: EnvRow[], incoming: EnvRow[]): EnvRow[] {
   const map = new Map(current.filter(([k]) => k));
   for (const [k, v] of incoming) map.set(k, v);
@@ -64,13 +62,11 @@ export function isSecretKey(key: string): boolean {
   return SECRET_KEY.test(key);
 }
 
-/** Keys the repository names but the form does not hold yet, as empty rows to fill in. */
 export function withNeededRows(current: EnvRow[], needed: string[]): EnvRow[] {
   const have = new Set(current.map(([k]) => k));
   return [...current.filter(([k, v]) => k || v), ...needed.filter((k) => !have.has(k)).map((k): EnvRow => [k, ''])];
 }
 
-/** What the request carries: rows with a key and a value; an empty "needed" row is skipped. */
 export function envPayload(rows: EnvRow[]): Record<string, string> {
   return Object.fromEntries(rows.filter(([k, v]) => k.trim() && v !== ''));
 }

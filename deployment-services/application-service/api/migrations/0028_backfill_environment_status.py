@@ -1,11 +1,3 @@
-"""Backfill Environment.status values dropped by 0024.
-
-0024 replaced the choices (PROVISIONING/READY/FAILED/DESTROYING) with the
-infrastructure-service set (PENDING/PROVISIONING/ACTIVE/ERROR/DESTROYING/DESTROYED)
-but altered only the field, leaving any legacy row on a value that is no longer a
-valid choice. `_validate_infrastructure` accepts ACTIVE only, so a surviving READY
-row would report its environment as not deployable.
-"""
 from django.db import migrations
 
 _FORWARD = {"READY": "ACTIVE", "FAILED": "ERROR"}
@@ -23,8 +15,6 @@ def forwards(apps, schema_editor):
 
 
 def backwards(apps, schema_editor):
-    # Lossy by nature: an environment that was always ACTIVE is indistinguishable from
-    # one backfilled from READY. Reversible so the migration can be rolled back at all.
     _remap(apps, _BACKWARD)
 
 

@@ -1,5 +1,3 @@
-"""Variable names a repository says it needs, read from a root `.env.example` (or a sibling spelling).
-Names only: a value in an example file is a placeholder and never leaves this module."""
 import re
 from collections.abc import Callable
 
