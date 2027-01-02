@@ -148,8 +148,6 @@ resource "aws_security_group_rule" "alb_ingress_https" {
   cidr_blocks       = ["0.0.0.0/0"]
 }
 
-# The public rules gained a count when a CDN in front of the ALB became possible: the moves keep
-# an existing infrastructure's rules in place instead of replacing them.
 moved {
   from = aws_security_group_rule.alb_ingress_http
   to   = aws_security_group_rule.alb_ingress_http[0]

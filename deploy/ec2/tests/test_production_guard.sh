@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# check-env.sh refuses mock AWS on the production stack, and set-real-mode.sh flips a demo host
-# to the production guard safely. Runs against gen-env.py --dummy output in a temp dir.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
@@ -41,7 +39,6 @@ grep -q "infrastructure.env has placeholder platform AWS values: AWS_ACCESS_KEY_
     && ok "refusal lists the placeholder keys" || { no "refusal does not list the keys"; cat "$work/out"; }
 grep -q "test-aws" "$work/out" && no "refusal printed a value" || ok "refusal prints no values"
 
-# Keyless trust (the default once LAUNCHPAD_OIDC_* is set): infrastructure.env needs no platform AWS identity.
 sed -i '/^AWS_DEFAULT_TRUST_MODE=/d' "$work/host/env/infrastructure.env"
 check || true
 grep -q "infrastructure.env" "$work/out" \
@@ -64,8 +61,6 @@ fresh
 BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 \
     && ok "set-real-mode.sh flips a dummy demo host" || { no "set-real-mode.sh failed"; cat "$work/flip"; }
 [ "$(key .env DEPLOY_ENV)" = production ] && ok ".env DEPLOY_ENV=production" || no ".env DEPLOY_ENV not production"
-# The default path (keyless trust, in-account builds, customer-account URLs) needs no platform
-# AWS value, so the flip adds no ALLOW_NO_PLATFORM_AWS and leaves no platform key anywhere.
 for f in application.env infrastructure.env; do
     [ "$(key "env/$f" MODE)" = prod ] && [ -z "$(key "env/$f" ALLOW_NO_PLATFORM_AWS)" ] \
         && ok "$f MODE=prod without ALLOW_NO_PLATFORM_AWS" || no "$f not flipped cleanly"
@@ -82,7 +77,6 @@ grep -q "MODE=dev" "$work/backups"/launchpad-env-backup-*/env/application.env \
 grep -qE "test-|CHANGE_ME" "$work/flip" && no "set-real-mode printed a value" || ok "set-real-mode prints no values"
 check && ok "flipped env passes check-env.sh" || { no "flipped env fails check-env.sh"; cat "$work/out"; }
 
-# Under external-id trust (the rollback), application-service needs the platform keys again.
 setkey env/infrastructure.env AWS_DEFAULT_TRUST_MODE external_id
 setkey env/application.env ALLOW_NO_PLATFORM_AWS 0
 check && no "placeholders passed after ALLOW_NO_PLATFORM_AWS was turned off" || ok "ALLOW_NO_PLATFORM_AWS=0 restores the hard error"
@@ -103,8 +97,6 @@ setkey env/infrastructure.env LAUNCHPAD_PLATFORM_PRINCIPAL_ARN arn:aws:iam::4032
 sed -i '/^ALLOW_NO_PLATFORM_AWS=/d' "$work/host/env/infrastructure.env"
 check && ok "real platform values pass without ALLOW_NO_PLATFORM_AWS" || { no "real values refused"; cat "$work/out"; }
 
-# Builds run in the customer's account: application.env needs no PLATFORM_BUILDER_* values
-# unless the legacy platform builder is switched on.
 setkey env/application.env AWS_ACCESS_KEY_ID AKIAREALPLATFORMKEY1
 setkey env/application.env AWS_SECRET_ACCESS_KEY real-looking-secret-value
 setkey env/application.env PLATFORM_BUILDER_CLUSTER CHANGE_ME
@@ -127,8 +119,6 @@ fi
 [ "$(sha256sum "$work/host/env/application.env" "$work/host/.env")" = "$before" ] \
     && ok "a failed flip restores the previous env" || no "a failed flip left the env changed"
 
-# The platform DNS zone is legacy: a production host needs no dns-writer.env and no
-# PLATFORM_DNS_* / PLATFORM_BASE_DOMAIN unless it turns LEGACY_PLATFORM_DNS_ENABLED on.
 fresh --legacy-dns
 BACKUP_ROOT="$work/backups" "$work/host/set-real-mode.sh" "$work/host" >"$work/flip" 2>&1 || { no "flip failed"; cat "$work/flip"; }
 rm -f "$work/host/env/dns-writer.env"

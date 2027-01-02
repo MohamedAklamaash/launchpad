@@ -1,7 +1,3 @@
-# Applied on top of deploy/ec2/docker-compose.prod.yml by e2e/stack/up.sh (project $E2E_PROJECT).
-# The real edge (Caddy + CSP headers) fronts a frontend built from this checkout; nothing publishes
-# host ports. The browser and the Playwright runner sit on the same edge network, so every party
-# resolves the site as https://launchpad.home.arpa (Caddy issues .home.arpa certificates from its own CA).
 services:
   caddy:
     ports: !reset []

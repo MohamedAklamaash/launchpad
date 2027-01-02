@@ -1,10 +1,4 @@
 #!/bin/bash
-# Runs pull-updater.sh with real ssh-keygen signatures, a stub `curl` (serves a local directory),
-# a stub `docker manifest inspect`, and a stub promote.sh. Checks the trust rules: only a pointer
-# signed by the pinned key is applied; replayed, expired, malformed or unsigned pointers are
-# refused; images must exist; a failed promote is not retried until a new seq; dry-run changes
-# nothing; a held deploy lock is a retry (75), not a failure; deploy.sh and promote.sh refuse to
-# overlap each other.
 set -euo pipefail
 
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,7 +30,7 @@ case "$3" in *"${STUB_MISSING_IMAGE:-@@none@@}"*) exit 1 ;; esac
 STUB
 chmod +x "$work/bin/curl" "$work/bin/docker"
 
-setup() { # name -> $d
+setup() {
     d="$work/$1"
     mkdir -p "$d/updater" "$d/releases"
     cp "$src/pull-updater.sh" "$src/lib.sh" "$src/promote.sh" "$src/deploy.sh" "$d/"
@@ -47,10 +41,10 @@ setup() { # name -> $d
     cp "$d/promote-stub" "$d/promote.sh"; chmod +x "$d/promote.sh"
     rm -rf "$work/served"/*
 }
-publish() { # sha seq [key] [ttl-hours] [out-dir]
+publish() {
     "$src/sign-release.sh" "$1" "$2" "${3:-$work/release-key}" --ttl-hours "${4:-72}" --out "${5:-$work/served}" >/dev/null
 }
-tick() { # args to pull-updater.sh -> $out $rc $log
+tick() {
     rc=0
     out="$(cd "$d" && env PATH="$work/bin:$PATH" STUB_SERVED="$work/served" STUB_LOG="$d/calls.log" \
         UPDATER_CONF="$d/updater.conf" SIGNERS_FILE="$d/updater/allowed_signers" LAUNCHPAD_TEST_HOST=1 \

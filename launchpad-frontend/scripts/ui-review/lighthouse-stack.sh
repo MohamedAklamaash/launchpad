@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Production-shaped Lighthouse run: `next build` + standalone server + fixture gateway, all behind
-# a Caddy rendered from deploy/ec2/Caddyfile (same headers, CSP, compression and caching).
-# Needs docker, node 22 and pnpm, and a checkout with deploy/ec2 and launchpad-frontend. Heavy: run
-# it on the test host, not a laptop.
-#   launchpad-frontend/scripts/ui-review/lighthouse-stack.sh <outDir> [mobile|desktop]...
-# Env: ROUTES (comma list), KEEP=1 leaves the stack running, PREFIX names the caddy container.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)

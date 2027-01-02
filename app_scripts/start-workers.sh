@@ -1,9 +1,4 @@
 #!/bin/bash
-#
-# Start all deployment workers on the host: the application deployment worker
-# and the infrastructure provisioning worker (both `manage.py run_worker`).
-# Databases and RabbitMQ must already be running (see start-dbs.sh). Migrations
-# are owned by the app services (see start-apps.sh) and are NOT run here.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"

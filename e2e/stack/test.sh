@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run the suite inside the stack (after up.sh). Extra args go to `playwright test`.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=env.sh
 . "$(dirname "$(readlink -f "$0")")/env.sh"

@@ -1,8 +1,4 @@
 #!/bin/bash
-# Exercises delete_azure_launchpad.sh against a stubbed `az` (fake_az.sh): the dry run changes
-# nothing, access goes before resources, a script-created group is deleted whole and a customer's
-# group only loses tagged resources, hidden node groups and Key Vaults are cleaned, retries and
-# refusals behave, and --verify reports leftovers with costs and exit codes 0 / 2 / 3.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -55,7 +55,6 @@ USAGE
   exit 0
 fi
 
-# Everything lives in main, called on the last line, so a truncated download runs nothing.
 main() {
 
 { set +x; } 2>/dev/null
@@ -166,10 +165,6 @@ MODE=verify
 _reset_report
 _report_and_exit
 }
-
-########################################
-# HELPERS
-########################################
 
 _fail() {
   echo "" >&2
@@ -305,10 +300,6 @@ _reset_report() {
   : > "$WORK_DIR/seen"
 }
 
-########################################
-# INVENTORY (read-only)
-########################################
-
 _is_hidden_group_name() {
   local name="${1,,}" group="${RESOURCE_GROUP,,}"
   case "$name" in
@@ -326,8 +317,6 @@ _inventory_group() {
   [ -n "$(_clean_none "$tag")" ] && CONSENT_TAG=1
   _list_into GROUP_RESOURCES "resources in $RESOURCE_GROUP" \
     az resource list -g "$RESOURCE_GROUP" --query '[].[id,type,name,location]' -o tsv
-  # Another Launchpad infrastructure in the same group: never delete the group, its shared access or
-  # its other clusters' node groups; only this infrastructure's tagged resources go.
   _list_into OTHER_INFRAS "other Launchpad infrastructures in $RESOURCE_GROUP" \
     az resource list -g "$RESOURCE_GROUP" \
     --query "[?tags.\"launchpad-infra\" != null && tags.\"launchpad-infra\" != '${INFRA_ID}'].id" -o tsv
@@ -352,9 +341,6 @@ _inventory_group() {
   done <<<"$out"
 }
 
-# A hidden group is one this group's cluster or environment named (recorded before deletion), or one
-# whose name follows the MC_/ME_ pattern AND whose managedBy points into this group: a name alone
-# could belong to someone else's cluster when the group name is short.
 _inventory_hidden_groups() {
   local all name managed recorded
   _list_into all "resource groups in the subscription" az group list --query '[].[name,managedBy]' -o tsv || return 0
@@ -426,10 +412,6 @@ _deleted_vaults() {
     fi
   done <<<"$all"
 }
-
-########################################
-# PLAN
-########################################
 
 _plan_item() {
   PLAN_ITEMS=$((PLAN_ITEMS + 1))
@@ -511,10 +493,6 @@ _in_group() {
   esac
   return 1
 }
-
-########################################
-# REMOVAL
-########################################
 
 _retry_group_delete() {
   local name="$1" attempt out=""
@@ -670,10 +648,6 @@ _say_retained() {
   echo "      It disappears by itself on ${3:-its scheduled purge date}. To purge it earlier, once allowed:"
   echo "      az keyvault purge --name $1 --location $2"
 }
-
-########################################
-# VERIFY
-########################################
 
 # BEGIN GENERATED COSTS (azure/teardown_costs.json)
 _type_cost_per_day() {

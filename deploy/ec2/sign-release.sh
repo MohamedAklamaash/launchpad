@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Sign a release pointer for pull-updater.sh. Run on the owner's own machine with the offline
-# release key; CI never holds it. Output: release-pointer and release-pointer.sig in --out.
-#
-#   ./sign-release.sh <sha> <seq> <ssh-private-key> [--ttl-hours 72] [--out dir]
-#
-# <seq> must be higher than the last pointer the host applied (the updater refuses anything else,
-# which is also how a rollback is published: a new, higher seq naming the older sha).
 set -euo pipefail
 
 usage() { echo "usage: sign-release.sh <sha> <seq> <ssh-private-key> [--ttl-hours N] [--out DIR]" >&2; exit 2; }

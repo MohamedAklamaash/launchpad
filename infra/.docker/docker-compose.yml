@@ -1,5 +1,4 @@
 services:
-  # ── Infrastructure ────────────────────────────────────────────────────────────
   postgres:
     image: postgres:17
     container_name: postgres
@@ -67,9 +66,6 @@ services:
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-      # H7 (dns_writer isolation): unset by default — see redis-entrypoint.sh and
-      # docs/PLATFORM_DNS_ISOLATION.md. Opting in changes nothing about how any other
-      # service authenticates; the `default` user keeps REDIS_PASSWORD either way.
       DNS_WRITER_REDIS_PASSWORD: ${DNS_WRITER_REDIS_PASSWORD:-}
     entrypoint: ["/bin/sh", "/usr/local/bin/redis-entrypoint.sh"]
     ports:
@@ -106,11 +102,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # H7 (dns_writer isolation): one-shot, opt-in. Adds a `launchpad_dns_writer`
-  # RabbitMQ user scoped to its own queues/exchange via the management HTTP API —
-  # guest is never touched, and with DNS_WRITER_RABBITMQ_PASSWORD unset this is a
-  # no-op exit 0. See init/rabbitmq-dns-writer-init.sh and
-  # docs/PLATFORM_DNS_ISOLATION.md.
   rabbitmq-init:
     image: curlimages/curl:8.10.1
     container_name: rabbitmq-init
@@ -159,7 +150,6 @@ services:
     depends_on:
       - prometheus
 
-  # ── Application Services ──────────────────────────────────────────────────────
   gateway-service:
     image: mohamedaklamaash/launchpad-gateway-service:${TAG:-latest}
     pull_policy: build
@@ -176,9 +166,6 @@ services:
       APPLICATION_SERVICE_URL: http://application-service:8002
       INFRASTRUCTURE_SERVICE_URL: http://infrastructure-service:8003
       PAYMENT_SERVICE_URL: http://payment-service:8004
-      # No username: redis-server is started with --requirepass only, which authenticates
-      # the `default` user. A named user here (e.g. the Postgres username) hits WRONGPASS
-      # because no such Redis ACL user exists.
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/2
     ports:
       - "8000:8000"

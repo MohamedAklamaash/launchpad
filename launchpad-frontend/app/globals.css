@@ -102,13 +102,6 @@
   --duration-slow: 320ms;
 }
 
-/*
-  Launchpad tokens. See docs/UI_DESIGN.md. Neutrals are warm graphite (hue 75-85, near-zero
-  chroma). The primary fill is ink (near-black in light, near-white in dark); colour is
-  reserved for meaning: --brand (cobalt) is the single accent and marks progress, focus,
-  links and selection; success, warning and destructive mark state. Provider colours come
-  only from the registry (lib/providers/*), never from these tokens.
-*/
 :root {
   --background: oklch(0.988 0.003 85);
   --foreground: oklch(0.2 0.01 75);
@@ -258,7 +251,6 @@
 }
 
 @layer components {
-  /* Small muted label above a title or section: mono, sentence case, no tracking (UI_STANDARDS.md). */
   .eyebrow {
     @apply font-mono text-xs font-medium text-muted-foreground;
   }
@@ -270,18 +262,15 @@
     background: var(--surface-1);
     border: 1px solid var(--border);
   }
-  /* Mono key in a key/value pair: region, ids, ARNs, versions. */
   .data {
     @apply font-mono text-xs text-foreground/90;
     font-variant-numeric: tabular-nums;
   }
   .tabular { font-variant-numeric: tabular-nums; }
-  /* Dotted backdrop: empty states and the landing hero only. */
   .dot-grid {
     background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
     background-size: 16px 16px;
   }
-  /* Retired: kept so pages not yet restyled still resolve. No visual effect. */
   .brand-glow { background: none; }
   .animate-glow { animation: none; }
   .grain::before { content: none; }
@@ -292,7 +281,6 @@
   .reveal-3 { animation-delay: 140ms; }
 }
 
-/* Transform only: text that starts at opacity 0 is not an LCP candidate until it fades in. */
 @keyframes reveal {
   from { transform: translateY(6px); }
   to { transform: none; }
@@ -307,10 +295,6 @@
   }
 }
 
-/*
-  Public pages motion. Rules: transform/opacity/filter/clip-path only; every animated
-  element is fully visible without the animation (no-JS, no support, reduced motion).
-*/
 @media (prefers-reduced-motion: no-preference) {
   html:has(.landing) { scroll-behavior: smooth; }
 }
@@ -408,11 +392,6 @@
   ::view-transition-new(*) { animation: none !important; }
 }
 
-/*
-  Landing hero moment (CSS only): the deploy panel plays once on load and ends in its final
-  state. Hover lift uses the independent `translate` property so it composes with the
-  scroll-reveal animations' `transform`.
-*/
 .dv-step { animation: dv-in 420ms var(--ease-out-expo) backwards; animation-delay: calc(250ms + var(--i) * 150ms); }
 .dv-done { animation: dv-pop 320ms var(--ease-out-expo) backwards; animation-delay: calc(400ms + var(--i) * 150ms); }
 .dv-rail { transform-origin: 50% 0; animation: dv-rail 700ms linear backwards; animation-delay: 300ms; }
@@ -438,7 +417,6 @@
 
 
 
-/* Must stay last: reduced motion shows every landing element in its final state. */
 @media (prefers-reduced-motion: reduce) {
   .dv-step, .dv-done, .dv-rail { animation: none; }
   .lift:hover, .lift-sm:hover { translate: none; }

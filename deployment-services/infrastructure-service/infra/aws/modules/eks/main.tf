@@ -135,13 +135,6 @@ resource "aws_eks_access_entry" "deployer" {
   cluster_name  = aws_eks_cluster.main.name
   principal_arn = aws_iam_role.deploy.arn
 
-  # AmazonEKSEditPolicy below is deliberately namespace-scoped to app-*, but the deployer
-  # also has to create/delete its app namespace (cluster-scoped) and write the namespace's
-  # ResourceQuota/LimitRange (which `edit` only reads). This group is bound, by
-  # api/services/eks_bootstrap.py running as cluster-admin, to a ClusterRole for exactly
-  # those verbs, and a ValidatingAdmissionPolicy denies any of them outside app-*.
-  # kubernetes_groups is mutable in place (UpdateAccessEntry, not ForceNew), so applying
-  # this on an onboarded cluster doesn't replace the entry or interrupt a deploy.
   kubernetes_groups = ["launchpad:deployers"]
 }
 
@@ -158,15 +151,6 @@ resource "aws_eks_access_policy_association" "deployer_namespaced_edit" {
   depends_on = [aws_eks_access_entry.deployer]
 }
 
-# Per-app CPU/memory charts need real time series, not a point-in-time metrics-server
-# sample, so this installs Container Insights the same way ECS already gets its
-# CPU/MemoryUtilization: as CloudWatch metrics api/services/app_metrics_service.py can
-# GetMetricData over 1h/6h/24h/7d windows. EKS Auto Mode's own built-in controllers
-# (load balancing, storage, compute) use AWS-managed identities with no customer-visible
-# role, but this add-on's CloudWatch Agent is a regular workload in the cluster and
-# needs its own AWS credentials — Auto Mode clusters run the Pod Identity Agent as a
-# built-in system component (no separate eks-pod-identity-agent add-on install), so a
-# pod identity association is enough; no IRSA/OIDC provider setup needed.
 data "aws_iam_policy_document" "cloudwatch_agent_assume_role" {
   statement {
     actions = ["sts:AssumeRole", "sts:TagSession"]

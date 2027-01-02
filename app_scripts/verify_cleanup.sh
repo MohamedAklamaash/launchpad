@@ -1,18 +1,4 @@
 #!/bin/bash
-# Read-only check for anything Launchpad left behind in YOUR AWS account.
-#
-# Run it in AWS CloudShell after "Delete everything" (Nuke) has finished. It never creates,
-# changes or deletes anything: every call is a List/Describe/Get. It prints each leftover,
-# what it costs per day while it exists (an estimate at us-east-1 list prices), and the exact
-# command that removes it. Exit 0 = nothing billable left, 2 = something billable is left,
-# 3 = a region or check could not be run (so "nothing left" cannot be claimed).
-#
-#   bash verify_cleanup.sh                          # every enabled region
-#   bash verify_cleanup.sh --regions us-west-2      # us-east-1 (CloudFront, ACM) is always added
-#   bash verify_cleanup.sh --infra-id <uuid>        # only one infrastructure's resources
-#   bash verify_cleanup.sh --hostnames app.example.com,www.example.com   # DNS records we wrote
-#   bash verify_cleanup.sh --format json            # machine-readable report on stdout
-#   bash verify_cleanup.sh --cost                   # also print the last 3 days of spend by service
 set -u
 
 usage() {
@@ -112,11 +98,9 @@ _resource_info() {
 }
 # END GENERATED resource catalog
 
-# Every resource Launchpad creates carries launchpad:infra=<id> and ManagedBy=launchpad.
 TAG_KEY="launchpad:infra"
 if [ -n "$INFRA_ID" ]; then
   TAG_FILTER="Key=${TAG_KEY},Values=${INFRA_ID}"
-  # Same as api/common/naming.py environment_name(): names AWS gives things it creates for us.
   ENV_PREFIX="infra-$(printf '%s' "$INFRA_ID" | cut -c1-8)-$(printf '%s' "$INFRA_ID" | md5sum | cut -c1-8)"
 else
   TAG_FILTER="Key=ManagedBy,Values=launchpad"
@@ -132,10 +116,7 @@ CHECKED=""
 REPORT="$(mktemp)"
 trap 'rm -f "$REPORT"' EXIT
 
-# One leftover: status (present|scheduled|expected|dangling), kind, label, region, id,
-# billable (1/0), usd_per_day ("" = unknown), manual command, note.
 _record() {
-  # The same resource can come from the tagging API and a name probe: count it once.
   if cut -d $'\x1f' -f5 "$REPORT" | grep -qxF -- "$5"; then return 0; fi
   local IFS=$'\x1f'
   printf '%s\n' "$*" >> "$REPORT"
@@ -154,9 +135,6 @@ _skip() {
   SKIPPED="${SKIPPED} $1"
 }
 
-# Expands {region} {arn} {r1} {r2} {r3} in a catalog command template for one ARN:
-# r1..r3 are the resource path after its type ("service/<cluster>/<name>": r1=cluster,
-# r2=name); for "type:name" ARNs r1 is the whole name.
 _manual_for() {
   local template="$1" arn="$2" region="$3" res rest before_slash before_colon r1 r2="" r3=""
   res="${arn#*:*:*:*:*:}"
@@ -183,9 +161,6 @@ _manual_for() {
   printf '%s' "$template"
 }
 
-# The tagging API keeps returning some deleted resources for a while (a deleted ECS service,
-# a NAT gateway in "deleted" state). Ask the owning service, so a resource that is already gone
-# is not reported. Returns 0 = exists, 1 = gone, 3 = scheduled for deletion by AWS (free).
 _still_exists() {
   local arn="$1" region="$2" id state
   id="${arn##*/}"
@@ -230,7 +205,6 @@ _classify() {
   local arn="$1" region="$2" status="$3" info kind billable usd label manual
   info=$(_resource_info "$arn")
   IFS='|' read -r kind billable usd label manual <<< "$info"
-  # AWS deletes it on its own schedule and stops charging for it meanwhile.
   [ "$status" = "scheduled" ] && { billable=0; usd="0.000"; }
   _record "$status" "$kind" "$label" "$region" "$arn" "$billable" "$usd" "$(_manual_for "$manual" "$arn" "$region")" ""
 }
@@ -262,7 +236,6 @@ _scan_tagged() {
   return 0
 }
 
-# Runs one read-only probe; on failure the region counts as not fully checked.
 _probe() {
   local region="$1" what="$2" out
   shift 2
@@ -278,7 +251,6 @@ _probe() {
   return 1
 }
 
-# Things AWS creates for us without our tags, or that outlive the tagged resource.
 _scan_untagged() {
   local region="$1" names name
   names=$(_probe "$region" "rds snapshots" aws rds describe-db-snapshots --region "$region" --snapshot-type manual \
@@ -293,7 +265,6 @@ _scan_untagged() {
     _record present "rds:auto-backup" "Retained RDS automated backup" "$region" "$name" 1 "0.070" \
       "aws rds delete-db-instance-automated-backup --region ${region} --db-instance-automated-backups-arn ${name}" ""
   done
-  # Elastic IPs straight from EC2: some tagging indexes (Floci) leave them out.
   names=$(_probe "$region" "elastic ips" aws ec2 describe-addresses --region "$region" \
     --filters "Name=tag:${TAG_FILTER#Key=}" --query 'Addresses[].AllocationId' --output text) || true
   for name in $names; do
@@ -314,8 +285,6 @@ _scan_untagged() {
       _classify "arn:aws:logs:${region}:${ACCOUNT_ID}:log-group:${name}" "$region" present
     done
   done
-  # Application task log groups (/ecs/<app>-<id>-task): the deployer creates them outside Terraform
-  # and untagged, so only their name pattern finds them. They store logs, which bill.
   names=$(_probe "$region" "app log groups" aws logs describe-log-groups --region "$region" \
     --log-group-name-prefix "/ecs/" --query 'logGroups[].logGroupName' --output text) || true
   for name in $names; do
@@ -327,7 +296,6 @@ _scan_untagged() {
           "named like a Launchpad task definition; left behind by an application delete" ;;
     esac
   done
-  # ECS clusters by name: an empty cluster is free and the tagging index can lag or miss it.
   names=$(_probe "$region" "ecs clusters" aws ecs list-clusters --region "$region" \
     --query "clusterArns[?contains(@, '${ENV_PREFIX}')]" --output text) || true
   for name in $names; do
@@ -352,8 +320,6 @@ _scan_region() {
   fi
 }
 
-# DNS records Launchpad wrote for custom domains (an alias/CNAME and the ACM validation
-# CNAME). Free, but a record pointing at a deleted CloudFront distribution can be taken over.
 _scan_dns() {
   local zones zone zone_name host records
   # shellcheck disable=SC2016  # backticks are a JMESPath literal
@@ -393,13 +359,7 @@ _scan_global() {
     [ -n "$INFRA_ID" ] && case "$role" in *"$INFRA_ID"*|"$ENV_PREFIX"*) ;; *) continue ;; esac
     _classify "arn:aws:iam::${ACCOUNT_ID}:role/${role}" global present
   done
-  # Keyless trust's IAM OIDC provider is named after Launchpad's issuer host, whatever that host
-  # is for the Launchpad you use: it is recognised by the tag create_aws_role.sh puts on it
-  # (launchpad:managed-by), by LaunchpadDeploymentRole trusting it, or (created before the tag)
-  # by 'launchpad' in its name. Your own providers (GitHub Actions, ...) are never listed. Nuke
-  # (last infrastructure) and delete_aws_role.sh remove it when no role still trusts it.
   local trusted tags ours
-  # One row per trust statement (the ExternalId statement has no Federated principal: "None").
   trusted=$(_probe global "role trust" aws iam get-role --role-name LaunchpadDeploymentRole \
     --query 'Role.AssumeRolePolicyDocument.Statement[].Principal.Federated' --output text | tr '\n\t' '  ') || true
   providers=$(_probe global "oidc providers" aws iam list-open-id-connect-providers \
@@ -445,7 +405,6 @@ REGIONS=$(printf '%s' "$REGIONS" | tr ',' ' ')
 for region in $REGIONS; do
   _scan_region "$region"
 done
-# us-east-1 also holds the global ones (CloudFront, the ACM certificates CloudFront uses).
 _scan_region us-east-1
 _scan_global
 [ -n "$HOSTNAMES" ] && _scan_dns

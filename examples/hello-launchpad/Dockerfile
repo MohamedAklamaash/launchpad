@@ -1,4 +1,3 @@
-# ECR Public mirror of the official image: no Docker Hub pull rate limit during builds.
 FROM public.ecr.aws/docker/library/python:3.12-alpine
 WORKDIR /app
 COPY app.py .

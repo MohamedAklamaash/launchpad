@@ -1,14 +1,3 @@
-# The default app URL: an HTTPS CloudFront distribution (d<id>.cloudfront.net) in the
-# customer's own account, in front of the environment's ALB. No domain, zone or certificate
-# is needed; CloudFront's default certificate covers *.cloudfront.net.
-#
-# The ALB is reachable only through CloudFront: its security group admits only CloudFront's
-# origin-facing prefix list (the vpc module's public rules are turned off alongside), and
-# every request CloudFront sends carries a secret header that the ALB's listener rules
-# require, so another CloudFront distribution pointed at the ALB is not enough.
-# CloudFront reaches the ALB over HTTP: the ALB's own name is *.elb.amazonaws.com, for which
-# no certificate can be issued.
-
 variable "environment" {
   type = string
 }

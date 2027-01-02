@@ -1,5 +1,3 @@
-# OPT-IN: not installed by anything. Follow RUNBOOK §6d (signer key, updater.conf) first.
-# Pulls the signed release pointer and promotes it with promote.sh (which rolls back on failure).
 [Unit]
 Description=Launchpad pull-based release updater (pull-updater.sh)
 Wants=docker.service network-online.target
@@ -10,6 +8,5 @@ ConditionPathExists=/opt/launchpad/updater/allowed_signers
 [Service]
 Type=oneshot
 ExecStart=/opt/launchpad/pull-updater.sh
-# 75 = another deploy holds the lock; the next tick retries.
 SuccessExitStatus=75
 TimeoutStartSec=45min

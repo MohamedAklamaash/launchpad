@@ -26,9 +26,6 @@ echo "=============================="
 echo "RESETTING ALL DATABASES"
 echo "=============================="
 
-#######################################
-# PostgreSQL
-#######################################
 echo "→ Resetting PostgreSQL databases..."
 
 PG_DATABASES=(
@@ -54,9 +51,6 @@ done
 echo "✓ PostgreSQL databases recreated."
 
 
-#######################################
-# MySQL
-#######################################
 echo "→ Resetting MySQL database..."
 
 docker exec "$MYSQL_CONTAINER" mysql \
@@ -67,9 +61,6 @@ docker exec "$MYSQL_CONTAINER" mysql \
 echo "✓ MySQL database recreated."
 
 
-#######################################
-# MongoDB
-#######################################
 echo "→ Resetting MongoDB database..."
 
 docker exec "$MONGO_CONTAINER" mongosh "$MONGO_URI" --quiet --eval "
@@ -80,9 +71,6 @@ db.dropDatabase();
 echo "✓ MongoDB database reset."
 
 
-#######################################
-# Redis
-#######################################
 echo "→ Flushing Redis databases..."
 
 IFS=',' read -ra DBS <<< "$REDIS_DBS"

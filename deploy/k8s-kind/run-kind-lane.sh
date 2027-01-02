@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Proves the generic Kubernetes deploy path on a real kind cluster: creates the cluster with
-# ingress-nginx, builds and loads two sample image versions, runs
-# application-service/api/tests/test_k8s_kind_lane.py against it, then proves bring-your-own
-# Kubernetes end to end: app_scripts/create_k8s_service_account.sh onboards the cluster, and
-# deploys run with only the namespace-scoped token it issued. Deletes everything it made.
-# Then proves AGENT mode: the Launchpad side is forbidden to dial the API server (no private-endpoint
-# switch), and deploys run through the in-cluster agent (k8s-agent/, built here and loaded into kind)
-# that dials out to a live infrastructure-service on the host.
-#   usage: deploy/k8s-kind/run-kind-lane.sh            (from the repo root; needs docker, kind, kubectl)
-#   KEEP=1 keeps the cluster for debugging. PYTHON picks the interpreter (default python3).
-#   LANE=direct runs only the direct-mode half (everything above the agent), LANE=agent only agent mode;
-#   both share the cluster, ingress, sample images and authenticated registry setup. Default LANE=all.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -30,8 +18,6 @@ CLUSTER="${KIND_CLUSTER:-lp-mc-k8s}"
 HOST_PORT="${HOST_PORT:-18480}"
 IMAGE="launchpad-kind-sample"
 AGENT_IMAGE="launchpad-k8s-agent:lane"
-# An authenticated registry the cluster pulls bring-your-own images from, with only the pull
-# secret the onboarding script creates (kind's containerd reaches it over plain HTTP on the kind network).
 REGISTRY="${CLUSTER}-registry"
 REGISTRY_PORT="${REGISTRY_PORT:-$((HOST_PORT + 1))}"
 REGISTRY_USER="launchpad-lane"
@@ -40,9 +26,6 @@ BYO_REPO="launchpad/sample"
 INGRESS_NGINX="https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml"
 work="$(mktemp -d)"
 
-# A hung test must fail in minutes with every thread's stack and the captured output, not hold the
-# job to its timeout. pytest-timeout (CI installs it) kills the run via a watchdog thread; without
-# it, only the built-in faulthandler dump is available.
 TEST_TIMEOUT_SECONDS="${TEST_TIMEOUT_SECONDS:-600}"
 if "${PYTHON:-python3}" -c "import pytest_timeout" 2>/dev/null; then
     PYTEST_GUARD=(--timeout="$TEST_TIMEOUT_SECONDS" --timeout-method=thread)
@@ -63,8 +46,6 @@ dump_cluster_state() {
     done
 }
 
-# A step the CI runner kills at its timeout leaves no trace. Ending the run ourselves a few minutes
-# earlier lets the EXIT trap print what the cluster was doing when it stopped making progress.
 LANE_DEADLINE_SECONDS="${LANE_DEADLINE_SECONDS:-1200}"
 trap 'echo "FAIL: lane deadline of ${LANE_DEADLINE_SECONDS}s reached" >&2; exit 124' TERM
 ( sleep "$LANE_DEADLINE_SECONDS"; kill -TERM $$; pkill -TERM -P $$ ) &
@@ -118,9 +99,6 @@ kubectl -n ingress-nginx wait --for=condition=complete job/ingress-nginx-admissi
 kubectl -n ingress-nginx wait --for=condition=complete job/ingress-nginx-admission-patch --timeout=180s
 kubectl -n ingress-nginx wait --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
 
-# Builder images reach the cluster the way an on-prem mirror would: pushed into the lane's
-# authenticated registry (set up below) and pulled with the scripted pull secret. kind's own image
-# loader cannot import Docker Hub manifest lists that carry attestations, so it is not used here.
 UPSTREAM_BUILDKIT_IMAGE="${UPSTREAM_BUILDKIT_IMAGE:-moby/buildkit:v0.18.2-rootless}"
 UPSTREAM_FETCH_IMAGE="${UPSTREAM_FETCH_IMAGE:-busybox:1.37.0}"
 BUILDKIT_IMAGE="$REGISTRY:5000/lane/buildkit:rootless"
@@ -135,10 +113,9 @@ print("".join(re.findall(r'"([^"]+)"', body)))
 PY
 )"
 node="$CLUSTER-control-plane"
-import_into_node() { # image-ref base-name
+import_into_node() {
     docker save "$1" -o "$work/nginx.tar"
     docker cp "$work/nginx.tar" "$node:/nginx.tar"
-    # `kind load` imports every platform of the manifest list and fails on the ones that were not pulled.
     docker exec --privileged "$node" ctr --namespace=k8s.io images import --digests \
         --base-name "$2" --snapshotter=overlayfs /nginx.tar >/dev/null
     docker exec "$node" rm -f /nginx.tar
@@ -146,8 +123,6 @@ import_into_node() { # image-ref base-name
 if retry docker pull -q --platform linux/amd64 "$nginx_image" >/dev/null; then
     import_into_node "$nginx_image" "${nginx_image%@*}"
 else
-    # public.ecr.aws caps anonymous bandwidth per runner IP. The lane exercises the deployer, not the
-    # sidecar's bytes, so stand in an official nginx under the pinned name when ECR refuses.
     echo "    WARNING: $nginx_image could not be pulled; using docker.io/library/nginx:stable-alpine under that name" >&2
     printf 'FROM docker.io/library/nginx:stable-alpine\n' | retry docker build -q -t lane-nginx-stand-in:1 - >/dev/null
     kind load docker-image --name "$CLUSTER" lane-nginx-stand-in:1 >/dev/null
@@ -208,8 +183,6 @@ LAUNCHPAD_KIND_CA="$(kubectl config view --raw -o jsonpath='{.clusters[0].cluste
 export LAUNCHPAD_KIND_BEARER LAUNCHPAD_KIND_SERVER LAUNCHPAD_KIND_CA
 
 echo "==> bring-your-own cluster: app_scripts/create_k8s_service_account.sh against kind"
-# A localhost stand-in for Launchpad's onboarding callback captures the body the script sends
-# (the token travels only there); the infrastructure-service half feeds it to the real view.
 (umask 077; : > "$work/byo-callback.json")
 "${PYTHON:-python3}" - "$work/byo-callback.json" "$work/callback-port" <<'PY' &
 import http.server, sys
@@ -247,8 +220,6 @@ for allowed in "create deployments -n lp-byo" "patch deployments -n lp-byo" "get
     # shellcheck disable=SC2086
     [ "$(kubectl auth can-i $allowed --as="$sa")" = yes ] || { echo "FAIL: Role lacks: $allowed" >&2; exit 1; }
 done
-# metrics.k8s.io is not served on kind (no metrics-server), so kubectl cannot name its resources here;
-# the connection check below asks the API server about that grant with a raw SelfSubjectAccessReview.
 for denied in "create namespaces" "delete namespaces" "get secrets -n lp-byo" "create deployments -n default" \
               "create roles -n lp-byo" "create rolebindings -n lp-byo" "list nodes" "create pods/exec -n lp-byo" \
               "delete serviceaccounts/default -n lp-byo" "delete roles -n lp-byo" "delete rolebindings -n lp-byo" \
@@ -447,9 +418,6 @@ fi
 
 if lane_on agent; then
 echo "==> agent image $AGENT_IMAGE (k8s-agent/)"
-# The Dockerfile's default base registry (public.ecr.aws) answers shared runner IPs with
-# "toomanyrequests: Data limit exceeded" now and then, and retrying the same registry does not help.
-# Try registries that do not share that quota, in this order.
 build_agent_image() {
     local base
     for base in docker.io/library mirror.gcr.io/library public.ecr.aws/docker/library; do
@@ -462,14 +430,10 @@ retry build_agent_image
 kind load docker-image --name "$CLUSTER" "$AGENT_IMAGE" >/dev/null
 
 echo "==> agent mode: the Launchpad side never dials the API server; the agent dials out"
-# Pods reach the host through the kind network's IPv4 gateway; the live infrastructure-service binds 0.0.0.0.
 HOST_IP="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep -E '^[0-9]+\.' | head -1)"
 [ -n "$HOST_IP" ] || { echo "FAIL: no IPv4 gateway on the kind docker network" >&2; exit 1; }
 agent_ready="$work/byo-agent-ready.json"
 agent_done="$work/byo-agent-done"
-# The infrastructure-service half serves requests on several threads from the test process. On the
-# default in-memory SQLite they share one connection and overlapping transactions fail with "no such
-# savepoint"; a file test database gives every thread its own connection.
 infra_test_db="$work/infrastructure-agent-lane.sqlite3"
 (cd "$repo/deployment-services/infrastructure-service" && LAUNCHPAD_TEST_DB_FILE="$infra_test_db" \
     "${PYTHON:-python3}" -m pytest -q "${PYTEST_GUARD[@]}" -p no:cacheprovider api/tests/test_kind_lane_live_server_db.py) \

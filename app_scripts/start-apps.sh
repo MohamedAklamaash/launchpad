@@ -1,12 +1,4 @@
 #!/bin/bash
-#
-# Start all app services on the host: identity (auth/user/notification),
-# gateway, and the three Django web servers (application, infrastructure,
-# payment). Databases must already be running (see start-dbs.sh); workers
-# are started separately (see start-workers.sh).
-#
-# Ports: gateway 8000, application 8001, infrastructure 8002, payment 8003,
-# identity 5001-5003 — matching gateway-service/.env.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -45,9 +37,6 @@ wait_port() {
   return 1
 }
 
-########################################
-# Identity Services (auth/user/notification)
-########################################
 echo "Starting Identity Services..."
 (
   cd "$ROOT_DIR/identity-services" || exit 1
@@ -61,18 +50,12 @@ else
   echo "  ! auth-service not reachable yet; continuing anyway"
 fi
 
-########################################
-# Gateway Service
-########################################
 echo "Starting Gateway Service..."
 (
   cd "$ROOT_DIR/gateway-service" || exit 1
   exec "$ROOT_DIR/gateway-service/venv/bin/python" main.py
 ) &
 
-########################################
-# Django web servers (migrate then runserver)
-########################################
 DEPLOY_PYTHON="$ROOT_DIR/deployment-services/venv/bin/python"
 
 run_django_service() {

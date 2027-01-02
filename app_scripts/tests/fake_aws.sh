@@ -1,11 +1,4 @@
 #!/bin/bash
-# Stand-in `aws` CLI for test_multi_infra_trust_policy.sh. Not shipped to customers —
-# only used to drive create_aws_role.sh in tests without touching real AWS.
-#
-# State for one simulated account lives under $FAKE_AWS_STATE (set by the caller).
-# python3 is used here for JSON handling; that constraint (avoid jq / prefer
-# --query+--output text parsing) applies to create_aws_role.sh itself, not to this test
-# double.
 set -e
 
 STATE="${FAKE_AWS_STATE:?FAKE_AWS_STATE must be set}"
@@ -21,8 +14,6 @@ ACTION="$1"; shift
 
 echo "$SERVICE.$ACTION" >> "$STATE/calls.log"
 
-# FAKE_AWS_DENY="iam.attach-role-policy,iam.get-role" makes those calls fail like IAM does
-# when the caller lacks the permission (or an SCP denies it).
 case ",${FAKE_AWS_DENY:-}," in
   *",$SERVICE.$ACTION,"*)
     echo "An error occurred (AccessDenied) when calling the $ACTION operation: User is not authorized to perform: $SERVICE:$ACTION" >&2
@@ -30,7 +21,6 @@ case ",${FAKE_AWS_DENY:-}," in
     ;;
 esac
 
-# FAKE_AWS_EXPIRED="iam.get-role" fails like an expired session token does.
 case ",${FAKE_AWS_EXPIRED:-}," in
   *",$SERVICE.$ACTION,"*)
     echo "An error occurred (ExpiredToken) when calling the $ACTION operation: The security token included in the request is expired" >&2
@@ -38,7 +28,6 @@ case ",${FAKE_AWS_EXPIRED:-}," in
     ;;
 esac
 
-# Pulls the value following a --flag from the remaining args.
 _flag() {
   local flag="$1"; shift
   local prev=""
@@ -53,15 +42,11 @@ _flag() {
 }
 
 _file_arg_path() {
-  # --policy-document file:///tmp/x.json -> /tmp/x.json
-  # $1 is the flag name; the rest ("${@:2}") is the real arg list to search — passing
-  # "$@" here too would duplicate $1 as a fake leading arg and throw off _flag's scan.
   local raw
   raw=$(_flag "$1" "${@:2}") || return 1
   printf '%s' "${raw#file://}"
 }
 
-# IAM rejects a trust policy whose Federated principal does not exist (MalformedPolicyDocument).
 _require_federated_provider() {
   python3 - "$1" "$STATE/oidc-provider.json" "$STATE/other-oidc-providers.txt" <<'PYEOF' || exit 254
 import json, os, sys
@@ -123,7 +108,6 @@ print(len([s for s in statements if (s.get("Principal") or {}).get("AWS") != our
 PYEOF2
         ;;
       *'"sts:ExternalId"].Principal.AWS')
-        # Principals of the Allow sts:AssumeRole statements that carry an ExternalId condition.
         python3 - "$ROLE_FILE" <<'PYEOF'
 import json, sys
 
@@ -141,8 +125,6 @@ print(" ".join(found) if found else "None")
 PYEOF
         ;;
       *ExternalId*)
-        # Real create_aws_role.sh only ever issues this one shape of query for
-        # ExternalIds; match on that instead of implementing general JMESPath.
         python3 - "$ROLE_FILE" <<'PYEOF'
 import json, sys
 
@@ -168,7 +150,6 @@ print(" ".join(tokens))
 PYEOF
         ;;
       *Principal.Federated==*"| [0]")
-        # One whole trust statement for an issuer: Statement[?Principal.Federated=='<arn>' && ...] | [0]
         python3 - "$ROLE_FILE" "$QUERY" <<'PYEOF'
 import json, re, sys
 
@@ -194,8 +175,6 @@ print(" ".join(found) if found else "None")
 PYEOF
         ;;
       *Principal.Federated==*)
-        # The keyless statement's subjects: Statement[?Principal.Federated=='<arn>'].Condition
-        # .StringEquals."<host>:sub"
         python3 - "$ROLE_FILE" "$QUERY" <<'PYEOF'
 import json, re, sys
 
@@ -275,8 +254,6 @@ PYEOF
     ;;
 
   iam.list-roles)
-    # Only the contains(to_string(AssumeRolePolicyDocument), '<arn>') query delete_aws_role.sh uses.
-    # FAKE_AWS_OTHER_TRUSTING_ROLE names an extra role in the account that trusts the provider.
     QUERY=$(_flag --query "$@")
     python3 - "$ROLE_FILE" "$QUERY" "${FAKE_AWS_OTHER_TRUSTING_ROLE:-}" <<'PYEOF'
 import json, os, re, sys
@@ -320,10 +297,6 @@ PYEOF
     ;;
 
   iam.tag-role)
-    # Real create_aws_role.sh must pass --tags as a JSON array, never the
-    # `Key=...,Value=...` shorthand — the shorthand parser splits on every comma, which
-    # breaks the moment a compute-types union value like "ecs_fargate,eks" appears. Parse
-    # it as JSON here so a regression back to shorthand fails this test loudly.
     TAGS_JSON=$(_flag --tags "$@")
     python3 - "$ROLE_FILE" "$TAGS_JSON" <<'PYEOF'
 import json, re, sys
@@ -420,9 +393,6 @@ PYEOF
       echo '{"Error":{"Code":"NoSuchEntity"}}' >&2
       exit 254
     fi
-    # create_aws_role.sh only ever asks for --query 'PolicyVersion.Document' --output
-    # json; the state file already holds exactly that document (see create-policy /
-    # create-policy-version below), so there's no wrapper to add.
     cat "$POLICY_DOC_FILE"
     ;;
 
@@ -516,8 +486,6 @@ PYEOF2
     rm -f "$POLICY_FILE" "$POLICY_DOC_FILE" "$POLICY_VERSIONS_FILE"
     ;;
 
-  # Remove-all state backend: $STATE/buckets/<bucket>/<object-version files>,
-  # $STATE/tables/<region>:<table>, $STATE/tagged/<region> (one ARN per line).
   s3api.list-buckets)
     names=$(ls "$STATE/buckets" 2>/dev/null | tr '\n' ' ')
     echo "${names:-None}"

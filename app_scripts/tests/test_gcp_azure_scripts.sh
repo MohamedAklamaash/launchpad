@@ -1,9 +1,4 @@
 #!/bin/bash
-# Exercises create_gcp_service_account.sh and create_azure_service_principal.sh against
-# stubbed `gcloud` (fake_gcloud.sh), `az` (fake_az.sh) and `curl` (fake_curl.sh): grants match
-# the policy data, reruns converge without duplicates, preflight failures change nothing, mock
-# and dry-run make no cloud changes, the callback payload is the contract shape, and the Azure
-# client secret reaches only the callback body.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -298,7 +293,6 @@ test_azure_container_apps_role() {
   teardown
 }
 
-# The exports the dashboard's generated command sets (launchpad-frontend/lib/onboarding-scripts.ts).
 test_dashboard_shaped_commands() {
   setup
   run_gcp LAUNCHPAD_PROVIDER=gcp LAUNCHPAD_GCP_PROJECT_ID=demo-proj LAUNCHPAD_REGION=us-central1 FAKE_GCLOUD_PROJECT=demo-proj
@@ -331,7 +325,6 @@ test_truncated_download_runs_nothing() {
   setup
   local script
   for script in "$GCP_SH" "$AZURE_SH"; do
-    # Cut halfway through main(), whose body holds every cloud call.
     local start end
     start="$(grep -n '^main() {' "$script" | cut -d: -f1)"
     end="$(awk -v s="$start" 'NR > s && /^}$/ { print NR; exit }' "$script")"
@@ -477,8 +470,6 @@ test_azure_consent_refresh_switches_an_existing_connection() {
   teardown
 }
 
-# Two infrastructures of different compute types in one project share launchpad-deployer: the
-# second run must keep the first one's roles (issue #298).
 test_gcp_second_compute_type_keeps_the_first_ones_roles() {
   setup
   run_gcp LAUNCHPAD_COMPUTE_TYPE=cloud_run
@@ -531,8 +522,6 @@ test_azure_second_compute_type_keeps_the_first_ones_actions() {
 }
 
 
-# gce reaches only lp-* VMs, disks and firewall rules: a project custom role bound with an IAM
-# condition instead of project-wide instanceAdmin/securityAdmin (issue #297).
 test_gcp_gce_uses_a_conditioned_custom_role() {
   setup
   local custom="projects/demo-proj/roles/launchpadGceDeployer" deployer

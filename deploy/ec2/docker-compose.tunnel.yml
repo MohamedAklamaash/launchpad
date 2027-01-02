@@ -1,10 +1,3 @@
-# Tunnel edge mode overlay (EDGE_MODE=tunnel in /opt/launchpad/.env; lib.sh sets COMPOSE_FILE).
-# Cloudflare terminates TLS and reaches Caddy through an outbound cloudflared connection, so
-# NOTHING publishes a host port and no ACME certificate is needed. See RUNBOOK.md "Tunnel mode".
-#
-# cloudflared's fixed address is the only proxy Caddyfile.tunnel trusts for the client IP. Keep
-# CLOUDFLARED_IP inside EDGE_SUBNET and outside EDGE_IP_RANGE, like CADDY_IP.
-
 services:
   caddy:
     ports: !reset []
@@ -25,7 +18,6 @@ services:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
     image: cloudflare/cloudflared:2026.12.0
-    # TUNNEL_TOKEN comes only from this file (mode 600); never put it on the command line.
     env_file: ./env/cloudflared.env
     command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
     networks:

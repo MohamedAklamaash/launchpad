@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# Standing release action (plan/F8-cloudformation-onboarding.md §3): publish both
-# generated CFN templates to this bucket, keyed by a full commit SHA, using a
-# conditional PUT so a previously published ref can never be overwritten.
-#
-# Usage:
-#   infra/platform-templates/publish.sh <bucket> <git-ref> [templates-prefix]
-#
-# <bucket>            bucket_name output from `terraform output -raw bucket_name`.
-# <git-ref>           any ref git can resolve (tag, branch, short SHA). Resolved to the
-#                      full commit SHA before publishing — a branch name is never used
-#                      as the key itself, since it would silently point at different
-#                      bytes on every future commit to that branch.
-# [templates-prefix]  defaults to "templates", must match the bucket's
-#                      templates_prefix variable (and therefore the bucket policy's
-#                      public-read scope).
-#
-# Requires an AWS CLI new enough to support `s3api put-object --if-none-match` (v2.x
-# with a reasonably current build; confirmed present in aws-cli/2.35.15). Credentials
-# need only s3:PutObject under <templates-prefix>/* on this bucket — see README for the
-# out-of-band publisher principal this is meant to run as.
 set -euo pipefail
 
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
@@ -45,12 +25,6 @@ python3 "$GENERATE_PY" --check
 REF="$(git -C "$REPO_ROOT" rev-parse --verify "${REF_INPUT}^{commit}")"
 echo "Resolved $REF_INPUT -> $REF" >&2
 
-# The upload below reads bytes off the working tree, and generate.py --check above also
-# only validated the working tree — not whatever $REF actually points at. Without this
-# guard, publishing a tag/branch while checked out on a different commit would key the
-# upload by $REF but fill it with unrelated bytes, silently defeating the one guarantee
-# this script exists to give: that a published key's content matches what that ref says
-# it is.
 HEAD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 if [ "$HEAD_SHA" != "$REF" ]; then
   echo "refusing to publish: $REF_INPUT resolves to $REF, but HEAD is $HEAD_SHA." >&2

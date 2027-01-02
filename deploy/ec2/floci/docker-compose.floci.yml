@@ -1,7 +1,3 @@
-# Floci, a free local AWS emulator, for exercising the real (MODE=prod) onboarding,
-# terraform and ECS deploy paths without an AWS account. Test hosts only; see
-# docs/LOCAL_AWS_EMULATOR.md. Floci starts its own containers (ECR registry, ECS tasks,
-# RDS) through the Docker socket; every one carries the label lpfloci.owner=lp-floci.
 name: lpfloci
 services:
   floci:
@@ -10,8 +6,6 @@ services:
     restart: "no"
     mem_limit: 4g
     cpus: 4
-    # Loopback only. The host Docker daemon pulls ECS task images from Floci's ECR at
-    # localhost:4566, so the port must exist on the host, but nothing outside may reach it.
     ports:
       - "127.0.0.1:4566:4566"
     volumes:
@@ -23,9 +17,7 @@ services:
     environment:
       FLOCI_HOSTNAME: floci
       FLOCI_DEFAULT_REGION: us-east-1
-      # ExternalId and every IAM policy are only evaluated with enforcement on.
       FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED: "true"
-      # The console sidecar is on by default and publishes host port 4500.
       FLOCI_SERVICES_UI_ENABLED: "false"
       FLOCI_STORAGE_MODE: persistent
       FLOCI_STORAGE_PERSISTENT_PATH: /app/data
@@ -35,10 +27,7 @@ services:
       FLOCI_DOCKER_EXTRA_LABELS_0__VALUE: lp-floci
       FLOCI_SERVICES_ECR_REGISTRY_CONTAINER_NAME: lpfloci-ecr-registry
       FLOCI_SERVICES_ECR_KEEP_RUNNING_ON_SHUTDOWN: "false"
-      # Path-style repository URIs (localhost:4566/<account>/<region>/<repo>): a Linux daemon
-      # pulls those over plain HTTP; *.localhost hostname-style URIs need insecure-registries.
       FLOCI_SERVICES_ECR_URI_STYLE: path
-      # Fargate awsvpc tasks share localhost; without this the nginx sidecar cannot reach the app.
       FLOCI_SERVICES_ECS_SHARED_TASK_NETWORK: "true"
 networks:
   net:

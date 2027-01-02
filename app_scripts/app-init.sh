@@ -1,15 +1,12 @@
 #!/bin/bash
 
-set -e  # Exit on failure
+set -e
 
 echo "Starting Launchpad environment setup..."
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-############################################
-# 1. Identity Services (Shared Node Modules)
-############################################
 echo "Setting up Identity Services (Node)..."
 
 if ! command -v pnpm &> /dev/null; then
@@ -29,9 +26,6 @@ fi
 
 cd "$ROOT_DIR"
 
-############################################
-# 2. Gateway Service (Independent Python venv)
-############################################
 echo "Setting up Gateway Service (Python)..."
 
 cd "$ROOT_DIR/gateway-service"
@@ -53,9 +47,6 @@ deactivate
 
 cd "$ROOT_DIR"
 
-############################################
-# 3. Deployment Services (Shared Python venv)
-############################################
 echo "Setting up Deployment Services (Shared Python venv)..."
 
 cd "$ROOT_DIR/deployment-services"
@@ -75,9 +66,6 @@ fi
 deactivate
 cd "$ROOT_DIR"
 
-############################################
-# 4. Payment Service (Independent Python venv)
-############################################
 echo "Setting up Payment Service (Python)..."
 
 cd "$ROOT_DIR/payment-service"
@@ -92,9 +80,6 @@ deactivate
 
 cd "$ROOT_DIR"
 
-############################################
-# 5. Connect Python Shared Library (Symlinks)
-############################################
 echo "Symlinking Python shared directories..."
 
 rm -rf deployment-services/application-service/shared

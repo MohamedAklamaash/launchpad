@@ -56,7 +56,6 @@ resource "aws_db_instance" "this" {
   publicly_accessible    = false
   multi_az               = false
 
-  # AWS creates and owns this secret; the master password never enters terraform state.
   manage_master_user_password = true
   username                    = "lp_admin"
   db_name                     = replace(var.db_name, "-", "_")

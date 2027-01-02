@@ -1,9 +1,4 @@
 #!/bin/bash
-# Runs deploy.sh against a stub `docker` (and stub check-env/backup/smoke) and checks the
-# release/rollback rules: a failed pull leaves .env alone and recreates nothing; a release that
-# fails after its services were recreated (unhealthy, dns grants, smoke) puts every service
-# back on the previous tag; without a previous tag, or with ROLLBACK_ON_FAILURE=0, it stops
-# with a clear message instead.
 set -euo pipefail
 
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,7 +23,7 @@ esac
 STUB
 chmod +x "$work/bin/docker"
 
-run() { # name, initial TAG, new tag, env assignments...  -> sets $out, $rc, $log, $envtag
+run() {
     local name="$1" from="$2" to="$3"; shift 3
     local d="$work/$name"
     mkdir -p "$d/init" && cd "$d"
@@ -37,7 +32,6 @@ run() { # name, initial TAG, new tag, env assignments...  -> sets $out, $rc, $lo
     printf 'DOCKER_USERNAME=u\nTAG=%s\nEDGE_MODE=direct\n' "$from" > .env
     printf '#!/bin/sh\nexit 0\n' > check-env.sh
     printf '#!/bin/sh\nexit 0\n' > backup.sh
-    # smoke reads the tag the stack is on from .env, as the real one sees the running stack.
     printf '#!/bin/sh\n[ "$(sed -n "s/^TAG=//p" .env)" != "${STUB_FAIL_SMOKE:-}" ]\n' > smoke.sh
     chmod +x check-env.sh backup.sh smoke.sh
     rc=0
@@ -46,7 +40,7 @@ run() { # name, initial TAG, new tag, env assignments...  -> sets $out, $rc, $lo
     envtag="$(sed -n 's/^TAG=//p' .env)"
     cd "$work"
 }
-expect() { # description, condition...
+expect() {
     local what="$1"; shift
     if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; fails=1; fi
 }

@@ -1,6 +1,3 @@
-# One origin for dashboard and API: / -> frontend, /api/* -> gateway.
-# Caddy sets X-Forwarded-For/-Proto itself; do not add trusted_proxies (the gateway's
-# FORWARDED_ALLOW_IPS pins Caddy's address and would no longer be the only trusted hop).
 {
 	email {$ACME_EMAIL}
 }
@@ -12,14 +9,11 @@
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		# Enforced. static.cloudflareinsights.com is Cloudflare Web Analytics' beacon, injected by
-		# Cloudflare on proxied (tunnel) hosts; its reports go to same-origin /cdn-cgi/rum.
 		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
 		-X-Powered-By
 	}
 
-	# OTP, OAuth code/state and tokens can ride in query strings; keep them out of logs.
 	log {
 		output stdout
 		format filter {
@@ -35,8 +29,6 @@
 		}
 	}
 
-	# Launchpad's OIDC issuer (keyless cloud trust): discovery document and public keys from
-	# infrastructure-service via the gateway. Exact paths only; other /.well-known/* stay with the frontend.
 	handle /.well-known/openid-configuration {
 		rewrite * /api/oidc/openid-configuration
 		reverse_proxy gateway:8000
@@ -46,16 +38,12 @@
 		reverse_proxy gateway:8000
 	}
 
-	# External uptime probe: the gateway's /health is not under /api, so map it explicitly.
 	handle /api/health {
 		rewrite * /health
 		reverse_proxy gateway:8000
 	}
 
-	# No `encode` here: SSE log streams must not be buffered or compressed.
 	handle /api/* {
-		# Django rejects bodies over 2.5 MiB (DATA_UPLOAD_MAX_MEMORY_SIZE), and webhook requests skip
-		# the gateway rate limit, so do not buffer more than that for them.
 		request_body /api/webhooks/* {
 			max_size 3MB
 		}

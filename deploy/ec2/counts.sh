@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Row/document counts per table and collection, one "engine:db.table<TAB>count" line each,
-# sorted. Sourced by backup.sh (counts recorded next to the dumps) and restore.sh (counts of
-# the restored copy). Each function takes the command that runs a shell inside the datastore
-# container, e.g. `counts_postgres docker compose exec -T postgres` or
-# `counts_postgres docker exec -i lprestore-postgres`. Credentials come from the container's
-# own environment, so nothing secret passes through this script.
 
 # shellcheck disable=SC2016  # the $VARS below expand inside the container, not here
 _COUNTS_POSTGRES='

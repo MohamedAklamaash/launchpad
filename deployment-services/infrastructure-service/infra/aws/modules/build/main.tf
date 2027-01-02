@@ -145,9 +145,6 @@ data "aws_iam_policy_document" "assume" {
       values   = [var.account_id]
     }
 
-    # Only this infrastructure's project may run as this role, not any CodeBuild project in the
-    # account (several infrastructures can share one account). Built from the name, not the
-    # project's ARN, which would be a dependency cycle.
     condition {
       test     = "ArnLike"
       variable = "aws:SourceArn"

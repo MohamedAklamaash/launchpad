@@ -52,7 +52,6 @@ USAGE
   exit 0
 fi
 
-# Everything lives in main, called on the last line, so a truncated download runs nothing.
 main() {
 
 ROLE_NAME="LaunchpadDeploymentRole"
@@ -92,7 +91,6 @@ _iam_exists() {
   _abort_aws "$what" "$out"
 }
 
-# Runs one delete-style call; NoSuchEntity means it is already gone, which is the goal.
 _remove() {
   local what="$1" out
   shift
@@ -162,8 +160,6 @@ if _iam_exists "iam:GetPolicy" aws iam get-policy --policy-arn "${POLICY_ARN}"; 
   POLICY_PRESENT=1
 fi
 
-# Keyless trust: the OIDC providers the role trusts (read before the role is deleted), plus the one
-# for LAUNCHPAD_OIDC_ISSUER when given. Each is only a candidate; see _remove_oidc_provider.
 OIDC_PROVIDERS=""
 if [ "$ROLE_PRESENT" = "1" ]; then
   OIDC_PROVIDERS=$(aws iam get-role --role-name "${ROLE_NAME}" \
@@ -189,9 +185,6 @@ done
 OIDC_PROVIDERS="${_present# }"
 unset _present _arn
 
-# Whether the role is also trusted by something else. Anything unreadable counts as shared: the safe
-# answer to "is another install using this?" is yes. python3 reads the trust policy because the AWS
-# CLI's own queries cannot say which statements belong to which infrastructure.
 SHARED_REASONS=""
 TRUST_PY=$(cat <<'PYEOF'
 import json, os, sys
@@ -283,7 +276,6 @@ if [ "$ROLE_PRESENT" = "1" ]; then
   fi
 fi
 
-# Remove-all: the Terraform state backend, one bucket and one lock table per region Launchpad used.
 STATE_BUCKETS=""
 LOCK_TABLES=""
 if [ "${LAUNCHPAD_REMOVE_ALL:-0}" = "1" ] && [ -z "$SHARED_REASONS" ]; then
@@ -414,8 +406,6 @@ if [ -n "$SHARED_REASONS" ]; then
   exit 0
 fi
 
-# IAM refuses delete-role while a policy is attached, and delete-policy while it is
-# attached anywhere or has non-default versions, so the order below is not optional.
 if [ "$ROLE_PRESENT" = "1" ]; then
   _remove "detached ${POLICY_NAME} from ${ROLE_NAME}" \
     aws iam detach-role-policy --role-name "${ROLE_NAME}" --policy-arn "${POLICY_ARN}"
@@ -432,8 +422,6 @@ if [ "$POLICY_PRESENT" = "1" ]; then
   _remove "deleted policy ${POLICY_NAME}" aws iam delete-policy --policy-arn "${POLICY_ARN}"
 fi
 
-# Deleted only when create_aws_role.sh created it and no remaining role names it in its trust, so
-# a provider the customer created or still uses elsewhere is never touched.
 _remove_oidc_provider() {
   local arn="$1" tag users
   tag=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$arn" \
@@ -450,8 +438,6 @@ _remove_oidc_provider() {
   _remove "deleted IAM OIDC provider ${arn}" \
     aws iam delete-open-id-connect-provider --open-id-connect-provider-arn "$arn"
 }
-# Asked separately: the provider is free, and a customer may want to keep it for another
-# integration with the same issuer. _remove_oidc_provider still refuses one we did not create.
 _want_oidc_removal() {
   case "${LAUNCHPAD_REMOVE_OIDC_PROVIDER:-}" in
     1) return 0 ;;
@@ -472,7 +458,6 @@ for _arn in $OIDC_PROVIDERS; do
   fi
 done
 
-# Empties a versioned bucket 1000 versions at a time (delete-objects' limit), then deletes it.
 _empty_and_delete_bucket() {
   local bucket="$1" batch out file
   file=$(mktemp)

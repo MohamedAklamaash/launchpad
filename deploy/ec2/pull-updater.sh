@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# Pull-based release updater. Opt-in: nothing installs or runs this until the owner follows
-# RUNBOOK §6d. One tick: fetch the signed release pointer, verify it, check the images exist, and
-# run promote.sh <sha> --mode production (which snapshots, deploys, and rolls back on failure).
-#
-#   pull-updater.sh [--dry-run]
-#
-# Trust: a release is authorised only by a pointer signed with an SSH key whose public half is
-# pinned in updater/allowed_signers (root-owned, on the host). The URL is not trusted: whoever
-# controls it (or CI, or GitHub) cannot make the host deploy anything without the offline key.
-# The pointer carries a sequence number (strictly increasing, so an old pointer cannot be replayed)
-# and an expiry (so a stale pointer cannot be applied later).
-#
-# Config, /opt/launchpad/updater.conf (KEY=value lines, sourced as shell):
-#   POINTER_URL=https://.../release-pointer    required; the signature is fetched from POINTER_URL.sig
-#   SIGNERS_FILE=updater/allowed_signers       default; relative paths are under /opt/launchpad
-#   SIGNER_IDENTITY=launchpad-release          principal in allowed_signers
-#
-# Exit: 0 ok or nothing to do, 75 another deploy holds the lock (retry next tick), 1 refused/failed.
 set -euo pipefail
 
 dry=0
@@ -57,7 +39,6 @@ fetch "$POINTER_URL.sig" "$work/pointer.sig"
 ssh-keygen -Y verify -f "$SIGNERS_FILE" -I "$SIGNER_IDENTITY" -n launchpad-release -s "$work/pointer.sig" < "$work/pointer" >/dev/null 2>&1 \
     || refuse "pointer signature does not verify against $SIGNERS_FILE"
 
-# Parse only after the signature holds, and strictly, so a signed typo cannot reach a command line.
 [ "$(sed -n 1p "$work/pointer")" = "launchpad-release v1" ] || refuse "unknown pointer format"
 unexpected="$(sed 1d "$work/pointer" | grep -vxE 'sha=[0-9a-f]{7}|seq=[0-9]{1,9}|mode=production|issued=[0-9TZ:-]+|expires=[0-9TZ:-]+' || true)"
 [ -z "$unexpected" ] || refuse "pointer has unexpected lines"

@@ -1,26 +1,4 @@
 #!/bin/bash
-# Stand-in `gcloud` for test_gcp_azure_scripts.sh. Not shipped to customers.
-# State lives in $FAKE_GCLOUD_STATE; every call is appended to $FAKE_GCLOUD_STATE/calls.log.
-#   FAKE_GCLOUD_LOGGED_OUT=1   no active account
-#   FAKE_GCLOUD_PROJECT        active project (default: demo-proj)
-#   FAKE_GCLOUD_DENY=<subcmd>  fail calls whose args contain <subcmd> with PERMISSION_DENIED
-#   FAKE_GCLOUD_BILLING        billingEnabled (default True; "unreadable" fails the read)
-#   FAKE_GCLOUD_ORG_WIF        effective iam.workloadIdentityPoolProviders policy YAML (default: unset, readable)
-#   FAKE_GCLOUD_ORG_LOCATIONS  effective gcp.resourceLocations policy YAML
-#   FAKE_GCLOUD_BUCKET_TAKEN=1 the state bucket name belongs to another project (403 on describe)
-#   FAKE_GCLOUD_BUCKET_OWNER   projectNumber of an existing bucket (default 123456789012)
-#   FAKE_GCLOUD_PROVIDERS_LIST_FAILS=1  `providers list` fails
-#   FAKE_GCLOUD_LIST_FAILS=<text>  list calls containing <text> fail with PERMISSION_DENIED
-#   FAKE_GCLOUD_API_OFF=<text>     list calls containing <text> fail with SERVICE_DISABLED
-# Teardown resources (delete_gcp_launchpad.sh): one file per resource, $S/res/<type>/<name>, where
-# <type> is the command words before the verb joined by "-" (compute-forwarding-rules). Lines:
-#   loc=<region|zone|empty for global>  match=<exact --filter text the resource answers to>
-#   network=<name> (peerings)  <key>=<value> (describe --format='value(key)')  json=<describe --format=json>
-#   fail_delete=<n> (first n deletes fail "in use")  protected=1 (Cloud SQL deletion protection)
-#   blocked_by=<type>/<name> (delete fails "in use" while that resource exists)
-# Objects: $S/objects/<bucket>/<path>; `storage ls` and `storage rm --recursive` work on them.
-# Pools/providers: $S/pool and $S/providers/<id> hold their state (ACTIVE or DELETED); the last
-# create-oidc/update-oidc arguments are kept in $S/providers/<id>.args.
 set -u
 S="$FAKE_GCLOUD_STATE"
 mkdir -p "$S/sa" "$S/roles" "$S/providers"
@@ -58,7 +36,6 @@ case "$1 $2" in
       delete) [ -f "$S/sa/$4" ] || exit 1; rm "$S/sa/$4" ;;
     esac ;;
   "projects get-iam-policy")
-    # $S/roles/<member> holds one binding per line: "role" or "role<TAB>condition title".
     filter="$(opt --filter "$@")"; member="${filter#bindings.members:}"
     cat "$S/roles/$member" 2>/dev/null || true ;;
   "projects add-iam-policy-binding")

@@ -1,9 +1,4 @@
 #!/bin/bash
-# Runs promote.sh against stub child scripts (deploy, backup, set-*-mode, seed-demo, smoke, doctor)
-# and a stub `docker`, and checks the promotion rules: the backup comes before the purge, the
-# purge before the flip, the flip before the deploy; demo -> production refuses to flip while demo
-# infrastructures remain; a failed deploy restores the snapshot's env and redeploys the previous
-# tag; a doctor warning does not roll anything back; a changed Caddyfile recreates caddy.
 set -euo pipefail
 
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,13 +20,13 @@ esac
 STUB
 chmod +x "$work/bin/docker"
 
-stub() { # name [exit-code-variable]
+stub() {
     printf '#!/bin/bash\necho "%s $* TAG=$(sed -n "s/^TAG=//p" .env 2>/dev/null) MODE=$(sed -n "s/^DEPLOY_ENV=//p" .env 2>/dev/null)" >> "$STUB_LOG"\n%s\n' \
         "$1" "${2:-exit 0}" > "$1"
     chmod +x "$1"
 }
 
-run() { # name, from-mode, args...  -> $out $rc $log
+run() {
     local name="$1" from="$2"; shift 2
     local d="$work/$name"
     mkdir -p "$d/env" "$d/demo" "$d/snap" && cd "$d"
@@ -39,12 +34,10 @@ run() { # name, from-mode, args...  -> $out $rc $log
     printf 'DOCKER_USERNAME=u\nTAG=aaaaaaa\nEDGE_MODE=direct\nDEPLOY_ENV=%s\n' "$from" > .env
     echo "MODE=dev" > env/application.env
     echo "site" > Caddyfile; touch Caddyfile.tunnel; mkdir -p releases
-    # caddy was last started with this Caddyfile, unless the case says it changed since
     cat Caddyfile Caddyfile.tunnel | sha256sum | cut -c1-64 > releases/caddy-config.sha256
     stub backup.sh
     stub smoke.sh
     stub doctor.sh 'exit "${STUB_DOCTOR_RC:-0}"'
-    # deploy fails for the tag in STUB_FAIL_DEPLOY; the set-*-mode stubs really flip DEPLOY_ENV.
     stub deploy.sh '[ "$1" != "${STUB_FAIL_DEPLOY:-}" ] || exit 1; sed -i "s/^TAG=.*/TAG=$1/" .env'
     stub set-real-mode.sh 'sed -i "s/^DEPLOY_ENV=.*/DEPLOY_ENV=production/" .env; echo "MODE=prod" > env/application.env'
     stub set-demo-mode.sh 'sed -i "s/^DEPLOY_ENV=.*/DEPLOY_ENV=demo/" .env'

@@ -79,7 +79,7 @@ def test_azure_layout_has_no_protected_engines_and_deletes_the_workspace_for_goo
 
 def test_module_destroy_blockers_are_off():
     gcp = INFRA_ROOT / "gcp" / "modules"
-    assert 'deletion_policy = "ABANDON"' in (gcp / "vpc" / "main.tf").read_text()
+    assert re.search(r'deletion_policy\s*=\s*"ABANDON"', (gcp / "vpc" / "main.tf").read_text())
     assert re.search(r"deletion_protection\s*=\s*false", (gcp / "gke_autopilot" / "main.tf").read_text())
     vault = (INFRA_ROOT / "azure" / "modules" / "keyvault" / "main.tf").read_text()
     assert re.search(r"purge_protection_enabled\s*=\s*false", vault)

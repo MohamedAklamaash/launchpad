@@ -1,13 +1,4 @@
 #!/bin/sh
-# Renders the ACL file at start. Everything is rotated by editing env/data.env and
-# redeploying.
-#
-#  default             the application services' shared user. Every service except the
-#                      gateway authenticates as the default user with REDIS_PASSWORD;
-#                      admin commands are denied.
-#  launchpad_gateway   the internet-facing gateway: rate-limit counters only. It cannot
-#                      read OTP jobs, deployment queues or locks stored in the same Redis.
-#  launchpad_dns_writer  platform_dns:* only.
 set -e
 : "${REDIS_PASSWORD:?}" "${GATEWAY_REDIS_PASSWORD:?}" "${DNS_WRITER_REDIS_PASSWORD:?}"
 

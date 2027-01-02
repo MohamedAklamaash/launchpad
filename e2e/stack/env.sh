@@ -1,11 +1,4 @@
 # shellcheck shell=bash disable=SC2034  # sourced: the callers use these names
-# Sourced by up.sh, test.sh and down.sh: one place for the stack's names and addresses.
-#   E2E_PROJECT (default lp-e2e)  compose project, image and label prefix
-#   E2E_TAG (default latest)      backend image tag, e.g. a release candidate's short sha
-#   E2E_COMPOSE_EXTRA             extra compose file layered last, e.g. to run an unmerged service image
-#   E2E_LOCAL_BACKEND=1           build auth-service, notification-service, gateway, application-service and infrastructure-service from this checkout (default 0: pull at E2E_TAG)
-#                                 (compose.e2e-local-images.yml); 0 pulls them at E2E_TAG like the rest
-#   E2E_NET (default 89)          third octet of the private edge subnet 172.31.<n>.0/24
 repo="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)"
 deploy="$repo/deploy/ec2"
 state="$repo/e2e/.state"

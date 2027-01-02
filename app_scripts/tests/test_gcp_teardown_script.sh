@@ -1,9 +1,4 @@
 #!/bin/bash
-# Exercises delete_gcp_launchpad.sh against the stubbed `gcloud` (fake_gcloud.sh): the plan lists
-# every labelled or prefixed resource and nothing else, deletion runs in dependency order with
-# retries, Cloud SQL protection is switched off first, a GKE Ingress load balancer is followed to
-# its health checks, shared access stays while another infrastructure uses the project, and the
-# read-only verifier's exit codes, costs and JSON match the contract.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,7 +44,6 @@ setup() {
 }
 teardown() { rm -rf "$STATE_DIR"; }
 
-# res <type> <name> [key=value ...]
 res() {
   local type="$1" name="$2"
   shift 2

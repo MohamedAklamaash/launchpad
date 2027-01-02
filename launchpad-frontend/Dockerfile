@@ -8,8 +8,6 @@ RUN pnpm install --frozen-lockfile
 FROM deps AS build
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-# NEXT_PUBLIC_* values are inlined into the client bundle at build time, so they must be
-# build args: setting them on the running container has no effect.
 ARG NEXT_PUBLIC_API_GATEWAY_URL
 ARG NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REF
 ARG NEXT_PUBLIC_LAUNCHPAD_SCRIPT_REPO

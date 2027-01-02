@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Seeds the demo organization on a demo-mode stack (DEPLOY_ENV=demo, see RUNBOOK §4d and
-# docs/DEMO.md), through Launchpad's own sign-in path and public API:
-#   1. seed-user.mjs in auth-service: the demo owner signs in the way a GitHub login does
-#   2. seed_demo.py in the gateway container: org "Acme Robotics", one connected infrastructure
-#      per cloud the build offers (AWS, GCP, Azure), a database and apps on each, two deploys each
-#   3. a sign-in link for the demo owner, written to a root-only file (never printed)
-# Idempotent: re-run it to top up after a rehearsal or to get a fresh sign-in link.
-#
-#   sudo /opt/launchpad/demo/seed-demo.sh            seed
-#   sudo /opt/launchpad/demo/seed-demo.sh --purge    delete the seeded infrastructures and apps
-#
-#   DEMO_SIGNIN_FILE (default /root/launchpad-demo-signin.txt), DEMO_ORG_NAME, DEMO_EMAIL,
-#   DEMO_USERNAME, DEMO_GITHUB_ID override the defaults.
 set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
 cd "$here/.."
@@ -44,7 +31,6 @@ sed -n 's/^DEMO_TOKENS //p' "$work/user.out" > "$work/tokens.json"
 echo "ok    demo owner ${DEMO_EMAIL:-aklamaash@example.test}"
 
 echo "== seed through the API (gateway)"
-# The tokens travel on stdin, ahead of the script, never on a command line.
 python3 - "$work/tokens.json" "$purge" "${DEMO_ORG_NAME:-Acme Robotics}" > "$work/preamble.py" <<'PY'
 import json, sys
 t = json.load(open(sys.argv[1]))

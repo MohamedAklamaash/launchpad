@@ -1,7 +1,3 @@
-# Build tasks run in the private subnets only and get no public IP (enforced at RunTask
-# time via assignPublicIp = DISABLED — not a Terraform-managed setting, see README). The
-# public subnets exist for exactly one reason: the NAT gateway needs a public subnet to
-# live in. Nothing else is ever placed there.
 resource "aws_vpc" "builder" {
   cidr_block           = var.vpc_cidr
   enable_dns_hostnames = true
@@ -57,9 +53,6 @@ resource "aws_eip" "nat" {
   }
 }
 
-# One NAT, in the first public subnet. Build tasks need outbound only (pull the mirrored
-# Kaniko image, fetch base images the customer Dockerfile names, push to the customer's
-# ECR) — there is deliberately no path back in.
 resource "aws_nat_gateway" "builder" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public[0].id
@@ -109,13 +102,6 @@ resource "aws_route_table_association" "private" {
   route_table_id = aws_route_table.private.id
 }
 
-# No ingress rules at all — nothing ever initiates a connection into a build task. Egress
-# is wide (all protocols/ports) at the security-group layer because the real narrowing for
-# this threat model is the task role's IAM scope and the lack of a route back into any
-# other platform VPC, not the security group; a build legitimately needs to reach ECR,
-# the mirrored image registry, the public ECR Gallery (the init container's aws-cli
-# image), S3, and whatever registries the customer's Dockerfile names, none of which
-# resolve to a fixed, enumerable CIDR/port set up front.
 resource "aws_security_group" "builder_task" {
   name        = "launchpad-platform-builder-task-sg"
   description = "Build task security group: no ingress, egress only"

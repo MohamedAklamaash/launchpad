@@ -1,13 +1,3 @@
-# Infra-only stack: databases, broker, and observability.
-# Bring these up, then run the app services and workers on the host
-# (see app_scripts/start-apps.sh and app_scripts/start-workers.sh).
-#
-#   docker compose -f docker-compose.infra.yml up -d
-#
-# Container names, .env, init scripts and named volumes are shared with the
-# full-stack docker-compose.yml, so data persists across both — just don't run
-# both files at the same time.
-
 services:
   postgres:
     image: postgres:17
@@ -128,7 +118,6 @@ services:
     container_name: grafana
     restart: unless-stopped
     environment:
-      # Dev-only default. Set GRAFANA_ADMIN_PASSWORD in any shared or exposed environment.
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
       - GF_USERS_ALLOW_SIGN_UP=false
     ports:
@@ -175,7 +164,5 @@ volumes:
       type: none
       o: bind
       device: ./volumes/rabbitmq
-  # Docker-managed so the non-root prometheus/grafana users can write to them;
-  # a host bind mount is created root-owned.
   prometheus_data:
   grafana_data:

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Packs each published package, installs the tarball into a fresh project and runs the installed bin.
-# Needs `pnpm build` first. Local only: npm pack never touches a registry; npm install fetches the
-# MCP package's two runtime dependencies (use --prefer-offline for a warm cache).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
